@@ -6,11 +6,12 @@ Requires React Native 0.81 or later with the New Architecture. Expo apps need a 
 
 ## Setup
 
-The module builds against this repository's Swift and Kotlin packages:
+1. Add `@0xbow-io/anon-rpc-rs-react-native` to the app, and its config plugin to `app.json`: `"plugins": ["@0xbow-io/anon-rpc-rs-react-native"]`.
+2. Run `npx expo prebuild`, then build as usual.
 
-1. Build the Swift package's library with `packages/swift/build-xcframework.sh`, and install the Rust Android targets and `cargo-ndk` as [`packages/kotlin`](../kotlin/) describes.
-2. Add `@0xbow-io/anon-rpc-rs-react-native` to the app, and its config plugin to `app.json`: `"plugins": ["@0xbow-io/anon-rpc-rs-react-native"]`. The plugin adds the `AnonRpc` pod to the Podfile and includes `packages/kotlin` as the Gradle project `:anon-rpc`.
-3. Run `npx expo prebuild`, then build as usual.
+The package carries the Swift and Kotlin SDKs prebuilt, so an app build needs no Rust toolchain, on EAS Build as on your own machine. The config plugin adds the bundled `AnonRpc` pod to the Podfile; an app without Expo adds `pod 'AnonRpc', :path => '../node_modules/@0xbow-io/anon-rpc-rs-react-native/native/ios'` itself. On Android the module adds the bundled Maven repository, which holds `io.anonrpc:anon-rpc`, to every Gradle project of the app.
+
+Inside this repository, build the bundled SDKs from source first with `npm --prefix packages/react-native run build:native`, which needs Xcode and the Rust iOS targets as [`packages/swift`](../swift/) describes, and the Android NDK, `cargo-ndk` and the Rust Android targets as [`packages/kotlin`](../kotlin/) describes. `ANON_RPC_ABIS=x86_64` limits the Android build to the ABIs it names.
 
 ## Quick start
 
@@ -82,7 +83,7 @@ npm --prefix packages/react-native test
 
 `npm test` typechecks the package, runs its JavaScript tests over a fake native module, and checks that the example's Metro web resolution selects the web entry; that check needs the browser harness built (`npm --prefix impl/browser-harness run build`).
 
-The example app runs the conformance cases through the real module on a simulator or emulator and reports them to `check.mjs`. From `packages/react-native/example`:
+The example app runs the conformance cases through the real module on a simulator or emulator and reports them to `check.mjs`. After `npm --prefix packages/react-native run build:native`, from `packages/react-native/example`:
 
 ```sh
 npx expo prebuild --clean --no-install

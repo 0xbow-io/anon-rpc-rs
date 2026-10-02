@@ -90,9 +90,9 @@ kotlin {
     }
 }
 
-// The release AAR as io.anonrpc:anon-rpc:
-// `publishReleasePublicationToBundleRepository` writes it to the Maven
-// repository directory `anonRpcRepository` names, at version
+// The release AAR as io.anonrpc:anon-rpc, which the React Native package
+// bundles: `publishReleasePublicationToBundleRepository` writes it to the
+// Maven repository directory `anonRpcRepository` names, at version
 // `anonRpcVersion`.
 publishing {
     publications {

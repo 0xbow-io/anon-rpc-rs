@@ -18,12 +18,14 @@
     "android/build.gradle",
     "android/src",
     "app.plugin.js",
+    "native",
     "AnonRpcReactNative.podspec"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:unit": "tsc --noEmit && jest",
-    "test": "npm run test:unit && node test/web-resolution.mjs"
+    "test": "npm run test:unit && node test/web-resolution.mjs",
+    "build:native": "sh scripts/build-native.sh"
   },
   "codegenConfig": {
     "name": "AnonRpcSpec",

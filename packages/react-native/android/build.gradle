@@ -1,5 +1,6 @@
-// The AnonRpc TurboModule over the Kotlin SDK of packages/kotlin, which the
-// app includes as its `:anon-rpc` project (see app.plugin.js).
+// The AnonRpc TurboModule over the Kotlin SDK of packages/kotlin, which this
+// package bundles as io.anonrpc:anon-rpc in the Maven repository
+// native/android (scripts/build-native.sh).
 buildscript {
   ext.safeExtGet = { prop, fallback ->
     rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
@@ -30,9 +31,19 @@ repositories {
   mavenCentral()
 }
 
+// The app resolves the bundled SDK too, so every project gets its repository.
+def bundledRepository = file("../native/android")
+rootProject.allprojects {
+  repositories {
+    maven { url = bundledRepository }
+  }
+}
+
+def packageVersion = new groovy.json.JsonSlurper().parse(file("../package.json")).version
+
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation project(":anon-rpc")
+  implementation "io.anonrpc:anon-rpc:${packageVersion}"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
 }
 

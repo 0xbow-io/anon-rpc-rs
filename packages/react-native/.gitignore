@@ -1,4 +1,5 @@
 node_modules/
+native/
 example/node_modules/
 example/ios/
 example/android/

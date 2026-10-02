@@ -13,7 +13,8 @@ Pod::Spec.new do |s|
   s.platform = :ios, "15.1"
   s.swift_version = "5.9"
   s.source_files = "ios/**/*.{h,m,mm,swift}"
-  # The Swift SDK of packages/swift; the app's Podfile points at it.
+  # The Swift SDK this package bundles in native/ios; the app's Podfile
+  # points at it.
   s.dependency "AnonRpc"
 
   install_modules_dependencies(s)
