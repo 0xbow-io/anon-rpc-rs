@@ -25,6 +25,22 @@ jobs:
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
 
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
+
+      - run: packages/swift/build-xcframework.sh
+
+      - run: swift test --package-path packages/swift
+        env:
+          ANON_RPC_LIVE: "1"
+
   kotlin:
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -87,6 +87,21 @@ jobs:
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked
 
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
+
+      - run: packages/swift/build-xcframework.sh
+
+      # The live Tor tests are skipped here and run in tor-live.yml.
+      - run: swift test --package-path packages/swift
+
   kotlin:
     runs-on: ubuntu-latest
     timeout-minutes: 45

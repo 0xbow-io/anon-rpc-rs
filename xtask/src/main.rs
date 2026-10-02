@@ -41,6 +41,14 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         (
+            "packages/swift/Sources/AnonRpc/Generated/ErrorCode.swift",
+            error_code::swift(),
+        ),
+        (
+            "packages/swift/Sources/AnonRpc/Generated/Wire.swift",
+            wire::swift::render(),
+        ),
+        (
             "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/ErrorCode.kt",
             error_code::kotlin(),
         ),
