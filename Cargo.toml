@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/anon-rpc",
     "crates/anon-rpc-c-abi",
+    "crates/anon-rpc-node",
     "crates/anon-rpc-wire",
     "xtask",
 ]

@@ -463,7 +463,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "RpcCall",
-        doc: "One JSON-RPC request, as `anon_rpc_http_provider_request` takes it.",
+        doc: "One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript provider.",
         visibility: Visibility::Binding,
         fields: &[METHOD, PARAMS],
     }),

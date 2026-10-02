@@ -1,0 +1,42 @@
+{
+  "name": "@0xbow-io/anon-rpc-rs-node",
+  "version": "0.1.0",
+  "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
+    "directory": "packages/node"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "napi": {
+    "binaryName": "anon-rpc-node"
+  },
+  "scripts": {
+    "build": "napi build --release --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
+    "build:debug": "napi build --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test --noEmit",
+    "test": "npm run build:debug && tsc -p test --noEmit && node --test --test-concurrency=1 test/*.test.ts"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "3.10.5",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0",
+    "viem": "^2.57.2"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

@@ -396,7 +396,8 @@ class HttpProviderInit {
   };
 }
 
-/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it.
+/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript
+/// provider.
 class RpcCall {
   const RpcCall({required this.method, required this.params});
 

@@ -1,0 +1,30 @@
+[package]
+name = "anon-rpc-node"
+version.workspace = true
+description = "The Node-API add-on of @0xbow-io/anon-rpc-rs-node"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+anon-rpc = { path = "../anon-rpc" }
+anon-rpc-wire = { path = "../anon-rpc-wire" }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false }
+http = "1"
+http-body-util = "0.1"
+napi = { version = "3.12.5", features = ["napi8", "async"] }
+napi-derive = "3.6.6"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio-util = "0.7"
+
+[build-dependencies]
+napi-build = "2.4.2"

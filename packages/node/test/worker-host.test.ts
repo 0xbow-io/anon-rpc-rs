@@ -1,0 +1,354 @@
+// The embedded worker host against local servers: the streaming guest
+// forwards each call with its own `fetch`.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { AnonRpcWorker, ErrorCode, RpcError, type RpcProvider } from "@0xbow-io/anon-rpc-rs-node";
+import { createPublicClient, http } from "viem";
+
+import { abiStrings, bundleWorker, fixture, localServer, temporaryDir, within, workerHash } from "./support.ts";
+
+const streaming = fixture("streaming-worker.js");
+const passthrough = fixture("passthrough-worker.js");
+const passthroughHash = workerHash("passthrough-worker.js");
+const address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
+
+const isCode = (code: string) => (error: unknown) => error instanceof RpcError && error.code === code;
+
+test("a body streams before the server ends it", async () => {
+  let rest!: () => void;
+  const released = new Promise<void>((resolve) => (rest = resolve));
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+    await released;
+    connection.write("4\r\nrest\r\n0\r\n\r\n");
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    const response = await worker.fetch(server.url());
+    const reader = response.body!.getReader();
+    const first = await within(reader.read());
+    assert.equal(Buffer.from(first.value!).toString(), "first");
+    rest();
+    let tail = "";
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      tail += Buffer.from(chunk.value).toString();
+    }
+    assert.equal(tail, "rest");
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+/** Checks that an upload `send` makes reaches the server before its producer finishes. */
+async function streamsAnUpload(
+  send: (worker: AnonRpcWorker, url: string, body: ReadableStream<Uint8Array>) => Promise<Response>,
+) {
+  let arrived!: () => void;
+  const hello = new Promise<void>((resolve) => (arrived = resolve));
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    if (await connection.received("hello")) arrived();
+    if (await connection.received("0\r\n\r\n")) {
+      connection.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    }
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    let producer!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (producer = controller) });
+    producer.enqueue(Buffer.from("hello"));
+    const response = send(worker, server.url(), body);
+    // The server has the first bytes while the producer is still open.
+    await within(hello);
+    producer.close();
+    const result = await response;
+    assert.equal(result.status, 200);
+    assert.equal(await result.text(), "ok");
+  } finally {
+    worker.close();
+    server.close();
+  }
+}
+
+test("a streamed upload reaches the server before its producer finishes", () =>
+  streamsAnUpload((worker, url, body) => worker.fetch(url, { method: "POST", body })));
+
+test("a Request's body streams to the server before its producer finishes", () =>
+  streamsAnUpload((worker, url, body) =>
+    worker.fetch(new Request(url, { method: "POST", body, duplex: "half" } as RequestInit)),
+  ));
+
+test("cancelling a body ends the transfer at the server", async () => {
+  let closed!: Promise<void>;
+  const server = await localServer(async (connection) => {
+    closed = connection.closed;
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    const response = await worker.fetch(server.url());
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await within(closed, 10_000, "the server's connection stayed open");
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+test("an AbortSignal aborts a fetch and its body", async () => {
+  const connections: Promise<void>[] = [];
+  const server = await localServer(async (connection) => {
+    connections.push(connection.closed);
+    const head = await connection.readHead();
+    if (head.startsWith("GET /body")) {
+      connection.write("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+    }
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    // Before the headers arrive.
+    const early = new AbortController();
+    const pending = worker.fetch(server.url("/head"), { signal: early.signal });
+    setTimeout(() => early.abort(), 100);
+    await assert.rejects(pending, { name: "AbortError" });
+    await within(connections[0]!, 10_000, "the aborted request's connection stayed open");
+
+    // While the body streams.
+    const late = new AbortController();
+    const response = await worker.fetch(server.url("/body"), { signal: late.signal });
+    const reader = response.body!.getReader();
+    await reader.read();
+    const read = reader.read();
+    late.abort();
+    await assert.rejects(read, { name: "AbortError" });
+    await within(connections[1]!, 10_000, "the aborted body's connection stayed open");
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+test("close cancels a transfer", async () => {
+  let closed!: Promise<void>;
+  const server = await localServer(async (connection) => {
+    closed = connection.closed;
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    const response = await worker.fetch(server.url());
+    const reader = response.body!.getReader();
+    await reader.read();
+    worker.close();
+    await assert.rejects(reader.read(), isCode(ErrorCode.closed));
+    await within(closed, 10_000, "the server's connection stayed open");
+  } finally {
+    server.close();
+  }
+});
+
+test("a response reports its final URL after a redirect", async () => {
+  const server = await localServer(async (connection) => {
+    const head = await connection.readHead();
+    connection.write(
+      head.startsWith("GET /start")
+        ? "HTTP/1.1 302 Found\r\nlocation: /final\r\ncontent-length: 0\r\n\r\n"
+        : "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\ndone",
+    );
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    const response = await worker.fetch(server.url("/start"));
+    assert.equal(await response.text(), "done");
+    assert.equal(response.url, server.url("/final"));
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+test("fetch works as a free function", async () => {
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    const { fetch } = worker;
+    assert.equal(await (await fetch(server.url())).text(), "ok");
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+test("viem's http transport reads eth_blockNumber through the worker", async () => {
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    await connection.received("}");
+    const body = '{"jsonrpc":"2.0","id":0,"result":"0x18e30a2"}';
+    connection.write(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
+  });
+  const worker = bundleWorker(passthrough);
+  try {
+    const client = createPublicClient({ transport: http(server.url(), { fetchFn: worker.fetch }) });
+    assert.equal(await client.getBlockNumber(), 0x18e30a2n);
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
+test("a worker receives its typed config", async () => {
+  const echo = `(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    const c = anonRpcWorker.config;
+    const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+    call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
+  })();`;
+  const worker = bundleWorker(echo, {
+    bytes: new Uint8Array([1, 2, 255]),
+    list: [1.5, "two", null, true],
+    map: { $bytes: "x" },
+  });
+  try {
+    const response = await worker.fetch("http://x.invalid/");
+    assert.deepEqual(await response.json(), {
+      bytes: [1, 2, 255],
+      list: [1.5, "two", null, true],
+      map: { $bytes: "x" },
+    });
+  } finally {
+    worker.close();
+  }
+  assert.throws(() => bundleWorker(echo, Infinity), isCode(ErrorCode.unsupported));
+  assert.throws(() => bundleWorker(echo, { at: new Date() } as never), isCode(ErrorCode.unsupported));
+});
+
+test("a guest-defined failure code reaches RpcError.code unchanged", async () => {
+  const worker = bundleWorker(`(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    call.respond(Promise.reject(Object.assign(new Error("chain 7"), { code: "unsupported-chain" })));
+  })();`);
+  try {
+    await assert.rejects(worker.fetch("http://x.invalid/"), (error: unknown) => {
+      assert.ok(error instanceof RpcError);
+      assert.equal(error.code, "unsupported-chain");
+      assert.equal(error.name, "RpcError");
+      return true;
+    });
+  } finally {
+    worker.close();
+  }
+});
+
+test("a retained log entry is read after close, and an aborted acceptLog consumes nothing", async () => {
+  const worker = bundleWorker(`anonRpcWorker.log.info("retained", undefined, NaN, new Uint8Array([7]), { k: [1] });
+    anonRpcWorker.signalReady();`);
+  await worker.ready;
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(worker.acceptLog({ signal: aborted.signal }), { name: "AbortError" });
+  worker.close();
+  const entry = await worker.acceptLog();
+  assert.equal(entry.level, "info");
+  assert.deepEqual(entry.args, ["retained", undefined, NaN, new Uint8Array([7]), { k: [1] }]);
+  assert.deepEqual((await worker.acceptLog()).args, ["worker closed"]);
+  await assert.rejects(worker.acceptLog(), isCode(ErrorCode.closed));
+});
+
+test("an aborted pending acceptLog consumes nothing", async () => {
+  const worker = bundleWorker(`(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    anonRpcWorker.log.warn("after");
+    call.respond({ status: 204, headers: [], body: new Uint8Array() });
+  })();`);
+  try {
+    await worker.ready;
+    const controller = new AbortController();
+    const pending = worker.acceptLog({ signal: controller.signal });
+    setTimeout(() => controller.abort(), 50);
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.equal((await worker.fetch("http://x.invalid/")).status, 204);
+    assert.deepEqual(await within(worker.acceptLog()), { level: "warn", args: ["after"] });
+  } finally {
+    worker.close();
+  }
+});
+
+/** Serves `workerHash()` and `workerResolvers()` for the passthrough bundle. */
+function specifier(resolver: string): RpcProvider {
+  return {
+    async request({ method, params }) {
+      assert.equal(method, "eth_call");
+      const [call] = params as [{ to: string; data: string }];
+      assert.equal(call.to, address);
+      return call.data === "0x3898587d" ? passthroughHash : abiStrings([resolver]);
+    },
+  };
+}
+
+test("a provider answers the address constructor's specifier read", async () => {
+  const resolver = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.write(`HTTP/1.1 200 OK\r\ncontent-length: ${passthrough.length}\r\n\r\n`);
+    connection.write(passthrough);
+  });
+  const target = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+  });
+  const worker = new AnonRpcWorker({
+    address,
+    preExisting: { rpcProvider: specifier(resolver.url("/w.js")) },
+    storageDir: temporaryDir(),
+    allowPrivateNetworks: true,
+  });
+  try {
+    await worker.ready;
+    assert.equal(await (await worker.fetch(target.url())).text(), "ok");
+  } finally {
+    worker.close();
+    resolver.close();
+    target.close();
+  }
+});
+
+test("a provider failure fails ready", async () => {
+  const worker = new AnonRpcWorker({
+    address,
+    preExisting: { rpcProvider: { request: async () => Promise.reject(new Error("rate limited")) } },
+    storageDir: temporaryDir(),
+  });
+  await assert.rejects(worker.ready, (error: unknown) => {
+    assert.ok(isCode(ErrorCode.networkError)(error));
+    assert.match((error as Error).message, /rate limited/);
+    return true;
+  });
+  assert.throws(
+    () => new AnonRpcWorker({ address: "0x1234", preExisting: { rpcProvider: specifier("") } }),
+    RpcError,
+  );
+});
+
+test("close during an outstanding provider request", async () => {
+  const worker = new AnonRpcWorker({
+    address,
+    preExisting: { rpcProvider: { request: () => new Promise(() => {}) } },
+    storageDir: temporaryDir(),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  worker.close();
+  await assert.rejects(worker.ready, isCode(ErrorCode.closed));
+});

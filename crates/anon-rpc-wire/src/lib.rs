@@ -1,11 +1,11 @@
-//! The JSON that crosses anon-rpc's native bindings at the C ABI, and the
-//! [`catalog`] that describes it.
+//! The JSON that crosses anon-rpc's native bindings, the C ABI and the
+//! Node add-on, and the [`catalog`] that describes it.
 //!
-//! This crate's serde types are the reference codec: the C ABI parses and
-//! renders every document through them. Each lane's own codec is generated
-//! from the catalog by `cargo xtask generate`, and the tests hold these
-//! types to the catalog and every codec to the shared conformance cases in
-//! `conformance/`.
+//! This crate's serde types are the reference codec: the C ABI and the Node
+//! add-on parse and render every document through them. Each lane's own
+//! codec is generated from the catalog by `cargo xtask generate`, and the
+//! tests hold these types to the catalog and every codec to the shared
+//! conformance cases in `conformance/`.
 
 pub mod catalog;
 mod tagged;

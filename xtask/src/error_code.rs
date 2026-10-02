@@ -88,6 +88,27 @@ pub fn kotlin() -> String {
     out
 }
 
+pub fn typescript() -> String {
+    let mut out = format!(
+        "{NOTICE}\n\n\
+         /**\n \
+         * Why an operation failed: an error code of the anon-rpc specification, §12.\n \
+         *\n \
+         * Branch on the code; an error's message is diagnostic only.\n \
+         */\n\
+         export const ErrorCode = {{\n"
+    );
+    for code in error_codes() {
+        let code = code.as_str();
+        let _ = writeln!(out, "  /** `{code}` */\n  {}: \"{code}\",", camel(code));
+    }
+    out.push_str(
+        "} as const;\n\n\
+         export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];\n",
+    );
+    out
+}
+
 pub fn dart() -> String {
     let mut out = format!(
         "{NOTICE}\n\n\

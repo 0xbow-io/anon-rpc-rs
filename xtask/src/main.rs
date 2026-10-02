@@ -71,6 +71,11 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::dart(),
         ),
         ("packages/flutter/lib/src/wire.g.dart", wire::dart::render()),
+        (
+            "packages/node/src/error-code.g.ts",
+            error_code::typescript(),
+        ),
+        ("packages/node/src/wire.g.ts", wire::typescript::render()),
     ];
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {

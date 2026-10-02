@@ -562,7 +562,10 @@ fun HttpProviderInit.Companion.fromWire(bytes: ByteArray): HttpProviderInit = fr
 @AnonRpcWireApi
 fun HttpProviderInit.toWire(): ByteArray = Wire.render(toJson())
 
-/** One JSON-RPC request, as `anon_rpc_http_provider_request` takes it. */
+/**
+ * One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
+ * it to a JavaScript provider.
+ */
 @AnonRpcWireApi
 data class RpcCall(
     /** The JSON-RPC method. */

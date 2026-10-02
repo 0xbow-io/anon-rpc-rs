@@ -4,6 +4,7 @@
 pub mod dart;
 pub mod kotlin;
 pub mod swift;
+pub mod typescript;
 
 use std::collections::HashSet;
 
