@@ -13,7 +13,10 @@ import type { Connection, Stream } from "@kpstreams/webrtc-client";
 import type { KpsReason } from "../spec-types.js";
 import type { PortRpc, RpcResult } from "../protocol.js";
 
-export function registerKpsBridge(rpc: PortRpc): () => void {
+/** The KPS client the bridge exposes; tests substitute their own. */
+export type KpsClient = { dial: typeof dial; openStream: typeof openStream };
+
+export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, openStream }): () => void {
   const conns = new Map<number, Connection>();
   const streams = new Map<number, Stream>();
   let nextId = 1;
@@ -41,14 +44,19 @@ export function registerKpsBridge(rpc: PortRpc): () => void {
     if (!c) throw new Error(`unknown connId ${id}`);
     return c;
   };
-  const stream = (id: number): Stream => {
+  // Run `op` on stream `id`. A stream settles, and leaves the registry, once
+  // both halves are done, which can happen before a lifecycle call the worker
+  // already made arrives (a `close()` after reading to EOF, say). Such a call
+  // has nothing left to do, so it succeeds; an id never issued still fails.
+  const withStream = async (id: number, op: (s: Stream) => Promise<void>): Promise<RpcResult> => {
     const s = streams.get(id);
-    if (!s) throw new Error(`unknown streamId ${id}`);
-    return s;
+    if (s) await op(s);
+    else if (!(Number.isInteger(id) && id > 0 && id < nextId)) throw new Error(`unknown streamId ${id}`);
+    return { value: undefined };
   };
 
   rpc.on("kps.dial", async ({ addr }, { signal }) => {
-    const c = await dial(addr, { signal });
+    const c = await client.dial(addr, { signal });
     const connId = nextId++;
     conns.set(connId, c);
     void c.closed.then((info) => {
@@ -62,7 +70,7 @@ export function registerKpsBridge(rpc: PortRpc): () => void {
   });
 
   rpc.on("kps.openStream", async ({ addr }, { signal }) => {
-    const s = await openStream(addr, { signal });
+    const s = await client.openStream(addr, { signal });
     return addStream(s);
   });
 
@@ -89,23 +97,19 @@ export function registerKpsBridge(rpc: PortRpc): () => void {
     return { value: await conn(connId).receiveDatagram({ signal }) };
   });
 
-  rpc.on("stream.closeWrite", async ({ streamId }) => {
-    await stream(streamId).closeWrite();
-    return { value: undefined };
-  });
-  rpc.on("stream.cancelRead", async ({ streamId, reason }: { streamId: number; reason?: KpsReason }) => {
-    await stream(streamId).cancelRead(reason);
-    return { value: undefined };
-  });
-  rpc.on("stream.resetWrite", async ({ streamId, reason }: { streamId: number; reason?: KpsReason }) => {
-    await stream(streamId).resetWrite(reason);
-    return { value: undefined };
-  });
-  rpc.on("stream.close", async ({ streamId, reason }: { streamId: number; reason?: KpsReason }) => {
-    await stream(streamId).close(reason);
-    streams.delete(streamId); // the closed handler above also deletes; both are safe
-    return { value: undefined };
-  });
+  rpc.on("stream.closeWrite", ({ streamId }) => withStream(streamId, (s) => s.closeWrite()));
+  rpc.on("stream.cancelRead", ({ streamId, reason }: { streamId: number; reason?: KpsReason }) =>
+    withStream(streamId, (s) => s.cancelRead(reason)),
+  );
+  rpc.on("stream.resetWrite", ({ streamId, reason }: { streamId: number; reason?: KpsReason }) =>
+    withStream(streamId, (s) => s.resetWrite(reason)),
+  );
+  rpc.on("stream.close", ({ streamId, reason }: { streamId: number; reason?: KpsReason }) =>
+    withStream(streamId, async (s) => {
+      await s.close(reason);
+      streams.delete(streamId); // the closed handler above also deletes; both are safe
+    }),
+  );
 
   return () => {
     // Streams first: a stream from kps.openStream owns a hidden dedicated
