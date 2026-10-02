@@ -1,0 +1,29 @@
+[package]
+name = "anon-rpc-c-abi"
+version.workspace = true
+description = "The C ABI of anon-rpc, for Swift, Kotlin and other native callers"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+anon-rpc = { path = "../anon-rpc" }
+anon-rpc-wire = { path = "../anon-rpc-wire" }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false }
+http = "1"
+http-body-util = "0.1"
+# Arti's directory decompression links liblzma. Build it from source, so the
+# static library carries it whatever the build host has installed.
+liblzma = { version = "0.4", features = ["static"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+anon-rpc = { path = "../anon-rpc", features = ["test-route"] }

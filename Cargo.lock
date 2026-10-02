@@ -304,6 +304,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-c-abi"
+version = "0.1.0"
+dependencies = [
+ "anon-rpc",
+ "anon-rpc-wire",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "liblzma",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "anon-rpc-wire"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,34 @@
+//! The C ABI of `anon-rpc`: `AnonRpcWorker` for Swift, Kotlin and any other
+//! caller that can link a C library.
+//!
+//! [`c_abi_exports`] lists every export. Metadata crosses the boundary as
+//! JSON and bodies as bytes, every handle is an opaque `u64`, and nothing
+//! calls back into the caller: a caller waits for an operation with a
+//! blocking call, on a thread of its own.
+
+mod abi;
+mod error;
+mod exports;
+mod handles;
+mod json;
+mod operation;
+
+#[cfg(test)]
+mod tests;
+
+pub use abi::*;
+pub use error::error_codes;
+pub use exports::{CAbiExport, CallShape, Ownership, c_abi_exports};
+
+use std::sync::LazyLock;
+
+use tokio::runtime::Runtime;
+
+/// The runtime every worker and operation runs on, created on first use.
+static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("anon-rpc")
+        .build()
+        .expect("start the anon-rpc Tokio runtime")
+});

@@ -1,0 +1,89 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+};
+
+use anon_rpc::AnonRpcWorker;
+
+use crate::{
+    error::{Failure, lock},
+    operation::{Operation, RequestBody, ResponseBody},
+};
+
+/// What a handle names.
+pub(crate) enum Object {
+    Worker(AnonRpcWorker),
+    Operation(Arc<Operation>),
+    Body(Arc<ResponseBody>),
+    RequestBody(Arc<RequestBody>),
+}
+
+#[derive(Default)]
+struct Table {
+    last: u64,
+    objects: HashMap<u64, Object>,
+}
+
+static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
+
+/// Register `object` and return its handle, which is never 0 and never
+/// reused.
+pub(crate) fn insert(object: Object) -> u64 {
+    let mut table = lock(&TABLE);
+    table.last += 1;
+    let handle = table.last;
+    table.objects.insert(handle, object);
+    handle
+}
+
+/// What `handle` names, if `pick` accepts its kind.
+pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
+    lock(&TABLE)
+        .objects
+        .get(&handle)
+        .and_then(pick)
+        .ok_or(Failure::InvalidHandle)
+}
+
+/// Unregister `handle`, if `pick` accepts its kind, and return what it named.
+pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
+    let mut table = lock(&TABLE);
+    let value = table
+        .objects
+        .get(&handle)
+        .and_then(pick)
+        .ok_or(Failure::InvalidHandle)?;
+    let removed = table.objects.remove(&handle);
+    // Dropping a worker closes it; do that outside the lock.
+    drop(table);
+    drop(removed);
+    Ok(value)
+}
+
+pub(crate) fn worker(object: &Object) -> Option<AnonRpcWorker> {
+    match object {
+        Object::Worker(worker) => Some(worker.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn operation(object: &Object) -> Option<Arc<Operation>> {
+    match object {
+        Object::Operation(operation) => Some(operation.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn body(object: &Object) -> Option<Arc<ResponseBody>> {
+    match object {
+        Object::Body(body) => Some(body.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn request_body(object: &Object) -> Option<Arc<RequestBody>> {
+    match object {
+        Object::RequestBody(body) => Some(body.clone()),
+        _ => None,
+    }
+}
