@@ -31,6 +31,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+The quick start is also an example: `cargo run -p anon-rpc --example eth_block_number -- <rpc-url>`.
+
 `fetch` returns as soon as the response headers arrive; the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots in `webpki-roots` inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
 Redirects follow the Fetch standard. Set `anon_rpc::Redirect::Manual` or `Redirect::Error` as a request extension to change the default, `Redirect::Follow`. Every response carries its final URL as an `anon_rpc::ResponseUrl` extension.
