@@ -6,6 +6,7 @@ mod alloy;
 mod fetch;
 mod lifecycle;
 mod redirect;
+mod specifier;
 mod worker_host;
 
 use std::{

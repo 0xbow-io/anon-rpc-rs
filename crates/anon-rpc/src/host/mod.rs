@@ -1,27 +1,119 @@
-//! The embedded worker host: a worker bundle running in a QuickJS sandbox
-//! that serves this worker's fetches through the capability API (§7).
+//! The embedded worker host: a hash-pinned worker bundle, read from its
+//! specifier or supplied whole, running in a QuickJS sandbox that serves this
+//! worker's fetches through the capability API (§7).
 
 mod pipe;
 pub(crate) mod policy;
+mod rpc;
 mod sandbox;
 mod value;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    fmt,
+    str::FromStr,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use http::{Request, Response};
 use http_body::Body as _;
 use tokio::sync::{mpsc, oneshot};
 
+pub use rpc::{HttpRpcProvider, RpcProvider};
 pub use value::Value;
 
 use crate::{
     AnonRpcWorker, Body, Error, ErrorCode, Redirect,
     fetch::{TLS, worker_tls},
+    specifier,
     worker::Shared,
 };
+
+/// The address of a worker's specifier contract.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Address([u8; 20]);
+
+impl Address {
+    /// The address's 20 bytes.
+    pub fn as_bytes(&self) -> &[u8; 20] {
+        &self.0
+    }
+}
+
+impl From<[u8; 20]> for Address {
+    fn from(bytes: [u8; 20]) -> Self {
+        Self(bytes)
+    }
+}
+
+impl FromStr for Address {
+    type Err = Error;
+
+    /// Parse `0x` and 40 hexadecimal digits, in any case.
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let invalid = || {
+            Error::new(
+                ErrorCode::Unsupported,
+                "an address is 0x followed by 40 hexadecimal digits",
+            )
+        };
+        let digits = text.strip_prefix("0x").ok_or_else(invalid)?;
+        let bytes = hex(digits).ok_or_else(invalid)?;
+        Ok(Self(bytes.try_into().map_err(|_| invalid())?))
+    }
+}
+
+impl fmt::Display for Address {
+    /// `0x` and 40 lowercase hexadecimal digits.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "0x{}", to_hex(&self.0))
+    }
+}
+
+impl fmt::Debug for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Address({self})")
+    }
+}
+
+/// How to start a worker from its specifier contract (§5).
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct WorkerInit {
+    /// The specifier contract.
+    pub address: Address,
+    /// Delivered to the worker as `anonRpcWorker.config`; `None` delivers
+    /// `undefined`.
+    pub config: Option<Value>,
+    /// Reads the specifier. Its requests are not anonymized.
+    pub rpc_provider: Arc<dyn RpcProvider>,
+    /// Let the worker's `fetch` reach loopback and private networks.
+    pub allow_private_networks: bool,
+}
+
+impl WorkerInit {
+    /// No config, and private networks refused.
+    pub fn new(address: Address, rpc_provider: Arc<dyn RpcProvider>) -> Self {
+        Self {
+            address,
+            config: None,
+            rpc_provider,
+            allow_private_networks: false,
+        }
+    }
+}
+
+impl fmt::Debug for WorkerInit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkerInit")
+            .field("address", &self.address)
+            .field("config", &self.config)
+            .field("allow_private_networks", &self.allow_private_networks)
+            .finish_non_exhaustive()
+    }
+}
 
 /// How to start a worker from bundle bytes already in hand.
 #[derive(Clone, Debug, Default)]
@@ -34,6 +126,15 @@ pub struct BundleInit {
     pub allow_private_networks: bool,
 }
 
+/// Where a worker's bundle comes from.
+enum Source {
+    Specifier {
+        address: Address,
+        provider: Arc<dyn RpcProvider>,
+    },
+    Bundle(Vec<u8>),
+}
+
 /// What the sandbox needs beyond the bundle.
 pub(crate) struct Settings {
     config: Option<Value>,
@@ -41,14 +142,23 @@ pub(crate) struct Settings {
 }
 
 impl AnonRpcWorker {
-    /// Start a worker from `bundle` and return at once.
+    /// Start a worker from its specifier contract, as the JavaScript
+    /// `new AnonRpcWorker(init)` does, and return at once.
+    ///
+    /// The worker reads `workerHash()` and `workerResolvers()` through
+    /// `init.rpc_provider`, fetches the bundle from the first resolver that
+    /// serves bytes with that hash, and runs it in a sandbox. `ready` fails
+    /// if no resolver does, or if the worker fails.
     ///
     /// # Panics
     ///
     /// Panics when called outside a Tokio runtime.
-    pub fn from_bundle(bundle: impl Into<Vec<u8>>, init: BundleInit) -> AnonRpcWorker {
+    pub fn new(init: WorkerInit) -> AnonRpcWorker {
         Self::embedded(
-            bundle.into(),
+            Source::Specifier {
+                address: init.address,
+                provider: init.rpc_provider,
+            },
             Settings {
                 config: init.config,
                 allow_private_networks: init.allow_private_networks,
@@ -56,7 +166,22 @@ impl AnonRpcWorker {
         )
     }
 
-    fn embedded(bundle: Vec<u8>, settings: Settings) -> AnonRpcWorker {
+    /// Start a worker from `bundle` and return at once.
+    ///
+    /// # Panics
+    ///
+    /// Panics when called outside a Tokio runtime.
+    pub fn from_bundle(bundle: impl Into<Vec<u8>>, init: BundleInit) -> AnonRpcWorker {
+        Self::embedded(
+            Source::Bundle(bundle.into()),
+            Settings {
+                config: init.config,
+                allow_private_networks: init.allow_private_networks,
+            },
+        )
+    }
+
+    fn embedded(source: Source, settings: Settings) -> AnonRpcWorker {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             panic!("AnonRpcWorker must be constructed within a Tokio runtime");
         };
@@ -81,10 +206,43 @@ impl AnonRpcWorker {
                 ));
                 return;
             }
-            sandbox::start(bundle, settings, receiver, sender, shared, runtime);
+            let terminated = shared.terminated().clone();
+            let bundle = tokio::select! {
+                () = terminated.cancelled() => return,
+                bundle = acquire(source) => bundle,
+            };
+            match bundle {
+                Ok(bundle) => sandbox::start(bundle, settings, receiver, sender, shared, runtime),
+                Err(error) => shared.fail(error),
+            }
         });
         worker
     }
+}
+
+/// The bundle, read from its specifier when it is not already in hand.
+async fn acquire(source: Source) -> Result<Vec<u8>, Error> {
+    match source {
+        Source::Specifier { address, provider } => {
+            let pinned = specifier::read(provider.as_ref(), &address).await?;
+            specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES).await
+        }
+        Source::Bundle(bundle) => Ok(bundle),
+    }
+}
+
+pub(crate) fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub(crate) fn hex(digits: &str) -> Option<Vec<u8>> {
+    if !digits.len().is_multiple_of(2) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..digits.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(digits.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 /// The host's side of a sandboxed worker: the channel its fetches reach the

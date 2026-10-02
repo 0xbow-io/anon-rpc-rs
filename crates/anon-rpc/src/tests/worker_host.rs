@@ -12,7 +12,11 @@ use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{get, read_text, serve, streaming, text};
+use super::{
+    get, read_text, serve,
+    specifier::{Chain, worker as specifier_worker},
+    streaming, text,
+};
 use crate::{AnonRpcWorker, Body, BundleInit, ErrorCode, LogArg, LogLevel, Value};
 
 pub(super) const PASSTHROUGH: &str = include_str!("fixtures/passthrough-worker.js");
@@ -165,6 +169,23 @@ async fn streams_an_upload_to_the_server_before_its_producer_finishes() {
     drop(producer);
     let response = promptly(response).await.unwrap().unwrap();
     assert_eq!(read_text(response).await, "first second");
+}
+
+#[tokio::test]
+async fn the_address_constructor_serves_the_passthrough_bundle() {
+    let server = serve(|request: Request<hyper::body::Incoming>| async move {
+        match request.uri().path() {
+            "/bundle.js" => text(StatusCode::OK, PASSTHROUGH),
+            _ => text(StatusCode::OK, "0x1312d00"),
+        }
+    })
+    .await;
+    let worker = specifier_worker(Chain {
+        hash: crate::specifier::keccak256(PASSTHROUGH.as_bytes()),
+        resolvers: vec![server.url("/bundle.js")],
+    });
+    promptly(worker.ready()).await.unwrap();
+    assert_eq!(ask(&worker, &server.url("/rpc")).await, "0x1312d00");
 }
 
 #[tokio::test]

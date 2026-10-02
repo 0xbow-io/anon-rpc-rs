@@ -52,9 +52,26 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Embedded workers
 
-`AnonRpcWorker::from_bundle` runs a worker bundle you already hold in an embedded QuickJS sandbox that implements the specification's capability API: calls, logs, config, readiness and failure. It serves the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
+`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:` or `http:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, logs, config, readiness and failure.
 
-- `BundleInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
+```rust,no_run
+use std::sync::Arc;
+
+use anon_rpc::{AnonRpcWorker, HttpRpcProvider, WorkerInit};
+
+# async fn run() -> Result<(), anon_rpc::Error> {
+let provider = Arc::new(HttpRpcProvider::new("https://ethereum-rpc.publicnode.com"));
+let address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27".parse()?;
+let worker = AnonRpcWorker::new(WorkerInit::new(address, provider));
+worker.ready().await?;
+# Ok(())
+# }
+```
+
+`AnonRpcWorker::from_bundle` runs bundle bytes you already hold. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
+
+- The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
+- `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
 - The worker's own `fetch` uses the plain network and refuses loopback, private and other non-global addresses unless `allow_private_networks` is set.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.

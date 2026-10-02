@@ -1,14 +1,19 @@
-//! Checks against the live Tor network. Run with
+//! Checks against the live Tor network and mainnet. Run with
 //! `cargo test -p anon-rpc --locked -- --ignored --nocapture`.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use anon_rpc::{AnonRpcWorker, Body, TorConfig};
+use anon_rpc::{AnonRpcWorker, Body, HttpRpcProvider, TorConfig, WorkerInit};
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use tempfile::TempDir;
 
 const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(300);
+const MAINNET: &str = "https://ethereum-rpc.publicnode.com";
+const PASSTHROUGH: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 const ONION: &str = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/";
 
 fn config(dir: &TempDir) -> TorConfig {
@@ -102,4 +107,26 @@ async fn restarts_on_the_same_directories() {
     second.close();
 
     eprintln!("bootstrap: cold {cold:.1?}, warm {warm:.1?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses mainnet and the passthrough worker's resolvers"]
+async fn the_passthrough_specifier_serves_by_address() {
+    let init = WorkerInit::new(
+        PASSTHROUGH.parse().unwrap(),
+        Arc::new(HttpRpcProvider::new(MAINNET)),
+    );
+    let worker = AnonRpcWorker::new(init);
+    ready(&worker).await;
+    let request = Request::post(MAINNET)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#,
+        ))
+        .unwrap();
+    let response = worker.fetch(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&body).contains(r#""result":"0x1""#));
+    worker.close();
 }

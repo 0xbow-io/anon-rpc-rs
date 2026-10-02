@@ -103,6 +103,12 @@ impl Error {
         }
     }
 
+    /// A failure of an [`RpcProvider`](crate::RpcProvider) request, with code
+    /// [`ErrorCode::NetworkError`].
+    pub fn provider(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NetworkError, message.into())
+    }
+
     pub(crate) fn closed() -> Self {
         Self::new(ErrorCode::Closed, "worker closed")
     }

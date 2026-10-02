@@ -22,7 +22,7 @@ use crate::{
 
 /// An anon-rpc worker's `fetch` for an existing HTTP client: Tor-anonymized
 /// from [`AnonRpcWorker::tor`], or served by a sandboxed worker bundle from
-/// [`AnonRpcWorker::from_bundle`].
+/// [`AnonRpcWorker::new`] or [`AnonRpcWorker::from_bundle`].
 ///
 /// Each Tor worker is its own isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Clones share one
