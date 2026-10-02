@@ -55,7 +55,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 `AnonRpcWorker::from_bundle` runs a worker bundle you already hold in an embedded QuickJS sandbox that implements the specification's capability API: calls, logs, config, readiness and failure. It serves the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
 
 - `BundleInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
-- The worker's own `fetch` uses the plain network.
+- The worker's own `fetch` uses the plain network and refuses loopback, private and other non-global addresses unless `allow_private_networks` is set.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
 - A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.

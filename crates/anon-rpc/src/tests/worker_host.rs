@@ -1,4 +1,5 @@
-//! Embedded workers over local servers: bundles run in the sandbox.
+//! Embedded workers over local servers: bundles run in the sandbox, with
+//! private networks allowed unless a test says otherwise.
 
 use std::{
     convert::Infallible,
@@ -27,7 +28,10 @@ pub(super) fn guest(source: &str) -> Guest {
 }
 
 pub(super) fn guest_with(source: &str, configure: impl FnOnce(&mut BundleInit)) -> Guest {
-    let mut init = BundleInit::default();
+    let mut init = BundleInit {
+        allow_private_networks: true,
+        ..BundleInit::default()
+    };
     configure(&mut init);
     Guest {
         worker: AnonRpcWorker::from_bundle(source.as_bytes().to_vec(), init),
@@ -341,6 +345,33 @@ async fn a_hostile_guest_fails_only_its_own_worker() {
         assert!(error.to_string().contains(reason), "{error}");
     }
     assert_eq!(ask(&healthy.worker, &server.url("/")).await, "alive");
+}
+
+#[tokio::test]
+async fn guest_fetch_refuses_private_networks_unless_allowed() {
+    let server =
+        serve(|_: Request<hyper::body::Incoming>| async { text(StatusCode::OK, "reached") }).await;
+    let probe = serving(&format!(
+        r#"async () => {{
+  const out = [];
+  for (const url of [{loopback:?}, {localhost:?}]) {{
+    try {{ out.push(await (await fetch(url)).text()); }} catch (e) {{ out.push(e.code); }}
+  }}
+  return out.join(",");
+}}"#,
+        loopback = server.url("/").replace("localhost", "127.0.0.1"),
+        localhost = server.url("/"),
+    ));
+    let refused = guest_with(&probe, |init| init.allow_private_networks = false);
+    assert_eq!(
+        ask(&refused.worker, "http://x.invalid/").await,
+        "permission-denied,permission-denied"
+    );
+    let allowed = guest(&probe);
+    assert_eq!(
+        ask(&allowed.worker, "http://x.invalid/").await,
+        "reached,reached"
+    );
 }
 
 #[tokio::test]

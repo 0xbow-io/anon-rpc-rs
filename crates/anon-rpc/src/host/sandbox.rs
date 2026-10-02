@@ -175,7 +175,7 @@ pub(crate) fn start(
         terminated.cancelled().await;
         let _ = shutdown.send(Message::Shutdown);
     });
-    let network = AnonRpcWorker::plain();
+    let network = AnonRpcWorker::plain(settings.allow_private_networks);
     let config = settings.config;
     let guest_shared = shared.clone();
     let thread = std::thread::Builder::new()

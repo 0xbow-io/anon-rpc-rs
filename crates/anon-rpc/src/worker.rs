@@ -86,11 +86,12 @@ impl AnonRpcWorker {
     }
 
     /// A worker over the plain network, for the worker host's own requests,
-    /// which keeps no log.
-    pub(crate) fn plain() -> AnonRpcWorker {
+    /// which keeps no log. Unless `allow_private` is set, it reaches only
+    /// globally routable addresses.
+    pub(crate) fn plain(allow_private: bool) -> AnonRpcWorker {
         let shared = Shared::new(fetch::worker_tls(&fetch::TLS), None);
         shared.logs.close(Error::closed());
-        let client = SharedClient::new(Arc::new(Plain));
+        let client = SharedClient::new(Arc::new(Plain { allow_private }));
         tokio::spawn(shared.clone().boot(async { Ok(client) }));
         Self::with_shared(shared)
     }

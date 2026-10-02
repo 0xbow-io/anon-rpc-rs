@@ -11,7 +11,7 @@ use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::Bo
 use tokio::io::{AsyncRead, AsyncWrite};
 use tor_rtcompat::PreferredRuntime;
 
-use crate::{Error, ErrorCode, worker::Shared};
+use crate::{Error, ErrorCode, host::policy::is_global, worker::Shared};
 
 /// Where the Tor client keeps its state and cache.
 ///
@@ -126,11 +126,19 @@ impl Tor for TorClient<PreferredRuntime> {
 }
 
 /// A route without Tor, over the plain network.
-pub(crate) struct Plain;
+///
+/// Unless `allow_private` is set, it refuses every address that is not
+/// globally routable: it checks each address the name resolves to and
+/// connects only to one that passed.
+pub(crate) struct Plain {
+    pub(crate) allow_private: bool,
+}
 
 impl Tor for Plain {
     fn isolated(&self) -> Arc<dyn Tor> {
-        Arc::new(Plain)
+        Arc::new(Plain {
+            allow_private: self.allow_private,
+        })
     }
 
     fn bootstrap(&self) -> BoxFuture<'_, Result<(), TorError>> {
@@ -149,12 +157,19 @@ impl Tor for Plain {
                 .map_err(|e| network(format!("cannot resolve the destination: {e}")))?;
             let mut failure = None;
             for address in addresses {
+                if !self.allow_private && !is_global(address.ip()) {
+                    continue;
+                }
                 match tokio::net::TcpStream::connect(address).await {
                     Ok(stream) => return Ok(Box::new(stream) as Box<dyn Io>),
                     Err(e) => failure = Some(network(e.to_string())),
                 }
             }
-            Err(failure.unwrap_or_else(|| network("the destination has no address".to_owned())))
+            Err(failure.unwrap_or(TorError::new(
+                ErrorCode::PermissionDenied,
+                "the destination is not on a globally routable address, and private networks \
+                 are not allowed",
+            )))
         }
         .boxed()
     }

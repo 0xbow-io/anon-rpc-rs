@@ -2,6 +2,7 @@
 //! that serves this worker's fetches through the capability API (§7).
 
 mod pipe;
+pub(crate) mod policy;
 mod sandbox;
 mod value;
 
@@ -29,11 +30,14 @@ pub struct BundleInit {
     /// Delivered to the worker as `anonRpcWorker.config`; `None` delivers
     /// `undefined`.
     pub config: Option<Value>,
+    /// Let the worker's `fetch` reach loopback and private networks.
+    pub allow_private_networks: bool,
 }
 
 /// What the sandbox needs beyond the bundle.
 pub(crate) struct Settings {
     config: Option<Value>,
+    allow_private_networks: bool,
 }
 
 impl AnonRpcWorker {
@@ -47,6 +51,7 @@ impl AnonRpcWorker {
             bundle.into(),
             Settings {
                 config: init.config,
+                allow_private_networks: init.allow_private_networks,
             },
         )
     }
