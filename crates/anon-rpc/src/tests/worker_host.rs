@@ -14,13 +14,16 @@ use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    get, read_text, serve,
+    get,
+    kps::{echo, kps_server},
+    read_text, serve,
     specifier::{Chain, worker as specifier_worker},
     streaming, text,
 };
 use crate::{AnonRpcWorker, Body, BundleInit, ErrorCode, LogArg, LogLevel, Value};
 
 pub(super) const PASSTHROUGH: &str = include_str!("fixtures/passthrough-worker.js");
+pub(super) const TEST_WORKER: &str = include_str!("fixtures/test-worker.js");
 pub(super) const STREAMING: &str = include_str!("fixtures/streaming-worker.js");
 
 /// An embedded worker and the storage directory it lives in.
@@ -174,6 +177,39 @@ async fn streams_an_upload_to_the_server_before_its_producer_finishes() {
     drop(producer);
     let response = promptly(response).await.unwrap().unwrap();
     assert_eq!(read_text(response).await, "first second");
+}
+
+/// Rewrites a call to `http://kps-echo.invalid/` into test-worker's
+/// `kps+echo://<x-kps-addr>`, a URL `http::Uri` cannot hold, since a KPS
+/// address carries two colons.
+const KPS_ECHO_URL: &str = r#"
+const acceptCall = anonRpcWorker.acceptCall.bind(anonRpcWorker);
+anonRpcWorker.acceptCall = async (opts) => {
+  const call = await acceptCall(opts);
+  const addr = call.requestInit.headers.find(([k]) => k === "x-kps-addr")?.[1];
+  return addr ? Object.assign(Object.create(call), { url: `kps+echo://${addr}` }) : call;
+};
+"#;
+
+#[tokio::test]
+async fn round_trips_kps_echo_through_the_test_worker() {
+    let echo = kps_server(echo);
+    let guest = guest(&format!("{KPS_ECHO_URL}\n{TEST_WORKER}"));
+    for (via, count) in [("open", "1"), ("dial", "2")] {
+        let request = Request::post("http://kps-echo.invalid/")
+            .header("x-kps-addr", &echo.addr)
+            .header("x-kps-via", via)
+            .body(Body::from("ping over kps"))
+            .unwrap();
+        let response = promptly(guest.worker.fetch(request)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-anon-rpc-call-count"], count);
+        assert_eq!(
+            response.headers().contains_key("x-kps-remote"),
+            via == "dial"
+        );
+        assert_eq!(read_text(response).await, "ping over kps");
+    }
 }
 
 #[tokio::test]

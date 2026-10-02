@@ -41,6 +41,7 @@ use super::{
 };
 use crate::{
     AnonRpcWorker, Body, Error, ErrorCode, LogArg, LogEntry, LogLevel, Redirect, ResponseUrl,
+    kps::{self, CloseInfo, Connection, KpsAddr, Reason, Stream},
     worker::Shared,
 };
 
@@ -111,6 +112,14 @@ impl Reply {
 /// A resource a request created, stored under the id the guest knows it by.
 enum Keep {
     FetchBody(u64, Body),
+    Connection(u64, Arc<Connection>),
+    Stream(u64, Arc<KpsStream>),
+}
+
+/// A KPS stream, and the connection `kps.openStream` dialed for it alone.
+struct KpsStream {
+    stream: Stream,
+    owned: Option<Arc<Connection>>,
 }
 
 /// A call the guest accepted and has not finished answering.
@@ -140,6 +149,9 @@ struct State {
     in_flight: HashMap<u64, InFlight>,
     fetches: HashMap<u64, GuestFetch>,
     timers: HashMap<u64, (u64, AbortHandle)>,
+    connections: HashMap<u64, Arc<Connection>>,
+    streams: HashMap<u64, Arc<KpsStream>>,
+    aborts: HashMap<u64, CancellationToken>,
     on_call_abort: Option<Persistent<Function<'static>>>,
 }
 
@@ -601,6 +613,30 @@ fn log_arg(value: &Json, bytes: &[u8]) -> LogArg {
     }
 }
 
+fn reason_of(value: &Json) -> Reason {
+    Reason {
+        code: value
+            .get("code")
+            .and_then(Json::as_str)
+            .and_then(ErrorCode::parse),
+        message: value
+            .get("message")
+            .and_then(Json::as_str)
+            .map(str::to_owned),
+    }
+}
+
+fn close_info(info: CloseInfo) -> Json {
+    let mut out = json!({"ok": info.ok});
+    if let Some(reason) = info.reason {
+        out["reason"] = json!({
+            "code": reason.code.map(ErrorCode::as_str),
+            "message": reason.message,
+        });
+    }
+    out
+}
+
 fn aborted() -> Error {
     Error::new(ErrorCode::Cancelled, "The operation was aborted.")
 }
@@ -683,6 +719,27 @@ impl Host {
             .abort_handle()
     }
 
+    /// Like [`spawn`](Self::spawn), failing with an abort when the guest
+    /// aborts the signal it registered as `seq`.
+    fn spawn_abortable(
+        &self,
+        id: u64,
+        seq: Option<u64>,
+        operation: impl Future<Output = Result<Reply, Error>> + Send + 'static,
+    ) {
+        let token = CancellationToken::new();
+        if let Some(seq) = seq {
+            self.state.borrow_mut().aborts.insert(seq, token.clone());
+        }
+        self.spawn(id, async move {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => Err(aborted()),
+                result = operation => result,
+            }
+        });
+    }
+
     /// Resolve or reject request `id`, keeping any resource it made.
     fn settle<'js>(
         &self,
@@ -698,6 +755,12 @@ impl Host {
                         if let Some(entry) = state.fetches.get_mut(&fetch) {
                             entry.body = Some(Arc::new(tokio::sync::Mutex::new(body)));
                         }
+                    }
+                    Keep::Connection(conn, connection) => {
+                        state.connections.insert(conn, connection);
+                    }
+                    Keep::Stream(stream, entry) => {
+                        state.streams.insert(stream, entry);
                     }
                 }
             }
@@ -859,6 +922,12 @@ impl Host {
                     }
                 }
             }
+            "kps.abort" => {
+                let token = self.state.borrow_mut().aborts.remove(&id(&args, "seq"));
+                if let Some(token) = token {
+                    token.cancel();
+                }
+            }
             _ => {}
         }
     }
@@ -1008,6 +1077,7 @@ impl Host {
                     None => self.settle_soon(id, Err(unknown("fetch body"))),
                 }
             }
+            method if method.starts_with("kps.") => self.kps(id, method, &args, bytes),
             method if method.starts_with("storage.") => self.storage(id, method, &args, bytes),
             _ => self.settle_soon(
                 id,
@@ -1071,6 +1141,177 @@ impl Host {
         });
     }
 
+    fn kps(&self, id: u64, method: &str, args: &Json, bytes: Option<Bytes>) {
+        let seq = args.get("seq").and_then(Json::as_u64);
+        let reason = || reason_of(args.get("reason").unwrap_or(&Json::Null));
+        let connection = || {
+            self.state
+                .borrow()
+                .connections
+                .get(&id_of(args, "conn"))
+                .cloned()
+        };
+        let stream = || {
+            self.state
+                .borrow()
+                .streams
+                .get(&id_of(args, "stream"))
+                .cloned()
+        };
+        let next = || {
+            let mut state = self.state.borrow_mut();
+            state.next_id += 1;
+            state.next_id
+        };
+        match method {
+            "kps.dial" | "kps.openStream" => {
+                let addr = match KpsAddr::parse(&text(args, "addr")) {
+                    Ok(addr) => addr,
+                    Err(error) => return self.settle_soon(id, Err(error)),
+                };
+                let handle = next();
+                let sugar = method == "kps.openStream";
+                self.spawn_abortable(id, seq, async move {
+                    let connection = Arc::new(kps::dial(&addr).await?);
+                    if sugar {
+                        let stream = connection.open_stream().await?;
+                        let entry = KpsStream {
+                            stream,
+                            owned: Some(connection),
+                        };
+                        return Ok(Reply {
+                            value: Some(json!({"stream": handle})),
+                            bytes: None,
+                            keep: Some(Keep::Stream(handle, Arc::new(entry))),
+                        });
+                    }
+                    let remote = connection.remote_address();
+                    Ok(Reply {
+                        value: Some(json!({
+                            "conn": handle,
+                            "remoteAddress": {"ip": remote.ip().to_string(), "port": remote.port()},
+                        })),
+                        bytes: None,
+                        keep: Some(Keep::Connection(handle, connection)),
+                    })
+                });
+            }
+            "kps.open" | "kps.accept" => {
+                let Some(connection) = connection() else {
+                    return self.settle_soon(id, Err(unknown("KPS connection")));
+                };
+                let handle = next();
+                let accept = method == "kps.accept";
+                self.spawn_abortable(id, seq, async move {
+                    let stream = if accept {
+                        connection.accept_stream().await?
+                    } else {
+                        connection.open_stream().await?
+                    };
+                    let entry = KpsStream {
+                        stream,
+                        owned: None,
+                    };
+                    Ok(Reply {
+                        value: Some(json!({"stream": handle})),
+                        bytes: None,
+                        keep: Some(Keep::Stream(handle, Arc::new(entry))),
+                    })
+                });
+            }
+            "kps.send" => {
+                let sent = match connection() {
+                    Some(connection) => connection
+                        .send_datagram(bytes.unwrap_or_default())
+                        .map(|()| Reply::default()),
+                    None => Err(unknown("KPS connection")),
+                };
+                self.settle_soon(id, sent);
+            }
+            "kps.receive" => match connection() {
+                Some(connection) => self.spawn_abortable(id, seq, async move {
+                    Ok(Reply::bytes(connection.receive_datagram().await?))
+                }),
+                None => self.settle_soon(id, Err(unknown("KPS connection"))),
+            },
+            "kps.close" => {
+                let connection = self
+                    .state
+                    .borrow_mut()
+                    .connections
+                    .remove(&id_of(args, "conn"));
+                if let Some(connection) = connection {
+                    connection.close(reason());
+                }
+                self.settle_soon(id, Ok(Reply::default()));
+            }
+            "kps.closed" => match connection() {
+                Some(connection) => drop(self.spawn(id, async move {
+                    Ok(Reply::value(close_info(connection.closed().await)))
+                })),
+                None => self.settle_soon(id, Err(unknown("KPS connection"))),
+            },
+            _ => {
+                let Some(entry) = stream() else {
+                    return self.settle_soon(id, Err(unknown("KPS stream")));
+                };
+                let reason = reason();
+                let operation: std::pin::Pin<
+                    Box<dyn Future<Output = Result<Reply, Error>> + Send>,
+                > = match method {
+                    "kps.read" => Box::pin(async move {
+                        Ok(match entry.stream.read().await? {
+                            Some(bytes) => Reply::bytes(bytes),
+                            None => Reply::done(),
+                        })
+                    }),
+                    "kps.write" => Box::pin(async move {
+                        entry.stream.write(bytes.unwrap_or_default()).await?;
+                        Ok(Reply::default())
+                    }),
+                    "kps.closeWrite" => Box::pin(async move {
+                        entry.stream.close_write().await?;
+                        Ok(Reply::default())
+                    }),
+                    "kps.cancelRead" => Box::pin(async move {
+                        entry.stream.cancel_read(reason).await;
+                        Ok(Reply::default())
+                    }),
+                    "kps.resetWrite" => Box::pin(async move {
+                        entry.stream.reset_write(reason).await;
+                        Ok(Reply::default())
+                    }),
+                    "kps.closeStream" => {
+                        self.state
+                            .borrow_mut()
+                            .streams
+                            .remove(&id_of(args, "stream"));
+                        Box::pin(async move {
+                            entry.stream.close(reason).await;
+                            if let Some(connection) = &entry.owned {
+                                connection.close(Reason::default());
+                            }
+                            Ok(Reply::default())
+                        })
+                    }
+                    "kps.streamClosed" => Box::pin(async move {
+                        Ok(Reply::value(close_info(entry.stream.closed().await)))
+                    }),
+                    _ => {
+                        return self.settle_soon(
+                            id,
+                            Err(Error::new(
+                                ErrorCode::Unsupported,
+                                format!("no such capability: {method}"),
+                            )),
+                        );
+                    }
+                };
+                self.spawn(id, operation);
+            }
+        }
+    }
+
     fn storage(&self, id: u64, method: &str, args: &Json, bytes: Option<Bytes>) {
         let storage = self.storage.clone();
         let key = text(args, "key");
@@ -1125,6 +1366,10 @@ impl Host {
 
 fn args_id(args: &Json) -> u64 {
     id(args, "id")
+}
+
+fn id_of(args: &Json, key: &str) -> u64 {
+    id(args, key)
 }
 
 /// The response head a guest answered a call with.

@@ -4,6 +4,7 @@
 #[cfg(feature = "alloy")]
 mod alloy;
 mod fetch;
+mod kps;
 mod lifecycle;
 mod redirect;
 mod specifier;

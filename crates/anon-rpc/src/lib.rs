@@ -7,6 +7,7 @@ mod body;
 mod error;
 mod fetch;
 mod host;
+mod kps;
 mod log;
 mod specifier;
 mod tor;

@@ -52,7 +52,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Embedded workers
 
-`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:` or `http:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, storage, logs, config, readiness and failure.
+`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:` or `http:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, KPS, storage, logs, config, readiness and failure.
 
 ```rust,no_run
 use std::sync::Arc;
