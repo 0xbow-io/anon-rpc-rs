@@ -1259,7 +1259,15 @@
     } else {
       out = {};
       seen.set(v, out);
-      for (const k of Object.keys(v)) out[k] = deepClone(v[k], seen);
+      // Defined, not assigned, so a `__proto__` key stays an own property.
+      for (const k of Object.keys(v)) {
+        Object.defineProperty(out, k, {
+          value: deepClone(v[k], seen),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
       return out;
     }
     seen.set(v, out);

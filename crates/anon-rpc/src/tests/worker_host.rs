@@ -570,6 +570,20 @@ async fn delivers_config_values_intact() {
 }
 
 #[tokio::test]
+async fn structured_clone_keeps_a_proto_key_as_its_own() {
+    let guest = guest(&serving(
+        r#"() => {
+  const copy = structuredClone(JSON.parse('{"__proto__": {"inherited": true}}'));
+  return JSON.stringify([Object.keys(copy), Object.getPrototypeOf(copy) === Object.prototype]);
+}"#,
+    ));
+    assert_eq!(
+        ask(&guest.worker, "http://x.invalid/").await,
+        r#"[["__proto__"],true]"#
+    );
+}
+
+#[tokio::test]
 async fn logs_carry_every_log_arg() {
     let guest = guest(
         r#"
