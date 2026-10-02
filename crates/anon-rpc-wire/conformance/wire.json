@@ -1,0 +1,141 @@
+{
+  "description": "Conformance cases for every type of the wire catalog. Each codec decodes every valid case and encodes the result back to JSON equal to the case, comparing numbers by value and objects without regard to field order; it refuses every invalid case.",
+  "types": {
+    "Redirect": {
+      "valid": [
+        { "name": "follow", "json": "follow" },
+        { "name": "manual", "json": "manual" },
+        { "name": "error", "json": "error" }
+      ],
+      "invalid": [
+        { "name": "uppercase", "json": "FOLLOW" },
+        { "name": "unknown", "json": "loop" },
+        { "name": "not a string", "json": 1 }
+      ]
+    },
+    "LogLevel": {
+      "valid": [
+        { "name": "debug", "json": "debug" },
+        { "name": "info", "json": "info" },
+        { "name": "warn", "json": "warn" },
+        { "name": "error", "json": "error" }
+      ],
+      "invalid": [
+        { "name": "unknown", "json": "fatal" },
+        { "name": "null", "json": null }
+      ]
+    },
+    "AnonRpcValue": {
+      "valid": [
+        { "name": "null", "json": null },
+        { "name": "true", "json": true },
+        { "name": "false", "json": false },
+        { "name": "integer", "json": 42 },
+        { "name": "fraction", "json": -1.5 },
+        { "name": "string", "json": "text" },
+        { "name": "empty string", "json": "" },
+        { "name": "bytes", "json": { "bytes": "AAEC/w==" } },
+        { "name": "empty bytes", "json": { "bytes": "" } },
+        { "name": "array", "json": [1, "a", null, [true]] },
+        { "name": "empty array", "json": [] },
+        { "name": "map in insertion order", "json": { "map": [["b", 1], ["a", { "bytes": "AQ==" }]] } },
+        { "name": "empty map", "json": { "map": [] } },
+        { "name": "map key that looks like a tag", "json": { "map": [["bytes", "plain"], ["map", null]] } },
+        { "name": "nested", "json": { "map": [["list", [{ "map": [["deep", [1, 2]]] }]]] } }
+      ],
+      "invalid": [
+        { "name": "untagged object", "json": { "a": 1 } },
+        { "name": "empty object", "json": {} },
+        { "name": "two tags", "json": { "bytes": "", "map": [] } },
+        { "name": "unknown tag", "json": { "undefined": true } },
+        { "name": "bytes not base64", "json": { "bytes": "***" } },
+        { "name": "bytes not a string", "json": { "bytes": 1 } },
+        { "name": "map not an array", "json": { "map": {} } },
+        { "name": "map entry without a value", "json": { "map": [["k"]] } },
+        { "name": "map key not a string", "json": { "map": [[1, 2]] } }
+      ]
+    },
+    "LogArg": {
+      "valid": [
+        { "name": "string", "json": "text" },
+        { "name": "integer", "json": 2 },
+        { "name": "fraction", "json": 0.25 },
+        { "name": "bool", "json": false },
+        { "name": "null", "json": null },
+        { "name": "undefined", "json": { "undefined": true } },
+        { "name": "NaN", "json": { "number": "NaN" } },
+        { "name": "infinity", "json": { "number": "Infinity" } },
+        { "name": "negative infinity", "json": { "number": "-Infinity" } },
+        { "name": "bytes", "json": { "bytes": "AQID" } },
+        { "name": "array", "json": ["x", [1, { "undefined": true }]] },
+        { "name": "object in order", "json": { "object": [["k", { "undefined": true }], ["a", null], ["n", { "number": "NaN" }]] } },
+        { "name": "empty object", "json": { "object": [] } }
+      ],
+      "invalid": [
+        { "name": "finite number as a tag", "json": { "number": "1" } },
+        { "name": "undefined false", "json": { "undefined": false } },
+        { "name": "map tag", "json": { "map": [] } },
+        { "name": "untagged object", "json": { "k": "v" } },
+        { "name": "object entry without a value", "json": { "object": [["k"]] } },
+        { "name": "bytes not base64", "json": { "bytes": "!!" } }
+      ]
+    },
+    "LogEntry": {
+      "valid": [
+        { "name": "entry", "json": { "level": "warn", "args": ["a", { "undefined": true }, { "bytes": "AA==" }] } },
+        { "name": "no arguments", "json": { "level": "info", "args": [] } }
+      ],
+      "invalid": [
+        { "name": "unknown level", "json": { "level": "loud", "args": [] } },
+        { "name": "no arguments field", "json": { "level": "info" } },
+        { "name": "unknown field", "json": { "level": "info", "args": [], "time": 1 } },
+        { "name": "invalid argument", "json": { "level": "info", "args": [{ "k": 1 }] } }
+      ]
+    },
+    "TorInit": {
+      "valid": [
+        { "name": "defaults", "json": {} },
+        { "name": "both directories", "json": { "state_dir": "/data/tor-state", "cache_dir": "/cache/tor-cache" } }
+      ],
+      "invalid": [
+        { "name": "unknown field", "json": { "state": "/data" } },
+        { "name": "directory not a string", "json": { "cache_dir": 1 } }
+      ]
+    },
+    "RequestHead": {
+      "valid": [
+        { "name": "url only", "json": { "url": "https://rpc.example/" } },
+        { "name": "every field", "json": { "method": "POST", "url": "https://rpc.example/v1", "headers": [["x-a", "1"], ["x-b", "2"], ["x-a", "3"]], "redirect": "manual" } },
+        { "name": "empty headers", "json": { "url": "https://rpc.example/", "headers": [] } }
+      ],
+      "invalid": [
+        { "name": "no url", "json": { "method": "GET" } },
+        { "name": "header without a value", "json": { "url": "https://rpc.example/", "headers": [["x-a"]] } },
+        { "name": "header value not a string", "json": { "url": "https://rpc.example/", "headers": [["x-a", 1]] } },
+        { "name": "unknown redirect", "json": { "url": "https://rpc.example/", "redirect": "loop" } },
+        { "name": "unknown field", "json": { "url": "https://rpc.example/", "body": "" } }
+      ]
+    },
+    "ResponseHead": {
+      "valid": [
+        { "name": "repeated fields in order", "json": { "status": 200, "headers": [["set-cookie", "a=1"], ["content-type", "text/plain"], ["set-cookie", "b=2"]], "url": "https://rpc.example/final", "body": 7 } },
+        { "name": "no url", "json": { "status": 204, "headers": [], "url": null, "body": 1 } }
+      ],
+      "invalid": [
+        { "name": "status not a number", "json": { "status": "200", "headers": [], "url": null, "body": 1 } },
+        { "name": "no body", "json": { "status": 200, "headers": [], "url": null } },
+        { "name": "unknown field", "json": { "status": 200, "headers": [], "url": null, "body": 1, "ok": true } }
+      ]
+    },
+    "Failure": {
+      "valid": [
+        { "name": "failure", "json": { "code": "closed", "message": "worker closed" } },
+        { "name": "worker code", "json": { "code": "internal-error", "message": "no chain", "worker_code": "unsupported-chain" } }
+      ],
+      "invalid": [
+        { "name": "no message", "json": { "code": "closed" } },
+        { "name": "code not a string", "json": { "code": 2, "message": "m" } }
+      ]
+    }
+  }
+}

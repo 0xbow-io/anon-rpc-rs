@@ -1,0 +1,16 @@
+[package]
+name = "anon-rpc-wire"
+version.workspace = true
+description = "The JSON that crosses anon-rpc's native bindings, and the catalog its lanes are generated from"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anon-rpc = { path = "../anon-rpc" }
+base64 = "0.22"
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

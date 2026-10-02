@@ -304,6 +304,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-wire"
+version = "0.1.0"
+dependencies = [
+ "anon-rpc",
+ "base64 0.22.1",
+ "http",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ark-ff"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/anon-rpc",
+    "crates/anon-rpc-wire",
     "xtask",
 ]
 exclude = ["third_party/arti-client"]
