@@ -1,5 +1,8 @@
 name: ci
 
+# The checks every pull request and push to main runs: lints, type checks,
+# unit tests and the generated-file check, on Linux only. The platform
+# builds, emulators and end-to-end tests run on demand in platforms.yml.
 on:
   push:
     branches: [main]
@@ -13,12 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  js:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: impl
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -26,34 +26,23 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: impl/package-lock.json
+          cache-dependency-path: |
+            impl/package-lock.json
+            packages/react-native/package-lock.json
 
-      # Foundry: anvil for the site smoke test's local chain.
-      - uses: foundry-rs/foundry-toolchain@v1
+      - run: npm --prefix impl ci
 
-      # The site smoke test deploys its specifier with anon-rpc-specifier.
-      - uses: Swatinem/rust-cache@v2
+      # Builds every workspace, the site included, then type-checks them.
+      - run: npm --prefix impl run typecheck
 
-      - run: npm ci
+      # The browser-harness unit suite (node --test).
+      - run: npm --prefix impl/browser-harness test
 
-      - run: npm run typecheck
+      - run: npm --prefix packages/react-native ci
 
-      # Chromium first: the site smoke test, the harness e2e and the browser-
-      # extension e2e all drive it. That last one needs the FULL chromium build
-      # rather than playwright's default chromium-headless-shell, which has no
-      # extension support — installing "chromium" brings both.
-      - run: npx playwright install --with-deps chromium
-
-      # Workspace tests: browser-harness unit suite (node --test), the
-      # browser-extension e2e and the demo-extension test (both load a real
-      # unpacked MV3 extension into Chromium), and the site smoke test
-      # (built demo bundle driven against anvil).
-      - run: npm test
-
-      # Browser e2e: builds all workspaces, boots the in-process kps echo
-      # peer (@kpstreams/server), and drives headless Chromium — including
-      # real WebRTC to 127.0.0.1 and IndexedDB persistence across reloads.
-      - run: npm run test:e2e
+      # Typecheck, then the JavaScript tests over a fake native module. The
+      # web entry's types come from the browser harness built above.
+      - run: npm --prefix packages/react-native run test:unit
 
   rust:
     runs-on: ubuntu-latest
@@ -76,68 +65,9 @@ jobs:
 
       - run: cargo test -p anon-rpc --features alloy --locked
 
-      # Builds the packaged crate against unpatched crates.io arti-client.
-      - run: cargo package -p anon-rpc --locked
-
       - uses: foundry-rs/foundry-toolchain@v1
 
       - run: forge test --root crates/anon-rpc-specifier/contract
-
-  swift:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
-
-      - run: packages/swift/build-xcframework.sh
-
-      # The live Tor tests are skipped here and run in tor-live.yml.
-      - run: swift test --package-path packages/swift
-
-  kotlin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: "8.14.4"
-
-      - uses: Swatinem/rust-cache@v2
-
-      # Host JVM unit tests: Gradle builds the host C ABI library and its
-      # JNI adapter. The device and live tests run in tor-live.yml.
-      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
-
-  node:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: packages/node/package-lock.json
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: npm --prefix packages/node ci
-
-      # Builds the add-on with napi, then runs node --test; the live tests
-      # are skipped without ANON_RPC_LIVE=1.
-      - run: npm --prefix packages/node test
 
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
@@ -146,7 +76,7 @@ jobs:
   # bindings come from ffigen through Flutter and the fixtures from the
   # impl/ workers' builds.
   generated:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -161,6 +91,9 @@ jobs:
         with:
           flutter-version: 3.47.5
 
+      # ffigen parses the C header with libclang.
+      - run: sudo apt-get install -y libclang-dev
+
       # forge builds the specifier contract's artifact.
       - uses: foundry-rs/foundry-toolchain@v1
 
@@ -171,176 +104,7 @@ jobs:
       - run: flutter pub get
         working-directory: packages/flutter
 
+      - run: flutter analyze
+        working-directory: packages/flutter
+
       - run: cargo xtask generate --check
-
-  flutter:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.5
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: flutter pub get
-        working-directory: packages/flutter
-
-      # The build hook compiles the C ABI for the host; the tests run
-      # against it.
-      - run: flutter test
-        working-directory: packages/flutter
-
-  react-native:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            impl/package-lock.json
-            packages/react-native/package-lock.json
-
-      # The web entry's types come from the built browser harness.
-      - run: npm --prefix impl ci
-
-      - run: npm --prefix impl/browser-harness run build
-
-      - run: npm --prefix packages/react-native ci
-
-      # Typecheck, then the JavaScript tests over a fake native module.
-      - run: npm --prefix packages/react-native run test:unit
-
-  # The example app runs its cases through the real module on a simulator;
-  # the live Tor case runs only by hand (ANON_RPC_LIVE=1).
-  react-native-ios:
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            impl/package-lock.json
-            packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-
-      - run: npm --prefix impl ci
-
-      - run: npm --prefix impl/browser-harness run build
-
-      - run: npm --prefix packages/react-native ci
-
-      # The Swift SDK and its xcframework, which the package bundles.
-      - run: npm --prefix packages/react-native run build:native -- ios
-
-      - run: npm --prefix packages/react-native/example ci
-
-      - run: npx expo prebuild --clean --no-install --platform ios
-        working-directory: packages/react-native/example
-
-      - run: pod install
-        working-directory: packages/react-native/example/ios
-
-      - id: simulator
-        run: |
-          udid=$(xcrun simctl list devices available --json |
-            jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl boot "$udid"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
-      - run: >-
-          xcodebuild -workspace AnonRpcExample.xcworkspace -scheme AnonRpcExample
-          -configuration Debug -sdk iphonesimulator
-          -destination "id=${{ steps.simulator.outputs.udid }}"
-          -derivedDataPath build/DerivedData build
-        working-directory: packages/react-native/example/ios
-
-      - run: >-
-          node check.mjs ios
-          ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app
-          ${{ steps.simulator.outputs.udid }}
-        working-directory: packages/react-native/example
-
-  react-native-android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            impl/package-lock.json
-            packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
-
-      # The NDK that the Kotlin SDK and React Native pin; the runner image
-      # carries other versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"'
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: rustup target add x86_64-linux-android
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
-
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: "8.14.4"
-
-      - run: npm --prefix impl ci
-
-      - run: npm --prefix impl/browser-harness run build
-
-      - run: npm --prefix packages/react-native ci
-
-      # The Kotlin SDK and its C ABI, which the package bundles, for the
-      # emulator's ABI only.
-      - run: npm --prefix packages/react-native run build:native -- android
-        env:
-          ANON_RPC_ABIS: x86_64
-
-      - run: npm --prefix packages/react-native/example ci
-
-      - run: npx expo prebuild --clean --no-install --platform android
-        working-directory: packages/react-native/example
-
-      - run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
-        working-directory: packages/react-native/example/android
-
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
-            sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          working-directory: packages/react-native/example
-          script: node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
