@@ -14,3 +14,8 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
 [patch.crates-io]
 arti-client = { path = "third_party/arti-client" }
+
+# Arti parses and verifies the Tor directory in Rust. Unoptimized, a warm
+# bootstrap takes about ten times as long.
+[profile.dev.package."*"]
+opt-level = 1
