@@ -56,7 +56,6 @@ pub(crate) struct TorError {
 }
 
 impl TorError {
-    #[cfg(test)]
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -126,6 +125,41 @@ impl Tor for TorClient<PreferredRuntime> {
     }
 }
 
+/// A route without Tor, over the plain network.
+pub(crate) struct Plain;
+
+impl Tor for Plain {
+    fn isolated(&self) -> Arc<dyn Tor> {
+        Arc::new(Plain)
+    }
+
+    fn bootstrap(&self) -> BoxFuture<'_, Result<(), TorError>> {
+        futures_util::future::ok(()).boxed()
+    }
+
+    fn bootstrap_events(&self) -> BoxStream<'static, String> {
+        futures_util::stream::empty().boxed()
+    }
+
+    fn connect(&self, host: String, port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>> {
+        async move {
+            let network = |message: String| TorError::new(ErrorCode::NetworkError, message);
+            let addresses = tokio::net::lookup_host((host.as_str(), port))
+                .await
+                .map_err(|e| network(format!("cannot resolve the destination: {e}")))?;
+            let mut failure = None;
+            for address in addresses {
+                match tokio::net::TcpStream::connect(address).await {
+                    Ok(stream) => return Ok(Box::new(stream) as Box<dyn Io>),
+                    Err(e) => failure = Some(network(e.to_string())),
+                }
+            }
+            Err(failure.unwrap_or_else(|| network("the destination has no address".to_owned())))
+        }
+        .boxed()
+    }
+}
+
 /// One Tor client and the workers using it.
 pub(crate) struct SharedClient {
     tor: Arc<dyn Tor>,
@@ -144,7 +178,6 @@ static CLIENTS: LazyLock<Mutex<HashMap<TorConfig, Weak<SharedClient>>>> =
     LazyLock::new(Mutex::default);
 
 impl SharedClient {
-    #[cfg(test)]
     pub(crate) fn new(tor: Arc<dyn Tor>) -> Arc<Self> {
         Arc::new(Self {
             tor,

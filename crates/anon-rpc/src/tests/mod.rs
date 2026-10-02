@@ -6,6 +6,7 @@ mod alloy;
 mod fetch;
 mod lifecycle;
 mod redirect;
+mod worker_host;
 
 use std::{
     convert::Infallible,

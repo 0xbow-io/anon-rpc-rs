@@ -15,11 +15,14 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use crate::{
     Body, Error, LogEntry, TorConfig,
     fetch::{self, Pool},
+    host::Guest,
     log::LogQueue,
-    tor::{SharedClient, Tor},
+    tor::{Plain, SharedClient, Tor},
 };
 
-/// An anon-rpc worker's `fetch` for an existing HTTP client, Tor-anonymized.
+/// An anon-rpc worker's `fetch` for an existing HTTP client: Tor-anonymized
+/// from [`AnonRpcWorker::tor`], or served by a sandboxed worker bundle from
+/// [`AnonRpcWorker::from_bundle`].
 ///
 /// Each Tor worker is its own isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Clones share one
@@ -54,6 +57,8 @@ pub(crate) struct Shared {
     pub(crate) logs: LogQueue,
     pub(crate) pool: Pool,
     pub(crate) tls: Arc<ClientConfig>,
+    /// The sandboxed guest that serves an embedded worker's fetches.
+    guest: Option<Guest>,
 }
 
 /// How a ready worker reaches the network.
@@ -80,19 +85,38 @@ impl AnonRpcWorker {
         )
     }
 
+    /// A worker over the plain network, for the worker host's own requests,
+    /// which keeps no log.
+    pub(crate) fn plain() -> AnonRpcWorker {
+        let shared = Shared::new(fetch::worker_tls(&fetch::TLS), None);
+        shared.logs.close(Error::closed());
+        let client = SharedClient::new(Arc::new(Plain));
+        tokio::spawn(shared.clone().boot(async { Ok(client) }));
+        Self::with_shared(shared)
+    }
+
     pub(crate) fn start<F>(client: F, tls: Arc<ClientConfig>) -> AnonRpcWorker
     where
         F: Future<Output = Result<Arc<SharedClient>, Error>> + Send + 'static,
     {
-        let shared = Shared::new(tls);
+        let shared = Shared::new(tls, None);
         tokio::spawn(shared.clone().boot(client));
+        Self::with_shared(shared)
+    }
+
+    pub(crate) fn with_shared(shared: Arc<Shared>) -> AnonRpcWorker {
         AnonRpcWorker {
             handle: Arc::new(Handle { shared }),
         }
     }
 
-    /// Wait until the worker is ready for traffic: until Tor has
-    /// bootstrapped. After a failure every caller receives the same error.
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.handle.shared
+    }
+
+    /// Wait until the worker is ready for traffic: until Tor has bootstrapped,
+    /// or an embedded worker has called `signalReady()`. After a failure every
+    /// caller receives the same error.
     pub async fn ready(&self) -> Result<(), Error> {
         self.handle.shared.ready().await
     }
@@ -100,16 +124,23 @@ impl AnonRpcWorker {
     /// Send `request` and return the response once its headers arrive, with
     /// a body that streams the rest.
     ///
-    /// The request goes over Tor: a call made before the worker is ready
+    /// A Tor worker sends it over Tor: a call made before the worker is ready
     /// waits for it, and redirects follow the [`Redirect`](crate::Redirect)
-    /// extension on the request. Dropping the returned future cancels the
-    /// transfer.
+    /// extension on the request. An embedded worker queues it as a call for
+    /// the worker, which may accept it before it is ready. Dropping the
+    /// returned future cancels the transfer.
     pub async fn fetch(&self, request: Request<Body>) -> Result<Response<Body>, Error> {
         let shared = &self.handle.shared;
+        let response = async {
+            match &shared.guest {
+                Some(guest) => guest.fetch(shared, request).await,
+                None => fetch::fetch(shared, request).await,
+            }
+        };
         tokio::select! {
             biased;
             () = shared.terminated.cancelled() => Err(shared.terminal_error()),
-            response = fetch::fetch(shared, request) => response,
+            response = response => response,
         }
     }
 
@@ -151,7 +182,7 @@ impl tower_service::Service<Request<Body>> for AnonRpcWorker {
 }
 
 impl Shared {
-    fn new(tls: Arc<ClientConfig>) -> Arc<Self> {
+    pub(crate) fn new(tls: Arc<ClientConfig>, guest: Option<Guest>) -> Arc<Self> {
         Arc::new(Shared {
             terminated: CancellationToken::new(),
             terminal: OnceLock::new(),
@@ -160,6 +191,7 @@ impl Shared {
             logs: LogQueue::new(),
             pool: Pool::default(),
             tls,
+            guest,
         })
     }
 

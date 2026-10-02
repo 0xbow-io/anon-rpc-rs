@@ -50,6 +50,16 @@ let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false
 let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 ```
 
+## Embedded workers
+
+`AnonRpcWorker::from_bundle` runs a worker bundle you already hold in an embedded QuickJS sandbox that implements the specification's capability API: calls, logs, config, readiness and failure. It serves the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
+
+- `BundleInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
+- The worker's own `fetch` uses the plain network.
+- A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
+- The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
+- A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.
+
 ## Isolation
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
@@ -78,7 +88,7 @@ opt-level = 1
 
 ## Logs
 
-`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. Up to 1,000 undelivered entries are kept, and the oldest are dropped first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
+`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close, and an embedded worker's own logs. Up to 1,000 undelivered entries are kept, and the oldest are dropped first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
 
 ## Obsolete Tor software
 

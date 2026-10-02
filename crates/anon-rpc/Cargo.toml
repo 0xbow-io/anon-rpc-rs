@@ -11,7 +11,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-alloy = ["dep:alloy-json-rpc", "dep:alloy-transport", "dep:serde_json"]
+alloy = ["dep:alloy-json-rpc", "dep:alloy-transport"]
 
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }
@@ -20,14 +20,16 @@ arti-client = { version = "=0.46.0", default-features = false, features = ["toki
 bytes = "1"
 dirs = "7"
 futures-util = { version = "0.3", default-features = false }
+getrandom = "0.3"
 http = "1"
 http-body = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+rquickjs = "0.14.0"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-serde_json = { version = "1", optional = true }
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = "0.7"
 tor-rtcompat = "0.46.0"
@@ -35,6 +37,11 @@ tower-service = "0.3"
 tracing = "0.1"
 url = "2"
 webpki-roots = "1"
+
+# rquickjs bundles QuickJS bindings for desktop targets only; generate them
+# for the mobile ones.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+rquickjs = { version = "0.14.0", features = ["bindgen"] }
 
 [dev-dependencies]
 alloy-rpc-client = "2"

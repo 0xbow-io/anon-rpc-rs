@@ -56,6 +56,24 @@ impl Body {
         }
     }
 
+    /// A body read from `stream`, whose errors keep their codes.
+    pub(crate) fn from_errors<S>(stream: S) -> Self
+    where
+        S: Stream<Item = Result<Bytes, Error>> + Send + 'static,
+    {
+        Self {
+            kind: Kind::Stream(StreamBody::new(stream.map_ok(Frame::data)).boxed_unsync()),
+        }
+    }
+
+    /// The bytes of a whole-buffer body, or the body itself when it streams.
+    pub(crate) fn into_full(self) -> Result<Bytes, Self> {
+        match self.kind {
+            Kind::Full(bytes) => Ok(bytes.unwrap_or_default()),
+            kind => Err(Self { kind }),
+        }
+    }
+
     pub(crate) fn incoming(body: hyper::body::Incoming, termination: Termination) -> Self {
         Self {
             kind: Kind::Incoming { body, termination },

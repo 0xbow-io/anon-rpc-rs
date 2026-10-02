@@ -48,14 +48,38 @@ impl ErrorCode {
             Self::InternalError => "internal-error",
         }
     }
+
+    /// The code spelled `code`, if it is one of the specification's.
+    pub(crate) fn parse(code: &str) -> Option<Self> {
+        [
+            Self::Cancelled,
+            Self::Closed,
+            Self::Reset,
+            Self::Timeout,
+            Self::NetworkError,
+            Self::ProtocolError,
+            Self::Unsupported,
+            Self::TooLarge,
+            Self::QueueFull,
+            Self::PermissionDenied,
+            Self::InternalError,
+        ]
+        .into_iter()
+        .find(|c| c.as_str() == code)
+    }
 }
 
 /// An `anon-rpc` failure: a machine-readable [`ErrorCode`] and a
-/// human-readable message that never contains request or response content.
+/// human-readable message.
+///
+/// Messages the host generates never contain request or response content. A
+/// failure a worker reports carries the worker's own message, which is
+/// untrusted application data.
 #[derive(Clone, Debug)]
 pub struct Error {
     code: ErrorCode,
     message: Arc<str>,
+    worker_code: Option<Arc<str>>,
 }
 
 impl Error {
@@ -63,6 +87,19 @@ impl Error {
         Self {
             code,
             message: message.into(),
+            worker_code: None,
+        }
+    }
+
+    /// A failure a worker reported, through `signalFailed` or by failing a
+    /// call, with the worker's code when it gave one.
+    pub(crate) fn worker(code: Option<&str>, message: impl Into<Arc<str>>) -> Self {
+        Self {
+            code: code
+                .and_then(ErrorCode::parse)
+                .unwrap_or(ErrorCode::InternalError),
+            message: message.into(),
+            worker_code: code.map(Arc::from),
         }
     }
 
@@ -73,6 +110,13 @@ impl Error {
     /// The reason for the failure.
     pub fn code(&self) -> ErrorCode {
         self.code
+    }
+
+    /// The code a worker gave when it failed, as it gave it, such as
+    /// `"unsupported-chain"`. [`code`](Self::code) is the matching
+    /// specification code, or [`ErrorCode::InternalError`] when there is none.
+    pub fn worker_code(&self) -> Option<&str> {
+        self.worker_code.as_deref()
     }
 }
 
