@@ -4,7 +4,7 @@
 // §6 isolation (Web Worker inside a null-origin sandboxed iframe), implement the
 // capability API for the worker, and expose `fetch` to the host.
 
-import type { WorkerInit, AnonFetchResponse, LogEntry } from "../spec-types.js";
+import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
 import { readSpecifier, fetchAndVerifyBundle } from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
@@ -27,6 +27,21 @@ declare const __IFRAME_BOOT_SRC__: string;
  * bounded amount of garbage rather than an unbounded amount.
  */
 const LOG_RETENTION = 1000;
+
+/** The tor-js worker's specifier contract, on mainnet (adopters.json5). */
+const TOR_JS_SPECIFIER = "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e";
+
+/** What `AnonRpcWorker.tor` takes. */
+export type TorInit = {
+  /**
+   * The KPS gateways tor-js relays Tor traffic through, as
+   * `<ip>:<port>:<certhash>`. Required: there is no default gateway.
+   */
+  gateways: string[];
+  /** Reads the tor-js specifier contract, as `preExisting.rpcProvider`. */
+  rpcProvider: RpcProvider;
+  iframeUrl?: string;
+};
 
 type CallRecord = {
   callId: number;
@@ -67,6 +82,19 @@ export class AnonRpcWorker {
   #failure?: unknown;
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
+
+  /**
+   * A worker running tor-js, the Tor client compiled to WebAssembly, whose
+   * traffic leaves through `gateways`.
+   */
+  static tor({ gateways, rpcProvider, iframeUrl }: TorInit): AnonRpcWorker {
+    return new AnonRpcWorker({
+      address: TOR_JS_SPECIFIER,
+      config: { gateways },
+      iframeUrl,
+      preExisting: { rpcProvider },
+    });
+  }
 
   constructor(init: WorkerInit) {
     this.#init = init;

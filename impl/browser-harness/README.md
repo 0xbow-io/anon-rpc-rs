@@ -59,6 +59,28 @@ const res = await worker.fetch("https://rpc.example/", {
 worker.close(); // tears down the iframe and worker
 ```
 
+### Tor
+
+`AnonRpcWorker.tor` starts the tor-js worker, a Tor client compiled to
+WebAssembly, from its specifier on mainnet:
+
+```ts
+const worker = AnonRpcWorker.tor({
+  // Required: the KPS gateways that relay Tor traffic, as
+  // "<ip>:<port>:<certhash>". There is no default gateway.
+  gateways: ["170.64.236.147:12298:uEiBHwUMNRTetrbqScahm81Di57Xv2OphNrx-CurJGOq3ww"],
+  rpcProvider,
+  // iframeUrl: optional, as for the constructor.
+});
+```
+
+It is `new AnonRpcWorker({ address: <tor-js specifier>, config: { gateways },
+iframeUrl, preExisting: { rpcProvider } })`. The gateway above is a
+demonstration relay of limited capacity; run your own for anything real.
+Native platforms run no WebAssembly, so their packages construct Tor
+differently: the Rust crate, Swift, Kotlin, React Native, Flutter and Node
+packages use a native Tor client through their own `tor` constructor.
+
 ### Collecting the worker's logs
 
 A worker's §13 `log` calls go to the console unless you collect them. Pull them
