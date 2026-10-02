@@ -12,6 +12,9 @@ repository.workspace = true
 
 [features]
 alloy = ["dep:alloy-json-rpc", "dep:alloy-transport"]
+# A direct-TCP route for other crates' hermetic tests. Never enabled by a
+# shipped build.
+test-route = []
 
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }

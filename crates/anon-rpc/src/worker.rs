@@ -85,6 +85,21 @@ impl AnonRpcWorker {
         )
     }
 
+    /// A worker that connects straight to each origin over TCP, for other
+    /// crates' hermetic tests. It is never anonymous.
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn direct_for_tests() -> AnonRpcWorker {
+        Self::start(
+            async {
+                Ok(SharedClient::new(Arc::new(Plain {
+                    allow_private: true,
+                })))
+            },
+            fetch::worker_tls(&fetch::TLS),
+        )
+    }
+
     /// A worker over the plain network, for the worker host's own requests,
     /// which keeps no log. Unless `allow_private` is set, it reaches only
     /// globally routable addresses.
