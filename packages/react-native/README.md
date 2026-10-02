@@ -6,6 +6,13 @@ Requires React Native 0.81 or later with the New Architecture. Expo apps need a 
 
 ## Setup
 
+The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+
+```ini
+@0xbow-io:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
 1. Add `@0xbow-io/anon-rpc-rs-react-native` to the app, and its config plugin to `app.json`: `"plugins": ["@0xbow-io/anon-rpc-rs-react-native"]`.
 2. Run `npx expo prebuild`, then build as usual.
 

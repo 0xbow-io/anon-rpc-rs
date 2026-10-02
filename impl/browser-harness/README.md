@@ -24,8 +24,14 @@ The harness:
 
 ## Install
 
+The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+
+```ini
+@0xbow-io:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
 ```sh
-npm config set @0xbow-io:registry https://npm.pkg.github.com
 npm install @0xbow-io/anon-rpc-rs-browser-harness
 ```
 
@@ -137,8 +143,8 @@ all of that.
 ## Notes
 
 - Browser-only: the isolation model is a null-origin iframe and the KPS
-  transport runs over WebRTC. A native/Node harness would be a separate
-  package.
+  transport runs over WebRTC. Node applications use
+  [`@0xbow-io/anon-rpc-rs-node`](../../packages/node/) instead.
 - The worker-facing capability API (`anonRpcWorker`) and all conformance
   requirements are defined in the
   [specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md).

@@ -28,8 +28,15 @@ and a packaged page to load into it.
 
 ## Install
 
+The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+
+```ini
+@0xbow-io:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
 ```sh
-npm i @0xbow-io/anon-rpc-rs-browser-extension-harness
+npm install @0xbow-io/anon-rpc-rs-browser-extension-harness
 ```
 
 Copy the packaged assets into your extension — **from your build script, not

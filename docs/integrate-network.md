@@ -139,7 +139,7 @@ anon-rpc-specifier publish --bundle dist/worker.js \
   --resolver https://example.org/worker.js --github --chain-id 1 --verify sourcify
 ```
 
-`publish` hashes the bundle, checks that each resolver (`https:` URLs and
+`publish` hashes the bundle, checks that each resolver (`http:` and `https:` URLs and
 `kps:` resolver strings) serves the pinned bytes *before* spending gas, checks
 that the balance covers the estimated cost, deploys, reads the contract back,
 and verifies the source. Deployment is ~1.1M gas. `--github` also publishes

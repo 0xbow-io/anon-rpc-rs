@@ -17,10 +17,14 @@ Otherwise, read on to learn how to use the provided harness.
 
 ## Install
 
-The package is published to GitHub Packages, so point the `@0xbow-io` scope at that registry first:
+The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+
+```ini
+@0xbow-io:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
 
 ```sh
-npm config set @0xbow-io:registry https://npm.pkg.github.com
 npm install @0xbow-io/anon-rpc-rs-browser-harness
 ```
 

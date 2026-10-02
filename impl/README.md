@@ -1,7 +1,7 @@
 # anon-rpc prototype
 
 A working prototype of the [anon-rpc](../SPEC.md) harness and a conforming
-worker, as two npm workspaces:
+worker, as six npm workspaces:
 
 - [browser-harness/](browser-harness/) — the wallet-side runtime (the §3.1
   conformance target), published as
@@ -15,6 +15,13 @@ worker, as two npm workspaces:
 - [test-worker/](test-worker/) — the worker the e2e drives: exercises the
   wider capability surface (KPS routing, persistent storage) on top of the
   passthrough behaviour.
+- [browser-extension-harness/](browser-extension-harness/) — the browser
+  harness packaged for MV3 browser extensions, published as
+  [`@0xbow-io/anon-rpc-rs-browser-extension-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-extension-harness).
+- [demo-extension/](demo-extension/) — the balance-watcher demo built as an
+  MV3 extension on that package.
+- [site/](site/) — the GitHub Pages site, a landing page and a live
+  balance-watcher demo of the browser harness.
 
 The on-chain half of §4, the `WorkerSpecifier` reference contract and the
 `anon-rpc-specifier` tool that publishes a worker with it, lives in
@@ -87,8 +94,8 @@ All commands below are run from this `impl/` directory.
 ## Build & test
 
 ```sh
-npm install            # installs both workspaces
-npm run build          # browser-harness/dist (host.js + types) + passthrough-worker/dist/passthrough-worker.js
+npm install            # installs every workspace
+npm run build          # builds every workspace: the harnesses, the worker bundles, the demo extension and the site
 npm run typecheck      # tsc --noEmit in each workspace
 npm test               # unit tests (node --test): protocol, call queue, request normalization, specifier, worker API
 npm run test:e2e       # builds, starts the in-process kps echo peer, drives headless Chromium

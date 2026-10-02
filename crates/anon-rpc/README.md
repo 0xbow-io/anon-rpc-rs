@@ -87,9 +87,9 @@ worker.ready().await?;
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
 - A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.
 
-## Swift and Kotlin
+## Platform packages
 
-The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/swift) and the [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin) bring `AnonRpcWorker` to iOS, macOS and Android through this crate's C ABI, `anon-rpc-c-abi`.
+The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/swift), the [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin) and the [Flutter package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/flutter) bring `AnonRpcWorker` to iOS, macOS and Android through this crate's C ABI, `anon-rpc-c-abi`. The [Node package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/node) binds the crate through a Node-API add-on.
 
 ## Isolation
 
