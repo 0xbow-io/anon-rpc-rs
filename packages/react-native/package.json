@@ -25,7 +25,8 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "tsc --noEmit && jest",
     "test": "npm run test:unit && node test/web-resolution.mjs",
-    "build:native": "sh scripts/build-native.sh"
+    "build:native": "sh scripts/build-native.sh",
+    "package": "sh scripts/build-native.sh && node scripts/pack.mjs"
   },
   "codegenConfig": {
     "name": "AnonRpcSpec",
