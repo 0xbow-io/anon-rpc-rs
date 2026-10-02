@@ -312,6 +312,21 @@ async fn resends_a_request_once_when_the_server_closes_its_idle_connection() {
 }
 
 #[tokio::test]
+async fn serves_fetch_as_a_tower_service() {
+    use tower_service::Service as _;
+
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let mut service = Fake::ready().worker();
+
+    std::future::poll_fn(|cx| service.poll_ready(cx))
+        .await
+        .unwrap();
+    let response = service.call(get(&server.url("/"))).await.unwrap();
+
+    assert_eq!(read_text(response).await, "ok");
+}
+
+#[tokio::test]
 async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent() {
     let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
     let fake = Fake::ready();

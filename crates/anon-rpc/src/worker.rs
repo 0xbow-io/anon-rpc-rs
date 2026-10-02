@@ -133,6 +133,23 @@ impl AnonRpcWorker {
     }
 }
 
+/// [`AnonRpcWorker::fetch`] as a `tower` service, for clients that take one.
+/// The service is always ready.
+impl tower_service::Service<Request<Body>> for AnonRpcWorker {
+    type Response = Response<Body>;
+    type Error = Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Response<Body>, Error>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: Request<Body>) -> Self::Future {
+        let worker = self.clone();
+        Box::pin(async move { worker.fetch(request).await })
+    }
+}
+
 impl Shared {
     fn new(tls: Arc<ClientConfig>) -> Arc<Self> {
         Arc::new(Shared {

@@ -104,6 +104,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tor-rtcompat",
+ "tower-service",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -4948,6 +4949,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tor-memquota",
 ]
+
+[[package]]
+name = "tower-service"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
