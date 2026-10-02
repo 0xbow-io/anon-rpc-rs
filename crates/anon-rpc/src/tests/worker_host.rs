@@ -25,6 +25,8 @@ use crate::{AnonRpcWorker, Body, BundleInit, ErrorCode, LogArg, LogLevel, Value}
 pub(super) const PASSTHROUGH: &str = include_str!("fixtures/passthrough-worker.js");
 pub(super) const TEST_WORKER: &str = include_str!("fixtures/test-worker.js");
 pub(super) const STREAMING: &str = include_str!("fixtures/streaming-worker.js");
+const HEADER_ECHO: &str = include_str!("fixtures/header-echo-worker.js");
+const HEADER_CASES: &str = include_str!("fixtures/header-cases.json");
 
 /// An embedded worker and the storage directory it lives in.
 pub(super) struct Guest {
@@ -652,4 +654,50 @@ async fn close_fails_in_flight_calls_and_bodies() {
     assert_eq!(error.code(), ErrorCode::Closed);
     let error = promptly(body.frame()).await.unwrap().unwrap_err();
     assert_eq!(error.code(), ErrorCode::Closed);
+}
+
+/// The `[name, value]` pairs of a JSON array of them.
+fn pairs(json: &serde_json::Value) -> Vec<(String, String)> {
+    json.as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| {
+            (
+                pair[0].as_str().unwrap().to_owned(),
+                pair[1].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn header_fields_keep_their_order_and_repeats_in_both_directions() {
+    let cases: serde_json::Value = serde_json::from_str(HEADER_CASES).unwrap();
+    let guest = guest(HEADER_ECHO);
+    for case in cases["cases"].as_array().unwrap() {
+        let mut request = get("https://echo.test/");
+        for (name, value) in pairs(&case["request"]) {
+            request.headers_mut().append(
+                http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        request
+            .headers_mut()
+            .append("x-respond", case["response"].to_string().parse().unwrap());
+        let response = promptly(guest.worker.fetch(request)).await.unwrap();
+        let ordered: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_owned()))
+            .collect();
+        assert_eq!(ordered, pairs(&case["ordered"]), "{}", case["name"]);
+        let received: serde_json::Value = serde_json::from_str(&read_text(response).await).unwrap();
+        assert_eq!(
+            pairs(&received),
+            pairs(&case["received"]),
+            "{}",
+            case["name"]
+        );
+    }
 }
