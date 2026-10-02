@@ -94,6 +94,13 @@ npm test               # unit tests (node --test): protocol, call queue, request
 npm run test:e2e       # builds, starts the in-process kps echo peer, drives headless Chromium
 ```
 
+The kps echo peer's QUIC library, `@infisical/quic`, publishes native builds for Linux and Windows only, so on macOS run the e2e against the committed tree in a Linux container, from the repository root:
+
+```sh
+git archive HEAD | docker run --rm -i -w /work node:24-bookworm \
+  bash -c 'tar -x && cd impl && npm ci && npx playwright install --with-deps chromium && npm run test:e2e'
+```
+
 The e2e test ([test/run-e2e.mjs](test/run-e2e.mjs)) asserts, end to end:
 
 1. the iframe is null-origin (`sandbox="allow-scripts"`) — §6;
