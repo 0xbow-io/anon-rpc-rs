@@ -1,5 +1,6 @@
-//! Every JSON document that crosses a native binding, described once, in
-//! [`CATALOG`]. This crate's tests hold its serde types to it.
+//! Every JSON document that crosses a native binding, described once.
+//! `cargo xtask generate` renders each lane's types and codecs from
+//! [`CATALOG`], and this crate's tests hold its serde types to it.
 
 /// A named type of the wire.
 #[derive(Clone, Copy, Debug)]

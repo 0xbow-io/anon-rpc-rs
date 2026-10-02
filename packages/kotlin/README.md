@@ -1,0 +1,88 @@
+# anon-rpc for Kotlin
+
+Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
+
+The Android library module `anon-rpc` supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64`.
+
+## Building the native libraries
+
+Gradle builds the native libraries from this repository with [`cargo ndk`](https://github.com/bbqsrc/cargo-ndk), so a build needs:
+
+- the Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`;
+- `cargo install cargo-ndk`;
+- JDK 17, Gradle 8.14 and the Android SDK with NDK 27.1.12297006 and CMake 3.22.1.
+
+The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86` and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository:
+
+```kotlin
+// settings.gradle.kts
+include(":anon-rpc")
+project(":anon-rpc").projectDir = file("<path to anon-rpc-rs>/packages/kotlin/anon-rpc")
+```
+
+## Quick start
+
+```kotlin
+val worker = AnonRpcWorker(
+    context,
+    // The anonymizing network's specifier contract, on mainnet.
+    address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+    // Reads the specifier contract once; any JSON-RPC endpoint works.
+    rpcProvider = RpcProvider.url("https://ethereum-rpc.publicnode.com"),
+)
+
+// Optional: fetches made before readiness wait for it.
+// worker.ready()
+
+// A standard request, routed through the sandboxed worker.
+val response = worker.fetch(
+    AnonRpcRequest(
+        url = "https://rpc.example/",
+        method = "POST",
+        headers = listOf("content-type" to "application/json"),
+        body = AnonRpcRequest.Body.Bytes(
+            """{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}""".toByteArray(),
+        ),
+    ),
+)
+println("${response.status} ${response.body.bytes().decodeToString()}")
+
+worker.close() // fails anything still in flight with `closed`
+```
+
+The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+
+`fetch` returns as soon as the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Cancelling the calling coroutine cancels the fetch. A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>` sent as it is produced, which it cannot: a redirect other than 303 then fails with `unsupported`. `response.url` is the final URL after redirects; pass `Redirect.MANUAL` or `Redirect.ERROR` to change the default, `Redirect.FOLLOW`. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+
+## Embedded workers
+
+The address constructor reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. The bundle constructor, `AnonRpcWorker(context, bundle)`, runs bundle bytes you already hold, identified by their keccak256 hash.
+
+- The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(...)` posts JSON-RPC over the plain network through the library's own HTTP client; implement the `RpcProvider` function interface to read the contract another way. It is called on a background thread and may block.
+- `config` is an `AnonRpcValue`. It reaches the worker as `anonRpcWorker.config`; `Bytes` arrive as a `Uint8Array`, and a `Map` as a plain object in its order.
+- Storage defaults to `anon-rpc/worker-storage` in the app's no-backup directory, one namespace per specifier address or bundle hash; the constructors that take `storageDir` place it elsewhere.
+- The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- A failure the worker reports keeps its code in `AnonRpcException.workerCode`. A worker's log arguments and messages are its own and may contain request content.
+
+## OkHttp
+
+`worker.okHttpClient()` returns an `OkHttpClient` whose interceptor sends every call through the worker. The worker's redirect mode, `Redirect.FOLLOW`, applies, and OkHttp's redirect, retry, cookie, cache and connection settings do not. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace it.
+
+## Errors, logs and directories
+
+Failures are `AnonRpcException`s, an `IOException` whose `code` is one of the specification's error codes, such as `ErrorCode.NETWORK_ERROR` or `ErrorCode.CLOSED`. Messages the library writes never contain request or response content.
+
+`acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure and close. Up to 1,000 undelivered entries are kept.
+
+`TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
+
+Blocking calls into the library run on threads of their own, never on a coroutine dispatcher, and cancelling a coroutine takes effect at once.
+
+## Tests
+
+```sh
+gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest
+```
+
+The first runs on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet.

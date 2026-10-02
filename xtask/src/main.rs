@@ -3,8 +3,11 @@
 
 #![forbid(unsafe_code)]
 
+mod error_code;
 mod ffi;
 mod fixtures;
+mod jni;
+mod wire;
 
 use std::{
     env, fs,
@@ -34,10 +37,26 @@ fn main() -> ExitCode {
 
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
-    let mut outputs = vec![(
-        "crates/anon-rpc-c-abi/include/anon_rpc.h",
-        ffi::header(root)?,
-    )];
+    let header = ffi::header(root)?;
+    let mut outputs = vec![
+        ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
+        (
+            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/ErrorCode.kt",
+            error_code::kotlin(),
+        ),
+        (
+            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/Native.kt",
+            jni::kotlin_native(),
+        ),
+        (
+            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/Wire.kt",
+            wire::kotlin::render(),
+        ),
+        (
+            "packages/kotlin/anon-rpc/src/main/cpp/anon_rpc_jni.c",
+            jni::c_adapter(),
+        ),
+    ];
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {
         built.push((*path, fixtures::build(root, package, bundle)?));

@@ -87,9 +87,30 @@ jobs:
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked
 
-  # Every generated file is committed: the C header, and the worker
-  # fixtures and their manifest. The fixtures come from the impl/ workers'
-  # builds.
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.4"
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Host JVM unit tests: Gradle builds the host C ABI library and its
+      # JNI adapter.
+      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+
+  # Every generated file is committed: the C header, each lane's error
+  # codes and wire codec, the JNI adapter, and the worker fixtures and their
+  # manifest. The fixtures come from the impl/ workers' builds.
   generated:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -79,6 +79,10 @@ worker.ready().await?;
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
 - A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.
 
+## Kotlin
+
+The [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin) brings `AnonRpcWorker` to Android through this crate's C ABI, `anon-rpc-c-abi`.
+
 ## Isolation
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.

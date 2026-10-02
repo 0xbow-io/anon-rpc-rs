@@ -1,0 +1,82 @@
+package io.anonrpc
+
+import io.anonrpc.generated.Native
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+/** A response whose [body] streams from the network as it arrives. */
+class AnonRpcResponse internal constructor(
+    val status: Int,
+    /** The response headers, in order, with duplicates. */
+    val headers: List<Pair<String, String>>,
+    /** The URL the response came from, after any followed redirects. */
+    val url: String,
+    val body: Body,
+) : Closeable {
+    /** Close the body, cancelling its transfer if it is unread. */
+    override fun close() = body.close()
+
+    /**
+     * A response body, read once as a [Flow] or with [bytes]. Closing it
+     * before its end cancels the transfer.
+     */
+    class Body internal constructor(internal val handle: Long) : Closeable {
+        private val consumed = AtomicBoolean(false)
+        private val closed = AtomicBoolean(false)
+
+        /** The body's chunks as they arrive. Collect it once; it closes the body at the end. */
+        fun asFlow(): Flow<ByteArray> = flow {
+            check(consumed.compareAndSet(false, true)) { "the response body has already been read" }
+            try {
+                while (true) {
+                    val chunk = blocking(cancel = { Native.bodyCancel(handle) }) {
+                        val buffer = ByteArray(CHUNK)
+                        val count = read(buffer)
+                        if (count < 0) null else buffer.copyOf(count)
+                    } ?: break
+                    emit(chunk)
+                }
+            } finally {
+                close()
+            }
+        }
+
+        /** The whole body. */
+        suspend fun bytes(): ByteArray {
+            val out = ByteArrayOutputStream()
+            asFlow().collect { out.write(it) }
+            return out.toByteArray()
+        }
+
+        /** Block until bytes arrive and copy them to [buffer]; -1 at the end. */
+        internal fun read(buffer: ByteArray): Int {
+            check(!closed.get()) { "the response body is closed" }
+            val count = IntArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.bodyRead(handle, buffer, count, error), error)
+            return if (count[0] == 0) -1 else count[0]
+        }
+
+        override fun close() {
+            if (closed.compareAndSet(false, true)) {
+                Native.bodyFree(handle)
+            }
+        }
+
+        protected fun finalize() {
+            close()
+        }
+    }
+
+    internal companion object {
+        const val CHUNK = 64 * 1024
+
+        fun parse(json: ByteArray, requestUrl: String): AnonRpcResponse {
+            val head = ResponseHead.fromWire(json)
+            return AnonRpcResponse(head.status, head.headers, head.url ?: requestUrl, Body(head.body))
+        }
+    }
+}

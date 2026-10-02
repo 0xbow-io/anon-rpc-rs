@@ -14,3 +14,11 @@ bench-results*.json
 bench-summary*.md
 impl/site/bench/results-*.json
 target/
+
+# Native package builds.
+packages/kotlin/.gradle/
+packages/kotlin/.kotlin/
+packages/kotlin/build/
+packages/kotlin/anon-rpc/.cxx/
+packages/kotlin/anon-rpc/build/
+packages/kotlin/local.properties
