@@ -1,6 +1,7 @@
 // The guest platform. This file is SOURCE TEXT, evaluated inside the QuickJS
-// isolate before the worker bundle — it never runs in Node, and `loader: text`
-// in build.mjs is what keeps esbuild from trying.
+// isolate before the worker bundle by both hosts that share it: node-harness
+// (`loader: text` in its build.mjs keeps esbuild from parsing it) and the Rust
+// worker host (`include_str!` in crates/anon-rpc/src/host/sandbox.rs).
 //
 // A bare QuickJS context has the ECMAScript intrinsics and nothing else: no
 // console, no timers, no TextEncoder, no URL, no fetch, no streams (measured —
@@ -519,6 +520,45 @@
     return out;
   }
 
+  /** Any §9 byte value other than a stream, as a Uint8Array. */
+  function toBytes(body) {
+    if (body instanceof Uint8Array) return body;
+    if (body instanceof ArrayBuffer) return new Uint8Array(body);
+    if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+    if (typeof body === "string") return new TextEncoder().encode(body);
+    throw new TypeError("body is neither bytes nor a ReadableStream");
+  }
+
+  /** Exactly these bytes as a standalone ArrayBuffer, which is what crosses. */
+  const exact = (bytes) => bytes.slice().buffer;
+
+  /**
+   * A ReadableStream whose chunks the host answers `method` with, until it
+   * answers `{done: true}`.
+   */
+  function hostStream(method, args, onCancel) {
+    return new ReadableStream({
+      async pull(c) {
+        const r = await ask(method, args);
+        if (r.value && r.value.done) c.close();
+        else if (r.bytes && r.bytes.length) c.enqueue(r.bytes);
+      },
+      cancel(reason) {
+        if (onCancel) return onCancel(reason);
+      },
+    });
+  }
+
+  /** Send each chunk of `stream` with `method`, awaiting the host for each. */
+  async function pump(stream, method, args) {
+    const reader = stream.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      if (value && value.length) await ask(method, args, exact(toBytes(value)));
+    }
+  }
+
   /* --- headers / response ------------------------------------------------ */
 
   class Headers {
@@ -588,6 +628,7 @@
     get body() {
       const bytes = this._body;
       if (bytes === null || bytes === undefined) return null;
+      if (typeof bytes.getReader === "function") return bytes;
       let sent = false;
       return new ReadableStream({
         pull(c) {
@@ -740,29 +781,60 @@
 
   /* --- console → §13 log ------------------------------------------------- */
 
-  // §13 says logs are diagnostic and untrusted. Arguments are flattened to
-  // strings HERE so that nothing structured — and nothing with a getter or a
-  // toJSON that runs guest code on the host's thread — crosses the boundary.
-  const fmt = (v, depth = 0) => {
-    if (typeof v === "string") return v;
-    if (v === null) return "null";
-    if (v === undefined) return "undefined";
+  // §13: arguments are snapshotted here, at call time, into the LogArg shape:
+  // strings, finite numbers, booleans, null and arrays cross as JSON;
+  // `undefined`, other numbers, Uint8Arrays (as a range of the event's bytes)
+  // and objects (as ordered entries) as tagged objects. Anything else becomes
+  // a string, so nothing with a getter or a toJSON runs on the host's thread.
+  const fmt = (v) => {
     if (typeof v === "bigint") return `${v}n`;
     if (typeof v === "function") return `[Function: ${v.name || "anonymous"}]`;
-    if (typeof v !== "object") return String(v);
+    if (typeof v === "symbol") return v.toString();
     if (v instanceof Error) return `${v.name}: ${v.message}`;
-    if (depth > 2) return "[...]";
-    try {
-      if (Array.isArray(v)) return `[${v.slice(0, 50).map((x) => fmt(x, depth + 1)).join(", ")}]`;
-      if (v instanceof Uint8Array) return `Uint8Array(${v.length})`;
-      const keys = Object.keys(v).slice(0, 30);
-      return `{${keys.map((k) => `${k}: ${fmt(v[k], depth + 1)}`).join(", ")}}`;
-    } catch {
-      return "[unprintable]";
-    }
+    return String(v);
   };
 
-  const logAt = (level) => (...args) => post("log", { level, args: args.map((a) => fmt(a)) });
+  function snapshot(args) {
+    const chunks = [];
+    let length = 0;
+    const seen = new Set();
+    const snap = (v, depth) => {
+      if (v === undefined) return { undefined: true };
+      if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+      if (typeof v === "number") return Number.isFinite(v) ? v : { number: String(v) };
+      if (typeof v !== "object" || v instanceof Error) return fmt(v);
+      if (v instanceof Uint8Array) {
+        chunks.push(v.slice());
+        const range = [length, v.length];
+        length += v.length;
+        return { bytes: range };
+      }
+      if (seen.has(v)) return "[Circular]";
+      if (depth > 16) return "[...]";
+      seen.add(v);
+      try {
+        if (Array.isArray(v)) return v.map((x) => snap(x, depth + 1));
+        return { object: Object.keys(v).map((k) => [k, snap(v[k], depth + 1)]) };
+      } catch {
+        return "[unprintable]";
+      } finally {
+        seen.delete(v);
+      }
+    };
+    const encoded = args.map((a) => snap(a, 0));
+    const bytes = new Uint8Array(length);
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.length;
+    }
+    return { encoded, bytes: length ? bytes.buffer : null };
+  }
+
+  const logAt = (level) => (...args) => {
+    const { encoded, bytes } = snapshot(args);
+    post("log", { level, args: encoded }, bytes);
+  };
   const consoleObj = {
     log: logAt("info"),
     info: logAt("info"),
@@ -774,27 +846,126 @@
 
   /* --- §7 capability API -------------------------------------------------- */
 
-  function unsupported(what) {
-    throw codedError("unsupported", `${what} is not implemented by the Node harness yet`);
+  // §10 and §11 are host requests. A host that does not implement one answers
+  // `unsupported` (§12), so the capability is present and fails with a
+  // documented error rather than missing: a worker may assume a spec-mandated
+  // capability exists. Genuinely optional capabilities take the opposite
+  // convention — `socket` below is absent when not granted, so
+  // `if (anonRpcWorker.socket)` answers truthfully.
+  let nextSeq = 1;
+
+  /**
+   * Register `signal` for an abortable host request: its abort asks the host
+   * to end the request, which then rejects it, unless it already settled.
+   */
+  function abortable(signal) {
+    const seq = nextSeq++;
+    if (signal) {
+      if (signal.aborted) throw signal.reason;
+      signal.addEventListener("abort", () => post("kps.abort", { seq }));
+    }
+    return seq;
   }
 
-  // §10/§11 are REQUIRED capabilities this harness has not implemented, so
-  // they are PRESENT and throw `unsupported` (§12) rather than missing: a
-  // worker may assume a spec-mandated capability exists and deserves a
-  // documented error, not a TypeError. Genuinely optional capabilities take
-  // the opposite convention — `socket` below is absent when not granted, so
-  // `if (anonRpcWorker.socket)` answers truthfully.
+  /** A §12 reason the host can carry on the wire. */
+  const reasonOf = (r) =>
+    r && typeof r === "object"
+      ? {
+          code: typeof r.code === "string" ? r.code : undefined,
+          message: typeof r.message === "string" ? r.message : undefined,
+        }
+      : undefined;
+
+  function makeStream(stream) {
+    const done = () => {};
+    return {
+      readable: hostStream("kps.read", { stream }, (reason) =>
+        askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
+      ),
+      writable: new WritableStream({
+        write: (chunk) => ask("kps.write", { stream }, exact(toBytes(chunk))).then(done),
+        close: () => askValue("kps.closeWrite", { stream }).then(done),
+        abort: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
+      }),
+      closeWrite: () => askValue("kps.closeWrite", { stream }).then(done),
+      cancelRead: (reason) => askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
+      resetWrite: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
+      close: (reason) => askValue("kps.closeStream", { stream, reason: reasonOf(reason) }).then(done),
+      closed: askValue("kps.streamClosed", { stream }),
+    };
+  }
+
+  function makeConn(conn, remoteAddress) {
+    return {
+      remoteAddress,
+      async openStream(opts) {
+        const seq = abortable(opts && opts.signal);
+        return makeStream((await askValue("kps.open", { conn, seq })).stream);
+      },
+      async acceptStream(opts) {
+        const seq = abortable(opts && opts.signal);
+        return makeStream((await askValue("kps.accept", { conn, seq })).stream);
+      },
+      async sendDatagram(data, opts) {
+        if (opts && opts.signal && opts.signal.aborted) throw opts.signal.reason;
+        await ask("kps.send", { conn }, exact(toBytes(data)));
+      },
+      async receiveDatagram(opts) {
+        const seq = abortable(opts && opts.signal);
+        return (await ask("kps.receive", { conn, seq })).bytes || new Uint8Array(0);
+      },
+      async close(reason) {
+        await askValue("kps.close", { conn, reason: reasonOf(reason) });
+      },
+      closed: askValue("kps.closed", { conn }),
+    };
+  }
+
   const kps = {
-    dial: () => unsupported("anonRpcWorker.kps.dial"),
-    openStream: () => unsupported("anonRpcWorker.kps.openStream"),
+    async dial(addr, opts) {
+      const seq = abortable(opts && opts.signal);
+      const v = await askValue("kps.dial", { addr: String(addr), seq });
+      return makeConn(v.conn, v.remoteAddress);
+    },
+    async openStream(addr, opts) {
+      const seq = abortable(opts && opts.signal);
+      return makeStream((await askValue("kps.openStream", { addr: String(addr), seq })).stream);
+    },
   };
+
+  const prefixOf = (opts) => (opts && opts.prefix !== undefined ? String(opts.prefix) : "");
   const storage = {
-    get: () => unsupported("anonRpcWorker.storage.get"),
-    set: () => unsupported("anonRpcWorker.storage.set"),
-    delete: () => unsupported("anonRpcWorker.storage.delete"),
-    has: () => unsupported("anonRpcWorker.storage.has"),
-    list: () => unsupported("anonRpcWorker.storage.list"),
-    clear: () => unsupported("anonRpcWorker.storage.clear"),
+    async get(key) {
+      const r = await ask("storage.get", { key: String(key) });
+      return r.value && r.value.found ? r.bytes || new Uint8Array(0) : undefined;
+    },
+    async set(key, value) {
+      if (!(value instanceof Uint8Array)) throw new TypeError("storage.set: value must be a Uint8Array");
+      await ask("storage.set", { key: String(key) }, exact(value));
+    },
+    async delete(key) {
+      await ask("storage.delete", { key: String(key) });
+    },
+    async has(key) {
+      return !!(await askValue("storage.has", { key: String(key) })).has;
+    },
+    list(opts) {
+      const prefix = prefixOf(opts);
+      return {
+        async *[Symbol.asyncIterator]() {
+          let after;
+          for (;;) {
+            const page = await askValue("storage.list", { prefix, after });
+            for (const key of page.keys) yield key;
+            if (!page.more || !page.keys.length) return;
+            after = page.keys[page.keys.length - 1];
+          }
+        },
+      };
+    },
+    async clear(opts) {
+      await ask("storage.clear", { prefix: prefixOf(opts) });
+    },
   };
 
   /**
@@ -868,9 +1039,12 @@
    * harness and from the vm-based one, where `fetch` was ambient and the best
    * we could do was confine what it reached.
    *
-   * Requests and responses are buffered. Streaming them means a chunk protocol
-   * like the socket capability's, which §9 allows but does not require.
+   * A stream body is sent chunk by chunk with `fetch.write` and ended with
+   * `fetch.end`. A host that answers with `body: "stream"` streams the
+   * response through `fetch.read`; otherwise its bytes are the whole body.
    */
+  let nextFetch = 1;
+
   function makeFetch() {
     return async function fetch(input, init) {
       const url = typeof input === "string" ? input : String(input && input.url ? input.url : input);
@@ -883,16 +1057,36 @@
             : i.headers
               ? Object.keys(i.headers).map((k) => [k.toLowerCase(), String(i.headers[k])])
               : [];
-      const body = i.body === undefined || i.body === null ? undefined : await readAllBody(i.body);
+      const signal = i.signal;
+      if (signal && signal.aborted) throw signal.reason;
 
-      if (i.signal && i.signal.aborted) throw i.signal.reason;
+      const id = nextFetch++;
+      const streamed = i.body !== undefined && i.body !== null && typeof i.body.getReader === "function";
+      const bytes = streamed || i.body === undefined || i.body === null ? undefined : toBytes(i.body);
+      if (signal) signal.addEventListener("abort", () => post("fetch.abort", { id }));
 
-      const r = await ask(
+      const head = ask(
         "fetch",
-        { url, method: i.method || "GET", headers, redirect: i.redirect },
-        body && body.length ? body.slice().buffer : null,
+        { id, url, method: i.method || "GET", headers, redirect: i.redirect, body: streamed ? "stream" : undefined },
+        bytes && bytes.length ? exact(bytes) : null,
       );
-      return new Response(r.bytes || new Uint8Array(0), {
+      if (streamed) {
+        pump(i.body, "fetch.write", { id }).then(
+          () => post("fetch.end", { id }),
+          () => post("fetch.abort", { id }),
+        );
+      }
+      let r;
+      try {
+        r = await head;
+      } catch (e) {
+        throw signal && signal.aborted ? signal.reason : e;
+      }
+      const body =
+        r.value.body === "stream"
+          ? hostStream("fetch.read", { id }, () => post("fetch.cancel", { id }))
+          : r.bytes || new Uint8Array(0);
+      return new Response(body, {
         status: r.value.status,
         statusText: r.value.statusText,
         headers: new Headers(r.value.headers),
@@ -911,10 +1105,10 @@
     kps,
     storage,
     log: {
-      debug: (...a) => post("log", { level: "debug", args: a.map((x) => fmt(x)) }),
-      info: (...a) => post("log", { level: "info", args: a.map((x) => fmt(x)) }),
-      warn: (...a) => post("log", { level: "warn", args: a.map((x) => fmt(x)) }),
-      error: (...a) => post("log", { level: "error", args: a.map((x) => fmt(x)) }),
+      debug: logAt("debug"),
+      info: logAt("info"),
+      warn: logAt("warn"),
+      error: logAt("error"),
     },
 
     signalReady() {
@@ -949,37 +1143,49 @@
       inFlight.set(accepted.id, ac);
 
       const requestInit = Object.assign({}, accepted.requestInit || {}, { signal: ac.signal });
-      if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
+      if (accepted.body === "stream") requestInit.body = hostStream("call.read", { id: accepted.id });
+      else if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
 
+      let responded = false;
       return {
         kind: "fetch",
         url: accepted.url,
         requestInit,
         respond(response) {
+          // §8: at most once.
+          if (responded) throw new Error("respond() was already called for this call");
+          responded = true;
           // §8: respond takes a value or a promise and the worker need not
-          // await it, so the settling is handled here.
+          // await it, so the settling is handled here. A stream body is sent
+          // chunk by chunk, and the call stays in flight until it ends.
+          const id = accepted.id;
           Promise.resolve(response).then(
             async (r) => {
-              inFlight.delete(accepted.id);
+              const head = {
+                id,
+                status: r.status,
+                headers: r.headers instanceof Headers ? r.headers.toList() : r.headers || [],
+                url: r.url,
+              };
               try {
-                const bytes = await readAllBody(r && r.body);
-                post(
-                  "call.respond",
-                  {
-                    id: accepted.id,
-                    status: r.status,
-                    headers: r.headers instanceof Headers ? r.headers.toList() : r.headers || [],
-                    url: r.url,
-                  },
-                  bytes.length ? bytes.slice().buffer : null,
-                );
+                const body = r && r.body;
+                if (body && typeof body.getReader === "function") {
+                  post("call.respond", Object.assign(head, { body: "stream" }));
+                  await pump(body, "call.write", { id });
+                  post("call.end", { id });
+                } else {
+                  const bytes = await readAllBody(body);
+                  post("call.respond", head, bytes.length ? exact(bytes) : null);
+                }
               } catch (e) {
-                post("call.fail", { id: accepted.id, error: errToWire(e) });
+                post("call.fail", { id, error: errToWire(e) });
+              } finally {
+                inFlight.delete(id);
               }
             },
             (e) => {
-              inFlight.delete(accepted.id);
-              post("call.fail", { id: accepted.id, error: errToWire(e) });
+              inFlight.delete(id);
+              post("call.fail", { id, error: errToWire(e) });
             },
           );
         },

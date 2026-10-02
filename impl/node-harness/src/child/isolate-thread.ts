@@ -41,7 +41,10 @@ const FORWARDED_EVENTS = new Set([
   "worker.ready",
   "worker.failed",
   "call.respond",
+  "call.end",
   "call.fail",
+  "fetch.end",
+  "fetch.abort",
   "socket.end",
   "socket.close",
 ]);
@@ -49,7 +52,9 @@ const FORWARDED_EVENTS = new Set([
 /** Guest requests the host answers. */
 const FORWARDED_REQUESTS = new Set([
   "call.accept",
+  "call.write",
   "fetch",
+  "fetch.write",
   "socket.connect",
   "socket.read",
   "socket.write",

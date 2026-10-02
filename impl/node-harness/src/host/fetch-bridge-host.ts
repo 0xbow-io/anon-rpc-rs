@@ -14,9 +14,9 @@
 // passthrough worker answers every call with a plain `fetch` — runs unchanged,
 // while the host sees every request it makes.
 //
-// Bodies are buffered in both directions. §9 permits a stream but does not
-// require one, and streaming here means a chunk protocol like the socket
-// capability's; the note in README says what that would buy.
+// A guest stream body arrives chunk by chunk (`fetch.write`, then `fetch.end`)
+// and is streamed to the destination. Responses are buffered: §9 permits a
+// stream but does not require one.
 
 import { lookup } from "node:dns/promises";
 import { Policy, type AddressPolicy } from "./address-policy.js";
@@ -53,13 +53,37 @@ export function installFetchBridge(rpc: Rpc, opts: FetchBridgeOptions = {}): () 
   const maxBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   const impl = opts.fetchImpl ?? fetch;
   const inFlight = new Set<AbortController>();
+  /** Stream uploads in progress, by the guest's fetch id. */
+  const uploads = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
+
+  rpc.on("fetch.write", async (payload: GuestPayload) => {
+    const { id } = (payload?.args ?? {}) as { id?: number };
+    const upload = typeof id === "number" ? uploads.get(id) : undefined;
+    if (!upload) throw coded("closed", "fetch: no such upload");
+    if (payload?.bytes?.byteLength) upload.enqueue(payload.bytes);
+    return {} satisfies GuestReply;
+  });
+  rpc.onEvent("fetch.end", (payload: GuestPayload) => {
+    const { id } = (payload?.args ?? {}) as { id?: number };
+    if (typeof id !== "number") return;
+    uploads.get(id)?.close();
+    uploads.delete(id);
+  });
+  rpc.onEvent("fetch.abort", (payload: GuestPayload) => {
+    const { id } = (payload?.args ?? {}) as { id?: number };
+    if (typeof id !== "number") return;
+    uploads.get(id)?.error(coded("cancelled", "fetch: upload aborted"));
+    uploads.delete(id);
+  });
 
   rpc.on("fetch", async (payload: GuestPayload, ctx) => {
     const req = (payload?.args ?? {}) as {
+      id?: unknown;
       url?: unknown;
       method?: unknown;
       headers?: unknown;
       redirect?: unknown;
+      body?: unknown;
     };
     if (typeof req.url !== "string") {
       throw coded("protocol-error", "fetch: url must be a string");
@@ -94,6 +118,12 @@ export function installFetchBridge(rpc: Rpc, opts: FetchBridgeOptions = {}): () 
       throw coded("permission-denied", `fetch: ${url.hostname} → ${decision.why}`);
     }
 
+    let upload: ReadableStream<Uint8Array> | undefined;
+    if (req.body === "stream" && typeof req.id === "number") {
+      const id = req.id;
+      upload = new ReadableStream<Uint8Array>({ start: (c) => void uploads.set(id, c) });
+    }
+
     const ac = new AbortController();
     inFlight.add(ac);
     // The guest's abort arrives as an Rpc abort on this call.
@@ -108,7 +138,11 @@ export function installFetchBridge(rpc: Rpc, opts: FetchBridgeOptions = {}): () 
       const response = await impl(url, {
         method: typeof req.method === "string" ? req.method : "GET",
         headers,
-        ...(payload?.bytes?.byteLength ? { body: payload.bytes } : {}),
+        ...(upload
+          ? { body: upload, duplex: "half" }
+          : payload?.bytes?.byteLength
+            ? { body: payload.bytes }
+            : {}),
         ...(req.redirect === "follow" || req.redirect === "error" || req.redirect === "manual"
           ? { redirect: req.redirect }
           : {}),
@@ -137,11 +171,13 @@ export function installFetchBridge(rpc: Rpc, opts: FetchBridgeOptions = {}): () 
       throw coded("network-error", `fetch: ${(e as Error)?.message ?? String(e)}`);
     } finally {
       inFlight.delete(ac);
+      if (typeof req.id === "number") uploads.delete(req.id);
     }
   });
 
   return () => {
     for (const ac of inFlight) ac.abort();
     inFlight.clear();
+    uploads.clear();
   };
 }

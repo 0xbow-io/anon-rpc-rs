@@ -26,6 +26,7 @@ import type {
   AnonFetchResponse,
   AnonRequestInit,
   HeaderList,
+  LogArg,
   LogEntry,
   WorkerInit,
 } from "../spec-types.js";
@@ -106,6 +107,8 @@ export class AnonRpcWorker {
   #logs = new LogQueue<LogEntry>(LOG_RETENTION);
   #logsClaimed = false;
   #inFlight = new Map<number, PendingCall>();
+  /** Stream response bodies the guest is still writing, by call id. */
+  #bodies = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
   #nextCallId = 1;
   #resolveReady!: () => void;
   #rejectReady!: (e: unknown) => void;
@@ -226,16 +229,33 @@ export class AnonRpcWorker {
         status?: number;
         headers?: HeaderList;
         url?: string;
+        body?: string;
       };
       const call = typeof r.id === "number" ? this.#inFlight.get(r.id) : undefined;
       if (!call) return; // response for a call that was already failed
-      this.#inFlight.delete(r.id!);
-      call.resolve({
-        status: r.status ?? 200,
-        headers: r.headers ?? [],
-        body: payload?.bytes ?? new Uint8Array(0),
-        url: r.url,
-      });
+      const id = r.id!;
+      this.#inFlight.delete(id);
+      // A stream body follows as `call.write` chunks and a `call.end`.
+      const body =
+        r.body === "stream"
+          ? new ReadableStream<Uint8Array>({ start: (c) => void this.#bodies.set(id, c) })
+          : (payload?.bytes ?? new Uint8Array(0));
+      call.resolve({ status: r.status ?? 200, headers: r.headers ?? [], body, url: r.url });
+    });
+
+    rpc.on("call.write", async (payload: GuestPayload): Promise<GuestReply> => {
+      const { id } = (payload?.args ?? {}) as { id?: number };
+      const body = typeof id === "number" ? this.#bodies.get(id) : undefined;
+      if (!body) throw Object.assign(new Error("no such call body"), { code: "closed" });
+      if (payload?.bytes?.byteLength) body.enqueue(payload.bytes);
+      return {};
+    });
+
+    rpc.onEvent("call.end", (payload: GuestPayload) => {
+      const { id } = (payload?.args ?? {}) as { id?: number };
+      if (typeof id !== "number") return;
+      this.#bodies.get(id)?.close();
+      this.#bodies.delete(id);
     });
 
     rpc.onEvent("call.fail", (payload: GuestPayload) => {
@@ -243,23 +263,32 @@ export class AnonRpcWorker {
         id?: number;
         error?: { name: string; message: string; code?: string };
       };
-      const call = typeof f.id === "number" ? this.#inFlight.get(f.id) : undefined;
+      if (typeof f.id !== "number") return;
+      const error = new RpcError(f.error ?? { name: "Error", message: "worker failed the call" });
+      const body = this.#bodies.get(f.id);
+      if (body) {
+        this.#bodies.delete(f.id);
+        body.error(error);
+        return;
+      }
+      const call = this.#inFlight.get(f.id);
       if (!call) return;
-      this.#inFlight.delete(f.id!);
-      call.reject(new RpcError(f.error ?? { name: "Error", message: "worker failed the call" }));
+      this.#inFlight.delete(f.id);
+      call.reject(error);
     });
 
-    // §13: worker logs are diagnostic and untrusted. The prelude already
-    // flattened every argument to a string inside the isolate, so nothing
-    // structured — and nothing with a getter that would run guest code on this
-    // thread — arrives here.
+    // §13: worker logs are diagnostic and untrusted. The prelude snapshots
+    // every argument inside the isolate into tagged JSON and bytes, so
+    // nothing with a getter that would run guest code on this thread arrives
+    // here; this rebuilds the LogArg values from that.
     rpc.onEvent("log", (payload: GuestPayload) => {
       const msg = (payload?.args ?? {}) as { level?: string; args?: unknown[] };
       const level = msg.level as LogEntry["level"];
-      this.#logs.push({ level, args: (msg.args ?? []) as LogEntry["args"] });
+      const args = (msg.args ?? []).map((arg) => decodeLogArg(arg, payload?.bytes));
+      this.#logs.push({ level, args });
       if (this.#logsClaimed) return;
       const fn = console[level] ?? console.log;
-      fn("[anon-rpc worker]", ...(msg.args ?? []));
+      fn("[anon-rpc worker]", ...args);
     });
 
     isolate.worker.on("error", (e) =>
@@ -342,6 +371,8 @@ export class AnonRpcWorker {
     this.#logs.close(err);
     for (const [, call] of this.#inFlight) call.reject(err);
     this.#inFlight.clear();
+    for (const [, body] of this.#bodies) body.error(err);
+    this.#bodies.clear();
     for (const d of this.#disposers.splice(0)) d();
     this.#rpc?.close(err);
 
@@ -359,6 +390,27 @@ export class AnonRpcWorker {
       void isolate.stop();
     }
   }
+}
+
+/** A log argument as the prelude encodes it (§13), rebuilt. */
+function decodeLogArg(value: unknown, bytes: Uint8Array | undefined): LogArg {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+    return value as LogArg;
+  }
+  if (Array.isArray(value)) return value.map((v) => decodeLogArg(v, bytes));
+  const tagged = value as Record<string, unknown>;
+  if ("undefined" in tagged) return undefined;
+  if (typeof tagged.number === "string") return Number(tagged.number);
+  if (Array.isArray(tagged.bytes)) {
+    const [start, length] = tagged.bytes as [number, number];
+    return (bytes ?? new Uint8Array(0)).slice(start, start + length);
+  }
+  if (Array.isArray(tagged.object)) {
+    return Object.fromEntries(
+      (tagged.object as [string, unknown][]).map(([k, v]) => [k, decodeLogArg(v, bytes)]),
+    );
+  }
+  return String(value);
 }
 
 /** The thread's MessagePort as the transport the protocol expects. */
