@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use anon_rpc::AnonRpcWorker;
+use anon_rpc::{AnonRpcWorker, HttpRpcProvider};
 
 use crate::{
     error::{Failure, lock},
@@ -18,6 +18,7 @@ pub(crate) enum Object {
     Body(Arc<ResponseBody>),
     RequestBody(Arc<RequestBody>),
     Provider(Arc<Provider>),
+    HttpProvider(Arc<HttpRpcProvider>),
 }
 
 #[derive(Default)]
@@ -93,6 +94,13 @@ pub(crate) fn request_body(object: &Object) -> Option<Arc<RequestBody>> {
 pub(crate) fn provider(object: &Object) -> Option<Arc<Provider>> {
     match object {
         Object::Provider(provider) => Some(provider.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn http_provider(object: &Object) -> Option<Arc<HttpRpcProvider>> {
+    match object {
+        Object::HttpProvider(provider) => Some(provider.clone()),
         _ => None,
     }
 }

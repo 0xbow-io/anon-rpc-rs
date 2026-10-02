@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use anon_rpc::{AnonRpcWorker, Body, ErrorCode};
+use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _};
 
 use crate::{
     RUNTIME,
@@ -366,6 +366,83 @@ pub extern "C" fn anon_rpc_provider_free(provider: u64) -> AnonRpcStatus {
     unsafe {
         export(ptr::null_mut(), || {
             handles::remove(provider, handles::provider)?.free();
+            Ok(())
+        })
+    }
+}
+
+/// Create an RPC provider that posts JSON-RPC requests over the plain
+/// network, not anonymized. `init` is `init_len` bytes of JSON, `{"url":
+/// ...}`. On success `*out_provider` receives an HTTP provider handle,
+/// freed with `anon_rpc_http_provider_free`. Safe from any thread.
+///
+/// # Safety
+///
+/// `init` is null or valid for reads of `init_len` bytes; `out_provider`
+/// is valid for writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_http_provider_new(
+    init: *const u8,
+    init_len: usize,
+    out_provider: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let url = json::http_provider_url(input(init, init_len)?)?;
+            require(out_provider)?;
+            let provider = Arc::new(HttpRpcProvider::new(url));
+            output(
+                out_provider,
+                handles::insert(Object::HttpProvider(provider)),
+            )
+        })
+    }
+}
+
+/// Start one JSON-RPC request. `call` is `call_len` bytes of JSON,
+/// `{"method": ..., "params": ...}`. `*out_operation` receives an operation
+/// handle whose result is the JSON-RPC result; the caller frees it with
+/// `anon_rpc_operation_free`. A JSON-RPC error, an HTTP error status or an
+/// unreachable endpoint fails the operation with `network-error`. Safe from
+/// any thread.
+///
+/// # Safety
+///
+/// `call` is null or valid for reads of `call_len` bytes; `out_operation`
+/// is valid for writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_http_provider_request(
+    provider: u64,
+    call: *const u8,
+    call_len: usize,
+    out_operation: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let provider = handles::get(provider, handles::http_provider)?;
+            let call = json::rpc_call(input(call, call_len)?)?;
+            require(out_operation)?;
+            let operation = Operation::start(async move {
+                let result = provider.request(&call.method, call.params).await?;
+                Ok(Done::RpcResult(result))
+            });
+            start(operation, out_operation)
+        })
+    }
+}
+
+/// Free the HTTP provider handle. Requests in flight keep their own
+/// operations. Safe from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn anon_rpc_http_provider_free(provider: u64) -> AnonRpcStatus {
+    // SAFETY: no output buffer.
+    unsafe {
+        export(ptr::null_mut(), || {
+            handles::remove(provider, handles::http_provider)?;
             Ok(())
         })
     }

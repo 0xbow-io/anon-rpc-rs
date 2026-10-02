@@ -28,6 +28,8 @@ pub enum CallShape {
     ProviderOperation,
     /// A provider handle, a request id and JSON in; nothing out.
     ProviderRespond,
+    /// A handle and JSON in; a new operation handle out.
+    JsonOperation,
     /// A worker handle, a JSON request head and a body in; an operation
     /// handle and, for a streamed body, a request body handle out.
     FetchStart,
@@ -98,6 +100,13 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_provider_next", ProviderOperation, CreatesHandles),
         export("anon_rpc_provider_respond", ProviderRespond, Borrows),
         export("anon_rpc_provider_free", Handle, FreesHandle),
+        export("anon_rpc_http_provider_new", JsonCreate, CreatesHandles),
+        export(
+            "anon_rpc_http_provider_request",
+            JsonOperation,
+            CreatesHandles,
+        ),
+        export("anon_rpc_http_provider_free", Handle, FreesHandle),
         export("anon_rpc_buffer_free", Buffer, FreesBuffer),
     ]
 };

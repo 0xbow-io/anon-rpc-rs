@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
 use anon_rpc_wire::{
-    LogEntry, ProviderRequest, ProviderResponse, RequestHead, ResponseHead, SpecifierInit, TorInit,
-    WorkerSettings, parse,
+    HttpProviderInit, LogEntry, ProviderRequest, ProviderResponse, RequestHead, ResponseHead,
+    RpcCall, SpecifierInit, TorInit, WorkerSettings, parse,
 };
 use http::Request;
 use serde_json::Value;
@@ -39,6 +39,14 @@ pub(crate) fn request(head: &[u8], body: Body) -> Result<Request<Body>, AbiError
     Ok(parse::<RequestHead>(head, "request head")?.request(body)?)
 }
 
+pub(crate) fn http_provider_url(bytes: &[u8]) -> Result<String, AbiError> {
+    Ok(parse::<HttpProviderInit>(bytes, "HTTP provider init")?.url)
+}
+
+pub(crate) fn rpc_call(bytes: &[u8]) -> Result<RpcCall, AbiError> {
+    Ok(parse(bytes, "RPC call")?)
+}
+
 /// The JSON result of a finished operation.
 pub(crate) fn render(done: Done) -> Vec<u8> {
     match done {
@@ -52,5 +60,6 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
         Done::ProviderRequest { id, method, params } => {
             anon_rpc_wire::render(&ProviderRequest { id, method, params })
         }
+        Done::RpcResult(result) => anon_rpc_wire::render(&result),
     }
 }

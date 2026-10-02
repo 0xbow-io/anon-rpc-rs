@@ -702,3 +702,99 @@ fn close_during_an_outstanding_provider_request() {
     );
     anon_rpc_worker_free(worker);
 }
+
+/// A JSON-RPC endpoint for one request: reads the request's body, then
+/// answers 200 with `reply`.
+fn json_rpc(reply: &'static [u8]) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+            request.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&request).to_ascii_lowercase();
+        let length: usize = head
+            .split_once("content-length: ")
+            .and_then(|(_, rest)| rest.split("\r\n").next())
+            .map_or(0, |n| n.parse().unwrap());
+        stream.read_exact(&mut vec![0; length]).unwrap();
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", reply.len());
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(reply).unwrap();
+    });
+    port
+}
+
+fn http_provider(url: &str) -> u64 {
+    let init = format!(r#"{{"url": "{url}"}}"#);
+    let (mut provider, mut error) = (0, empty());
+    let status =
+        unsafe { anon_rpc_http_provider_new(init.as_ptr(), init.len(), &mut provider, &mut error) };
+    assert_eq!((status, json(error)), (ANON_RPC_STATUS_OK, Value::Null));
+    provider
+}
+
+fn http_request(provider: u64, call: &str) -> (AnonRpcStatus, Value) {
+    let (mut operation, mut error) = (0, empty());
+    let status = unsafe {
+        anon_rpc_http_provider_request(
+            provider,
+            call.as_ptr(),
+            call.len(),
+            &mut operation,
+            &mut error,
+        )
+    };
+    assert_eq!((status, json(error)), (ANON_RPC_STATUS_OK, Value::Null));
+    let outcome = promptly(move || wait(operation));
+    anon_rpc_operation_free(operation);
+    outcome
+}
+
+#[test]
+fn the_http_provider_returns_the_json_rpc_result() {
+    let provider = http_provider(&url(json_rpc(
+        br#"{"jsonrpc":"2.0","id":1,"result":"0x10"}"#,
+    )));
+    let (status, result) = http_request(provider, r#"{"method": "eth_blockNumber", "params": []}"#);
+    assert_eq!((status, result), (ANON_RPC_STATUS_OK, Value::from("0x10")));
+    assert_eq!(anon_rpc_http_provider_free(provider), ANON_RPC_STATUS_OK);
+    assert_eq!(
+        anon_rpc_http_provider_free(provider),
+        ANON_RPC_STATUS_INVALID_HANDLE
+    );
+}
+
+#[test]
+fn the_http_provider_fails_a_json_rpc_error_with_network_error() {
+    let provider = http_provider(&url(json_rpc(
+        br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"no"}}"#,
+    )));
+    let (status, error) = http_request(provider, r#"{"method": "eth_call", "params": []}"#);
+    assert_eq!(status, ANON_RPC_STATUS_NETWORK_ERROR);
+    assert_eq!(error["code"], "network-error");
+    assert_eq!(error["message"], "RPC error -32000: no");
+    anon_rpc_http_provider_free(provider);
+}
+
+#[test]
+fn the_http_provider_refuses_a_malformed_call() {
+    let provider = http_provider("http://127.0.0.1:9/");
+    let (mut operation, mut error) = (0, empty());
+    let call = r#"{"method": "eth_call"}"#;
+    let status = unsafe {
+        anon_rpc_http_provider_request(
+            provider,
+            call.as_ptr(),
+            call.len(),
+            &mut operation,
+            &mut error,
+        )
+    };
+    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
+    assert_eq!(json(error)["code"], "unsupported");
+    anon_rpc_http_provider_free(provider);
+}

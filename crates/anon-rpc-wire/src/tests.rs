@@ -8,8 +8,8 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    Failure, LogEntry, LogLevel, ProviderRequest, ProviderResponse, Redirect, RequestHead,
-    ResponseHead, SpecifierInit, TorInit, WireError, WorkerSettings,
+    Failure, HttpProviderInit, LogEntry, LogLevel, ProviderRequest, ProviderResponse, Redirect,
+    RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings,
     catalog::{CATALOG, Def, Form, Ty},
     log_arg, log_arg_json, value, value_json,
 };
@@ -70,6 +70,8 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "ResponseHead" => names::<ResponseHead>(),
         "ProviderRequest" => names::<ProviderRequest>(),
         "ProviderResponse" => names::<ProviderResponse>(),
+        "HttpProviderInit" => names::<HttpProviderInit>(),
+        "RpcCall" => names::<RpcCall>(),
         "Failure" => names::<Failure>(),
         _ => return None,
     })
@@ -193,6 +195,8 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
         "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
+        "HttpProviderInit" => serde_round_trip::<HttpProviderInit>(json),
+        "RpcCall" => serde_round_trip::<RpcCall>(json),
         "Failure" => serde_round_trip::<Failure>(json),
         _ => panic!("no reference codec for {name}"),
     }

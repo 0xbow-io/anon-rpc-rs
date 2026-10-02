@@ -24,6 +24,7 @@ pub(crate) enum Done {
         method: String,
         params: serde_json::Value,
     },
+    RpcResult(serde_json::Value),
 }
 
 enum State {

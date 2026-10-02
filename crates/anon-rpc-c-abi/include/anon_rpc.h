@@ -214,6 +214,41 @@ AnonRpcStatus anon_rpc_provider_respond(uint64_t provider,
 // waits for the next request fail with `closed`. Safe from any thread.
 AnonRpcStatus anon_rpc_provider_free(uint64_t provider);
 
+// Create an RPC provider that posts JSON-RPC requests over the plain
+// network, not anonymized. `init` is `init_len` bytes of JSON, `{"url":
+// ...}`. On success `*out_provider` receives an HTTP provider handle,
+// freed with `anon_rpc_http_provider_free`. Safe from any thread.
+//
+// # Safety
+//
+// `init` is null or valid for reads of `init_len` bytes; `out_provider`
+// is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_http_provider_new(const uint8_t *init,
+                                         size_t init_len,
+                                         uint64_t *out_provider,
+                                         struct AnonRpcBuffer *out_error);
+
+// Start one JSON-RPC request. `call` is `call_len` bytes of JSON,
+// `{"method": ..., "params": ...}`. `*out_operation` receives an operation
+// handle whose result is the JSON-RPC result; the caller frees it with
+// `anon_rpc_operation_free`. A JSON-RPC error, an HTTP error status or an
+// unreachable endpoint fails the operation with `network-error`. Safe from
+// any thread.
+//
+// # Safety
+//
+// `call` is null or valid for reads of `call_len` bytes; `out_operation`
+// is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_http_provider_request(uint64_t provider,
+                                             const uint8_t *call,
+                                             size_t call_len,
+                                             uint64_t *out_operation,
+                                             struct AnonRpcBuffer *out_error);
+
+// Free the HTTP provider handle. Requests in flight keep their own
+// operations. Safe from any thread.
+AnonRpcStatus anon_rpc_http_provider_free(uint64_t provider);
+
 // Start waiting for the worker to be ready. `*out_operation` receives an
 // operation handle whose result is `null`; the caller frees it with
 // `anon_rpc_operation_free`. Safe from any thread.

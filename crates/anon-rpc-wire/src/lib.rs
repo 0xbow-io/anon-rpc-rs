@@ -327,6 +327,21 @@ impl ProviderResponse {
     }
 }
 
+/// The configuration of `anon_rpc_http_provider_new`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpProviderInit {
+    pub url: String,
+}
+
+/// One JSON-RPC request: a method and its params.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RpcCall {
+    pub method: String,
+    pub params: Value,
+}
+
 /// A failure: an error code, a diagnostic message, and the code a worker
 /// failed with when there is one.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

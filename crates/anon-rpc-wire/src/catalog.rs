@@ -450,6 +450,23 @@ pub const CATALOG: &[Def] = &[
         ],
     }),
     Def::Record(Record {
+        name: "HttpProviderInit",
+        doc: "The configuration of `anon_rpc_http_provider_new`.",
+        visibility: Visibility::Binding,
+        fields: &[Field {
+            name: "url",
+            doc: "The JSON-RPC endpoint, reached over the plain network.",
+            ty: Ty::String,
+            presence: Presence::Required,
+        }],
+    }),
+    Def::Record(Record {
+        name: "RpcCall",
+        doc: "One JSON-RPC request, as `anon_rpc_http_provider_request` takes it.",
+        visibility: Visibility::Binding,
+        fields: &[METHOD, PARAMS],
+    }),
+    Def::Record(Record {
         name: "Failure",
         doc: "A failure: an error code of the specification (§12) and a diagnostic message.",
         visibility: Visibility::Binding,
