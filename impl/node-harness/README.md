@@ -58,7 +58,8 @@ crypto   setTimeout   structuredClone  WebAssembly  require  process
 
 So the platform has to be built. The split is what matters:
 
-- **`src/child/prelude.guest.js`** is evaluated inside the isolate and defines
+- **`prelude.guest.js`** (`crates/anon-rpc/src/host/prelude.guest.js`, shared
+  with the Rust crate's embedded host) is evaluated inside the isolate and defines
   `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `AbortController`,
   `ReadableStream`, `WritableStream`, `Headers`, `Response`, `structuredClone`.
   All of it is pure computation — it encodes bytes, parses strings, queues

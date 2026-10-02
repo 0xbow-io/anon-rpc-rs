@@ -33,7 +33,7 @@
 
 import { newQuickJSWASMModuleFromVariant, type QuickJSContext, type QuickJSHandle, type QuickJSRuntime, type QuickJSWASMModule } from "quickjs-emscripten-core";
 import variant from "@jitl/quickjs-singlefile-mjs-release-sync";
-import PRELUDE from "./prelude.guest.js";
+import PRELUDE from "../../../../crates/anon-rpc/src/host/prelude.guest.js";
 
 /**
  * QuickJS's stack budget, which it enforces by comparing frame addresses.
