@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "AnonRpcExample",
+    "slug": "anon-rpc-example",
+    "version": "1.0.0",
+    "platforms": ["ios", "android", "web"],
+    "ios": { "bundleIdentifier": "io.anonrpc.example" },
+    "android": { "package": "io.anonrpc.example", "usesCleartextTraffic": true },
+    "plugins": ["@0xbow-io/anon-rpc-rs-react-native"]
+  }
+}

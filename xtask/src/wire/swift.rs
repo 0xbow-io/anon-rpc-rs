@@ -1,6 +1,6 @@
 //! `Generated/Wire.swift`: the wire's types and their codecs over the JSON
 //! trees of `JSONSerialization`. The codecs are SPI, `@_spi(AnonRpcWire)`,
-//! for the bindings; applications see only the public types.
+//! for the React Native module; applications see only the public types.
 
 use std::{collections::HashSet, fmt::Write as _};
 

@@ -38,7 +38,8 @@ impl Def {
 pub enum Visibility {
     /// Applications, as part of each lane's public API.
     Public,
-    /// The bindings themselves, and no application.
+    /// The bindings themselves, including the React Native module that sits
+    /// on the Swift and Kotlin packages, and no application.
     Binding,
 }
 
@@ -414,6 +415,22 @@ pub const CATALOG: &[Def] = &[
                 name: "body",
                 doc: "The response body's handle, which the caller frees.",
                 ty: Ty::U64,
+                presence: Presence::Required,
+            },
+        ],
+    }),
+    Def::Record(Record {
+        name: "BufferedResponse",
+        doc: "A whole response, as the React Native module hands it to JavaScript.",
+        visibility: Visibility::Binding,
+        fields: &[
+            STATUS,
+            RESPONSE_HEADERS,
+            RESPONSE_URL,
+            Field {
+                name: "body",
+                doc: "The whole body, in base64.",
+                ty: Ty::String,
                 presence: Presence::Required,
             },
         ],

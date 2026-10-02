@@ -1,0 +1,188 @@
+// The JavaScript facade over a mockNative native module.
+
+import type { ProviderRequest } from "../src/NativeAnonRpc";
+
+type Pending = { resolve: (value: string) => void; reject: (error: unknown) => void };
+
+const mockNative = {
+  calls: [] as [string, ...unknown[]][],
+  pending: new Map<number, Pending>(),
+  listener: undefined as ((request: ProviderRequest) => void) | undefined,
+  record(name: string, ...args: unknown[]) {
+    mockNative.calls.push([name, ...args]);
+  },
+  callsOf(name: string) {
+    return mockNative.calls.filter(([called]) => called === name).map(([, ...args]) => args);
+  },
+  /** A promise the test settles through `pending`, keyed by call id. */
+  hold(callId: number): Promise<string> {
+    return new Promise((resolve, reject) => mockNative.pending.set(callId, { resolve, reject }));
+  },
+};
+
+jest.mock("../src/NativeAnonRpc", () => ({
+  __esModule: true,
+  default: {
+    createTor: async (...args: unknown[]) => mockNative.record("createTor", ...args),
+    createFromAddress: async (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
+    createFromBundle: async (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
+    ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
+    fetch: (workerId: number, callId: number, head: string, body: string | null) => {
+      mockNative.record("fetch", workerId, callId, head, body);
+      return mockNative.hold(callId);
+    },
+    acceptLog: (workerId: number, callId: number) => {
+      mockNative.record("acceptLog", workerId, callId);
+      return mockNative.hold(callId);
+    },
+    cancel: (callId: number) => {
+      mockNative.record("cancel", callId);
+      mockNative.pending.get(callId)?.reject(Object.assign(new Error("operation cancelled"), { code: "cancelled" }));
+    },
+    close: (...args: unknown[]) => mockNative.record("close", ...args),
+    respondProvider: (...args: unknown[]) => mockNative.record("respondProvider", ...args),
+    onProviderRequest: (listener: (request: ProviderRequest) => void) => {
+      mockNative.listener = listener;
+      return { remove() {} };
+    },
+  },
+}));
+
+import { AnonRpcWorker, ErrorCode, RpcError } from "@0xbow-io/anon-rpc-rs-react-native";
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The call id of the latest native call named `name`. */
+function lastCallId(name: string): number {
+  return mockNative.callsOf(name).at(-1)![1] as number;
+}
+
+beforeEach(() => {
+  mockNative.calls = [];
+  mockNative.pending.clear();
+});
+
+test("fetch works as a free function and returns a WHATWG Response", async () => {
+  const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
+  const { fetch } = worker;
+  const response = fetch("https://rpc.example/", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "hi",
+  });
+  await tick();
+  const [workerId, callId, head, body] = mockNative.callsOf("fetch")[0]!;
+  expect(JSON.parse(head as string)).toEqual({
+    method: "POST",
+    url: "https://rpc.example/",
+    headers: [["content-type", "application/json"]],
+    redirect: "follow",
+  });
+  expect(body).toBe("aGk=");
+  expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", null, null, true]);
+  mockNative.pending.get(callId as number)!.resolve(
+    JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
+  );
+  const result = await response;
+  expect(result.status).toBe(200);
+  expect(result.headers.get("x-a")).toBe("1");
+  expect(result.url).toBe("https://rpc.example/final");
+  expect(await result.text()).toBe("ok");
+});
+
+test("an AbortSignal cancels the native operation", async () => {
+  const worker = AnonRpcWorker.tor();
+  const controller = new AbortController();
+  const response = worker.fetch("https://rpc.example/", { signal: controller.signal });
+  await tick();
+  controller.abort();
+  await expect(response).rejects.toMatchObject({ name: "AbortError" });
+  expect(mockNative.callsOf("cancel")).toEqual([[lastCallId("fetch")]]);
+
+  // An already aborted signal starts nothing.
+  await expect(worker.fetch("https://rpc.example/", { signal: controller.signal })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(mockNative.callsOf("fetch")).toHaveLength(1);
+});
+
+test("a worker-defined failure code reaches RpcError.code unchanged", async () => {
+  const worker = AnonRpcWorker.tor();
+  const response = worker.fetch("https://rpc.example/");
+  await tick();
+  mockNative.pending
+    .get(lastCallId("fetch"))!
+    .reject(Object.assign(new Error("chain 7"), { code: "unsupported-chain" }));
+  const error = await response.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(RpcError);
+  expect(error).toMatchObject({ name: "RpcError", code: "unsupported-chain", message: "chain 7" });
+});
+
+test("acceptLog decodes tagged arguments and an abort cancels it", async () => {
+  const worker = AnonRpcWorker.tor();
+  const entry = worker.acceptLog();
+  await tick();
+  mockNative.pending.get(lastCallId("acceptLog"))!.resolve(
+    JSON.stringify({
+      level: "info",
+      args: ["a", 1, { undefined: true }, { number: "NaN" }, { bytes: "Bw==" }, { object: [["k", [true]]] }],
+    }),
+  );
+  expect(await entry).toEqual({ level: "info", args: ["a", 1, undefined, NaN, new Uint8Array([7]), { k: [true] }] });
+
+  const controller = new AbortController();
+  const aborted = worker.acceptLog({ signal: controller.signal });
+  await tick();
+  controller.abort();
+  await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+  expect(mockNative.callsOf("cancel")).toEqual([[lastCallId("acceptLog")]]);
+
+  // An already aborted signal takes nothing.
+  await expect(worker.acceptLog({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(mockNative.callsOf("acceptLog")).toHaveLength(2);
+});
+
+test("the address constructor answers provider requests with its provider", async () => {
+  const requests: unknown[] = [];
+  const worker = new AnonRpcWorker({
+    address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+    config: { gateways: ["a"], bytes: new Uint8Array([255]) },
+    preExisting: {
+      rpcProvider: {
+        request: async (args) => {
+          requests.push(args);
+          if (args.method === "fail") throw new Error("rate limited");
+          return "0x01";
+        },
+      },
+    },
+  });
+  await worker.ready;
+  const [workerId, address, config] = mockNative.callsOf("createFromAddress")[0]!;
+  expect(address).toBe("0x4fd77be300f31c5fe6ab266d35d27750a3478d27");
+  expect(JSON.parse(config as string)).toEqual({ map: [["gateways", ["a"]], ["bytes", { bytes: "/w==" }]] });
+
+  mockNative.listener!({ workerId: workerId as number, requestId: 7, method: "eth_call", params: '[{"to":"0x"}]' });
+  mockNative.listener!({ workerId: workerId as number, requestId: 8, method: "fail", params: "[]" });
+  await tick();
+  expect(requests).toEqual([
+    { method: "eth_call", params: [{ to: "0x" }] },
+    { method: "fail", params: [] },
+  ]);
+  expect(mockNative.callsOf("respondProvider")).toEqual([
+    [workerId, 7, '{"result":"0x01"}'],
+    [workerId, 8, '{"error":"rate limited"}'],
+  ]);
+
+  worker.close();
+  await tick();
+  expect(mockNative.callsOf("close")).toEqual([[workerId]]);
+});
+
+test("an unsupported config throws RpcError", () => {
+  for (const config of [Infinity, { at: new Date() }]) {
+    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(
+      expect.objectContaining({ code: ErrorCode.unsupported }),
+    );
+  }
+});

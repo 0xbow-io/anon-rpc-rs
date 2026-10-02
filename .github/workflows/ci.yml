@@ -179,3 +179,27 @@ jobs:
       # against it.
       - run: flutter test
         working-directory: packages/flutter
+
+  react-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            impl/package-lock.json
+            packages/react-native/package-lock.json
+
+      # The web entry's types come from the built browser harness.
+      - run: npm --prefix impl ci
+
+      - run: npm --prefix impl/browser-harness run build
+
+      - run: npm --prefix packages/react-native ci
+
+      # Typecheck, then the JavaScript tests over a fake native module.
+      - run: npm --prefix packages/react-native run test:unit

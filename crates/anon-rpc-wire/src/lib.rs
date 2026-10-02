@@ -302,6 +302,16 @@ impl ResponseHead {
     }
 }
 
+/// A whole response, as the React Native module hands it to JavaScript.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferedResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub url: Option<String>,
+    pub body: String,
+}
+
 /// A worker's request to read its specifier through the caller's provider.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

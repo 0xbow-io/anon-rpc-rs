@@ -333,6 +333,38 @@ export function encodeResponseHead(value: ResponseHead): unknown {
   return o;
 }
 
+/** A whole response, as the React Native module hands it to JavaScript. */
+export type BufferedResponse = {
+  /** The response status. */
+  status: number;
+  /** The header fields in the order the server sent them, with repeats kept apart. */
+  headers: [string, string][];
+  /** The URL the response came from, after any followed redirects. */
+  url: string | null;
+  /** The whole body, in base64. */
+  body: string;
+};
+
+export function decodeBufferedResponse(json: unknown): BufferedResponse {
+  const o = object(json, "BufferedResponse", ["status", "headers", "url", "body"]);
+  const value: BufferedResponse = {
+    status: integer(required(o, "status", "BufferedResponse"), "BufferedResponse", 0xffff),
+    headers: pairs(required(o, "headers", "BufferedResponse"), "BufferedResponse"),
+    url: o.url == null ? null : string(o.url, "BufferedResponse"),
+    body: string(required(o, "body", "BufferedResponse"), "BufferedResponse"),
+  };
+  return value;
+}
+
+export function encodeBufferedResponse(value: BufferedResponse): unknown {
+  const o: Record<string, unknown> = {};
+  o.status = value.status;
+  o.headers = value.headers;
+  o.url = value.url === null ? null : value.url;
+  o.body = value.body;
+  return o;
+}
+
 /** A worker's request to read its specifier through the caller's RPC provider. */
 export type ProviderRequest = {
   /** The id to answer the request with. */
@@ -597,6 +629,8 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeRequestHead(decodeRequestHead(json));
     case "ResponseHead":
       return encodeResponseHead(decodeResponseHead(json));
+    case "BufferedResponse":
+      return encodeBufferedResponse(decodeBufferedResponse(json));
     case "ProviderRequest":
       return encodeProviderRequest(decodeProviderRequest(json));
     case "ProviderResponse":

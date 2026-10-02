@@ -8,8 +8,9 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    Failure, HttpProviderInit, LogEntry, LogLevel, ProviderRequest, ProviderResponse, Redirect,
-    RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings,
+    BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, ProviderRequest,
+    ProviderResponse, Redirect, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit,
+    WireError, WorkerSettings,
     catalog::{CATALOG, Def, Form, Ty},
     log_arg, log_arg_json, value, value_json,
 };
@@ -68,6 +69,7 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "SpecifierInit" => names::<SpecifierInit>(),
         "RequestHead" => names::<RequestHead>(),
         "ResponseHead" => names::<ResponseHead>(),
+        "BufferedResponse" => names::<BufferedResponse>(),
         "ProviderRequest" => names::<ProviderRequest>(),
         "ProviderResponse" => names::<ProviderResponse>(),
         "HttpProviderInit" => names::<HttpProviderInit>(),
@@ -193,6 +195,7 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "TorInit" => serde_round_trip::<TorInit>(json),
         "RequestHead" => serde_round_trip::<RequestHead>(json),
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
+        "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
         "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
         "HttpProviderInit" => serde_round_trip::<HttpProviderInit>(json),

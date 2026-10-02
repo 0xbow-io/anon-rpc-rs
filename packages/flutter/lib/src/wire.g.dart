@@ -315,6 +315,40 @@ class ResponseHead {
   };
 }
 
+/// A whole response, as the React Native module hands it to JavaScript.
+class BufferedResponse {
+  const BufferedResponse({required this.status, required this.headers, this.url, required this.body});
+
+  /// The response status.
+  final int status;
+
+  /// The header fields in the order the server sent them, with repeats kept apart.
+  final List<(String, String)> headers;
+
+  /// The URL the response came from, after any followed redirects.
+  final String? url;
+
+  /// The whole body, in base64.
+  final String body;
+
+  factory BufferedResponse.fromJson(Object? json) {
+    final o = _object(json, 'BufferedResponse', const {'status', 'headers', 'url', 'body'});
+    return BufferedResponse(
+      status: _integer(_required(o, 'status', 'BufferedResponse'), 'BufferedResponse', 0xffff),
+      headers: _pairs(_required(o, 'headers', 'BufferedResponse'), 'BufferedResponse'),
+      url: o['url'] == null ? null : _string(o['url'], 'BufferedResponse'),
+      body: _string(_required(o, 'body', 'BufferedResponse'), 'BufferedResponse'),
+    );
+  }
+
+  Object? toJson() => {
+    'status': status,
+    'headers': [for (final (name, value) in headers) [name, value]],
+    'url': url,
+    'body': body,
+  };
+}
+
 /// A worker's request to read its specifier through the caller's RPC provider.
 class ProviderRequest {
   const ProviderRequest({required this.id, required this.method, required this.params});
@@ -547,6 +581,7 @@ Object? roundTrip(String name, Object? json) => switch (name) {
   'SpecifierInit' => SpecifierInit.fromJson(json).toJson(),
   'RequestHead' => RequestHead.fromJson(json).toJson(),
   'ResponseHead' => ResponseHead.fromJson(json).toJson(),
+  'BufferedResponse' => BufferedResponse.fromJson(json).toJson(),
   'ProviderRequest' => ProviderRequest.fromJson(json).toJson(),
   'ProviderResponse' => ProviderResponse.fromJson(json).toJson(),
   'HttpProviderInit' => HttpProviderInit.fromJson(json).toJson(),

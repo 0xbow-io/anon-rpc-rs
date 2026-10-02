@@ -1,0 +1,43 @@
+// The AnonRpc TurboModule over the Kotlin SDK of packages/kotlin, which the
+// app includes as its `:anon-rpc` project (see app.plugin.js).
+buildscript {
+  ext.safeExtGet = { prop, fallback ->
+    rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
+  }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+android {
+  namespace "io.anonrpc.reactnative"
+  compileSdkVersion safeExtGet("compileSdkVersion", 36)
+
+  defaultConfig {
+    minSdkVersion safeExtGet("minSdkVersion", 24)
+    targetSdkVersion safeExtGet("targetSdkVersion", 36)
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation project(":anon-rpc")
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+}
+
+react {
+  jsRootDir = file("../src")
+  libraryName = "AnonRpcSpec"
+  codegenJavaPackageName = "io.anonrpc.reactnative"
+}

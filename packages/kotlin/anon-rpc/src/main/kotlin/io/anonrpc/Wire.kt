@@ -13,7 +13,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * The wire codec of the anon-rpc bindings. An application must not opt in.
+ * The wire codec of the anon-rpc bindings. The React Native module opts in;
+ * an application must not.
  */
 @RequiresOptIn(
     message = "The wire codec belongs to the anon-rpc bindings.",
@@ -461,6 +462,46 @@ fun ResponseHead.Companion.fromWire(bytes: ByteArray): ResponseHead = fromJson(W
 @AnonRpcWireApi
 fun ResponseHead.toWire(): ByteArray = Wire.render(toJson())
 
+/** A whole response, as the React Native module hands it to JavaScript. */
+@AnonRpcWireApi
+data class BufferedResponse(
+    /** The response status. */
+    val status: Int,
+    /** The header fields in the order the server sent them, with repeats kept apart. */
+    val headers: List<Pair<String, String>>,
+    /** The URL the response came from, after any followed redirects. */
+    val url: String? = null,
+    /** The whole body, in base64. */
+    val body: String,
+) {
+    companion object
+}
+
+@AnonRpcWireApi
+fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
+    val o = Wire.obj(json, "BufferedResponse", setOf("status", "headers", "url", "body"))
+    return BufferedResponse(
+        status = Wire.integer(Wire.required(o, "status", "BufferedResponse"), "BufferedResponse", 0xFFFF).toInt(),
+        headers = Wire.pairs(Wire.required(o, "headers", "BufferedResponse"), "BufferedResponse"),
+        url = Wire.present(o, "url")?.let { Wire.string(it, "BufferedResponse") },
+        body = Wire.string(Wire.required(o, "body", "BufferedResponse"), "BufferedResponse"),
+    )
+}
+
+@AnonRpcWireApi
+fun BufferedResponse.toJson(): JSONObject = JSONObject().also { o ->
+    o.put("status", status)
+    o.put("headers", Wire.pairs(headers))
+    o.put("url", url ?: JSONObject.NULL)
+    o.put("body", body)
+}
+
+@AnonRpcWireApi
+fun BufferedResponse.Companion.fromWire(bytes: ByteArray): BufferedResponse = fromJson(Wire.parse(bytes, "BufferedResponse"))
+
+@AnonRpcWireApi
+fun BufferedResponse.toWire(): ByteArray = Wire.render(toJson())
+
 /** A worker's request to read its specifier through the caller's RPC provider. */
 @AnonRpcWireApi
 data class ProviderRequest(
@@ -748,6 +789,7 @@ internal fun Wire.roundTrip(name: String, json: Any?): Any = when (name) {
     "SpecifierInit" -> SpecifierInit.fromJson(json).toJson()
     "RequestHead" -> RequestHead.fromJson(json).toJson()
     "ResponseHead" -> ResponseHead.fromJson(json).toJson()
+    "BufferedResponse" -> BufferedResponse.fromJson(json).toJson()
     "ProviderRequest" -> ProviderRequest.fromJson(json).toJson()
     "ProviderResponse" -> ProviderResponse.fromJson(json).toJson()
     "HttpProviderInit" -> HttpProviderInit.fromJson(json).toJson()

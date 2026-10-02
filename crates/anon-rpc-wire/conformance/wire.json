@@ -150,6 +150,15 @@
         { "name": "unknown field", "json": { "status": 200, "headers": [], "url": null, "body": 1, "ok": true } }
       ]
     },
+    "BufferedResponse": {
+      "valid": [
+        { "name": "response", "json": { "status": 200, "headers": [["x-a", "1"], ["x-a", "2"]], "url": "https://rpc.example/", "body": "b2s=" } },
+        { "name": "no url", "json": { "status": 404, "headers": [], "url": null, "body": "" } }
+      ],
+      "invalid": [
+        { "name": "body not a string", "json": { "status": 200, "headers": [], "url": null, "body": 1 } }
+      ]
+    },
     "ProviderRequest": {
       "valid": [
         { "name": "request", "json": { "id": 3, "method": "eth_call", "params": [{ "to": "0x00000000000000000000000000000000000000aa", "data": "0x3898587d" }, "latest"] } },

@@ -1,4 +1,4 @@
-//! `wire.g.ts`, for the Node package: the wire's
+//! `wire.g.ts`, for both the Node and the React Native package: the wire's
 //! types and their codecs. A union with bare alternatives is the matching
 //! JavaScript value; every other type is its JSON form.
 

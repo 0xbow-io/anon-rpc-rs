@@ -1,0 +1,67 @@
+{
+  "name": "@0xbow-io/anon-rpc-rs-react-native",
+  "version": "0.1.0",
+  "description": "anon-rpc for React Native: hash-pinned anon-client workers and native Tor behind a standard fetch, on iOS, Android and the web.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
+    "directory": "packages/react-native"
+  },
+  "main": "./src/index",
+  "types": "./src/index.ts",
+  "react-native": "./src/index",
+  "browser": "./src/index.web.ts",
+  "files": [
+    "src",
+    "ios",
+    "android/build.gradle",
+    "android/src",
+    "app.plugin.js",
+    "AnonRpcReactNative.podspec"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:unit": "tsc --noEmit && jest",
+    "test": "npm run test:unit && node test/web-resolution.mjs"
+  },
+  "codegenConfig": {
+    "name": "AnonRpcSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "io.anonrpc.reactnative"
+    },
+    "ios": {
+      "modulesProvider": {
+        "AnonRpc": "AnonRpc"
+      }
+    }
+  },
+  "peerDependencies": {
+    "expo": ">=54",
+    "react-native": ">=0.81 <1"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/preset-env": "^7.28.0",
+    "@babel/preset-typescript": "^7.27.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.19.0",
+    "babel-jest": "^30.0.0",
+    "jest": "^30.0.0",
+    "react-native": "0.85.3",
+    "typescript": "^5.6.0"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

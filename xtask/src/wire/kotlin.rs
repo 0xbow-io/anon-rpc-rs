@@ -1,6 +1,6 @@
 //! `io/anonrpc/Wire.kt`: the wire's types and their codecs over `org.json`
-//! trees. The codecs are opt-in API, `@AnonRpcWireApi`, for the bindings;
-//! applications see only the public types.
+//! trees. The codecs are opt-in API, `@AnonRpcWireApi`, for the React
+//! Native module; applications see only the public types.
 
 use std::fmt::Write as _;
 
@@ -21,7 +21,8 @@ pub fn render() -> String {
          import org.json.JSONObject\n\
          import org.json.JSONTokener\n\n\
          /**\n \
-         * The wire codec of the anon-rpc bindings. An application must not opt in.\n \
+         * The wire codec of the anon-rpc bindings. The React Native module opts in;\n \
+         * an application must not.\n \
          */\n\
          @RequiresOptIn(\n    \
          message = \"The wire codec belongs to the anon-rpc bindings.\",\n    \

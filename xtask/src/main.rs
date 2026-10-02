@@ -39,6 +39,7 @@ fn main() -> ExitCode {
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffi::dart_bindings(root, &header)?;
+    let typescript_wire = wire::typescript::render();
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
@@ -75,7 +76,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             "packages/node/src/error-code.g.ts",
             error_code::typescript(),
         ),
-        ("packages/node/src/wire.g.ts", wire::typescript::render()),
+        ("packages/node/src/wire.g.ts", typescript_wire.clone()),
+        (
+            "packages/react-native/src/error-code.g.ts",
+            error_code::typescript(),
+        ),
+        ("packages/react-native/src/wire.g.ts", typescript_wire),
     ];
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {

@@ -546,6 +546,55 @@ extension ResponseHead {
     }
 }
 
+/// A whole response, as the React Native module hands it to JavaScript.
+@_spi(AnonRpcWire) public struct BufferedResponse: Sendable {
+    /// The response status.
+    public var status: UInt16
+    /// The header fields in the order the server sent them, with repeats kept apart.
+    public var headers: [(name: String, value: String)]
+    /// The URL the response came from, after any followed redirects.
+    public var url: String?
+    /// The whole body, in base64.
+    public var body: String
+
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String? = nil, body: String) {
+        self.status = status
+        self.headers = headers
+        self.url = url
+        self.body = body
+    }
+}
+
+extension BufferedResponse {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "BufferedResponse", fields: ["status", "headers", "url", "body"])
+        guard let status = Wire.present(object["status"]) else { throw Wire.invalid("BufferedResponse") }
+        self.status = try Wire.integer(status, "BufferedResponse")
+        guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("BufferedResponse") }
+        self.headers = try Wire.pairs(headers, "BufferedResponse")
+        self.url = try Wire.present(object["url"]).map { try Wire.string($0, "BufferedResponse") }
+        guard let body = Wire.present(object["body"]) else { throw Wire.invalid("BufferedResponse") }
+        self.body = try Wire.string(body, "BufferedResponse")
+    }
+
+    @_spi(AnonRpcWire) public func json() -> Any {
+        var object: [String: Any] = [:]
+        object["status"] = status
+        object["headers"] = Wire.pairs(headers)
+        object["url"] = url.map { $0 } ?? NSNull()
+        object["body"] = body
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "BufferedResponse"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
 /// A worker's request to read its specifier through the caller's RPC provider.
 @_spi(AnonRpcWire) public struct ProviderRequest {
     /// The id to answer the request with.
@@ -868,6 +917,7 @@ extension Wire {
         case "SpecifierInit": return try SpecifierInit(json: json).json()
         case "RequestHead": return try RequestHead(json: json).json()
         case "ResponseHead": return try ResponseHead(json: json).json()
+        case "BufferedResponse": return try BufferedResponse(json: json).json()
         case "ProviderRequest": return try ProviderRequest(json: json).json()
         case "ProviderResponse": return try ProviderResponse(json: json).json()
         case "HttpProviderInit": return try HttpProviderInit(json: json).json()

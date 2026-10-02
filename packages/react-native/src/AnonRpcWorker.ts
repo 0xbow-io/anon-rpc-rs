@@ -1,0 +1,236 @@
+// The browser harness's `AnonRpcWorker` API over the Swift and Kotlin SDKs.
+
+import type { EventSubscription } from "react-native";
+
+import native from "./NativeAnonRpc";
+import {
+  NULL_BODY_STATUSES,
+  RpcError,
+  decodeBase64,
+  decodeBufferedResponse,
+  decodeLogEntry,
+  encodeAnonRpcValue,
+  encodeBase64,
+  encodeProviderResponse,
+  encodeRequestHead,
+  type AnonRpcValue,
+  type LogEntry,
+  type ProviderResponse,
+} from "./wire.g";
+
+export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
+
+/** Minimal EIP-1193 provider: enough to read a specifier contract. */
+export type RpcProvider = {
+  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+};
+
+/**
+ * A worker config: `null`, booleans, finite numbers, strings,
+ * `Uint8Array`s, arrays, and plain objects of these.
+ */
+export type Value = AnonRpcValue;
+
+/** Where a worker keeps its storage, and what its `fetch` may reach. */
+export type HostOptions = {
+  /** The directory the worker's storage lives in; defaults to the app's own. */
+  storageDir?: string;
+  /** Let the worker's `fetch` reach loopback and private networks. */
+  allowPrivateNetworks?: boolean;
+};
+
+export type WorkerInit = HostOptions & {
+  /** The specifier contract address. */
+  address: string;
+  /** Delivered to the worker as `anonRpcWorker.config`. */
+  config?: Value;
+  preExisting?: {
+    /** Reads the specifier contract. */
+    rpcProvider?: RpcProvider;
+  };
+};
+
+export type BundleInit = HostOptions & {
+  /** Delivered to the worker as `anonRpcWorker.config`. */
+  config?: Value;
+};
+
+/** Where the Tor client keeps its state and directory cache; both default to the app's own directories. */
+export type TorConfig = {
+  stateDir?: string;
+  cacheDir?: string;
+};
+
+function rpcError(error: unknown): unknown {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (!(error instanceof Error) || typeof code !== "string") return error;
+  return new RpcError({ name: "RpcError", message: error.message, code });
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? Object.assign(new Error("aborted"), { name: "AbortError" });
+}
+
+function configJson(config: Value | undefined): string | null {
+  return config === undefined ? null : JSON.stringify(encodeAnonRpcValue(config));
+}
+
+let nextId = 1;
+const providers = new Map<number, RpcProvider>();
+let subscription: EventSubscription | undefined;
+
+/** Answer the native provider requests with each worker's JavaScript provider. */
+function serveProviders(): void {
+  subscription ??= native.onProviderRequest(async ({ workerId, requestId, method, params }) => {
+    let response: ProviderResponse;
+    try {
+      const provider = providers.get(workerId);
+      if (!provider) throw new Error("the worker has no provider");
+      response = { result: (await provider.request({ method, params: JSON.parse(params) })) ?? null };
+    } catch (error) {
+      response = { error: error instanceof Error ? error.message : String(error) };
+    }
+    native.respondProvider(workerId, requestId, JSON.stringify(encodeProviderResponse(response)));
+  });
+}
+
+/**
+ * Run a native call numbered `callId`. When `signal` aborts, the call is
+ * cancelled and the promise rejects at once with the abort reason.
+ */
+function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, call: Promise<T>): Promise<T> {
+  if (signal?.aborted) {
+    native.cancel(callId);
+    return Promise.reject(abortReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => {
+      native.cancel(callId);
+      reject(abortReason(signal!));
+    };
+    signal?.addEventListener("abort", cancel);
+    call
+      .then(resolve, (error: unknown) => reject(rpcError(error)))
+      .finally(() => signal?.removeEventListener("abort", cancel));
+  });
+}
+
+// The native creation a factory hands to the constructor.
+let adopting: ((id: number) => Promise<void>) | undefined;
+
+function adopt(create: (id: number) => Promise<void>): AnonRpcWorker {
+  adopting = create;
+  try {
+    return new AnonRpcWorker(undefined as never);
+  } finally {
+    adopting = undefined;
+  }
+}
+
+export class AnonRpcWorker {
+  ready: Promise<void>;
+  /** A standard `fetch`, bound so that it works as a free function. */
+  fetch: typeof fetch;
+
+  #id = nextId++;
+  #created: Promise<void>;
+
+  /** A worker that sends its traffic over the native Tor client. */
+  static tor(config: TorConfig = {}): AnonRpcWorker {
+    return adopt((id) => native.createTor(id, config.stateDir ?? null, config.cacheDir ?? null));
+  }
+
+  /** A worker from bundle bytes already in hand. */
+  static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
+    const config = configJson(init.config);
+    return adopt((id) =>
+      native.createFromBundle(id, encodeBase64(bundle), config, init.storageDir ?? null, init.allowPrivateNetworks ?? false),
+    );
+  }
+
+  constructor(init: WorkerInit) {
+    let create = adopting;
+    if (!create) {
+      const provider = init.preExisting?.rpcProvider;
+      if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
+      const config = configJson(init.config);
+      providers.set(this.#id, provider);
+      serveProviders();
+      create = (id) =>
+        native.createFromAddress(id, init.address, config, init.storageDir ?? null, init.allowPrivateNetworks ?? false);
+    }
+    this.#created = create(this.#id).catch((error) => {
+      throw rpcError(error);
+    });
+    this.ready = this.#created.then(() => native.ready(this.#id)).catch((error) => {
+      throw rpcError(error);
+    });
+    // A caller need not await `ready`; awaiting callers still observe a
+    // rejection.
+    this.ready.catch(() => {});
+    this.fetch = this.#fetch.bind(this);
+  }
+
+  async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const request = new Request(input as RequestInfo, init);
+    const signal = init?.signal ?? request.signal;
+    if (signal?.aborted) throw abortReason(signal);
+    const body = request.body === null && !init?.body ? null : new Uint8Array(await request.arrayBuffer());
+    const head = JSON.stringify(
+      encodeRequestHead({
+        method: request.method,
+        url: request.url,
+        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+        redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
+      }),
+    );
+    await this.#created;
+    const callId = nextId++;
+    const response = decodeBufferedResponse(
+      JSON.parse(
+        await cancellable(
+          callId,
+          signal,
+          native.fetch(this.#id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
+        ),
+      ),
+    );
+    const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
+    const url = response.url ?? request.url;
+    // React Native's `Response` takes its `url` as an option.
+    const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
+    if (result.url !== url) Object.defineProperty(result, "url", { value: url });
+    return result;
+  }
+
+  /**
+   * The next log entry the worker produced, waiting for one if none is
+   * retained. An abort consumes no entry: it cancels the native take, and an
+   * entry the take already had is returned rather than lost.
+   */
+  async acceptLog(opts?: { signal?: AbortSignal }): Promise<LogEntry> {
+    const signal = opts?.signal;
+    if (signal?.aborted) throw abortReason(signal);
+    await this.#created;
+    if (signal?.aborted) throw abortReason(signal);
+    const callId = nextId++;
+    const cancel = () => native.cancel(callId);
+    signal?.addEventListener("abort", cancel);
+    try {
+      return decodeLogEntry(JSON.parse(await native.acceptLog(this.#id, callId)));
+    } catch (error) {
+      throw signal?.aborted ? abortReason(signal) : rpcError(error);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  /** Stop the worker; pending and later calls fail with `closed`. */
+  close(): void {
+    providers.delete(this.#id);
+    this.#created.then(
+      () => native.close(this.#id),
+      () => {},
+    );
+  }
+}
