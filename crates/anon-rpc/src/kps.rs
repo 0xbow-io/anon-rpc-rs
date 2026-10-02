@@ -35,6 +35,7 @@ const READ_CHUNK: usize = 64 * 1024;
 #[derive(Clone, Debug)]
 pub(crate) struct KpsAddr {
     pub(crate) socket: SocketAddr,
+    pub(crate) certhash: String,
     digest: [u8; 32],
 }
 
@@ -52,7 +53,11 @@ impl KpsAddr {
             [0x12, 0x20, digest @ ..] => digest.try_into().map_err(|_| invalid())?,
             _ => return Err(invalid()),
         };
-        Ok(Self { socket, digest })
+        Ok(Self {
+            socket,
+            certhash: certhash.to_owned(),
+            digest,
+        })
     }
 }
 

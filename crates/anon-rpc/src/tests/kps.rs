@@ -186,6 +186,7 @@ fn parses_addresses_and_refuses_malformed_ones() {
     let hash = kps::certhash(b"certificate");
     let v4 = KpsAddr::parse(&format!("192.0.2.1:4242:{hash}")).unwrap();
     assert_eq!(v4.socket, "192.0.2.1:4242".parse().unwrap());
+    assert_eq!(v4.certhash, hash);
     let v6 = KpsAddr::parse(&format!("[2001:db8::1]:4242:{hash}")).unwrap();
     assert_eq!(v6.socket, "[2001:db8::1]:4242".parse().unwrap());
     for bad in [

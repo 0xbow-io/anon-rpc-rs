@@ -1,6 +1,9 @@
-//! Worker identity and acquisition (§4 and §4.1): what a specifier contract
+//! Worker identity and acquisition (§4 to §4.2): what a specifier contract
 //! pins, and the bundle bytes its resolvers serve.
 
+use std::io::Read as _;
+
+use bytes::Bytes;
 use http::Request;
 use http_body_util::BodyExt as _;
 use serde_json::json;
@@ -9,6 +12,7 @@ use sha3::{Digest as _, Keccak256};
 use crate::{
     Address, AnonRpcWorker, Body, Error, ErrorCode, RpcProvider,
     host::{hex, to_hex},
+    kps::{self, KpsAddr, Reason},
 };
 
 /// `workerHash()`.
@@ -18,6 +22,12 @@ const WORKER_RESOLVERS: &str = "0x1c67ff29";
 
 /// The most bundle bytes a resolver may supply, after decoding.
 pub(crate) const MAX_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Room for a §4.2 response's status line and header fields beyond the cap.
+const HEADER_ALLOWANCE: usize = 64 * 1024;
+
+/// The codings a §4.2 request advertises: those this host can decode.
+const CODINGS: [&str; 2] = ["gzip", "deflate"];
 
 /// What a specifier contract says about its worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,10 +127,13 @@ pub(crate) fn decode_string_array(data: &[u8]) -> Result<Vec<String>, Error> {
 }
 
 /// The bytes `resolver` serves, under a cap of `cap` bytes: an `http:` or
-/// `https:` URL with a GET over the plain network.
+/// `https:` URL with a GET over the plain network, or a `kps:` resolver with
+/// one §4.2 exchange.
 async fn fetch_capped(resolver: &str, cap: usize) -> Result<Vec<u8>, Error> {
     if resolver.starts_with("https:") || resolver.starts_with("http:") {
         fetch_http(resolver, cap).await
+    } else if let Some(rest) = resolver.strip_prefix("kps:") {
+        fetch_kps(rest, cap).await
     } else {
         Err(Error::new(
             ErrorCode::Unsupported,
@@ -183,4 +196,128 @@ fn too_large(cap: usize) -> Error {
         ErrorCode::TooLarge,
         format!("body exceeds the {cap}-byte bundle cap"),
     )
+}
+
+/// One §4.2 exchange: a GET on one stream, a response read to EOF.
+async fn fetch_kps(resolver: &str, cap: usize) -> Result<Vec<u8>, Error> {
+    let (addr, path) = resolver
+        .find('/')
+        .filter(|&slash| slash > 0)
+        .map(|slash| resolver.split_at(slash))
+        .ok_or_else(|| Error::new(ErrorCode::Unsupported, "malformed kps resolver"))?;
+    let addr = KpsAddr::parse(addr)?;
+    let connection = kps::dial(&addr).await?;
+    let result = async {
+        let stream = connection.open_stream().await?;
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: {}\r\nAccept-Encoding: {}\r\n\r\n",
+            addr.certhash,
+            CODINGS.join(", ")
+        );
+        stream.write(Bytes::from(request)).await?;
+        stream.close_write().await?;
+        let mut response = Vec::new();
+        while let Some(chunk) = stream.read().await? {
+            if response.len() + chunk.len() > cap + HEADER_ALLOWANCE {
+                stream.cancel_read(Reason::default()).await;
+                return Err(too_large(cap));
+            }
+            response.extend_from_slice(&chunk);
+        }
+        stream.close(Reason::default()).await;
+        Ok(response)
+    }
+    .await;
+    connection.close(Reason::default());
+    let raw = result?;
+    let response = parse_response(&raw)?;
+    if response.status != 200 {
+        return Err(Error::new(
+            ErrorCode::NetworkError,
+            format!("HTTP {}", response.status),
+        ));
+    }
+    let coding = response
+        .headers
+        .iter()
+        .find(|(name, _)| name == "content-encoding")
+        .map(|(_, value)| value.to_ascii_lowercase());
+    let body = response.body.to_vec();
+    match coding.as_deref() {
+        None | Some("identity") if body.len() > cap => Err(too_large(cap)),
+        None | Some("identity") => Ok(body),
+        Some(coding) if CODINGS.contains(&coding) => {
+            let coding = coding.to_owned();
+            tokio::task::spawn_blocking(move || decode(&coding, &body, cap))
+                .await
+                .map_err(|_| Error::new(ErrorCode::InternalError, "bundle decoding failed"))?
+        }
+        Some(coding) => Err(Error::new(
+            ErrorCode::ProtocolError,
+            format!("unadvertised Content-Encoding: {coding}"),
+        )),
+    }
+}
+
+/// Decode a `gzip` or `deflate` body, failing once it decodes past `cap`.
+fn decode(coding: &str, body: &[u8], cap: usize) -> Result<Vec<u8>, Error> {
+    let reader: Box<dyn std::io::Read> = if coding == "gzip" {
+        Box::new(flate2::read::GzDecoder::new(body))
+    } else {
+        Box::new(flate2::read::ZlibDecoder::new(body))
+    };
+    let mut decoded = Vec::new();
+    reader
+        .take(cap as u64 + 1)
+        .read_to_end(&mut decoded)
+        .map_err(|e| Error::new(ErrorCode::ProtocolError, format!("{coding} body: {e}")))?;
+    if decoded.len() > cap {
+        return Err(Error::new(
+            ErrorCode::TooLarge,
+            format!("decoded body exceeds the {cap}-byte bundle cap"),
+        ));
+    }
+    Ok(decoded)
+}
+
+pub(crate) struct KpsResponse<'a> {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: &'a [u8],
+}
+
+/// Parse an EOF-delimited §4.2 response, abandoning it on any violation.
+pub(crate) fn parse_response(bytes: &[u8]) -> Result<KpsResponse<'_>, Error> {
+    let violation = |message: &str| Error::new(ErrorCode::ProtocolError, message.to_owned());
+    let end = bytes
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(|| violation("no header terminator in response"))?;
+    let head = String::from_utf8_lossy(&bytes[..end]);
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.strip_prefix("HTTP/1.1 "))
+        .filter(|rest| rest.len() == 3 || rest.as_bytes().get(3) == Some(&b' '))
+        .and_then(|rest| rest.get(..3))
+        .filter(|code| code.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|code| code.parse().ok())
+        .ok_or_else(|| violation("malformed status line"))?;
+    let mut headers = Vec::new();
+    for line in lines.filter(|line| !line.is_empty()) {
+        let (name, value) = line
+            .split_once(':')
+            .filter(|(name, _)| !name.is_empty())
+            .ok_or_else(|| violation("malformed header line"))?;
+        let name = name.trim().to_ascii_lowercase();
+        if name == "transfer-encoding" {
+            return Err(violation("forbidden Transfer-Encoding in response"));
+        }
+        headers.push((name, value.trim().to_owned()));
+    }
+    Ok(KpsResponse {
+        status,
+        headers,
+        body: &bytes[end + 4..],
+    })
 }

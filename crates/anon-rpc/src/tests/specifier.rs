@@ -1,8 +1,11 @@
 //! Worker identity and acquisition (§4 to §4.2) over local resolvers.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    io::Write as _,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use futures_util::future::BoxFuture;
@@ -10,11 +13,12 @@ use http::{Request, StatusCode};
 use serde_json::{Value as Json, json};
 
 use super::{
+    kps::kps_server,
     serve, text,
     worker_host::{PASSTHROUGH, promptly},
 };
 use crate::{
-    Address, AnonRpcWorker, Error, ErrorCode, RpcProvider, WorkerInit,
+    Address, AnonRpcWorker, Error, ErrorCode, HttpRpcProvider, RpcProvider, WorkerInit,
     host::to_hex,
     specifier::{self, Specifier, decode_bytes32, decode_string_array, keccak256},
 };
@@ -230,4 +234,124 @@ async fn caps_the_bundle_size() {
         specifier::fetch(&specifier, 17).await.unwrap(),
         b"0123456789abcdef!"
     );
+}
+
+/// A §4.2 server that checks each request and answers it with `response`.
+fn kps_resolver(response: Vec<u8>) -> String {
+    let response = Arc::new(response);
+    let server = kps_server(move |connection: quinn::Connection| {
+        let response = response.clone();
+        async move {
+            while let Ok((mut send, mut recv)) = connection.accept_bi().await {
+                let request = recv.read_to_end(1 << 16).await.unwrap();
+                let request = String::from_utf8(request).unwrap();
+                assert!(request.starts_with("GET /keccak/w.js HTTP/1.1\r\nHost: u"));
+                assert!(request.contains("\r\nAccept-Encoding: gzip, deflate\r\n\r\n"));
+                send.write_all(&response).await.unwrap();
+                send.finish().unwrap();
+                let _ = send.stopped().await;
+            }
+        }
+    });
+    format!("kps:{}/keccak/w.js", server.addr)
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[tokio::test]
+async fn fetches_over_kps_under_the_strict_profile() {
+    let bundle = b"anonRpcWorker.signalReady();".to_vec();
+    let fetch = |response: Vec<u8>, cap: usize| {
+        let bundle = bundle.clone();
+        async move {
+            let specifier = Specifier {
+                hash: keccak256(&bundle),
+                resolvers: vec![kps_resolver(response)],
+            };
+            specifier::fetch(&specifier, cap).await
+        }
+    };
+    let ok = |head: &str, body: &[u8]| {
+        let mut response = format!("HTTP/1.1 200 OK\r\n{head}\r\n").into_bytes();
+        response.extend_from_slice(body);
+        response
+    };
+
+    assert_eq!(
+        fetch(ok("Content-Length: 28\r\n", &bundle), 1024)
+            .await
+            .unwrap(),
+        bundle
+    );
+    assert_eq!(
+        fetch(ok("Content-Encoding: gzip\r\n", &gzip(&bundle)), 1024)
+            .await
+            .unwrap(),
+        bundle
+    );
+
+    let failures = [
+        (
+            b"HTTP/1.1 200 OK\r\nno terminator".to_vec(),
+            "no header terminator",
+        ),
+        (b"HTTP/1.0 200 OK\r\n\r\n".to_vec(), "malformed status line"),
+        (ok("bad header line\r\n", &bundle), "malformed header line"),
+        (b"HTTP/1.1 404 Not Found\r\n\r\n".to_vec(), "HTTP 404"),
+        (
+            b"HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n".to_vec(),
+            "HTTP 302",
+        ),
+        (
+            ok("Transfer-Encoding: chunked\r\n", &bundle),
+            "Transfer-Encoding",
+        ),
+        (
+            ok("Content-Encoding: br\r\n", &bundle),
+            "unadvertised Content-Encoding: br",
+        ),
+        (
+            ok("Content-Encoding: gzip, deflate\r\n", &gzip(&bundle)),
+            "unadvertised Content-Encoding: gzip, deflate",
+        ),
+    ];
+    for (response, reason) in failures {
+        let message = fetch(response, 1024).await.unwrap_err().to_string();
+        assert!(message.contains(reason), "{reason}: {message}");
+    }
+
+    let big = vec![b'x'; 4096];
+    let message = fetch(ok("Content-Encoding: gzip\r\n", &gzip(&big)), 1024)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        message.contains("decoded body exceeds the 1024-byte"),
+        "{message}"
+    );
+    let message = fetch(ok("", &big), 1024).await.unwrap_err().to_string();
+    assert!(message.contains("1024-byte bundle cap"), "{message}");
+}
+
+#[tokio::test]
+#[ignore = "uses mainnet and the tor-js worker's KPS resolver"]
+async fn the_tor_js_bundle_from_its_kps_resolver_matches_its_hash() {
+    let provider = HttpRpcProvider::new("https://ethereum-rpc.publicnode.com");
+    let address = "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e"
+        .parse()
+        .unwrap();
+    let mut pinned = specifier::read(&provider, &address).await.unwrap();
+    pinned
+        .resolvers
+        .retain(|resolver| resolver.starts_with("kps:"));
+    assert!(!pinned.resolvers.is_empty(), "no kps: resolver");
+    let bytes = specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES)
+        .await
+        .unwrap();
+    assert_eq!(keccak256(&bytes), pinned.hash);
+    assert_eq!(bytes.len(), 6_773_228);
 }
