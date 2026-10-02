@@ -7,6 +7,7 @@ mod error_code;
 mod ffi;
 mod fixtures;
 mod jni;
+mod version;
 mod wire;
 
 use std::{
@@ -91,6 +92,9 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.extend(built);
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)?));
+    for path in version::MANIFESTS {
+        outputs.push((path, version::synced(root, path)?));
+    }
     Ok(outputs)
 }
 
