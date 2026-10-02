@@ -75,6 +75,10 @@ jobs:
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked
 
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - run: forge test --root crates/anon-rpc-specifier/contract
+
   swift:
     runs-on: macos-latest
     timeout-minutes: 60

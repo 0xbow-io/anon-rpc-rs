@@ -5,7 +5,7 @@
   "type": "module",
   "description": "IWorkerSpecifier reference contract (SPEC.md §4) and the script that publishes a worker on-chain.",
   "scripts": {
-    "compile": "forge build",
+    "compile": "forge build --root ../../crates/anon-rpc-specifier/contract",
     "test": "node test/run.mjs",
     "publish-worker": "node publish-worker.mjs",
     "verify": "node verify.mjs"

@@ -41,6 +41,7 @@ function run(cmd, args) {
 export async function verifyContract({ address, rpcUrl, apiKey, verifier = "etherscan" }) {
   const args = [
     "verify-contract",
+    "--root", `${HERE}../../crates/anon-rpc-specifier/contract`,
     address,
     "src/WorkerSpecifier.sol:WorkerSpecifier",
     "--rpc-url", rpcUrl,

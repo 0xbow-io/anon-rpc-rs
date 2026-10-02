@@ -30,6 +30,7 @@ import { loadEnv } from "./env.mjs";
 import { verifyContract } from "./verify.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
+const CONTRACT = `${HERE}../../crates/anon-rpc-specifier/contract`;
 const DEFAULT_BUNDLE = `${HERE}../passthrough-worker/dist/passthrough-worker.js`;
 const toHex = (b) => "0x" + [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -163,6 +164,7 @@ publish plan
   const created = JSON.parse(
     await run("forge", [
       "create",
+      "--root", CONTRACT,
       "src/WorkerSpecifier.sol:WorkerSpecifier",
       "--rpc-url", rpcUrl,
       "--private-key", privateKey,

@@ -155,7 +155,7 @@ try {
 }
 
 // 1. Contract unit tests.
-await run("forge", ["test"]);
+await run("forge", ["test", "--root", `${ROOT}../../crates/anon-rpc-specifier/contract`]);
 
 // 2. Build the worker bundle the publish script defaults to.
 await run("npm", ["run", "build"], { cwd: `${ROOT}../passthrough-worker` });
