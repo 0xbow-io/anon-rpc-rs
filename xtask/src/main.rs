@@ -1,0 +1,95 @@
+//! `cargo xtask generate [--check]`: write, or check, every generated file,
+//! copied file and synced version.
+
+#![forbid(unsafe_code)]
+
+mod fixtures;
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let check = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["generate"] => false,
+        ["generate", "--check"] => true,
+        _ => {
+            eprintln!("usage: cargo xtask generate [--check]");
+            return ExitCode::FAILURE;
+        }
+    };
+    match generate(check) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Every generated file and its contents.
+fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let mut outputs = Vec::new();
+    let mut built = Vec::new();
+    for (path, package, bundle) in fixtures::BUILT {
+        built.push((*path, fixtures::build(root, package, bundle)?));
+    }
+    outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
+    outputs.extend(built);
+    let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
+    outputs.push((ATTRIBUTES, attributes(root, &generated)?));
+    Ok(outputs)
+}
+
+const ATTRIBUTES: &str = ".gitattributes";
+const GENERATED: &str = " linguist-generated=true";
+
+/// `.gitattributes` with its own lines, then one marking each of
+/// `generated`.
+fn attributes(root: &Path, generated: &[&str]) -> Result<String, String> {
+    let current = fs::read_to_string(root.join(ATTRIBUTES)).unwrap_or_default();
+    let mut out: String = current
+        .lines()
+        .filter(|line| !line.ends_with(GENERATED))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    for path in generated {
+        out.push_str(&format!("{path}{GENERATED}\n"));
+    }
+    Ok(out)
+}
+
+/// Render every generated file and write it, or with `check` report each
+/// one that differs. Returns whether everything was current.
+fn generate(check: bool) -> Result<bool, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in the repository root")
+        .to_path_buf();
+    let mut current = true;
+    for (path, contents) in outputs(&root)? {
+        let file = root.join(path);
+        if fs::read(&file).ok().as_deref() == Some(contents.as_bytes()) {
+            continue;
+        }
+        if check {
+            eprintln!("stale: {path} (run `cargo xtask generate`)");
+            current = false;
+        } else {
+            write(&file, &contents)?;
+            println!("wrote {path}");
+        }
+    }
+    Ok(current)
+}
+
+fn write(file: &PathBuf, contents: &str) -> Result<(), String> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    fs::write(file, contents).map_err(|e| format!("write {}: {e}", file.display()))
+}
