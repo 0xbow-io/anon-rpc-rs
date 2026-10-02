@@ -16,3 +16,4 @@ its JavaScript browser harness, and adds a native host written in Rust.
   [for anonymizing networks](docs/integrate-network.md).
 - [impl/](impl/) — a working reference prototype (browser harness + conforming
   worker, with a real KPS transport bridged across the sandbox boundary).
+- [crates/anon-rpc](crates/anon-rpc/) — a Rust crate that sends a client's HTTP requests over a native Arti Tor client.

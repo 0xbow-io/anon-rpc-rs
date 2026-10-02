@@ -1,0 +1,160 @@
+use std::{
+    fmt,
+    pin::Pin,
+    task::{Context, Poll, ready},
+};
+
+use bytes::Bytes;
+use futures_util::{Stream, TryStreamExt as _};
+use http_body::{Frame, SizeHint};
+use http_body_util::{BodyExt as _, StreamBody, combinators::UnsyncBoxBody};
+
+use crate::{Error, ErrorCode, fetch::http_error, worker::Termination};
+
+/// A request or response body.
+///
+/// A request body is either a byte buffer, which a redirect can resend, or a
+/// stream, which it cannot. A response body streams from the network as it
+/// arrives; dropping it cancels the transfer.
+///
+/// Read a body with [`http_body_util::BodyExt`], for example
+/// `body.collect().await?.to_bytes()`.
+pub struct Body {
+    kind: Kind,
+}
+
+enum Kind {
+    Full(Option<Bytes>),
+    Stream(UnsyncBoxBody<Bytes, Error>),
+    Incoming {
+        body: hyper::body::Incoming,
+        termination: Termination,
+    },
+}
+
+impl Body {
+    /// An empty body.
+    pub fn empty() -> Self {
+        Self {
+            kind: Kind::Full(None),
+        }
+    }
+
+    /// A body read from `stream`. A redirect that would resend it fails with
+    /// [`ErrorCode::Unsupported`].
+    pub fn from_stream<S, B, E>(stream: S) -> Self
+    where
+        S: Stream<Item = Result<B, E>> + Send + 'static,
+        B: Into<Bytes>,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let frames = stream
+            .map_ok(|chunk| Frame::data(chunk.into()))
+            .map_err(|_| Error::new(ErrorCode::NetworkError, "request body stream failed"));
+        Self {
+            kind: Kind::Stream(StreamBody::new(frames).boxed_unsync()),
+        }
+    }
+
+    pub(crate) fn incoming(body: hyper::body::Incoming, termination: Termination) -> Self {
+        Self {
+            kind: Kind::Incoming { body, termination },
+        }
+    }
+
+    /// A copy of this body for a redirect to resend, or `None` for a stream.
+    pub(crate) fn try_clone(&self) -> Option<Self> {
+        match &self.kind {
+            Kind::Full(bytes) => Some(Self {
+                kind: Kind::Full(bytes.clone()),
+            }),
+            Kind::Stream(_) | Kind::Incoming { .. } => None,
+        }
+    }
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl fmt::Debug for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.kind {
+            Kind::Full(_) => "Body(Full)",
+            Kind::Stream(_) => "Body(Stream)",
+            Kind::Incoming { .. } => "Body(Incoming)",
+        })
+    }
+}
+
+impl From<Bytes> for Body {
+    fn from(bytes: Bytes) -> Self {
+        Self {
+            kind: Kind::Full((!bytes.is_empty()).then_some(bytes)),
+        }
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(bytes: Vec<u8>) -> Self {
+        Bytes::from(bytes).into()
+    }
+}
+
+impl From<String> for Body {
+    fn from(text: String) -> Self {
+        Bytes::from(text).into()
+    }
+}
+
+impl From<&'static [u8]> for Body {
+    fn from(bytes: &'static [u8]) -> Self {
+        Bytes::from_static(bytes).into()
+    }
+}
+
+impl From<&'static str> for Body {
+    fn from(text: &'static str) -> Self {
+        Bytes::from_static(text.as_bytes()).into()
+    }
+}
+
+impl http_body::Body for Body {
+    type Data = Bytes;
+    type Error = Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+        match &mut self.get_mut().kind {
+            Kind::Full(bytes) => Poll::Ready(bytes.take().map(|b| Ok(Frame::data(b)))),
+            Kind::Stream(body) => Pin::new(body).poll_frame(cx),
+            Kind::Incoming { body, termination } => {
+                if let Some(error) = termination.poll(cx) {
+                    return Poll::Ready(Some(Err(error)));
+                }
+                let frame = ready!(Pin::new(body).poll_frame(cx));
+                Poll::Ready(frame.map(|frame| frame.map_err(http_error)))
+            }
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        match &self.kind {
+            Kind::Full(bytes) => bytes.is_none(),
+            Kind::Stream(body) => body.is_end_stream(),
+            Kind::Incoming { body, .. } => body.is_end_stream(),
+        }
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        match &self.kind {
+            Kind::Full(bytes) => SizeHint::with_exact(bytes.as_ref().map_or(0, |b| b.len() as u64)),
+            Kind::Stream(body) => body.size_hint(),
+            Kind::Incoming { body, .. } => body.size_hint(),
+        }
+    }
+}

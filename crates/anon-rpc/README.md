@@ -1,0 +1,74 @@
+# anon-rpc
+
+Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` gives an existing client the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. Every request travels over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process.
+
+## Quick start
+
+```rust,no_run
+use anon_rpc::{AnonRpcWorker, Body, TorConfig};
+use http_body_util::BodyExt;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Starts bootstrapping Tor in the background and returns at once.
+    let worker = AnonRpcWorker::tor(TorConfig::default());
+
+    // Optional: fetch calls made before readiness wait for it.
+    // worker.ready().await?;
+
+    // A standard HTTP request, sent over Tor.
+    let request = http::Request::post("https://rpc.example/")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}"#,
+        ))?;
+    let response = worker.fetch(request).await?;
+    let body = response.into_body().collect().await?.to_bytes();
+    println!("{}", String::from_utf8_lossy(&body));
+
+    worker.close(); // fails anything still in flight with `closed`
+    Ok(())
+}
+```
+
+`fetch` returns as soon as the response headers arrive; the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots in `webpki-roots` inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+
+Redirects follow the Fetch standard. Set `anon_rpc::Redirect::Manual` or `Redirect::Error` as a request extension to change the default, `Redirect::Follow`. Every response carries its final URL as an `anon_rpc::ResponseUrl` extension.
+
+Failures are `anon_rpc::Error` values whose `code()` is one of the specification's error codes, such as `network-error` or `closed`. Messages this crate writes never contain request or response content.
+
+## Isolation
+
+One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
+
+## Directories and runtime
+
+`TorConfig` names the directories Arti uses:
+
+- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform data dir>/anon-rpc/tor-state`.
+- `cache_dir` holds directory material that can be downloaded again. It defaults to `<platform cache dir>/anon-rpc/tor-cache`.
+
+Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`.
+
+Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor` panics outside a Tokio runtime.
+
+## Startup time
+
+The first start downloads the Tor directory into `cache_dir`. That usually takes a few seconds, and up to half a minute when a directory cache is slow. Later starts reuse the cached directory and are ready in under a second.
+
+Arti parses and verifies the directory in Rust, so an unoptimized build starts about ten times slower. Optimize dependencies in your dev profile:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 1
+```
+
+## Logs
+
+`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. Up to 1,000 undelivered entries are kept, and the oldest are dropped first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
+
+## Obsolete Tor software
+
+When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
+
+That guarantee comes from a patched arti-client that this repository builds against. A dependent that pulls `anon-rpc` from crates.io links unpatched upstream arti-client 0.46.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). Keep the dependency current, or apply the same `[patch.crates-io]` entry this repository uses.

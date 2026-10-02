@@ -1,0 +1,37 @@
+[package]
+name = "anon-rpc"
+version.workspace = true
+description = "Tor-anonymized HTTP for Rust applications over a native Arti client"
+readme = "README.md"
+keywords = ["tor", "arti", "rpc", "privacy", "ethereum"]
+categories = ["network-programming", "cryptography::cryptocurrencies"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+arti-client = { version = "=0.46.0", default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
+bytes = "1"
+dirs = "7"
+futures-util = { version = "0.3", default-features = false }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = "0.7"
+tor-rtcompat = "0.46.0"
+tracing = "0.1"
+url = "2"
+webpki-roots = "1"
+
+[dev-dependencies]
+hyper = { version = "1", features = ["server"] }
+rcgen = "0.14"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "time"] }
+tracing-subscriber = "0.3"

@@ -1,0 +1,118 @@
+use std::{fmt, sync::Arc};
+
+/// Why an operation failed: the `KpsErrorCode` strings of the anon-rpc
+/// specification, §12.
+///
+/// Branch on the code; the error's message is diagnostic only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorCode {
+    /// `cancelled`
+    Cancelled,
+    /// `closed`
+    Closed,
+    /// `reset`
+    Reset,
+    /// `timeout`
+    Timeout,
+    /// `network-error`
+    NetworkError,
+    /// `protocol-error`
+    ProtocolError,
+    /// `unsupported`
+    Unsupported,
+    /// `too-large`
+    TooLarge,
+    /// `queue-full`
+    QueueFull,
+    /// `permission-denied`
+    PermissionDenied,
+    /// `internal-error`
+    InternalError,
+}
+
+impl ErrorCode {
+    /// The code as the specification spells it, such as `"network-error"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cancelled => "cancelled",
+            Self::Closed => "closed",
+            Self::Reset => "reset",
+            Self::Timeout => "timeout",
+            Self::NetworkError => "network-error",
+            Self::ProtocolError => "protocol-error",
+            Self::Unsupported => "unsupported",
+            Self::TooLarge => "too-large",
+            Self::QueueFull => "queue-full",
+            Self::PermissionDenied => "permission-denied",
+            Self::InternalError => "internal-error",
+        }
+    }
+}
+
+/// An `anon-rpc` failure: a machine-readable [`ErrorCode`] and a
+/// human-readable message that never contains request or response content.
+#[derive(Clone, Debug)]
+pub struct Error {
+    code: ErrorCode,
+    message: Arc<str>,
+}
+
+impl Error {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<Arc<str>>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn closed() -> Self {
+        Self::new(ErrorCode::Closed, "worker closed")
+    }
+
+    /// The reason for the failure.
+    pub fn code(&self) -> ErrorCode {
+        self.code
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorCode;
+
+    #[test]
+    fn codes_match_the_specification() {
+        let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../SPEC.md"))
+            .expect("read SPEC.md");
+        let union = spec
+            .split_once("export type KpsErrorCode =")
+            .and_then(|(_, rest)| rest.split_once(';'))
+            .expect("SPEC.md defines KpsErrorCode")
+            .0;
+        let expected: Vec<&str> = union.split('"').skip(1).step_by(2).collect();
+
+        let codes = [
+            ErrorCode::Cancelled,
+            ErrorCode::Closed,
+            ErrorCode::Reset,
+            ErrorCode::Timeout,
+            ErrorCode::NetworkError,
+            ErrorCode::ProtocolError,
+            ErrorCode::Unsupported,
+            ErrorCode::TooLarge,
+            ErrorCode::QueueFull,
+            ErrorCode::PermissionDenied,
+            ErrorCode::InternalError,
+        ];
+        let actual: Vec<&str> = codes.iter().map(|c| c.as_str()).collect();
+        assert_eq!(actual, expected);
+    }
+}

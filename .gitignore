@@ -13,3 +13,4 @@ dist/
 bench-results*.json
 bench-summary*.md
 impl/site/bench/results-*.json
+target/

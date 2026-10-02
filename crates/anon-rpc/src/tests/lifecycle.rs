@@ -1,0 +1,166 @@
+use std::time::Duration;
+
+use http::StatusCode;
+use http_body_util::BodyExt as _;
+use tokio::time::{sleep, timeout};
+
+use super::{Fake, get, read_text, serve, streaming, text};
+use crate::{ErrorCode, LogEntry, tor::TorError};
+
+const PROMPTLY: Duration = Duration::from_secs(5);
+
+/// `/hang` never answers; `/stream` sends its headers and never ends its
+/// body; anything else answers `ok`.
+async fn server() -> super::Server {
+    serve(|request| async move {
+        match request.uri().path() {
+            "/hang" => std::future::pending().await,
+            "/stream" => {
+                let (chunks, receiver) = tokio::sync::mpsc::channel(1);
+                std::mem::forget(chunks);
+                streaming(receiver)
+            }
+            _ => text(StatusCode::OK, "ok"),
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn fetch_before_ready_waits_for_it() {
+    let server = server().await;
+    let fake = Fake::gated();
+    let worker = fake.worker();
+
+    let fetch = tokio::spawn({
+        let worker = worker.clone();
+        let request = get(&server.url("/"));
+        async move { worker.fetch(request).await }
+    });
+    sleep(Duration::from_millis(50)).await;
+    assert!(!fetch.is_finished());
+    assert_eq!(server.connections(), 0);
+
+    fake.open(Ok(()));
+    let response = timeout(PROMPTLY, fetch).await.unwrap().unwrap().unwrap();
+    assert_eq!(read_text(response).await, "ok");
+}
+
+#[tokio::test]
+async fn fetch_before_ready_fails_with_the_bootstrap_error() {
+    let fake = Fake::gated();
+    let worker = fake.worker();
+
+    let fetch = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.fetch(get("http://localhost:1/")).await }
+    });
+    sleep(Duration::from_millis(50)).await;
+    fake.open(Err(TorError::new(
+        ErrorCode::NetworkError,
+        "bootstrap failed: timed out",
+    )));
+
+    let error = timeout(PROMPTLY, fetch)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    let ready = worker.ready().await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::NetworkError);
+    assert_eq!(error.to_string(), ready.to_string());
+}
+
+#[tokio::test]
+async fn close_fails_in_flight_fetches_and_unread_bodies_at_once() {
+    let server = server().await;
+    let worker = Fake::ready().worker();
+    let response = worker.fetch(get(&server.url("/stream"))).await.unwrap();
+    let hanging = tokio::spawn({
+        let worker = worker.clone();
+        let request = get(&server.url("/hang"));
+        async move { worker.fetch(request).await }
+    });
+    sleep(Duration::from_millis(50)).await;
+
+    worker.close();
+
+    let error = timeout(PROMPTLY, hanging)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Closed);
+    let mut body = response.into_body();
+    let error = timeout(PROMPTLY, body.frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Closed);
+}
+
+#[tokio::test]
+async fn close_is_idempotent() {
+    let worker = Fake::gated().worker();
+
+    worker.close();
+    worker.close();
+
+    assert_eq!(worker.ready().await.unwrap_err().code(), ErrorCode::Closed);
+    let error = worker.fetch(get("http://localhost:1/")).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Closed);
+    assert_eq!(
+        worker.accept_log().await.unwrap(),
+        LogEntry::info("worker closed")
+    );
+    assert_eq!(
+        worker.accept_log().await.unwrap_err().code(),
+        ErrorCode::Closed
+    );
+}
+
+#[tokio::test]
+async fn an_obsolete_client_fails_every_worker_on_it() {
+    let server = server().await;
+    let fake = Fake::ready();
+    let first = fake.worker();
+    let second = fake.worker();
+    first.ready().await.unwrap();
+    second.ready().await.unwrap();
+    let pending = tokio::spawn({
+        let second = second.clone();
+        let request = get(&server.url("/hang"));
+        async move { second.fetch(request).await }
+    });
+    sleep(Duration::from_millis(50)).await;
+
+    fake.refuse(TorError {
+        obsolete: true,
+        ..TorError::new(
+            ErrorCode::NetworkError,
+            "stream refused: software deprecated",
+        )
+    });
+    let error = first.fetch(get(&server.url("/"))).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Unsupported);
+
+    let error = timeout(PROMPTLY, pending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Unsupported);
+    for worker in [&first, &second] {
+        let error = worker.fetch(get(&server.url("/"))).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Unsupported);
+        while worker.accept_log().await.is_ok() {}
+        let error = worker.accept_log().await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Unsupported);
+    }
+    let late = fake.worker();
+    assert_eq!(
+        late.ready().await.unwrap_err().code(),
+        ErrorCode::Unsupported
+    );
+}

@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/anon-rpc",
+]
+exclude = ["third_party/arti-client"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+repository = "https://github.com/0xbow-io/anon-rpc-rs"
+
+[patch.crates-io]
+arti-client = { path = "third_party/arti-client" }

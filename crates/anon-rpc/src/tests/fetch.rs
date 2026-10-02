@@ -1,0 +1,346 @@
+use std::{sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use http::StatusCode;
+use http_body_util::BodyExt as _;
+use rustls::{HandshakeKind, pki_types::PrivateKeyDer};
+use tokio::{
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    net::TcpListener,
+    sync::{Mutex, mpsc, oneshot},
+    time::timeout,
+};
+
+use super::{Fake, get, read_text, serve, streaming, text};
+use crate::ErrorCode;
+
+const PROMPTLY: Duration = Duration::from_secs(5);
+
+#[tokio::test]
+async fn delivers_a_streamed_response_before_its_end_is_sent() {
+    let (chunks, receiver) = mpsc::channel(1);
+    let receiver = Arc::new(Mutex::new(Some(receiver)));
+    let server = serve(move |_| {
+        let receiver = receiver.clone();
+        async move { streaming(receiver.lock().await.take().unwrap()) }
+    })
+    .await;
+    let worker = Fake::ready().worker();
+
+    let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+    let mut body = response.into_body();
+    chunks.send(Bytes::from("first")).await.unwrap();
+    let frame = timeout(PROMPTLY, body.frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(frame.into_data().unwrap(), "first");
+
+    chunks.send(Bytes::from("rest")).await.unwrap();
+    drop(chunks);
+    let rest = body.collect().await.unwrap().to_bytes();
+    assert_eq!(rest, "rest");
+}
+
+/// A raw server that reports when a request arrives and when the client
+/// then closes the connection.
+async fn hanging_server() -> (u16, oneshot::Receiver<()>, oneshot::Receiver<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (received, on_received) = oneshot::channel();
+    let (ended, on_ended) = oneshot::channel();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buf = [0; 1024];
+        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf).await.unwrap();
+            request.extend_from_slice(&buf[..n]);
+        }
+        received.send(()).unwrap();
+        while stream.read(&mut buf).await.is_ok_and(|n| n > 0) {}
+        let _ = ended.send(());
+    });
+    (port, on_received, on_ended)
+}
+
+#[tokio::test]
+async fn dropping_the_fetch_future_ends_the_transfer() {
+    let (port, received, ended) = hanging_server().await;
+    let worker = Fake::ready().worker();
+
+    let fetch = tokio::spawn({
+        let worker = worker.clone();
+        async move {
+            worker
+                .fetch(get(&format!("http://localhost:{port}/")))
+                .await
+        }
+    });
+    received.await.unwrap();
+    fetch.abort();
+
+    timeout(PROMPTLY, ended).await.unwrap().unwrap();
+    drop(worker);
+}
+
+#[tokio::test]
+async fn dropping_the_response_body_ends_the_transfer() {
+    let (ended, on_ended) = mpsc::channel(1);
+    let server = serve(move |_| {
+        let ended = ended.clone();
+        async move {
+            let (chunks, receiver) = mpsc::channel(1);
+            tokio::spawn(async move {
+                while chunks.send(Bytes::from("chunk")).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                ended.send(()).await.unwrap();
+            });
+            streaming(receiver)
+        }
+    })
+    .await;
+    let worker = Fake::ready().worker();
+    let mut on_ended = on_ended;
+
+    let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+    let mut body = response.into_body();
+    body.frame().await.unwrap().unwrap();
+    drop(body);
+
+    timeout(PROMPTLY, on_ended.recv()).await.unwrap().unwrap();
+    drop(worker);
+}
+
+#[tokio::test]
+async fn rejects_userinfo_and_other_schemes() {
+    let worker = Fake::ready().worker();
+    for url in ["http://user:pass@localhost:1/", "ftp://localhost/"] {
+        let error = worker.fetch(get(url)).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Unsupported, "{url}");
+    }
+}
+
+#[tokio::test]
+async fn rejects_a_certificate_outside_the_webpki_roots() {
+    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![certified.cert.der().clone()],
+        PrivateKeyDer::from(certified.signing_key),
+    )
+    .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        if let Ok(mut tls) = acceptor.accept(stream).await {
+            let _ = tls
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                .await;
+        }
+    });
+    let worker = Fake::ready().worker();
+
+    let error = worker
+        .fetch(get(&format!("https://localhost:{port}/")))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::ProtocolError, "{error}");
+}
+
+#[tokio::test]
+async fn resumes_tls_sessions_within_a_worker_and_never_across_workers() {
+    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(certified.cert.der().clone()).unwrap();
+    let ring = Arc::new(rustls::crypto::ring::default_provider());
+    let trusting = rustls::ClientConfig::builder_with_provider(ring.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let config = rustls::ServerConfig::builder_with_provider(ring)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![certified.cert.der().clone()],
+            PrivateKeyDer::from(certified.signing_key),
+        )
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (handshakes, mut kinds) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut tls = acceptor.accept(stream).await.unwrap();
+            handshakes
+                .send(tls.get_ref().1.handshake_kind().unwrap())
+                .unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                head.push(tls.read_u8().await.unwrap());
+            }
+            // Closing makes the next request open a new connection.
+            tls.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+                .await
+                .unwrap();
+            tls.shutdown().await.unwrap();
+        }
+    });
+    let fake = Fake::ready();
+    let first = fake.worker_with_tls(&trusting);
+    let second = fake.worker_with_tls(&trusting);
+    let url = format!("https://localhost:{port}/");
+
+    let mut seen = Vec::new();
+    for worker in [&first, &first, &second] {
+        let response = worker.fetch(get(&url)).await.unwrap();
+        assert_eq!(read_text(response).await, "ok");
+        seen.push(kinds.recv().await.unwrap());
+    }
+
+    assert_eq!(
+        seen,
+        [
+            HandshakeKind::Full,
+            HandshakeKind::Resumed,
+            HandshakeKind::Full
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reuses_connections_within_a_worker_and_never_across_workers() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let fake = Fake::ready();
+    let first = fake.worker();
+    let second = fake.worker();
+    let fetch = |worker: &crate::AnonRpcWorker| {
+        let request = get(&server.url("/"));
+        let worker = worker.clone();
+        async move {
+            let response = worker.fetch(request).await.unwrap();
+            assert_eq!(read_text(response).await, "ok");
+            // The connection returns to the pool in the background.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+
+    fetch(&first).await;
+    fetch(&first).await;
+    assert_eq!(server.connections(), 1);
+
+    fetch(&second).await;
+    assert_eq!(server.connections(), 2);
+    fetch(&first).await;
+    fetch(&second).await;
+    assert_eq!(server.connections(), 2);
+}
+
+#[tokio::test]
+async fn resends_a_request_once_when_the_server_closes_its_idle_connection() {
+    /// The body of one request on `stream`, after its head.
+    async fn request_body(stream: &mut tokio::net::TcpStream) -> String {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length: "))
+            .map_or(0, |n| n.trim().parse().unwrap());
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).await.unwrap();
+        String::from_utf8(body).unwrap()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (bodies, mut received) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        // The first connection answers one request, then closes as the
+        // second arrives, as a server's idle timeout can.
+        let (mut stream, _) = listener.accept().await.unwrap();
+        bodies.send(request_body(&mut stream).await).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nfirst")
+            .await
+            .unwrap();
+        bodies.send(request_body(&mut stream).await).unwrap();
+        drop(stream);
+        let (mut stream, _) = listener.accept().await.unwrap();
+        bodies.send(request_body(&mut stream).await).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\nsecond")
+            .await
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+    let worker = Fake::ready().worker();
+    let post = |body: &'static str| {
+        http::Request::post(format!("http://localhost:{port}/"))
+            .body(crate::Body::from(body))
+            .unwrap()
+    };
+
+    let response = worker.fetch(post("a")).await.unwrap();
+    assert_eq!(read_text(response).await, "first");
+    // The connection returns to the pool in the background.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let response = worker.fetch(post("b")).await.unwrap();
+
+    assert_eq!(read_text(response).await, "second");
+    let mut seen = Vec::new();
+    while let Ok(body) = received.try_recv() {
+        seen.push(body);
+    }
+    assert_eq!(seen, ["a", "b", "b"]);
+}
+
+#[tokio::test]
+async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let fake = Fake::ready();
+    let worker = fake.worker();
+    worker.ready().await.unwrap();
+    let isolations = fake.isolations();
+
+    fake.reset(1);
+    let request = http::Request::post(server.url("/"))
+        .body(crate::Body::from("a"))
+        .unwrap();
+    let response = worker.fetch(request).await.unwrap();
+
+    assert_eq!(read_text(response).await, "ok");
+    assert_eq!(server.connections(), 1);
+    assert_eq!(fake.isolations(), isolations + 1);
+}
+
+#[tokio::test]
+async fn retries_a_failed_stream_only_once() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let fake = Fake::ready();
+    let worker = fake.worker();
+
+    fake.reset(2);
+    let error = worker.fetch(get(&server.url("/"))).await.unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::NetworkError);
+    assert_eq!(server.connections(), 0);
+    let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+    assert_eq!(read_text(response).await, "ok");
+}

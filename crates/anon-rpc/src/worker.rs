@@ -1,0 +1,288 @@
+use std::{
+    fmt,
+    future::Future,
+    pin::{Pin, pin},
+    sync::{Arc, Mutex, OnceLock},
+    task::{Context, Poll},
+};
+
+use futures_util::StreamExt as _;
+use http::{Request, Response};
+use rustls::ClientConfig;
+use tokio::sync::watch;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+
+use crate::{
+    Body, Error, LogEntry, TorConfig,
+    fetch::{self, Pool},
+    log::LogQueue,
+    tor::{SharedClient, Tor},
+};
+
+/// An anon-rpc worker's `fetch` for an existing HTTP client, Tor-anonymized.
+///
+/// Each Tor worker is its own isolation group: its requests never share a
+/// Tor circuit or an HTTP connection with another worker's. Clones share one
+/// worker; dropping the last clone closes it.
+#[derive(Clone)]
+pub struct AnonRpcWorker {
+    handle: Arc<Handle>,
+}
+
+impl fmt::Debug for AnonRpcWorker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AnonRpcWorker").finish_non_exhaustive()
+    }
+}
+
+struct Handle {
+    shared: Arc<Shared>,
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.shared.close();
+    }
+}
+
+/// Worker state shared with its background tasks and response bodies.
+pub(crate) struct Shared {
+    terminated: CancellationToken,
+    terminal: OnceLock<Error>,
+    ready: watch::Sender<Option<Result<(), Error>>>,
+    route: Mutex<Option<Route>>,
+    pub(crate) logs: LogQueue,
+    pub(crate) pool: Pool,
+    pub(crate) tls: Arc<ClientConfig>,
+}
+
+/// How a ready worker reaches the network.
+#[derive(Clone)]
+pub(crate) struct Route {
+    pub(crate) tor: Arc<dyn Tor>,
+    pub(crate) client: Arc<SharedClient>,
+}
+
+impl AnonRpcWorker {
+    /// Start a worker over a native Tor client and begin bootstrapping in
+    /// the background. Returns at once.
+    ///
+    /// # Panics
+    ///
+    /// Panics when called outside a Tokio runtime.
+    pub fn tor(config: TorConfig) -> AnonRpcWorker {
+        if tokio::runtime::Handle::try_current().is_err() {
+            panic!("AnonRpcWorker::tor must be called from within a Tokio runtime");
+        }
+        Self::start(
+            async move { SharedClient::for_config(config) },
+            fetch::worker_tls(&fetch::TLS),
+        )
+    }
+
+    pub(crate) fn start<F>(client: F, tls: Arc<ClientConfig>) -> AnonRpcWorker
+    where
+        F: Future<Output = Result<Arc<SharedClient>, Error>> + Send + 'static,
+    {
+        let shared = Shared::new(tls);
+        tokio::spawn(shared.clone().boot(client));
+        AnonRpcWorker {
+            handle: Arc::new(Handle { shared }),
+        }
+    }
+
+    /// Wait until the worker is ready for traffic: until Tor has
+    /// bootstrapped. After a failure every caller receives the same error.
+    pub async fn ready(&self) -> Result<(), Error> {
+        self.handle.shared.ready().await
+    }
+
+    /// Send `request` and return the response once its headers arrive, with
+    /// a body that streams the rest.
+    ///
+    /// The request goes over Tor: a call made before the worker is ready
+    /// waits for it, and redirects follow the [`Redirect`](crate::Redirect)
+    /// extension on the request. Dropping the returned future cancels the
+    /// transfer.
+    pub async fn fetch(&self, request: Request<Body>) -> Result<Response<Body>, Error> {
+        let shared = &self.handle.shared;
+        tokio::select! {
+            biased;
+            () = shared.terminated.cancelled() => Err(shared.terminal_error()),
+            response = fetch::fetch(shared, request) => response,
+        }
+    }
+
+    /// The next log entry, waiting for one if none is retained.
+    ///
+    /// Up to 1,000 undelivered entries are retained, the oldest dropped
+    /// first. Until the first call, each entry is also emitted as a
+    /// `tracing` event with target `anon_rpc`. After the worker fails or
+    /// closes, retained entries are still delivered; then this fails with the
+    /// failure or [`ErrorCode::Closed`](crate::ErrorCode::Closed).
+    pub async fn accept_log(&self) -> Result<LogEntry, Error> {
+        self.handle.shared.logs.take().await
+    }
+
+    /// Close the worker: no new fetches are admitted, and in-flight fetches
+    /// and unread response bodies fail with
+    /// [`ErrorCode::Closed`](crate::ErrorCode::Closed). Closing twice has no
+    /// further effect.
+    pub fn close(&self) {
+        self.handle.shared.close();
+    }
+}
+
+impl Shared {
+    fn new(tls: Arc<ClientConfig>) -> Arc<Self> {
+        Arc::new(Shared {
+            terminated: CancellationToken::new(),
+            terminal: OnceLock::new(),
+            ready: watch::Sender::new(None),
+            route: Mutex::new(None),
+            logs: LogQueue::new(),
+            pool: Pool::default(),
+            tls,
+        })
+    }
+
+    async fn boot<F>(self: Arc<Self>, client: F)
+    where
+        F: Future<Output = Result<Arc<SharedClient>, Error>>,
+    {
+        let terminated = self.terminated.clone();
+        tokio::select! {
+            () = terminated.cancelled() => {}
+            result = self.bootstrap(client) => match result {
+                Ok(route) => {
+                    // `terminate` records the error before it clears the
+                    // route, so checking under the lock never leaves a route
+                    // behind on a terminated worker.
+                    let mut slot = self.route.lock().expect("route lock");
+                    if self.terminal.get().is_some() {
+                        return;
+                    }
+                    *slot = Some(route);
+                    drop(slot);
+                    self.settle(Ok(()));
+                    self.logs.push(LogEntry::info("Tor is ready"));
+                }
+                Err(error) => self.fail(error),
+            },
+        }
+    }
+
+    async fn bootstrap<F>(self: &Arc<Self>, client: F) -> Result<Route, Error>
+    where
+        F: Future<Output = Result<Arc<SharedClient>, Error>>,
+    {
+        let client = client.await?;
+        client.register(self)?;
+        let tor = client.isolated();
+
+        let result = {
+            let mut events = tor.bootstrap_events();
+            let mut bootstrap = pin!(tor.bootstrap());
+            let mut last = None;
+            loop {
+                tokio::select! {
+                    result = &mut bootstrap => break result,
+                    Some(status) = events.next() => {
+                        if last.as_ref() != Some(&status) {
+                            self.logs.push(LogEntry::info(format!("Tor bootstrap: {status}")));
+                            last = Some(status);
+                        }
+                    }
+                }
+            }
+        };
+        if let Err(error) = result {
+            let error = client.error(error);
+            client.forget();
+            return Err(error);
+        }
+        Ok(Route { tor, client })
+    }
+
+    pub(crate) async fn ready(&self) -> Result<(), Error> {
+        let mut ready = self.ready.subscribe();
+        let state = ready
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| Error::closed())?;
+        state.clone().expect("readiness settled")
+    }
+
+    /// The route to the network, once the worker is ready.
+    pub(crate) async fn route(&self) -> Result<Route, Error> {
+        self.ready().await?;
+        self.route
+            .lock()
+            .expect("route lock")
+            .clone()
+            .ok_or_else(|| self.terminal_error())
+    }
+
+    pub(crate) fn termination(self: &Arc<Self>) -> Termination {
+        Termination {
+            shared: self.clone(),
+            cancelled: Box::pin(self.terminated.clone().cancelled_owned()),
+        }
+    }
+
+    pub(crate) fn terminated(&self) -> &CancellationToken {
+        &self.terminated
+    }
+
+    pub(crate) fn terminal_error(&self) -> Error {
+        self.terminal.get().cloned().unwrap_or_else(Error::closed)
+    }
+
+    fn close(&self) {
+        self.terminate(Error::closed(), LogEntry::info("worker closed"));
+    }
+
+    /// End the worker with `error`; pending and later calls fail with it.
+    pub(crate) fn fail(&self, error: Error) {
+        let entry = LogEntry::error(format!("worker failed: {error}"));
+        self.terminate(error, entry);
+    }
+
+    fn terminate(&self, error: Error, entry: LogEntry) {
+        if self.terminal.set(error.clone()).is_err() {
+            return;
+        }
+        self.logs.push(entry);
+        self.logs.close(error.clone());
+        self.settle(Err(error));
+        self.route.lock().expect("route lock").take();
+        self.pool.clear();
+        self.terminated.cancel();
+    }
+
+    /// Record the outcome of starting, unless one is already recorded.
+    pub(crate) fn settle(&self, outcome: Result<(), Error>) {
+        self.ready.send_if_modified(|ready| {
+            let pending = ready.is_none();
+            if pending {
+                *ready = Some(outcome);
+            }
+            pending
+        });
+    }
+}
+
+/// Resolves with the worker's terminal error once it fails or closes.
+pub(crate) struct Termination {
+    shared: Arc<Shared>,
+    cancelled: Pin<Box<WaitForCancellationFutureOwned>>,
+}
+
+impl Termination {
+    pub(crate) fn poll(&mut self, cx: &mut Context<'_>) -> Option<Error> {
+        match self.cancelled.as_mut().poll(cx) {
+            Poll::Ready(()) => Some(self.shared.terminal_error()),
+            Poll::Pending => None,
+        }
+    }
+}
