@@ -105,7 +105,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
-      # JNI adapter.
+      # JNI adapter. The device and live tests run in tor-live.yml.
       - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
 
   # Every generated file is committed: the C header, each lane's error
