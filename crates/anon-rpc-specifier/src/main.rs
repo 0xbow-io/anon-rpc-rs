@@ -9,6 +9,7 @@ mod cli;
 mod commands;
 mod config;
 mod error;
+mod github;
 mod resolvers;
 
 use std::process::ExitCode;

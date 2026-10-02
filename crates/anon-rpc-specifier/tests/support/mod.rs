@@ -64,8 +64,8 @@ impl Run {
     }
 }
 
-/// A directory to run the CLI in, with an empty `PATH` and a `HOME` of its
-/// own, so that no user configuration applies.
+/// A directory to run the CLI in, with a `PATH` holding only `git`, and a
+/// `HOME` of its own, so that no user configuration applies.
 pub struct Sandbox {
     pub dir: TempDir,
     bin: PathBuf,
@@ -76,6 +76,8 @@ impl Sandbox {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
+        let git = which("git").expect("git on PATH");
+        std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
         for tool in ["node", "forge", "cast"] {
             assert!(!bin.join(tool).exists());
         }
@@ -101,6 +103,7 @@ impl Sandbox {
             .env_clear()
             .env("PATH", &self.bin)
             .env("HOME", self.path().join("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .current_dir(self.path())
             .stdin(Stdio::null());
         command

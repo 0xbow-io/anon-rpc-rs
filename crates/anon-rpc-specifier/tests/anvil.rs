@@ -17,8 +17,8 @@ fn args<'a>(command: &[&'a str], anvil: &'a Anvil) -> Vec<&'a str> {
     args
 }
 
-/// Deploy `bundle` served by a local resolver, as account 0.
-fn deploy(
+/// Publish `bundle` served by a local resolver, as account 0.
+fn publish(
     sandbox: &Sandbox,
     anvil: &Anvil,
     bundle: &[u8],
@@ -28,7 +28,7 @@ fn deploy(
     let path = sandbox.file("bundle.js", bundle);
     let resolver_url = format!("{}/bundle.js", server.url);
     let mut command = vec![
-        "deploy",
+        "publish",
         "--bundle",
         path.to_str().unwrap(),
         "--resolver",
@@ -52,9 +52,9 @@ fn publishes_and_manages_a_specifier() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
 
-    let (run, server) = deploy(&sandbox, &anvil, b"bundle-a-bytes", &[]);
+    let (run, server) = publish(&sandbox, &anvil, b"bundle-a-bytes", &[]);
     run.assert_no_secrets();
-    let deployment = run.assert_code(0);
+    let deployment = run.assert_code(0)["deployment"].clone();
     let address = deployment["address"].as_str().unwrap().to_owned();
     assert_eq!(deployment["resolverCheck"][0]["ok"], true);
     assert_eq!(deployment["owner"], ADDRESS_0);
@@ -181,12 +181,13 @@ fn a_wrong_chain_id_exits_2() {
 fn a_dry_run_sends_nothing() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
-    let (run, server) = deploy(&sandbox, &anvil, b"bundle", &["--dry-run"]);
+    let (run, server) = publish(&sandbox, &anvil, b"bundle", &["--dry-run"]);
     let plan = run.assert_code(0);
     assert_eq!(plan["dryRun"], true);
-    assert_eq!(plan["sender"], ADDRESS_0);
-    assert_eq!(plan["resolverCheck"][0]["ok"], true);
-    assert!(plan["transaction"]["gas"].as_u64().unwrap() > 0);
+    let deployment = &plan["deployment"];
+    assert_eq!(deployment["sender"], ADDRESS_0);
+    assert_eq!(deployment["resolverCheck"][0]["ok"], true);
+    assert!(deployment["transaction"]["gas"].as_u64().unwrap() > 0);
     assert_eq!(plan["deferred"], json!(["read-back"]));
     assert_eq!(anvil.nonce(ADDRESS_0), "0x0");
     assert_eq!(server.received().len(), 1);

@@ -1,6 +1,6 @@
 //! Each command: its checks, its transaction or push, and its result.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use alloy::{
     primitives::{Address, B256},
@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 
 use crate::{
     chain::{self, Chain},
-    cli::{Command, Tx, Worker},
+    cli::{Command, Github, Tx, Worker},
     config::Env,
     error::{Error, Kind, Result},
-    hex, resolvers,
+    github, hex, resolvers,
 };
 
 /// The settings every command reads.
@@ -174,12 +174,29 @@ async fn read_back_owner(chain: &Chain, address: Address, tx: B256, owner: Addre
     Ok(())
 }
 
-/// Check `resolvers` against `hash`, unless `skip`.
-async fn check_resolvers(hash: [u8; 32], resolvers: &[String], skip: bool) -> Result<Value> {
+/// Check `resolvers` against `hash`, except those in `pending`, which are
+/// not uploaded yet.
+async fn check_resolvers(
+    hash: [u8; 32],
+    resolvers: &[String],
+    skip: bool,
+    pending: &[String],
+    deferred: &mut Vec<String>,
+) -> Result<Value> {
     if skip {
         return Ok(json!("skipped"));
     }
-    Ok(json!(resolvers::check(hash, resolvers).await?))
+    let ready: Vec<String> = resolvers
+        .iter()
+        .filter(|resolver| !pending.contains(resolver))
+        .cloned()
+        .collect();
+    deferred.extend(
+        pending
+            .iter()
+            .map(|resolver| format!("resolver check: {resolver}")),
+    );
+    Ok(json!(resolvers::check(hash, &ready).await?))
 }
 
 pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
@@ -222,7 +239,14 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
         Command::Deploy { worker, tx } => {
             let sender = ctx.sender(&tx).await?;
             let (_, hash) = read_bundle(&worker.bundle)?;
-            deploy(&sender, hash, worker.resolver, worker.skip_resolver_check).await
+            deploy(
+                &sender,
+                hash,
+                worker.resolver,
+                worker.skip_resolver_check,
+                &[],
+            )
+            .await
         }
         Command::SetWorker {
             address,
@@ -269,6 +293,34 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
             )
             .await
         }
+        Command::UploadGithub {
+            bundle,
+            github,
+            dry_run,
+        } => {
+            let (bytes, hash) = read_bundle(&bundle)?;
+            github::upload(&bytes, hash, &github.remote, &github.branch, dry_run)
+        }
+        Command::Publish {
+            bundle,
+            resolver,
+            github,
+            remote,
+            skip_resolver_check,
+            tx,
+        } => {
+            publish(
+                ctx,
+                Publish {
+                    bundle,
+                    resolvers: resolver,
+                    github: github.then_some(remote),
+                    skip_resolver_check,
+                },
+                tx,
+            )
+            .await
+        }
     }
 }
 
@@ -277,8 +329,17 @@ async fn deploy(
     hash: [u8; 32],
     resolvers: Vec<String>,
     skip_resolver_check: bool,
+    pending: &[String],
 ) -> Result<Value> {
-    let check = check_resolvers(hash, &resolvers, skip_resolver_check).await?;
+    let mut deferred = Vec::new();
+    let check = check_resolvers(
+        hash,
+        &resolvers,
+        skip_resolver_check,
+        pending,
+        &mut deferred,
+    )
+    .await?;
     let mut result = json!({
         "hash": hex(&hash),
         "resolvers": resolvers,
@@ -288,7 +349,10 @@ async fn deploy(
         .execute(chain::deployment(B256::from(hash), &resolvers))
         .await?
     {
-        Outcome::Planned(plan) => Ok(sender.dry_run(result, plan, vec!["read-back".to_owned()])),
+        Outcome::Planned(plan) => {
+            deferred.push("read-back".to_owned());
+            Ok(sender.dry_run(result, plan, deferred))
+        }
         Outcome::Sent(tx, contract) => {
             let address = contract.ok_or_else(|| {
                 Error::new(Kind::Transaction, format!("{tx} created no contract"))
@@ -308,7 +372,15 @@ async fn deploy(
 async fn set_worker(ctx: &Ctx, address: Address, worker: Worker, tx: Tx) -> Result<Value> {
     let sender = ctx.sender(&tx).await?;
     let (_, hash) = read_bundle(&worker.bundle)?;
-    let check = check_resolvers(hash, &worker.resolver, worker.skip_resolver_check).await?;
+    let mut deferred = Vec::new();
+    let check = check_resolvers(
+        hash,
+        &worker.resolver,
+        worker.skip_resolver_check,
+        &[],
+        &mut deferred,
+    )
+    .await?;
     let mut result = json!({
         "address": address.to_string(),
         "hash": hex(&hash),
@@ -323,7 +395,10 @@ async fn set_worker(ctx: &Ctx, address: Address, worker: Worker, tx: Tx) -> Resu
         ))
         .await?
     {
-        Outcome::Planned(plan) => Ok(sender.dry_run(result, plan, vec!["read-back".to_owned()])),
+        Outcome::Planned(plan) => {
+            deferred.push("read-back".to_owned());
+            Ok(sender.dry_run(result, plan, deferred))
+        }
         Outcome::Sent(tx, _) => {
             read_back_worker(&sender.chain, address, tx, hash, &worker.resolver).await?;
             result["transaction"] = json!(tx.to_string());
@@ -348,4 +423,67 @@ async fn change_owner(
             Ok(result)
         }
     }
+}
+
+struct Publish {
+    bundle: PathBuf,
+    resolvers: Vec<String>,
+    github: Option<Github>,
+    skip_resolver_check: bool,
+}
+
+async fn publish(ctx: &Ctx, publish: Publish, tx: Tx) -> Result<Value> {
+    if publish.resolvers.is_empty() && publish.github.is_none() {
+        return Err(Error::new(Kind::Usage, "pass --resolver or --github"));
+    }
+    let sender = ctx.sender(&tx).await?;
+    let (bytes, hash) = read_bundle(&publish.bundle)?;
+    let mut resolvers = publish.resolvers;
+    let mut pending = Vec::new();
+    let mut result = json!({});
+    if let Some(github) = &publish.github {
+        let upload = github::upload(&bytes, hash, &github.remote, &github.branch, tx.dry_run)?;
+        let url = upload["url"]
+            .as_str()
+            .expect("an upload has a URL")
+            .to_owned();
+        if tx.dry_run && upload["alreadyPresent"] != json!(true) {
+            pending.push(url.clone());
+        }
+        if !resolvers.contains(&url) {
+            resolvers.push(url);
+        }
+        result["upload"] = upload;
+    }
+    let with_upload = |error: Error, result: &Value| {
+        let mut partial = error.result.clone().unwrap_or_else(|| json!({}));
+        if let Some(upload) = result.get("upload") {
+            partial["upload"] = upload.clone();
+        }
+        Error {
+            result: Some(partial),
+            ..error
+        }
+    };
+    let deployment = deploy(
+        &sender,
+        hash,
+        resolvers,
+        publish.skip_resolver_check,
+        &pending,
+    )
+    .await
+    .map_err(|error| with_upload(error, &result))?;
+    if tx.dry_run {
+        let deferred = deployment["deferred"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        result["dryRun"] = json!(true);
+        result["deployment"] = deployment;
+        result["deferred"] = json!(deferred);
+        return Ok(result);
+    }
+    result["deployment"] = deployment;
+    Ok(result)
 }

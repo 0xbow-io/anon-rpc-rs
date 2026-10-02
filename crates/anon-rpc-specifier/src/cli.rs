@@ -15,6 +15,7 @@ Exit codes:
   2  usage or configuration
   3  resolver check
   4  chain or transaction
+  6  git
   1  anything else";
 
 /// Publish and manage anon-rpc worker specifier contracts (SPEC.md §4).
@@ -82,6 +83,31 @@ pub enum Command {
         #[command(flatten)]
         tx: Tx,
     },
+    /// Commit a bundle to a content-addressed branch and push it.
+    UploadGithub {
+        bundle: PathBuf,
+        #[command(flatten)]
+        github: Github,
+        /// Report the push without writing or sending anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Upload to GitHub when asked, then deploy.
+    Publish {
+        #[arg(long, value_name = "PATH")]
+        bundle: PathBuf,
+        #[arg(long = "resolver", value_name = "RESOLVER")]
+        resolver: Vec<String>,
+        /// Upload the bundle with `upload-github` and add its URL.
+        #[arg(long)]
+        github: bool,
+        #[command(flatten)]
+        remote: Github,
+        #[arg(long)]
+        skip_resolver_check: bool,
+        #[command(flatten)]
+        tx: Tx,
+    },
 }
 
 #[derive(Args)]
@@ -92,6 +118,14 @@ pub struct Worker {
     pub resolver: Vec<String>,
     #[arg(long)]
     pub skip_resolver_check: bool,
+}
+
+#[derive(Args)]
+pub struct Github {
+    #[arg(long, default_value = "origin")]
+    pub remote: String,
+    #[arg(long, default_value = "keccak")]
+    pub branch: String,
 }
 
 #[derive(Args)]

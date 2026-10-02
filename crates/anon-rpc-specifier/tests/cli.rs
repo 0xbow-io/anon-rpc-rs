@@ -1,13 +1,37 @@
-//! The command line, its JSON errors and its exit codes.
+//! The command line, its JSON errors and exit codes, and `upload-github`
+//! against a local bare repository.
 
 #![cfg(unix)]
 
 mod support;
 
-use std::path::Path;
+use std::{path::Path, process::Command};
 
 use serde_json::json;
 use support::{ADDRESS_0, KEY_0, Sandbox, serve};
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("HOME", dir)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+fn keccak(bytes: &[u8]) -> String {
+    let sandbox = Sandbox::new();
+    let path = sandbox.file("bundle", bytes);
+    let run = sandbox.run(&["--json", "hash", path.to_str().unwrap()], &[]);
+    run.assert_code(0)["hash"].as_str().unwrap()[2..].to_owned()
+}
 
 #[test]
 fn hashes_a_bundle() {
@@ -34,6 +58,7 @@ fn usage_errors_are_json_and_exit_2() {
             ADDRESS_0,
             "0x0000000000000000000000000000000000000000",
         ][..],
+        &["--json", "publish", "--bundle", "b", "--chain-id", "1"][..],
     ] {
         let run = sandbox.run(args, &[]);
         let error = run.assert_code(2);
@@ -143,4 +168,189 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
     );
     let error = run(&["--rpc-url", unreachable], &[("RPC_URL", &server.url)]).assert_code(4);
     assert_eq!(error["error"]["kind"], "chain");
+}
+
+/// A working repository whose `origin` fetches from a GitHub-looking URL
+/// and pushes to a local bare repository.
+struct Repo {
+    sandbox: Sandbox,
+}
+
+impl Repo {
+    fn new() -> Self {
+        let sandbox = Sandbox::new();
+        let root = sandbox.path();
+        git(root, &["init", "-q", "--bare", "origin.git"]);
+        std::fs::create_dir(root.join("work")).unwrap();
+        let work = root.join("work");
+        git(&work, &["init", "-q", "-b", "main"]);
+        git(&work, &["config", "user.email", "t@t.test"]);
+        git(&work, &["config", "user.name", "t"]);
+        git(&work, &["config", "commit.gpgsign", "false"]);
+        std::fs::write(work.join("README.md"), "code history\n").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", "init"]);
+        git(
+            &work,
+            &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+        );
+        let push = root.join("origin.git");
+        git(
+            &work,
+            &[
+                "remote",
+                "set-url",
+                "--push",
+                "origin",
+                push.to_str().unwrap(),
+            ],
+        );
+        Self { sandbox }
+    }
+
+    fn work(&self) -> std::path::PathBuf {
+        self.sandbox.path().join("work")
+    }
+
+    fn upload(&self, bytes: &[u8], extra: &[&str]) -> support::Run {
+        let bundle = self.sandbox.file("bundle", bytes);
+        let mut args = vec!["--json", "upload-github", bundle.to_str().unwrap()];
+        args.extend_from_slice(extra);
+        self.sandbox.run_in(&self.work(), &args, &[])
+    }
+
+    fn remote(&self, args: &[&str]) -> String {
+        let mut all = vec!["--git-dir=origin.git"];
+        all.extend_from_slice(args);
+        git(self.sandbox.path(), &all)
+    }
+}
+
+#[test]
+fn upload_github_stores_bundles_at_their_content_address() {
+    let repo = Repo::new();
+    let work = repo.work();
+    let hash_a = keccak(b"bundle-a-bytes");
+    let (dir_a, file_a) = hash_a.split_at(2);
+
+    let first = repo.upload(b"bundle-a-bytes", &[]).assert_code(0);
+    assert_eq!(
+        first["url"],
+        format!("https://raw.githubusercontent.com/acme/widgets/keccak/{dir_a}/{file_a}")
+    );
+    assert_eq!(first["alreadyPresent"], false);
+    assert_eq!(
+        git(
+            &work,
+            &["cat-file", "blob", &format!("keccak:{dir_a}/{file_a}")]
+        ),
+        "bundle-a-bytes"
+    );
+    assert_eq!(git(&work, &["rev-list", "--count", "keccak"]), "1");
+    assert_eq!(
+        repo.remote(&["rev-parse", "keccak"]),
+        first["commit"].as_str().unwrap()
+    );
+    let merge_base = Command::new("git")
+        .args(["merge-base", "keccak", "main"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert!(
+        !merge_base.status.success(),
+        "keccak history is independent of main"
+    );
+    assert_eq!(git(&work, &["status", "--porcelain"]), "");
+    assert_eq!(git(&work, &["branch", "--show-current"]), "main");
+
+    let again = repo.upload(b"bundle-a-bytes", &[]).assert_code(0);
+    assert_eq!(again["alreadyPresent"], true);
+    assert_eq!(git(&work, &["rev-list", "--count", "keccak"]), "1");
+
+    let hash_b = keccak(b"bundle-b-bytes");
+    let (dir_b, file_b) = hash_b.split_at(2);
+    repo.upload(b"bundle-b-bytes", &[]).assert_code(0);
+    assert_eq!(git(&work, &["rev-list", "--count", "keccak"]), "2");
+    assert_eq!(
+        git(
+            &work,
+            &["cat-file", "blob", &format!("keccak:{dir_a}/{file_a}")]
+        ),
+        "bundle-a-bytes"
+    );
+    assert_eq!(
+        git(
+            &work,
+            &["cat-file", "blob", &format!("keccak:{dir_b}/{file_b}")]
+        ),
+        "bundle-b-bytes"
+    );
+    assert_eq!(repo.remote(&["rev-list", "--count", "keccak"]), "2");
+}
+
+#[test]
+fn upload_github_dry_run_leaves_the_remote_unchanged() {
+    let repo = Repo::new();
+    repo.upload(b"bundle-a-bytes", &[]).assert_code(0);
+    let before = repo.remote(&["rev-parse", "keccak"]);
+    let local = git(&repo.work(), &["rev-parse", "keccak"]);
+
+    let planned = repo
+        .upload(b"bundle-b-bytes", &["--dry-run"])
+        .assert_code(0);
+    assert_eq!(planned["alreadyPresent"], false);
+    assert!(
+        planned["planned"]["push"]
+            .as_str()
+            .unwrap()
+            .contains("refs/heads/keccak")
+    );
+    assert!(
+        planned["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://raw.githubusercontent.com/acme/widgets/keccak/")
+    );
+    assert_eq!(repo.remote(&["rev-parse", "keccak"]), before);
+    assert_eq!(git(&repo.work(), &["rev-parse", "keccak"]), local);
+    let hash_b = keccak(b"bundle-b-bytes");
+    let blob = Command::new("git")
+        .args([
+            "cat-file",
+            "-e",
+            &format!("keccak:{}/{}", &hash_b[..2], &hash_b[2..]),
+        ])
+        .current_dir(repo.work())
+        .output()
+        .unwrap();
+    assert!(!blob.status.success());
+}
+
+#[test]
+fn git_failures_exit_6_without_prompting() {
+    let repo = Repo::new();
+    let work = repo.work();
+    // A remote that demands credentials nobody can supply.
+    let server = serve(|_| {
+        (
+            401,
+            vec![("WWW-Authenticate", "Basic realm=\"x\"".to_owned())],
+            Vec::new(),
+        )
+    });
+    git(
+        &work,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            &format!("{}/acme/widgets.git", server.url),
+        ],
+    );
+    let run = repo.upload(b"bundle-a-bytes", &[]);
+    assert_eq!(run.assert_code(6)["error"]["kind"], "git");
+
+    let run = repo.upload(b"bundle-a-bytes", &["--remote", "nowhere"]);
+    assert_eq!(run.assert_code(6)["error"]["kind"], "git");
 }
