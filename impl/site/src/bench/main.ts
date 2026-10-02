@@ -11,7 +11,7 @@
 // each query cost me?") and averaging them together is the mistake this page
 // exists to avoid.
 
-import { AnonRpcWorker } from "@anon-rpc/browser-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
 
 type Arm = {
   /** Stable id, also the label in the driver's output. */

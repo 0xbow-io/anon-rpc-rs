@@ -47,7 +47,7 @@ jobs:
 
       - run: npm ci
 
-      # The bench page imports @anon-rpc/browser-harness, whose package main is
+      # The bench page imports @0xbow-io/anon-rpc-rs-browser-harness, whose package main is
       # dist/host.js — a build artifact. Without this the dev server 500s on the
       # import and the page never defines window.__bench, which surfaces 30s
       # later as an unrelated-looking waitForFunction timeout. ci.yml gets away

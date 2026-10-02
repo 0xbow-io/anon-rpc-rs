@@ -1,4 +1,4 @@
-# @anon-rpc/browser-extension-harness
+# @0xbow-io/anon-rpc-rs-browser-extension-harness
 
 An MV3 browser-extension harness for
 [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs) — a standard that lets a wallet
@@ -9,7 +9,7 @@ Implements the [anon-rpc specification](https://ethereum.github.io/anon-rpc/spec
 version **0.3.2**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
-This is a variant of [`@anon-rpc/browser-harness`](../browser-harness), not a
+This is a variant of [`@0xbow-io/anon-rpc-rs-browser-harness`](../browser-harness), not a
 reimplementation — it depends on it and runs it. The isolation, the §7
 capability API, §8's call discipline, §9 payloads, §10's KPS bridge and §11
 storage are all that package's. What this one adds is the two things an
@@ -29,7 +29,7 @@ and a packaged page to load into it.
 ## Install
 
 ```sh
-npm i @anon-rpc/browser-extension-harness
+npm i @0xbow-io/anon-rpc-rs-browser-extension-harness
 ```
 
 Copy the packaged assets into your extension — **from your build script, not
@@ -37,7 +37,7 @@ once by hand**:
 
 ```sh
 rm -rf extension/anon-rpc
-cp -r node_modules/@anon-rpc/browser-extension-harness/dist/static/anon-rpc extension/
+cp -r node_modules/@0xbow-io/anon-rpc-rs-browser-extension-harness/dist/static/anon-rpc extension/
 ```
 
 That gives you `extension/anon-rpc/<version>-<hash>/` holding four files —
@@ -113,7 +113,7 @@ already matches every port.
 In the service worker:
 
 ```ts
-import { AnonRpcWorker } from "@anon-rpc/browser-extension-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-extension-harness";
 
 const worker = new AnonRpcWorker({
   address: "0x…",                            // the §4 specifier contract
@@ -142,7 +142,7 @@ An extension may have exactly one. Rather than fighting over it, call
 
 ```ts
 // in your existing offscreen document
-import { mountOffscreenHost } from "@anon-rpc/browser-extension-harness/offscreen";
+import { mountOffscreenHost } from "@0xbow-io/anon-rpc-rs-browser-extension-harness/offscreen";
 mountOffscreenHost();
 
 // in the service worker
@@ -165,7 +165,7 @@ service worker remotes to it:
 ```
 service worker              offscreen document            sandboxed page          Web Worker
 ──────────────              ──────────────────            ──────────────          ──────────
-AnonRpcWorker (§5)   ⟷      @anon-rpc/browser-harness  →  opaque origin      →    the bundle
+AnonRpcWorker (§5)   ⟷      @0xbow-io/anon-rpc-rs-browser-harness  →  opaque origin      →    the bundle
 your wallet's code          §4 verify, §7–§11              anon-rpc/<ver>/sandbox   (hash-pinned)
 your RPC provider           the whole harness
       ↑                            │

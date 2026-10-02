@@ -4,7 +4,7 @@
 //   dist/unpacked/                        chrome://extensions → Load unpacked
 //   dist/anon-rpc-demo-extension.zip      what the site links to
 //
-// The four harness assets are copied from @anon-rpc/browser-extension-harness
+// The four harness assets are copied from @0xbow-io/anon-rpc-rs-browser-extension-harness
 // rather than written here, so this directory is also a worked example of the
 // install step that package's README describes.
 
@@ -26,14 +26,14 @@ await mkdir(UNPACKED, { recursive: true });
 /* --- the harness's packaged assets -------------------------------------- */
 
 const harnessAssets = resolve(
-  dirname(require.resolve("@anon-rpc/browser-extension-harness/package.json")),
+  dirname(require.resolve("@0xbow-io/anon-rpc-rs-browser-extension-harness/package.json")),
   "dist/static/anon-rpc",
 );
 try {
   await readdir(harnessAssets);
 } catch {
   throw new Error(
-    `@anon-rpc/browser-extension-harness has not been built (${harnessAssets} is missing). ` +
+    `@0xbow-io/anon-rpc-rs-browser-extension-harness has not been built (${harnessAssets} is missing). ` +
       "Run `npm run build --workspaces` first.",
   );
 }

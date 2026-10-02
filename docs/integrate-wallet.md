@@ -9,7 +9,7 @@ switch networks.
 
 This means there is a need to set up that sandbox itself and communicate
 with the worker inside. If you prefer, you can implement that yourself,
-but we also provide `@anon-rpc/browser-harness` to make it easier - this
+but we also provide `@0xbow-io/anon-rpc-rs-browser-harness` to make it easier - this
 part of the code still lives inside your application.
 
 If you want to go the DIY route, you should [read the spec](../SPEC.md).
@@ -17,8 +17,11 @@ Otherwise, read on to learn how to use the provided harness.
 
 ## Install
 
+The package is published to GitHub Packages, so point the `@0xbow-io` scope at that registry first:
+
 ```sh
-npm install @anon-rpc/browser-harness
+npm config set @0xbow-io:registry https://npm.pkg.github.com
+npm install @0xbow-io/anon-rpc-rs-browser-harness
 ```
 
 Browser-only: the sandbox is a null-origin iframe and the built-in
@@ -30,7 +33,7 @@ native harness would be a separate package.
 <!--WORKER_PICKER:START-->
 
 ```ts
-import { AnonRpcWorker } from "@anon-rpc/browser-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
 
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.
@@ -122,7 +125,7 @@ the worker can't be started or has failed:
   you carries the network-defined `code`:
 
 ```ts
-import { RpcError } from "@anon-rpc/browser-harness";
+import { RpcError } from "@0xbow-io/anon-rpc-rs-browser-harness";
 
 try {
   await worker.ready;
@@ -166,7 +169,7 @@ networks you can reach.
   errors).
 - [Adopters](https://ethereum.github.io/anon-rpc/adopters/) — the anonymizing
   networks live on mainnet today, with the specifier address for each.
-- [`@anon-rpc/browser-harness`](https://www.npmjs.com/package/@anon-rpc/browser-harness)
+- [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness)
   — the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the
   other side of this contract.

@@ -20,7 +20,7 @@
     // package exports at build time.
     "baseUrl": ".",
     "paths": {
-      "@anon-rpc/browser-harness": ["../browser-harness/src/host/index.ts"]
+      "@0xbow-io/anon-rpc-rs-browser-harness": ["../browser-harness/src/host/index.ts"]
     }
   },
   "include": ["src"]

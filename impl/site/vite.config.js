@@ -1,7 +1,7 @@
 // Vite build for the GitHub Pages site (landing + demo + spec, multi-page).
 //
 // Note: unlike raw esbuild, Vite does NOT read tsconfig `paths`, so the
-// typecheck-only mapping of @anon-rpc/browser-harness to the harness SOURCE
+// typecheck-only mapping of @0xbow-io/anon-rpc-rs-browser-harness to the harness SOURCE
 // (tsconfig.json) cannot leak into the bundle — the bundler resolves the real
 // package exports: the BUILT dist/host.js with its define-injected iframe/
 // worker-runtime sources. The site smoke test still verifies the built bundle
@@ -498,7 +498,7 @@ function renderExtensionCard(size) {
       <h2>Run it as a browser extension</h2>
       <p class="field-note">
         The same demo, packaged for Chrome with
-        <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/browser-extension-harness"><code>@anon-rpc/browser-extension-harness</code></a>.
+        <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/browser-extension-harness"><code>@0xbow-io/anon-rpc-rs-browser-extension-harness</code></a>.
         A service worker owns the harness, an offscreen document holds the
         null-origin sandbox, and the worker stays verified and running between
         popup opens.

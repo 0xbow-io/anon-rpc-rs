@@ -40,7 +40,7 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run build:launcher --workspace @anon-rpc/node-harness
+      - run: npm run build:launcher --workspace @0xbow-io/anon-rpc-rs-node-harness
 
       - run: npm run typecheck
 

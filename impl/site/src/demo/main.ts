@@ -2,7 +2,7 @@
 // user-supplied specifier contract and polls an address's ETH balance through
 // the sandboxed worker's anonymized fetch.
 
-import { AnonRpcWorker } from "@anon-rpc/browser-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
 import { keccak_256 } from "@noble/hashes/sha3";
 import adoptersFile from "../../../../adopters.json5";
 

@@ -11,7 +11,7 @@
     "test": "node test/run.mjs"
   },
   "dependencies": {
-    "@anon-rpc/browser-harness": "*",
+    "@0xbow-io/anon-rpc-rs-browser-harness": "*",
     "@noble/hashes": "^1.8.0"
   },
   "devDependencies": {

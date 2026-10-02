@@ -2,7 +2,7 @@
 
 The site's balance-watcher demo, packaged as an MV3 browser extension. It is
 the worked example for
-[`@anon-rpc/browser-extension-harness`](../browser-extension-harness) — the
+[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) — the
 install step that package's README describes, actually carried out — and the
 archive the [demo page](https://ethereum.github.io/anon-rpc/demo/) offers for
 download.

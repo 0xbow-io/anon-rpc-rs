@@ -33,7 +33,7 @@ export const PKG_VERSION = typeof __PKG_VERSION__ === "string" ? __PKG_VERSION__
 
 const INSTALL_HINT =
   "rm -rf <extension>/anon-rpc && " +
-  "cp -r node_modules/@anon-rpc/browser-extension-harness/dist/static/anon-rpc <extension>/";
+  "cp -r node_modules/@0xbow-io/anon-rpc-rs-browser-extension-harness/dist/static/anon-rpc <extension>/";
 
 /**
  * Fail with a legible error if a packaged asset is not in the extension.
@@ -51,7 +51,7 @@ export async function assertAssetPresent(url: string, what: string): Promise<voi
   if (present) return;
   throw new Error(
     `the packaged anon-rpc ${what} is not in this extension at ${url}. ` +
-      `This is @anon-rpc/browser-extension-harness ${PKG_VERSION}, which expects its assets ` +
+      `This is @0xbow-io/anon-rpc-rs-browser-extension-harness ${PKG_VERSION}, which expects its assets ` +
       `at ${ASSET_PATH}/ — an upgrade re-bundles the code that reads that path but cannot ` +
       `update files you copied, so the copy has to be re-run as part of your build: ${INSTALL_HINT}`,
   );

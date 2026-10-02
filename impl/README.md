@@ -5,7 +5,7 @@ worker, as two npm workspaces:
 
 - [browser-harness/](browser-harness/) — the wallet-side runtime (the §3.1
   conformance target), published as
-  [`@anon-rpc/browser-harness`](https://www.npmjs.com/package/@anon-rpc/browser-harness).
+  [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness).
 - [passthrough-worker/](passthrough-worker/) — the minimal template worker
   (the §3.2 conformance target): a pure fetch passthrough. **Copy that
   directory to write your own anon-client**; it deliberately copies the

@@ -1,5 +1,5 @@
 {
-  "name": "@anon-rpc/node-harness",
+  "name": "@0xbow-io/anon-rpc-rs-node-harness",
   "version": "0.0.0",
   "private": true,
   "type": "module",

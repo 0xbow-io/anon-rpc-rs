@@ -1,4 +1,4 @@
-# @anon-rpc/browser-harness
+# @0xbow-io/anon-rpc-rs-browser-harness
 
 A browser harness for [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs)
 — a standard that lets a wallet or application make **anonymized RPC requests**
@@ -25,13 +25,14 @@ The harness:
 ## Install
 
 ```sh
-npm install @anon-rpc/browser-harness
+npm config set @0xbow-io:registry https://npm.pkg.github.com
+npm install @0xbow-io/anon-rpc-rs-browser-harness
 ```
 
 ## Use
 
 ```ts
-import { AnonRpcWorker } from "@anon-rpc/browser-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
 
 const worker = new AnonRpcWorker({
   // The IWorkerSpecifier contract identifying the anon-client by hash.
@@ -108,7 +109,7 @@ isolation boundary to a third party, so the harness rejects one.
 
 For MV3 browser extensions this is not optional and the page must additionally
 be declared in the manifest's `sandbox.pages`;
-[`@anon-rpc/browser-extension-harness`](../browser-extension-harness) packages
+[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
 all of that.
 
 ## Notes

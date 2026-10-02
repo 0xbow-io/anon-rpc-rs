@@ -1,7 +1,7 @@
 {
-  "name": "@anon-rpc/browser-harness",
+  "name": "@0xbow-io/anon-rpc-rs-browser-harness",
   "version": "0.3.2",
-  "description": "anon-rpc browser harness: loads a hash-pinned anon-client worker under null-origin iframe isolation and exposes an anonymized fetch (SPEC \u00a73.1 conformance target).",
+  "description": "anon-rpc browser harness: loads a hash-pinned anon-client worker under null-origin iframe isolation and exposes an anonymized fetch (SPEC §3.1 conformance target).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -38,7 +38,7 @@
     "src"
   ],
   "publishConfig": {
-    "access": "public"
+    "registry": "https://npm.pkg.github.com"
   },
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",

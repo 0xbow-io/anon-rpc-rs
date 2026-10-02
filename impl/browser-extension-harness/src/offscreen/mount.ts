@@ -20,8 +20,8 @@
 //     bundle every time the extension woke up. Keyed by address+config, they
 //     are reused instead.
 
-import { AnonRpcWorker } from "@anon-rpc/browser-harness";
-import type { RpcProvider } from "@anon-rpc/browser-harness";
+import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import type { RpcProvider } from "@0xbow-io/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
   fromB64,
