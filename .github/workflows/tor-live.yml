@@ -1,0 +1,26 @@
+name: tor-live
+
+# Not on push or pull_request: these tests depend on the live Tor network,
+# check.torproject.org and an onion service, so they can fail for reasons
+# unrelated to the diff. Run them on demand and weekly.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # rustup installs the toolchain rust-toolchain.toml pins on first use.
+      - uses: Swatinem/rust-cache@v2
+
+      # --nocapture keeps the reported cold and warm bootstrap times in the log.
+      - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
