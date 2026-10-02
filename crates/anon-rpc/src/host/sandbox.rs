@@ -37,6 +37,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Settings, Value,
     pipe::{self, Writer},
+    storage::Storage,
 };
 use crate::{
     AnonRpcWorker, Body, Error, ErrorCode, LogArg, LogEntry, LogLevel, Redirect, ResponseUrl,
@@ -151,6 +152,7 @@ struct Host {
     runtime: Handle,
     sender: mpsc::UnboundedSender<Message>,
     network: AnonRpcWorker,
+    storage: Arc<Storage>,
 }
 
 /// The deadline of the current guest entry.
@@ -163,6 +165,7 @@ struct Clock {
 /// Run `bundle` in a new sandbox on a thread of its own.
 pub(crate) fn start(
     bundle: Vec<u8>,
+    name: String,
     settings: Settings,
     receiver: mpsc::UnboundedReceiver<Message>,
     sender: mpsc::UnboundedSender<Message>,
@@ -176,6 +179,7 @@ pub(crate) fn start(
         let _ = shutdown.send(Message::Shutdown);
     });
     let network = AnonRpcWorker::plain(settings.allow_private_networks);
+    let storage = Storage::new(settings.storage_dir, name);
     let config = settings.config;
     let guest_shared = shared.clone();
     let thread = std::thread::Builder::new()
@@ -190,6 +194,7 @@ pub(crate) fn start(
                 runtime,
                 sender,
                 network,
+                storage,
             };
             let run = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 run(host, &bundle, config, receiver);
@@ -1003,6 +1008,7 @@ impl Host {
                     None => self.settle_soon(id, Err(unknown("fetch body"))),
                 }
             }
+            method if method.starts_with("storage.") => self.storage(id, method, &args, bytes),
             _ => self.settle_soon(
                 id,
                 Err(Error::new(
@@ -1063,6 +1069,57 @@ impl Host {
                 keep: Some(Keep::FetchBody(fetch, response.into_body())),
             })
         });
+    }
+
+    fn storage(&self, id: u64, method: &str, args: &Json, bytes: Option<Bytes>) {
+        let storage = self.storage.clone();
+        let key = text(args, "key");
+        let prefix = text(args, "prefix");
+        let after = args.get("after").and_then(Json::as_str).map(str::to_owned);
+        let operation: std::pin::Pin<Box<dyn Future<Output = Result<Reply, Error>> + Send>> =
+            match method {
+                "storage.get" => Box::pin(async move {
+                    Ok(match storage.get(key).await? {
+                        Some(value) => Reply {
+                            value: Some(json!({"found": true})),
+                            bytes: Some(value.into()),
+                            keep: None,
+                        },
+                        None => Reply::value(json!({"found": false})),
+                    })
+                }),
+                "storage.set" => Box::pin(async move {
+                    storage.set(key, bytes.unwrap_or_default().to_vec()).await?;
+                    Ok(Reply::default())
+                }),
+                "storage.delete" => Box::pin(async move {
+                    storage.delete(key).await?;
+                    Ok(Reply::default())
+                }),
+                "storage.has" => {
+                    Box::pin(
+                        async move { Ok(Reply::value(json!({"has": storage.has(key).await?}))) },
+                    )
+                }
+                "storage.list" => Box::pin(async move {
+                    let page = storage.list(prefix, after).await?;
+                    Ok(Reply::value(json!({"keys": page.keys, "more": page.more})))
+                }),
+                "storage.clear" => Box::pin(async move {
+                    storage.clear(prefix).await?;
+                    Ok(Reply::default())
+                }),
+                _ => {
+                    return self.settle_soon(
+                        id,
+                        Err(Error::new(
+                            ErrorCode::Unsupported,
+                            format!("no such capability: {method}"),
+                        )),
+                    );
+                }
+            };
+        self.spawn(id, operation);
     }
 }
 

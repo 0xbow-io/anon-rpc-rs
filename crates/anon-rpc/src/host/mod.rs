@@ -6,10 +6,12 @@ mod pipe;
 pub(crate) mod policy;
 mod rpc;
 mod sandbox;
+mod storage;
 mod value;
 
 use std::{
     fmt,
+    path::PathBuf,
     str::FromStr,
     sync::{
         Arc,
@@ -27,7 +29,7 @@ pub use value::Value;
 use crate::{
     AnonRpcWorker, Body, Error, ErrorCode, Redirect,
     fetch::{TLS, worker_tls},
-    specifier,
+    specifier::{self, keccak256},
     worker::Shared,
 };
 
@@ -89,17 +91,22 @@ pub struct WorkerInit {
     pub config: Option<Value>,
     /// Reads the specifier. Its requests are not anonymized.
     pub rpc_provider: Arc<dyn RpcProvider>,
+    /// Where the worker's storage lives, shared by every worker that uses the
+    /// same directory and scoped within it to the specifier address.
+    pub storage_dir: PathBuf,
     /// Let the worker's `fetch` reach loopback and private networks.
     pub allow_private_networks: bool,
 }
 
 impl WorkerInit {
-    /// No config, and private networks refused.
+    /// No config, storage in `<platform data dir>/anon-rpc/worker-storage`,
+    /// and private networks refused.
     pub fn new(address: Address, rpc_provider: Arc<dyn RpcProvider>) -> Self {
         Self {
             address,
             config: None,
             rpc_provider,
+            storage_dir: default_storage_dir(),
             allow_private_networks: false,
         }
     }
@@ -110,20 +117,42 @@ impl fmt::Debug for WorkerInit {
         f.debug_struct("WorkerInit")
             .field("address", &self.address)
             .field("config", &self.config)
+            .field("storage_dir", &self.storage_dir)
             .field("allow_private_networks", &self.allow_private_networks)
             .finish_non_exhaustive()
     }
 }
 
 /// How to start a worker from bundle bytes already in hand.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct BundleInit {
     /// Delivered to the worker as `anonRpcWorker.config`; `None` delivers
     /// `undefined`.
     pub config: Option<Value>,
+    /// Where the worker's storage lives, scoped within it to the bundle's
+    /// hash.
+    pub storage_dir: PathBuf,
     /// Let the worker's `fetch` reach loopback and private networks.
     pub allow_private_networks: bool,
+}
+
+impl Default for BundleInit {
+    /// No config, storage in `<platform data dir>/anon-rpc/worker-storage`,
+    /// and private networks refused.
+    fn default() -> Self {
+        Self {
+            config: None,
+            storage_dir: default_storage_dir(),
+            allow_private_networks: false,
+        }
+    }
+}
+
+fn default_storage_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_default()
+        .join("anon-rpc/worker-storage")
 }
 
 /// Where a worker's bundle comes from.
@@ -138,6 +167,7 @@ enum Source {
 /// What the sandbox needs beyond the bundle.
 pub(crate) struct Settings {
     config: Option<Value>,
+    storage_dir: PathBuf,
     allow_private_networks: bool,
 }
 
@@ -161,12 +191,14 @@ impl AnonRpcWorker {
             },
             Settings {
                 config: init.config,
+                storage_dir: init.storage_dir,
                 allow_private_networks: init.allow_private_networks,
             },
         )
     }
 
-    /// Start a worker from `bundle` and return at once.
+    /// Start a worker from `bundle`, whose keccak256 hash is its identity,
+    /// and return at once.
     ///
     /// # Panics
     ///
@@ -176,6 +208,7 @@ impl AnonRpcWorker {
             Source::Bundle(bundle.into()),
             Settings {
                 config: init.config,
+                storage_dir: init.storage_dir,
                 allow_private_networks: init.allow_private_networks,
             },
         )
@@ -212,7 +245,9 @@ impl AnonRpcWorker {
                 bundle = acquire(source) => bundle,
             };
             match bundle {
-                Ok(bundle) => sandbox::start(bundle, settings, receiver, sender, shared, runtime),
+                Ok((bundle, name)) => {
+                    sandbox::start(bundle, name, settings, receiver, sender, shared, runtime);
+                }
                 Err(error) => shared.fail(error),
             }
         });
@@ -220,14 +255,18 @@ impl AnonRpcWorker {
     }
 }
 
-/// The bundle, read from its specifier when it is not already in hand.
-async fn acquire(source: Source) -> Result<Vec<u8>, Error> {
+/// The bundle and the namespace its storage lives in.
+async fn acquire(source: Source) -> Result<(Vec<u8>, String), Error> {
     match source {
         Source::Specifier { address, provider } => {
             let pinned = specifier::read(provider.as_ref(), &address).await?;
-            specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES).await
+            let bundle = specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES).await?;
+            Ok((bundle, address.to_string()))
         }
-        Source::Bundle(bundle) => Ok(bundle),
+        Source::Bundle(bundle) => {
+            let name = format!("0x{}", to_hex(&keccak256(&bundle)));
+            Ok((bundle, name))
+        }
     }
 }
 

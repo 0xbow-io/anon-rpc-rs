@@ -52,7 +52,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Embedded workers
 
-`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:` or `http:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, logs, config, readiness and failure.
+`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:` or `http:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, storage, logs, config, readiness and failure.
 
 ```rust,no_run
 use std::sync::Arc;
@@ -68,11 +68,12 @@ worker.ready().await?;
 # }
 ```
 
-`AnonRpcWorker::from_bundle` runs bundle bytes you already hold. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
+`AnonRpcWorker::from_bundle` runs bundle bytes you already hold, and takes their keccak256 hash as the worker's storage identity. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
 
 - The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
 - `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
 - The worker's own `fetch` uses the plain network and refuses loopback, private and other non-global addresses unless `allow_private_networks` is set.
+- Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
 - A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.

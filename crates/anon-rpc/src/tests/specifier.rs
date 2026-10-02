@@ -66,6 +66,7 @@ pub(super) fn encode_strings(strings: &[String]) -> Vec<u8> {
 
 pub(super) fn worker(chain: Chain) -> AnonRpcWorker {
     let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), Arc::new(chain));
+    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
     init.allow_private_networks = true;
     AnonRpcWorker::new(init)
 }
@@ -192,7 +193,8 @@ async fn names_every_failed_resolver_and_reports_a_provider_failure() {
             Box::pin(async { Err(Error::provider("provider is down")) })
         }
     }
-    let init = WorkerInit::new(ADDRESS.parse().unwrap(), Arc::new(Down));
+    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), Arc::new(Down));
+    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
     let error = promptly(AnonRpcWorker::new(init).ready())
         .await
         .unwrap_err();

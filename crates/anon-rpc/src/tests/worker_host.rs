@@ -10,6 +10,7 @@ use std::{
 use bytes::Bytes;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
+use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
@@ -22,9 +23,10 @@ use crate::{AnonRpcWorker, Body, BundleInit, ErrorCode, LogArg, LogLevel, Value}
 pub(super) const PASSTHROUGH: &str = include_str!("fixtures/passthrough-worker.js");
 pub(super) const STREAMING: &str = include_str!("fixtures/streaming-worker.js");
 
-/// An embedded worker.
+/// An embedded worker and the storage directory it lives in.
 pub(super) struct Guest {
     pub(super) worker: AnonRpcWorker,
+    pub(super) storage: TempDir,
 }
 
 pub(super) fn guest(source: &str) -> Guest {
@@ -32,13 +34,16 @@ pub(super) fn guest(source: &str) -> Guest {
 }
 
 pub(super) fn guest_with(source: &str, configure: impl FnOnce(&mut BundleInit)) -> Guest {
+    let storage = tempfile::tempdir().unwrap();
     let mut init = BundleInit {
+        storage_dir: storage.path().to_owned(),
         allow_private_networks: true,
         ..BundleInit::default()
     };
     configure(&mut init);
     Guest {
         worker: AnonRpcWorker::from_bundle(source.as_bytes().to_vec(), init),
+        storage,
     }
 }
 
@@ -186,6 +191,69 @@ async fn the_address_constructor_serves_the_passthrough_bundle() {
     });
     promptly(worker.ready()).await.unwrap();
     assert_eq!(ask(&worker, &server.url("/rpc")).await, "0x1312d00");
+}
+
+const STORAGE: &str = r#"(() => {
+const { storage } = anonRpcWorker;
+const text = (bytes) => new TextDecoder().decode(bytes);
+async function handle(call) {
+  const url = new URL(call.url);
+  const key = url.searchParams.get("key");
+  const prefix = url.searchParams.get("prefix") ?? undefined;
+  switch (url.pathname) {
+    case "/set": return storage.set(key, new TextEncoder().encode(url.searchParams.get("value"))).then(() => "ok");
+    case "/get": { const value = await storage.get(key); return value === undefined ? "undefined" : text(value); }
+    case "/has": return String(await storage.has(key));
+    case "/delete": return storage.delete(key).then(() => "ok");
+    case "/list": { const keys = []; for await (const k of storage.list({ prefix })) keys.push(k); return keys.join(","); }
+    case "/clear": return storage.clear({ prefix }).then(() => "ok");
+  }
+}
+return handle;
+})()"#;
+
+#[tokio::test]
+async fn storage_persists_per_namespace_and_honours_prefixes() {
+    let first = guest(&serving(STORAGE));
+    let dir = first.storage.path().to_owned();
+    let worker = &first.worker;
+    assert_eq!(
+        ask(worker, "http://s.invalid/get?key=absent").await,
+        "undefined"
+    );
+    for key in ["a", "p/1", "p/2", "q/1"] {
+        assert_eq!(
+            ask(
+                worker,
+                &format!("http://s.invalid/set?key={key}&value=v{key}")
+            )
+            .await,
+            "ok"
+        );
+    }
+    assert_eq!(
+        ask(worker, "http://s.invalid/list?prefix=p/").await,
+        "p/1,p/2"
+    );
+    assert_eq!(ask(worker, "http://s.invalid/has?key=q/1").await, "true");
+    worker.close();
+
+    let reopened = guest_with(&serving(STORAGE), |init| init.storage_dir = dir.clone());
+    let worker = &reopened.worker;
+    assert_eq!(ask(worker, "http://s.invalid/get?key=a").await, "va");
+    assert_eq!(ask(worker, "http://s.invalid/clear?prefix=p/").await, "ok");
+    assert_eq!(ask(worker, "http://s.invalid/list").await, "a,q/1");
+    assert_eq!(ask(worker, "http://s.invalid/delete?key=a").await, "ok");
+    assert_eq!(ask(worker, "http://s.invalid/has?key=a").await, "false");
+
+    let other = format!("{}\n// another bundle, another namespace", serving(STORAGE));
+    let other = guest_with(&other, |init| init.storage_dir = dir.clone());
+    assert_eq!(
+        ask(&other.worker, "http://s.invalid/get?key=q/1").await,
+        "undefined"
+    );
+    assert_eq!(ask(&other.worker, "http://s.invalid/list").await, "");
+    assert_eq!(ask(worker, "http://s.invalid/get?key=q/1").await, "vq/1");
 }
 
 #[tokio::test]

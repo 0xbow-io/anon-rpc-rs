@@ -283,6 +283,7 @@ dependencies = [
  "hyper-util",
  "rcgen",
  "rquickjs",
+ "rusqlite",
  "rustls",
  "serde_json",
  "sha3 0.10.9",

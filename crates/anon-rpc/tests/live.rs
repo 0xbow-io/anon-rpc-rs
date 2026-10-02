@@ -112,10 +112,12 @@ async fn restarts_on_the_same_directories() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses mainnet and the passthrough worker's resolvers"]
 async fn the_passthrough_specifier_serves_by_address() {
-    let init = WorkerInit::new(
+    let dir = tempfile::tempdir().unwrap();
+    let mut init = WorkerInit::new(
         PASSTHROUGH.parse().unwrap(),
         Arc::new(HttpRpcProvider::new(MAINNET)),
     );
+    init.storage_dir = dir.path().to_owned();
     let worker = AnonRpcWorker::new(init);
     ready(&worker).await;
     let request = Request::post(MAINNET)
