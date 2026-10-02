@@ -2,11 +2,9 @@ name: tor-live
 
 # Not on push or pull_request: these tests depend on the live Tor network,
 # check.torproject.org and an onion service, so they can fail for reasons
-# unrelated to the diff. Run them on demand and weekly.
+# unrelated to the diff. Run them on demand.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 6 * * 1"
 
 concurrency:
   group: ${{ github.workflow }}
