@@ -121,28 +121,32 @@ already has. Whatever update policy your users already trust in you can
 govern which code they run.
 
 For a ready-made starting point,
-[`impl/specifier`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/specifier)
-has `WorkerSpecifier.sol`, a deliberately simple single-owner model:
+[`anon-rpc-specifier`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc-specifier)
+deploys `WorkerSpecifier.sol`, a deliberately simple single-owner model:
 
 - `setWorker(newHash, newResolvers)` — the owner ships a new version; wallets
   pick it up on their next boot, keccak-verified as ever;
 - `renounceOwnership()` — freeze the current hash **forever**, converting
   "trust the owner" into "trust these exact bytes". Say which model you run.
 
-It comes with a publish script:
+`anon-rpc-specifier` is one Rust binary that needs neither Node, Foundry nor
+a Tor client:
 
 ```sh
-cd impl/specifier
-# .env: RPC_URL, PRIVATE_KEY, RESOLVER_URLS, … (see its README for all knobs)
-node publish-worker.mjs
+cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
+# RPC_URL and PRIVATE_KEY from the environment or ./.env
+anon-rpc-specifier publish --bundle dist/worker.js \
+  --resolver https://example.org/worker.js --github --chain-id 1 --verify sourcify
 ```
 
-The script rebuilds the bundle, prints its hash, verifies each resolver
-actually serves the pinned bytes *before* spending gas, deploys, reads the
-contract back, and (with `ETHERSCAN_API_KEY`) verifies the source. Deployment
-is ~1.1M gas. `RESOLVER_URLS` accepts `https:` URLs and `kps:` resolver
-strings; `--github` also publishes the bundle to a content-addressed branch of
-your repo and adds its raw URL as a resolver.
+`publish` hashes the bundle, checks that each resolver (`https:` URLs and
+`kps:` resolver strings) serves the pinned bytes *before* spending gas, checks
+that the balance covers the estimated cost, deploys, reads the contract back,
+and verifies the source. Deployment is ~1.1M gas. `--github` also publishes
+the bundle to a content-addressed branch of your repo and adds its raw URL as
+a resolver; `--dry-run` runs every check and sends nothing. `set-worker`,
+`transfer-ownership` and `renounce --irreversible` manage the specifier
+afterwards; with `--json`, each prints one JSON object.
 
 ## 3. Host the bundle
 

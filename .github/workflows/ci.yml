@@ -12,7 +12,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: impl
@@ -25,9 +25,11 @@ jobs:
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
-      # Foundry: forge/anvil for the specifier subproject (contract tests and
-      # the publish-script e2e against a local anvil chain).
+      # Foundry: anvil for the site smoke test's local chain.
       - uses: foundry-rs/foundry-toolchain@v1
+
+      # The site smoke test deploys its specifier with anon-rpc-specifier.
+      - uses: Swatinem/rust-cache@v2
 
       - run: npm ci
 
@@ -41,8 +43,7 @@ jobs:
 
       # Workspace tests: browser-harness unit suite (node --test), the
       # browser-extension e2e and the demo-extension test (both load a real
-      # unpacked MV3 extension into Chromium), the specifier suite (dotenv +
-      # github-resolver + forge + anvil publish), and the site smoke test
+      # unpacked MV3 extension into Chromium), and the site smoke test
       # (built demo bundle driven against anvil).
       - run: npm test
 

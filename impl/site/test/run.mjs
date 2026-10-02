@@ -1,5 +1,5 @@
 // Site smoke test: drives the BUILT demo (dist/) end-to-end with Playwright
-// against an anvil chain — a specifier deployed by the real publish script, a
+// against an anvil chain — a specifier deployed by anon-rpc-specifier, a
 // local resolver, and the real harness boot inside the page. This is the test
 // that catches "the bundle resolves the wrong artifact" regressions, which
 // typecheck and the harness e2e cannot see.
@@ -210,28 +210,28 @@ await new Promise((r) => resolver.listen(0, "127.0.0.1", r));
 cleanups.push(() => resolver.close());
 const resolverUrl = `http://127.0.0.1:${resolver.address().port}/w.js`;
 
-// Deploy the specifier with the real publish script (all knobs pinned).
+// Deploy the specifier with anon-rpc-specifier, which checks the resolver
+// and reads the contract back before it succeeds.
 const out = await new Promise((resolve, reject) => {
-  const p = spawn("node", ["publish-worker.mjs", "--yes"], {
-    cwd: `${IMPL}specifier`,
-    env: {
-      ...process.env,
-      RPC_URL: rpc,
-      PRIVATE_KEY: ANVIL_KEY,
-      RESOLVER_URLS: resolverUrl,
-      GITHUB_RESOLVER: "0",
-      SKIP_RESOLVER_CHECK: "0",
-      WORKER_BUNDLE: `${IMPL}passthrough-worker/dist/passthrough-worker.js`,
-      ETHERSCAN_API_KEY: "",
-      VERIFIER: "etherscan",
-    },
-  });
+  const p = spawn(
+    "cargo",
+    [
+      "run", "--locked", "-q", "-p", "anon-rpc-specifier", "--",
+      "--json", "publish",
+      "--bundle", `${IMPL}passthrough-worker/dist/passthrough-worker.js`,
+      "--resolver", resolverUrl,
+      "--rpc-url", rpc,
+      "--chain-id", "31337",
+    ],
+    { cwd: `${IMPL}..`, env: { ...process.env, PRIVATE_KEY: ANVIL_KEY } },
+  );
   let o = "";
+  let e = "";
   p.stdout.on("data", (b) => (o += b));
-  p.stderr.on("data", (b) => (o += b));
-  p.on("exit", (code) => (code === 0 ? resolve(o) : reject(new Error(`publish failed:\n${o}`))));
+  p.stderr.on("data", (b) => (e += b));
+  p.on("exit", (code) => (code === 0 ? resolve(o) : reject(new Error(`publish failed:\n${o}${e}`))));
 });
-const specifier = out.match(/address: "(0x[0-9a-fA-F]{40})"/)?.[1];
+const specifier = JSON.parse(out).deployment?.address;
 if (!specifier) fail("no specifier deployed");
 ok(`specifier on anvil: ${specifier}`);
 

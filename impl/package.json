@@ -9,7 +9,6 @@
     "browser-extension-harness",
     "passthrough-worker",
     "test-worker",
-    "specifier",
     "demo-extension",
     "site"
   ],
