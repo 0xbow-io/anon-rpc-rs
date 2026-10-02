@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod copies;
 mod error_code;
 mod ffi;
 mod fixtures;
@@ -41,6 +42,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffi::dart_bindings(root, &header)?;
     let typescript_wire = wire::typescript::render();
+    copies::check_error_codes(root)?;
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
@@ -84,6 +86,9 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
     ];
+    for (path, source) in copies::COPIES {
+        outputs.push((path, copies::copy(root, source)?));
+    }
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {
         built.push((*path, fixtures::build(root, package, bundle)?));

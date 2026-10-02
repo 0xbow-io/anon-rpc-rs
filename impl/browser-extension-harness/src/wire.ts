@@ -52,15 +52,9 @@ export function fromB64(b64: B64): Uint8Array | undefined {
 /** The long-lived port's name. One port per AnonRpcWorker instance. */
 export const PORT_NAME = "anon-rpc.worker";
 
-export type WireError = { name: string; message: string; code?: string };
+import type { SerializedError as WireError } from "./protocol-wire.js";
 
-export function toWireError(err: unknown): WireError {
-  if (err instanceof Error) {
-    const code = (err as { code?: unknown }).code;
-    return { name: err.name, message: err.message, ...(typeof code === "string" ? { code } : {}) };
-  }
-  return { name: "Error", message: String(err) };
-}
+export { serializeError as toWireError, type SerializedError as WireError } from "./protocol-wire.js";
 
 /** A §9 request, minus the body (which rides alongside as base64). */
 export type WireRequest = {

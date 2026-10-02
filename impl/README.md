@@ -57,8 +57,9 @@ the worker never needs WebRTC itself — the harness owns the transport.
 
 | File | Role |
 | --- | --- |
-| [browser-harness/src/spec-types.ts](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13) |
+| [browser-harness/src/spec-types.ts](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13): [host-types.ts](browser-harness/src/host-types.ts) and [worker-types.ts](browser-harness/src/worker-types.ts), which `cargo xtask generate` copies into the workers |
 | [browser-harness/src/protocol.ts](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
+| [browser-harness/src/protocol-wire.ts](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [browser-harness/src/host/AnonRpcWorker.ts](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
 | [browser-harness/src/host/specifier.ts](browser-harness/src/host/specifier.ts) | §4: specifier read (eth_call + ABI decode) + keccak verify |
 | [browser-harness/src/host/kps-bridge-host.ts](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` |

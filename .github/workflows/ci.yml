@@ -133,9 +133,9 @@ jobs:
 
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
-  # worker fixtures and their manifest, and the package versions. The
-  # bindings come from ffigen through Flutter and the fixtures from the
-  # impl/ workers' builds.
+  # impl/ type and protocol copies, the worker fixtures and their manifest,
+  # and the package versions. The bindings come from ffigen through Flutter
+  # and the fixtures from the impl/ workers' builds.
   generated:
     runs-on: macos-latest
     timeout-minutes: 30

@@ -11,7 +11,8 @@ purpose:
 - [src/spec-types.ts](src/spec-types.ts) is a *copy* of the worker-facing spec
   types (§7–§13), not an import from the harness — a worker is a standalone
   artifact identified by the hash of its bytes (§4), with no build-time
-  dependency on any harness.
+  dependency on any harness. In this repository `cargo xtask generate` writes
+  it from [browser-harness/src/worker-types.ts](../browser-harness/src/worker-types.ts).
 - The only platform a worker may rely on is the global `anonRpcWorker`
   capability object (§7). This template also uses ambient `fetch`, which is
   the part you replace.
