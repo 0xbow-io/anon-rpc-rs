@@ -9,7 +9,7 @@ mod fetch;
 mod host;
 mod kps;
 mod log;
-mod specifier;
+pub mod specifier;
 mod tor;
 mod worker;
 

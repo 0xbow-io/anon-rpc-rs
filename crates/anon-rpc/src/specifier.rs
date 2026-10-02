@@ -1,5 +1,24 @@
 //! Worker identity and acquisition (§4 to §4.2): what a specifier contract
 //! pins, and the bundle bytes its resolvers serve.
+//!
+//! [`read`] returns a specifier's `workerHash()` and `workerResolvers()`.
+//! [`fetch_resolver`] fetches one resolver's bytes, which are untrusted until
+//! their [`keccak256`] equals the pinned hash.
+//!
+//! ```no_run
+//! use anon_rpc::{HttpRpcProvider, specifier};
+//!
+//! # async fn run() -> Result<(), anon_rpc::Error> {
+//! let provider = HttpRpcProvider::new("https://ethereum-rpc.publicnode.com");
+//! let address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27".parse()?;
+//! let pinned = specifier::read(&provider, &address).await?;
+//! for resolver in &pinned.resolvers {
+//!     let bytes = specifier::fetch_resolver(resolver).await?;
+//!     assert_eq!(specifier::keccak256(&bytes), pinned.hash);
+//! }
+//! # Ok(())
+//! # }
+//! ```
 
 use std::io::Read as _;
 
@@ -126,9 +145,18 @@ pub(crate) fn decode_string_array(data: &[u8]) -> Result<Vec<String>, Error> {
         .collect()
 }
 
-/// The bytes `resolver` serves, under a cap of `cap` bytes: an `http:` or
-/// `https:` URL with a GET over the plain network, or a `kps:` resolver with
-/// one §4.2 exchange.
+/// Fetch the bytes `resolver` serves: an `http:` or `https:` URL with a GET
+/// over the plain network, or a `kps:` resolver with one §4.2 exchange.
+///
+/// The bytes are untrusted: compare their [`keccak256`] with the pinned hash
+/// before using them. Fails with [`ErrorCode::TooLarge`] past 64 MiB, after
+/// decoding, and with [`ErrorCode::Unsupported`] for a resolver of another
+/// kind.
+pub async fn fetch_resolver(resolver: &str) -> Result<Vec<u8>, Error> {
+    fetch_capped(resolver, MAX_BUNDLE_BYTES).await
+}
+
+/// [`fetch_resolver`] under a cap of `cap` bytes.
 async fn fetch_capped(resolver: &str, cap: usize) -> Result<Vec<u8>, Error> {
     if resolver.starts_with("https:") || resolver.starts_with("http:") {
         fetch_http(resolver, cap).await

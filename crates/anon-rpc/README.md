@@ -70,6 +70,7 @@ worker.ready().await?;
 
 `AnonRpcWorker::from_bundle` runs bundle bytes you already hold, and takes their keccak256 hash as the worker's storage identity. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
 
+- `anon_rpc::specifier` offers the specifier read, a single resolver's fetch and the keccak256 hash on their own, for tools that publish or check a specifier.
 - The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
 - `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
 - The worker's own `fetch` uses the plain network and refuses loopback, private and other non-global addresses unless `allow_private_networks` is set.
