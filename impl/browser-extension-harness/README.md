@@ -1,7 +1,7 @@
 # @0xbow-io/anon-rpc-rs-browser-extension-harness
 
 An MV3 browser-extension harness for
-[anon-rpc](https://github.com/0xbow-io/anon-rpc-rs) — a standard that lets a wallet
+[anon-rpc](https://github.com/0xbow-io/anon-rpc-rs), a standard that lets a wallet
 or application make **anonymized RPC requests** by running hash-pinned
 anon-client code inside a sandboxed worker.
 
@@ -10,7 +10,7 @@ version **0.3.2**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 This is a variant of [`@0xbow-io/anon-rpc-rs-browser-harness`](../browser-harness), not a
-reimplementation — it depends on it and runs it. The isolation, the §7
+reimplementation: it depends on it and runs it. The isolation, the §7
 capability API, §8's call discipline, §9 payloads, §10's KPS bridge and §11
 storage are all that package's. What this one adds is the two things an
 extension changes about *where* the harness can run: a DOM to hold the iframe,
@@ -39,7 +39,7 @@ The package is published to GitHub Packages. Point the `@0xbow-io` scope at it i
 npm install @0xbow-io/anon-rpc-rs-browser-extension-harness
 ```
 
-Copy the packaged assets into your extension — **from your build script, not
+Copy the packaged assets into your extension, **from your build script, not
 once by hand**:
 
 ```sh
@@ -47,14 +47,14 @@ rm -rf extension/anon-rpc
 cp -r node_modules/@0xbow-io/anon-rpc-rs-browser-extension-harness/dist/static/anon-rpc extension/
 ```
 
-That gives you `extension/anon-rpc/<version>-<hash>/` holding four files —
+That gives you `extension/anon-rpc/<version>-<hash>/` holding four files:
 `offscreen.html` / `.js` (the offscreen document) and `sandbox.html` / `.js`
 (the §6 sandboxed page).
 
 The version stamp in the path is why the copy belongs in your build. Those two
 files are the far half of a protocol whose near half is in `background.js`,
 which your bundler rebuilds from `node_modules` on every install. Upgrade
-without re-copying and the halves disagree — and they disagree *silently*:
+without re-copying and the halves disagree, and they disagree *silently*:
 nothing on the boot path has a timeout, so `worker.ready` would simply never
 settle. Resolving the path from the build makes a stale copy a missing file
 instead of a subtly wrong one, and the error names the fix.
@@ -79,7 +79,7 @@ name themselves.
   // cross-origin ones subject to CORS. That is the isolation working.
   "host_permissions": ["https://your-resolver.example/*"],
 
-  // What puts the worker at an opaque origin with its own CSP — and what the
+  // What puts the worker at an opaque origin with its own CSP, and what the
   // remote-code carve-out is about. This is the only CSP an extension may
   // relax, which is why §5's iframeUrl has to point at a page listed here.
   "sandbox": { "pages": ["anon-rpc/*/sandbox.html"] },
@@ -110,7 +110,7 @@ name themselves.
   frame meant to contain the worker. Pass an extension-relative path; the
   harness resolves it against the extension's own origin.
 
-A match pattern's host **may not carry a port** — `http://127.0.0.1:8545/*` is
+A match pattern's host **may not carry a port**: `http://127.0.0.1:8545/*` is
 invalid, and Chrome's response is to warn and drop the permission, after which
 every fetch fails with a bare `Failed to fetch`. Use `http://127.0.0.1/*`, which
 already matches every port.
@@ -196,7 +196,7 @@ provider call is proxied back out to the service worker instead. That is
 backwards from the obvious design, and it is because of serialisation.
 Extension messaging serialises with **JSON** unless the extension opts in to
 structured clone (`"message_serialization": "structured_clone"`, Chrome 148+),
-and under JSON a `Uint8Array` does not throw — it silently arrives as
+and under JSON a `Uint8Array` does not throw; it silently arrives as
 `{"0":72,"1":105}`. Every byte payload here is therefore base64 on the wire, and
 the one large binary payload is kept off that wire entirely. A provider call is
 a short JSON round trip; a bundle is not.
@@ -206,12 +206,12 @@ an idle service worker after ~30 seconds, so an `AnonRpcWorker` held in a module
 variable simply stops existing. If the worker's lifetime were tied to it, every
 wakeup would re-read the specifier, re-fetch the bundle and re-verify the hash.
 Instead the offscreen document keeps them, keyed by address + config, and hands
-the same one back — so a reconnect costs a message. The e2e asserts this: a
+the same one back, so a reconnect costs a message. The e2e asserts this: a
 second call performs no specifier read and no bundle fetch.
 
 ## Remotely hosted code, and why this is allowed
 
-Chrome Web Store policy prohibits remotely hosted code in MV3 — all of an
+Chrome Web Store policy prohibits remotely hosted code in MV3: all of an
 extension's logic must be in the package. anon-rpc fetches an anon-client bundle
 at runtime, which is exactly that.
 
@@ -221,14 +221,14 @@ supported in sandboxed iframes"**
 §6 isolation is a sandboxed iframe, so a conforming anon-rpc harness lands
 inside the carve-out by construction rather than by arrangement. The bundle is
 also hash-pinned on-chain and verified before it runs (§4), which is a stronger
-integrity claim than "it was in the zip file" — but that is an argument, and the
+integrity claim than "it was in the zip file", but that is an argument, and the
 carve-out is the rule. Confirm current policy before you ship; policy moves
 faster than specs do.
 
 ## What the worker can and cannot reach
 
 The privilege boundary is the point of the whole arrangement, so the e2e
-measures both sides of it in one run — the offscreen document fetching a bundle
+measures both sides of it in one run: the offscreen document fetching a bundle
 from an endpoint that sends **no CORS headers** (it has host permissions), and
 then the worker trying the same endpoint:
 
@@ -239,8 +239,8 @@ then the worker trying the same endpoint:
 ✓ worker CANNOT reach the same no-CORS endpoint — it has none of the extension's host permissions
 ```
 
-An extension is a high-privilege place to run someone else's code — host
-permissions, cookies, `chrome.*` — and none of it reaches the worker.
+An extension is a high-privilege place to run someone else's code (host
+permissions, cookies, `chrome.*`), and none of it reaches the worker.
 
 ## Running the tests
 
@@ -254,7 +254,7 @@ no representation outside a browser, so the rest is an e2e that assembles
 
 It needs the **full** Chromium build, not Playwright's default headless: that
 default is the separate `chromium-headless-shell` binary, which has no extension
-support, and an extension loaded into it is silently absent with no error — the
+support, and an extension loaded into it is silently absent with no error: the
 service worker simply never appears. The test passes `channel: "chromium"` for
 this reason. CI installs it with `npx playwright install --with-deps chromium`.
 
@@ -263,8 +263,8 @@ Developer mode → Load unpacked, after assembling it the way `test/e2e.mjs` doe
 
 ## Status
 
-Everything the browser harness implements, it implements — §4 verification, §5,
-§7, §8, §9, §10's KPS bridge, §11 storage — because it *is* the browser harness,
+Everything the browser harness implements, it implements (§4 verification, §5,
+§7, §8, §9, §10's KPS bridge, §11 storage), because it *is* the browser harness,
 one document over. What this package owns is the remoting, and that part is
 deliberately incomplete in two ways:
 
@@ -274,7 +274,7 @@ deliberately incomplete in two ways:
 - **Log arguments arrive as rendered strings.** §13 entries cross the
   service-worker boundary as JSON, which turns a `Uint8Array` into
   `{"0":72,…}` without complaining, so `acceptLog()` here yields arguments
-  already rendered — bytes as `<n bytes>`, structured values as JSON. Strings
+  already rendered: bytes as `<n bytes>`, structured values as JSON. Strings
   are valid `LogArg`s so this still conforms; it is a lossier snapshot than a
   same-context harness makes.
 - **Base64 is unconditional.** Chrome 148's opt-in structured clone would let

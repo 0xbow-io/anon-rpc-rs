@@ -3,24 +3,24 @@
 A working prototype of the [anon-rpc](../SPEC.md) harness and a conforming
 worker, as six npm workspaces:
 
-- [browser-harness/](browser-harness/) — the wallet-side runtime (the §3.1
+- [browser-harness/](browser-harness/): the wallet-side runtime (the §3.1
   conformance target), published as
   [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness).
-- [passthrough-worker/](passthrough-worker/) — the minimal template worker
+- [passthrough-worker/](passthrough-worker/): the minimal template worker
   (the §3.2 conformance target): a pure fetch passthrough. **Copy that
   directory to write your own anon-client**; it deliberately copies the
   worker-facing spec types instead of importing them, so it stands alone.
   Not published: workers are distributed by content hash via specifier
   resolvers (§4), not npm.
-- [test-worker/](test-worker/) — the worker the e2e drives: exercises the
+- [test-worker/](test-worker/): the worker the e2e drives. It exercises the
   wider capability surface (KPS routing, persistent storage) on top of the
   passthrough behaviour.
-- [browser-extension-harness/](browser-extension-harness/) — the browser
+- [browser-extension-harness/](browser-extension-harness/): the browser
   harness packaged for MV3 browser extensions, published as
   [`@0xbow-io/anon-rpc-rs-browser-extension-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-extension-harness).
-- [demo-extension/](demo-extension/) — the balance-watcher demo built as an
+- [demo-extension/](demo-extension/): the balance-watcher demo built as an
   MV3 extension on that package.
-- [site/](site/) — the GitHub Pages site, a landing page and a live
+- [site/](site/): the GitHub Pages site, a landing page and a live
   balance-watcher demo of the browser harness.
 
 The on-chain half of §4, the `WorkerSpecifier` reference contract and the
@@ -29,7 +29,7 @@ The on-chain half of §4, the `WorkerSpecifier` reference contract and the
 
 The harness runs hash-pinned worker code inside a Web Worker in a null-origin
 sandboxed iframe (§6), and exposes the `AnonRpcWorkerApi` capability surface
-(§7–§13) across the `postMessage` boundary — including a **real KPS transport**
+(§7–§13) across the `postMessage` boundary, including a **real KPS transport**
 ([`@kpstreams/webrtc-client`](https://www.npmjs.com/package/@kpstreams/webrtc-client),
 from [KPS](https://ethereum.github.io/kps/)) bridged
 from the host to the worker.
@@ -58,7 +58,7 @@ WHATWG `ReadableStream`/`WritableStream` objects (transferable streams, per the
 Streams standard: the browser carries them over the `MessagePort`), so
 backpressure is handled by the platform pipe and only
 lifecycle calls (`closeWrite`, `cancelRead`, …) round-trip as RPC. This is why
-the worker never needs WebRTC itself — the harness owns the transport.
+the worker never needs WebRTC itself: the harness owns the transport.
 
 ### Source map
 
@@ -83,7 +83,7 @@ the worker never needs WebRTC itself — the harness owns the transport.
 
 - Node 20+. Everything KPS comes from npm: the harness uses
   `@kpstreams/webrtc-client`, and the e2e runs its echo peer in-process via
-  `@kpstreams/server` — no Go toolchain or
+  `@kpstreams/server`, so no Go toolchain or
   [kps](https://github.com/ethereum/kps) checkout required.
 - [Foundry](https://getfoundry.sh)'s `anvil` and the Rust toolchain only for
   the site smoke test, which deploys a specifier on a local chain with
@@ -110,10 +110,10 @@ git archive HEAD | docker run --rm -i -w /work node:24-bookworm \
 
 The e2e test ([test/run-e2e.mjs](test/run-e2e.mjs)) asserts, end to end:
 
-1. the iframe is null-origin (`sandbox="allow-scripts"`) — §6;
+1. the iframe is null-origin (`sandbox="allow-scripts"`), per §6;
 2. a plain `worker.fetch()` passes through the boundary and returns the body;
 3. a `kps+echo://<addr>` fetch is routed over a **real KPS stream** to the
-   in-process echo peer and the bytes round-trip — proving the bridged
+   in-process echo peer and the bytes round-trip, proving the bridged
    transport.
 
 The §4 integrity path is real: the mock specifier returns an ABI-encoded

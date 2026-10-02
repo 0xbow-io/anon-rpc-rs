@@ -2,10 +2,10 @@
 
 The site's balance-watcher demo, packaged as an MV3 browser extension. It is
 the worked example for
-[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) — the
-install step that package's README describes, actually carried out — and the
-archive the [demo page](https://ethereum.github.io/anon-rpc/demo/) offers for
-download.
+[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness),
+the install step that package's README describes, actually carried out. It is
+also the archive the [demo page](https://ethereum.github.io/anon-rpc/demo/)
+offers for download.
 
 Not published to npm and not in any store. It is a demo of the standard.
 
@@ -57,7 +57,7 @@ and which of them fail silently when wrong.
 
 Two entries are wider than a real wallet's would be:
 
-- **`host_permissions: ["http://*/*", "https://*/*"]`** — the demo lets you
+- **`host_permissions: ["http://*/*", "https://*/*"]`**: the demo lets you
   point it at any RPC endpoint and any specifier, so the offscreen document may
   need to fetch a bundle from anywhere. A wallet would list its own endpoints.
   Note this is for the *bundle* fetch: the worker's own requests run at a null
@@ -66,7 +66,7 @@ Two entries are wider than a real wallet's would be:
 
 ## The archive
 
-`zip.mjs` is a ~90-line ZIP writer over `node:zlib` rather than a dependency —
+`zip.mjs` is a ~90-line ZIP writer over `node:zlib` rather than a dependency:
 the only non-bookkeeping parts of the format are `crc32` and `deflateRaw`, both
 of which Node already has. It writes a fixed timestamp and no extra fields, so
 the same inputs produce byte-identical output; the site serves this file, and an

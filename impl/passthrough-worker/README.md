@@ -1,6 +1,6 @@
 # anon-rpc passthrough worker
 
-The **minimal** [anon-rpc](../../SPEC.md) worker — the §3.2 conformance target,
+The **minimal** [anon-rpc](../../SPEC.md) worker: the §3.2 conformance target,
 reduced to its essence: an `acceptCall` loop that fulfils every fetch call with
 a plain `fetch` passthrough. That plain `fetch` is the single seam a production
 anon-client replaces with anonymized routing (e.g. over `anonRpcWorker.kps`).
@@ -9,7 +9,7 @@ anon-client replaces with anonymized routing (e.g. over `anonRpcWorker.kps`).
 purpose:
 
 - [src/spec-types.ts](src/spec-types.ts) is a *copy* of the worker-facing spec
-  types (§7–§13), not an import from the harness — a worker is a standalone
+  types (§7–§13), not an import from the harness, because a worker is a standalone
   artifact identified by the hash of its bytes (§4), with no build-time
   dependency on any harness. In this repository `cargo xtask generate` writes
   it from [browser-harness/src/worker-types.ts](../browser-harness/src/worker-types.ts).

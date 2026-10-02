@@ -6,7 +6,7 @@ KPS stream, and a call counter persisted via §11 storage (returned as an
 `x-anon-rpc-call-count` header, surviving worker restarts and page reloads).
 
 **This is not the template.** To start your own anon-client, copy
-[../passthrough-worker](../passthrough-worker) — the minimal conforming worker.
+[../passthrough-worker](../passthrough-worker), the minimal conforming worker.
 
 ```sh
 npm run build       # esbuild → dist/test-worker.js (hashed by the e2e)

@@ -1,7 +1,7 @@
 # @0xbow-io/anon-rpc-rs-browser-harness
 
-A browser harness for [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs)
-— a standard that lets a wallet or application make **anonymized RPC requests**
+A browser harness for [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs),
+a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](https://ethereum.github.io/anon-rpc/spec/)
@@ -10,13 +10,13 @@ version; a package release without a spec change bumps past it.)
 
 The harness:
 
-- resolves the anon-client bundle from an on-chain specifier contract — over
-  `https:` or over KPS itself via `kps:` resolver entries (SPEC §4.1–4.2) —
+- resolves the anon-client bundle from an on-chain specifier contract, over
+  `https:` or over KPS itself via `kps:` resolver entries (SPEC §4.1–4.2),
   and verifies `keccak256(bytes) == workerHash()` before executing a single
   byte (trust the hash, not the URL);
 - runs it in a **Web Worker inside a null-origin sandboxed iframe**, with no
   ambient access to your DOM, storage, cookies, or keys;
-- grants it a small, explicit capability API — inbound fetch calls, a
+- grants it a small, explicit capability API: inbound fetch calls, a
   [KPS](https://ethereum.github.io/kps/) key-pinned transport
   (bridged so the worker never touches WebRTC), persistent storage
   (IndexedDB on the host origin, namespaced per specifier), and logging;
@@ -95,7 +95,7 @@ with `acceptLog()` (SPEC §5, §13.1) and they stop being echoed there:
 ```ts
 for (;;) {
   // Resolves with the next entry; waits when there is none. Rejects once the
-  // worker has failed or closed AND its retained entries are drained — so the
+  // worker has failed or closed AND its retained entries are drained, so the
   // lines explaining a failure arrive before the rejection does.
   const { level, args } = await worker.acceptLog();
   render(level, args);
@@ -111,7 +111,7 @@ harness may lose a log call it has already accepted.
 
 By default the harness builds its null-origin iframe with `srcdoc` and an inline
 bootstrap script, which needs nothing from you. If your page's CSP omits
-`'unsafe-inline'` for `script-src`, that bootstrap will not run — a `srcdoc`
+`'unsafe-inline'` for `script-src`, that bootstrap will not run: a `srcdoc`
 document inherits the embedder's policy, and a policy can only be tightened
 from within a document, never relaxed. The symptom is a `ready` that never
 settles, plus a CSP violation in the console.
@@ -132,7 +132,7 @@ package as `dist/iframe-boot.js`:
 
 The harness still applies `sandbox="allow-scripts"` itself, so the document is
 placed at an opaque origin whichever route it came from, and §6 requires the URL
-to be same-origin with your page — a cross-origin bootstrap would hand the
+to be same-origin with your page. A cross-origin bootstrap would hand the
 isolation boundary to a third party, so the harness rejects one.
 
 For MV3 browser extensions this is not optional and the page must additionally

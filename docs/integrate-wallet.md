@@ -48,7 +48,7 @@ const worker = new AnonRpcWorker({
   config: undefined,
 
   preExisting: {
-    // Used ONCE, to read the specifier contract — this breaks the circular
+    // Used ONCE, to read the specifier contract. This breaks the circular
     // "need the chain to reach the chain" dependency. Any EIP-1193-style
     // provider works:
     rpcProvider: {
@@ -72,7 +72,7 @@ worker.close(); // tears down the sandbox
 ```
 
 The address above is the passthrough worker, which fulfils calls with an
-ordinary `fetch` — it exercises the sandbox and hash pinning without
+ordinary `fetch`. It exercises the sandbox and hash pinning without
 anonymizing anything. Every deployment we know of, and the config each one
 expects, is listed in
 [adopters.json5](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5);
@@ -81,7 +81,7 @@ them.
 
 <!--WORKER_PICKER:END-->
 
-`worker.fetch` is this-bound — pass it as a free function to anything that
+`worker.fetch` is this-bound: pass it as a free function to anything that
 accepts a custom `fetch` or transport (a viem custom transport, an ethers
 `FetchRequest` getUrl hook, your own JSON-RPC wrapper).
 
@@ -94,38 +94,38 @@ accepts a custom `fetch` or transport (a viem custom transport, an ethers
    `keccak256` equals the pinned hash**. Resolvers, CDNs, and mirrors are
    untrusted; the hash is the identity.
 3. The bundle runs in a Web Worker inside a sandboxed null-origin iframe. Its
-   entire platform is a small capability API — inbound fetch calls, the KPS
+   entire platform is a small capability API: inbound fetch calls, the KPS
    transport, storage scoped to this specifier address, logging. No ambient
    access to your page.
 
 ## The trust model, honestly
 
-- **You are trusting the on-chain hash** — that is, whoever controls the
+- **You are trusting the on-chain hash**, that is, whoever controls the
   specifier contract. The code itself is auditable: anyone can rebuild the
   network's published bundle and check the hash.
 - **Your bootstrap provider is trusted for one read.** The `workerHash()`
-  value arrives through it — a lying bootstrap RPC could point you at
+  value arrives through it, and a lying bootstrap RPC could point you at
   different code. Use the provider you already rely on. Note that this one
   read is *not* anonymized (it happens before the anon-client exists); it
   reveals only that you're reading a specifier contract.
-- **The sandbox reduces the worker's reach — it doesn't eliminate trust.**
+- **The sandbox reduces the worker's reach; it doesn't eliminate trust.**
   The worker can't touch keys, cookies, or the DOM, and the pinned hash
   rules out silent substitution. But it holds the same position as any RPC
   endpoint: it sees every request routed through it (including signed
   transactions before broadcast), and it produces the responses your
-  application acts on — a malicious worker can observe, censor, or lie.
+  application acts on, so a malicious worker can observe, censor, or lie.
   Choosing a network is still a trust decision; the sandbox narrows the
   blast radius, and the hash makes what you're trusting auditable.
 
 ## Errors and lifecycle
 
-`worker.ready` rejects — and all pending and future `fetch` calls fail — when
+`worker.ready` rejects, and all pending and future `fetch` calls fail, when
 the worker can't be started or has failed:
 
 - no resolver yielded bytes matching the pinned hash;
 - the worker crashed (uncaught errors are unrecoverable by design);
 - the worker **declined**: a worker can call `signalFailed({ code, message })`
-  — bad config, unreachable network, unsupported platform. The error reaching
+  (bad config, unreachable network, unsupported platform). The error reaching
   you carries the network-defined `code`:
 
 ```ts
@@ -135,19 +135,19 @@ try {
   await worker.ready;
 } catch (e) {
   if (e instanceof RpcError && e.code === "unsupported-chain") {
-    // branch on code — message text is diagnostic only
+    // branch on code; message text is diagnostic only
   }
 }
 ```
 
 Individual `fetch` calls reject with `RpcError` (carrying the worker's error
 `name`/`code`) or with standard `AbortError` when you abort via
-`init.signal` — the same contract as native `fetch`.
+`init.signal`, the same contract as native `fetch`.
 
 Practical notes:
 
 - One `AnonRpcWorker` per network, long-lived; don't construct per request.
-- Calls made before `ready` resolves are buffered in order — you can fire
+- Calls made before `ready` resolves are buffered in order, so you can fire
   immediately after construction.
 - `close()` fails anything in flight and releases the iframe/worker. Create a
   fresh instance to reconnect.
@@ -186,12 +186,12 @@ networks you can reach.
 
 ## Reference
 
-- [Specification](https://ethereum.github.io/anon-rpc/spec/) —
+- [Specification](https://ethereum.github.io/anon-rpc/spec/):
   normative behavior for everything above (§5 host API, §6 isolation, §12
   errors).
-- [Adopters](https://ethereum.github.io/anon-rpc/adopters/) — the anonymizing
+- [Adopters](https://ethereum.github.io/anon-rpc/adopters/): the anonymizing
   networks live on mainnet today, with the specifier address for each.
-- [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness)
-  — the harness package (README documents the full `WorkerInit`).
+- [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness):
+  the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the
   other side of this contract.
