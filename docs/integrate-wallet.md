@@ -150,6 +150,24 @@ Practical notes:
 - The worker gets IndexedDB-backed storage namespaced to the specifier
   address (it persists across reloads); it can't read any other namespace.
 
+## Native platforms
+
+Native apps get the same `AnonRpcWorker` from packages over the Rust crate
+[`anon-rpc`](../crates/anon-rpc/), which runs the hash-pinned worker bundle
+in an embedded sandbox, or sends requests over a native Tor client with
+`AnonRpcWorker.tor()`:
+
+- [Swift](../packages/swift/) for iOS and macOS, and
+  [Kotlin](../packages/kotlin/) for Android.
+- [React Native](../packages/react-native/), with the API above name for
+  name on iOS and Android and this harness itself on the web.
+- [Flutter](../packages/flutter/), with a `package:http` client.
+- [Node](../packages/node/), with the API above name for name and streaming
+  bodies.
+
+Each package's README starts from the same passthrough specifier as the
+quick start above.
+
 ## Try it
 
 The [live demo](https://ethereum.github.io/anon-rpc/demo/) is this
