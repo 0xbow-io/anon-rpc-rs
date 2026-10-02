@@ -17,6 +17,8 @@ pub enum Kind {
     Transaction,
     /// The contract does not hold what was sent.
     Readback,
+    /// Source verification failed.
+    Verification,
     /// A `git` command failed.
     Git,
     /// A file could not be read.
@@ -32,6 +34,7 @@ impl Kind {
             Kind::Chain => "chain",
             Kind::Transaction => "transaction",
             Kind::Readback => "readback",
+            Kind::Verification => "verification",
             Kind::Git => "git",
             Kind::Io => "io",
         }
@@ -42,6 +45,7 @@ impl Kind {
             Kind::Usage | Kind::Config => 2,
             Kind::Resolver => 3,
             Kind::Chain | Kind::Transaction | Kind::Readback => 4,
+            Kind::Verification => 5,
             Kind::Git => 6,
             Kind::Io => 1,
         }

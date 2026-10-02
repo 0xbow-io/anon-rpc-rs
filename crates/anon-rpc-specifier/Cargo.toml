@@ -12,11 +12,19 @@ repository.workspace = true
 [dependencies]
 alloy = { version = "2", default-features = false, features = ["std", "json-rpc", "network", "providers", "rpc-types", "signer-local", "sol-types"] }
 anon-rpc = { path = "../anon-rpc", default-features = false }
+bytes = "1"
 clap = { version = "4", features = ["derive"] }
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tower = "0.5"
 url = "2"
+webpki-roots = "1"
 
 [dev-dependencies]
 tempfile = "3"

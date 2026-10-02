@@ -10,7 +10,9 @@ mod commands;
 mod config;
 mod error;
 mod github;
+mod http;
 mod resolvers;
+mod verify;
 
 use std::process::ExitCode;
 
@@ -53,7 +55,7 @@ fn main() -> ExitCode {
         }
     };
     let env = Env::load(cli.env_file.as_deref());
-    let secrets: Vec<String> = ["PRIVATE_KEY"]
+    let secrets: Vec<String> = ["PRIVATE_KEY", "ETHERSCAN_API_KEY"]
         .iter()
         .filter_map(|name| match &env {
             Ok(env) => env.get(name, None),

@@ -1,12 +1,19 @@
-//! Transactions on a local anvil chain, with local resolvers.
+//! Transactions on a local anvil chain, with local resolvers and verifiers.
 //! Each test skips without `anvil` on `PATH`, and fails in CI.
 
 #![cfg(unix)]
 
 mod support;
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use serde_json::{Value, json};
-use support::{ADDRESS_0, ADDRESS_1, Anvil, KEY_0, KEY_1, Sandbox, ok_json, post, resolver, serve};
+use support::{
+    ADDRESS_0, ADDRESS_1, API_KEY, Anvil, KEY_0, KEY_1, Sandbox, ok_json, post, resolver, serve,
+};
 
 const ZERO: &str = "0x0000000000000000000000000000000000000000";
 
@@ -37,7 +44,10 @@ fn publish(
         "31337",
     ];
     command.extend_from_slice(extra);
-    let run = sandbox.run(&args(&command, anvil), &[("PRIVATE_KEY", KEY_0)]);
+    let run = sandbox.run(
+        &args(&command, anvil),
+        &[("PRIVATE_KEY", KEY_0), ("ETHERSCAN_API_KEY", API_KEY)],
+    );
     (run, server)
 }
 
@@ -181,14 +191,19 @@ fn a_wrong_chain_id_exits_2() {
 fn a_dry_run_sends_nothing() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
-    let (run, server) = publish(&sandbox, &anvil, b"bundle", &["--dry-run"]);
+    let (run, server) = publish(
+        &sandbox,
+        &anvil,
+        b"bundle",
+        &["--dry-run", "--verify", "sourcify"],
+    );
     let plan = run.assert_code(0);
     assert_eq!(plan["dryRun"], true);
     let deployment = &plan["deployment"];
     assert_eq!(deployment["sender"], ADDRESS_0);
     assert_eq!(deployment["resolverCheck"][0]["ok"], true);
     assert!(deployment["transaction"]["gas"].as_u64().unwrap() > 0);
-    assert_eq!(plan["deferred"], json!(["read-back"]));
+    assert_eq!(plan["deferred"], json!(["read-back", "verification"]));
     assert_eq!(anvil.nonce(ADDRESS_0), "0x0");
     assert_eq!(server.received().len(), 1);
 
@@ -318,4 +333,180 @@ fn a_read_back_mismatch_exits_4() {
             .starts_with("0x")
     );
     assert_eq!(anvil.nonce(ADDRESS_0), "0x1");
+}
+
+#[test]
+fn a_failed_verification_exits_5_with_the_deployment() {
+    let Some(anvil) = Anvil::start() else { return };
+    let sandbox = Sandbox::new();
+    let verifier = serve(|_| {
+        ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Invalid API Key" }))
+    });
+    let (run, _server) = publish(
+        &sandbox,
+        &anvil,
+        b"bundle",
+        &[
+            "--verify",
+            "etherscan",
+            "--verifier-url",
+            &format!("{}/api", verifier.url),
+        ],
+    );
+    run.assert_no_secrets();
+    let error = run.assert_code(5);
+    assert_eq!(error["error"]["kind"], "verification");
+    let deployment = &error["result"]["deployment"];
+    let address = deployment["address"].as_str().unwrap();
+    assert!(
+        deployment["transaction"]
+            .as_str()
+            .unwrap()
+            .starts_with("0x")
+    );
+    assert_eq!(read(&sandbox, &anvil, address)["owner"], ADDRESS_0);
+    assert_eq!(
+        verifier.received()[0].form("apikey").as_deref(),
+        Some(API_KEY)
+    );
+}
+
+/// Deploy a specifier and return its address and deploy transaction.
+fn deployed(sandbox: &Sandbox, anvil: &Anvil) -> (String, String) {
+    let (run, _server) = publish(sandbox, anvil, b"bundle", &[]);
+    let deployment = run.assert_code(0)["deployment"].clone();
+    (
+        deployment["address"].as_str().unwrap().to_owned(),
+        deployment["transaction"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[test]
+fn verifies_through_sourcify_and_waits_for_the_verdict() {
+    let Some(anvil) = Anvil::start() else { return };
+    let sandbox = Sandbox::new();
+    let (address, transaction) = deployed(&sandbox, &anvil);
+    let polls = Arc::new(AtomicUsize::new(0));
+    let counted = polls.clone();
+    let verifier = serve(move |request| match request.method.as_str() {
+        "POST" => (
+            202,
+            Vec::new(),
+            json!({ "verificationId": "job-1" })
+                .to_string()
+                .into_bytes(),
+        ),
+        _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
+            ok_json(json!({ "isJobCompleted": false }))
+        }
+        _ => ok_json(json!({ "isJobCompleted": true, "contract": { "match": "exact_match" } })),
+    });
+    let run = sandbox.run(
+        &args(
+            &[
+                "verify",
+                &address,
+                "--tx",
+                &transaction,
+                "--verifier",
+                "sourcify",
+                "--verifier-url",
+                &verifier.url,
+            ],
+            &anvil,
+        ),
+        &[],
+    );
+    let result = run.assert_code(0);
+    assert_eq!(result["status"], "verified");
+    assert_eq!(result["verifier"], "sourcify");
+    let requests = verifier.received();
+    assert_eq!(requests[0].target, format!("/v2/verify/31337/{address}"));
+    let submitted = requests[0].json();
+    assert_eq!(
+        submitted["contractIdentifier"],
+        "src/WorkerSpecifier.sol:WorkerSpecifier"
+    );
+    assert_eq!(submitted["creationTransactionHash"], transaction);
+    assert!(
+        submitted["compilerVersion"]
+            .as_str()
+            .unwrap()
+            .starts_with("0.8.28+commit.")
+    );
+    assert!(submitted["stdJsonInput"]["sources"]["src/WorkerSpecifier.sol"]["content"].is_string());
+    assert_eq!(requests[1].target, "/v2/verify/job-1");
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn verifies_through_etherscan_and_waits_for_the_verdict() {
+    let Some(anvil) = Anvil::start() else { return };
+    let sandbox = Sandbox::new();
+    let (address, transaction) = deployed(&sandbox, &anvil);
+    let polls = Arc::new(AtomicUsize::new(0));
+    let counted = polls.clone();
+    let verifier = serve(move |request| match request.form("action").as_deref() {
+        Some("verifysourcecode") => {
+            ok_json(json!({ "status": "1", "message": "OK", "result": "guid-1" }))
+        }
+        _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
+            ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Pending in queue" }))
+        }
+        _ => ok_json(json!({ "status": "1", "message": "OK", "result": "Pass - Verified" })),
+    });
+    let url = format!("{}/v2/api", verifier.url);
+    let run = sandbox.run(
+        &args(
+            &[
+                "verify",
+                &address,
+                "--tx",
+                &transaction,
+                "--verifier",
+                "etherscan",
+                "--verifier-url",
+                &url,
+            ],
+            &anvil,
+        ),
+        &[("ETHERSCAN_API_KEY", API_KEY)],
+    );
+    run.assert_no_secrets();
+    let result = run.assert_code(0);
+    assert_eq!(result["status"], "verified");
+    let requests = verifier.received();
+    assert_eq!(requests[0].target, "/v2/api?chainid=31337");
+    let submit = &requests[0];
+    assert_eq!(submit.form("apikey").as_deref(), Some(API_KEY));
+    assert_eq!(
+        submit.form("contractaddress").as_deref(),
+        Some(address.as_str())
+    );
+    assert_eq!(
+        submit.form("codeformat").as_deref(),
+        Some("solidity-standard-json-input")
+    );
+    assert_eq!(
+        submit.form("contractname").as_deref(),
+        Some("src/WorkerSpecifier.sol:WorkerSpecifier")
+    );
+    assert!(
+        submit
+            .form("compilerversion")
+            .unwrap()
+            .starts_with("v0.8.28+commit.")
+    );
+    let source: Value = serde_json::from_str(&submit.form("sourceCode").unwrap()).unwrap();
+    assert_eq!(source["language"], "Solidity");
+    // The constructor arguments: bytes32 hash, then the string[] offset.
+    let arguments = submit.form("constructorArguements").unwrap();
+    let hash = read(&sandbox, &anvil, &address)["hash"].as_str().unwrap()[2..].to_owned();
+    assert!(arguments.starts_with(&hash), "{arguments}");
+    assert_eq!(
+        requests[1].form("action").as_deref(),
+        Some("checkverifystatus")
+    );
+    assert_eq!(requests[1].form("guid").as_deref(), Some("guid-1"));
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
 }

@@ -2,19 +2,22 @@
 
 use std::path::PathBuf;
 
-use alloy::primitives::Address;
+use alloy::primitives::{Address, B256};
 use clap::{ArgGroup, Args, Parser, Subcommand};
 
+use crate::verify::Verifier;
+
 const AFTER_HELP: &str = "\
-Settings: --rpc-url (else RPC_URL), --chain-id (else CHAIN_ID) and PRIVATE_KEY
-come from flags, then the environment, then the --env-file (default ./.env
-when present).
+Settings: --rpc-url (else RPC_URL), --chain-id (else CHAIN_ID), PRIVATE_KEY
+and ETHERSCAN_API_KEY come from flags, then the environment, then the
+--env-file (default ./.env when present).
 
 Exit codes:
   0  success
   2  usage or configuration
   3  resolver check
   4  chain or transaction
+  5  verification
   6  git
   1  anything else";
 
@@ -83,6 +86,18 @@ pub enum Command {
         #[command(flatten)]
         tx: Tx,
     },
+    /// Verify a deployed specifier's source.
+    Verify {
+        address: Address,
+        /// The transaction that deployed it.
+        #[arg(long, value_name = "DEPLOY_TX")]
+        tx: B256,
+        #[arg(long)]
+        verifier: Verifier,
+        /// The verifier's API base URL, for a self-hosted instance.
+        #[arg(long, value_name = "URL")]
+        verifier_url: Option<String>,
+    },
     /// Commit a bundle to a content-addressed branch and push it.
     UploadGithub {
         bundle: PathBuf,
@@ -92,7 +107,7 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Upload to GitHub when asked, then deploy.
+    /// Upload to GitHub when asked, deploy, then verify when asked.
     Publish {
         #[arg(long, value_name = "PATH")]
         bundle: PathBuf,
@@ -105,6 +120,12 @@ pub enum Command {
         remote: Github,
         #[arg(long)]
         skip_resolver_check: bool,
+        /// Verify the deployment's source.
+        #[arg(long, value_name = "VERIFIER")]
+        verify: Option<Verifier>,
+        /// The verifier's API base URL, for a self-hosted instance.
+        #[arg(long, value_name = "URL", requires = "verify")]
+        verifier_url: Option<String>,
         #[command(flatten)]
         tx: Tx,
     },

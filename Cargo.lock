@@ -784,12 +784,20 @@ version = "0.1.0"
 dependencies = [
  "alloy",
  "anon-rpc",
+ "bytes",
  "clap",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustls",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tower",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]

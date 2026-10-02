@@ -8,8 +8,9 @@ use std::{
 };
 
 use alloy::{
+    consensus::Transaction as _,
     network::{EthereumWallet, TransactionBuilder as _},
-    primitives::{Address, B256, U256},
+    primitives::{Address, B256, Bytes, U256},
     providers::{DynProvider, Provider, ProviderBuilder},
     rpc::{
         client::RpcClient,
@@ -249,6 +250,27 @@ impl Chain {
             return Err(failed(format!("transaction {hash} reverted")));
         }
         Ok((hash, receipt.contract_address))
+    }
+
+    /// The creation bytecode followed by the constructor arguments of the
+    /// transaction `hash`, and the contract it deployed.
+    pub async fn creation(&self, hash: B256) -> Result<(Bytes, Address)> {
+        let tx = self
+            .provider
+            .get_transaction_by_hash(hash)
+            .await
+            .map_err(|e| chain_error("eth_getTransactionByHash", e))?
+            .ok_or_else(|| Error::new(Kind::Chain, format!("no transaction {hash}")))?;
+        let receipt = self
+            .provider
+            .get_transaction_receipt(hash)
+            .await
+            .map_err(|e| chain_error("eth_getTransactionReceipt", e))?
+            .ok_or_else(|| Error::new(Kind::Chain, format!("no receipt for {hash}")))?;
+        let address = receipt
+            .contract_address
+            .ok_or_else(|| Error::new(Kind::Verification, format!("{hash} deployed nothing")))?;
+        Ok((tx.inner.input().clone(), address))
     }
 }
 

@@ -16,6 +16,7 @@ use crate::{
     config::Env,
     error::{Error, Kind, Result},
     github, hex, resolvers,
+    verify::{self, Verifier},
 };
 
 /// The settings every command reads.
@@ -293,6 +294,23 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
             )
             .await
         }
+        Command::Verify {
+            address,
+            tx,
+            verifier,
+            verifier_url,
+        } => {
+            let key = ctx.env.get("ETHERSCAN_API_KEY", None);
+            verify::verify(
+                &ctx.chain()?,
+                address,
+                tx,
+                verifier,
+                verifier_url.as_deref(),
+                key.as_deref(),
+            )
+            .await
+        }
         Command::UploadGithub {
             bundle,
             github,
@@ -307,6 +325,8 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
             github,
             remote,
             skip_resolver_check,
+            verify,
+            verifier_url,
             tx,
         } => {
             publish(
@@ -316,6 +336,7 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
                     resolvers: resolver,
                     github: github.then_some(remote),
                     skip_resolver_check,
+                    verify: verify.map(|verifier| (verifier, verifier_url)),
                 },
                 tx,
             )
@@ -430,11 +451,18 @@ struct Publish {
     resolvers: Vec<String>,
     github: Option<Github>,
     skip_resolver_check: bool,
+    verify: Option<(Verifier, Option<String>)>,
 }
 
 async fn publish(ctx: &Ctx, publish: Publish, tx: Tx) -> Result<Value> {
     if publish.resolvers.is_empty() && publish.github.is_none() {
         return Err(Error::new(Kind::Usage, "pass --resolver or --github"));
+    }
+    let key = ctx.env.get("ETHERSCAN_API_KEY", None);
+    if let Some((Verifier::Etherscan, _)) = publish.verify
+        && key.is_none()
+    {
+        return Err(Error::new(Kind::Config, "ETHERSCAN_API_KEY is not set"));
     }
     let sender = ctx.sender(&tx).await?;
     let (bytes, hash) = read_bundle(&publish.bundle)?;
@@ -475,15 +503,43 @@ async fn publish(ctx: &Ctx, publish: Publish, tx: Tx) -> Result<Value> {
     .await
     .map_err(|error| with_upload(error, &result))?;
     if tx.dry_run {
-        let deferred = deployment["deferred"]
+        let mut deferred = deployment["deferred"]
             .as_array()
             .cloned()
             .unwrap_or_default();
+        if publish.verify.is_some() {
+            deferred.push(json!("verification"));
+        }
         result["dryRun"] = json!(true);
         result["deployment"] = deployment;
         result["deferred"] = json!(deferred);
         return Ok(result);
     }
     result["deployment"] = deployment;
+    if let Some((verifier, url)) = publish.verify {
+        let address = result["deployment"]["address"]
+            .as_str()
+            .and_then(|a| a.parse().ok())
+            .expect("a deployment has an address");
+        let transaction = result["deployment"]["transaction"]
+            .as_str()
+            .and_then(|t| t.parse().ok())
+            .expect("a deployment has a transaction");
+        let verification = verify::verify(
+            &sender.chain,
+            address,
+            transaction,
+            verifier,
+            url.as_deref(),
+            key.as_deref(),
+        )
+        .await
+        .map_err(|error| Error {
+            kind: Kind::Verification,
+            result: Some(result.clone()),
+            ..error
+        })?;
+        result["verification"] = verification;
+    }
     Ok(result)
 }
