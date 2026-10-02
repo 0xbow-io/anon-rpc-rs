@@ -1,10 +1,14 @@
-# anon-rpc
+# anon-rpc-rs
 
-[![ci](https://github.com/ethereum/anon-rpc/actions/workflows/ci.yml/badge.svg)](https://github.com/ethereum/anon-rpc/actions/workflows/ci.yml)
+[![ci](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml)
 
-A standard that lets a wallet or application make anonymized RPC requests by
+A Rust implementation of [anon-rpc](https://github.com/ethereum/anon-rpc), a
+standard that lets a wallet or application make anonymized RPC requests by
 running hash-pinned client code inside a sandboxed worker and
 granting it a small, explicit, transport-neutral capability API.
+
+anon-rpc-rs is a fork of anon-rpc. It keeps the standard's specification and
+its JavaScript browser harness, and adds a native host written in Rust.
 
 - [SPEC.md](SPEC.md) — the normative specification (design rationale in its
   Appendix A; version history in [CHANGELOG.md](CHANGELOG.md)).

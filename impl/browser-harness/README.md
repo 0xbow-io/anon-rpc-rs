@@ -1,6 +1,6 @@
 # @anon-rpc/browser-harness
 
-A browser harness for [anon-rpc](https://github.com/ethereum/anon-rpc)
+A browser harness for [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs)
 — a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
@@ -118,9 +118,9 @@ all of that.
   package.
 - The worker-facing capability API (`anonRpcWorker`) and all conformance
   requirements are defined in the
-  [specification](https://github.com/ethereum/anon-rpc/blob/main/SPEC.md).
+  [specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md).
   A template anon-client to copy lives in
-  [`impl/passthrough-worker`](https://github.com/ethereum/anon-rpc/tree/main/impl/passthrough-worker).
+  [`impl/passthrough-worker`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/passthrough-worker).
 - Status: prototype-grade reference implementation of a draft spec; interfaces
   track the spec and may change.
 

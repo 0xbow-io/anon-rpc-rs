@@ -18,7 +18,7 @@ publishing its specifier, and hosting the bytes. Three deliverables:
 
 ## 1. Author the worker
 
-Start by copying [`impl/passthrough-worker`](https://github.com/ethereum/anon-rpc/tree/main/impl/passthrough-worker)
+Start by copying [`impl/passthrough-worker`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/passthrough-worker)
 — a complete, minimal, conforming worker. It deliberately **copies** the
 worker-facing types (`spec-types.ts`) rather than importing them: your worker
 is a standalone artifact, buildable with no dependency on any harness.
@@ -121,7 +121,7 @@ already has. Whatever update policy your users already trust in you can
 govern which code they run.
 
 For a ready-made starting point,
-[`impl/specifier`](https://github.com/ethereum/anon-rpc/tree/main/impl/specifier)
+[`impl/specifier`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/specifier)
 has `WorkerSpecifier.sol`, a deliberately simple single-owner model:
 
 - `setWorker(newHash, newResolvers)` — the owner ships a new version; wallets
@@ -172,7 +172,7 @@ anywhere — so hosting is low-stakes and you should list several:
 - [ ] Specifier deployed; its update governance (who can change the hash, or frozen forever) stated publicly
 - [ ] Two or more resolvers listed, serving byte-identical content
 - [ ] Booted end-to-end via the demo page against your specifier
-- [ ] Listed in [`adopters.json5`](https://github.com/ethereum/anon-rpc/blob/main/adopters.json5)
+- [ ] Listed in [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
       (open a PR) — that file drives the demo's worker picker, the sample in
       the wallet guide, and the [adopters directory](https://ethereum.github.io/anon-rpc/adopters/),
       so a listing is how wallet authors find you. Include a `configNote` for

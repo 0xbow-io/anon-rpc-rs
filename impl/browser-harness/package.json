@@ -7,10 +7,10 @@
   "sideEffects": false,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ethereum/anon-rpc.git",
+    "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
     "directory": "impl/browser-harness"
   },
-  "homepage": "https://github.com/ethereum/anon-rpc",
+  "homepage": "https://github.com/0xbow-io/anon-rpc-rs",
   "keywords": [
     "anon-rpc",
     "ethereum",

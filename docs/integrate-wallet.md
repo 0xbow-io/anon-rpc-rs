@@ -68,7 +68,7 @@ The address above is the passthrough worker, which fulfils calls with an
 ordinary `fetch` — it exercises the sandbox and hash pinning without
 anonymizing anything. Every deployment we know of, and the config each one
 expects, is listed in
-[adopters.json5](https://github.com/ethereum/anon-rpc/blob/main/adopters.json5);
+[adopters.json5](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5);
 the [live demo](https://ethereum.github.io/anon-rpc/demo/) runs any of
 them.
 
@@ -154,7 +154,7 @@ exact integration: paste a bootstrap RPC URL and a specifier address, and
 watch an ETH balance stream through the sandboxed worker.
 
 Shipped it? Add yourself to
-[`adopters.json5`](https://github.com/ethereum/anon-rpc/blob/main/adopters.json5)
+[`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
 (open a PR) and you'll appear on the
 [adopters page](https://ethereum.github.io/anon-rpc/adopters/), alongside the
 networks you can reach.

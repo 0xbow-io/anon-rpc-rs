@@ -1,7 +1,7 @@
 # @anon-rpc/browser-extension-harness
 
 An MV3 browser-extension harness for
-[anon-rpc](https://github.com/ethereum/anon-rpc) — a standard that lets a wallet
+[anon-rpc](https://github.com/0xbow-io/anon-rpc-rs) — a standard that lets a wallet
 or application make **anonymized RPC requests** by running hash-pinned
 anon-client code inside a sandboxed worker.
 

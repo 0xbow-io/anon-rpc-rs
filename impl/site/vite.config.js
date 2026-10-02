@@ -192,7 +192,7 @@ async function renderDocMarkdown(slug) {
   // Put the GitHub link on the title line: wrap the document's <h1> in a flex
   // row with the button, which flexbox centers at any viewport/font size.
   const ghPath = file.replace("../../", "");
-  const gh = `<a class="ghost" href="https://github.com/ethereum/anon-rpc/blob/main/${ghPath}" target="_blank" rel="noopener">View on GitHub →</a>`;
+  const gh = `<a class="ghost" href="https://github.com/0xbow-io/anon-rpc-rs/blob/main/${ghPath}" target="_blank" rel="noopener">View on GitHub →</a>`;
   return html.replace(
     /<h1([^>]*)>([\s\S]*?)<\/h1>/,
     (_m, attrs, inner) => `<div class="doc-head"><h1${attrs}>${inner}</h1>${gh}</div>`,
@@ -246,7 +246,7 @@ function renderNav(active) {
       </a>
       <nav class="nav-links">
         ${links}
-        <a class="gh" href="https://github.com/ethereum/anon-rpc" target="_blank" rel="noopener" aria-label="View source on GitHub" title="View source on GitHub">
+        <a class="gh" href="https://github.com/0xbow-io/anon-rpc-rs" target="_blank" rel="noopener" aria-label="View source on GitHub" title="View source on GitHub">
           ${GH_MARK}
         </a>
         <a class="btn sm nav-cta" href="${p}demo/"${current("demo")}>Live demo →</a>
@@ -390,7 +390,7 @@ ${workers}
     <h2>Get listed on this page</h2>
   </div>
   <p class="listing-foot">
-    <a class="btn secondary" href="https://github.com/ethereum/anon-rpc/edit/main/adopters.json5" target="_blank" rel="noopener">Edit adopters.json5 on GitHub →</a>
+    <a class="btn secondary" href="https://github.com/0xbow-io/anon-rpc-rs/edit/main/adopters.json5" target="_blank" rel="noopener">Edit adopters.json5 on GitHub →</a>
   </p>
 </section>`;
 }
@@ -498,7 +498,7 @@ function renderExtensionCard(size) {
       <h2>Run it as a browser extension</h2>
       <p class="field-note">
         The same demo, packaged for Chrome with
-        <a href="https://github.com/ethereum/anon-rpc/tree/main/impl/browser-extension-harness"><code>@anon-rpc/browser-extension-harness</code></a>.
+        <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/browser-extension-harness"><code>@anon-rpc/browser-extension-harness</code></a>.
         A service worker owns the harness, an offscreen document holds the
         null-origin sandbox, and the worker stays verified and running between
         popup opens.
@@ -515,7 +515,7 @@ function renderExtensionCard(size) {
       <p class="field-note">
         Unsigned and not in the Chrome Web Store: it is a demo of the standard,
         not a product. The source is
-        <a href="https://github.com/ethereum/anon-rpc/tree/main/impl/demo-extension">impl/demo-extension</a>.
+        <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/demo-extension">impl/demo-extension</a>.
       </p>
     </div>`;
 }
