@@ -59,13 +59,15 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+      # anvil for the specifier CLI's tests, which require it under CI, and
+      # forge for the contract's tests.
+      - uses: foundry-rs/foundry-toolchain@v1
+
       # Unit and doc tests over local servers; the live Tor tests are
       # ignored here and run in tor-live.yml.
       - run: cargo test --workspace --locked
 
       - run: cargo test -p anon-rpc --features alloy --locked
-
-      - uses: foundry-rs/foundry-toolchain@v1
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
