@@ -76,9 +76,13 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
       # Unit and doc tests over local servers; the live Tor tests are
       # ignored here and run in tor-live.yml.
       - run: cargo test --workspace --locked
+
+      - run: cargo test -p anon-rpc --features alloy --locked
 
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked

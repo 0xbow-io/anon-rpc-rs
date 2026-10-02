@@ -39,6 +39,15 @@ Redirects follow the Fetch standard. Set `anon_rpc::Redirect::Manual` or `Redire
 
 Failures are `anon_rpc::Error` values whose `code()` is one of the specification's error codes, such as `network-error` or `closed`. Messages this crate writes never contain request or response content.
 
+## alloy
+
+With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy transport, so a provider's JSON-RPC traffic goes over Tor:
+
+```rust,ignore
+let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false);
+let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
+```
+
 ## Isolation
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.

@@ -10,7 +10,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+alloy = ["dep:alloy-json-rpc", "dep:alloy-transport", "dep:serde_json"]
+
 [dependencies]
+alloy-json-rpc = { version = "2", optional = true }
+alloy-transport = { version = "2", optional = true }
 arti-client = { version = "=0.46.0", default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
 bytes = "1"
 dirs = "7"
@@ -21,6 +26,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = { version = "1", optional = true }
 tokio = { version = "1", features = ["macros", "rt", "sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = "0.7"
@@ -31,6 +37,7 @@ url = "2"
 webpki-roots = "1"
 
 [dev-dependencies]
+alloy-rpc-client = "2"
 hyper = { version = "1", features = ["server"] }
 rcgen = "0.14"
 tempfile = "3"

@@ -1,6 +1,8 @@
 //! Worker tests over local servers. A fake Tor client dials `127.0.0.1` on
 //! the requested port, so URLs name `localhost` and each port is an origin.
 
+#[cfg(feature = "alloy")]
+mod alloy;
 mod fetch;
 mod lifecycle;
 mod redirect;
