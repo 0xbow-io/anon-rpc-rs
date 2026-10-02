@@ -1,0 +1,171 @@
+name: release
+
+# Builds the Node add-on and anon-rpc-specifier on each target's own runner,
+# tests them, and with `publish` releases them: the platform packages and
+# then the main package to GitHub Packages, and the CLI archives as GitHub
+# Release v<version>.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the npm packages and create the GitHub Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            platform: darwin-arm64
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            platform: darwin-x64
+          # Linux builds run in manylinux_2_28 images, so that the add-on and
+          # the CLI need at most glibc 2.28, Node 24's own floor.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            platform: linux-x64-gnu
+            container: quay.io/pypa/manylinux_2_28_x86_64
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            platform: linux-arm64-gnu
+            container: quay.io/pypa/manylinux_2_28_aarch64
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            platform: win32-x64-msvc
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - if: matrix.container
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # rustup installs the toolchain rust-toolchain.toml pins on first use.
+      - run: rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - run: npm --prefix packages/node ci
+
+      - run: npm --prefix packages/node run build -- --target ${{ matrix.target }}
+
+      - run: cargo build --release --locked -p anon-rpc-specifier --target ${{ matrix.target }}
+
+      - if: matrix.container
+        run: |
+          for file in packages/node/native/*.node target/${{ matrix.target }}/release/anon-rpc-specifier; do
+            newest=$(objdump -T "$file" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+            echo "$file: $newest"
+            if [ "$(printf '%s\n' "$newest" GLIBC_2.28 | sort -V | tail -n 1)" != GLIBC_2.28 ]; then
+              echo "$file needs $newest, newer than GLIBC_2.28" >&2
+              exit 1
+            fi
+          done
+
+      # The package's tests, against the add-on built above.
+      - run: npm --prefix packages/node run test:built
+
+      - id: pack
+        run: |
+          version=$(node -p 'require("./packages/node/package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          cp packages/node/native/anon-rpc-node.${{ matrix.platform }}.node packages/node/npm/${{ matrix.platform }}/
+          mkdir -p dist-npm/platform dist-npm/main
+          npm pack ./packages/node/npm/${{ matrix.platform }} --pack-destination dist-npm/platform
+          npm pack ./packages/node --pack-destination dist-npm/main
+
+      - run: |
+          mkdir dist-install
+          cp dist-npm/platform/*.tgz dist-npm/main/*.tgz dist-install/
+          node packages/node/scripts/check-install.mjs dist-install
+
+      - name: Archive the CLI
+        run: |
+          name=anon-rpc-specifier-${{ steps.pack.outputs.version }}-${{ matrix.target }}
+          exe=""
+          if [ "${{ runner.os }}" = Windows ]; then exe=.exe; fi
+          mkdir -p "dist-cli/$name"
+          cp "target/${{ matrix.target }}/release/anon-rpc-specifier$exe" crates/anon-rpc-specifier/README.md LICENSE "dist-cli/$name/"
+          "dist-cli/$name/anon-rpc-specifier$exe" --version
+          cd dist-cli
+          if [ "${{ runner.os }}" = Windows ]; then
+            7z a "$name.zip" "$name"
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          rm -r "$name"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-${{ matrix.platform }}
+          path: dist-npm/platform/*.tgz
+
+      - if: matrix.platform == 'linux-x64-gnu'
+        uses: actions/upload-artifact@v7
+        with:
+          name: main
+          path: dist-npm/main/*.tgz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.platform }}
+          path: dist-cli/*
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: "@0xbow-io"
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - run: |
+          for package in artifacts/platform-*/*.tgz; do
+            npm publish "$package"
+          done
+          npm publish artifacts/main/*.tgz
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - run: |
+          version=$(node -p 'require("./packages/node/package.json").version')
+          mkdir release
+          cp artifacts/cli-*/* release/
+          (cd release && sha256sum -- * > SHA256SUMS)
+          gh release create "v$version" release/* --title "v$version" --target "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

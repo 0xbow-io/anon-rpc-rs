@@ -12,6 +12,8 @@ With the Rust toolchain:
 cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
 ```
 
+Or download `anon-rpc-specifier-<version>-<target>.tar.gz` (`.zip` on Windows) from the repository's `v<version>` release, check it against the release's `SHA256SUMS`, and put the binary on your `PATH`. Release binaries exist for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (glibc 2.28 or later) and `x86_64-pc-windows-msvc`.
+
 ## Trust model
 
 The contract is fully owner-updatable, so one stable address can track worker versions. The owner key is therefore the supply chain of every host pinned to that address. Guard it accordingly, and `renounce` to freeze the current worker forever.
