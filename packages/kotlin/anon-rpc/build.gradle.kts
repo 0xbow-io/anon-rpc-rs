@@ -1,6 +1,7 @@
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
+    `maven-publish`
 }
 
 // The repository root, whose Cargo workspace builds the C ABI.
@@ -75,6 +76,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    publishing {
+        singleVariant("release")
+    }
 }
 
 kotlin {
@@ -82,6 +87,27 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         // The library's own sources use its wire codec.
         optIn.add("io.anonrpc.AnonRpcWireApi")
+    }
+}
+
+// The release AAR as io.anonrpc:anon-rpc:
+// `publishReleasePublicationToBundleRepository` writes it to the Maven
+// repository directory `anonRpcRepository` names, at version
+// `anonRpcVersion`.
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            groupId = "io.anonrpc"
+            artifactId = "anon-rpc"
+            version = findProperty("anonRpcVersion") as String?
+            afterEvaluate { from(components["release"]) }
+        }
+    }
+    repositories {
+        maven {
+            name = "bundle"
+            url = uri(findProperty("anonRpcRepository") ?: layout.buildDirectory.dir("repository"))
+        }
     }
 }
 
