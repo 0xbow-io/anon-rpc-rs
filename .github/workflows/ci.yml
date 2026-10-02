@@ -87,8 +87,9 @@ jobs:
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked
 
-  # Every generated file is committed: the worker fixtures and their
-  # manifest. The fixtures come from the impl/ workers' builds.
+  # Every generated file is committed: the C header, and the worker
+  # fixtures and their manifest. The fixtures come from the impl/ workers'
+  # builds.
   generated:
     runs-on: ubuntu-latest
     timeout-minutes: 30

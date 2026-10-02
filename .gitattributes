@@ -1,3 +1,4 @@
+crates/anon-rpc-c-abi/include/anon_rpc.h linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/manifest.json linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/passthrough-worker.js linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/test-worker.js linguist-generated=true

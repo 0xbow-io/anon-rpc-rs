@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod ffi;
 mod fixtures;
 
 use std::{
@@ -33,7 +34,10 @@ fn main() -> ExitCode {
 
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
-    let mut outputs = Vec::new();
+    let mut outputs = vec![(
+        "crates/anon-rpc-c-abi/include/anon_rpc.h",
+        ffi::header(root)?,
+    )];
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {
         built.push((*path, fixtures::build(root, package, bundle)?));
