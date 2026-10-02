@@ -11,7 +11,10 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+default = ["tor"]
 alloy = ["dep:alloy-json-rpc", "dep:alloy-transport"]
+# `AnonRpcWorker::tor` and `TorConfig`: a native Arti Tor client.
+tor = ["dep:arti-client", "dep:tor-rtcompat"]
 # A direct-TCP route for other crates' hermetic tests. Never enabled by a
 # shipped build.
 test-route = []
@@ -19,12 +22,12 @@ test-route = []
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }
 alloy-transport = { version = "2", optional = true }
-arti-client = { version = "=0.46.0", default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
+arti-client = { version = "=0.46.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
 base64 = "0.22"
 bytes = "1"
 dirs = "7"
 flate2 = "1"
-futures-util = { version = "0.3", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 http = "1"
 http-body = "1"
@@ -41,7 +44,7 @@ sha3 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = "0.7"
-tor-rtcompat = "0.46.0"
+tor-rtcompat = { version = "0.46.0", optional = true }
 tower-service = "0.3"
 tracing = "0.1"
 url = "2"
@@ -51,6 +54,10 @@ webpki-roots = "1"
 # for the mobile ones.
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 rquickjs = { version = "0.14.0", features = ["bindgen"] }
+
+[[example]]
+name = "eth_block_number"
+required-features = ["tor"]
 
 [dev-dependencies]
 alloy-rpc-client = "2"

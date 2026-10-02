@@ -1,21 +1,25 @@
 //! Checks against the live Tor network and mainnet. Run with
 //! `cargo test -p anon-rpc --locked -- --ignored --nocapture`.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+#[cfg(feature = "tor")]
+use std::time::Instant;
+use std::{sync::Arc, time::Duration};
 
-use anon_rpc::{AnonRpcWorker, Body, HttpRpcProvider, TorConfig, WorkerInit};
+#[cfg(feature = "tor")]
+use anon_rpc::TorConfig;
+use anon_rpc::{AnonRpcWorker, Body, HttpRpcProvider, WorkerInit};
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
+#[cfg(feature = "tor")]
 use tempfile::TempDir;
 
 const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(300);
 const MAINNET: &str = "https://ethereum-rpc.publicnode.com";
 const PASSTHROUGH: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
+#[cfg(feature = "tor")]
 const ONION: &str = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/";
 
+#[cfg(feature = "tor")]
 fn config(dir: &TempDir) -> TorConfig {
     TorConfig {
         state_dir: dir.path().join("state"),
@@ -37,6 +41,7 @@ async fn ready(worker: &AnonRpcWorker) {
     panic!("bootstrap failed: {outcome:?}\n{}", tail.join("\n"));
 }
 
+#[cfg(feature = "tor")]
 async fn get(worker: &AnonRpcWorker, url: &str) -> (StatusCode, String) {
     let request = Request::get(url).body(Body::empty()).unwrap();
     let response = worker.fetch(request).await.unwrap();
@@ -45,12 +50,14 @@ async fn get(worker: &AnonRpcWorker, url: &str) -> (StatusCode, String) {
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
+#[cfg(feature = "tor")]
 async fn assert_is_tor(worker: &AnonRpcWorker) {
     let (status, body) = get(worker, "https://check.torproject.org/api/ip").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("\"IsTor\":true"), "{body}");
 }
 
+#[cfg(feature = "tor")]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses the live Tor network"]
 async fn fetches_over_tor() {
@@ -61,6 +68,7 @@ async fn fetches_over_tor() {
     worker.close();
 }
 
+#[cfg(feature = "tor")]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses the live Tor network"]
 async fn two_workers_fetch_independently() {
@@ -77,6 +85,7 @@ async fn two_workers_fetch_independently() {
     second.close();
 }
 
+#[cfg(feature = "tor")]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses the live Tor network"]
 async fn fetches_an_onion_service() {
@@ -88,6 +97,7 @@ async fn fetches_an_onion_service() {
     worker.close();
 }
 
+#[cfg(feature = "tor")]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses the live Tor network"]
 async fn restarts_on_the_same_directories() {

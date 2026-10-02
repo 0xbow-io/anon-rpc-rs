@@ -12,8 +12,10 @@ use rustls::ClientConfig;
 use tokio::sync::watch;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+#[cfg(feature = "tor")]
+use crate::TorConfig;
 use crate::{
-    Body, Error, LogEntry, TorConfig,
+    Body, Error, LogEntry,
     fetch::{self, Pool},
     host::Guest,
     log::LogQueue,
@@ -75,6 +77,7 @@ impl AnonRpcWorker {
     /// # Panics
     ///
     /// Panics when called outside a Tokio runtime.
+    #[cfg(feature = "tor")]
     pub fn tor(config: TorConfig) -> AnonRpcWorker {
         if tokio::runtime::Handle::try_current().is_err() {
             panic!("AnonRpcWorker::tor must be called from within a Tokio runtime");
@@ -111,6 +114,7 @@ impl AnonRpcWorker {
         Self::with_shared(shared)
     }
 
+    #[cfg(any(feature = "tor", feature = "test-route", test))]
     pub(crate) fn start<F>(client: F, tls: Arc<ClientConfig>) -> AnonRpcWorker
     where
         F: Future<Output = Result<Arc<SharedClient>, Error>> + Send + 'static,

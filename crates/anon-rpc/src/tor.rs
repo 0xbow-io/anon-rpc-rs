@@ -1,14 +1,14 @@
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{Arc, LazyLock, Mutex, Weak},
-};
+use std::sync::{Arc, Mutex, Weak};
+#[cfg(feature = "tor")]
+use std::{collections::HashMap, path::PathBuf, sync::LazyLock};
 
+#[cfg(feature = "tor")]
 use arti_client::{
     DataStream, ErrorKind, HasKind as _, TorClient, TorClientConfig, config::TorClientConfigBuilder,
 };
 use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream};
 use tokio::io::{AsyncRead, AsyncWrite};
+#[cfg(feature = "tor")]
 use tor_rtcompat::PreferredRuntime;
 
 use crate::{Error, ErrorCode, host::policy::is_global, worker::Shared};
@@ -18,6 +18,7 @@ use crate::{Error, ErrorCode, host::policy::is_global, worker::Shared};
 /// Workers created with equal directories share one Tor client: one
 /// directory download, one set of guards. Guard state persists in
 /// `state_dir` across restarts.
+#[cfg(feature = "tor")]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TorConfig {
     /// Persistent state, such as the chosen guards.
@@ -26,6 +27,7 @@ pub struct TorConfig {
     pub cache_dir: PathBuf,
 }
 
+#[cfg(feature = "tor")]
 impl Default for TorConfig {
     /// `<platform data dir>/anon-rpc/tor-state` and
     /// `<platform cache dir>/anon-rpc/tor-cache`.
@@ -66,6 +68,7 @@ impl TorError {
 }
 
 /// Classified by Arti's error kind.
+#[cfg(feature = "tor")]
 impl From<arti_client::Error> for TorError {
     fn from(error: arti_client::Error) -> Self {
         let kind = error.kind();
@@ -101,6 +104,7 @@ pub(crate) trait Tor: Send + Sync + 'static {
     fn connect(&self, host: String, port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>>;
 }
 
+#[cfg(feature = "tor")]
 impl Tor for TorClient<PreferredRuntime> {
     fn isolated(&self) -> Arc<dyn Tor> {
         self.isolated_client()
@@ -178,6 +182,7 @@ impl Tor for Plain {
 /// One Tor client and the workers using it.
 pub(crate) struct SharedClient {
     tor: Arc<dyn Tor>,
+    #[cfg(feature = "tor")]
     config: Option<TorConfig>,
     members: Mutex<Members>,
 }
@@ -189,6 +194,7 @@ struct Members {
 }
 
 /// The live client for each directory pair.
+#[cfg(feature = "tor")]
 static CLIENTS: LazyLock<Mutex<HashMap<TorConfig, Weak<SharedClient>>>> =
     LazyLock::new(Mutex::default);
 
@@ -196,6 +202,7 @@ impl SharedClient {
     pub(crate) fn new(tor: Arc<dyn Tor>) -> Arc<Self> {
         Arc::new(Self {
             tor,
+            #[cfg(feature = "tor")]
             config: None,
             members: Mutex::default(),
         })
@@ -203,6 +210,7 @@ impl SharedClient {
 
     /// The client for `config`'s directories, created on first use on the
     /// current Tokio runtime.
+    #[cfg(feature = "tor")]
     pub(crate) fn for_config(config: TorConfig) -> Result<Arc<Self>, Error> {
         let mut clients = CLIENTS.lock().expect("client registry lock");
         if let Some(client) = clients.get(&config).and_then(Weak::upgrade) {
@@ -272,6 +280,7 @@ impl SharedClient {
     /// Remove this client from the registry, so that the next worker for its
     /// directories creates a new one.
     pub(crate) fn forget(&self) {
+        #[cfg(feature = "tor")]
         if let Some(config) = &self.config {
             let mut clients = CLIENTS.lock().expect("client registry lock");
             if clients

@@ -23,5 +23,6 @@ pub use error::{Error, ErrorCode};
 pub use fetch::{Redirect, ResponseUrl};
 pub use host::{Address, BundleInit, HttpRpcProvider, RpcProvider, Value, WorkerInit};
 pub use log::{LogArg, LogEntry, LogLevel};
+#[cfg(feature = "tor")]
 pub use tor::TorConfig;
 pub use worker::AnonRpcWorker;

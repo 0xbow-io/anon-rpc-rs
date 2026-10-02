@@ -5,9 +5,11 @@ Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` gives an existing cli
 ## Quick start
 
 ```rust,no_run
+# #[cfg(feature = "tor")]
 use anon_rpc::{AnonRpcWorker, Body, TorConfig};
 use http_body_util::BodyExt;
 
+# #[cfg(feature = "tor")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Starts bootstrapping Tor in the background and returns at once.
@@ -29,6 +31,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     worker.close(); // fails anything still in flight with `closed`
     Ok(())
 }
+# #[cfg(not(feature = "tor"))]
+# fn main() {}
 ```
 
 The quick start is also an example: `cargo run -p anon-rpc --example eth_block_number -- <rpc-url>`.
@@ -49,6 +53,10 @@ With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy
 let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false);
 let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 ```
+
+## Features
+
+`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate builds no Tor client and keeps everything else, including the embedded worker host and `alloy`.
 
 ## Embedded workers
 

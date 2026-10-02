@@ -5,6 +5,8 @@
 //! thread-local subscriber below is invisible to it, and so cache it as
 //! never enabled.
 
+#![cfg(feature = "tor")]
+
 use std::{
     io,
     os::unix::fs::PermissionsExt as _,
