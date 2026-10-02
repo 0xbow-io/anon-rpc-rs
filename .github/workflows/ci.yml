@@ -29,18 +29,7 @@ jobs:
       # the publish-script e2e against a local anvil chain).
       - uses: foundry-rs/foundry-toolchain@v1
 
-      # Go: builds the Landlock launcher. The node harness no longer isolates
-      # workers with it — that is the QuickJS isolate's job now, and its e2e
-      # needs no toolchain and no particular OS — so this step only keeps the
-      # superseded kernel path compiling. Drop it if that path is deleted.
-      - uses: actions/setup-go@v7
-        with:
-          go-version: "1.24"
-          cache-dependency-path: impl/node-harness/launcher/go.sum
-
       - run: npm ci
-
-      - run: npm run build:launcher --workspace @0xbow-io/anon-rpc-rs-node-harness
 
       - run: npm run typecheck
 
@@ -52,8 +41,7 @@ jobs:
 
       # Workspace tests: browser-harness unit suite (node --test), the
       # browser-extension e2e and the demo-extension test (both load a real
-      # unpacked MV3 extension into Chromium), the node-harness e2e (a QuickJS
-      # isolate on a worker thread), the specifier suite (dotenv +
+      # unpacked MV3 extension into Chromium), the specifier suite (dotenv +
       # github-resolver + forge + anvil publish), and the site smoke test
       # (built demo bundle driven against anvil).
       - run: npm test

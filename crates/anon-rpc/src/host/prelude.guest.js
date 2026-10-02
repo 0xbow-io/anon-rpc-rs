@@ -1,11 +1,10 @@
 // The guest platform. This file is SOURCE TEXT, evaluated inside the QuickJS
-// isolate before the worker bundle by both hosts that share it: node-harness
-// (`loader: text` in its build.mjs keeps esbuild from parsing it) and the Rust
-// worker host (`include_str!` in crates/anon-rpc/src/host/sandbox.rs).
+// isolate before the worker bundle by the Rust worker host (`include_str!` in
+// crates/anon-rpc/src/host/sandbox.rs).
 //
 // A bare QuickJS context has the ECMAScript intrinsics and nothing else: no
-// console, no timers, no TextEncoder, no URL, no fetch, no streams (measured —
-// probe/qjs-probe.mjs prints the list). So everything a worker needs to be a
+// console, no timers, no TextEncoder, no URL, no fetch, no streams (see
+// docs/worker-isolation.md). So everything a worker needs to be a
 // JS program has to be put here, and the interesting part is what that split
 // buys:
 //
@@ -329,8 +328,8 @@
 
   /* --- streams ----------------------------------------------------------- */
 
-  // A pull-based ReadableStream: enough for §9 bodies and the socket
-  // capability. Deliberately NOT the full standard — no tee, no pipeThrough,
+  // A pull-based ReadableStream: enough for §9 bodies and §10 streams.
+  // Deliberately NOT the full standard — no tee, no pipeThrough,
   // no BYOB — because those are not what crosses an anon-rpc boundary, and a
   // half-correct full implementation is worse than a correct small one.
   class ReadableStream {
@@ -849,9 +848,7 @@
   // §10 and §11 are host requests. A host that does not implement one answers
   // `unsupported` (§12), so the capability is present and fails with a
   // documented error rather than missing: a worker may assume a spec-mandated
-  // capability exists. Genuinely optional capabilities take the opposite
-  // convention — `socket` below is absent when not granted, so
-  // `if (anonRpcWorker.socket)` answers truthfully.
+  // capability exists.
   let nextSeq = 1;
 
   /**
@@ -967,70 +964,6 @@
       await ask("storage.clear", { prefix: prefixOf(opts) });
     },
   };
-
-  /**
-   * The bridged TCP capability. The isolate has no sockets — it has no syscalls
-   * at all — so this is not a restriction of an ambient ability, it is the only
-   * network that exists in here. The host resolves the name, applies its
-   * address policy to the RESOLVED address, dials, and owns the descriptor.
-   *
-   * Chunks are pulled one request at a time, which is what makes the host's
-   * socket buffer the backpressure: nothing is read from the peer until guest
-   * code asks for the next chunk.
-   */
-  function makeSocket() {
-    return {
-      async connect(host, port, opts) {
-        const signal = opts && opts.signal;
-        const { value } = await ask("socket.connect", { host, port });
-        const id = value.id;
-
-        let readDone = false;
-        const readable = new ReadableStream({
-          async pull(c) {
-            if (readDone) return c.close();
-            const r = await ask("socket.read", { id });
-            if (r.value && r.value.done) {
-              readDone = true;
-              return c.close();
-            }
-            if (r.bytes && r.bytes.length) c.enqueue(r.bytes);
-          },
-          cancel() {
-            post("socket.close", { id });
-          },
-        });
-
-        const writable = new WritableStream({
-          async write(chunk) {
-            const u = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-            // The ArrayBuffer is what crosses, so send an exact-length copy
-            // rather than a view's whole backing store.
-            await ask("socket.write", { id }, u.slice().buffer);
-          },
-          close() {
-            post("socket.end", { id });
-          },
-          abort() {
-            post("socket.close", { id });
-          },
-        });
-
-        if (signal) {
-          signal.addEventListener("abort", () => post("socket.close", { id }));
-        }
-
-        return {
-          readable,
-          writable,
-          remoteAddress: value.remoteAddress,
-          closeWrite: async () => void post("socket.end", { id }),
-          close: async () => void post("socket.close", { id }),
-          closed: askValue("socket.closed", { id }),
-        };
-      },
-    };
-  }
 
   /**
    * A granted `fetch`. Under this isolation strategy `fetch` is a CAPABILITY,
@@ -1208,8 +1141,6 @@
       inFlight.delete(id);
     }
   };
-
-  if (capabilities.socket) anonRpcWorker.socket = makeSocket();
 
   /* --- install ------------------------------------------------------------ */
 

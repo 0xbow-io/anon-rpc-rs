@@ -7,7 +7,6 @@
   "workspaces": [
     "browser-harness",
     "browser-extension-harness",
-    "node-harness",
     "passthrough-worker",
     "test-worker",
     "specifier",

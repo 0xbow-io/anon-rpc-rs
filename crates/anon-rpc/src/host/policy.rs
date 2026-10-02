@@ -1,7 +1,6 @@
 //! Which addresses a worker's `fetch` may reach: everything globally
 //! routable, and nothing on the host's own networks, unless the integrator
-//! allows private networks. The ranges are node-harness's
-//! (`impl/node-harness/src/host/address-policy.ts`).
+//! allows private networks.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
