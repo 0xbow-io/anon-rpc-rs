@@ -349,6 +349,28 @@ pub const CATALOG: &[Def] = &[
         ],
     }),
     Def::Record(Record {
+        name: "WorkerSettings",
+        doc: "The configuration of `anon_rpc_worker_from_bundle`.",
+        visibility: Visibility::Binding,
+        fields: &[CONFIG, STORAGE_DIR, ALLOW_PRIVATE_NETWORKS],
+    }),
+    Def::Record(Record {
+        name: "SpecifierInit",
+        doc: "The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "address",
+                doc: "The specifier contract's address.",
+                ty: Ty::String,
+                presence: Presence::Required,
+            },
+            CONFIG,
+            STORAGE_DIR,
+            ALLOW_PRIVATE_NETWORKS,
+        ],
+    }),
+    Def::Record(Record {
         name: "RequestHead",
         doc: "A request without its body.",
         visibility: Visibility::Binding,
@@ -396,6 +418,38 @@ pub const CATALOG: &[Def] = &[
         ],
     }),
     Def::Record(Record {
+        name: "ProviderRequest",
+        doc: "A worker's request to read its specifier through the caller's RPC provider.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "id",
+                doc: "The id to answer the request with.",
+                ty: Ty::U64,
+                presence: Presence::Required,
+            },
+            METHOD,
+            PARAMS,
+        ],
+    }),
+    Def::Union(Union {
+        name: "ProviderResponse",
+        doc: "An RPC provider's answer to one request.",
+        visibility: Visibility::Binding,
+        variants: &[
+            Variant {
+                name: "result",
+                doc: "The JSON-RPC result.",
+                form: Form::Json("result"),
+            },
+            Variant {
+                name: "error",
+                doc: "Why the request failed, which fails the worker's read with `network-error`.",
+                form: Form::Text("error"),
+            },
+        ],
+    }),
+    Def::Record(Record {
         name: "Failure",
         doc: "A failure: an error code of the specification (§12) and a diagnostic message.",
         visibility: Visibility::Binding,
@@ -422,6 +476,27 @@ pub const CATALOG: &[Def] = &[
     }),
 ];
 
+const CONFIG: Field = Field {
+    name: "config",
+    doc: "Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.",
+    ty: Ty::Named("AnonRpcValue"),
+    presence: Presence::Undefinable,
+};
+
+const STORAGE_DIR: Field = Field {
+    name: "storage_dir",
+    doc: "The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage` in the platform data directory.",
+    ty: Ty::String,
+    presence: Presence::Optional,
+};
+
+const ALLOW_PRIVATE_NETWORKS: Field = Field {
+    name: "allow_private_networks",
+    doc: "Whether the worker's own `fetch` may reach loopback and private networks; false when absent.",
+    ty: Ty::Bool,
+    presence: Presence::Optional,
+};
+
 const STATUS: Field = Field {
     name: "status",
     doc: "The response status.",
@@ -441,6 +516,20 @@ const RESPONSE_URL: Field = Field {
     doc: "The URL the response came from, after any followed redirects.",
     ty: Ty::String,
     presence: Presence::Nullable,
+};
+
+const METHOD: Field = Field {
+    name: "method",
+    doc: "The JSON-RPC method.",
+    ty: Ty::String,
+    presence: Presence::Required,
+};
+
+const PARAMS: Field = Field {
+    name: "params",
+    doc: "The JSON-RPC params.",
+    ty: Ty::Json,
+    presence: Presence::Required,
 };
 
 /// The Fetch standard's null body statuses: a response with one of them

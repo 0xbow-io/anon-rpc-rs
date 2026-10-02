@@ -8,6 +8,7 @@ use anon_rpc::AnonRpcWorker;
 use crate::{
     error::{Failure, lock},
     operation::{Operation, RequestBody, ResponseBody},
+    provider::Provider,
 };
 
 /// What a handle names.
@@ -16,6 +17,7 @@ pub(crate) enum Object {
     Operation(Arc<Operation>),
     Body(Arc<ResponseBody>),
     RequestBody(Arc<RequestBody>),
+    Provider(Arc<Provider>),
 }
 
 #[derive(Default)]
@@ -84,6 +86,13 @@ pub(crate) fn body(object: &Object) -> Option<Arc<ResponseBody>> {
 pub(crate) fn request_body(object: &Object) -> Option<Arc<RequestBody>> {
     match object {
         Object::RequestBody(body) => Some(body.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn provider(object: &Object) -> Option<Arc<Provider>> {
+    match object {
+        Object::Provider(provider) => Some(provider.clone()),
         _ => None,
     }
 }

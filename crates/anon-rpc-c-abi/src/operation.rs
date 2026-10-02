@@ -19,6 +19,11 @@ pub(crate) enum Done {
     Ready,
     Log(LogEntry),
     Response(Response<Body>),
+    ProviderRequest {
+        id: u64,
+        method: String,
+        params: serde_json::Value,
+    },
 }
 
 enum State {

@@ -102,6 +102,29 @@
         { "name": "directory not a string", "json": { "cache_dir": 1 } }
       ]
     },
+    "WorkerSettings": {
+      "valid": [
+        { "name": "defaults", "json": {} },
+        { "name": "null config", "json": { "config": null } },
+        { "name": "every field", "json": { "config": { "map": [["chain", 1]] }, "storage_dir": "/data/worker-storage", "allow_private_networks": true } }
+      ],
+      "invalid": [
+        { "name": "unknown field", "json": { "storage": "/data" } },
+        { "name": "flag not a bool", "json": { "allow_private_networks": "yes" } },
+        { "name": "invalid config", "json": { "config": { "k": 1 } } }
+      ]
+    },
+    "SpecifierInit": {
+      "valid": [
+        { "name": "address only", "json": { "address": "0x00000000000000000000000000000000000000aa" } },
+        { "name": "every field", "json": { "address": "0x00000000000000000000000000000000000000aa", "config": [1, "two"], "storage_dir": "/data", "allow_private_networks": false } },
+        { "name": "null config", "json": { "address": "0x00000000000000000000000000000000000000aa", "config": null } }
+      ],
+      "invalid": [
+        { "name": "no address", "json": { "storage_dir": "/data" } },
+        { "name": "unknown field", "json": { "address": "0x00000000000000000000000000000000000000aa", "provider": "x" } }
+      ]
+    },
     "RequestHead": {
       "valid": [
         { "name": "url only", "json": { "url": "https://rpc.example/" } },
@@ -125,6 +148,30 @@
         { "name": "status not a number", "json": { "status": "200", "headers": [], "url": null, "body": 1 } },
         { "name": "no body", "json": { "status": 200, "headers": [], "url": null } },
         { "name": "unknown field", "json": { "status": 200, "headers": [], "url": null, "body": 1, "ok": true } }
+      ]
+    },
+    "ProviderRequest": {
+      "valid": [
+        { "name": "request", "json": { "id": 3, "method": "eth_call", "params": [{ "to": "0x00000000000000000000000000000000000000aa", "data": "0x3898587d" }, "latest"] } },
+        { "name": "null params", "json": { "id": 1, "method": "eth_chainId", "params": null } }
+      ],
+      "invalid": [
+        { "name": "no params", "json": { "id": 1, "method": "eth_chainId" } },
+        { "name": "id not a number", "json": { "id": "1", "method": "eth_chainId", "params": [] } }
+      ]
+    },
+    "ProviderResponse": {
+      "valid": [
+        { "name": "result", "json": { "result": "0x1" } },
+        { "name": "null result", "json": { "result": null } },
+        { "name": "object result", "json": { "result": { "number": "0x10", "hash": null } } },
+        { "name": "error", "json": { "error": "the provider is down" } }
+      ],
+      "invalid": [
+        { "name": "neither", "json": {} },
+        { "name": "both", "json": { "result": 1, "error": "x" } },
+        { "name": "error not a string", "json": { "error": 1 } },
+        { "name": "unknown tag", "json": { "value": 1 } }
       ]
     },
     "Failure": {

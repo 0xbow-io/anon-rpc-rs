@@ -18,8 +18,16 @@ pub enum CallShape {
     Version,
     /// JSON in; a new handle out.
     JsonCreate,
+    /// JSON in; new worker and provider handles out.
+    SpecifierCreate,
+    /// Bundle bytes and JSON in; a new handle out.
+    BundleCreate,
     /// A worker handle in; a new operation handle out.
     WorkerOperation,
+    /// A provider handle in; a new operation handle out.
+    ProviderOperation,
+    /// A provider handle, a request id and JSON in; nothing out.
+    ProviderRespond,
     /// A worker handle, a JSON request head and a body in; an operation
     /// handle and, for a streamed body, a request body handle out.
     FetchStart,
@@ -67,6 +75,8 @@ const EXPORTS: &[CAbiExport] = {
     &[
         export("anon_rpc_abi_version", Version, Borrows),
         export("anon_rpc_worker_tor", JsonCreate, CreatesHandles),
+        export("anon_rpc_worker_new", SpecifierCreate, CreatesHandles),
+        export("anon_rpc_worker_from_bundle", BundleCreate, CreatesHandles),
         export("anon_rpc_worker_ready", WorkerOperation, CreatesHandles),
         export(
             "anon_rpc_worker_accept_log",
@@ -85,6 +95,9 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_request_body_write", BodyWrite, Borrows),
         export("anon_rpc_request_body_finish", Handle, Borrows),
         export("anon_rpc_request_body_free", Handle, FreesHandle),
+        export("anon_rpc_provider_next", ProviderOperation, CreatesHandles),
+        export("anon_rpc_provider_respond", ProviderRespond, Borrows),
+        export("anon_rpc_provider_free", Handle, FreesHandle),
         export("anon_rpc_buffer_free", Buffer, FreesBuffer),
     ]
 };

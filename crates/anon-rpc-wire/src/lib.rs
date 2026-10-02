@@ -11,11 +11,13 @@ mod tagged;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, path::PathBuf};
+use std::{fmt, path::PathBuf, sync::Arc};
 
-use anon_rpc::{Body, ErrorCode, ResponseUrl, TorConfig};
+use anon_rpc::{
+    Address, Body, BundleInit, ErrorCode, ResponseUrl, RpcProvider, TorConfig, WorkerInit,
+};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub use tagged::{log_arg, log_arg_json, value, value_json};
@@ -79,6 +81,12 @@ pub fn parse<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T, WireErr
 /// The JSON of `document`.
 pub fn render<T: Serialize>(document: &T) -> Vec<u8> {
     serde_json::to_vec(document).expect("a wire document always renders")
+}
+
+/// Deserialize a field that may be absent as `None` and present, even as
+/// `null`, as `Some`.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// The redirect mode of a request.
@@ -151,6 +159,66 @@ impl TorInit {
             state_dir: self.state_dir.map_or(default.state_dir, PathBuf::from),
             cache_dir: self.cache_dir.map_or(default.cache_dir, PathBuf::from),
         }
+    }
+}
+
+/// The configuration of `anon_rpc_worker_from_bundle`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerSettings {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub config: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_private_networks: Option<bool>,
+}
+
+impl WorkerSettings {
+    /// The bundle constructor's options.
+    pub fn bundle_init(self) -> Result<BundleInit, WireError> {
+        let mut init = BundleInit::default();
+        init.config = self.config.as_ref().map(value).transpose()?;
+        if let Some(dir) = self.storage_dir {
+            init.storage_dir = dir.into();
+        }
+        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
+        Ok(init)
+    }
+}
+
+/// The configuration of `anon_rpc_worker_new`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpecifierInit {
+    pub address: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub config: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_private_networks: Option<bool>,
+}
+
+impl SpecifierInit {
+    /// The specifier constructor's options, reading through `provider`.
+    pub fn worker_init(self, provider: Arc<dyn RpcProvider>) -> Result<WorkerInit, WireError> {
+        let address: Address = self.address.parse()?;
+        let mut init = WorkerInit::new(address, provider);
+        init.config = self.config.as_ref().map(value).transpose()?;
+        if let Some(dir) = self.storage_dir {
+            init.storage_dir = dir.into();
+        }
+        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
+        Ok(init)
     }
 }
 
@@ -228,6 +296,33 @@ impl ResponseHead {
                 .get::<ResponseUrl>()
                 .map(|url| url.0.to_string()),
             body,
+        }
+    }
+}
+
+/// A worker's request to read its specifier through the caller's provider.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderRequest {
+    pub id: u64,
+    pub method: String,
+    pub params: Value,
+}
+
+/// A provider's answer to one request.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "lowercase")]
+pub enum ProviderResponse {
+    Result(Value),
+    Error(String),
+}
+
+impl ProviderResponse {
+    /// The JSON-RPC result, or the provider's failure.
+    pub fn into_result(self) -> Result<Value, anon_rpc::Error> {
+        match self {
+            Self::Result(result) => Ok(result),
+            Self::Error(message) => Err(anon_rpc::Error::provider(message)),
         }
     }
 }

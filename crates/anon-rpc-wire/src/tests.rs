@@ -8,7 +8,8 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    Failure, LogEntry, LogLevel, Redirect, RequestHead, ResponseHead, TorInit, WireError,
+    Failure, LogEntry, LogLevel, ProviderRequest, ProviderResponse, Redirect, RequestHead,
+    ResponseHead, SpecifierInit, TorInit, WireError, WorkerSettings,
     catalog::{CATALOG, Def, Form, Ty},
     log_arg, log_arg_json, value, value_json,
 };
@@ -63,8 +64,12 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "LogLevel" => names::<LogLevel>(),
         "LogEntry" => names::<LogEntry>(),
         "TorInit" => names::<TorInit>(),
+        "WorkerSettings" => names::<WorkerSettings>(),
+        "SpecifierInit" => names::<SpecifierInit>(),
         "RequestHead" => names::<RequestHead>(),
         "ResponseHead" => names::<ResponseHead>(),
+        "ProviderRequest" => names::<ProviderRequest>(),
+        "ProviderResponse" => names::<ProviderResponse>(),
         "Failure" => names::<Failure>(),
         _ => return None,
     })
@@ -76,6 +81,9 @@ fn the_serde_types_declare_the_catalog_fields_and_variants() {
         let catalog: Vec<&str> = match def {
             Def::Record(record) => record.fields.iter().map(|field| field.name).collect(),
             Def::Enum(enumeration) => enumeration.variants.iter().map(|v| v.name).collect(),
+            Def::Union(union) if union.name == "ProviderResponse" => {
+                union.variants.iter().map(|v| v.name).collect()
+            }
             // The tagged unions have hand-written codecs, held to the catalog
             // by the conformance cases.
             Def::Union(_) => continue,
@@ -168,11 +176,23 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
             }
             Ok(serde_json::to_value(&entry).unwrap())
         }
+        "WorkerSettings" => {
+            let settings: WorkerSettings = crate::parse(json.to_string().as_bytes(), "case")?;
+            settings.config.as_ref().map(value).transpose()?;
+            Ok(serde_json::to_value(&settings).unwrap())
+        }
+        "SpecifierInit" => {
+            let init: SpecifierInit = crate::parse(json.to_string().as_bytes(), "case")?;
+            init.config.as_ref().map(value).transpose()?;
+            Ok(serde_json::to_value(&init).unwrap())
+        }
         "Redirect" => serde_round_trip::<Redirect>(json),
         "LogLevel" => serde_round_trip::<LogLevel>(json),
         "TorInit" => serde_round_trip::<TorInit>(json),
         "RequestHead" => serde_round_trip::<RequestHead>(json),
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
+        "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
+        "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
         "Failure" => serde_round_trip::<Failure>(json),
         _ => panic!("no reference codec for {name}"),
     }

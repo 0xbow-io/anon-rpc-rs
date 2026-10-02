@@ -432,3 +432,273 @@ fn malformed_json_fails_without_echoing_its_content() {
 
     anon_rpc_worker_free(worker);
 }
+
+const PASSTHROUGH: &str = include_str!("../../anon-rpc/src/tests/fixtures/passthrough-worker.js");
+const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
+
+fn storage_dir() -> String {
+    std::env::temp_dir()
+        .join("anon-rpc-c-abi-tests")
+        .display()
+        .to_string()
+}
+
+/// A server for one request that answers 200 with `body`.
+fn respond_with(body: &'static [u8]) -> u16 {
+    serve(move |mut stream| {
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(body).unwrap();
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The ABI encoding of a `string[]` return.
+fn abi_strings(strings: &[String]) -> Vec<u8> {
+    let word = |n: usize| {
+        let mut word = [0; 32];
+        word[24..].copy_from_slice(&(n as u64).to_be_bytes());
+        word
+    };
+    let mut out = word(32).to_vec();
+    out.extend(word(strings.len()));
+    let mut bodies = Vec::new();
+    for s in strings {
+        out.extend(word(strings.len() * 32 + bodies.len()));
+        bodies.extend(word(s.len()));
+        bodies.extend(s.as_bytes());
+        bodies.resize(bodies.len().div_ceil(32) * 32, 0);
+    }
+    out.extend(bodies);
+    out
+}
+
+fn new_worker(init: &str) -> (AnonRpcStatus, u64, u64, Value) {
+    let (mut worker, mut provider, mut error) = (0, 0, empty());
+    let status = unsafe {
+        anon_rpc_worker_new(
+            init.as_ptr(),
+            init.len(),
+            &mut worker,
+            &mut provider,
+            &mut error,
+        )
+    };
+    (status, worker, provider, json(error))
+}
+
+fn from_bundle(bundle: &str, init: &str) -> (AnonRpcStatus, u64, Value) {
+    let (mut worker, mut error) = (0, empty());
+    let status = unsafe {
+        anon_rpc_worker_from_bundle(
+            bundle.as_ptr(),
+            bundle.len(),
+            init.as_ptr(),
+            init.len(),
+            &mut worker,
+            &mut error,
+        )
+    };
+    (status, worker, json(error))
+}
+
+/// Wait for the provider's next request.
+fn next_request(provider: u64) -> (AnonRpcStatus, Value) {
+    let mut operation = 0;
+    assert_eq!(
+        unsafe { anon_rpc_provider_next(provider, &mut operation) },
+        ANON_RPC_STATUS_OK
+    );
+    let outcome = promptly(move || wait(operation));
+    anon_rpc_operation_free(operation);
+    outcome
+}
+
+fn respond(provider: u64, id: u64, response: &str) -> (AnonRpcStatus, Value) {
+    let mut error = empty();
+    let status = unsafe {
+        anon_rpc_provider_respond(provider, id, response.as_ptr(), response.len(), &mut error)
+    };
+    (status, json(error))
+}
+
+fn wait_ready(worker: u64) -> (AnonRpcStatus, Value) {
+    let mut operation = 0;
+    unsafe { anon_rpc_worker_ready(worker, &mut operation) };
+    let outcome = promptly(move || wait(operation));
+    anon_rpc_operation_free(operation);
+    outcome
+}
+
+#[test]
+fn the_specifier_constructor_reads_through_the_caller_provider() {
+    use sha3::{Digest as _, Keccak256};
+
+    let resolver = format!(
+        "http://127.0.0.1:{}/w.js",
+        respond_with(PASSTHROUGH.as_bytes())
+    );
+    let hash = Keccak256::digest(PASSTHROUGH.as_bytes());
+    let init = format!(
+        r#"{{"address":"{ADDRESS}","storage_dir":{:?},"allow_private_networks":true}}"#,
+        storage_dir()
+    );
+    let (status, worker, provider, error) = new_worker(&init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+
+    let server = thread::spawn(move || {
+        let mut methods = Vec::new();
+        loop {
+            let (status, request) = next_request(provider);
+            if status == ANON_RPC_STATUS_CLOSED {
+                return methods;
+            }
+            assert_eq!(request["params"][0]["to"], ADDRESS);
+            let data = match request["params"][0]["data"].as_str().unwrap() {
+                "0x3898587d" => hash.to_vec(),
+                "0x1c67ff29" => abi_strings(std::slice::from_ref(&resolver)),
+                other => panic!("unexpected call {other}"),
+            };
+            let response = format!(r#"{{"result":"0x{}"}}"#, hex(&data));
+            let id = request["id"].as_u64().unwrap();
+            assert_eq!(respond(provider, id, &response).0, ANON_RPC_STATUS_OK);
+            methods.push(request["method"].as_str().unwrap().to_owned());
+        }
+    });
+    assert_eq!(wait_ready(worker).0, ANON_RPC_STATUS_OK);
+    // The provider's requests end once the worker has its bundle.
+    assert_eq!(server.join().unwrap(), ["eth_call", "eth_call"]);
+
+    let operation = fetch(worker, &url(respond_with(b"ok")));
+    let body = response_body(operation);
+    assert_eq!(read(body).1, b"ok");
+
+    anon_rpc_body_free(body);
+    anon_rpc_operation_free(operation);
+    assert_eq!(anon_rpc_provider_free(provider), ANON_RPC_STATUS_OK);
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
+fn the_bundle_constructor_delivers_tagged_config_logs_and_worker_codes() {
+    let bundle = r#"
+const c = anonRpcWorker.config;
+anonRpcWorker.log.info("config", c.bytes, c.list, c.map, undefined, NaN, { k: 1 });
+anonRpcWorker.signalReady();
+"#;
+    let config = r#"{"map":[["bytes",{"bytes":"AQL/"}],["list",[1.5,"two",null,true]],["map",{"map":[["$bytes","x"]]}]]}"#;
+    let init = format!(r#"{{"config":{config},"storage_dir":{:?}}}"#, storage_dir());
+    let (status, worker, error) = from_bundle(bundle, &init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    assert_eq!(wait_ready(worker).0, ANON_RPC_STATUS_OK);
+    let (status, entry) = wait(accept_log(worker));
+    assert_eq!(status, ANON_RPC_STATUS_OK);
+    assert_eq!(
+        entry,
+        serde_json::json!({"level": "info", "args": [
+            "config",
+            {"bytes": "AQL/"},
+            [1.5, "two", null, true],
+            {"object": [["$bytes", "x"]]},
+            {"undefined": true},
+            {"number": "NaN"},
+            {"object": [["k", 1.0]]},
+        ]})
+    );
+    anon_rpc_worker_free(worker);
+
+    for config in [
+        r#"{"$bytes":"x"}"#,
+        r#"{"bytes":"!"}"#,
+        r#"{"map":[["k"]]}"#,
+    ] {
+        let (status, worker, error) = from_bundle(bundle, &format!(r#"{{"config":{config}}}"#));
+        assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{config}");
+        assert_eq!(
+            (worker, &error["code"]),
+            (0, &serde_json::json!("unsupported"))
+        );
+    }
+
+    let failing =
+        r#"anonRpcWorker.signalFailed({ code: "unsupported-chain", message: "chain 7" });"#;
+    let init = format!(r#"{{"storage_dir":{:?}}}"#, storage_dir());
+    let (status, worker, error) = from_bundle(failing, &init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (status, error) = wait_ready(worker);
+    assert_eq!(status, ANON_RPC_STATUS_INTERNAL_ERROR);
+    assert_eq!(
+        error,
+        serde_json::json!({"code": "internal-error", "message": "chain 7", "worker_code": "unsupported-chain"})
+    );
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
+fn a_provider_failure_fails_ready() {
+    let (status, _, _, error) = new_worker(r#"{"address":"0x1234"}"#);
+    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
+
+    let init = format!(
+        r#"{{"address":"{ADDRESS}","storage_dir":{:?}}}"#,
+        storage_dir()
+    );
+    let (status, worker, provider, error) = new_worker(&init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (status, request) = next_request(provider);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{request}");
+    let id = request["id"].as_u64().unwrap();
+    assert_eq!(
+        respond(provider, id + 1, r#"{"result":"0x"}"#).0,
+        ANON_RPC_STATUS_UNSUPPORTED
+    );
+    assert_eq!(
+        respond(provider, id, r#"{"error":"rate limited"}"#).0,
+        ANON_RPC_STATUS_OK
+    );
+
+    let (status, error) = wait_ready(worker);
+    assert_eq!(status, ANON_RPC_STATUS_NETWORK_ERROR, "{error}");
+    assert_eq!(error["message"], "rate limited");
+    assert_eq!(next_request(provider).0, ANON_RPC_STATUS_CLOSED);
+    assert_eq!(
+        respond(provider, id, r#"{"result":"0x"}"#).0,
+        ANON_RPC_STATUS_UNSUPPORTED
+    );
+
+    anon_rpc_provider_free(provider);
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
+fn close_during_an_outstanding_provider_request() {
+    let init = format!(
+        r#"{{"address":"{ADDRESS}","storage_dir":{:?}}}"#,
+        storage_dir()
+    );
+    let (status, worker, provider, error) = new_worker(&init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (status, request) = next_request(provider);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{request}");
+
+    assert_eq!(anon_rpc_worker_close(worker), ANON_RPC_STATUS_OK);
+    let (status, error) = wait_ready(worker);
+    assert_eq!(status, ANON_RPC_STATUS_CLOSED, "{error}");
+    assert_eq!(next_request(provider).0, ANON_RPC_STATUS_CLOSED);
+    // A late answer to the abandoned request is accepted and dropped.
+    let id = request["id"].as_u64().unwrap();
+    assert_eq!(
+        respond(provider, id, r#"{"result":"0x"}"#).0,
+        ANON_RPC_STATUS_OK
+    );
+
+    assert_eq!(anon_rpc_provider_free(provider), ANON_RPC_STATUS_OK);
+    assert_eq!(
+        anon_rpc_provider_free(provider),
+        ANON_RPC_STATUS_INVALID_HANDLE
+    );
+    anon_rpc_worker_free(worker);
+}

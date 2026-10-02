@@ -13,6 +13,7 @@ mod exports;
 mod handles;
 mod json;
 mod operation;
+mod provider;
 
 #[cfg(test)]
 mod tests;

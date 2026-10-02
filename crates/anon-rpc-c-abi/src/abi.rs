@@ -16,6 +16,7 @@ use crate::{
     handles::{self, Object},
     json,
     operation::{Done, Operation, RequestBody},
+    provider,
 };
 
 /// The result of an export: `ANON_RPC_STATUS_OK`, a §12 error code, or
@@ -212,6 +213,160 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
                 AnonRpcWorker::tor(config)
             };
             output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// Start a worker from its specifier contract and return at once. The
+/// worker reads the contract's `workerHash()` and `workerResolvers()`
+/// through an RPC provider the caller fulfils, fetches the bundle with that
+/// hash, and runs it in a sandbox.
+///
+/// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
+/// ..., "storage_dir": ..., "allow_private_networks": false}`, where only
+/// `address` is required. An absent `config` delivers `undefined`. A config
+/// value is JSON whose strings, numbers, booleans, `null` and arrays stand
+/// for themselves, and whose objects are tags: `{"bytes": base64}` for bytes
+/// and `{"map": [[key, value], ...]}` for a map.
+///
+/// On success `*out_worker` receives a worker handle, freed with
+/// `anon_rpc_worker_free`, and `*out_provider` a provider handle, freed with
+/// `anon_rpc_provider_free`. The caller serves the provider by waiting for
+/// each request with `anon_rpc_provider_next` and answering it with
+/// `anon_rpc_provider_respond`. Safe from any thread.
+///
+/// # Safety
+///
+/// `init` is null or valid for reads of `init_len` bytes; `out_worker` and
+/// `out_provider` are valid for writes; `out_error` is null or valid for
+/// writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_worker_new(
+    init: *const u8,
+    init_len: usize,
+    out_worker: *mut u64,
+    out_provider: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let (provider, bridge) = provider::provider();
+            let init = json::worker_init(input(init, init_len)?, bridge)?;
+            require(out_worker)?;
+            require(out_provider)?;
+            let worker = {
+                let _runtime = RUNTIME.enter();
+                AnonRpcWorker::new(init)
+            };
+            out_provider.write(handles::insert(Object::Provider(provider)));
+            output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// Start a worker from `bundle_len` bytes of bundle at `bundle`, whose
+/// keccak256 hash is its identity, and return at once.
+///
+/// `init` is `init_len` bytes of JSON: `{"config": ..., "storage_dir": ...,
+/// "allow_private_networks": false}`, as for `anon_rpc_worker_new` and with
+/// every field optional. On success `*out_worker` receives a worker handle,
+/// freed with `anon_rpc_worker_free`. Safe from any thread.
+///
+/// # Safety
+///
+/// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+/// likewise for `init_len`; `out_worker` is valid for writes; `out_error`
+/// is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_worker_from_bundle(
+    bundle: *const u8,
+    bundle_len: usize,
+    init: *const u8,
+    init_len: usize,
+    out_worker: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let init = json::bundle_init(input(init, init_len)?)?;
+            let bundle = input(bundle, bundle_len)?.to_vec();
+            require(out_worker)?;
+            let worker = {
+                let _runtime = RUNTIME.enter();
+                AnonRpcWorker::from_bundle(bundle, init)
+            };
+            output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// Start waiting for the worker's next RPC request. `*out_operation`
+/// receives an operation handle whose result is `{"id": 1, "method": ...,
+/// "params": ...}`; the caller frees it with `anon_rpc_operation_free`. The
+/// operation fails with `closed` once the worker no longer reads through
+/// the provider: after it has its bundle, or once it closes. Safe from any
+/// thread.
+///
+/// # Safety
+///
+/// `out_operation` is valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_provider_next(
+    provider: u64,
+    out_operation: *mut u64,
+) -> AnonRpcStatus {
+    // SAFETY: no output buffer.
+    unsafe {
+        export(ptr::null_mut(), || {
+            let provider = handles::get(provider, handles::provider)?;
+            require(out_operation)?;
+            let operation = Operation::start(async move { provider.next().await });
+            start(operation, out_operation)
+        })
+    }
+}
+
+/// Answer request `id` with `response_len` bytes of JSON at `response`:
+/// `{"result": ...}`, the JSON-RPC result, or `{"error": message}`, which
+/// fails the worker's read with `network-error`. Answering a request the
+/// worker has stopped waiting for succeeds; answering an id never issued,
+/// or twice, fails with `unsupported`. Safe from any thread.
+///
+/// # Safety
+///
+/// `response` is null or valid for reads of `response_len` bytes;
+/// `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_provider_respond(
+    provider: u64,
+    id: u64,
+    response: *const u8,
+    response_len: usize,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let provider = handles::get(provider, handles::provider)?;
+            let response = json::provider_response(input(response, response_len)?)?;
+            provider.respond(id, response)?;
+            Ok(())
+        })
+    }
+}
+
+/// Free the provider handle. Requests outstanding and later fail with
+/// `network-error`, which fails a worker still reading its specifier, and
+/// waits for the next request fail with `closed`. Safe from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn anon_rpc_provider_free(provider: u64) -> AnonRpcStatus {
+    // SAFETY: no output buffer.
+    unsafe {
+        export(ptr::null_mut(), || {
+            handles::remove(provider, handles::provider)?.free();
+            Ok(())
         })
     }
 }

@@ -132,6 +132,88 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
                                   uint64_t *out_worker,
                                   struct AnonRpcBuffer *out_error);
 
+// Start a worker from its specifier contract and return at once. The
+// worker reads the contract's `workerHash()` and `workerResolvers()`
+// through an RPC provider the caller fulfils, fetches the bundle with that
+// hash, and runs it in a sandbox.
+//
+// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
+// ..., "storage_dir": ..., "allow_private_networks": false}`, where only
+// `address` is required. An absent `config` delivers `undefined`. A config
+// value is JSON whose strings, numbers, booleans, `null` and arrays stand
+// for themselves, and whose objects are tags: `{"bytes": base64}` for bytes
+// and `{"map": [[key, value], ...]}` for a map.
+//
+// On success `*out_worker` receives a worker handle, freed with
+// `anon_rpc_worker_free`, and `*out_provider` a provider handle, freed with
+// `anon_rpc_provider_free`. The caller serves the provider by waiting for
+// each request with `anon_rpc_provider_next` and answering it with
+// `anon_rpc_provider_respond`. Safe from any thread.
+//
+// # Safety
+//
+// `init` is null or valid for reads of `init_len` bytes; `out_worker` and
+// `out_provider` are valid for writes; `out_error` is null or valid for
+// writes.
+AnonRpcStatus anon_rpc_worker_new(const uint8_t *init,
+                                  size_t init_len,
+                                  uint64_t *out_worker,
+                                  uint64_t *out_provider,
+                                  struct AnonRpcBuffer *out_error);
+
+// Start a worker from `bundle_len` bytes of bundle at `bundle`, whose
+// keccak256 hash is its identity, and return at once.
+//
+// `init` is `init_len` bytes of JSON: `{"config": ..., "storage_dir": ...,
+// "allow_private_networks": false}`, as for `anon_rpc_worker_new` and with
+// every field optional. On success `*out_worker` receives a worker handle,
+// freed with `anon_rpc_worker_free`. Safe from any thread.
+//
+// # Safety
+//
+// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+// likewise for `init_len`; `out_worker` is valid for writes; `out_error`
+// is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_from_bundle(const uint8_t *bundle,
+                                          size_t bundle_len,
+                                          const uint8_t *init,
+                                          size_t init_len,
+                                          uint64_t *out_worker,
+                                          struct AnonRpcBuffer *out_error);
+
+// Start waiting for the worker's next RPC request. `*out_operation`
+// receives an operation handle whose result is `{"id": 1, "method": ...,
+// "params": ...}`; the caller frees it with `anon_rpc_operation_free`. The
+// operation fails with `closed` once the worker no longer reads through
+// the provider: after it has its bundle, or once it closes. Safe from any
+// thread.
+//
+// # Safety
+//
+// `out_operation` is valid for writes.
+AnonRpcStatus anon_rpc_provider_next(uint64_t provider, uint64_t *out_operation);
+
+// Answer request `id` with `response_len` bytes of JSON at `response`:
+// `{"result": ...}`, the JSON-RPC result, or `{"error": message}`, which
+// fails the worker's read with `network-error`. Answering a request the
+// worker has stopped waiting for succeeds; answering an id never issued,
+// or twice, fails with `unsupported`. Safe from any thread.
+//
+// # Safety
+//
+// `response` is null or valid for reads of `response_len` bytes;
+// `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_provider_respond(uint64_t provider,
+                                        uint64_t id,
+                                        const uint8_t *response,
+                                        size_t response_len,
+                                        struct AnonRpcBuffer *out_error);
+
+// Free the provider handle. Requests outstanding and later fail with
+// `network-error`, which fails a worker still reading its specifier, and
+// waits for the next request fail with `closed`. Safe from any thread.
+AnonRpcStatus anon_rpc_provider_free(uint64_t provider);
+
 // Start waiting for the worker to be ready. `*out_operation` receives an
 // operation handle whose result is `null`; the caller frees it with
 // `anon_rpc_operation_free`. Safe from any thread.

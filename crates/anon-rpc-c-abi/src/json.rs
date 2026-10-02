@@ -2,9 +2,13 @@
 
 use std::sync::Arc;
 
-use anon_rpc::{Body, TorConfig};
-use anon_rpc_wire::{LogEntry, RequestHead, ResponseHead, TorInit, parse};
+use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
+use anon_rpc_wire::{
+    LogEntry, ProviderRequest, ProviderResponse, RequestHead, ResponseHead, SpecifierInit, TorInit,
+    WorkerSettings, parse,
+};
 use http::Request;
+use serde_json::Value;
 
 use crate::{
     error::AbiError,
@@ -14,6 +18,21 @@ use crate::{
 
 pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     Ok(parse::<TorInit>(bytes, "Tor configuration")?.config())
+}
+
+pub(crate) fn worker_init(
+    bytes: &[u8],
+    provider: Arc<dyn RpcProvider>,
+) -> Result<WorkerInit, AbiError> {
+    Ok(parse::<SpecifierInit>(bytes, "worker init")?.worker_init(provider)?)
+}
+
+pub(crate) fn bundle_init(bytes: &[u8]) -> Result<BundleInit, AbiError> {
+    Ok(parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?)
+}
+
+pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, AbiError> {
+    Ok(parse::<ProviderResponse>(bytes, "provider response")?.into_result())
 }
 
 pub(crate) fn request(head: &[u8], body: Body) -> Result<Request<Body>, AbiError> {
@@ -29,6 +48,9 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
             let (parts, body) = response.into_parts();
             let body = insert(Object::Body(Arc::new(ResponseBody::new(body))));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
+        }
+        Done::ProviderRequest { id, method, params } => {
+            anon_rpc_wire::render(&ProviderRequest { id, method, params })
         }
     }
 }
