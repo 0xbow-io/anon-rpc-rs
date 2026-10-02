@@ -1,7 +1,9 @@
 // `@0xbow-io/anon-rpc-rs-node`: the browser harness's `AnonRpcWorker` API over the
 // `anon-rpc` crate's embedded worker host and native Tor client.
 
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import type * as Binding from "../native/binding.js";
 
 import {
@@ -19,7 +21,32 @@ import {
 export { ErrorCode } from "./error-code.g.js";
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g.js";
 
-const binding: typeof Binding = createRequire(import.meta.url)("../native/anon-rpc-node.node");
+/** The platforms with a native add-on, as napi-rs names them. */
+const PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc"];
+
+/** This process's platform, as napi-rs names it. */
+function platform(): string {
+  if (process.platform === "linux") {
+    const report = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
+    return `linux-${process.arch}-${report.header?.glibcVersionRuntime ? "gnu" : "musl"}`;
+  }
+  return process.platform === "win32" ? `win32-${process.arch}-msvc` : `${process.platform}-${process.arch}`;
+}
+
+/** The add-on: the in-repo build when present, else the platform package. */
+function loadBinding(): typeof Binding {
+  const name = platform();
+  if (!PLATFORMS.includes(name)) {
+    throw new Error(
+      `@0xbow-io/anon-rpc-rs-node has no native add-on for ${name}; supported platforms: ${PLATFORMS.join(", ")}`,
+    );
+  }
+  const require = createRequire(import.meta.url);
+  const local = fileURLToPath(new URL(`../native/anon-rpc-node.${name}.node`, import.meta.url));
+  return require(existsSync(local) ? local : `@0xbow-io/anon-rpc-rs-node-${name}`);
+}
+
+const binding = loadBinding();
 
 /** Minimal EIP-1193 provider: enough to read a specifier contract. */
 export type RpcProvider = {

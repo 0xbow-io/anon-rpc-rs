@@ -1,0 +1,27 @@
+{
+  "name": "@0xbow-io/anon-rpc-rs-node-darwin-x64",
+  "version": "0.1.0",
+  "cpu": [
+    "x64"
+  ],
+  "main": "anon-rpc-node.darwin-x64.node",
+  "files": [
+    "anon-rpc-node.darwin-x64.node"
+  ],
+  "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
+    "directory": "packages/node"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "os": [
+    "darwin"
+  ]
+}

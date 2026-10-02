@@ -21,14 +21,33 @@
     },
     "./package.json": "./package.json"
   },
+  "files": [
+    "dist"
+  ],
   "napi": {
-    "binaryName": "anon-rpc-node"
+    "binaryName": "anon-rpc-node",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc"
+    ]
   },
   "scripts": {
-    "build": "napi build --release --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
-    "build:debug": "napi build --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
+    "build": "napi build --platform --no-js --release --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts",
+    "postbuild": "tsc -p tsconfig.json",
+    "build:debug": "napi build --platform --no-js --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test --noEmit",
-    "test": "npm run build:debug && tsc -p test --noEmit && node --test --test-concurrency=1 test/*.test.ts"
+    "test": "npm run build:debug && npm run test:built",
+    "test:built": "tsc -p test --noEmit && node --test --test-concurrency=1 test/*.test.ts"
+  },
+  "optionalDependencies": {
+    "@0xbow-io/anon-rpc-rs-node-darwin-arm64": "0.1.0",
+    "@0xbow-io/anon-rpc-rs-node-darwin-x64": "0.1.0",
+    "@0xbow-io/anon-rpc-rs-node-linux-x64-gnu": "0.1.0",
+    "@0xbow-io/anon-rpc-rs-node-linux-arm64-gnu": "0.1.0",
+    "@0xbow-io/anon-rpc-rs-node-win32-x64-msvc": "0.1.0"
   },
   "devDependencies": {
     "@napi-rs/cli": "3.10.5",

@@ -4,16 +4,31 @@ Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's 
 
 Requires Node 24.
 
+## Install
+
+The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+
+```ini
+@0xbow-io:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+```sh
+npm install @0xbow-io/anon-rpc-rs-node
+```
+
+The native add-on comes prebuilt in a platform package that npm installs alongside, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, Linux with musl included, importing the package throws an `Error` naming the platform.
+
 ## Building the add-on
 
-The package builds its add-on for the host it runs on. Building needs the Rust toolchain that `rust-toolchain.toml` pins:
+A checkout builds the add-on for its own host, with the Rust toolchain that `rust-toolchain.toml` pins, and then loads that build instead of a platform package:
 
 ```sh
 npm --prefix packages/node install
 npm --prefix packages/node run build
 ```
 
-Then depend on `packages/node` as a local package.
+`npm run build -- --target <triple>` builds for one of the other targets that `napi.targets` in `package.json` lists.
 
 ## Quick start
 
