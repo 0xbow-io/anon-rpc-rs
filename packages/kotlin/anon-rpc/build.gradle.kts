@@ -9,12 +9,27 @@ val cargoTarget = repositoryRoot.resolve("target")
 val cAbiInclude = repositoryRoot.resolve("crates/anon-rpc-c-abi/include")
 
 // The Rust target of each Android ABI the library supports.
-val rustTargets = mapOf(
+val supportedRustTargets = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
     "armeabi-v7a" to "armv7-linux-androideabi",
     "x86" to "i686-linux-android",
     "x86_64" to "x86_64-linux-android",
 )
+
+// The ABIs to build: all of them, or those a React Native app names in its
+// `reactNativeArchitectures` property, as `-PreactNativeArchitectures=x86_64`.
+val rustTargets: Map<String, String> =
+    (findProperty("reactNativeArchitectures") as String?)
+        ?.split(",")
+        ?.map(String::trim)
+        ?.let { abis ->
+            supportedRustTargets.filterKeys(abis::contains).ifEmpty {
+                throw GradleException(
+                    "reactNativeArchitectures names none of the ABIs anon-rpc supports: ${supportedRustTargets.keys}",
+                )
+            }
+        }
+        ?: supportedRustTargets
 
 android {
     namespace = "io.anonrpc"
