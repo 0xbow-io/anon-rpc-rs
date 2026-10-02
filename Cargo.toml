@@ -22,3 +22,42 @@ arti-client = { path = "third_party/arti-client" }
 # bootstrap takes about ten times as long.
 [profile.dev.package."*"]
 opt-level = 1
+
+# Whole-program optimization: a bootstrap spends less CPU time on the
+# directory, and the native library is about a fifth smaller.
+[profile.release]
+lto = true
+codegen-units = 1
+# Optimize for size, except where a bootstrap and a worker spend their
+# CPU time: Tor directory parsing and validation, its signature checks,
+# SQLite, and the QuickJS guest interpreter. At `z` throughout, a warm
+# bootstrap and a CPU-bound guest entry take twice as long; at the default
+# throughout, the library is a quarter larger.
+opt-level = "z"
+
+[profile.release.package]
+tor-netdoc = { opt-level = 3 }
+tor-dirmgr = { opt-level = 3 }
+tor-llcrypto = { opt-level = 3 }
+tor-cert = { opt-level = 3 }
+tor-checkable = { opt-level = 3 }
+tor-consdiff = { opt-level = 3 }
+tor-bytes = { opt-level = 3 }
+curve25519-dalek = { opt-level = 3 }
+ed25519-dalek = { opt-level = 3 }
+rsa = { opt-level = 3 }
+num-bigint-dig = { opt-level = 3 }
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+sha3 = { opt-level = 3 }
+digest = { opt-level = 3 }
+keccak = { opt-level = 3 }
+base64ct = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+regex-syntax = { opt-level = 3 }
+rusqlite = { opt-level = 3 }
+libsqlite3-sys = { opt-level = 3 }
+rquickjs = { opt-level = 3 }
+rquickjs-core = { opt-level = 3 }
+rquickjs-sys = { opt-level = 3 }
