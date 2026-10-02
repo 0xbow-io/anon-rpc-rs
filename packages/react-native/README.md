@@ -92,3 +92,5 @@ node check.mjs ios ios/build/DerivedData/Build/Products/Debug-iphonesimulator/An
 (cd android && ./gradlew :app:assembleDebug)
 node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk <emulator serial>
 ```
+
+The case that fetches over the live Tor network runs only with `ANON_RPC_LIVE=1` in the environment of `check.mjs`.

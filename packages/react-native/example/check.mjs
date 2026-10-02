@@ -4,6 +4,8 @@
 //   node check.mjs ios <app path> <simulator id>
 //   node check.mjs android <apk path> <emulator serial>
 //
+// The case that needs the live Tor network runs only with ANON_RPC_LIVE=1.
+//
 // Serves the guest bundle and the local endpoints on port 8765, starts Metro
 // for the debug build, installs the app fresh, launches it, and waits for its
 // report.
@@ -13,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const [platform, app, device] = process.argv.slice(2);
+const live = process.env.ANON_RPC_LIVE === "1";
 const bundleId = "io.anonrpc.example";
 const fixture = (name) => readFileSync(new URL(`../../../crates/anon-rpc/src/tests/fixtures/${name}`, import.meta.url));
 const fixtures = Object.fromEntries(
@@ -57,6 +60,8 @@ const server = createServer((request, response) => {
   switch (request.url) {
     case "/hello":
       return response.end("hello");
+    case "/live":
+      return response.end(live ? "1" : "0");
     case "/report": {
       let body = "";
       request.on("data", (chunk) => (body += chunk));

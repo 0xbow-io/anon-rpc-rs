@@ -201,6 +201,10 @@ const cases: [string, () => Promise<string>][] = [
       return JSON.stringify(entry.args);
     },
   ],
+];
+
+/** The cases that need the live Tor network, which run when `check.mjs` is live. */
+const liveCases: [string, () => Promise<string>][] = [
   [
     "native Tor answers IsTor",
     async () => {
@@ -224,7 +228,8 @@ export default function App() {
   useEffect(() => {
     (async () => {
       const done: Result[] = [];
-      for (const [name, run] of cases) {
+      const live = (await fixture("live")) === "1";
+      for (const [name, run] of live ? [...cases, ...liveCases] : cases) {
         try {
           done.push({ name, ok: true, detail: await run() });
         } catch (error) {
