@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Line tables keep file and line numbers in panics and backtraces and drop
+# the rest of the debug info, which shrinks the test binaries, their link
+# time and the cached target directory.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
