@@ -19,3 +19,4 @@ its JavaScript browser harness, and adds a native host written in Rust.
 - [crates/anon-rpc](crates/anon-rpc/) — a Rust crate that sends a client's HTTP requests over a native Arti Tor client.
 - [packages/swift](packages/swift/) — `AnonRpc`, the Swift package for iOS and macOS apps.
 - [packages/kotlin](packages/kotlin/) — `io.anonrpc:anon-rpc`, the Android library.
+- [packages/flutter](packages/flutter/) — `anon_rpc`, the Dart package for Flutter apps on iOS, Android and macOS.

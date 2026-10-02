@@ -1,6 +1,7 @@
 //! Each lane's types and codecs for the wire, rendered from
 //! `anon_rpc_wire::catalog`.
 
+pub mod dart;
 pub mod kotlin;
 pub mod swift;
 
@@ -98,4 +99,15 @@ pub fn union_holds_json(union: &Union) -> bool {
         .variants
         .iter()
         .any(|variant| matches!(variant.form, Form::Json(_)))
+}
+
+/// Whether every alternative of a union is a tag object, so that its JSON
+/// form is an object of one field.
+pub fn tags_only(union: &Union) -> bool {
+    union.variants.iter().all(|variant| {
+        matches!(
+            variant.form,
+            Form::Unit(_) | Form::Bytes(_) | Form::Entries(_) | Form::Text(_) | Form::Json(_)
+        )
+    })
 }

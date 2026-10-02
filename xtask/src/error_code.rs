@@ -87,3 +87,40 @@ pub fn kotlin() -> String {
     out.push_str("            else -> INTERNAL_ERROR\n        }\n    }\n}\n");
     out
 }
+
+pub fn dart() -> String {
+    let mut out = format!(
+        "{NOTICE}\n\n\
+         /// Why an operation failed: an error code of the anon-rpc specification, §12.\n\
+         ///\n\
+         /// Branch on the code; an error's message is diagnostic only.\n\
+         enum ErrorCode {{\n"
+    );
+    let codes = error_codes();
+    for (i, code) in codes.iter().enumerate() {
+        let code = code.as_str();
+        let end = if i + 1 == codes.len() { ";" } else { "," };
+        let _ = writeln!(out, "  /// `{code}`\n  {}('{code}'){end}", camel(code));
+    }
+    out.push_str(
+        "\n  const ErrorCode(this.code);\n\n  \
+         /// The code as the specification spells it.\n  \
+         final String code;\n\n  \
+         /// The code spelled [code], or null for one this version does not know.\n  \
+         static ErrorCode? fromCode(String code) {\n    \
+         for (final value in values) {\n      \
+         if (value.code == code) return value;\n    \
+         }\n    \
+         return null;\n  \
+         }\n\
+         }\n\n\
+         /// The code a status of the C ABI reports; [ErrorCode.internalError] for a\n\
+         /// status this version does not know. The package does not export it.\n\
+         ErrorCode errorCodeOfStatus(int status) => switch (status) {\n",
+    );
+    for (i, code) in codes.iter().enumerate() {
+        let _ = writeln!(out, "  {} => ErrorCode.{},", i + 1, camel(code.as_str()));
+    }
+    out.push_str("  _ => ErrorCode.internalError,\n};\n");
+    out
+}

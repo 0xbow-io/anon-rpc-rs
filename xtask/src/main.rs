@@ -38,8 +38,10 @@ fn main() -> ExitCode {
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
+    let bindings = ffi::dart_bindings(root, &header)?;
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
+        ("packages/flutter/lib/src/bindings.g.dart", bindings),
         (
             "packages/swift/Sources/AnonRpc/Generated/ErrorCode.swift",
             error_code::swift(),
@@ -64,6 +66,11 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             "packages/kotlin/anon-rpc/src/main/cpp/anon_rpc_jni.c",
             jni::c_adapter(),
         ),
+        (
+            "packages/flutter/lib/src/error_code.g.dart",
+            error_code::dart(),
+        ),
+        ("packages/flutter/lib/src/wire.g.dart", wire::dart::render()),
     ];
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {

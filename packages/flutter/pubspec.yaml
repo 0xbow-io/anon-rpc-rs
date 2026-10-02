@@ -1,0 +1,24 @@
+name: anon_rpc
+description: Anonymized HTTP for Flutter apps over the anon-rpc native library, with a package:http client.
+version: 0.1.0
+repository: https://github.com/0xbow-io/anon-rpc-rs
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  code_assets: ^1.2.1
+  ffi: ^2.2.0
+  flutter:
+    sdk: flutter
+  hooks: ^2.0.2
+  http: ^1.6.0
+  path_provider: ^2.1.6
+
+dev_dependencies:
+  ffigen: ^20.1.1
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

@@ -123,11 +123,12 @@ jobs:
       # JNI adapter. The device and live tests run in tor-live.yml.
       - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
 
-  # Every generated file is committed: the C header, each lane's error
-  # codes and wire codec, the JNI adapter, and the worker fixtures and their
-  # manifest. The fixtures come from the impl/ workers' builds.
+  # Every generated file is committed: the C header and the Dart FFI
+  # bindings, each lane's error codes and wire codec, the JNI adapter, and
+  # the worker fixtures and their manifest. The bindings come from ffigen
+  # through Flutter and the fixtures from the impl/ workers' builds.
   generated:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -138,8 +139,35 @@ jobs:
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+
       - uses: Swatinem/rust-cache@v2
 
       - run: npm --prefix impl ci
 
+      - run: flutter pub get
+        working-directory: packages/flutter
+
       - run: cargo xtask generate --check
+
+  flutter:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: flutter pub get
+        working-directory: packages/flutter
+
+      # The build hook compiles the C ABI for the host; the tests run
+      # against it.
+      - run: flutter test
+        working-directory: packages/flutter
