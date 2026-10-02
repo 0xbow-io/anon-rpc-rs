@@ -194,6 +194,11 @@ struct ClientShared<R: Runtime> {
     /// path expansions. If we added our own variables, it would introduce an inconsistency where
     /// paths expanded by the `TorClientConfig` would expand differently than when expanded by us.
     path_resolver: Arc<tor_config_path::CfgPathResolver>,
+
+    /// The fatal error found by the protocol-recommendation monitor, if any.
+    ///
+    /// Once it is set, every later bootstrap or connection attempt fails with it.
+    software_fatal: Arc<std::sync::OnceLock<ErrorDetail>>,
 }
 
 /// A typestate object holding the parts of the client state that we may or may not have
@@ -1059,6 +1064,7 @@ impl<R: Runtime> TorClient<R> {
             #[cfg(feature = "onion-service-service")]
             state_directory,
             path_resolver,
+            software_fatal: Default::default(),
         });
 
         Ok(Arc::new(TorClient {
@@ -1256,34 +1262,22 @@ impl<R: Runtime> RunningInner<R> {
         let dir_status = dirmgr.bootstrap_events();
         let skew_status = circmgr.skew_events();
 
-        let rtclone = runtime.clone();
+        let software_fatal = Arc::clone(&client.software_fatal);
 
         // TODO: It might be a good idea to check this earlier, in `create_impl`,
         // when we have only the DirMgrStore.
         // But if we do that we need to add a method to DirMgrStore
         // to look at the protocol recommentations.
-        #[allow(clippy::print_stderr)]
         crate::protostatus::enforce_protocol_recommendations(
             &runtime,
             Arc::clone(&dirmgr),
             crate::software_release_date(),
             crate::supported_protocols(),
-            // TODO #1932: It would be nice to have a cleaner shutdown mechanism here,
-            // but that will take some work.
-            |fatal| async move {
-                use tor_error::ErrorReport as _;
-                // We already logged this error, but let's tell stderr too.
-                eprintln!(
-                    "Shutting down because of unsupported software version.\nError was:\n{}",
-                    fatal.report(),
-                );
-                if let Some(hint) = crate::err::Error::from(fatal).hint() {
-                    eprintln!("{}", hint);
-                }
-                // Give the tracing module a while to flush everything, since it has no built-in
-                // flush function.
-                rtclone.sleep(std::time::Duration::new(5, 0)).await;
-                std::process::exit(1);
+            // TODO #1932: Record the error rather than exiting the process: the
+            // monitor has already logged it, and every later bootstrap or
+            // connection attempt on this client fails with it.
+            move |fatal| async move {
+                let _ = software_fatal.set(fatal);
             },
         )?;
 
@@ -2325,6 +2319,8 @@ impl<R: Runtime> ClientShared<R> {
         // This is a futures::lock::Mutex, so it's okay to await while we hold it.
         let _bootstrap_lock = self.bootstrap_in_progress.lock().await;
 
+        self.check_software_fatal()?;
+
         let running = self.instantiate_running_inner(self.inner.lock().expect("lock poisoned"))?;
 
         // Make sure we have a bridge descriptor manager, which is active iff required
@@ -2427,11 +2423,20 @@ impl<R: Runtime> ClientShared<R> {
 
     /// If we are currently bootstrapping or running, return a [`RunningInner`].
     fn running_inner(&self, action: &'static str) -> StdResult<Arc<RunningInner<R>>, ErrorDetail> {
+        self.check_software_fatal()?;
         let guard = self.inner.lock().expect("Lock poisoned");
         match &*guard {
             Inner::NotConstructed(_) => Err(ErrorDetail::BootstrapRequired { action }),
             Inner::Running(running_inner) => Ok(Arc::clone(running_inner)),
             Inner::Poisoned(e) => Err(e.as_ref().clone()),
+        }
+    }
+
+    /// Fail with the error the protocol-recommendation monitor found fatal, if any.
+    fn check_software_fatal(&self) -> StdResult<(), ErrorDetail> {
+        match self.software_fatal.get() {
+            Some(fatal) => Err(fatal.clone()),
+            None => Ok(()),
         }
     }
 
