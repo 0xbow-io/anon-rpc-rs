@@ -1,0 +1,108 @@
+//! The command line.
+
+use std::path::PathBuf;
+
+use alloy::primitives::Address;
+use clap::{ArgGroup, Args, Parser, Subcommand};
+
+const AFTER_HELP: &str = "\
+Settings: --rpc-url (else RPC_URL), --chain-id (else CHAIN_ID) and PRIVATE_KEY
+come from flags, then the environment, then the --env-file (default ./.env
+when present).
+
+Exit codes:
+  0  success
+  2  usage or configuration
+  3  resolver check
+  4  chain or transaction
+  1  anything else";
+
+/// Publish and manage anon-rpc worker specifier contracts (SPEC.md §4).
+#[derive(Parser)]
+#[command(name = "anon-rpc-specifier", version, after_help = AFTER_HELP)]
+pub struct Cli {
+    /// Print exactly one JSON object on stdout.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// The chain's JSON-RPC endpoint [env: RPC_URL].
+    #[arg(long, global = true, value_name = "URL")]
+    pub rpc_url: Option<String>,
+    /// A dotenv file of settings [default: ./.env when present].
+    #[arg(long, global = true, value_name = "PATH")]
+    pub env_file: Option<PathBuf>,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Print a bundle's keccak256 hash.
+    Hash { bundle: PathBuf },
+    /// Check that each resolver serves the bundle's bytes.
+    #[command(group(ArgGroup::new("source").required(true).args(["bundle", "address"])))]
+    CheckResolvers {
+        #[arg(long, value_name = "PATH", requires = "resolver")]
+        bundle: Option<PathBuf>,
+        #[arg(long = "resolver", value_name = "RESOLVER", requires = "bundle")]
+        resolver: Vec<String>,
+        /// Check the resolvers of the specifier at this address.
+        #[arg(long, value_name = "SPECIFIER")]
+        address: Option<Address>,
+    },
+    /// Print a specifier's hash, resolvers and owner.
+    Read { address: Address },
+    /// Deploy a specifier pinning a bundle.
+    Deploy {
+        #[command(flatten)]
+        worker: Worker,
+        #[command(flatten)]
+        tx: Tx,
+    },
+    /// Point a specifier at a new bundle and resolvers.
+    SetWorker {
+        address: Address,
+        #[command(flatten)]
+        worker: Worker,
+        #[command(flatten)]
+        tx: Tx,
+    },
+    /// Hand a specifier to a new owner.
+    TransferOwnership {
+        address: Address,
+        new_owner: Address,
+        #[command(flatten)]
+        tx: Tx,
+    },
+    /// Freeze a specifier forever by giving up its ownership.
+    Renounce {
+        address: Address,
+        /// Confirm that the specifier can never change again.
+        #[arg(long)]
+        irreversible: bool,
+        #[command(flatten)]
+        tx: Tx,
+    },
+}
+
+#[derive(Args)]
+pub struct Worker {
+    #[arg(long, value_name = "PATH")]
+    pub bundle: PathBuf,
+    #[arg(long = "resolver", value_name = "RESOLVER", required = true)]
+    pub resolver: Vec<String>,
+    #[arg(long)]
+    pub skip_resolver_check: bool,
+}
+
+#[derive(Args)]
+pub struct Tx {
+    /// The chain the transaction is for [env: CHAIN_ID].
+    #[arg(long, value_name = "ID")]
+    pub chain_id: Option<u64>,
+    /// Run every check and report the plan without sending anything.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// The sender of a dry run without PRIVATE_KEY.
+    #[arg(long, value_name = "ADDRESS", requires = "dry_run")]
+    pub from: Option<Address>,
+}

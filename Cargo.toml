@@ -4,6 +4,7 @@ members = [
     "crates/anon-rpc",
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-node",
+    "crates/anon-rpc-specifier",
     "crates/anon-rpc-wire",
     "xtask",
 ]

@@ -138,8 +138,9 @@ jobs:
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
   # impl/ type and protocol copies, the worker fixtures and their manifest,
-  # and the package versions. The bindings come from ffigen through Flutter
-  # and the fixtures from the impl/ workers' builds.
+  # the specifier contract's artifact, and the package versions. The
+  # bindings come from ffigen through Flutter and the fixtures from the
+  # impl/ workers' builds.
   generated:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -155,6 +156,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.5
+
+      # forge builds the specifier contract's artifact.
+      - uses: foundry-rs/foundry-toolchain@v1
 
       - uses: Swatinem/rust-cache@v2
 

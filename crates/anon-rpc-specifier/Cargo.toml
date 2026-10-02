@@ -1,0 +1,22 @@
+[package]
+name = "anon-rpc-specifier"
+version.workspace = true
+description = "Publish and manage anon-rpc worker specifier contracts"
+readme = "README.md"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+alloy = { version = "2", default-features = false, features = ["std", "json-rpc", "network", "providers", "rpc-types", "signer-local", "sol-types"] }
+anon-rpc = { path = "../anon-rpc", default-features = false }
+clap = { version = "4", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tower = "0.5"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod contract;
 mod copies;
 mod error_code;
 mod ffi;
@@ -95,6 +96,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     }
     outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
     outputs.extend(built);
+    outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)?));
     for path in version::MANIFESTS {

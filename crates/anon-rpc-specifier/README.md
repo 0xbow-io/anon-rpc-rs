@@ -1,0 +1,67 @@
+# anon-rpc-specifier
+
+Publish and manage the on-chain half of [SPEC.md §4](../../SPEC.md): `WorkerSpecifier`, a contract that pins a worker bundle by keccak256 hash and lists resolvers that serve it. One binary hashes bundles, checks resolvers, and deploys and updates specifiers. It needs neither Node, Foundry nor a Tor client.
+
+Every command runs unattended: nothing reads stdin or waits on a prompt. With `--json`, stdout carries exactly one JSON object.
+
+## Install
+
+With the Rust toolchain:
+
+```sh
+cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
+```
+
+## Trust model
+
+The contract is fully owner-updatable, so one stable address can track worker versions. The owner key is therefore the supply chain of every host pinned to that address. Guard it accordingly, and `renounce` to freeze the current worker forever.
+
+## Settings
+
+| Setting | Flag | Variable |
+| --- | --- | --- |
+| JSON-RPC endpoint | `--rpc-url` | `RPC_URL` |
+| Chain the transaction is for | `--chain-id` | `CHAIN_ID` |
+| Signing key | | `PRIVATE_KEY` |
+
+A flag beats the environment, which beats the dotenv file: `--env-file <path>`, or `./.env` when it exists. The file holds `KEY=value` lines with uppercase keys; `#` starts a comment at the start of a line or after whitespace, and a single- or double-quoted value keeps its `#`. A variable set but empty counts as unset. No output contains `PRIVATE_KEY`.
+
+## Commands
+
+Addresses print checksummed, hashes as `0x`-prefixed hex, and wei amounts as decimal strings.
+
+- `hash <bundle>`: the bundle's keccak256. Result: `hash`, `bytes`.
+- `check-resolvers --bundle <path> --resolver <r>...` or `check-resolvers --address <specifier>`: fetches each resolver (`http:`, `https:` or `kps:`, up to 64 MiB) and compares its bytes with the bundle's hash or the specifier's `workerHash()`, up to 4 attempts 3 seconds apart. Result: `hash`, `resolvers` (one verdict per resolver: `resolver`, `ok`, `attempts`, and `error` when it failed), and `address` with `--address`.
+- `read <address>`: result `address`, `hash`, `resolvers`, `owner`.
+- `deploy --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then deploys. Result: `address`, `transaction`, `chainId`, `owner`, `hash`, `resolvers`, `resolverCheck` (the verdicts, or `"skipped"`).
+- `set-worker <address> --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then points the specifier at the bundle. Result: `address`, `transaction`, `hash`, `resolvers`, `resolverCheck`.
+- `transfer-ownership <address> <new-owner>`: refuses the zero address. Result: `address`, `transaction`, `owner`.
+- `renounce <address> --irreversible`: freezes the specifier; refused without `--irreversible`. Result: `address`, `transaction`, `owner` (the zero address).
+
+Every command that sends a transaction requires `--chain-id` and fails when the endpoint serves another chain, checks that the sender's balance covers the estimated cost, waits up to 5 minutes for the receipt, and reads the contract back afterwards.
+
+Every state-changing command takes `--dry-run`, which runs every check that does not depend on a withheld step and sends nothing. Its result has `dryRun: true`, `chainId`, `sender`, `transaction` (the plan: `from`, `to`, `gas`, `feePerGas`, `estimatedCost`, `balance`) and `deferred`, the checks that need the withheld step: the read-back. The sender is `PRIVATE_KEY`'s address, or `--from <address>` in a dry run without a key.
+
+## Errors and exit codes
+
+With `--json`, a failure prints `{"error": {"kind", "message"}}`, plus `result` when the command completed part of its work, such as the per-resolver verdicts or a deployment.
+
+| Exit | Kinds | Meaning |
+| --- | --- | --- |
+| 0 | | success |
+| 2 | `usage`, `config` | invalid command line, missing or wrong setting, chain id mismatch |
+| 3 | `resolver` | a resolver did not serve the bundle's bytes |
+| 4 | `chain`, `transaction`, `readback` | RPC failure, failed estimate or insufficient balance; a reverted or unconfirmed transaction; the contract does not hold what was sent |
+| 1 | `io` | anything else, such as an unreadable bundle |
+
+## The contract
+
+[`contract/`](contract/) is a Foundry project: `forge test --root crates/anon-rpc-specifier/contract`. `contract/artifacts/WorkerSpecifier.json` holds the solc version, the ABI, the creation bytecode and the standard-JSON input this tool deploys; `cargo xtask generate` renders it with `forge build`.
+
+## Tests
+
+```sh
+cargo test -p anon-rpc-specifier
+```
+
+The tests run the binary with an empty `PATH`. The ones that send transactions need Foundry's `anvil` on the test's `PATH`; they skip without it, and fail without it when `CI` is set.
