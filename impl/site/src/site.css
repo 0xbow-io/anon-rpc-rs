@@ -1,183 +1,157 @@
-/* ==========================================================================
-   anon-rpc demo styles
-   Matches the KPS site's design language (which follows the tor-js site):
-   dark-first, violet accent, ambient page glow, gradient headings,
-   Inter + JetBrains Mono, rounded glowing cards. Every rule is scoped to the
-   demo's root, .anon-demo, so none of it reaches the documentation pages
-   around it.
-   ========================================================================== */
-
-.anon-demo {
-  color-scheme: dark;
-
-  /* Surfaces — near-black with a faint violet cast */
-  --bg: #0c0a12;
-  --bg-1: #110e1a;
-  --bg-2: #171320;
-  --bg-3: #1e1930;
-  --surface: rgba(255, 255, 255, 0.03);
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --border: #251f38;
-  --border-strong: #362e52;
-
-  /* Text */
-  --text: #ece9f6;
-  --text-dim: #ada7c4;
-  --text-muted: #756e93;
-
-  /* Brand — violet + supporting hues */
-  --violet: #9d7bff;
-  --violet-bright: #b79dff;
-  --violet-deep: #6d4bd8;
-  --teal: #57d9e0;
-  --pink: #ff79c6;
-  --accent: var(--violet);
-
-  /* Semantic */
-  --ok: #6ee7a8;
-  --warn: #ffd166;
-  --err: #ff6b7d;
-
-  /* Gradients / glow */
-  --grad-brand: linear-gradient(120deg, var(--violet) 0%, var(--pink) 100%);
-  --grad-text: linear-gradient(120deg, #c9b6ff 0%, var(--violet) 45%, var(--teal) 100%);
-  --glow: 0 0 40px -8px rgba(157, 123, 255, 0.55);
-
-  /* Type */
-  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, Menlo, monospace;
-
-  /* Shape */
-  --radius: 14px;
-  --radius-sm: 9px;
-  --radius-lg: 22px;
-  --shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.8);
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
+/* The balance-watcher demo (/demo/). Every rule is scoped to the demo's root,
+   .anon-demo, and takes its colors, type and radii from Vocs's theme variables,
+   so the demo follows the documentation's light and dark themes. */
 
 .anon-demo * { box-sizing: border-box; }
 
-/* A dark panel of its own, so it reads the same in Vocs's light and dark
-   themes. */
-.anon-demo {
-  position: relative;
-  isolation: isolate;
-  border-radius: var(--radius-lg);
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-/* Ambient glow behind the panel's contents */
-.anon-demo::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  z-index: -1;
-  background:
-    radial-gradient(60% 50% at 50% -5%, rgba(109, 75, 216, 0.28), transparent 70%),
-    radial-gradient(40% 40% at 92% 8%, rgba(255, 121, 198, 0.12), transparent 70%),
-    radial-gradient(45% 45% at 5% 30%, rgba(87, 217, 224, 0.08), transparent 70%);
-  pointer-events: none;
-}
-
-.anon-demo a { color: var(--violet-bright); text-decoration: none; }
-.anon-demo a:hover { color: var(--text); }
-
-.anon-demo h1, .anon-demo h2, .anon-demo h3 { line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.5em; font-weight: 700; }
-.anon-demo h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); }
-.anon-demo h3 { font-size: 1.15rem; }
-.anon-demo p { margin: 0 0 1em; color: var(--text-dim); }
-.anon-demo strong { color: var(--text); font-weight: 600; }
-.anon-demo em { color: var(--violet-bright); font-style: normal; }
-
-.anon-demo code, .anon-demo pre { font-family: var(--mono); }
 .anon-demo code {
-  font-size: 0.86em;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.08em 0.4em;
-  color: var(--violet-bright);
+  font-family: var(--vocs-font-mono);
+  font-size: 0.85em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--vocs-radius-sm);
+  background: var(--vocs-background-color-inline-code);
 }
+.anon-demo a { color: var(--vocs-text-color-link); text-decoration: underline; text-underline-offset: 2px; }
+.anon-demo a:hover { color: var(--vocs-text-color-link-hover); }
 
-.anon-demo .gradient-text {
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-
-/* ---- Buttons ------------------------------------------------------------ */
-.anon-demo .btn, .anon-demo .primary, .anon-demo button.primary {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  font: inherit; font-weight: 600; font-size: 0.95rem;
-  padding: 11px 20px;
-  border-radius: var(--radius-sm);
+/* ---- Buttons: Vocs's own button styles, accent and default ---- */
+.anon-demo .btn,
+.anon-demo .primary,
+.anon-demo .ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 18px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: var(--vocs-font-weight-medium);
+  border-radius: var(--vocs-radius-lg);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: transform 0.15s var(--ease), box-shadow 0.2s, background 0.2s, border-color 0.2s, opacity 0.2s;
-  color: #fff;
-  background: var(--grad-brand);
-  /* Span the gradient across the border box so the transparent 1px border
-     shows the true gradient, not a clamped edge colour. */
-  background-origin: border-box;
-  box-shadow: var(--glow);
+  text-decoration: none;
+  transition: background-color 0.15s, opacity 0.15s;
 }
-.anon-demo .btn:hover, .anon-demo .primary:hover { transform: translateY(-2px); color: #fff; }
-.anon-demo .btn:active, .anon-demo .primary:active { transform: translateY(0); }
-.anon-demo .btn:disabled, .anon-demo .primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
-.anon-demo .btn.sm { padding: 8px 15px; font-size: 0.88rem; }
-
-.anon-demo .ghost, .anon-demo button.ghost {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  font: inherit; font-weight: 600; font-size: 0.92rem;
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.15s var(--ease);
+.anon-demo .btn,
+.anon-demo .primary {
+  background: var(--vocs-color-accent);
+  color: var(--vocs-color-accentInvert);
 }
-.anon-demo .ghost:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); border-color: var(--violet-deep); }
-.anon-demo .ghost:disabled { opacity: 0.4; cursor: not-allowed; }
-
-.anon-demo .eyebrow {
-  text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.76rem;
-  font-weight: 700; color: var(--violet); margin-bottom: 10px;
+.anon-demo .btn:hover,
+.anon-demo .primary:hover { opacity: 0.9; color: var(--vocs-color-accentInvert); }
+.anon-demo .ghost {
+  background: var(--vocs-background-color-surface);
+  border-color: var(--vocs-border-color-primary);
+  color: var(--vocs-text-color-heading);
 }
+.anon-demo .ghost:hover { background: var(--vocs-background-color-surfaceTint); }
+.anon-demo .ghost.sm { padding: 5px 12px; font-size: 0.8rem; }
+.anon-demo button:disabled { opacity: 0.45; cursor: not-allowed; }
 
-
-/* ---- Cards -------------------------------------------------------------- */
+/* ---- Sections ---- */
 .anon-demo .card {
-  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 22px;
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: var(--vocs-radius-lg);
+  background: var(--vocs-background-color-surface);
+}
+.anon-demo .card h2 {
+  margin: 0 0 14px;
+  font-size: 1rem;
+  font-weight: var(--vocs-font-weight-semibold);
+  color: var(--vocs-text-color-heading);
 }
 
-
-/* ---- Reduced motion ------------------------------------------------------ */
-@media (prefers-reduced-motion: reduce) {
-  .anon-demo * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+/* ---- Fields ---- */
+.anon-demo .field { margin-bottom: 14px; }
+.anon-demo .field:last-child { margin-bottom: 0; }
+.anon-demo label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+  font-weight: var(--vocs-font-weight-medium);
+  color: var(--vocs-text-color-heading);
 }
+.anon-demo .has-tip { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.anon-demo .row { display: flex; gap: 8px; }
+.anon-demo input,
+.anon-demo textarea,
+.anon-demo select {
+  width: 100%;
+  padding: 8px 11px;
+  font-family: var(--vocs-font-mono);
+  font-size: 0.85rem;
+  color: var(--vocs-text-color-primary);
+  background: var(--vocs-background-color-surface);
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: var(--vocs-radius-md);
+  outline: none;
+}
+.anon-demo select { font-family: var(--vocs-font-sans); cursor: pointer; }
+/* Config is JSON the user may paste or hand-write, so it grows: vertical
+   resize only, since horizontal would break out of the section. */
+.anon-demo textarea { display: block; line-height: 1.5; resize: vertical; min-height: 44px; }
+.anon-demo input::placeholder,
+.anon-demo textarea::placeholder { color: var(--vocs-text-color-muted); }
+.anon-demo input:focus,
+.anon-demo textarea:focus,
+.anon-demo select:focus { border-color: var(--vocs-color-accent); }
+.anon-demo input:disabled,
+.anon-demo textarea:disabled,
+.anon-demo select:disabled { opacity: 0.5; cursor: not-allowed; }
+.anon-demo .field-note { margin: 6px 0 0; font-size: 0.8rem; line-height: 1.5; color: var(--vocs-text-color-secondary); }
+.anon-demo .field-note.warn { color: var(--vocs-color-warning); }
+.anon-demo .hash { font-family: var(--vocs-font-mono); overflow-wrap: anywhere; }
+.anon-demo #copy { flex: none; }
+.anon-demo #toggle { width: 100%; }
 
+/* ---- Status ---- */
+.anon-demo .status { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-top: 14px; }
+.anon-demo .pill {
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-weight: var(--vocs-font-weight-medium);
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid var(--vocs-border-color-note-tint);
+  background: var(--vocs-background-color-note-tint);
+  color: var(--vocs-color-note);
+}
+.anon-demo .pill.boot { color: var(--vocs-color-warning); border-color: var(--vocs-border-color-warning-tint); background: var(--vocs-background-color-warning-tint); }
+.anon-demo .pill.ready { color: var(--vocs-color-info); border-color: var(--vocs-border-color-info-tint); background: var(--vocs-background-color-info-tint); }
+.anon-demo .pill.live { color: var(--vocs-color-success); border-color: var(--vocs-border-color-success-tint); background: var(--vocs-background-color-success-tint); }
+.anon-demo .pill.error { color: var(--vocs-color-destructive); border-color: var(--vocs-border-color-destructive-tint); background: var(--vocs-color-destructive-tint); }
+.anon-demo .status .detail { font-size: 0.85rem; color: var(--vocs-text-color-secondary); }
 
-/* --- §13 log drawer (demo) ------------------------------------------------
-   A fixed bar at the foot of the page that expands into a console. Used by
-   /demo/ to show the worker's §13 log calls next to the page's own events.
-   The collapsed bar carries the latest line, so the drawer advertises that it
-   has something worth opening without being open. */
+/* ---- Balance ---- */
+.anon-demo #balance-card { display: none; text-align: center; }
+.anon-demo #balance {
+  margin: 4px 0 2px;
+  font-size: 2.4rem;
+  font-weight: var(--vocs-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--vocs-text-color-heading);
+  transition: color 0.3s;
+}
+.anon-demo #balance .unit { font-size: 1rem; font-weight: var(--vocs-font-weight-medium); color: var(--vocs-text-color-muted); }
+.anon-demo #balance.flash-up,
+.anon-demo #delta.up { color: var(--vocs-color-success); }
+.anon-demo #balance.flash-down,
+.anon-demo #delta.down { color: var(--vocs-color-destructive); }
+.anon-demo #delta { min-height: 1.4em; font-family: var(--vocs-font-mono); font-size: 0.9rem; }
+.anon-demo #checked { font-size: 0.8rem; color: var(--vocs-text-color-muted); }
 
+.anon-demo .foot-note { margin-top: 20px; font-size: 0.85rem; line-height: 1.6; color: var(--vocs-text-color-secondary); }
+.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; list-style: decimal; }
+.anon-demo .install-steps li { margin: 3px 0; }
+
+/* --- §13 log drawer ------------------------------------------------------
+   A fixed bar at the foot of the page that expands into a console of the
+   worker's §13 log calls and the page's own events. The collapsed bar carries
+   the latest line, so the drawer shows it has something worth opening. */
 .anon-demo.has-drawer { padding-bottom: 52px; }
-
 .anon-demo .log-drawer {
   position: fixed;
   /* Clear of the documentation sidebar, which Vocs's layout keeps above
@@ -186,9 +160,8 @@
   right: 0;
   bottom: 0;
   z-index: 45;
-  background: rgba(12, 10, 18, 0.94);
-  backdrop-filter: blur(14px);
-  border-top: 1px solid var(--border);
+  background: var(--vocs-background-color-surface);
+  border-top: 1px solid var(--vocs-border-color-primary);
 }
 .anon-demo .log-bar { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
 .anon-demo .log-toggle {
@@ -197,66 +170,61 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 24px;
+  padding: 12px 24px;
+  font: inherit;
+  text-align: left;
+  color: var(--vocs-text-color-secondary);
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--text-dim);
-  font: inherit;
-  text-align: left;
 }
-.anon-demo .log-toggle:hover { color: var(--text); }
-.anon-demo .log-chevron { font-size: 0.75rem; color: var(--text-muted); transition: transform 0.2s var(--ease); }
+.anon-demo .log-toggle:hover { color: var(--vocs-text-color-heading); }
+.anon-demo .log-chevron { font-size: 0.75rem; transition: transform 0.2s; }
 .anon-demo .log-drawer.open .log-chevron { transform: rotate(180deg); }
-.anon-demo .log-bar-title { flex: none; font-weight: 600; font-size: 0.85rem; }
+.anon-demo .log-bar-title { flex: none; font-size: 0.85rem; font-weight: var(--vocs-font-weight-semibold); color: var(--vocs-text-color-heading); }
 .anon-demo .log-latest {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono);
+  font-family: var(--vocs-font-mono);
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--vocs-text-color-muted);
 }
 .anon-demo .log-count {
   flex: none;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
   padding: 1px 8px;
+  font-size: 0.72rem;
+  color: var(--vocs-text-color-secondary);
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: 999px;
 }
-.anon-demo .log-body { height: 0; overflow: hidden; transition: height 0.25s var(--ease); }
+.anon-demo .log-body { height: 0; overflow: hidden; transition: height 0.25s; }
 .anon-demo .log-drawer.open .log-body { height: 42vh; }
-
 .anon-demo .console {
   height: 100%;
   overflow: auto;
   padding: 12px 14px;
-  border-top: 1px solid var(--border);
-  background: #08060d;
-  font-family: var(--mono);
-  font-size: 0.8rem;
+  font-family: var(--vocs-font-mono);
+  font-size: 0.78rem;
   line-height: 1.55;
-  color: var(--text-dim);
   white-space: pre-wrap;
   word-break: break-word;
+  color: var(--vocs-text-color-primary);
+  background: var(--vocs-background-color-code-block);
+  border-top: 1px solid var(--vocs-border-color-primary);
 }
 .anon-demo .log-row { display: flex; gap: 10px; }
-.anon-demo .log-at { flex: none; min-width: 3.6em; text-align: right; color: var(--text-muted); }
+.anon-demo .log-at { flex: none; color: var(--vocs-text-color-muted); }
 /* A fixed-width source tag, so "this came from inside the sandbox" is
    scannable down the column rather than something you read for. */
-.anon-demo .log-src { flex: none; min-width: 4.2em; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; }
-.anon-demo .log-src.worker { color: var(--violet-bright); }
-.anon-demo .log-src.demo { color: var(--text-muted); }
+.anon-demo .log-src { flex: none; min-width: 52px; color: var(--vocs-text-color-secondary); }
+.anon-demo .log-src.worker { color: var(--vocs-color-info); }
 .anon-demo .log-msg { min-width: 0; flex: 1; }
-.anon-demo .log-debug .log-msg { color: var(--text-muted); }
-.anon-demo .log-info .log-msg { color: var(--text-dim); }
-.anon-demo .log-warn .log-msg { color: var(--warn); }
-.anon-demo .log-error .log-msg { color: var(--err); }
-
+.anon-demo .log-debug .log-msg { color: var(--vocs-text-color-muted); }
+.anon-demo .log-warn .log-msg { color: var(--vocs-color-warning); }
+.anon-demo .log-error .log-msg { color: var(--vocs-color-destructive); }
 @media (max-width: 640px) {
   .anon-demo .log-toggle { padding: 12px 16px; }
   .anon-demo .log-bar-title { display: none; }
@@ -264,10 +232,9 @@
   .anon-demo .log-drawer.open .log-body { height: 50vh; }
 }
 
-/* --- dropping an unpublished worker (demo) -------------------------------
+/* --- Dropping an unpublished worker --------------------------------------
    Two veils, deliberately separate. The first is feedback that a drag is
    understood; the second is a decision, and it asks before anything runs. */
-
 .anon-demo .drop-veil,
 .anon-demo .confirm-veil {
   position: fixed;
@@ -277,226 +244,40 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(8, 6, 13, 0.82);
-  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--vocs-background-color-primary) 80%, transparent);
+  backdrop-filter: blur(4px);
 }
 .anon-demo .confirm-veil { z-index: 70; }
 /* `display: flex` above outranks the UA's `[hidden] { display: none }`, so
-   without this the veils cover the page permanently — invisible in a static
-   review, immediately fatal in use. Attribute specificity wins it back. */
+   without this the veils cover the page permanently. Attribute specificity
+   wins it back. */
 .anon-demo .drop-veil[hidden],
 .anon-demo .confirm-veil[hidden] { display: none; }
-
 .anon-demo .drop-card {
-  border: 2px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
   padding: 44px 56px;
   text-align: center;
-  background: var(--bg-1);
+  border: 2px dashed var(--vocs-border-color-secondary);
+  border-radius: var(--vocs-radius-xl);
+  background: var(--vocs-background-color-surface);
   pointer-events: none; /* never swallow the drop itself */
 }
-.anon-demo .drop-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 6px; }
-.anon-demo .drop-card p { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
-
+.anon-demo .drop-title { font-size: 1.1rem; font-weight: var(--vocs-font-weight-semibold); color: var(--vocs-text-color-heading); }
 .anon-demo .confirm-card {
   width: min(560px, 100%);
-  background: var(--bg-1);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 24px 26px 20px;
+  padding: 24px;
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: var(--vocs-radius-xl);
+  background: var(--vocs-background-color-surface);
 }
-.anon-demo .confirm-card h2 { margin: 0 0 16px; font-size: 1.15rem; }
-.anon-demo .confirm-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 0 0 16px;
-  font-size: 0.88rem;
-}
-.anon-demo .confirm-facts dt { color: var(--text-muted); }
+.anon-demo .confirm-card h2 { margin: 0 0 14px; font-size: 1.1rem; font-weight: var(--vocs-font-weight-semibold); color: var(--vocs-text-color-heading); }
+.anon-demo .confirm-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 16px; font-size: 0.85rem; }
+.anon-demo .confirm-facts dt { color: var(--vocs-text-color-secondary); }
 .anon-demo .confirm-facts dd { margin: 0; overflow-wrap: anywhere; }
-.anon-demo .confirm-facts dd.hash { font-family: var(--mono); font-size: 0.78rem; color: var(--violet-bright); }
-.anon-demo .confirm-note { margin: 0 0 10px; font-size: 0.85rem; line-height: 1.5; color: var(--text-dim); }
-.anon-demo .confirm-note.dim { color: var(--text-muted); font-size: 0.8rem; }
+.anon-demo .confirm-note { margin: 0 0 8px; font-size: 0.85rem; line-height: 1.55; }
+.anon-demo .confirm-note.dim { color: var(--vocs-text-color-muted); }
 .anon-demo .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
-
-/* The picker entry for a dropped worker, and the hash shown beside it. */
-.anon-demo .local-note { color: var(--violet-bright); }
-.anon-demo .local-note .hash { font-family: var(--mono); font-size: 0.78rem; overflow-wrap: anywhere; }
-
 @media (max-width: 640px) {
   .anon-demo .drop-card { padding: 32px 24px; }
   .anon-demo .confirm-facts { grid-template-columns: 1fr; gap: 2px 0; }
   .anon-demo .confirm-facts dt { margin-top: 8px; }
 }
-
-/* ---- Demo layout ---- */
-.anon-demo .demo-main {
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 40px 20px 60px;
-}
-
-.anon-demo .demo-head { text-align: center; margin-bottom: 30px; }
-.anon-demo .demo-head h1 { font-size: clamp(1.8rem, 4.5vw, 2.4rem); font-weight: 800; margin-bottom: 8px; }
-.anon-demo .demo-head p { color: var(--text-dim); max-width: 480px; margin: 0 auto; text-wrap: pretty; }
-
-.anon-demo .demo-main .card { margin-bottom: 16px; }
-
-.anon-demo .card h2 {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--violet);
-  font-weight: 700;
-  margin: 0 0 16px;
-}
-
-/* ---- Fields ---- */
-.anon-demo .field { margin-bottom: 14px; }
-.anon-demo .field:last-child { margin-bottom: 0; }
-
-.anon-demo label {
-  display: block;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--text-dim);
-  margin-bottom: 6px;
-}
-
-.anon-demo .has-tip {
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: help;
-}
-
-.anon-demo .row { display: flex; gap: 8px; }
-
-.anon-demo input, .anon-demo textarea {
-  width: 100%;
-  padding: 11px 13px;
-  font-family: var(--mono);
-  font-size: 0.88rem;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-/* Config is JSON the user may paste or hand-write, so it grows: vertical
-   resize only, since horizontal would break out of the card. */
-.anon-demo textarea { display: block; line-height: 1.5; resize: vertical; min-height: 44px; }
-
-.anon-demo input::placeholder, .anon-demo textarea::placeholder { color: var(--text-muted); }
-
-.anon-demo input:focus, .anon-demo textarea:focus {
-  border-color: var(--violet);
-  box-shadow: 0 0 0 3px rgba(157, 123, 255, 0.18);
-}
-
-.anon-demo input:disabled, .anon-demo textarea:disabled { opacity: 0.5; cursor: not-allowed; }
-
-/* Inherit the input treatment so the preset picker doesn't read as a
-   different kind of control; only the affordances differ. */
-.anon-demo select {
-  width: 100%;
-  padding: 11px 13px;
-  font-family: var(--sans);
-  font-size: 0.88rem;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  outline: none;
-  cursor: pointer;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.anon-demo select:focus {
-  border-color: var(--violet);
-  box-shadow: 0 0 0 3px rgba(157, 123, 255, 0.18);
-}
-
-.anon-demo select:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.anon-demo .field-note {
-  margin: 6px 0 0;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-
-.anon-demo .field-note.warn { color: var(--warn); }
-
-.anon-demo #copy { flex: none; padding: 10px 14px; font-size: 0.85rem; }
-
-.anon-demo #toggle { width: 100%; padding: 12px; }
-
-/* ---- Status ---- */
-.anon-demo .status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 28px;
-  margin-top: 14px;
-}
-
-.anon-demo .pill {
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.anon-demo .pill.boot { color: var(--warn); border-color: rgba(255, 209, 102, 0.4); background: rgba(255, 209, 102, 0.08); }
-.anon-demo .pill.ready { color: var(--violet-bright); border-color: rgba(157, 123, 255, 0.45); background: rgba(157, 123, 255, 0.1); }
-.anon-demo .pill.live { color: var(--ok); border-color: rgba(110, 231, 168, 0.4); background: rgba(110, 231, 168, 0.08); }
-.anon-demo .pill.error { color: var(--err); border-color: rgba(255, 107, 125, 0.4); background: rgba(255, 107, 125, 0.08); }
-
-.anon-demo .status .detail { font-size: 0.85rem; color: var(--text-dim); }
-
-/* ---- Balance ---- */
-.anon-demo #balance-card { text-align: center; display: none; }
-
-.anon-demo #balance {
-  font-family: var(--mono);
-  font-weight: 600;
-  font-size: 2.6rem;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  margin: 6px 0 2px;
-  color: var(--text);
-  transition: color 0.3s;
-}
-
-.anon-demo #balance .unit { font-size: 1.1rem; color: var(--text-muted); font-weight: 500; }
-
-.anon-demo #balance.flash-up { color: var(--ok); }
-.anon-demo #balance.flash-down { color: var(--err); }
-
-.anon-demo #delta { font-family: var(--mono); font-size: 0.95rem; min-height: 1.4em; }
-.anon-demo #delta.up { color: var(--ok); }
-.anon-demo #delta.down { color: var(--err); }
-
-.anon-demo #checked { color: var(--text-muted); font-size: 0.82rem; }
-
-/* ---- Foot note ---- */
-.anon-demo .foot-note {
-  color: var(--text-muted);
-  font-size: 0.83rem;
-  line-height: 1.55;
-  margin-top: 24px;
-}
-/* The extension download card's install steps: a numbered list that keeps
-   the muted field-note voice rather than becoming body copy. */
-.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; list-style: decimal; }
-.anon-demo .install-steps li { margin: 3px 0; }
-.anon-demo .install-steps code, .anon-demo .install-steps strong { color: var(--text); }

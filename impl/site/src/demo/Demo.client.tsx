@@ -24,15 +24,7 @@ export function Demo() {
 
   return (
     <div className="anon-demo has-drawer">
-      <main className="demo-main">
-        <div className="demo-head">
-          <div className="eyebrow">Live demo</div>
-          <h1>
-            Balance <span className="gradient-text">watcher</span>
-          </h1>
-          <p>Watch an ETH balance through a hash-pinned worker running in a null-origin sandbox.</p>
-        </div>
-
+      <div className="demo-main">
         <div className="card">
           <h2>Connection</h2>
           <div className="field">
@@ -156,7 +148,7 @@ export function Demo() {
           null-origin sandboxed iframe with no access to this page. Balance queries flow through the worker's{" "}
           <code>fetch</code>. Settings persist in your browser.
         </p>
-      </main>
+      </div>
 
       {/* Drop target for an unpublished worker. Hidden until a drag arrives; the
           confirmation below is deliberately a separate step, because accepting a

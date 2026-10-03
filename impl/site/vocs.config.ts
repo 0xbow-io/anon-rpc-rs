@@ -25,18 +25,6 @@ export default defineConfig({
       base: false,
       canonical: url,
       meta: { ogUrl: url },
-      // The demo's own stylesheet (src/site.css) sets these faces.
-      link:
-        path === "/demo"
-          ? [
-              { rel: "preconnect", href: "https://fonts.googleapis.com" },
-              { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
-              {
-                rel: "stylesheet",
-                href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap",
-              },
-            ]
-          : undefined,
     };
   },
   checkDeadlinks: true,
