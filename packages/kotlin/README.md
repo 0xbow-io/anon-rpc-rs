@@ -10,9 +10,9 @@ Gradle builds the native libraries from this repository with [`cargo ndk`](https
 
 - the Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
 - `cargo install cargo-ndk`
-- JDK 17, Gradle 8.14, and the Android SDK with NDK 27.1.12297006 and CMake 3.22.1
+- JDK 17, Gradle 9.8, and the Android SDK with NDK 29.0.14206865 and CMake 4.1.2
 
-The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository:
+The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository. Your build needs the Android Gradle Plugin 8.11 or later and the Gradle version that it requires. On AGP 8, the module applies the Kotlin Android plugin from your build's classpath; on AGP 9, its built-in Kotlin compiles the module. This repository builds it with the Android Gradle Plugin 9.4.1 and Kotlin 2.4.20. The library itself targets Kotlin 2.2 and `kotlin-stdlib` 2.2.21, and sets no minimum `compileSdk` for your app:
 
 ```kotlin
 // settings.gradle.kts
@@ -85,4 +85,4 @@ gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
 gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest
 ```
 
-The first runs on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet.
+The first runs on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet. To build and test the module the way an app on AGP 8 does, pass `-PagpVersion=8.11.0` and run Gradle 8.14.
