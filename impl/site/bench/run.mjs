@@ -104,11 +104,12 @@ const pct = (sorted, p) =>
 // "did not start within 30s", because a banner that never matched the regex
 // is indistinguishable from a server that never came up — and it needed a
 // detached process group to avoid orphaning the real server behind npx.
-// None of that applies when the server is in-process.
+// None of that applies when the server is in-process. The bench page needs no
+// plugins, and vite.config.js builds the Vocs site, so none is loaded.
 stage("starting vite…");
 const SITE_DIR = new URL("..", import.meta.url).pathname;
 const vite = await createServer({
-  configFile: `${SITE_DIR}vite.config.js`,
+  configFile: false,
   root: `${SITE_DIR}src`,
   server: { port: 0 },
   logLevel: "warn",

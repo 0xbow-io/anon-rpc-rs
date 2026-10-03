@@ -17,18 +17,7 @@ The package is published to GitHub Packages. Point the `@0xbow-io` scope at it i
 npm install @0xbow-io/anon-rpc-rs-node
 ```
 
-The native add-on comes prebuilt in a platform package that npm installs alongside, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, Linux with musl included, importing the package throws an `Error` naming the platform.
-
-## Building the add-on
-
-A checkout builds the add-on for its own host, with the Rust toolchain that `rust-toolchain.toml` pins, and then loads that build instead of a platform package:
-
-```sh
-npm --prefix packages/node install
-npm --prefix packages/node run build
-```
-
-`npm run build -- --target <triple>` builds for one of the other targets that `napi.targets` in `package.json` lists.
+The native add-on comes prebuilt in a platform package that npm installs alongside, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, including Linux with musl, importing the package throws an `Error` naming the platform.
 
 ## Quick start
 
@@ -65,7 +54,7 @@ console.log(result);
 worker.close();
 ```
 
-The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
 
 With viem, pass the worker's `fetch` to the `http` transport:
 
@@ -78,25 +67,36 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 `fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. It resolves once the response headers arrive, with a `Response` whose body is a `ReadableStream` that yields chunks as they arrive. `response.url` is the final URL after redirects. `https` URLs are verified inside your process against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
 - A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It cannot be sent twice, so a redirect other than 303 fails with `unsupported`. Other bodies are buffered and can be resent.
-- Aborting the request's `signal`, cancelling the response body or its reader, or `close()` cancels the native transfer. A response abandoned without being read or cancelled holds its transfer until it is garbage collected.
-- Only the method, URL, headers, body, redirect mode and signal are used. Cookie, cache, credential and mode options do not apply.
+- Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response abandoned without being read or cancelled holds its transfer until it is garbage collected.
+- Only the method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
 
 ## Embedded workers
 
 `new AnonRpcWorker({ address, config, preExisting: { rpcProvider } })` reads the specifier's `workerHash()` and `workerResolvers()` through `rpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `AnonRpcWorker.bundle(bytes, { config })` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized.
-- `config` is `null`, a boolean, a finite number, a string, a `Uint8Array`, an array or a plain object of these, and reaches the worker as `anonRpcWorker.config`. Any other value throws an `RpcError` with code `unsupported`.
+- `config` is `null`, a boolean, a finite number, a string, a `Uint8Array`, an array, or a plain object of these, and reaches the worker as `anonRpcWorker.config`. Any other value throws an `RpcError` with code `unsupported`.
 - `storageDir` sets where worker storage lives. It defaults to `<platform data dir>/anon-rpc/worker-storage`, with one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 
-## Errors, logs and directories
+## Errors, logs, and directories
 
 Failures are `RpcError`s whose `code` is one of the specification's error codes, listed in `ErrorCode`, or the code a worker gave its own failure. Messages the library writes never contain request or response content; a worker's log arguments and messages are its own and may.
 
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. Entries retained before `close()` stay readable after it. Up to 1,000 undelivered entries are kept.
 
 `AnonRpcWorker.tor({ stateDir, cacheDir })` names the directories Arti uses, by default `<platform data dir>/anon-rpc/tor-state` and `<platform cache dir>/anon-rpc/tor-cache`. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
+
+## Build the add-on
+
+A checkout builds the add-on for its own host, with the Rust toolchain that `rust-toolchain.toml` pins, and then loads that build instead of a platform package:
+
+```sh
+npm --prefix packages/node install
+npm --prefix packages/node run build
+```
+
+`npm run build -- --target <triple>` builds for one of the other targets that `napi.targets` in `package.json` lists.
 
 ## Tests
 

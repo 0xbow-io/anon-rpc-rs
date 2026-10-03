@@ -1,9 +1,9 @@
 # anon-rpc passthrough worker
 
-The **minimal** [anon-rpc](../../SPEC.md) worker: the §3.2 conformance target,
-reduced to its essence: an `acceptCall` loop that fulfils every fetch call with
+The **minimal** [anon-rpc](../../SPEC.md) worker and the §3.2 conformance target:
+an `acceptCall` loop that fulfills every fetch call with
 a plain `fetch` passthrough. That plain `fetch` is the single seam a production
-anon-client replaces with anonymized routing (e.g. over `anonRpcWorker.kps`).
+anon-client replaces with anonymized routing (for example, over `anonRpcWorker.kps`).
 
 **To write your own anon-client, copy this directory.** It is self-contained on
 purpose:
@@ -18,8 +18,8 @@ purpose:
   the part you replace.
 
 For a worker that exercises the wider capability surface (KPS streams,
-persistent storage), see [../test-worker](../test-worker), which the repo's
-e2e drives.
+persistent storage), see the [test worker](../test-worker), which the repository's
+end-to-end test drives.
 
 ```sh
 npm run build       # esbuild → dist/passthrough-worker.js (the hashable §4 artifact)

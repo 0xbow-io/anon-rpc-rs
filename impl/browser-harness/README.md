@@ -1,17 +1,17 @@
 # @0xbow-io/anon-rpc-rs-browser-harness
 
-A browser harness for [anon-rpc](https://github.com/0xbow-io/anon-rpc-rs),
+A browser harness for [anon-rpc](https://github.com/ethereum/anon-rpc),
 a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
-Implements the [anon-rpc specification](https://ethereum.github.io/anon-rpc/spec/)
+Implements the [anon-rpc specification](../../SPEC.md)
 version **0.3.2**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
 
-- resolves the anon-client bundle from an on-chain specifier contract, over
-  `https:` or over KPS itself via `kps:` resolver entries (SPEC §4.1–4.2),
+- resolves the anon-client bundle from an onchain specifier contract, over
+  `https:` or over KPS itself through `kps:` resolver entries (SPEC §4.1–4.2),
   and verifies `keccak256(bytes) == workerHash()` before executing a single
   byte (trust the hash, not the URL);
 - runs it in a **Web Worker inside a null-origin sandboxed iframe**, with no
@@ -51,8 +51,8 @@ const worker = new AnonRpcWorker({
   preExisting: { rpcProvider },
 });
 
-// Optional: Wait for the worker to report that it is ready. You can start
-// making fetch calls before this - they'll just get buffered.
+// Optional: wait for the worker to report that it is ready. Fetch calls
+// made before then are buffered.
 // await worker.ready;
 
 // A standard fetch, routed through the sandboxed anon-client.
@@ -80,14 +80,14 @@ const worker = AnonRpcWorker.tor({
 });
 ```
 
-It is `new AnonRpcWorker({ address: <tor-js specifier>, config: { gateways },
+`AnonRpcWorker.tor()` is shorthand for `new AnonRpcWorker({ address: <tor-js specifier>, config: { gateways },
 iframeUrl, preExisting: { rpcProvider } })`. The gateway above is a
 demonstration relay of limited capacity; run your own for anything real.
 Native platforms run no WebAssembly, so their packages construct Tor
-differently: the Rust crate, Swift, Kotlin, React Native, Flutter and Node
-packages use a native Tor client through their own `tor` constructor.
+differently: the Rust crate and the Swift, Kotlin, React Native (on iOS and
+Android), Flutter, and Node packages use a native Tor client through their own `tor` constructor.
 
-### Collecting the worker's logs
+### Collect the worker's logs
 
 A worker's §13 `log` calls go to the console unless you collect them. Pull them
 with `acceptLog()` (SPEC §5, §13.1) and they stop being echoed there:
@@ -123,8 +123,10 @@ it:
 new AnonRpcWorker({ address, preExisting, iframeUrl: "/anon-rpc-iframe.html" });
 ```
 
-The page needs only the harness's own bootstrap script, which ships in this
-package as `dist/iframe-boot.js`:
+The page needs only the harness's own bootstrap script, which the package
+exports as `@0xbow-io/anon-rpc-rs-browser-harness/iframe-boot.js`
+(`dist/iframe-boot.js`). Serve it from your own origin, here as
+`/anon-rpc-iframe.js`:
 
 ```html
 <!doctype html><meta charset="utf-8"><script src="/anon-rpc-iframe.js"></script>
@@ -147,9 +149,9 @@ all of that.
   [`@0xbow-io/anon-rpc-rs-node`](../../packages/node/) instead.
 - The worker-facing capability API (`anonRpcWorker`) and all conformance
   requirements are defined in the
-  [specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md).
+  [specification](../../SPEC.md).
   A template anon-client to copy lives in
-  [`impl/passthrough-worker`](https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/passthrough-worker).
+  [`impl/passthrough-worker`](../passthrough-worker/).
 - Status: prototype-grade reference implementation of a draft spec; interfaces
   track the spec and may change.
 

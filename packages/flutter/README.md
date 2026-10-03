@@ -1,10 +1,10 @@
 # anon_rpc for Flutter
 
-Anonymized HTTP for Flutter apps on iOS, Android and macOS. `AnonRpcWorker` gives Dart code the model of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally await `ready`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your app. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
+Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally await `ready`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your app. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-Requires Flutter 3.47 (Dart 3.13).
+Requires Flutter 3.47 or later (Dart 3.13 or later).
 
-## Building the native library
+## Build the native library
 
 The package's build hook compiles the C ABI crate for each target as a native asset, so a Flutter build needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for:
 
@@ -45,7 +45,7 @@ Future<String> blockNumber() async {
 }
 ```
 
-The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
 
 ## Fetch and `client`
 
@@ -53,7 +53,7 @@ The address above is the passthrough worker, which fulfils calls with an ordinar
 
 A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it and which a redirect other than 303 cannot resend: that fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; set `redirect` to `Redirect.manual` or `Redirect.error` to change the default.
 
-`worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honours an `AbortableRequest`'s `abortTrigger`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` for an abort). Closing it leaves the worker open.
+`worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honors an `AbortableRequest`'s `abortTrigger`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` for an abort). Closing it leaves the worker open.
 
 ## Embedded workers
 
@@ -64,7 +64,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 - Storage defaults to `anon-rpc/worker-storage` in the app's private data directory (the no-backup directory on Android; application support elsewhere, excluded from backup on iOS), one namespace per specifier address or bundle hash; pass `storageDirectory` to change it.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 
-## Errors, logs and directories
+## Errors, logs, and directories
 
 Failures are `AnonRpcException`s whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps its own code in `workerCode`. Messages the library writes never contain request or response content; a worker's log arguments and messages are its own and may.
 

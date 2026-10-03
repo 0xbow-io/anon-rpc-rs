@@ -1,6 +1,6 @@
 # anon-rpc
 
-Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` gives an existing client the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. Every request travels over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process.
+Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` gives an existing client the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process; `AnonRpcWorker::new` runs a hash-pinned worker bundle in an embedded sandbox instead.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ Failures are `anon_rpc::Error` values whose `code()` is one of the specification
 
 ## alloy
 
-With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy transport, so a provider's JSON-RPC traffic goes over Tor:
+With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy transport, so a provider's JSON-RPC traffic goes through the worker:
 
 ```rust,ignore
 let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false);
@@ -60,7 +60,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Embedded workers
 
-`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:`, `http:` or `kps:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, KPS, storage, logs, config, readiness and failure.
+`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider`, fetches the bundle from the first resolver (`https:`, `http:`, or `kps:`) that serves bytes with that hash, and runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, KPS, storage, logs, config, readiness, and failure.
 
 ```rust,no_run
 use std::sync::Arc;
@@ -76,20 +76,20 @@ worker.ready().await?;
 # }
 ```
 
-`AnonRpcWorker::from_bundle` runs bundle bytes you already hold, and takes their keccak256 hash as the worker's storage identity. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower` and alloy API as a Tor worker.
+`AnonRpcWorker::from_bundle` runs bundle bytes you already hold, and takes their keccak256 hash as the worker's storage identity. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower`, and alloy API as a Tor worker.
 
-- `anon_rpc::specifier` offers the specifier read, a single resolver's fetch and the keccak256 hash on their own, for tools that publish or check a specifier.
+- `anon_rpc::specifier` offers the specifier read, a single resolver's fetch, and the keccak256 hash on their own, for tools that publish or check a specifier.
 - The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
 - `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
-- The worker's own `fetch` uses the plain network and refuses loopback, private and other non-global addresses unless `allow_private_networks` is set.
+- The worker's own `fetch` uses the plain network and refuses loopback, private, and other non-global addresses unless `allow_private_networks` is set.
 - Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one: for Tor, use `AnonRpcWorker::tor`.
-- A worker's log arguments, failure messages and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.
+- A worker's log arguments, failure messages, and `Error::worker_code()` are the worker's own. They are untrusted application data and may contain request content.
 
 ## Platform packages
 
-The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/swift), the [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin) and the [Flutter package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/flutter) bring `AnonRpcWorker` to iOS, macOS and Android through this crate's C ABI, `anon-rpc-c-abi`. The [Node package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/node) binds the crate through a Node-API add-on.
+The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/swift), the [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin), and the [Flutter package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/flutter) bring `AnonRpcWorker` to iOS, macOS, and Android through this crate's C ABI, `anon-rpc-c-abi`. The [Node package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/node) binds the crate through a Node-API add-on. The [React Native package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/react-native) reaches the crate through the Swift and Kotlin packages.
 
 ## Isolation
 
@@ -104,7 +104,7 @@ One worker is one isolation group. A worker's requests reuse its HTTP connection
 
 Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`.
 
-Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor` panics outside a Tokio runtime.
+Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
 
 ## Startup time
 

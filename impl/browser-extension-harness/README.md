@@ -1,30 +1,20 @@
 # @0xbow-io/anon-rpc-rs-browser-extension-harness
 
-An MV3 browser-extension harness for
-[anon-rpc](https://github.com/0xbow-io/anon-rpc-rs), a standard that lets a wallet
+A Manifest V3 (MV3) browser extension harness for
+[anon-rpc](https://github.com/ethereum/anon-rpc), a standard that lets a wallet
 or application make **anonymized RPC requests** by running hash-pinned
 anon-client code inside a sandboxed worker.
 
-Implements the [anon-rpc specification](https://ethereum.github.io/anon-rpc/spec/)
+Implements the [anon-rpc specification](../../SPEC.md)
 version **0.3.2**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 This is a variant of [`@0xbow-io/anon-rpc-rs-browser-harness`](../browser-harness), not a
 reimplementation: it depends on it and runs it. The isolation, the §7
-capability API, §8's call discipline, §9 payloads, §10's KPS bridge and §11
+capability API, §8's call discipline, §9 payloads, §10's KPS bridge, and §11
 storage are all that package's. What this one adds is the two things an
 extension changes about *where* the harness can run: a DOM to hold the iframe,
 and a packaged page to load into it.
-
-- [Install](#install)
-- [Manifest](#manifest)
-- [Use](#use)
-  - [If your extension already has an offscreen document](#if-your-extension-already-has-an-offscreen-document)
-- [Why an extension needs its own harness](#why-an-extension-needs-its-own-harness)
-- [Remotely hosted code, and why this is allowed](#remotely-hosted-code-and-why-this-is-allowed)
-- [What the worker can and cannot reach](#what-the-worker-can-and-cannot-reach)
-- [Running the tests](#running-the-tests)
-- [Status](#status)
 
 ## Install
 
@@ -51,11 +41,11 @@ That gives you `extension/anon-rpc/<version>-<hash>/` holding four files:
 `offscreen.html` / `.js` (the offscreen document) and `sandbox.html` / `.js`
 (the §6 sandboxed page).
 
-The version stamp in the path is why the copy belongs in your build. Those two
+The version stamp in the path is why the copy belongs in your build. Those
 files are the far half of a protocol whose near half is in `background.js`,
 which your bundler rebuilds from `node_modules` on every install. Upgrade
 without re-copying and the halves disagree, and they disagree *silently*:
-nothing on the boot path has a timeout, so `worker.ready` would simply never
+nothing on the boot path has a timeout, so `worker.ready` would never
 settle. Resolving the path from the build makes a stale copy a missing file
 instead of a subtly wrong one, and the error names the fix.
 
@@ -63,8 +53,8 @@ Your manifest does not need updating per version; see below.
 
 ## Manifest
 
-Every entry below is load-bearing, and three of them fail in ways that do not
-name themselves.
+Every entry below is required, and several fail without an error that names
+the cause.
 
 ```jsonc
 {
@@ -97,7 +87,7 @@ name themselves.
   mentions CSP.
 - **The `*` in `sandbox.pages` is a real wildcard**, which is what keeps this
   entry stable across upgrades even though the asset directory is
-  version-stamped. Measured, not assumed: `probe/sandbox-glob.mjs` shows a
+  version-stamped. Measured, not assumed: [`probe/sandbox-glob.mjs`](probe/sandbox-glob.mjs) shows a
   wildcard-listed page getting the sandbox CSP and an unlisted one being
   refused `eval`.
 - **`connect-src`** bounds what the worker may reach. `*` is right for a general
@@ -137,14 +127,16 @@ const res = await worker.fetch("https://rpc.example", {
 ```
 
 `worker.fetch` is a standard `fetch`, this-bound, so it drops straight into
-viem, ethers or anything else that takes one.
+viem, ethers, or anything else that takes one.
 
 Do **not** construct it once at install time and expect it to live. Construct it
-where you need it; the reuse above makes that cheap.
+where you need it; the offscreen document reuses booted workers (see
+[Why an extension needs its own harness](#why-an-extension-needs-its-own-harness)),
+which makes that cheap.
 
 ### If your extension already has an offscreen document
 
-An extension may have exactly one. Rather than fighting over it, call
+An extension can have only one offscreen document. Rather than fighting over it, call
 `mountOffscreenHost()` from yours and tell the harness not to create its own:
 
 ```ts
@@ -169,14 +161,14 @@ MV3's answer is the **offscreen document**: a real extension page, with a DOM,
 that a service worker can create and talk to. So the harness runs there, and the
 service worker remotes to it:
 
-```
-service worker              offscreen document            sandboxed page          Web Worker
-──────────────              ──────────────────            ──────────────          ──────────
-AnonRpcWorker (§5)   ⟷      @0xbow-io/anon-rpc-rs-browser-harness  →  opaque origin      →    the bundle
-your wallet's code          §4 verify, §7–§11              anon-rpc/<ver>/sandbox   (hash-pinned)
-your RPC provider           the whole harness
-      ↑                            │
-      └──── provider calls ────────┘
+```text
+service worker       offscreen document   sandboxed page           Web Worker
+──────────────       ──────────────────   ──────────────           ──────────
+AnonRpcWorker (§5) ⟷ browser harness  →   opaque origin       →    the bundle
+your wallet's code   §4 verify, §7–§11    anon-rpc/*/sandbox.html  (hash-pinned)
+your RPC provider    the whole harness
+      ↑                      │
+      └──── provider calls ──┘
 ```
 
 The second change is the iframe itself. The harness normally builds it with
@@ -187,14 +179,14 @@ policy tries to relax it. Since a policy can only be tightened from within a
 document, the only document an extension can give the worker is a page listed
 in `sandbox.pages`, which gets its own writable CSP. `WorkerInit.iframeUrl`
 (SPEC §5) is how the harness is pointed at it. Both halves are measured in
-`probe/csp.mjs` and `probe/relax-csp.mjs`.
+[`probe/csp.mjs`](probe/csp.mjs) and [`probe/relax-csp.mjs`](probe/relax-csp.mjs).
 
 Two further arrangements are chosen rather than incidental:
 
 **The bundle is fetched and verified in the offscreen document**, and §4's
 provider call is proxied back out to the service worker instead. That is
-backwards from the obvious design, and it is because of serialisation.
-Extension messaging serialises with **JSON** unless the extension opts in to
+backwards from the obvious design, and it is because of serialization.
+Extension messaging serializes with **JSON** unless the extension opts in to
 structured clone (`"message_serialization": "structured_clone"`, Chrome 148+),
 and under JSON a `Uint8Array` does not throw; it silently arrives as
 `{"0":72,"1":105}`. Every byte payload here is therefore base64 on the wire, and
@@ -202,9 +194,9 @@ the one large binary payload is kept off that wire entirely. A provider call is
 a short JSON round trip; a bundle is not.
 
 **Booted workers outlive the service worker that asked for them.** Chrome kills
-an idle service worker after ~30 seconds, so an `AnonRpcWorker` held in a module
-variable simply stops existing. If the worker's lifetime were tied to it, every
-wakeup would re-read the specifier, re-fetch the bundle and re-verify the hash.
+an idle service worker after about 30 seconds, so an `AnonRpcWorker` held in a module
+variable stops existing. If the worker's lifetime were tied to it, every
+wakeup would re-read the specifier, re-fetch the bundle, and re-verify the hash.
 Instead the offscreen document keeps them, keyed by address + config, and hands
 the same one back, so a reconnect costs a message. The e2e asserts this: a
 second call performs no specifier read and no bundle fetch.
@@ -220,7 +212,7 @@ supported in sandboxed iframes"**
 ([Chrome's migration guide](https://developer.chrome.com/docs/extensions/develop/migrate/improve-security)).
 §6 isolation is a sandboxed iframe, so a conforming anon-rpc harness lands
 inside the carve-out by construction rather than by arrangement. The bundle is
-also hash-pinned on-chain and verified before it runs (§4), which is a stronger
+also hash-pinned onchain and verified before it runs (§4), which is a stronger
 integrity claim than "it was in the zip file", but that is an argument, and the
 carve-out is the rule. Confirm current policy before you ship; policy moves
 faster than specs do.
@@ -233,16 +225,16 @@ from an endpoint that sends **no CORS headers** (it has host permissions), and
 then the worker trying the same endpoint:
 
 ```
-✓ the offscreen document fetched a bundle from a NO-CORS endpoint — it has host permissions
+✓ the offscreen document fetched a bundle from a NO-CORS endpoint: it has host permissions
 ✓ worker code cannot reach the extension API (typeof chrome === "undefined")
-✓ worker's own origin is "null" — not chrome-extension://<id>
-✓ worker CANNOT reach the same no-CORS endpoint — it has none of the extension's host permissions
+✓ worker's own origin is "null", not chrome-extension://<id>
+✓ worker CANNOT reach the same no-CORS endpoint: it has none of the extension's host permissions
 ```
 
 An extension is a high-privilege place to run someone else's code (host
 permissions, cookies, `chrome.*`), and none of it reaches the worker.
 
-## Running the tests
+## Run the tests
 
 ```sh
 npm test
@@ -255,7 +247,7 @@ no representation outside a browser, so the rest is an e2e that assembles
 It needs the **full** Chromium build, not Playwright's default headless: that
 default is the separate `chromium-headless-shell` binary, which has no extension
 support, and an extension loaded into it is silently absent with no error: the
-service worker simply never appears. The test passes `channel: "chromium"` for
+service worker never appears. The test passes `channel: "chromium"` for
 this reason. CI installs it with `npx playwright install --with-deps chromium`.
 
 `example/` is a complete, loadable extension. `chrome://extensions` →
@@ -266,7 +258,7 @@ Developer mode → Load unpacked, after assembling it the way `test/e2e.mjs` doe
 Everything the browser harness implements, it implements (§4 verification, §5,
 §7, §8, §9, §10's KPS bridge, §11 storage), because it *is* the browser harness,
 one document over. What this package owns is the remoting, and that part is
-deliberately incomplete in two ways:
+deliberately incomplete in three ways:
 
 - **Bodies are buffered, not streamed.** Extension messaging cannot carry a
   `ReadableStream`, so a §9 body is read to bytes before it crosses and base64'd.

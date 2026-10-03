@@ -7,9 +7,9 @@
   </head>
   <body>
     <!--
-      Internal measurement page. Deliberately absent from vite.config.js's
-      rollupOptions.input, so `vite dev` serves it and `vite build` never emits
-      it — it is not part of the published site.
+      Internal measurement page. It lives outside src/pages, so Vocs never
+      routes or builds it, and bench/run.mjs serves it from a plain Vite dev
+      server — it is not part of the published site.
 
       There is no UI: bench/run.mjs drives window.__bench over CDP.
     -->

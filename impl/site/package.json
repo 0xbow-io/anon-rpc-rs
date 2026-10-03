@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "GitHub Pages site: landing page + live balance-watcher demo of the anon-rpc browser harness.",
+  "description": "GitHub Pages site: the Vocs documentation site, with a live balance-watcher demo of the anon-rpc browser harness.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,13 +12,21 @@
   },
   "dependencies": {
     "@0xbow-io/anon-rpc-rs-browser-harness": "*",
-    "@noble/hashes": "^1.8.0"
+    "@noble/hashes": "^1.8.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vocs": "^2.10.0",
+    "waku": "1.0.0-rc.1"
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^6.1.1",
+    "github-slugger": "^2.0.0",
     "json5": "^2.2.3",
-    "marked": "^18.0.7",
-    "marked-shiki": "^1.2.1",
-    "shiki": "^4.3.1",
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-mdx": "^3.0.0",
+    "mdast-util-to-markdown": "^2.1.3",
+    "micromark-extension-gfm": "^3.0.0",
     "typescript": "^5.6.0",
     "vite": "^8.1.5"
   }

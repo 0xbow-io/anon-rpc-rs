@@ -31,9 +31,10 @@ jobs:
       # Builds every workspace; the harness builds before the site (workspace
       # order), so the demo bundles the repo's current harness.
       - run: npm run build
+      # Vocs's full-static build writes the deployable files under public/.
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: impl/site/dist
+          path: impl/site/dist/public
 
   # A private repository's Pages site is public, so nothing deploys until the
   # repository itself is.

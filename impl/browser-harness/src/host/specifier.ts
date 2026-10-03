@@ -1,6 +1,6 @@
 // §4 — Worker identity and integrity.
 //
-// Reads an on-chain IWorkerSpecifier (workerHash() / workerResolvers()) through
+// Reads an onchain IWorkerSpecifier (workerHash() / workerResolvers()) through
 // a pre-existing RPC provider, fetches the bundle bytes from a resolver, and
 // verifies keccak256(bytes) == workerHash. The hash is trust; the URL is not.
 

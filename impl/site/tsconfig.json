@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -13,7 +14,7 @@
     // TypeScript can't parse JSON5, so its shape comes from src/json5.d.ts.
     "isolatedModules": true,
     "noEmit": true,
-    "types": [],
+    "types": ["vite/client"],
     // Typecheck against the harness SOURCE so `npm run typecheck` works on a
     // fresh clone before any build (the package's published types live in
     // dist/, which may not exist yet). The bundler still resolves the real
