@@ -48,7 +48,14 @@ function sitePages() {
     configureServer(server) {
       server.watcher.add([...SOURCES, resolve(import.meta.dirname, "src/content")]);
       server.watcher.on("change", (file) => {
-        if (SOURCES.includes(file) || file.startsWith(resolve(import.meta.dirname, "src/content"))) writePages();
+        if (!SOURCES.includes(file) && !file.startsWith(resolve(import.meta.dirname, "src/content"))) return;
+        // A dead link or picker drift fails a build; in dev it is reported,
+        // and the next save regenerates the pages.
+        try {
+          writePages();
+        } catch (error) {
+          server.config.logger.error(error.message);
+        }
       });
     },
   };
