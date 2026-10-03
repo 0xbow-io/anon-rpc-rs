@@ -90,6 +90,24 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
   expect(await result.text()).toBe("ok");
 });
 
+test("string and byte bodies cross without reading the Request", async () => {
+  // React Native's Request reads its body through a native Blob.
+  const read = jest.spyOn(Request.prototype, "arrayBuffer");
+  const worker = AnonRpcWorker.tor();
+  worker.fetch("https://rpc.example/");
+  worker.fetch("https://rpc.example/", { method: "POST", body: "hi" });
+  // Byte bodies are copied when fetch is called.
+  const bytes = new Uint8Array([0, 104, 105]);
+  worker.fetch("https://rpc.example/", { method: "POST", body: bytes.subarray(1) });
+  worker.fetch("https://rpc.example/", { method: "POST", body: bytes.buffer });
+  bytes.fill(120);
+  worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }));
+  await tick();
+  expect(mockNative.callsOf("fetch").map(([, , , body]) => body)).toEqual([null, "aGk=", "aGk=", "AGhp", "aGk="]);
+  expect(read).toHaveBeenCalledTimes(1);
+  read.mockRestore();
+});
+
 test("an AbortSignal cancels the native operation", async () => {
   const worker = AnonRpcWorker.tor();
   const controller = new AbortController();

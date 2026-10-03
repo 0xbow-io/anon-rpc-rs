@@ -108,6 +108,25 @@ function serveProviders(): void {
 }
 
 /**
+ * The bytes of a request's body, or `null` without one. React Native's
+ * `Request` has no `body` stream, and reads every body, an empty one
+ * included, through a native `Blob` whose data can be released before the
+ * read completes, so string and byte bodies are copied directly.
+ */
+async function requestBody(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  request: Request,
+): Promise<Uint8Array | null> {
+  const body = init?.body;
+  if (body == null) return input instanceof Request ? new Uint8Array(await request.arrayBuffer()) : null;
+  if (typeof body === "string") return new TextEncoder().encode(body);
+  if (body instanceof ArrayBuffer) return new Uint8Array(body.slice(0));
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+  return new Uint8Array(await request.arrayBuffer());
+}
+
+/**
  * Run a native call numbered `callId`. When `signal` aborts, the call is
  * cancelled and the promise rejects at once with the abort reason.
  */
@@ -188,7 +207,7 @@ export class AnonRpcWorker {
     const request = new Request(input as RequestInfo, init);
     const signal = init?.signal ?? request.signal;
     if (signal?.aborted) throw abortReason(signal);
-    const body = request.body === null && !init?.body ? null : new Uint8Array(await request.arrayBuffer());
+    const body = await requestBody(input, init, request);
     const head = JSON.stringify(
       encodeRequestHead({
         method: request.method,
