@@ -165,7 +165,9 @@ anywhere), so hosting is low-stakes and you should list several:
   gzip and friends). Optional, but if your network already runs KPS
   endpoints, it makes wallet bootstrap exactly as decentralized as the
   network itself. A reference responder over `@kpstreams/server` is ~40
-  lines; see the bundle server in `impl/test/run-e2e.mjs`.
+  lines; see the bundle server in `impl/test/run-e2e.mjs`. Its QUIC
+  library, `@infisical/quic`, publishes native builds for Linux (x64 and
+  arm64) only, so run the responder on Linux.
 
 ## Checklist
 
