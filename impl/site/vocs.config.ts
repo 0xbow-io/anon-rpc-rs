@@ -28,8 +28,6 @@ export default defineConfig({
     };
   },
   checkDeadlinks: true,
-  colorScheme: "dark",
-  accentColor: "#9d7bff",
   // Used as written: Vocs does not prefix these with the base path.
   iconUrl: "/anon-rpc-rs/favicon.svg",
   ogImageUrl: `${SITE}/og.png`,

@@ -58,8 +58,13 @@
 
 .anon-demo * { box-sizing: border-box; }
 
+/* A dark panel of its own, so it reads the same in Vocs's light and dark
+   themes. */
 .anon-demo {
-  background: transparent;
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
   font-size: 16px;
@@ -68,11 +73,12 @@
   text-rendering: optimizeLegibility;
 }
 
-/* Ambient page glow behind everything */
+/* Ambient glow behind the panel's contents */
 .anon-demo::before {
   content: '';
-  position: fixed;
+  position: absolute;
   inset: 0;
+  border-radius: inherit;
   z-index: -1;
   background:
     radial-gradient(60% 50% at 50% -5%, rgba(109, 75, 216, 0.28), transparent 70%),
