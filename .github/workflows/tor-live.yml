@@ -99,3 +99,8 @@ jobs:
           arch: x86_64
           target: google_atd
           script: gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest -PreactNativeArchitectures=x86_64
+
+      # Gradle names a failing device test only in its HTML report; print the
+      # results so the log shows which test failed and why.
+      - if: failure()
+        run: cat packages/kotlin/anon-rpc/build/outputs/androidTest-results/connected/debug/*.xml
