@@ -1,5 +1,5 @@
 // Who's adopting anon-rpc. Drives the demo's worker picker, the quick start in
-// docs/integrate-wallet.md, and https://ethereum.github.io/anon-rpc/adopters/.
+// docs/integrate-wallet.md, and https://0xbow-io.github.io/anon-rpc-rs/adopters/.
 // Adding yourself is a PR against this file alone; merging rebuilds the site.
 {
   // Anonymizing networks: a client bundle pinned on-chain by an IWorkerSpecifier

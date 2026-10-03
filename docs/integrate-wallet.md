@@ -76,7 +76,7 @@ ordinary `fetch`. It exercises the sandbox and hash pinning without
 anonymizing anything. Every deployment we know of, and the config each one
 expects, is listed in
 [adopters.json5](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5);
-the [live demo](https://ethereum.github.io/anon-rpc/demo/) runs any of
+the [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) runs any of
 them.
 
 <!--WORKER_PICKER:END-->
@@ -174,22 +174,22 @@ quick start above.
 
 ## Try it
 
-The [live demo](https://ethereum.github.io/anon-rpc/demo/) is this
+The [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) is this
 exact integration: paste a bootstrap RPC URL and a specifier address, and
 watch an ETH balance stream through the sandboxed worker.
 
 Shipped it? Add yourself to
 [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
 (open a PR) and you'll appear on the
-[adopters page](https://ethereum.github.io/anon-rpc/adopters/), alongside the
+[adopters page](../adopters.json5), alongside the
 networks you can reach.
 
 ## Reference
 
-- [Specification](https://ethereum.github.io/anon-rpc/spec/):
+- [Specification](../SPEC.md):
   normative behavior for everything above (§5 host API, §6 isolation, §12
   errors).
-- [Adopters](https://ethereum.github.io/anon-rpc/adopters/): the anonymizing
+- [Adopters](../adopters.json5): the anonymizing
   networks live on mainnet today, with the specifier address for each.
 - [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness):
   the harness package (README documents the full `WorkerInit`).

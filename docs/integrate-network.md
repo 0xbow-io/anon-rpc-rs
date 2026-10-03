@@ -96,7 +96,7 @@ deterministically, commit the toolchain, and publish the source so anyone can
 rebuild and verify the hash. That reproducibility is your users' audit trail.
 
 Test against the reference harness before publishing: point the
-[live demo](https://ethereum.github.io/anon-rpc/demo/) at your
+[live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) at your
 specifier (next step) on a local chain, or adapt the repo's e2e
 (`impl/test/run-e2e.mjs`), which boots workers against mock specifiers.
 
@@ -180,12 +180,12 @@ anywhere), so hosting is low-stakes and you should list several:
 - [ ] Booted end-to-end via the demo page against your specifier
 - [ ] Listed in [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
       (open a PR). That file drives the demo's worker picker, the sample in
-      the wallet guide, and the [adopters directory](https://ethereum.github.io/anon-rpc/adopters/),
+      the wallet guide, and the [adopters directory](../adopters.json5),
       so a listing is how wallet authors find you. Include a `configNote` for
       anything shared or provisional, like a demo endpoint.
 
 ## Reference
 
-- [Specification](https://ethereum.github.io/anon-rpc/spec/): §3.2
+- [Specification](../SPEC.md): §3.2
   worker conformance, §4 identity, §7–§13 the capability API in full.
 - [Wallet integration guide](integrate-wallet.md): what the other side sees.
