@@ -70,10 +70,9 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
 
       # Unit and doc tests over local servers; the live Tor tests are
-      # ignored here and run in tor-live.yml.
-      - run: cargo test --workspace --locked
-
-      - run: cargo test -p anon-rpc --features alloy --locked
+      # ignored here and run in tor-live.yml. The alloy feature only adds
+      # code, so one build with it covers every test.
+      - run: cargo test --workspace --features anon-rpc/alloy --locked
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
