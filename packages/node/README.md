@@ -67,7 +67,7 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 `fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. It resolves once the response headers arrive, with a `Response` whose body is a `ReadableStream` that yields chunks as they arrive. `response.url` is the final URL after redirects. `https` URLs are verified inside your process against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
 - A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It cannot be sent twice, so a redirect other than 303 fails with `unsupported`. Other bodies are buffered and can be resent.
-- Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response abandoned without being read or cancelled holds its transfer until it is garbage collected.
+- Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
 - Only the method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
 
 ## Embedded workers

@@ -228,7 +228,7 @@ impl NativeWorker {
             tokio::select! {
                 () = cancel.cancelled() => Err(cancelled()),
                 response = worker.fetch(request) => {
-                    Ok(NativeResponse::new(response.map_err(failure)?))
+                    Ok(NativeResponse::new(response.map_err(failure)?, worker.clone()))
                 }
             }
         });
@@ -342,10 +342,13 @@ pub struct NativeResponse {
     url: Option<String>,
     token: CancellationToken,
     body: tokio::sync::Mutex<Option<Body>>,
+    // Dropping a worker's last clone closes it, which fails its unread
+    // bodies; a response keeps its worker open for as long as it lives.
+    _worker: AnonRpcWorker,
 }
 
 impl NativeResponse {
-    fn new(response: Response<Body>) -> Self {
+    fn new(response: Response<Body>, worker: AnonRpcWorker) -> Self {
         let (parts, body) = response.into_parts();
         let head = ResponseHead::new(&parts, 0);
         Self {
@@ -358,6 +361,7 @@ impl NativeResponse {
             url: head.url,
             token: CancellationToken::new(),
             body: tokio::sync::Mutex::new(Some(body)),
+            _worker: worker,
         }
     }
 }
