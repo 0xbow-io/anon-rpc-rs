@@ -54,9 +54,10 @@ jobs:
           # No endpoint is committed. A run may override the secret via the
           # rpc input.
           BENCH_RPC_URL: ${{ inputs.rpc || secrets.BENCH_RPC_URL }}
+          SAMPLES: ${{ inputs.n || 50 }}
         run: |
           node bench/run.mjs \
-            --n "${{ inputs.n || 50 }}" \
+            --n "$SAMPLES" \
             --out bench-results.json \
             --summary-md bench-summary.md
 
