@@ -7,7 +7,7 @@ use std::{
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
 
@@ -287,28 +287,37 @@ impl Anvil {
             eprintln!("skipped: anvil is not on PATH");
             return None;
         };
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let child = Command::new(anvil)
-            .args(["--port", &port.to_string()])
-            .stdout(Stdio::null())
+        // Anvil binds a port of its own choosing and prints it: a port picked
+        // here and released for anvil could be taken by another test's socket
+        // first.
+        let mut child = Command::new(anvil)
+            .args(["--port", "0"])
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let anvil = Anvil {
-            child,
-            url: format!("http://127.0.0.1:{port}"),
-        };
-        for _ in 0..100 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                return Some(anvil);
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let (listening, address) = mpsc::channel();
+        // Reads the address, then drains the request log so anvil never
+        // blocks on a full pipe.
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if let Some(address) = line.strip_prefix("Listening on ") {
+                    let _ = listening.send(address.to_owned());
+                }
             }
-            std::thread::sleep(Duration::from_millis(100));
+        });
+        match address.recv_timeout(Duration::from_secs(10)) {
+            Ok(address) => Some(Anvil {
+                child,
+                url: format!("http://{address}"),
+            }),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("anvil did not start");
+            }
         }
-        panic!("anvil did not start");
     }
 
     pub fn nonce(&self, address: &str) -> Value {
