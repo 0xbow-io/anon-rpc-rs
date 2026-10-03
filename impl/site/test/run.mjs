@@ -8,15 +8,16 @@
 // Skips gracefully when Foundry is absent (anvil is the chain).
 
 import { spawn, execSync } from "node:child_process";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname } from "node:path";
-import { slug } from "github-slugger";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
 import JSON5 from "json5";
 import { chromium } from "playwright";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { DOCS, REPO, renderAdopters } from "../pages.mjs";
+import { DOCS, REPO } from "../pages.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname; // impl/site/test/
 const SITE = new URL("..", import.meta.url).pathname; // impl/site/
@@ -41,12 +42,6 @@ try {
   process.exit(0);
 }
 
-// Fresh build of everything the page loads.
-await new Promise((resolve, reject) => {
-  const p = spawn("npm", ["run", "build"], { cwd: IMPL, stdio: "ignore" });
-  p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error("build failed"))));
-});
-
 // Vocs's full-static build writes the deployable site here.
 const OUT = `${SITE}dist/public`;
 // GitHub Pages serves the project site under the repository's name.
@@ -61,6 +56,51 @@ const textOf = (html) => decode(html.replace(/<!-- -->/g, "").replace(/<[^>]*>/g
 const mdText = (node) => node.value ?? (node.children ?? []).map(mdText).join("");
 const htmlOf = (route) => readFile(`${OUT}/${route ? `${route}/` : ""}index.html`, "utf8");
 const adoptersFile = JSON5.parse(await readFile(`${IMPL}../adopters.json5`, "utf8"));
+
+const build = (cwd, env = {}) =>
+  new Promise((resolve, reject) => {
+    const p = spawn("npm", ["run", "build"], { cwd, stdio: "ignore", env: { ...process.env, ...env } });
+    p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error(`build in ${cwd} failed`))));
+  });
+
+// adopters.json5 lists no wallet yet, so the published /adopters/ renders none.
+// Build everything the page loads once from a copy with a wallet added, check
+// that entry, then rebuild the site from the committed file.
+{
+  const target = adoptersFile.workers.at(-1);
+  const wallet = {
+    id: "smoke-wallet",
+    label: "Smoke Test Wallet",
+    kind: "wallet",
+    url: "https://wallet.example/",
+    note: "A wallet that exists only in the site smoke test.",
+    workers: [target.id],
+  };
+  const dir = await mkdtemp(join(tmpdir(), "anon-rpc-site-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "adopters.json5");
+  await writeFile(file, JSON.stringify({ ...adoptersFile, walletsAndApps: [wallet] }));
+  await build(IMPL, { ANON_RPC_ADOPTERS: file });
+
+  const html = await htmlOf("adopters");
+  const text = textOf(html);
+  for (const field of [wallet.label, "Wallet", wallet.note]) {
+    if (!text.includes(field)) fail(`/adopters/ omits ${JSON.stringify(field)} for a listed wallet`);
+  }
+  if (!html.includes(`href="${wallet.url}"`)) fail(`/adopters/ does not link the wallet to ${wallet.url}`);
+  if (text.includes("No shipping integrations listed yet")) fail("/adopters/ shows its empty state beside a wallet");
+  // The wallet names the worker it ships, linked to that worker's entry.
+  const name = target.label.split(/\s+—\s+/)[0];
+  const page = new URL(`${BASE}adopters/`, "http://localhost");
+  const ships = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
+    .filter(([, , inner]) => textOf(inner) === name)
+    .map(([, href]) => new URL(decode(href), page))
+    .find((u) => u.hash && u.pathname.replace(/\/?$/, "/") === page.pathname);
+  if (!ships) fail(`/adopters/ does not link the wallet's ${name} to its entry`);
+  if (!html.includes(`id="${decodeURIComponent(ships.hash.slice(1))}"`)) fail(`/adopters/ links ${ships.hash} for ${name}, which names no element`);
+  ok(`/adopters/ lists a wallet, given one, with its link, badge, note and the worker it ships`);
+}
+await build(SITE);
 
 // The failure mode this test exists for: harness build-time defines must not
 // leak into the site bundle as bare identifiers. Vite hashes output names, so
@@ -105,9 +145,8 @@ ok(`site bundles have no unresolved build-time defines (${jsFiles.length} JS fil
 // file's first heading, the end of the file made it onto the page, and the
 // edit link opens the file itself rather than the generated copy.
 for (const [route, file] of Object.entries(DOCS)) {
-  const headings = fromMarkdown(await readFile(`${REPO}/${file}`, "utf8")).children
-    .filter((n) => n.type === "heading")
-    .map(mdText);
+  const tree = fromMarkdown(await readFile(`${REPO}/${file}`, "utf8"));
+  const headings = tree.children.filter((n) => n.type === "heading").map(mdText);
   const html = await htmlOf(route);
   const content = html.slice(html.indexOf('id="vocs-content"'));
   const rendered = [...content.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map(([, , h]) => textOf(h));
@@ -116,8 +155,10 @@ for (const [route, file] of Object.entries(DOCS)) {
   const edit = html.match(/data-v-edit-link[^>]*href="([^"]*)"/)?.[1];
   const want = `https://github.com/0xbow-io/anon-rpc-rs/edit/main/${file}`;
   if (edit !== want) fail(`/${route}/ edit link is ${edit}, want ${want}`);
+  const fenced = JSON.stringify(tree).includes('"type":"code","lang":"');
+  if (fenced && !html.includes('class="shiki')) fail(`/${route}/ code blocks are not syntax-highlighted`);
 }
-ok(`${Object.keys(DOCS).length} document pages render their source, first heading to last, with edit links to it`);
+ok(`${Object.keys(DOCS).length} document pages render their source, first heading to last, with highlighted code and edit links to it`);
 
 // The landing page lists the platforms README.md lists, by the names it gives
 // them, each linked to its page.
@@ -189,24 +230,7 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
     fail("/adopters/ doesn't link the file to open a PR against");
   }
 
-  // No wallet ships anon-rpc yet, so the build above never renders one. The
-  // page's own renderer does, given one.
-  const target = adoptersFile.workers.at(-1);
-  const wallet = {
-    id: "smoke-wallet",
-    label: "Smoke Test Wallet",
-    kind: "wallet",
-    url: "https://wallet.example/",
-    note: "A wallet that exists only in the site smoke test.",
-    workers: [target.id],
-  };
-  const page = renderAdopters({ ...adoptersFile, walletsAndApps: [wallet] });
-  const targetName = target.label.split(/\s+—\s+/)[0];
-  for (const want of [`[${wallet.label}](${wallet.url})`, ">Wallet<", wallet.note, `[${targetName}](#${slug(targetName)})`]) {
-    if (!page.includes(want)) fail(`the adopters renderer omits ${JSON.stringify(want)} for a listed wallet`);
-  }
-  if (page.includes("No shipping integrations listed yet")) fail("the adopters renderer shows its empty state beside a wallet");
-  ok(`/adopters/ lists ${adoptersFile.workers.length} networks and ${adoptersFile.walletsAndApps.length} wallets/apps; its renderer lists a wallet given one`);
+  ok(`/adopters/ lists ${adoptersFile.workers.length} networks and ${adoptersFile.walletsAndApps.length} wallets/apps`);
 }
 
 // anvil
@@ -378,8 +402,8 @@ await page.route("**/*", (route) => {
   const href = await result.getAttribute("href");
   if (!href?.startsWith(BASE)) fail(`search result for "${heading}" links ${href}, outside ${BASE}`);
   await result.click();
-  await page.waitForURL((u) => u.hash !== "" || u.pathname !== `${BASE}spec/`, { timeout: 10000 }).catch(() => {});
-  if (!new URL(page.url()).pathname.startsWith(BASE)) fail(`search result for "${heading}" opened ${page.url()}`);
+  const opened = new URL(href, siteUrl).href;
+  await page.waitForURL(opened, { timeout: 10000 }).catch(() => fail(`search result for "${heading}" opened ${page.url()}, want ${opened}`));
   ok(`search finds "${heading}" and opens ${href}`);
 }
 
@@ -432,7 +456,11 @@ ok("watch address prefilled with the default");
   if (got.preset !== target.id || got.specifier !== target.specifier) {
     fail(`?worker=${target.id} did not select it (got ${JSON.stringify(got)})`);
   }
-  ok(`/demo/?worker=<id> selects that worker (${target.id})`);
+  const config = await linked.inputValue("#config");
+  if (target.exampleConfig === undefined ? config !== "" : JSON.stringify(JSON.parse(config)) !== JSON.stringify(target.exampleConfig)) {
+    fail(`?worker=${target.id} did not fill in its example config (got ${JSON.stringify(config)})`);
+  }
+  ok(`/demo/?worker=<id> selects that worker and its example config (${target.id})`);
 
   // The config field is one textarea of arbitrary JSON for every preset: an
   // entry's example config is its starting value, and anything without one

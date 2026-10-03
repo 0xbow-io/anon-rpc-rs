@@ -54,7 +54,10 @@ export const EDIT_SOURCES = {
   "adopters/index.mdx": ADOPTERS,
 };
 
-const readAdopters = () => JSON5.parse(readFileSync(join(REPO, ADOPTERS), "utf8"));
+// The smoke test builds the site from a copy of adopters.json5 with a wallet
+// added, since the committed file lists none yet.
+const readAdopters = () =>
+  JSON5.parse(readFileSync(process.env.ANON_RPC_ADOPTERS ?? join(REPO, ADOPTERS), "utf8"));
 
 const parse = (md) => fromMarkdown(md, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
 // Vocs compiles every page as MDX, so text is serialized with MDX's escapes:
@@ -257,7 +260,7 @@ function adopterEntry(a, workers) {
 }
 
 /** The /adopters/ page for an adopters.json5 file's contents. */
-export function renderAdopters({ workers, walletsAndApps = [] }) {
+function renderAdopters({ workers, walletsAndApps = [] }) {
   // An empty list is stated plainly rather than dressed up: anon-rpc is a
   // proposed standard, and pretending otherwise would be the wrong first
   // impression for the people this page is asking to be the first entry.
