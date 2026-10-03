@@ -27,5 +27,12 @@
   },
   "overrides": {
     "toml": "^5.0.0"
+  },
+  "allowScripts": {
+    "es5-ext": false,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true,
+    "node-datachannel@0.32.3": true,
+    "vue-demi@0.14.10": true
   }
 }
