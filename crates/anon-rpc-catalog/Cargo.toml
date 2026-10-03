@@ -1,0 +1,9 @@
+[package]
+name = "anon-rpc-catalog"
+version.workspace = true
+description = "The wire catalog, the C ABI export table and the error codes that anon-rpc's lanes are generated from"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true

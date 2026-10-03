@@ -42,6 +42,7 @@ fn main() -> ExitCode {
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffi::dart_bindings(&header)?;
+    let native = jni::kotlin_native(&header)?;
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
     let mut outputs = vec![
@@ -61,7 +62,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         (
             "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/Native.kt",
-            jni::kotlin_native(),
+            native,
         ),
         (
             "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/Wire.kt",

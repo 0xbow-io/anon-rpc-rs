@@ -12,12 +12,13 @@ use std::{
 };
 
 use anon_rpc::{AnonRpcWorker, ErrorCode};
+use anon_rpc_catalog::ERROR_CODES;
 use serde_json::Value;
 
 use crate::{
     RUNTIME,
     abi::*,
-    error::{error_codes, status},
+    error::status,
     handles::{Object, insert},
 };
 
@@ -185,10 +186,25 @@ fn statuses_follow_the_specification_codes() {
         .unwrap()
         .0;
     let expected: Vec<&str> = union.split('"').skip(1).step_by(2).collect();
-    let codes: Vec<&str> = error_codes().iter().map(|code| code.as_str()).collect();
-    assert_eq!(codes, expected);
+    assert_eq!(ERROR_CODES, &expected[..]);
 
-    for (i, code) in error_codes().iter().enumerate() {
+    let codes = [
+        ErrorCode::Cancelled,
+        ErrorCode::Closed,
+        ErrorCode::Reset,
+        ErrorCode::Timeout,
+        ErrorCode::NetworkError,
+        ErrorCode::ProtocolError,
+        ErrorCode::Unsupported,
+        ErrorCode::TooLarge,
+        ErrorCode::QueueFull,
+        ErrorCode::PermissionDenied,
+        ErrorCode::InternalError,
+    ];
+    let spellings: Vec<&str> = codes.iter().map(|code| code.as_str()).collect();
+    assert_eq!(ERROR_CODES, &spellings[..]);
+
+    for (i, code) in codes.iter().enumerate() {
         assert_eq!(status(*code), i as AnonRpcStatus + 1);
     }
     assert_eq!(status(ErrorCode::Cancelled), ANON_RPC_STATUS_CANCELLED);

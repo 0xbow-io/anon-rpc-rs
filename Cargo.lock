@@ -747,6 +747,7 @@ name = "anon-rpc-c-abi"
 version = "0.1.0"
 dependencies = [
  "anon-rpc",
+ "anon-rpc-catalog",
  "anon-rpc-wire",
  "bytes",
  "futures-util",
@@ -759,6 +760,10 @@ dependencies = [
  "tokio",
  "tokio-util",
 ]
+
+[[package]]
+name = "anon-rpc-catalog"
+version = "0.1.0"
 
 [[package]]
 name = "anon-rpc-node"
@@ -805,6 +810,7 @@ name = "anon-rpc-wire"
 version = "0.1.0"
 dependencies = [
  "anon-rpc",
+ "anon-rpc-catalog",
  "base64 0.22.1",
  "http",
  "serde",
@@ -8102,8 +8108,7 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "anon-rpc-c-abi",
- "anon-rpc-wire",
+ "anon-rpc-catalog",
  "cbindgen",
  "serde_json",
  "sha3 0.10.9",

@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fs, path::Path};
 
-use anon_rpc_c_abi::error_codes;
+use anon_rpc_catalog::ERROR_CODES;
 
 const WORKER_TYPES: &str = "impl/browser-harness/src/worker-types.ts";
 const PROTOCOL_WIRE: &str = "impl/browser-harness/src/protocol-wire.ts";
@@ -28,7 +28,7 @@ pub fn copy(root: &Path, source: &str) -> Result<String, String> {
 }
 
 /// Check that the worker types' `KpsErrorCode` lists exactly the error codes
-/// of `anon_rpc::ErrorCode`.
+/// of `anon_rpc_catalog::ERROR_CODES`.
 pub fn check_error_codes(root: &Path) -> Result<(), String> {
     let source = fs::read_to_string(root.join(WORKER_TYPES))
         .map_err(|e| format!("read {WORKER_TYPES}: {e}"))?;
@@ -42,12 +42,12 @@ pub fn check_error_codes(root: &Path) -> Result<(), String> {
         .map(|member| member.trim().trim_matches('"'))
         .filter(|member| !member.is_empty())
         .collect();
-    let codes: BTreeSet<&str> = error_codes().iter().map(|code| code.as_str()).collect();
+    let codes = BTreeSet::from(ERROR_CODES);
     if listed == codes {
         Ok(())
     } else {
         Err(format!(
-            "{WORKER_TYPES}: KpsErrorCode lists {listed:?}, but anon_rpc::ErrorCode has {codes:?}"
+            "{WORKER_TYPES}: KpsErrorCode lists {listed:?}, but ERROR_CODES has {codes:?}"
         ))
     }
 }

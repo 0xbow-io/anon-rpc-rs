@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use anon_rpc_wire::catalog::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, def};
+use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, def};
 
 use super::{NOTICE, camel, comment, pascal, tags_only};
 
