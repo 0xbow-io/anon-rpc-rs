@@ -6,5 +6,9 @@ example/ios/
 example/android/
 example/.expo/
 example/dist/
+example-legacy/node_modules/
+example-legacy/ios/
+example-legacy/android/
+example-legacy/.expo/
 android/build/
 android/.cxx/

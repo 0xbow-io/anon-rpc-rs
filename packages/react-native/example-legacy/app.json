@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "AnonRpcExample",
+    "slug": "anon-rpc-example",
+    "version": "1.0.0",
+    "newArchEnabled": false,
+    "platforms": ["ios", "android"],
+    "ios": { "bundleIdentifier": "io.anonrpc.example" },
+    "android": { "package": "io.anonrpc.example", "usesCleartextTraffic": true },
+    "plugins": ["@0xbow-io/anon-rpc-rs-react-native", "./fmt-cxx17.plugin.js"]
+  }
+}

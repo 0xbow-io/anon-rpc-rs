@@ -27,11 +27,11 @@ on:
         type: boolean
         default: false
       react-native-ios:
-        description: React Native example app on an iOS simulator (macOS)
+        description: React Native example apps on an iOS simulator (macOS)
         type: boolean
         default: false
       react-native-android:
-        description: React Native example app on an Android emulator
+        description: React Native example apps on an Android emulator
         type: boolean
         default: false
       package:
@@ -172,10 +172,16 @@ jobs:
       - run: flutter test
         working-directory: packages/flutter
 
-  # The example app runs its cases through the real module on a simulator;
+  # The example apps run their cases through the real module on a simulator;
   # the live Tor case runs only by hand (ANON_RPC_LIVE=1).
   react-native-ios:
     if: inputs.react-native-ios
+    strategy:
+      fail-fast: false
+      matrix:
+        # example runs the conformance cases on the New Architecture;
+        # example-legacy, on the legacy architecture.
+        app: [example, example-legacy]
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -188,7 +194,7 @@ jobs:
           cache-dependency-path: |
             impl/package-lock.json
             packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
+            packages/react-native/${{ matrix.app }}/package-lock.json
 
       - uses: Swatinem/rust-cache@v2.9.2
 
@@ -203,13 +209,13 @@ jobs:
       # The Swift SDK and its xcframework, which the package bundles.
       - run: npm --prefix packages/react-native run build:native -- ios
 
-      - run: npm --prefix packages/react-native/example ci
+      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
 
       - run: npx expo prebuild --clean --no-install --platform ios
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
       - run: pod install
-        working-directory: packages/react-native/example/ios
+        working-directory: packages/react-native/${{ matrix.app }}/ios
 
       - id: simulator
         run: |
@@ -223,16 +229,22 @@ jobs:
           -configuration Debug -sdk iphonesimulator
           -destination "id=${{ steps.simulator.outputs.udid }}"
           -derivedDataPath build/DerivedData build
-        working-directory: packages/react-native/example/ios
+        working-directory: packages/react-native/${{ matrix.app }}/ios
 
       - run: >-
-          node check.mjs ios
+          node ../example/check.mjs ios
           ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app
           ${{ steps.simulator.outputs.udid }}
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
   react-native-android:
     if: inputs.react-native-android
+    strategy:
+      fail-fast: false
+      matrix:
+        # example runs the conformance cases on the New Architecture;
+        # example-legacy, on the legacy architecture.
+        app: [example, example-legacy]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -250,7 +262,7 @@ jobs:
           cache-dependency-path: |
             impl/package-lock.json
             packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
+            packages/react-native/${{ matrix.app }}/package-lock.json
 
       # The NDKs that the Kotlin SDK and React Native pin; the runner image
       # carries other versions.
@@ -280,13 +292,13 @@ jobs:
         env:
           ANON_RPC_ABIS: x86_64
 
-      - run: npm --prefix packages/react-native/example ci
+      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
 
       - run: npx expo prebuild --clean --no-install --platform android
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
       - run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
-        working-directory: packages/react-native/example/android
+        working-directory: packages/react-native/${{ matrix.app }}/android
 
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -299,8 +311,8 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          working-directory: packages/react-native/example
-          script: node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
+          working-directory: packages/react-native/${{ matrix.app }}
+          script: node ../example/check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
 
   package:
     if: inputs.package

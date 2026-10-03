@@ -6,9 +6,11 @@
 //
 // The case that needs the live Tor network runs only with ANON_RPC_LIVE=1.
 //
-// Serves the guest bundle and the local endpoints on port 8765, starts Metro
-// for the debug build, installs the app fresh, launches it, and waits for its
-// report.
+// Run it from the directory of the app under test: this example, or
+// example-legacy, which runs the same cases on the legacy architecture.
+// Serves the guest bundle and the local endpoints on port 8765, starts that
+// app's Metro for the debug build, installs the app fresh, launches it, and
+// waits for its report.
 
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -78,7 +80,7 @@ const server = createServer((request, response) => {
 server.listen(8765, "127.0.0.1");
 
 const metro = spawn("npx", ["expo", "start", "--port", "8081"], {
-  cwd: new URL(".", import.meta.url),
+  cwd: process.cwd(),
   env: { ...process.env, CI: "1" },
   stdio: "ignore",
   // Its own process group, so that stopping it also stops the Metro server npx starts.
