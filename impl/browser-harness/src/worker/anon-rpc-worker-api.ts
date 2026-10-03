@@ -20,6 +20,7 @@ import type {
   LogApi,
   LogArg,
 } from "../spec-types.js";
+import { CallQueue } from "../host/call-queue.js";
 import { PortRpc, serializeError } from "../protocol.js";
 
 type StreamParts = {
@@ -120,42 +121,25 @@ export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi 
   // acceptCall abort handling lives HERE, not at the RPC layer: a transport-
   // level abort can lose the race with delivery, in which case the host has
   // already consumed a call from its queue and the res is silently dropped —
-  // the call would be lost (§8 forbids that). Instead the RPC runs to
-  // completion, and if it delivers after the abort, the call is handed back
-  // to the host for redelivery.
+  // the call would be lost (§8 forbids that). Instead every host request runs
+  // to completion, and what it delivers goes to the oldest acceptCall still
+  // waiting, or is kept for the next one. The call stays on this side: its
+  // body has already crossed the port, and a transferred buffer or stream
+  // cannot cross it again.
+  const delivered = new CallQueue<AcceptedCall>();
+
   function acceptCall(opts?: { signal?: AbortSignal }): Promise<IncomingCall> {
-    const abortErr = () => new DOMException("aborted", "AbortError");
     const signal = opts?.signal;
-    const toCall = (r: AcceptedCall) =>
-      makeFetchCall(rpc, callAborts, preAborted, r.callId, r.url, r.requestInit);
-    if (signal?.aborted) return Promise.reject(signal.reason ?? abortErr());
-    const pending = rpc.call<AcceptedCall>("acceptCall", {});
-    if (!signal) return pending.then(toCall);
-    return new Promise<IncomingCall>((resolve, reject) => {
-      let settled = false;
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        // If the host still delivers, return the call for redelivery.
-        pending.then((r) => rpc.emit("requeue-call", { callId: r.callId }), () => {});
-        reject(signal.reason ?? abortErr());
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      pending.then(
-        (r) => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener("abort", onAbort);
-          resolve(toCall(r));
-        },
-        (e) => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener("abort", onAbort);
-          reject(e);
-        },
+    if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+    if (delivered.size === 0) {
+      rpc.call<AcceptedCall>("acceptCall", {}).then(
+        (r) => delivered.push(r),
+        (e) => delivered.rejectNext(e),
       );
-    });
+    }
+    return delivered
+      .take(signal)
+      .then((r) => makeFetchCall(rpc, callAborts, preAborted, r.callId, r.url, r.requestInit));
   }
 
   return {
