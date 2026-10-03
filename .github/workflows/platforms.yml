@@ -166,7 +166,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2.9.2
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
       # The build hook compiles the C ABI for the host; the tests run

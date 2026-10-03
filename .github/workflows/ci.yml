@@ -115,7 +115,7 @@ jobs:
 
       - run: npm --prefix impl ci
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
       - run: flutter analyze
