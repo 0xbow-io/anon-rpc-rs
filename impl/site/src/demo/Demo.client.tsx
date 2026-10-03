@@ -107,7 +107,7 @@ export function Demo() {
         <div className="card" id="balance-card">
           <h2>Balance</h2>
           <div id="balance">
-            — <span className="unit">ETH</span>
+            – <span className="unit">ETH</span>
           </div>
           <div id="delta"></div>
           <div id="checked"></div>

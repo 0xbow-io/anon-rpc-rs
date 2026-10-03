@@ -278,8 +278,8 @@ function showBalance(wei: bigint): void {
 function noteBoot(booted?: { bootMs: number; cold: boolean }): void {
   if (!booted) return;
   els.bootNote.textContent = booted.cold
-    ? `cold boot in ${booted.bootMs} ms — specifier read, bundle fetched, keccak256 verified`
-    : `warm boot in ${booted.bootMs} ms — reattached to the worker already running offscreen`;
+    ? `cold boot in ${booted.bootMs} ms: specifier read, bundle fetched, keccak256 verified`
+    : `warm boot in ${booted.bootMs} ms: reattached to the worker already running offscreen`;
 }
 
 async function poll(): Promise<void> {

@@ -62,7 +62,7 @@ export const PRESETS: Preset[] = [
   })),
   {
     id: "custom",
-    label: "Custom — paste a specifier",
+    label: "Custom: paste a specifier",
     specifier: "",
     config: "",
     note: "Any IWorkerSpecifier address, plus whatever config that worker expects.",

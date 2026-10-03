@@ -225,10 +225,10 @@ from an endpoint that sends **no CORS headers** (it has host permissions), and
 then the worker trying the same endpoint:
 
 ```
-✓ the offscreen document fetched a bundle from a NO-CORS endpoint — it has host permissions
+✓ the offscreen document fetched a bundle from a NO-CORS endpoint: it has host permissions
 ✓ worker code cannot reach the extension API (typeof chrome === "undefined")
-✓ worker's own origin is "null" — not chrome-extension://<id>
-✓ worker CANNOT reach the same no-CORS endpoint — it has none of the extension's host permissions
+✓ worker's own origin is "null", not chrome-extension://<id>
+✓ worker CANNOT reach the same no-CORS endpoint: it has none of the extension's host permissions
 ```
 
 An extension is a high-privilege place to run someone else's code (host

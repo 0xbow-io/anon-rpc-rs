@@ -419,7 +419,7 @@ if (!probeResult.ok) await fail(`probe worker failed: ${probeResult.error}`);
 const env = probeResult.json;
 
 if (probeFetches !== 1) await fail(`expected 1 probe bundle fetch, got ${probeFetches}`);
-ok("the offscreen document fetched a bundle from a NO-CORS endpoint — it has host permissions");
+ok("the offscreen document fetched a bundle from a NO-CORS endpoint: it has host permissions");
 
 if (env.chrome !== "undefined") {
   await fail(`worker code can see the extension API: chrome is ${env.chrome} (${JSON.stringify(env)})`);
@@ -429,14 +429,14 @@ ok(`worker code cannot reach the extension API (typeof chrome === "${env.chrome}
 if (env.origin !== "null") {
   await fail(`worker origin is ${env.origin}, expected "null" (${JSON.stringify(env)})`);
 }
-ok(`worker's own origin is "null" — not chrome-extension://${extensionId}`);
+ok(`worker's own origin is "null", not chrome-extension://${extensionId}`);
 
 if (env.noCors !== "blocked") {
   await fail(
     `worker reached a no-CORS endpoint (${env.noCors}) — it inherited the extension's host permissions`,
   );
 }
-ok("worker CANNOT reach the same no-CORS endpoint — it has none of the extension's host permissions");
+ok("worker CANNOT reach the same no-CORS endpoint: it has none of the extension's host permissions");
 
 /* --- a boot that failed must not be cached ------------------------------- */
 

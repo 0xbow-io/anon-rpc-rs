@@ -46,8 +46,8 @@ from a timing threshold. §4's specifier read goes through the RPC provider in
 `background.ts`, so that provider being called *is* the observation:
 
 ```text
-cold boot in 88 ms — specifier read, bundle fetched, keccak256 verified
-warm boot in 1 ms — reattached to the worker already running offscreen
+cold boot in 88 ms: specifier read, bundle fetched, keccak256 verified
+warm boot in 1 ms: reattached to the worker already running offscreen
 ```
 
 The test asserts both, and asserts that reopening the popup performs no
