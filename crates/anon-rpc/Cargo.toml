@@ -22,7 +22,7 @@ test-route = []
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }
 alloy-transport = { version = "2", optional = true }
-arti-client = { version = "=0.46.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
+arti-client = { version = "=0.47.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
 base64 = "0.22"
 bytes = "1"
 dirs = "7"
@@ -44,7 +44,7 @@ sha3 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = "0.7"
-tor-rtcompat = { version = "0.46.0", optional = true }
+tor-rtcompat = { version = "0.47.0", optional = true }
 tower-service = "0.3"
 tracing = "0.1"
 url = "2"

@@ -125,4 +125,4 @@ opt-level = 1
 
 When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
 
-That guarantee comes from a patched arti-client that this repository builds against. A dependent that pulls `anon-rpc` from crates.io links unpatched upstream arti-client 0.46.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). Keep the dependency current, or apply the same `[patch.crates-io]` entry this repository uses.
+That guarantee comes from a patched arti-client that this repository builds against. A dependent that pulls `anon-rpc` from crates.io links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). Keep the dependency current, or apply the same `[patch.crates-io]` entry this repository uses.
