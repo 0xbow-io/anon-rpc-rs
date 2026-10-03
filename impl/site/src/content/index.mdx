@@ -21,7 +21,7 @@ anon-rpc-rs is a fork of anon-rpc. It keeps the standard's specification and its
 
 - **Native Tor.** The [`anon-rpc` crate](/crates/anon-rpc/) sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process.
 - **A hash-pinned worker host.** The same crate starts a worker from its specifier contract, fetches the bundle, and runs only bytes with the pinned hash, in an embedded QuickJS sandbox that implements the specification's capability API.
-- **Platform packages.** The Swift, Kotlin, and Flutter packages bring the crate to iOS, macOS, and Android through its C ABI, and the Node package binds it through a Node-API add-on. The React Native and Expo module covers iOS, Android, and the web.
+- **Platform packages.** The Swift, Kotlin, and Flutter packages bring the crate to iOS, macOS, and Android through its C ABI, and the Node package binds it through a Node-API add-on. The React Native and Expo module covers iOS, Android, and web.
 
 ## Platforms
 
@@ -31,6 +31,6 @@ anon-rpc-rs is a fork of anon-rpc. It keeps the standard's specification and its
 | Command line, for publishing a worker's on-chain specifier | [`anon-rpc-specifier`](/crates/anon-rpc-specifier/) |
 | iOS and macOS (Swift) | [`AnonRpc`](/packages/swift/) |
 | Android (Kotlin) | [`io.anonrpc:anon-rpc`](/packages/kotlin/) |
-| React Native and Expo: iOS, Android, and the web | [`@0xbow-io/anon-rpc-rs-react-native`](/packages/react-native/) |
+| React Native and Expo: iOS, Android, and web | [`@0xbow-io/anon-rpc-rs-react-native`](/packages/react-native/) |
 | Flutter: iOS, Android, and macOS | [`anon_rpc`](/packages/flutter/) |
 | Node | [`@0xbow-io/anon-rpc-rs-node`](/packages/node/) |
