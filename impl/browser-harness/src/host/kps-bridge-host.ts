@@ -3,7 +3,7 @@
 // The harness runs the REAL kps client (WebRTC) on the host, and exposes it to
 // the worker over the capability port. This is the whole point of the `kps`
 // capability (§10, draft rationale): worker code never touches WebRTC, so it is
-// not locked to the web. Connections and streams are referenced by opaque ids;
+// not locked to web. Connections and streams are referenced by opaque ids;
 // stream readable/writable are transferred to the worker (transferable
 // streams, per the WHATWG Streams standard), so byte flow + backpressure ride
 // the platform pipe and only lifecycle calls cross as RPC.

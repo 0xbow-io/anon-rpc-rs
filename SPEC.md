@@ -152,7 +152,7 @@ export class AnonRpcWorker {
   // Rejects when the worker cannot be started or has failed (see below).
   ready: Promise<void>;
 
-  // Implements the web's fetch API. This field MUST be this-bound; it MUST work
+  // Implements the web fetch API. This field MUST be this-bound; it MUST work
   // normally when used as a free function. This means a function accepting
   // fetch as a parameter can accept it as `useFetch(worker.fetch)` and not
   // require `useFetch(worker.fetch.bind(worker))`.
@@ -503,4 +503,4 @@ while (true) {
 
 ### Why KPS is a built-in capability
 
-Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to the web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
+Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.

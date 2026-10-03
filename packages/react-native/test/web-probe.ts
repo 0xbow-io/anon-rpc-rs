@@ -1,4 +1,4 @@
-// Bundled for the web by web-resolution.mjs: records what the package's
+// Bundled for web by web-resolution.mjs: records what the package's
 // import resolves to.
 import * as harness from "@0xbow-io/anon-rpc-rs-browser-harness";
 import * as entry from "@0xbow-io/anon-rpc-rs-react-native";

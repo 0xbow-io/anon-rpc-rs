@@ -1,4 +1,4 @@
-// Bundles test/web-probe.ts for the web with the Expo example's Metro
+// Bundles test/web-probe.ts for web with the Expo example's Metro
 // config, then checks that importing @0xbow-io/anon-rpc-rs-react-native selected the
 // web entry, which exports the browser harness's AnonRpcWorker and RpcError.
 // Needs the example's dependencies installed and the browser harness built.
