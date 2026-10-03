@@ -19,6 +19,12 @@ final _workers = Finalizer<int>((handle) => anon_rpc_worker_free(handle));
 final _providers = Finalizer<int>((handle) => anon_rpc_provider_free(handle));
 final _bodies = Finalizer<int>((handle) => anon_rpc_body_free(handle));
 
+/// The worker behind each response body's controller, which its stream's
+/// subscription retains. A finalized worker is closed, which fails its
+/// unread bodies, so a body keeps its worker reachable for as long as the
+/// body is.
+final _bodyWorkers = Expando<AnonRpcWorker>();
+
 /// An anon-rpc worker: a `fetch` served by a hash-pinned worker bundle in an
 /// embedded sandbox, or by a native Tor client.
 ///
@@ -214,7 +220,7 @@ class AnonRpcWorker {
       status: response.status,
       headers: response.headers,
       url: Uri.parse(response.url ?? request.url.toString()),
-      body: _body(response.body),
+      body: _body(response.body, this),
     );
   }
 
@@ -234,8 +240,8 @@ class AnonRpcWorker {
   }
 
   /// The response body [handle] as a stream that reads only while it has a
-  /// listener that is not paused.
-  static Stream<List<int>> _body(int handle) {
+  /// listener that is not paused, and keeps [worker] reachable.
+  static Stream<List<int>> _body(int handle, AnonRpcWorker worker) {
     var cancelled = false;
     Completer<void>? resumed;
     late final StreamController<List<int>> controller;
@@ -265,6 +271,7 @@ class AnonRpcWorker {
       },
     );
     _bodies.attach(controller, handle, detach: controller);
+    _bodyWorkers[controller] = worker;
     return controller.stream;
   }
 
