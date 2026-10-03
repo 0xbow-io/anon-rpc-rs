@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Line tables keep file and line numbers in panics and backtraces and drop
+# the rest of the debug info, which shrinks the test binaries, their link
+# time and the cached target directory.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -64,10 +70,9 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
 
       # Unit and doc tests over local servers; the live Tor tests are
-      # ignored here and run in tor-live.yml.
-      - run: cargo test --workspace --locked
-
-      - run: cargo test -p anon-rpc --features alloy --locked
+      # ignored here and run in tor-live.yml. The alloy feature only adds
+      # code, so one build with it covers every test.
+      - run: cargo test --workspace --features anon-rpc/alloy --locked
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
