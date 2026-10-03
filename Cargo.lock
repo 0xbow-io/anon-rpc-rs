@@ -761,6 +761,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-catalog"
+version = "0.1.0"
+
+[[package]]
 name = "anon-rpc-node"
 version = "0.1.0"
 dependencies = [
@@ -805,6 +809,7 @@ name = "anon-rpc-wire"
 version = "0.1.0"
 dependencies = [
  "anon-rpc",
+ "anon-rpc-catalog",
  "base64 0.22.1",
  "http",
  "serde",
@@ -8103,7 +8108,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anon-rpc-c-abi",
- "anon-rpc-wire",
+ "anon-rpc-catalog",
  "cbindgen",
  "serde_json",
  "sha3 0.10.9",

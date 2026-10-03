@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use anon_rpc_catalog::wire::{CATALOG, Def, Form, Ty};
 use serde::{
     Deserialize,
     de::{self, Deserializer, Visitor},
@@ -10,9 +11,7 @@ use serde_json::Value;
 use crate::{
     BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, ProviderRequest,
     ProviderResponse, Redirect, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit,
-    WireError, WorkerSettings,
-    catalog::{CATALOG, Def, Form, Ty},
-    log_arg, log_arg_json, value, value_json,
+    WireError, WorkerSettings, log_arg, log_arg_json, value, value_json,
 };
 
 /// Captures the field or variant names a derived `Deserialize` declares.
