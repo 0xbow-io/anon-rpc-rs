@@ -26,13 +26,13 @@ The KPS wire protocol itself is **out of scope** and is defined by the KPS proje
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119 and RFC 8174 when, and only when, they appear in all capitals.
 
-- **Worker** — the anon-client program, distributed as a bundle of bytes, that performs anonymized requests. It is the conformance target of §3.2.
-- **Harness** — the runtime that loads a worker, enforces its isolation, and implements the capability API the worker is granted. It is the conformance target of §3.1. A *browser harness* runs the worker in a Web Worker inside a null-origin iframe.
-- **Host** — the wallet or application that integrates a harness and consumes the anonymized `fetch` it produces.
-- **Specifier Contract** — an on-chain definition (an `IWorkerSpecifier`, §4) that specifies a worker bundle by hash and where to obtain it.
-- **Capability API** — the object exposed to worker code as its entire platform interface (`AnonRpcWorkerApi`, §7).
-- **KPS** — Key Pinned Streams: secure multiplexed byte streams to a peer identified by a certificate hash rather than a CA-signed domain (§10).
-- **Call** — a request made by the host *into* the worker (e.g. a `fetch` call), as opposed to a capability the worker invokes.
+- **Worker**: the anon-client program, distributed as a bundle of bytes, that performs anonymized requests. It is the conformance target of §3.2.
+- **Harness**: the runtime that loads a worker, enforces its isolation, and implements the capability API the worker is granted. It is the conformance target of §3.1. A *browser harness* runs the worker in a Web Worker inside a null-origin iframe.
+- **Host**: the wallet or application that integrates a harness and consumes the anonymized `fetch` it produces.
+- **Specifier Contract**: an on-chain definition (an `IWorkerSpecifier`, §4) that specifies a worker bundle by hash and where to obtain it.
+- **Capability API**: the object exposed to worker code as its entire platform interface (`AnonRpcWorkerApi`, §7).
+- **KPS**: Key Pinned Streams: secure multiplexed byte streams to a peer identified by a certificate hash rather than a CA-signed domain (§10).
+- **Call**: a request made by the host *into* the worker (e.g. a `fetch` call), as opposed to a capability the worker invokes.
 
 ## 3. Conformance classes
 
@@ -89,7 +89,7 @@ Each `workerResolvers()` entry is one of:
 
 - an `https:` URL, fetched with a plain HTTP GET;
 - a **kps resolver string**, fetched over KPS (§4.2);
-- a `blob:` URL, as browsers define it — and, on a platform providing the same thing, as that platform defines it — fetched from the host's own environment.
+- a `blob:` URL, as browsers define it (and, on a platform providing the same thing, as that platform defines it), fetched from the host's own environment.
 
 A harness MUST ignore entries it does not recognize.
 
@@ -116,7 +116,7 @@ kps:198.51.100.7:12298:uEiAxk...9Qw/keccak/19/4f04bde4925f6bbb0bd8bdfceca7251125
 
 To fetch from a kps resolver, a harness dials the address (browser harnesses over WebRTC, native over QUIC, per §10) and performs **one request/response exchange on one KPS stream**, in HTTP/1.1 syntax. The syntax is deliberately plain HTTP so that ordinary HTTP software behind a byte-stream bridge can serve bundles; the profile below is strict, and a recipient observing a violation MUST abandon the exchange rather than recover leniently.
 
-Request — the harness writes, then calls `closeWrite()`:
+Request (the harness writes, then calls `closeWrite()`):
 
 ```http
 GET <path> HTTP/1.1
@@ -125,18 +125,18 @@ Host: <certhash of the dialed address>
 ```
 
 - Header fields are one per line, CRLF-terminated, followed by an empty line; a `GET` request has no body.
-- `Host` is REQUIRED (HTTP/1.1 requires it and strict stacks reject its absence); its value SHOULD be the certhash of the dialed address, verbatim. Servers MUST NOT treat `Host` as a trust input — trust comes from the KPS handshake.
+- `Host` is REQUIRED (HTTP/1.1 requires it and strict stacks reject its absence); its value SHOULD be the certhash of the dialed address, verbatim. Servers MUST NOT treat `Host` as a trust input; trust comes from the KPS handshake.
 - The request SHOULD include `Accept-Encoding` listing the content codings the harness can decode with facilities ambient in its environment (e.g. `gzip, deflate` where a decompression stream is available); the header is omitted when there are none. A harness MUST NOT advertise a coding it cannot decode.
 
-Response — the harness reads a status line, header fields, an empty line, then body bytes **until EOF**:
+Response (the harness reads a status line, header fields, an empty line, then body bytes **until EOF**):
 
 - The body is delimited by EOF (the server's `closeWrite()`), not by framing. `Content-Length`, when present, is advisory (e.g. progress reporting).
-- Any status other than `200` fails that resolver. Redirects (3xx) MUST NOT be followed — alternative locations are expressed as additional resolver entries.
+- Any status other than `200` fails that resolver. Redirects (3xx) MUST NOT be followed; alternative locations are expressed as additional resolver entries.
 - `Transfer-Encoding` in either direction is forbidden; a message carrying it MUST abandon the exchange. (With EOF-delimited bodies, no chunked encoding, and one exchange per stream, the HTTP/1.1 request-smuggling/desync bug class structurally cannot occur.)
-- The response MAY carry `Content-Encoding` naming exactly one coding the request advertised; the harness MUST then decode the body before the hash check. `identity`, or no `Content-Encoding`, means the body is the bundle bytes as-is. Anything else — a coding the request did not advertise, or a list of codings — fails that resolver.
+- The response MAY carry `Content-Encoding` naming exactly one coding the request advertised; the harness MUST then decode the body before the hash check. `identity`, or no `Content-Encoding`, means the body is the bundle bytes as-is. Anything else (a coding the request did not advertise, or a list of codings) fails that resolver.
 - A harness SHOULD cap the accepted body size. With a content coding the cap MUST be enforced on the **decoded** bytes (a small compressed body must not expand past the cap), and SHOULD also be enforced on the wire bytes.
 
-The stream carries exactly one exchange: after the response body, both sides close. Connection reuse happens at the KPS layer — one connection, many streams.
+The stream carries exactly one exchange: after the response body, both sides close. Connection reuse happens at the KPS layer: one connection, many streams.
 
 Integrity never depends on the transport: whether bytes came from `https:` or `kps:`, and whatever content coding carried them, only `keccak256(bytes) == workerHash()` over the decoded bytes admits them (§4).
 
@@ -198,7 +198,7 @@ export type WorkerInit = {
 `ready` MUST reject when the worker cannot be started or has failed:
 
 - no bundle with the pinned hash could be obtained (§4–§4.2);
-- the worker suffered an uncaught error — untrusted code in an unknown state MUST be treated as an unrecoverable failure;
+- the worker suffered an uncaught error: untrusted code in an unknown state MUST be treated as an unrecoverable failure;
 - the worker reported failure via `signalFailed()` (§7).
 
 After such a failure the harness MUST also fail all pending and future `fetch` calls; nothing may hang awaiting a worker that will never serve.
@@ -213,7 +213,7 @@ A conforming harness MUST run the worker such that it has no ambient access to:
 
 A browser harness MUST run the worker in a Web Worker whose owning context is a null-origin (sandboxed, `allow-scripts` only) iframe, and MUST mediate all capability traffic across the `postMessage` boundary.
 
-How that iframe is constructed is the harness's choice. Building it inline — `srcdoc` carrying a bootstrap script — asks nothing of the host and is the usual way. It is not always available: a `srcdoc` document is loaded from a local scheme and therefore inherits the embedder's Content Security Policy, and a policy can only be tightened from within a document, never relaxed. An embedder whose policy omits `'unsafe-inline'` — an MV3 browser extension, or any site with a strict `script-src` — cannot run such a bootstrap at all.
+How that iframe is constructed is the harness's choice. Building it inline (`srcdoc` carrying a bootstrap script) asks nothing of the host and is the usual way. It is not always available: a `srcdoc` document is loaded from a local scheme and therefore inherits the embedder's Content Security Policy, and a policy can only be tightened from within a document, never relaxed. An embedder whose policy omits `'unsafe-inline'` (an MV3 browser extension, or any site with a strict `script-src`) cannot run such a bootstrap at all.
 
 `WorkerInit.iframeUrl` (§5) serves those embedders. When it is present, a browser harness MUST load the null-origin document from that URL instead of constructing one, and:
 
@@ -245,7 +245,7 @@ The worker MUST call `signalReady()` when it is ready to fulfil fetch calls.
 
 The worker MAY accept calls to fetch before it calls `signalReady()`. The harness MUST buffer incoming calls so that this is not necessary.
 
-The worker MAY call `signalFailed(reason?)` — before `signalReady()`, to report that it cannot become ready (bad config, unreachable network, unsupported platform, …); or after it, to report an unrecoverable failure. The harness MUST then fail the worker: `ready` (if pending) MUST reject, and pending and future calls MUST fail, with an error carrying `reason`'s `code` and `message` (§12 discipline: host logic may branch on `code`, never on `message`). Failure is final: `signalReady()` after `signalFailed()`, and repeated `signalFailed()` calls, MUST be ignored.
+The worker MAY call `signalFailed(reason?)`: before `signalReady()`, to report that it cannot become ready (bad config, unreachable network, unsupported platform, …); or after it, to report an unrecoverable failure. The harness MUST then fail the worker: `ready` (if pending) MUST reject, and pending and future calls MUST fail, with an error carrying `reason`'s `code` and `message` (§12 discipline: host logic may branch on `code`, never on `message`). Failure is final: `signalReady()` after `signalFailed()`, and repeated `signalFailed()` calls, MUST be ignored.
 
 ### 7.1 Config
 
@@ -347,7 +347,7 @@ export type KpsConn = {
 };
 ```
 
-- `remoteAddress` is the peer's UDP endpoint as observed at connection establishment (on the dial side, the dialed endpoint) and MAY change over the connection's life (path migration, ICE renomination). It is informational — for example, per-IP policy — and MUST NOT be treated as authentication: trust derives solely from the pinned certificate hash.
+- `remoteAddress` is the peer's UDP endpoint as observed at connection establishment (on the dial side, the dialed endpoint) and MAY change over the connection's life (path migration, ICE renomination). It is informational (for example, per-IP policy) and MUST NOT be treated as authentication: trust derives solely from the pinned certificate hash.
 - `acceptStream()` accepts a stream opened by the peer, following the same one-at-a-time, ordered, no-drop discipline as `acceptCall` (§8).
 - `sendDatagram()`/`receiveDatagram()` MUST always be present: every connection supports datagrams, so a worker need not feature-detect. Their semantics are given in §10.3.
 - `close()` MUST invalidate all streams and datagram operations on the connection. `closed` MUST resolve (not reject) on orderly or failed shutdown, carrying `KpsConnCloseInfo`.
@@ -370,10 +370,10 @@ export type KpsStream = {
 
 The lifecycle is QUIC-inspired but is not a QUIC API mapping:
 
-- `closeWrite()` — gracefully finish the local write half; the peer MUST eventually observe EOF after all previously written bytes. It is equivalent to closing `writable`.
-- `cancelRead(reason?)` — stop wanting inbound bytes; not graceful EOF. Where the transport supports it, the peer SHOULD be told to stop sending.
-- `resetWrite(reason?)` — abort the local write half; the peer observes a stream error rather than EOF, and previously buffered bytes MAY be lost.
-- `close(reason?)` — clean up both halves using the best available transport semantics.
+- `closeWrite()`: gracefully finish the local write half; the peer MUST eventually observe EOF after all previously written bytes. It is equivalent to closing `writable`.
+- `cancelRead(reason?)`: stop wanting inbound bytes; not graceful EOF. Where the transport supports it, the peer SHOULD be told to stop sending.
+- `resetWrite(reason?)`: abort the local write half; the peer observes a stream error rather than EOF, and previously buffered bytes MAY be lost.
+- `close(reason?)`: clean up both halves using the best available transport semantics.
 
 A harness MUST NOT expose stream IDs, connection IDs, QUIC transport parameters, 0-RTT, connection migration, version negotiation, or detailed flow-control knobs.
 
@@ -454,7 +454,7 @@ entry per call; the harness MUST NOT require a host to read them at all.
 
 - Each retained entry MUST be delivered to exactly one `acceptLog()` caller.
 - Delivery SHOULD preserve the order in which the worker made the log calls.
-- A harness SHOULD bound how many undelivered entries it retains. Entries MAY be dropped once that bound is reached — this is the one place where a harness is permitted to lose a log call it has already accepted from the worker.
+- A harness SHOULD bound how many undelivered entries it retains. Entries MAY be dropped once that bound is reached; this is the one place where a harness is permitted to lose a log call it has already accepted from the worker.
 - An aborted `acceptLog()` MUST NOT consume an entry.
 - Entries retained when the worker fails or is closed MUST remain deliverable; `acceptLog()` rejects once they are drained. A worker's last words are usually why it failed.
 
@@ -471,7 +471,7 @@ Where a harness routes entries no host ever collects is not specified.
 
 - [anon-rpc proposal article](https://privreads.ethereum.foundation/feed/anon-rpc/)
 - [KPS (Key Pinned Streams)](https://ethereum.github.io/kps/): the wire protocol and behavioural contract are defined in the project's [`SPEC.md`](https://github.com/ethereum/kps/blob/main/SPEC.md); §10 tracks KPS specification version `^0.2.1`.
-- RFC 2119, RFC 8174 — requirement-level keywords.
+- RFC 2119, RFC 8174: requirement-level keywords.
 
 ## Appendix A: Design rationale (non-normative)
 
@@ -503,4 +503,4 @@ while (true) {
 
 ### Why KPS is a built-in capability
 
-Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly — which would unnecessarily lock implementations to the web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
+Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to the web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
