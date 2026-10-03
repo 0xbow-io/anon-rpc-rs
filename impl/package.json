@@ -24,5 +24,8 @@
     "@noble/hashes": "^2.4.0",
     "esbuild": "^0.28.0",
     "playwright": "^1.48.0"
+  },
+  "overrides": {
+    "toml": "^5.0.0"
   }
 }
