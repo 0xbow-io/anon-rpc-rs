@@ -65,6 +65,7 @@ A **Specifier Contract** MUST conform to §4.
 
 ## 4. Worker identity and integrity
 
+> [!NOTE]
 > The contents of §4–§5 are derived from the anon-rpc proposal article (§15).
 
 A worker bundle MUST be identified by content hash, not by location. A specifier contract is an on-chain object exposing at least:
@@ -96,7 +97,7 @@ A `blob:` entry denotes bytes already held by one running program, so it cannot 
 
 The kps resolver grammar:
 
-```
+```text
 kps-resolver = "kps:" kps-addr path
 kps-addr     = <a KPS Address, verbatim (§10)>
 path         = "/" path-absolute        ; per RFC 3986
@@ -104,7 +105,7 @@ path         = "/" path-absolute        ; per RFC 3986
 
 Example:
 
-```
+```text
 kps:198.51.100.7:12298:uEiAxk...9Qw/keccak/19/4f04bde4925f6bbb0bd8bdfceca7251125eaa0664ce3c0c25dce2a1545338d
 ```
 
@@ -117,7 +118,7 @@ To fetch from a kps resolver, a harness dials the address (browser harnesses ove
 
 Request — the harness writes, then calls `closeWrite()`:
 
-```
+```http
 GET <path> HTTP/1.1
 Host: <certhash of the dialed address>
 
@@ -468,8 +469,8 @@ Where a harness routes entries no host ever collects is not specified.
 
 ## 15. References
 
-- anon-rpc proposal article: https://privreads.ethereum.foundation/feed/anon-rpc/
-- KPS (Key Pinned Streams): https://ethereum.github.io/kps/ — the wire protocol and behavioural contract are defined in the project's `SPEC.md` (https://github.com/ethereum/kps/blob/main/SPEC.md); §10 tracks KPS specification version `^0.2.1`.
+- [anon-rpc proposal article](https://privreads.ethereum.foundation/feed/anon-rpc/)
+- [KPS (Key Pinned Streams)](https://ethereum.github.io/kps/): the wire protocol and behavioural contract are defined in the project's [`SPEC.md`](https://github.com/ethereum/kps/blob/main/SPEC.md); §10 tracks KPS specification version `^0.2.1`.
 - RFC 2119, RFC 8174 — requirement-level keywords.
 
 ## Appendix A: Design rationale (non-normative)
