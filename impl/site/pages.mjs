@@ -6,6 +6,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
+import { slug } from "github-slugger";
 import JSON5 from "json5";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
@@ -102,6 +103,34 @@ function rustdocSamples(node) {
   for (const child of node.children ?? []) rustdocSamples(child);
 }
 
+const plainText = (node) => node.value ?? (node.children ?? []).map(plainText).join("");
+
+// Every document cites the specification by section number ("§4.1"). On the
+// site each citation links to that section of /spec/, under the id Vocs gives
+// its heading; a number with no section fails the build.
+let specSections;
+function sectionLinks(node, file) {
+  specSections ??= new Map(
+    parse(readFileSync(join(REPO, DOCS.spec), "utf8"))
+      .children.filter((n) => n.type === "heading")
+      .map((n) => [plainText(n).match(/^(\d+(?:\.\d+)*)\.?\s/)?.[1], slug(plainText(n))])
+      .filter(([number]) => number),
+  );
+  if (node.type === "link" || node.type === "heading" || !node.children) return;
+  node.children = node.children.flatMap((child) => {
+    if (child.type !== "text") {
+      sectionLinks(child, file);
+      return [child];
+    }
+    return child.value.split(/(§\d+(?:\.\d+)*)/).map((part, i) => {
+      if (i % 2 === 0) return text(part);
+      const id = specSections.get(part.slice(1));
+      if (!id) throw new Error(`${file}: ${part} names no section of ${DOCS.spec}`);
+      return link(`${file === DOCS.spec ? "" : "/spec/"}#${id}`, text(part));
+    }).filter((n) => n.type !== "text" || n.value);
+  });
+}
+
 /** A config object as it would be written in the sample: JS literal, 2-space. */
 function configLiteral(config) {
   if (config === undefined) return "undefined";
@@ -170,6 +199,7 @@ export function renderDoc(file, workers) {
   const tree = parse(readFileSync(join(REPO, file), "utf8"));
   rewriteLinks(tree, file);
   rustdocSamples(tree);
+  sectionLinks(tree, file);
   const children = [];
   for (let i = 0; i < tree.children.length; i++) {
     const node = tree.children[i];
