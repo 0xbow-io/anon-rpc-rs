@@ -497,6 +497,6 @@
 }
 /* The extension download card's install steps: a numbered list that keeps
    the muted field-note voice rather than becoming body copy. */
-.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; }
+.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; list-style: decimal; }
 .anon-demo .install-steps li { margin: 3px 0; }
 .anon-demo .install-steps code, .anon-demo .install-steps strong { color: var(--text); }

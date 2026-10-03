@@ -301,12 +301,12 @@ function adopterEntry(a, workers) {
   const ships = (a.workers ?? []).map((id) => workers.find((w) => w.id === id)).filter(Boolean);
   return [
     heading(3, jsx("span", { id: `adopter-${a.id}` }, []), a.url ? link(a.url, text(a.label)) : text(a.label)),
-    para(jsx("Badge", { variant: "note" }, [text(a.kind === "app" ? "Application" : "Wallet")])),
+    para(jsx("Badge", { variant: "note" }, [text(a.kind === "app" ? "App" : "Wallet")])),
     para(text(a.note ?? "")),
     ...(ships.length
       ? [
           list([
-            text("Ships: "),
+            text("Uses: "),
             ...ships.flatMap((w, i) => {
               const { name } = splitLabel(w.label);
               return [...(i ? [text(", ")] : []), link(`#worker-${w.id}`, text(name))];
@@ -327,11 +327,11 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
     : [
         para(
           strong("No shipping integrations listed yet."),
-          text(" anon-rpc is a proposed standard, and the first wallet or application to ship it belongs here."),
+          text(" anon-rpc is a proposed standard, and the first wallet or app to ship it belongs here."),
         ),
         para(
           text("If you are building one, the integration is one class and one package: "),
-          link("/wallets/", text("read the guide")),
+          link("/wallets/", text("read the wallet integration guide")),
           text(", then add yourself below."),
         ),
       ];
@@ -352,19 +352,19 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
       heading(2, text("Anonymizing networks")),
       para(
         text(
-          "Each entry is live on Ethereum mainnet. The specifier address is everything a wallet needs: paste it into a harness and the pinned client code is fetched, hash-verified and sandboxed for you.",
+          "Each entry is live on Ethereum mainnet; a Reference worker badge marks one that demonstrates the mechanism without anonymizing. The specifier address is everything a wallet needs: paste it into a harness, and the harness fetches, hash-verifies, and sandboxes the pinned client code for you.",
         ),
       ),
       ...workers.flatMap(workerEntry),
-      heading(2, text("Wallets and applications")),
-      para(text("The hosts (§2) that consume an anonymized "), code("fetch"), text(" in production.")),
+      heading(2, text("Wallets and apps")),
+      para(text("Wallets and apps that use an anonymized "), code("fetch"), text(" in production.")),
       ...hosts,
       heading(2, text("Become an adopter")),
       list(
         [
           link("/networks/", text("I run an anonymizing network →")),
           text(
-            " Ship your client as a hash-pinned worker and point a specifier contract at it: the capability API, the bundle, and hosting the bytes. Every wallet using anon-rpc can then reach you by address alone.",
+            " Publish your client as a hash-pinned worker and point a specifier contract at it. The guide covers the capability API, the bundle, and hosting the bytes. Every wallet that uses anon-rpc can then reach you by address alone.",
           ),
         ],
         [

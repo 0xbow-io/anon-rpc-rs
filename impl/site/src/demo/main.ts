@@ -79,14 +79,14 @@ const PRESETS: Preset[] = [
   })),
   {
     id: "custom",
-    label: "Custom — paste a specifier",
+    label: "Custom: paste a specifier",
     specifier: "",
     config: "",
     note: "Any IWorkerSpecifier address. Add whatever config that worker expects, if any.",
   },
   {
     id: "local",
-    label: "Local file — drop a bundle on this page",
+    label: "Local file: drop a bundle on this page",
     specifier: "",
     config: "",
     note: "Drag a .js worker bundle anywhere onto this page. Nothing needs publishing: the page pins its hash and builds the specifier itself.",
@@ -320,7 +320,7 @@ export function mount(): () => void {
     els.preset.value = LOCAL.id;
     els.specifier.value = localWorker.address;
     renderPreset(LOCAL);
-    setStatus("idle", `${name} ready — press Start watching`);
+    setStatus("idle", `${name} ready. Press Start watching.`);
   }, { signal });
 
   /* --- §13 log drawer ------------------------------------------------------
@@ -459,7 +459,7 @@ export function mount(): () => void {
       els.presetNote.className = "field-note local-note";
       els.presetNote.textContent = "";
       els.presetNote.append(
-        `${localWorker.name} — ${localWorker.bytes.length.toLocaleString("en-US")} bytes, pinned to `,
+        `${localWorker.name}: ${localWorker.bytes.length.toLocaleString("en-US")} bytes, pinned to `,
       );
       const h = document.createElement("span");
       h.className = "hash";
@@ -692,10 +692,10 @@ export function mount(): () => void {
         setTimeout(() => els.balance.classList.remove("flash-up", "flash-down"), 2500);
       }
       lastBalance = wei;
-      logLine("demo", "info", `eth_getBalance OK in ${Date.now() - t0} ms — ${formatEth(wei)} ETH`);
+      logLine("demo", "info", `eth_getBalance OK in ${Date.now() - t0} ms: ${formatEth(wei)} ETH`);
       setStatus(
         "live",
-        `request OK in ${Date.now() - t0} ms — next poll in ${POLL_MS / 1000} s`,
+        `request OK in ${Date.now() - t0} ms; next poll in ${POLL_MS / 1000} s`,
       );
     } catch (e) {
       if (!running) return; // stop() rejected the in-flight request: not an error
@@ -703,7 +703,7 @@ export function mount(): () => void {
       // Keep polling: a transient RPC failure should not stop the watcher.
       setStatus(
         "error",
-        `balance query failed after ${Date.now() - t0} ms: ${(e as Error).message} — retrying in ${POLL_MS / 1000} s`,
+        `balance query failed after ${Date.now() - t0} ms: ${(e as Error).message}; retrying in ${POLL_MS / 1000} s`,
       );
     }
   }
@@ -736,8 +736,8 @@ export function mount(): () => void {
       "demo",
       "info",
       local
-        ? `starting ${local.name} — local specifier ${local.address}, pinned to ${local.hash}`
-        : `starting — specifier ${s.specifier} via ${new URL(s.bootstrap).host}`,
+        ? `starting ${local.name}: local specifier ${local.address}, pinned to ${local.hash}`
+        : `starting: specifier ${s.specifier} via ${new URL(s.bootstrap).host}`,
     );
 
     const bootstrapCall = local ? undefined : jsonRpc(fetch, s.bootstrap);
@@ -766,7 +766,7 @@ export function mount(): () => void {
       stop(true);
       return;
     }
-    logLine("demo", "info", `worker ready in ${Date.now() - t0} ms — bundle hash verified, running in the sandbox`);
+    logLine("demo", "info", `worker ready in ${Date.now() - t0} ms: bundle hash verified, running in the sandbox`);
     if (!running) return; // stopped while booting
 
     // A worker booted through this bootstrap RPC: it has earned persistence.
@@ -775,13 +775,13 @@ export function mount(): () => void {
 
     // `worker.ready` fulfilled: the hash-verified bundle is running in the
     // sandbox. tick() takes over the status from its first in-flight request.
-    setStatus("ready", "worker ready — bundle verified and running in the sandbox");
+    setStatus("ready", "worker ready: bundle verified and running in the sandbox");
     void tick(s);
     timer = window.setInterval(() => void tick(s), POLL_MS);
   }
 
   function stop(keepStatus = false): void {
-    if (running) logLine("demo", "info", "stopped — worker closed");
+    if (running) logLine("demo", "info", "stopped: worker closed");
     running = false;
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;

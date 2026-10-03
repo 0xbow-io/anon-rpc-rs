@@ -7,7 +7,7 @@ const GITHUB = "https://github.com/0xbow-io/anon-rpc-rs";
 export default defineConfig({
   title: "anon-rpc-rs",
   description:
-    "anon-rpc lets a wallet make anonymized RPC requests by running hash-pinned client code in a sandboxed worker. anon-rpc-rs adds a Rust host with native Tor and platform packages.",
+    "anon-rpc lets a wallet or app make anonymized RPC requests by running hash-pinned client code in a sandboxed worker. anon-rpc-rs adds a Rust host with native Tor and platform packages.",
   // GitHub Pages serves files only.
   renderStrategy: "full-static",
   basePath: "/anon-rpc-rs",
@@ -89,6 +89,6 @@ export default defineConfig({
       ],
     },
     { text: "Adopters", link: "/adopters" },
-    { text: "Demo", link: "/demo" },
+    { text: "Live demo", link: "/demo" },
   ],
 });

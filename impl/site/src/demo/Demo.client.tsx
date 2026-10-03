@@ -61,7 +61,7 @@ export function Demo() {
             <div className="row">
               <input id="worker-rpc" placeholder="https://ethereum-rpc.publicnode.com" spellCheck={false} />
               <button id="copy" type="button" className="ghost" title="Copy the bootstrap URL here">
-                use same
+                Use same
               </button>
             </div>
           </div>
@@ -80,7 +80,7 @@ export function Demo() {
               </span>
             </label>
             <textarea id="config" rows={4} placeholder="{ }" spellCheck={false}></textarea>
-            <p className="field-note">Arbitrary JSON, defined by the network — leave it blank if the worker takes none.</p>
+            <p className="field-note">Arbitrary JSON, defined by the network. Leave it blank if the worker takes none.</p>
             <p className="field-note warn" id="config-note"></p>
           </div>
         </div>
@@ -132,7 +132,7 @@ export function Demo() {
             </a>
           </p>
           <ol className="field-note install-steps">
-            <li>Unzip it — Chrome loads a folder, not an archive.</li>
+            <li>Unzip it. Chrome loads a folder, not an archive.</li>
             <li>
               Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
             </li>
@@ -145,14 +145,14 @@ export function Demo() {
           </ol>
           <p className="field-note">
             Unsigned and not in the Chrome Web Store: it is a demo of the standard, not a product. The source is{" "}
-            <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/demo-extension">impl/demo-extension</a>.
+            <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/demo-extension"><code>impl/demo-extension</code></a>.
           </p>
         </div>
 
         <p className="foot-note">
           Under the hood: the bootstrap RPC is used once to read <code>workerHash()</code> and{" "}
           <code>workerResolvers()</code> from the specifier contract; the worker bundle is fetched, its{" "}
-          <code>keccak256</code> verified against the pinned hash, and only then executed — inside a Web Worker in a
+          <code>keccak256</code> verified against the pinned hash, and only then executed, inside a Web Worker in a
           null-origin sandboxed iframe with no access to this page. Balance queries flow through the worker's{" "}
           <code>fetch</code>. Settings persist in your browser.
         </p>
@@ -182,8 +182,8 @@ export function Demo() {
             <dd className="hash" id="confirm-hash"></dd>
           </dl>
           <p className="confirm-note">
-            This file has not been published on chain, so nothing vouches for it but you. It runs under the same §4
-            rules as a published worker — this page pins the hash above and the harness verifies the bytes against it —
+            This file has not been published on-chain, so nothing vouches for it but you. It runs under the same §4
+            rules as a published worker (this page pins the hash above, and the harness verifies the bytes against it)
             and inside the same sandbox, with no access to this page. It can still make network requests, and they will
             carry your IP.
           </p>
@@ -215,7 +215,7 @@ export function Demo() {
             </span>
             <span className="log-bar-title">Log</span>
             <span className="log-latest" id="log-latest">
-              idle — nothing has run yet
+              idle: nothing has run yet
             </span>
             <span className="log-count" id="log-count">
               0
