@@ -48,6 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      # The runner image's preinstalled toolchains this job does not use,
+      # and its other NDKs: without them the emulator's system image and
+      # userdata do not fit on the disk.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 29.0.14206865 -exec sudo rm -rf {} +
+          df -h /
+
       - uses: actions/setup-java@v6.0.1
         with:
           distribution: temurin
