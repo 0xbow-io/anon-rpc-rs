@@ -13,10 +13,10 @@
     "@0xbow-io/anon-rpc-rs-browser-extension-harness": "*"
   },
   "devDependencies": {
-    "@noble/hashes": "^1.8.0",
+    "@noble/hashes": "^2.4.0",
     "esbuild": "^0.28.0",
     "json5": "^2.2.3",
     "playwright": "^1.48.0",
-    "typescript": "^5.6.0"
+    "typescript": "^7.0.2"
   }
 }

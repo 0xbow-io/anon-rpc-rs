@@ -19,7 +19,6 @@
     // fresh clone before any build (the package's published types live in
     // dist/, which may not exist yet). The bundler still resolves the real
     // package exports at build time.
-    "baseUrl": ".",
     "paths": {
       "@0xbow-io/anon-rpc-rs-browser-harness": ["../browser-harness/src/host/index.ts"]
     }

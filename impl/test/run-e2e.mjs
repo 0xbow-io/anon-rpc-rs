@@ -16,7 +16,7 @@ import { spawn } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { chromium } from "playwright";
 import { listen } from "@kpstreams/server";
 import { build as esbuild } from "esbuild";

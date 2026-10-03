@@ -3,7 +3,7 @@
 // the sandboxed worker's anonymized fetch.
 
 import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import adoptersFile from "../../../../adopters.json5";
 
 const SETTINGS_KEY = "anon-rpc-demo-settings";

@@ -4,7 +4,7 @@
 // a pre-existing RPC provider, fetches the bundle bytes from a resolver, and
 // verifies keccak256(bytes) == workerHash. The hash is trust; the URL is not.
 
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import type { RpcProvider } from "../spec-types.js";
 import { parseKpsResolver, fetchBundleOverKps } from "./kps-http.js";
 
