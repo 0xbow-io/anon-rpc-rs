@@ -1,19 +1,18 @@
-# Integration Guide: Web Wallets and Web Applications
+# Integrate a wallet or app
 
-`anon-rpc` makes your RPC anonymous by constructing an anonymous `fetch`
-function.
+anon-rpc makes your RPC requests anonymous by giving you an anonymized
+`fetch` function.
 
-The specific machinery needed for any particular anonymous network runs
+The specific machinery needed for any particular anonymizing network runs
 inside a sandbox to reduce the risk for your users and make it easier to
 switch networks.
 
-This means there is a need to set up that sandbox itself and communicate
-with the worker inside. If you prefer, you can implement that yourself,
-but we also provide `@0xbow-io/anon-rpc-rs-browser-harness` to make it easier - this
-part of the code still lives inside your application.
+Your app sets up that sandbox and communicates with the worker inside it.
+You can implement that yourself, or use
+`@0xbow-io/anon-rpc-rs-browser-harness`, a library that runs inside your app.
 
-If you want to go the DIY route, you should [read the spec](../SPEC.md).
-Otherwise, read on to learn how to use the provided harness.
+To implement the sandbox yourself, follow the [specification](../SPEC.md).
+To use the harness, read on.
 
 ## Install
 
@@ -28,9 +27,11 @@ The package is published to GitHub Packages. Point the `@0xbow-io` scope at it i
 npm install @0xbow-io/anon-rpc-rs-browser-harness
 ```
 
-Browser-only: the sandbox is a null-origin iframe and the built-in
-[KPS](https://ethereum.github.io/kps/) transport runs over WebRTC. A
-native harness would be a separate package.
+The package runs in browsers only: the sandbox is a null-origin iframe, and
+the built-in [KPS](https://ethereum.github.io/kps/) transport runs over
+WebRTC. For a Manifest V3 browser extension, use
+[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../impl/browser-extension-harness/).
+For native apps, see [Native platforms](#native-platforms).
 
 ## Quick start
 
@@ -60,7 +61,7 @@ const worker = new AnonRpcWorker({
 // Optional: fetch calls made before readiness are buffered, not dropped.
 // await worker.ready;
 
-// A standard fetch, routed through the sandboxed anon-client.
+// A standard fetch, routed through the sandboxed worker.
 const res = await worker.fetch("https://rpc.example/", {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -71,7 +72,7 @@ const { result } = await res.json();
 worker.close(); // tears down the sandbox
 ```
 
-The address above is the passthrough worker, which fulfils calls with an
+The address above is the passthrough worker, which fulfills calls with an
 ordinary `fetch`. It exercises the sandbox and hash pinning without
 anonymizing anything. Every deployment we know of, and the config each one
 expects, is listed in
@@ -82,21 +83,21 @@ them.
 <!--WORKER_PICKER:END-->
 
 `worker.fetch` is this-bound: pass it as a free function to anything that
-accepts a custom `fetch` or transport (a viem custom transport, an ethers
-`FetchRequest` getUrl hook, your own JSON-RPC wrapper).
+accepts a custom `fetch` or transport (a viem `custom` transport, an ethers
+`FetchRequest` `getUrlFunc`, or your own JSON-RPC wrapper).
 
 ## What happens when you construct the worker
 
 1. The harness calls `workerHash()` and `workerResolvers()` on the specifier
-   contract via your bootstrap provider.
+   contract through your bootstrap provider.
 2. It fetches the worker bundle from the resolvers (`https:` URLs, or `kps:`
    entries served over KPS itself) and **only executes bytes whose
    `keccak256` equals the pinned hash**. Resolvers, CDNs, and mirrors are
    untrusted; the hash is the identity.
 3. The bundle runs in a Web Worker inside a sandboxed null-origin iframe. Its
-   entire platform is a small capability API: inbound fetch calls, the KPS
-   transport, storage scoped to this specifier address, logging. No ambient
-   access to your page.
+   entire platform is a small capability API: inbound `fetch` calls, the KPS
+   transport, storage scoped to this specifier address, and logging. It has no
+   ambient access to your page.
 
 ## The trust model, honestly
 
@@ -106,7 +107,7 @@ accepts a custom `fetch` or transport (a viem custom transport, an ethers
 - **Your bootstrap provider is trusted for one read.** The `workerHash()`
   value arrives through it, and a lying bootstrap RPC could point you at
   different code. Use the provider you already rely on. Note that this one
-  read is *not* anonymized (it happens before the anon-client exists); it
+  read is *not* anonymized (it happens before the worker exists); it
   reveals only that you're reading a specifier contract.
 - **The sandbox reduces the worker's reach; it doesn't eliminate trust.**
   The worker can't touch keys, cookies, or the DOM, and the pinned hash
@@ -141,7 +142,7 @@ try {
 ```
 
 Individual `fetch` calls reject with `RpcError` (carrying the worker's error
-`name`/`code`) or with standard `AbortError` when you abort via
+`name` and `code`) or with standard `AbortError` when you abort through
 `init.signal`, the same contract as native `fetch`.
 
 Practical notes:
@@ -149,10 +150,12 @@ Practical notes:
 - One `AnonRpcWorker` per network, long-lived; don't construct per request.
 - Calls made before `ready` resolves are buffered in order, so you can fire
   immediately after construction.
-- `close()` fails anything in flight and releases the iframe/worker. Create a
+- `close()` fails anything in flight and releases the iframe and the worker. Create a
   fresh instance to reconnect.
 - The worker gets IndexedDB-backed storage namespaced to the specifier
   address (it persists across reloads); it can't read any other namespace.
+- To collect the worker's log entries, call `worker.acceptLog()` in a loop.
+  From the first call, the harness stops echoing them to the console.
 
 ## Native platforms
 
@@ -180,7 +183,7 @@ watch an ETH balance stream through the sandboxed worker.
 
 Shipped it? Add yourself to
 [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
-(open a PR) and you'll appear on the
+(open a pull request) and you'll appear on the
 [adopters page](../adopters.json5), alongside the
 networks you can reach.
 
@@ -190,8 +193,8 @@ networks you can reach.
   normative behavior for everything above (§5 host API, §6 isolation, §12
   errors).
 - [Adopters](../adopters.json5): the anonymizing
-  networks live on mainnet today, with the specifier address for each.
-- [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness):
+  networks and reference workers live on mainnet today, with the specifier address for each.
+- [`@0xbow-io/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
   the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the
   other side of this contract.
