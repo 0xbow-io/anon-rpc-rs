@@ -76,9 +76,9 @@ fn the_table_the_header_and_the_library_export_the_same_symbols() {
     let exported: BTreeSet<String> = file
         .exports()
         .unwrap()
-        .iter()
         .map(|export| {
-            let name = String::from_utf8_lossy(export.name());
+            let export = export.unwrap();
+            let name = String::from_utf8_lossy(export.name().into_name().unwrap());
             match file.format() {
                 // Mach-O prefixes C symbols with an underscore.
                 BinaryFormat::MachO => name.strip_prefix('_').unwrap_or(&name).to_owned(),
