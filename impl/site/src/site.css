@@ -51,7 +51,6 @@
   --radius: 14px;
   --radius-sm: 9px;
   --radius-lg: 22px;
-  --maxw: 1120px;
   --shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.8);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -97,7 +96,7 @@
 .anon-demo strong { color: var(--text); font-weight: 600; }
 .anon-demo em { color: var(--violet-bright); font-style: normal; }
 
-.anon-demo code, .anon-demo pre, .anon-demo .mono { font-family: var(--mono); }
+.anon-demo code, .anon-demo pre { font-family: var(--mono); }
 .anon-demo code {
   font-size: 0.86em;
   background: var(--surface);
@@ -107,7 +106,6 @@
   color: var(--violet-bright);
 }
 
-.anon-demo .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
 .anon-demo .gradient-text {
   background: var(--grad-text);
   -webkit-background-clip: text;
@@ -135,8 +133,6 @@
 .anon-demo .btn:hover, .anon-demo .primary:hover { transform: translateY(-2px); color: #fff; }
 .anon-demo .btn:active, .anon-demo .primary:active { transform: translateY(0); }
 .anon-demo .btn:disabled, .anon-demo .primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
-.anon-demo .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: none; }
-.anon-demo .btn.secondary:hover { background: var(--surface-hover); border-color: var(--violet-deep); color: var(--text); }
 .anon-demo .btn.sm { padding: 8px 15px; font-size: 0.88rem; }
 
 .anon-demo .ghost, .anon-demo button.ghost {
