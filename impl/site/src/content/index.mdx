@@ -2,26 +2,17 @@
 title: anon-rpc-rs
 ---
 
-import { Card, Cards, HomePage } from "vocs";
+import { Card, Cards } from "vocs";
 
-<HomePage.Root>
-  <HomePage.Logo />
-  <HomePage.Tagline>Anonymized RPC for wallets and apps, in the browser and on native platforms.</HomePage.Tagline>
-  <HomePage.Description>
-    [anon-rpc](https://github.com/ethereum/anon-rpc) is a standard that lets a wallet or app make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker and granting it a small, explicit, transport-neutral capability API.
-  </HomePage.Description>
-  <HomePage.Buttons>
-    <HomePage.Button href="/demo/" variant="accent">Try the live demo</HomePage.Button>
-    <HomePage.Button href="/spec/">Read the specification</HomePage.Button>
-  </HomePage.Buttons>
-</HomePage.Root>
+# anon-rpc-rs
 
-## Get started
+[anon-rpc](https://github.com/ethereum/anon-rpc) is a standard that lets a wallet or app make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker and granting it a small, explicit, transport-neutral capability API. anon-rpc-rs brings it to native platforms. [Adopters](/adopters/) lists the networks live on Ethereum mainnet today.
 
 <Cards>
+  <Card icon="play" title="Try the live demo" description="Watch an ETH balance through a hash-pinned worker running in a null-origin sandbox." to="/demo/" />
+  <Card icon="book-open" title="Read the specification" description="The standard itself: worker identity, the host harness API, isolation, and the capability API." to="/spec/" />
   <Card icon="wallet" title="Integrate a wallet or app" description="Construct a worker from a specifier address and get back an anonymized fetch." to="/wallets/" />
   <Card icon="network" title="Integrate an anonymizing network" description="Publish your client as a hash-pinned worker that every anon-rpc wallet can run." to="/networks/" />
-  <Card icon="users" title="Adopters" description="The networks live on Ethereum mainnet today, with each one's specifier address." to="/adopters/" />
 </Cards>
 
 ## What anon-rpc-rs adds

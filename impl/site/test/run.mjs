@@ -434,7 +434,7 @@ const demoMounted = (p) =>
 
 // The demo is reached from the landing page, the way a reader gets there.
 await page.goto(`${siteUrl}/`);
-await page.click('a:text-is("Try the live demo")');
+await page.click('a:has(div:text-is("Try the live demo"))');
 await demoMounted(page);
 ok("the landing page's demo link opens the demo");
 
