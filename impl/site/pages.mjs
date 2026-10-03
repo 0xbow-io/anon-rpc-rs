@@ -131,6 +131,19 @@ function sectionLinks(node, file) {
   });
 }
 
+// A GitHub alert ("> [!NOTE]") is a blockquote whose first line names its
+// kind. On the site it becomes the Vocs callout of the same kind.
+const CALLOUTS = { NOTE: "note", TIP: "tip", IMPORTANT: "info", WARNING: "warning", CAUTION: "danger" };
+function alert(node) {
+  if (node.type !== "blockquote") return node;
+  const first = node.children[0]?.children?.[0];
+  const kind = first?.type === "text" && first.value.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\n/);
+  if (!kind) return node;
+  first.value = first.value.slice(kind[0].length);
+  const body = serialize({ type: "root", children: node.children }).trimEnd();
+  return { type: "html", value: `:::${CALLOUTS[kind[1]]}\n${body}\n:::` };
+}
+
 /** A config object as it would be written in the sample: JS literal, 2-space. */
 function configLiteral(config) {
   if (config === undefined) return "undefined";
@@ -211,7 +224,7 @@ export function renderDoc(file, workers) {
     } else if (!(node.type === "html" && /^<!--[\s\S]*-->$/.test(node.value.trim()))) {
       // HTML comments are notes for the Markdown's editors, and MDX has no
       // syntax for them.
-      children.push(node);
+      children.push(alert(node));
     }
   }
   return serialize({ ...tree, children });
