@@ -1,12 +1,14 @@
 name: ci
 
-# The checks every pull request and push to main runs: lints, type checks,
-# unit tests and the generated-file check, on Linux only. The platform
-# builds, emulators and end-to-end tests run on demand in platforms.yml.
+# The checks every pull request and push to main runs, and any branch on
+# demand: lints, type checks, unit tests and the generated-file check, on
+# Linux only. The platform builds, emulators and end-to-end tests run on
+# demand in platforms.yml.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
