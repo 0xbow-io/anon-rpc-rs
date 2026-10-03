@@ -118,7 +118,7 @@ export function Demo() {
             . A service worker owns the harness, an offscreen document holds the null-origin sandbox, and the worker
             stays verified and running between popup opens.
           </p>
-          <p>
+          <p className="download">
             <a className="btn" href={`${import.meta.env.BASE_URL}anon-rpc-demo-extension.zip`} download>
               {`Download extension (${size})`}
             </a>

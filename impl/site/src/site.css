@@ -144,7 +144,8 @@
 .anon-demo #checked { font-size: 0.8rem; color: var(--vocs-text-color-muted); }
 
 .anon-demo .foot-note { margin-top: 20px; font-size: 0.85rem; line-height: 1.6; color: var(--vocs-text-color-secondary); }
-.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; list-style: decimal; }
+.anon-demo .download { margin: 16px 0; }
+.anon-demo .install-steps { margin: 0 0 12px; padding-left: 20px; list-style: decimal; }
 .anon-demo .install-steps li { margin: 3px 0; }
 
 /* --- §13 log drawer ------------------------------------------------------
