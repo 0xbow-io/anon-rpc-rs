@@ -73,9 +73,9 @@ android {
     sourceSets {
         for (name in listOf("test", "androidTest")) {
             getByName(name) {
-                kotlin.srcDir("src/sharedTest/kotlin")
-                resources.srcDir(repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures"))
-                resources.srcDir(repositoryRoot.resolve("crates/anon-rpc-wire/conformance"))
+                kotlin.directories += "src/sharedTest/kotlin"
+                resources.directories += repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures").path
+                resources.directories += repositoryRoot.resolve("crates/anon-rpc-wire/conformance").path
             }
         }
     }
