@@ -324,22 +324,28 @@ cleanups.push(() => site.close());
 const origin = `http://127.0.0.1:${site.address().port}`;
 const siteUrl = `${origin}${BASE.slice(0, -1)}`;
 
-// Every link and asset on every built page resolves in the build: one that
-// leaves the base path, names a missing file or names a missing #fragment is a
-// dead link on the published site. Links to the published site's own URL are
-// checked against the build too.
+// Every link and asset on every built page, and every link in the pages'
+// Markdown copies for LLMs, resolves in the build: one that leaves the base
+// path, names a missing file or names a missing #fragment is a dead link on the
+// published site. Links to the published site's own URL are checked against
+// the build too.
 {
-  const pages = (await readdir(OUT, { recursive: true })).filter((f) => f.endsWith(".html"));
+  const pages = (await readdir(OUT, { recursive: true })).filter(
+    (f) => f.endsWith(".html") || /^llms(-full)?\.txt$/.test(f) || /^assets\/md\/.*\.md$/.test(f),
+  );
   const targets = new Map(); // URL without fragment → { fragments, from }
   for (const file of pages) {
     const html = await readFile(`${OUT}/${file}`, "utf8");
     const pageUrl = new URL(`${BASE}${file.replace(/(^|\/)index\.html$/, "$1")}`, origin);
-    const refs = [
-      ...[...html.matchAll(/<(?:a|link|script|img|source|iframe)\b[^>]*?\s(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
-      ...[...html.matchAll(/<meta [^>]*content="([^"]*)"[^>]*>/g)]
-        .filter(([tag]) => /(og|twitter):image/.test(tag))
-        .map((m) => m[1]),
-    ].map(decode);
+    const refs = file.endsWith(".html")
+      ? [
+          ...[...html.matchAll(/<(?:a|link|script|img|source|iframe)\b[^>]*?\s(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
+          ...[...html.matchAll(/<meta [^>]*content="([^"]*)"[^>]*>/g)]
+            .filter(([tag]) => /(og|twitter):image/.test(tag))
+            .map((m) => m[1]),
+        ].map(decode)
+      : // Markdown has no element ids, so these are checked by path alone.
+        [...html.matchAll(/\]\(([^)\s#][^)\s]*)\)/g)].map((m) => m[1].split("#")[0]);
     for (const ref of refs) {
       if (/^(mailto|javascript|data):/.test(ref)) continue;
       if (/^https?:/.test(ref) && !ref.startsWith(PUBLIC)) continue;
@@ -362,7 +368,7 @@ const siteUrl = `${origin}${BASE.slice(0, -1)}`;
       fragments++;
     }
   }
-  ok(`all ${targets.size} links and assets on ${pages.length} pages resolve under ${BASE}, and all ${fragments} fragments name an element`);
+  ok(`all ${targets.size} links and assets in ${pages.length} pages and Markdown copies resolve under ${BASE}, and all ${fragments} fragments name an element`);
 }
 
 // Drive the site.

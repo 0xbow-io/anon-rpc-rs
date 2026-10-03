@@ -10,8 +10,8 @@
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import JSON5 from "json5";
 import { vocs } from "vocs/vite";
 import { SOURCES, writePages } from "./pages.mjs";
@@ -78,6 +78,37 @@ function skipLinkBasePath() {
       if (!id.endsWith("/vocs/dist/react/internal/SkipToContent.client.js")) return;
       if (!code.includes(href)) throw new Error(`${id} no longer builds its href as skipLinkBasePath() expects`);
       return code.replace(href, href.replace("href: `", `href: \`${base}`));
+    },
+  };
+}
+
+/**
+ * Vocs 2.10 writes the pages' Markdown copies (llms.txt, llms-full.txt and
+ * assets/md/) with root-relative links that leave out the base path, so on a
+ * project site they resolve outside it. This adds the base path once every
+ * build step has written them, and points the landing page's "/index" entry
+ * at the page itself.
+ */
+function markdownBasePath() {
+  return {
+    name: "markdown-base-path",
+    buildApp: {
+      order: "post",
+      handler(builder) {
+        const { base, root } = builder.config;
+        const out = resolve(root, "dist/public");
+        const files = [
+          "llms.txt",
+          "llms-full.txt",
+          ...readdirSync(join(out, "assets/md"), { recursive: true })
+            .filter((f) => f.endsWith(".md"))
+            .map((f) => join("assets/md", f)),
+        ];
+        for (const file of files) {
+          const md = readFileSync(join(out, file), "utf8");
+          writeFileSync(join(out, file), md.replaceAll("](/index)", "](/)").replace(/\]\(\/(?!\/)/g, `](${base}`));
+        }
+      },
     },
   };
 }
@@ -154,5 +185,5 @@ function demoExtension() {
 }
 
 export default defineConfig({
-  plugins: [sitePages(), json5Modules(), demoExtension(), skipLinkBasePath(), react(), vocs()],
+  plugins: [sitePages(), json5Modules(), demoExtension(), skipLinkBasePath(), markdownBasePath(), react(), vocs()],
 });
