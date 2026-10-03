@@ -259,8 +259,8 @@ const list = (...items) => ({
 // a worker calls itself, and its one-line tagline. The dropdown label is the
 // only place both are written, so it stays the single source and is split here.
 function splitLabel(label) {
-  const [name, ...rest] = label.split(/\s+—\s+/);
-  return { name, tagline: rest.join(" — ") };
+  const [name, ...rest] = label.split(/:\s+/);
+  return { name, tagline: rest.join(": ") };
 }
 
 function workerEntry(w) {

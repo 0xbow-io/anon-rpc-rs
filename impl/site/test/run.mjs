@@ -92,7 +92,7 @@ const build = (cwd, env = {}) =>
   if (!html.includes(`href="${wallet.url}"`)) fail(`/adopters/ does not link the wallet to ${wallet.url}`);
   if (text.includes("No shipping integrations listed yet")) fail("/adopters/ shows its empty state beside a wallet");
   // The wallet names the worker it ships, linked to that worker's entry.
-  const name = target.label.split(/\s+—\s+/)[0];
+  const name = target.label.split(/:\s+/)[0];
   const page = new URL(`${BASE}adopters/`, "http://localhost");
   const ships = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
     .filter(([, , inner]) => textOf(inner) === name)
@@ -214,8 +214,8 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
   const text = textOf(html.slice(html.indexOf('id="vocs-content"')).replace(/<script[\s\S]*?<\/script>/g, ""));
   for (const w of adoptersFile.workers) {
     if (!html.includes(`id="worker-${w.id}"`)) fail(`/adopters/ has no entry for ${w.id}`);
-    const [name, ...tagline] = w.label.split(/\s+—\s+/);
-    for (const field of [name, tagline.join(" — "), w.note, w.exampleConfigNote].filter(Boolean)) {
+    const [name, ...tagline] = w.label.split(/:\s+/);
+    for (const field of [name, tagline.join(": "), w.note, w.exampleConfigNote].filter(Boolean)) {
       if (!text.includes(field)) fail(`/adopters/ is missing ${w.id}'s ${JSON.stringify(field)}`);
     }
     if (!html.includes(`https://etherscan.io/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
