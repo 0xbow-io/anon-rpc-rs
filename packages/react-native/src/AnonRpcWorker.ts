@@ -1,8 +1,8 @@
 // The browser harness's `AnonRpcWorker` API over the Swift and Kotlin SDKs.
 
-import type { EventSubscription } from "react-native";
+import { NativeEventEmitter, Platform, type EventSubscription } from "react-native";
 
-import native from "./NativeAnonRpc";
+import native, { type ProviderRequest } from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
   RpcError,
@@ -79,9 +79,22 @@ let nextId = 1;
 const providers = new Map<number, RpcProvider>();
 let subscription: EventSubscription | undefined;
 
+/**
+ * Subscribe to the native provider requests. Only the New Architecture
+ * gives the module its codegen event emitter; on the legacy architecture
+ * the module sends them as device events, which iOS counts the listeners of
+ * through the module itself.
+ */
+function onProviderRequest(listener: (request: ProviderRequest) => void): EventSubscription {
+  if (typeof native.onProviderRequest === "function") return native.onProviderRequest(listener);
+  type EmitterModule = ConstructorParameters<typeof NativeEventEmitter>[0];
+  const emitter = new NativeEventEmitter(Platform.OS === "ios" ? (native as unknown as EmitterModule) : undefined);
+  return emitter.addListener("onProviderRequest", listener);
+}
+
 /** Answer the native provider requests with each worker's JavaScript provider. */
 function serveProviders(): void {
-  subscription ??= native.onProviderRequest(async ({ workerId, requestId, method, params }) => {
+  subscription ??= onProviderRequest(async ({ workerId, requestId, method, params }) => {
     let response: ProviderResponse;
     try {
       const provider = providers.get(workerId);
