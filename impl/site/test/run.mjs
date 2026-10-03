@@ -557,7 +557,7 @@ ok(`status shows request outcome (${detail.trim()})`);
 
   await page.click("#log-toggle");
   await page.waitForFunction(
-    () => (document.getElementById("log-body")?.clientHeight ?? 1) >= 0
+    () => (document.querySelector("#log-drawer .log-body")?.clientHeight ?? 0) > 0
       && document.getElementById("log-drawer")?.classList.contains("open"),
     null,
     { timeout: 5000 },
