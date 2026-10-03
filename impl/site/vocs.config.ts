@@ -40,8 +40,6 @@ export default defineConfig({
     };
   },
   checkDeadlinks: true,
-  // Used as written: Vocs does not prefix these with the base path.
-  iconUrl: "/anon-rpc-rs/favicon.svg",
   ogImageUrl: `${SITE}/og.png`,
   editLink: {
     // Vocs sends this function to the browser as source text, so it cannot
