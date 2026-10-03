@@ -553,12 +553,13 @@ export function mount(): () => void {
       els.bootstrap.placeholder = "checking public RPCs…";
       try {
         for (const url of PUBLIC_RPCS) {
+          if (signal.aborted) return;
           try {
             const resp = await fetch(url, {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}',
-              signal: AbortSignal.timeout(4000),
+              signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
             });
             const body = (await resp.json()) as { result?: string };
             if (body.result !== "0x1") continue;
