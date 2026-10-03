@@ -1,6 +1,6 @@
 # @0xbow-io/anon-rpc-rs-react-native
 
-Anonymized HTTP for React Native and Expo apps on iOS, Android and the web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a New Architecture TurboModule calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native Tor client with `AnonRpcWorker.tor()`. On the web, the same import is the browser harness itself.
+Anonymized HTTP for React Native and Expo apps on iOS, Android, and the web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a New Architecture TurboModule calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client with `AnonRpcWorker.tor()`. On the web, the same import is the browser harness itself.
 
 Requires React Native 0.81 or later with the New Architecture. Expo apps need a development build (`npx expo prebuild`); Expo Go does not include the module.
 
@@ -18,7 +18,7 @@ The package is published to GitHub Packages. Point the `@0xbow-io` scope at it i
 
 The package carries the Swift and Kotlin SDKs prebuilt, so an app build needs no Rust toolchain, on EAS Build as on your own machine. The config plugin adds the bundled `AnonRpc` pod to the Podfile; an app without Expo adds `pod 'AnonRpc', :path => '../node_modules/@0xbow-io/anon-rpc-rs-react-native/native/ios'` itself. On Android the module adds the bundled Maven repository, which holds `io.anonrpc:anon-rpc`, to every Gradle project of the app.
 
-Inside this repository, build the bundled SDKs from source first with `npm --prefix packages/react-native run build:native`, which needs Xcode and the Rust iOS targets as [`packages/swift`](../swift/) describes, and the Android NDK, `cargo-ndk` and the Rust Android targets as [`packages/kotlin`](../kotlin/) describes. `ANON_RPC_ABIS=x86_64` limits the Android build to the ABIs it names.
+Inside this repository, build the bundled SDKs from source first with `npm --prefix packages/react-native run build:native`, which needs Xcode and the Rust iOS targets as [`packages/swift`](../swift/) describes, and the Android NDK, `cargo-ndk`, and the Rust Android targets as [`packages/kotlin`](../kotlin/) describes. `ANON_RPC_ABIS=x86_64` limits the Android build to the ABIs it names.
 
 ## Quick start
 
@@ -55,7 +55,7 @@ console.log(result);
 worker.close();
 ```
 
-The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
 
 ## Fetch
 
@@ -66,11 +66,11 @@ The address above is the passthrough worker, which fulfils calls with an ordinar
 `new AnonRpcWorker({ address, config, preExisting: { rpcProvider } })` reads the specifier's `workerHash()` and `workerResolvers()` through `rpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `AnonRpcWorker.bundle(bytes, { config })` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized.
-- `config` is `null`, a boolean, a finite number, a string, a `Uint8Array`, an array or a plain object of these, and reaches the worker as `anonRpcWorker.config`. Any other value throws an `RpcError` with code `unsupported`.
+- `config` is `null`, a boolean, a finite number, a string, a `Uint8Array`, an array, or a plain object of these, and reaches the worker as `anonRpcWorker.config`. Any other value throws an `RpcError` with code `unsupported`.
 - `storageDir` sets where worker storage lives; it defaults to the app's own directories, as in the Swift and Kotlin SDKs.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 
-## Errors and logs
+## Errors, logs, and directories
 
 Failures are `RpcError`s whose `code` is one of the specification's error codes, listed in `ErrorCode`, or the code a worker gave its own failure. `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry, and entries retained before `close()` stay readable after it.
 
@@ -78,7 +78,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On react-native-web the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow-io/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honoured, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow-io/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

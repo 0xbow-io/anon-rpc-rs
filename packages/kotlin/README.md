@@ -2,17 +2,17 @@
 
 Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-The Android library module `anon-rpc` supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64`.
+The Android library module `anon-rpc` (Maven coordinates `io.anonrpc:anon-rpc`) supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
 
-## Building the native libraries
+## Build the native libraries
 
 Gradle builds the native libraries from this repository with [`cargo ndk`](https://github.com/bbqsrc/cargo-ndk), so a build needs:
 
-- the Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`;
-- `cargo install cargo-ndk`;
-- JDK 17, Gradle 8.14 and the Android SDK with NDK 27.1.12297006 and CMake 3.22.1.
+- the Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
+- `cargo install cargo-ndk`
+- JDK 17, Gradle 8.14, and the Android SDK with NDK 27.1.12297006 and CMake 3.22.1
 
-The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86` and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository:
+The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository:
 
 ```kotlin
 // settings.gradle.kts
@@ -50,7 +50,7 @@ println("${response.status} ${response.body.bytes().decodeToString()}")
 worker.close() // fails anything still in flight with `closed`
 ```
 
-The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
 
 `fetch` returns as soon as the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Cancelling the calling coroutine cancels the fetch. A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>` sent as it is produced, which it cannot: a redirect other than 303 then fails with `unsupported`. `response.url` is the final URL after redirects; pass `Redirect.MANUAL` or `Redirect.ERROR` to change the default, `Redirect.FOLLOW`. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
@@ -66,13 +66,13 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 
 ## OkHttp
 
-`worker.okHttpClient()` returns an `OkHttpClient` whose interceptor sends every call through the worker. The worker's redirect mode, `Redirect.FOLLOW`, applies, and OkHttp's redirect, retry, cookie, cache and connection settings do not. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace it.
+`worker.okHttpClient()` returns an `OkHttpClient` whose interceptor sends every call through the worker. The worker's redirect mode, `Redirect.FOLLOW`, applies, and OkHttp's redirect, retry, cookie, cache, and connection settings do not. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace it.
 
-## Errors, logs and directories
+## Errors, logs, and directories
 
 Failures are `AnonRpcException`s, an `IOException` whose `code` is one of the specification's error codes, such as `ErrorCode.NETWORK_ERROR` or `ErrorCode.CLOSED`. Messages the library writes never contain request or response content.
 
-`acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure and close. Up to 1,000 undelivered entries are kept.
+`acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, close, and an embedded worker's own logs. Up to 1,000 undelivered entries are kept.
 
 `TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
 

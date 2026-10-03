@@ -2,18 +2,20 @@
 
 Anonymized HTTP for iOS and macOS applications. `AnonRpcWorker` gives Swift code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally await `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-Requires iOS 15 or macOS 13, and Swift 6.
+Supports iOS 15 and later and macOS 13 and later. Requires Swift 6.
 
-## Building the native library
+## Build the native library
 
 The package links `Artifacts/AnonRpcC.xcframework`, a static library built from this repository and not committed. Building it needs Xcode, the Rust toolchain that `rust-toolchain.toml` pins, and these Rust targets:
 
 ```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 packages/swift/build-xcframework.sh
 ```
 
-The framework holds an arm64 slice for iOS devices, and arm64 and x86_64 slices for the iOS simulator and macOS, so universal builds such as Release simulator builds and macOS archives link it. Linked into an app, it adds about 8.5 MB to the iOS executable. Then add `packages/swift` to your project as a local package and depend on the `AnonRpc` product.
+The framework holds an arm64 slice for iOS devices, and arm64 and x86_64 slices for the iOS simulator and macOS, so universal builds such as Release simulator builds and macOS archives link it. Linked into an app, it adds about 8.5 MB to the iOS executable.
+
+Then add `packages/swift` to your project as a local package and depend on the `AnonRpc` product.
 
 ## Quick start
 
@@ -44,9 +46,20 @@ print(response.statusCode, String(decoding: data, as: UTF8.self))
 worker.close()  // fails anything still in flight with `closed`
 ```
 
-The address above is the passthrough worker, which fulfils calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
 
 `data(for:)` returns the whole body. `bytes(for:)` returns once the response headers arrive, with an `AnonRpcWorker.Body` that yields `Data` chunks as they arrive. Cancelling the task cancels the transfer, and so does releasing a body before its end. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+
+## Foundation requests and responses
+
+`URLRequest` is the input format, not a `URLSession` configuration:
+
+- Only the method, URL, headers, and body are sent. `URLSession`'s cookie, cache, authentication, and timeout policies do not apply.
+- `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
+- An `httpBodyStream` is read once, as it is sent, so it cannot be sent again: a redirect other than 303 fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
+- Redirects follow the Fetch standard. Pass `redirect: .manual` or `.error` to change the default, `.follow`.
+
+The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
 
 ## Embedded workers
 
@@ -58,22 +71,11 @@ The address above is the passthrough worker, which fulfils calls with an ordinar
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - A failure the worker reports keeps its code in `AnonRpcError.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
-## Foundation requests and responses
-
-`URLRequest` is the input format, not a `URLSession` configuration:
-
-- Only the method, URL, headers and body are sent. `URLSession`'s cookie, cache, authentication and timeout policies do not apply.
-- `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
-- An `httpBodyStream` is read once, as it is sent, so it cannot be sent again: a redirect other than 303 fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
-- Redirects follow the Fetch standard. Pass `redirect: .manual` or `.error` to change the default, `.follow`.
-
-The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
-
-## Errors, logs and directories
+## Errors, logs, and directories
 
 Failures are `AnonRpcError` values whose `code` is one of the specification's error codes, such as `.networkError` or `.closed`. Messages the library writes never contain request or response content.
 
-`acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure and close. Up to 1,000 undelivered entries are kept.
+`acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, close, and an embedded worker's own logs. Up to 1,000 undelivered entries are kept.
 
 `TorConfig` names the directories Arti uses. By default state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, `Library/Application Support/anon-rpc` is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
 
