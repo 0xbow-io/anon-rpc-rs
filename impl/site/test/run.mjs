@@ -84,6 +84,7 @@ const build = (cwd, env = {}) =>
 
   const html = await htmlOf("adopters");
   const text = textOf(html);
+  if (!html.includes(`id="adopter-${wallet.id}"`)) fail(`/adopters/ has no entry for ${wallet.id}`);
   for (const field of [wallet.label, "Wallet", wallet.note]) {
     if (!text.includes(field)) fail(`/adopters/ omits ${JSON.stringify(field)} for a listed wallet`);
   }
@@ -95,9 +96,8 @@ const build = (cwd, env = {}) =>
   const ships = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
     .filter(([, , inner]) => textOf(inner) === name)
     .map(([, href]) => new URL(decode(href), page))
-    .find((u) => u.hash && u.pathname.replace(/\/?$/, "/") === page.pathname);
-  if (!ships) fail(`/adopters/ does not link the wallet's ${name} to its entry`);
-  if (!html.includes(`id="${decodeURIComponent(ships.hash.slice(1))}"`)) fail(`/adopters/ links ${ships.hash} for ${name}, which names no element`);
+    .find((u) => u.hash === `#worker-${target.id}` && u.pathname.replace(/\/?$/, "/") === page.pathname);
+  if (!ships) fail(`/adopters/ does not link the wallet's ${name} to #worker-${target.id}`);
   ok(`/adopters/ lists a wallet, given one, with its link, badge, note and the worker it ships`);
 }
 await build(SITE);
@@ -201,6 +201,7 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
   const html = await htmlOf("adopters");
   const text = textOf(html.slice(html.indexOf('id="vocs-content"')).replace(/<script[\s\S]*?<\/script>/g, ""));
   for (const w of adoptersFile.workers) {
+    if (!html.includes(`id="worker-${w.id}"`)) fail(`/adopters/ has no entry for ${w.id}`);
     const [name, ...tagline] = w.label.split(/\s+—\s+/);
     for (const field of [name, tagline.join(" — "), w.note, w.exampleConfigNote].filter(Boolean)) {
       if (!text.includes(field)) fail(`/adopters/ is missing ${w.id}'s ${JSON.stringify(field)}`);
@@ -217,8 +218,9 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
   if (adoptersFile.walletsAndApps.length === 0 && !text.includes("No shipping integrations listed yet")) {
     fail("/adopters/ has no adopters and no empty state saying so");
   }
-  for (const a of adoptersFile.walletsAndApps) {
-    if (!text.includes(a.label)) fail(`/adopters/ is missing ${a.id}`);
+  const listed = [...html.matchAll(/id="adopter-([\w-]+)"/g)].map(([, id]) => id);
+  if (listed.join() !== adoptersFile.walletsAndApps.map((a) => a.id).join()) {
+    fail(`/adopters/ wallet list doesn't match adopters.json5 (got [${listed}])`);
   }
   // Two distinct calls to action: integrate (for those who haven't), and get
   // listed (for those who have) — the latter pointing at the file, which

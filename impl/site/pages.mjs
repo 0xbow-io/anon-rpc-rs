@@ -6,7 +6,6 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
-import { slug } from "github-slugger";
 import JSON5 from "json5";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
@@ -215,7 +214,8 @@ function workerEntry(w) {
       ? jsx("Badge", { variant: "warning" }, [text("Reference worker")])
       : jsx("Badge", { variant: "success" }, [text("Anonymizing network")]);
   return [
-    heading(3, w.url ? link(w.url, text(name)) : text(name)),
+    // An entry's anchor is its id, which stays put when its label changes.
+    heading(3, jsx("span", { id: `worker-${w.id}` }, []), w.url ? link(w.url, text(name)) : text(name)),
     para(badge, ...(tagline ? [text(" "), strong(tagline)] : [])),
     para(text(w.note ?? "")),
     ...(w.exampleConfigNote
@@ -242,7 +242,7 @@ function workerEntry(w) {
 function adopterEntry(a, workers) {
   const ships = (a.workers ?? []).map((id) => workers.find((w) => w.id === id)).filter(Boolean);
   return [
-    heading(3, a.url ? link(a.url, text(a.label)) : text(a.label)),
+    heading(3, jsx("span", { id: `adopter-${a.id}` }, []), a.url ? link(a.url, text(a.label)) : text(a.label)),
     para(jsx("Badge", { variant: "note" }, [text(a.kind === "app" ? "Application" : "Wallet")])),
     para(text(a.note ?? "")),
     ...(ships.length
@@ -251,7 +251,7 @@ function adopterEntry(a, workers) {
             text("Ships: "),
             ...ships.flatMap((w, i) => {
               const { name } = splitLabel(w.label);
-              return [...(i ? [text(", ")] : []), link(`#${slug(name)}`, text(name))];
+              return [...(i ? [text(", ")] : []), link(`#worker-${w.id}`, text(name))];
             }),
           ]),
         ]
