@@ -88,6 +88,20 @@ function rewriteLinks(node, from) {
   for (const child of node.children ?? []) rewriteLinks(child, from);
 }
 
+// Rust samples follow rustdoc, since a crate README is also its doctested
+// crate documentation: test flags follow the language ("rust,no_run"), and
+// lines starting with "# " compile but are hidden from readers.
+function rustdocSamples(node) {
+  if (node.type === "code" && /^rust(,|$)/.test(node.lang ?? "")) {
+    node.lang = "rust";
+    node.value = node.value
+      .split("\n")
+      .filter((line) => !/^\s*#(\s|$)/.test(line))
+      .join("\n");
+  }
+  for (const child of node.children ?? []) rustdocSamples(child);
+}
+
 /** A config object as it would be written in the sample: JS literal, 2-space. */
 function configLiteral(config) {
   if (config === undefined) return "undefined";
@@ -155,6 +169,7 @@ function workerPicker(region, workers) {
 export function renderDoc(file, workers) {
   const tree = parse(readFileSync(join(REPO, file), "utf8"));
   rewriteLinks(tree, file);
+  rustdocSamples(tree);
   const children = [];
   for (let i = 0; i < tree.children.length; i++) {
     const node = tree.children[i];
