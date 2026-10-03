@@ -65,9 +65,10 @@ export async function normalizeRequest(
       body = new TextEncoder().encode(src.body);
       transfer.push(body.buffer as ArrayBuffer); // freshly allocated: transfer, don't clone
     } else if (src.body instanceof Uint8Array || src.body instanceof ArrayBuffer) {
-      // Caller-owned bytes: clone rather than transfer (the caller's buffer
-      // must not be detached out from under it).
-      body = src.body instanceof Uint8Array ? src.body : new Uint8Array(src.body);
+      // Caller-owned bytes: copy them now, as fetch does, so a later write by
+      // the caller cannot change what is sent, and transfer the copy.
+      body = new Uint8Array(src.body instanceof ArrayBuffer ? src.body.slice(0) : src.body);
+      transfer.push(body.buffer as ArrayBuffer);
     } else {
       // Blob/FormData/URLSearchParams…: buffer via a temp Response, keeping
       // the content type it derives (FormData is unparseable without it).
