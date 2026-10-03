@@ -2,7 +2,7 @@
 // docs/integrate-wallet.md, and https://0xbow-io.github.io/anon-rpc-rs/adopters/.
 // Adding yourself is a PR against this file alone; merging rebuilds the site.
 {
-  // Anonymizing networks: a client bundle pinned on-chain by an IWorkerSpecifier
+  // Anonymizing networks: a client bundle pinned onchain by an IWorkerSpecifier
   // (SPEC.md §4). `label` splits at its first colon into name + tagline. `kind` is
   // "network" if it really anonymizes, "reference" if it only demonstrates the
   // mechanism; the page badges the two differently. `id` appears in

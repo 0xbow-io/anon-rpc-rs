@@ -10,7 +10,7 @@ version; a package release without a spec change bumps past it.)
 
 The harness:
 
-- resolves the anon-client bundle from an on-chain specifier contract, over
+- resolves the anon-client bundle from an onchain specifier contract, over
   `https:` or over KPS itself through `kps:` resolver entries (SPEC §4.1–4.2),
   and verifies `keccak256(bytes) == workerHash()` before executing a single
   byte (trust the hash, not the URL);

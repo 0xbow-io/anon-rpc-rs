@@ -212,7 +212,7 @@ supported in sandboxed iframes"**
 ([Chrome's migration guide](https://developer.chrome.com/docs/extensions/develop/migrate/improve-security)).
 §6 isolation is a sandboxed iframe, so a conforming anon-rpc harness lands
 inside the carve-out by construction rather than by arrangement. The bundle is
-also hash-pinned on-chain and verified before it runs (§4), which is a stronger
+also hash-pinned onchain and verified before it runs (§4), which is a stronger
 integrity claim than "it was in the zip file", but that is an argument, and the
 carve-out is the rule. Confirm current policy before you ship; policy moves
 faster than specs do.

@@ -1,6 +1,6 @@
 # anon-rpc-specifier
 
-Publish and manage the on-chain half of [SPEC.md §4](../../SPEC.md): `WorkerSpecifier`, a contract that pins a worker bundle by keccak256 hash and lists resolvers that serve it. One binary hashes bundles, checks resolvers, uploads bundles to GitHub, deploys and updates specifiers, and verifies their source. It doesn't need Node, Foundry, or a Tor client.
+Publish and manage the onchain half of [SPEC.md §4](../../SPEC.md): `WorkerSpecifier`, a contract that pins a worker bundle by keccak256 hash and lists resolvers that serve it. One binary hashes bundles, checks resolvers, uploads bundles to GitHub, deploys and updates specifiers, and verifies their source. It doesn't need Node, Foundry, or a Tor client.
 
 Every command runs unattended: nothing reads stdin or waits on a prompt. With `--json`, stdout carries exactly one JSON object.
 

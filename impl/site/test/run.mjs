@@ -596,7 +596,7 @@ ok(`status shows request outcome (${detail.trim()})`);
   ok(`log drawer opens with ${rows.length} timestamped rows, boot and query among them`);
 }
 
-// Change the balance on-chain; the next poll must reflect it.
+// Change the balance onchain; the next poll must reflect it.
 await fetch(rpc, {
   method: "POST",
   headers: { "content-type": "application/json" },

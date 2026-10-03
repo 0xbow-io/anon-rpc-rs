@@ -17,7 +17,7 @@ its JavaScript browser harness, and adds a native host written in Rust.
 - [impl/](impl/): a working reference prototype (browser harness + conforming
   worker, with a real KPS transport bridged across the sandbox boundary).
 - [crates/anon-rpc](crates/anon-rpc/): a Rust crate that sends a client's HTTP requests over a native Arti Tor client.
-- [crates/anon-rpc-specifier](crates/anon-rpc-specifier/): `anon-rpc-specifier`, the CLI that publishes and manages a worker's on-chain specifier.
+- [crates/anon-rpc-specifier](crates/anon-rpc-specifier/): `anon-rpc-specifier`, the CLI that publishes and manages a worker's onchain specifier.
 - [packages/swift](packages/swift/): `AnonRpc`, the Swift package for iOS and macOS apps.
 - [packages/kotlin](packages/kotlin/): `io.anonrpc:anon-rpc`, the Android library.
 - [packages/react-native](packages/react-native/): `@0xbow-io/anon-rpc-rs-react-native`, the React Native and Expo module for iOS, Android, and web.

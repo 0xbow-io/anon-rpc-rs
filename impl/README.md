@@ -23,7 +23,7 @@ worker, as six npm workspaces:
 - [site/](site/): the Vocs documentation site, with a live
   balance-watcher demo of the browser harness.
 
-The on-chain half of §4, the `WorkerSpecifier` reference contract and the
+The onchain half of §4, the `WorkerSpecifier` reference contract and the
 `anon-rpc-specifier` tool that publishes a worker with it, lives in
 [crates/anon-rpc-specifier](../crates/anon-rpc-specifier/).
 
@@ -77,7 +77,7 @@ the worker never needs WebRTC itself: the harness owns the transport.
 | [`passthrough-worker/src/passthrough-worker.ts`](passthrough-worker/src/passthrough-worker.ts) | The minimal §3.2 worker template: pure fetch passthrough (own copy of the worker-facing types) |
 | [`test-worker/src/test-worker.ts`](test-worker/src/test-worker.ts) | End-to-end test worker: passthrough + `kps+echo://` routing + persisted call counter |
 | [`crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol`](../crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol) | §4 reference specifier contract (owner-updatable, renounceable) |
-| [`crates/anon-rpc-specifier`](../crates/anon-rpc-specifier/) | `anon-rpc-specifier`: publish a worker on-chain: hash, verify resolvers, deploy, read back |
+| [`crates/anon-rpc-specifier`](../crates/anon-rpc-specifier/) | `anon-rpc-specifier`: publish a worker onchain: hash, verify resolvers, deploy, read back |
 
 ## Prerequisites
 

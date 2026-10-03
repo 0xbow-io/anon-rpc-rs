@@ -4,7 +4,7 @@ anon-rpc lets an anonymizing network (a mixnet, onion router, or RPC privacy
 relay) offer its transport to every anon-rpc wallet at once, with no
 per-wallet SDK integrations. The mechanism: the network ships its client as a
 **worker bundle**, a single file identified by the `keccak256` hash of its
-bytes; that hash is published on-chain in a specifier contract the network
+bytes; that hash is published onchain in a specifier contract the network
 owns; and wallets run the bundle in a sandbox, granting it a small capability
 API. The trust a wallet extends is narrow, bounded to the RPC path by the
 sandbox, and pinned to bytes anyone can audit.
@@ -103,7 +103,7 @@ which boots workers against mock specifiers.
 
 ## 2. Publish the specifier
 
-The on-chain surface anon-rpc requires is deliberately tiny (SPEC §4):
+The onchain surface anon-rpc requires is deliberately tiny (SPEC §4):
 
 ```solidity
 interface IWorkerSpecifier {
@@ -117,7 +117,7 @@ interface IWorkerSpecifier {
 Any contract exposing those two views is a specifier, and implementing your
 own is squarely in your wheelhouse. The hash is what wallets pin; **how it
 changes is your governance design space**: a multisig or timelock behind the
-setter, DAO-voted upgrades, integration with on-chain machinery your network
+setter, DAO-voted upgrades, integration with onchain machinery your network
 already has. Whatever update policy your users already trust in you can
 govern which code they run.
 

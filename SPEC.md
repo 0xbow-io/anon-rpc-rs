@@ -29,7 +29,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Worker**: the anon-client program, distributed as a bundle of bytes, that performs anonymized requests. It is the conformance target of §3.2.
 - **Harness**: the runtime that loads a worker, enforces its isolation, and implements the capability API the worker is granted. It is the conformance target of §3.1. A *browser harness* runs the worker in a Web Worker inside a null-origin iframe.
 - **Host**: the wallet or application that integrates a harness and consumes the anonymized `fetch` it produces.
-- **Specifier Contract**: an on-chain definition (an `IWorkerSpecifier`, §4) that specifies a worker bundle by hash and where to obtain it.
+- **Specifier Contract**: an onchain definition (an `IWorkerSpecifier`, §4) that specifies a worker bundle by hash and where to obtain it.
 - **Capability API**: the object exposed to worker code as its entire platform interface (`AnonRpcWorkerApi`, §7).
 - **KPS**: Key Pinned Streams: secure multiplexed byte streams to a peer identified by a certificate hash rather than a CA-signed domain (§10).
 - **Call**: a request made by the host *into* the worker (e.g. a `fetch` call), as opposed to a capability the worker invokes.
@@ -68,7 +68,7 @@ A **Specifier Contract** MUST conform to §4.
 > [!NOTE]
 > The contents of §4–§5 are derived from the anon-rpc proposal article (§15).
 
-A worker bundle MUST be identified by content hash, not by location. A specifier contract is an on-chain object exposing at least:
+A worker bundle MUST be identified by content hash, not by location. A specifier contract is an onchain object exposing at least:
 
 ```solidity
 interface IWorkerSpecifier {

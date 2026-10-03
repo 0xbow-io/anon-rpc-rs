@@ -59,7 +59,7 @@ export function Demo() {
           </div>
           <div className="field">
             <label htmlFor="specifier">
-              <span title="The on-chain IWorkerSpecifier pinning the worker bundle by keccak256" className="has-tip">
+              <span title="The onchain IWorkerSpecifier pinning the worker bundle by keccak256" className="has-tip">
                 Specifier contract
               </span>
             </label>
@@ -174,7 +174,7 @@ export function Demo() {
             <dd className="hash" id="confirm-hash"></dd>
           </dl>
           <p className="confirm-note">
-            This file has not been published on-chain, so nothing vouches for it but you. It runs under the same §4
+            This file has not been published onchain, so nothing vouches for it but you. It runs under the same §4
             rules as a published worker (this page pins the hash above, and the harness verifies the bytes against it)
             and inside the same sandbox, with no access to this page. It can still make network requests, and they will
             carry your IP.

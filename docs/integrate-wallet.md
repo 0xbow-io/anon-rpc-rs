@@ -101,7 +101,7 @@ accepts a custom `fetch` or transport (a viem `custom` transport, an ethers
 
 ## The trust model, honestly
 
-- **You are trusting the on-chain hash**, that is, whoever controls the
+- **You are trusting the onchain hash**, that is, whoever controls the
   specifier contract. The code itself is auditable: anyone can rebuild the
   network's published bundle and check the hash.
 - **Your bootstrap provider is trusted for one read.** The `workerHash()`
