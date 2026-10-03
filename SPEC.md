@@ -177,7 +177,7 @@ export type WorkerInit = {
   // The contract specifier address
   address: string;
 
-  // Delivered to the worker as `anonRpcWorker.config` (§7). Opaque to the
+  // Delivered to the worker as `anonRpcWorker.config` (§7.1). Opaque to the
   // harness; its meaning is defined by the worker.
   config?: unknown;
 
@@ -271,7 +271,7 @@ export type FetchCall = {
 };
 ```
 
-- `acceptCall()` MUST resolve with the next inbound call and MUST NOT deliver a subsequent call until it is invoked again. Backpressure is therefore implicit: the harness MUST NOT drop or reorder calls while the worker has not asked for the next one; it MUST queue them in arrival order. (This mirrors `KpsConn.acceptStream`, §10.)
+- `acceptCall()` MUST resolve with the next inbound call and MUST NOT deliver a subsequent call until it is invoked again. Backpressure is therefore implicit: the harness MUST NOT drop or reorder calls while the worker has not asked for the next one; it MUST queue them in arrival order. (This mirrors `KpsConn.acceptStream`, §10.1.)
 - Calls MUST be delivered in the order the host issued them.
 - If the `opts.signal` passed to `acceptCall()` aborts, the pending `acceptCall()` MUST reject with an abort error and MUST NOT consume a call.
 - `respond()` MUST be called at most once per call. A second invocation MUST throw. Passing a rejected promise (or a promise that rejects) MUST fail the call and propagate failure to the host.
