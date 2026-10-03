@@ -1,35 +1,17 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anon_rpc::ErrorCode;
+use anon_rpc_catalog::ERROR_CODES;
 use anon_rpc_wire::{Failure as FailureJson, WireError};
 
 use crate::abi::{ANON_RPC_STATUS_INTERNAL_ERROR, AnonRpcStatus};
 
-/// The §12 error codes in status order: the status of a failure with
-/// `ERROR_CODES[i]` is `i + 1`.
-const ERROR_CODES: [ErrorCode; 11] = [
-    ErrorCode::Cancelled,
-    ErrorCode::Closed,
-    ErrorCode::Reset,
-    ErrorCode::Timeout,
-    ErrorCode::NetworkError,
-    ErrorCode::ProtocolError,
-    ErrorCode::Unsupported,
-    ErrorCode::TooLarge,
-    ErrorCode::QueueFull,
-    ErrorCode::PermissionDenied,
-    ErrorCode::InternalError,
-];
-
-/// Every [`ErrorCode`], in the order of their statuses, which start at 1.
-pub fn error_codes() -> &'static [ErrorCode] {
-    &ERROR_CODES
-}
-
+/// The status of a failure with `code`: its position in [`ERROR_CODES`]
+/// plus one.
 pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
     ERROR_CODES
         .iter()
-        .position(|c| *c == code)
+        .position(|c| *c == code.as_str())
         .map_or(ANON_RPC_STATUS_INTERNAL_ERROR, |i| i as AnonRpcStatus + 1)
 }
 

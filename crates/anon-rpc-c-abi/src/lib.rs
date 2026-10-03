@@ -19,7 +19,6 @@ mod tests;
 
 pub use abi::*;
 pub use anon_rpc_catalog::c_abi::{CAbiExport, CallShape, Ownership, c_abi_exports};
-pub use error::error_codes;
 
 use std::sync::LazyLock;
 
