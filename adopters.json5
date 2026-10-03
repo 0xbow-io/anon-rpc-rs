@@ -14,7 +14,7 @@
       label: "Passthrough: plain fetch (no anonymization)",
       specifier: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
       kind: "reference",
-      note: "The minimal reference worker: it fulfils calls with an ordinary fetch, so requests are not anonymized. It demonstrates the sandbox and hash pinning, not privacy.",
+      note: "The minimal reference worker: it fulfills calls with an ordinary fetch, so requests are not anonymized. It demonstrates the sandbox and hash pinning, not privacy.",
     },
     {
       id: "tor-js",
