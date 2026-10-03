@@ -85,7 +85,8 @@ const build = (cwd, env = {}) =>
   const html = await htmlOf("adopters");
   const text = textOf(html);
   if (!html.includes(`id="adopter-${wallet.id}"`)) fail(`/adopters/ has no entry for ${wallet.id}`);
-  for (const field of [wallet.label, "Wallet", wallet.note]) {
+  if (!/data-v-badge="true"[^>]*>Wallet</.test(html)) fail("/adopters/ omits the Wallet badge for a listed wallet");
+  for (const field of [wallet.label, wallet.note]) {
     if (!text.includes(field)) fail(`/adopters/ omits ${JSON.stringify(field)} for a listed wallet`);
   }
   if (!html.includes(`href="${wallet.url}"`)) fail(`/adopters/ does not link the wallet to ${wallet.url}`);
@@ -150,7 +151,8 @@ for (const [route, file] of Object.entries(DOCS)) {
   const html = await htmlOf(route);
   const content = html.slice(html.indexOf('id="vocs-content"'));
   const rendered = [...content.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map(([, , h]) => textOf(h));
-  if (rendered[0] !== headings[0]) fail(`/${route}/ h1 is ${JSON.stringify(rendered[0])}, want ${JSON.stringify(headings[0])}`);
+  const h1 = content.match(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/);
+  if (h1?.[1] !== "1" || textOf(h1[2]) !== headings[0]) fail(`/${route}/ h1 is ${JSON.stringify(h1?.[0])}, want ${JSON.stringify(headings[0])}`);
   if (!rendered.includes(headings.at(-1))) fail(`/${route}/ is missing ${file}'s last heading, ${JSON.stringify(headings.at(-1))}`);
   const edit = html.match(/data-v-edit-link[^>]*href="([^"]*)"/)?.[1];
   const want = `https://github.com/0xbow-io/anon-rpc-rs/edit/main/${file}`;
