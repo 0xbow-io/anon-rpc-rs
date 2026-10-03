@@ -162,6 +162,16 @@ for (const [route, file] of Object.entries(DOCS)) {
 }
 ok(`${Object.keys(DOCS).length} document pages render their source, first heading to last, with highlighted code and edit links to it`);
 
+// Each page's footer links the pages either side of it in the sidebar.
+{
+  const html = await htmlOf("networks");
+  const pager = html.slice(html.indexOf("data-v-pagination"));
+  const links = [...pager.matchAll(/<a [^>]*href="([^"]*)"/g)].slice(0, 2).map((m) => m[1]);
+  const want = [`${BASE}wallets`, `${BASE}worker-isolation`];
+  if (links.join() !== want.join()) fail(`/networks/ footer links [${links}], want the sidebar's neighbours [${want}]`);
+  ok("page footers link the previous and next pages in the sidebar");
+}
+
 // The landing page lists the platforms README.md lists, by the names it gives
 // them, each linked to its page.
 {
