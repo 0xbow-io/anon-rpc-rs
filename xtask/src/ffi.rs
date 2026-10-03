@@ -69,6 +69,11 @@ pub fn dart_bindings(header: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Each integer `#define` of `header`, by name, in the header's order.
+pub fn constants(header: &str) -> Result<Vec<(String, i64)>, String> {
+    Ok(Header::parse(header)?.constants)
+}
+
 /// A C type and the identifier it declares.
 type Declaration = (String, String);
 

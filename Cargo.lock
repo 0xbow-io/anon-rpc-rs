@@ -8108,7 +8108,6 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "anon-rpc-c-abi",
  "anon-rpc-catalog",
  "cbindgen",
  "serde_json",
