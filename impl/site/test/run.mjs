@@ -1,17 +1,22 @@
-// Site smoke test: drives the BUILT demo (dist/) end-to-end with Playwright
-// against an anvil chain — a specifier deployed by anon-rpc-specifier, a
-// local resolver, and the real harness boot inside the page. This is the test
-// that catches "the bundle resolves the wrong artifact" regressions, which
-// typecheck and the harness e2e cannot see.
+// Site smoke test: checks the BUILT site (dist/public/) as GitHub Pages will
+// serve it, then drives the demo end-to-end with Playwright against an anvil
+// chain — a specifier deployed by anon-rpc-specifier, a local resolver, and
+// the real harness boot inside the page. This is the test that catches "the
+// bundle resolves the wrong artifact" regressions, which typecheck and the
+// harness e2e cannot see.
 //
 // Skips gracefully when Foundry is absent (anvil is the chain).
 
 import { spawn, execSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
+import { extname } from "node:path";
+import { slug } from "github-slugger";
 import JSON5 from "json5";
 import { chromium } from "playwright";
 import { keccak_256 } from "@noble/hashes/sha3";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { DOCS, REPO, renderAdopters } from "../pages.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname; // impl/site/test/
 const SITE = new URL("..", import.meta.url).pathname; // impl/site/
@@ -42,13 +47,28 @@ await new Promise((resolve, reject) => {
   p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error("build failed"))));
 });
 
+// Vocs's full-static build writes the deployable site here.
+const OUT = `${SITE}dist/public`;
+// GitHub Pages serves the project site under the repository's name.
+const BASE = "/anon-rpc-rs/";
+const PUBLIC = "https://0xbow-io.github.io/anon-rpc-rs/";
+
+const decode = (s) =>
+  s.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'", "#39": "'" })[e]);
+/** The text a fragment of HTML shows. */
+const textOf = (html) => decode(html.replace(/<!-- -->/g, "").replace(/<[^>]*>/g, "")).trim();
+/** The text of an mdast node, as a heading's content renders. */
+const mdText = (node) => node.value ?? (node.children ?? []).map(mdText).join("");
+const htmlOf = (route) => readFile(`${OUT}/${route ? `${route}/` : ""}index.html`, "utf8");
+const adoptersFile = JSON5.parse(await readFile(`${IMPL}../adopters.json5`, "utf8"));
+
 // The failure mode this test exists for: harness build-time defines must not
 // leak into the site bundle as bare identifiers. Vite hashes output names, so
 // scan every built JS file.
-const jsFiles = (await readdir(`${SITE}dist`, { recursive: true })).filter((f) => f.endsWith(".js"));
+const jsFiles = (await readdir(OUT, { recursive: true })).filter((f) => f.endsWith(".js"));
 if (jsFiles.length === 0) fail("no JS files in the built site");
 for (const f of jsFiles) {
-  const bundleJs = await readFile(`${SITE}dist/${f}`, "utf8");
+  const bundleJs = await readFile(`${OUT}/${f}`, "utf8");
   for (const ident of ["__IFRAME_BOOT_SRC__", "__WORKER_RUNTIME_SRC__"]) {
     if (bundleJs.includes(ident)) fail(`site bundle ${f} contains unresolved build-time define ${ident}`);
   }
@@ -56,13 +76,13 @@ for (const f of jsFiles) {
 ok(`site bundles have no unresolved build-time defines (${jsFiles.length} JS file${jsFiles.length === 1 ? "" : "s"})`);
 
 // The extension download. This is a build artifact emitted by a plugin rather
-// than a file in src/public/, so nothing else would notice it going missing —
-// and the failure mode is a dead link on a published page.
+// than a file in public/, so nothing else would notice it going missing — and
+// the failure mode is a dead link on a published page.
 {
-  const html = await readFile(`${SITE}dist/demo/index.html`, "utf8");
-  if (html.includes("<!--EXTENSION_DOWNLOAD-->")) fail("/demo/ still contains the unreplaced EXTENSION_DOWNLOAD slot");
-  const href = html.match(/href="(\.\.\/anon-rpc-demo-extension\.zip)" download/)?.[1];
-  if (!href) fail("/demo/ has no download link for the demo extension");
+  const html = await htmlOf("demo");
+  if (!new RegExp(`href="${BASE}anon-rpc-demo-extension\\.zip"[^>]*\\bdownload\\b`).test(html)) {
+    fail("/demo/ has no download link for the demo extension");
+  }
   if (!/Download extension \(\d+ KB\)/.test(html)) fail("/demo/ download link does not state the archive size");
   // Unzipping is a step a reader will otherwise skip and then wonder why
   // Chrome rejects the file, so the page must say so.
@@ -70,7 +90,7 @@ ok(`site bundles have no unresolved build-time defines (${jsFiles.length} JS fil
   if (!/chrome:\/\/extensions/.test(html)) fail("/demo/ does not say where to load it");
 
   // The link has to resolve to a real, valid archive at that path.
-  const zip = await readFile(`${SITE}dist/anon-rpc-demo-extension.zip`).catch(() => null);
+  const zip = await readFile(`${OUT}/anon-rpc-demo-extension.zip`).catch(() => null);
   if (!zip) fail("the demo extension archive was not emitted into the site build");
   if (zip.readUInt32LE(0) !== 0x04034b50) fail("emitted archive does not start with a zip local header");
   let eocd = -1;
@@ -81,70 +101,55 @@ ok(`site bundles have no unresolved build-time defines (${jsFiles.length} JS fil
   ok(`/demo/ links a valid ${(zip.length / 1024).toFixed(0)} KB extension archive with install steps`);
 }
 
-// The hosted markdown pages: repo docs rendered into the site at build time.
-const docPages = [
-  ["spec", "anon-rpc Specification"],
-  ["wallets", "Integration Guide: Web Wallets and Web Applications"],
-  ["networks", "Integration Guide: Anonymizing Networks"],
-];
-for (const [slug, heading] of docPages) {
-  const html = await readFile(`${SITE}dist/${slug}/index.html`, "utf8");
-  if (!html.includes(heading)) fail(`/${slug}/ is missing its rendered markdown (want "${heading}")`);
-  if (html.includes("<!--DOC_HTML-->")) fail(`/${slug}/ still contains the unreplaced DOC_HTML slot`);
-  if (!html.includes("View on GitHub")) fail(`/${slug}/ is missing the View on GitHub link`);
-  if (!html.includes('class="shiki')) fail(`/${slug}/ code blocks are not syntax-highlighted`);
+// Every document page is its repository file rendered: the title is the
+// file's first heading, the end of the file made it onto the page, and the
+// edit link opens the file itself rather than the generated copy.
+for (const [route, file] of Object.entries(DOCS)) {
+  const headings = fromMarkdown(await readFile(`${REPO}/${file}`, "utf8")).children
+    .filter((n) => n.type === "heading")
+    .map(mdText);
+  const html = await htmlOf(route);
+  const content = html.slice(html.indexOf('id="vocs-content"'));
+  const rendered = [...content.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map(([, , h]) => textOf(h));
+  if (rendered[0] !== headings[0]) fail(`/${route}/ h1 is ${JSON.stringify(rendered[0])}, want ${JSON.stringify(headings[0])}`);
+  if (!rendered.includes(headings.at(-1))) fail(`/${route}/ is missing ${file}'s last heading, ${JSON.stringify(headings.at(-1))}`);
+  const edit = html.match(/data-v-edit-link[^>]*href="([^"]*)"/)?.[1];
+  const want = `https://github.com/0xbow-io/anon-rpc-rs/edit/main/${file}`;
+  if (edit !== want) fail(`/${route}/ edit link is ${edit}, want ${want}`);
 }
-ok("doc pages (spec, wallets, networks) render with GitHub links and highlighted code");
+ok(`${Object.keys(DOCS).length} document pages render their source, first heading to last, with edit links to it`);
 
-// The header is generated from one source rather than copied into each shell.
-// It was copied before, and had already drifted — three pages linked "Spec" at
-// themselves — so the sameness is worth asserting rather than trusting.
+// The landing page lists the platforms README.md lists, by the names it gives
+// them, each linked to its page.
 {
-  const pages = ["index", "demo", "spec", "wallets", "networks", "adopters"];
-  let canonical;
-  for (const slug of pages) {
-    const html = await readFile(
-      `${SITE}dist/${slug === "index" ? "index.html" : `${slug}/index.html`}`,
-      "utf8",
-    );
-    if (html.includes("<!--NAV-->")) fail(`/${slug} still contains the unreplaced NAV slot`);
-    const nav = html.match(/<nav class="nav-links">[\s\S]*?<\/nav>/)?.[0];
-    if (!nav) fail(`/${slug} has no nav`);
-    // The depth prefix and which link is current are the only legitimate
-    // per-page differences; normalize both away and the rest must be identical.
-    const shape = nav.replaceAll("../", "").replaceAll(' aria-current="page"', "");
-    canonical ??= { slug, shape };
-    if (shape !== canonical.shape) fail(`/${slug} nav differs from /${canonical.slug} nav`);
-    // The landing page is reached by the brand mark, so it has no nav link of
-    // its own to mark; every other page must mark exactly one.
-    const marked = [...nav.matchAll(/aria-current="page"/g)].length;
-    const want = slug === "index" ? 0 : 1;
-    if (marked !== want) fail(`/${slug} marks ${marked} nav links current, want ${want}`);
+  const readme = await readFile(`${REPO}/README.md`, "utf8");
+  const entries = [...readme.matchAll(/^- \[((?:crates|packages)\/[^\]]+)\]\(([^)]+)\): (?:`([^`]+)`)?/gm)]
+    .map(([, text, path, name]) => ({ name: name ?? text.split("/").at(-1), route: path.replace(/\/$/, "") }));
+  if (entries.length === 0) fail("README.md lists no packages or crates");
+  const html = await htmlOf("");
+  for (const { name, route } of entries) {
+    const links = [...html.matchAll(new RegExp(`<a [^>]*href="${BASE}${route}/"[^>]*>([\\s\\S]*?)</a>`, "g"))];
+    if (!links.some(([, inner]) => textOf(inner) === name)) fail(`the landing page does not link ${name} to ${BASE}${route}/`);
   }
-  ok(`all ${pages.length} pages share one generated nav, each marking its own link current`);
+  ok(`the landing page links all ${entries.length} packages and crates from README.md (${entries.map((e) => e.name).join(", ")})`);
 }
 
 // The wallet guide's quick start is generated per known worker: every
 // deployment in adopters.json5 must have a tab and a code panel carrying
 // its own address, or the guide is advertising a stale one.
 {
-  const known = JSON5.parse(await readFile(`${IMPL}../adopters.json5`, "utf8")).workers;
-  const html = await readFile(`${SITE}dist/wallets/index.html`, "utf8");
+  const known = adoptersFile.workers;
+  const html = await htmlOf("wallets");
   if (html.includes("WORKER_PICKER")) fail("/wallets/ still contains the picker markers");
   for (const w of known) {
-    if (!html.includes(`id="worker-tab-${w.id}"`)) fail(`/wallets/ picker has no tab for ${w.id}`);
-    if (!html.includes(`id="worker-panel-${w.id}"`)) fail(`/wallets/ picker has no panel for ${w.id}`);
+    if (!html.includes(`data-title="${w.id}"`)) fail(`/wallets/ picker has no tab for ${w.id}`);
     if (!html.includes(w.specifier)) fail(`/wallets/ picker is missing ${w.id}'s specifier address`);
     const gateway = w.exampleConfig?.gateways?.[0];
     if (gateway && !html.includes(gateway)) fail(`/wallets/ ${w.id} sample is missing its config gateway`);
   }
   // Without JavaScript the first worker's sample must still be on the page.
-  const openPanels = [...html.matchAll(/id="worker-panel-([\w-]+)"([^>]*)>/g)]
-    .filter(([, , attrs]) => !attrs.includes("hidden"))
-    .map(([, id]) => id);
-  if (openPanels.join() !== known[0].id) {
-    fail(`/wallets/ should open on ${known[0].id} alone, got [${openPanels}]`);
-  }
+  const open = html.match(/<div (?:(?!hidden="")[^>])*data-v-code-group-panel="true"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  if (!open.includes(known[0].specifier)) fail(`/wallets/ should open on ${known[0].id}'s sample`);
   ok(`/wallets/ quick start tabs all ${known.length} known workers, opening on ${known[0].id}`);
 }
 
@@ -152,34 +157,56 @@ ok("doc pages (spec, wallets, networks) render with GitHub links and highlighted
 // page that advertises addresses to strangers, so a missing or stale entry here
 // is worse than on the other two: assert every field it publishes.
 {
-  const file = JSON5.parse(await readFile(`${IMPL}../adopters.json5`, "utf8"));
-  const html = await readFile(`${SITE}dist/adopters/index.html`, "utf8");
-  if (html.includes("<!--ADOPTERS_HTML-->")) fail("/adopters/ still contains the unreplaced slot");
-  for (const w of file.workers) {
-    if (!html.includes(`id="worker-${w.id}"`)) fail(`/adopters/ has no entry for ${w.id}`);
-    if (!html.includes(w.specifier)) fail(`/adopters/ is missing ${w.id}'s specifier address`);
-    if (!html.includes(`?worker=${w.id}`)) fail(`/adopters/ has no demo link for ${w.id}`);
+  const html = await htmlOf("adopters");
+  const text = textOf(html.slice(html.indexOf('id="vocs-content"')).replace(/<script[\s\S]*?<\/script>/g, ""));
+  for (const w of adoptersFile.workers) {
+    const [name, ...tagline] = w.label.split(/\s+—\s+/);
+    for (const field of [name, tagline.join(" — "), w.note, w.exampleConfigNote].filter(Boolean)) {
+      if (!text.includes(field)) fail(`/adopters/ is missing ${w.id}'s ${JSON.stringify(field)}`);
+    }
+    if (!html.includes(`https://etherscan.io/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
+    if (!html.includes(`href="${BASE}demo/?worker=${w.id}"`)) fail(`/adopters/ has no demo link for ${w.id}`);
     const gateway = w.exampleConfig?.gateways?.[0];
     if (gateway && !html.includes(gateway)) fail(`/adopters/ omits ${w.id}'s config gateway`);
+    if (w.url && !html.includes(`href="${w.url}"`)) fail(`/adopters/ does not link ${w.id}'s heading to ${w.url}`);
     // A worker that does not anonymize must be labelled as such on this page.
     const badge = w.kind === "reference" ? "Reference worker" : "Anonymizing network";
-    if (!html.includes(badge)) fail(`/adopters/ is missing the "${badge}" badge for ${w.id}`);
+    if (!text.includes(badge)) fail(`/adopters/ is missing the "${badge}" badge for ${w.id}`);
   }
-  const listed = [...html.matchAll(/id="adopter-([\w-]+)"/g)].map(([, id]) => id);
-  if (listed.join() !== file.walletsAndApps.map((a) => a.id).join()) {
-    fail(`/adopters/ wallet list doesn't match adopters.json5 (got [${listed}])`);
-  }
-  if (file.walletsAndApps.length === 0 && !html.includes("No shipping integrations listed yet")) {
+  if (adoptersFile.walletsAndApps.length === 0 && !text.includes("No shipping integrations listed yet")) {
     fail("/adopters/ has no adopters and no empty state saying so");
+  }
+  for (const a of adoptersFile.walletsAndApps) {
+    if (!text.includes(a.label)) fail(`/adopters/ is missing ${a.id}`);
   }
   // Two distinct calls to action: integrate (for those who haven't), and get
   // listed (for those who have) — the latter pointing at the file, which
   // documents its own fields in comments.
-  for (const id of ["become", "get-listed"]) {
-    if (!html.includes(`id="${id}"`)) fail(`/adopters/ is missing the "${id}" section`);
+  for (const heading of ["Become an adopter", "Get listed on this page"]) {
+    if (!text.includes(heading)) fail(`/adopters/ is missing the "${heading}" section`);
   }
-  if (!html.includes("adopters.json5")) fail("/adopters/ doesn't name the file to open a PR against");
-  ok(`/adopters/ lists ${file.workers.length} networks and ${file.walletsAndApps.length} wallets/apps`);
+  if (!html.includes("https://github.com/0xbow-io/anon-rpc-rs/edit/main/adopters.json5")) {
+    fail("/adopters/ doesn't link the file to open a PR against");
+  }
+
+  // No wallet ships anon-rpc yet, so the build above never renders one. The
+  // page's own renderer does, given one.
+  const target = adoptersFile.workers.at(-1);
+  const wallet = {
+    id: "smoke-wallet",
+    label: "Smoke Test Wallet",
+    kind: "wallet",
+    url: "https://wallet.example/",
+    note: "A wallet that exists only in the site smoke test.",
+    workers: [target.id],
+  };
+  const page = renderAdopters({ ...adoptersFile, walletsAndApps: [wallet] });
+  const targetName = target.label.split(/\s+—\s+/)[0];
+  for (const want of [`[${wallet.label}](${wallet.url})`, ">Wallet<", wallet.note, `[${targetName}](#${slug(targetName)})`]) {
+    if (!page.includes(want)) fail(`the adopters renderer omits ${JSON.stringify(want)} for a listed wallet`);
+  }
+  if (page.includes("No shipping integrations listed yet")) fail("the adopters renderer shows its empty state beside a wallet");
+  ok(`/adopters/ lists ${adoptersFile.workers.length} networks and ${adoptersFile.walletsAndApps.length} wallets/apps; its renderer lists a wallet given one`);
 }
 
 // anvil
@@ -235,17 +262,29 @@ const specifier = JSON.parse(out).deployment?.address;
 if (!specifier) fail("no specifier deployed");
 ok(`specifier on anvil: ${specifier}`);
 
-// Serve the built site.
+// Serve the built site as GitHub Pages will: under the repository's name, a
+// directory resolving to its index.html (and redirected to its trailing
+// slash), and no fallback page for anything else.
+const TYPES = {
+  ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
+  ".png": "image/png", ".json": "application/json", ".txt": "text/plain", ".xml": "application/xml",
+  ".zip": "application/zip", ".map": "application/json",
+};
 const site = createServer(async (req, res) => {
-  const path = req.url.split("?")[0].replace(/\/$/, "/index.html");
+  const url = new URL(req.url, "http://localhost");
   try {
-    const body = await readFile(`${SITE}dist${path}`);
-    const type = path.endsWith(".html") ? "text/html"
-      : path.endsWith(".css") ? "text/css"
-      : path.endsWith(".svg") ? "image/svg+xml"
-      : path.endsWith(".map") ? "application/json"
-      : "text/javascript";
-    res.writeHead(200, { "content-type": type });
+    if (!url.pathname.startsWith(BASE)) throw new Error("outside the base path");
+    let path = `${OUT}/${decodeURIComponent(url.pathname.slice(BASE.length))}`;
+    if ((await stat(path)).isDirectory()) {
+      if (!path.endsWith("/")) {
+        res.writeHead(301, { location: `${url.pathname}/${url.search}` });
+        res.end();
+        return;
+      }
+      path += "index.html";
+    }
+    const body = await readFile(path);
+    res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
     res.end(body);
   } catch {
     res.writeHead(404);
@@ -254,24 +293,106 @@ const site = createServer(async (req, res) => {
 });
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 cleanups.push(() => site.close());
-const siteUrl = `http://127.0.0.1:${site.address().port}`;
+const origin = `http://127.0.0.1:${site.address().port}`;
+const siteUrl = `${origin}${BASE.slice(0, -1)}`;
 
-// Drive the demo UI.
+// Every link and asset on every built page resolves in the build: one that
+// leaves the base path, names a missing file or names a missing #fragment is a
+// dead link on the published site. Links to the published site's own URL are
+// checked against the build too.
+{
+  const pages = (await readdir(OUT, { recursive: true })).filter((f) => f.endsWith(".html"));
+  const targets = new Map(); // URL without fragment → { fragments, from }
+  for (const file of pages) {
+    const html = await readFile(`${OUT}/${file}`, "utf8");
+    const pageUrl = new URL(`${BASE}${file.replace(/(^|\/)index\.html$/, "$1")}`, origin);
+    const refs = [
+      ...[...html.matchAll(/<(?:a|link|script|img|source|iframe)\b[^>]*?\s(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
+      ...[...html.matchAll(/<meta [^>]*content="([^"]*)"[^>]*>/g)]
+        .filter(([tag]) => /(og|twitter):image/.test(tag))
+        .map((m) => m[1]),
+    ].map(decode);
+    for (const ref of refs) {
+      if (/^(mailto|javascript|data):/.test(ref)) continue;
+      if (/^https?:/.test(ref) && !ref.startsWith(PUBLIC)) continue;
+      if (ref.startsWith("/") && !ref.startsWith(BASE)) fail(`${file} links ${ref}, outside ${BASE}`);
+      const url = new URL(ref.startsWith(PUBLIC) ? `${BASE}${ref.slice(PUBLIC.length)}` : ref, pageUrl);
+      const key = url.origin + url.pathname;
+      const entry = targets.get(key) ?? { fragments: new Set(), from: file };
+      if (url.hash) entry.fragments.add(decodeURIComponent(url.hash.slice(1)));
+      targets.set(key, entry);
+    }
+  }
+  let fragments = 0;
+  for (const [url, { fragments: ids, from }] of targets) {
+    const res = await fetch(url);
+    if (!res.ok) fail(`${from} links ${url}, which is ${res.status}`);
+    if (!ids.size) continue;
+    const body = await res.text();
+    for (const id of ids) {
+      if (!body.includes(`id="${id}"`)) fail(`${from} links ${url}#${id}, which names no element there`);
+      fragments++;
+    }
+  }
+  ok(`all ${targets.size} links and assets on ${pages.length} pages resolve under ${BASE}, and all ${fragments} fragments name an element`);
+}
+
+// Drive the site.
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 cleanups.push(() => browser.close());
 const page = await browser.newPage();
 page.on("pageerror", (e) => console.log("  [page:error]", e.message));
 
-// Hermetic: only local servers are reachable. The page otherwise loads Google
-// Fonts (whose late swap reflows the layout — which made a CI click miss the
-// copy button) and probes live public RPC endpoints; a CI test must depend on
-// neither.
+// Hermetic: only local servers are reachable. The page otherwise probes live
+// public RPC endpoints; a CI test must not depend on them.
 await page.route("**/*", (route) => {
   const host = new URL(route.request().url()).hostname;
   return host === "127.0.0.1" || host === "localhost" ? route.continue() : route.abort();
 });
 
-await page.goto(`${siteUrl}/demo/`);
+// The quick start's tabs switch the sample between the known workers.
+{
+  const known = adoptersFile.workers;
+  await page.goto(`${siteUrl}/wallets/`);
+  const tabs = page.locator("[data-v-code-group-tab]");
+  await tabs.first().waitFor();
+  const titles = await tabs.allTextContents();
+  if (titles.join() !== known.map((w) => w.id).join()) fail(`/wallets/ picker tabs are [${titles}], want one per worker`);
+  const last = known.at(-1);
+  await tabs.last().click();
+  const shown = await page.locator("[data-v-code-group-panel]:not([hidden])").textContent();
+  if (!shown?.includes(last.specifier)) fail(`/wallets/ ${last.id} tab does not show its address`);
+  ok(`/wallets/ shows ${titles.length} worker tabs, and switching shows each worker's sample`);
+}
+
+// Search finds the specification by its headings, and its results stay on
+// the project site.
+{
+  const heading = "Worker identity and integrity";
+  await page.goto(`${siteUrl}/spec/`);
+  await page.waitForLoadState("networkidle");
+  await page.keyboard.press("Control+k");
+  await page.fill('input[placeholder="Search..."]', heading);
+  const result = page.locator('[role="option"] a').first();
+  await result.waitFor({ timeout: 10000 });
+  const href = await result.getAttribute("href");
+  if (!href?.startsWith(BASE)) fail(`search result for "${heading}" links ${href}, outside ${BASE}`);
+  await result.click();
+  await page.waitForURL((u) => u.hash !== "" || u.pathname !== `${BASE}spec/`, { timeout: 10000 }).catch(() => {});
+  if (!new URL(page.url()).pathname.startsWith(BASE)) fail(`search result for "${heading}" opened ${page.url()}`);
+  ok(`search finds "${heading}" and opens ${href}`);
+}
+
+// The demo binds to its markup once the page has hydrated: wait for that
+// after every navigation, or a check reads the markup before the demo does.
+const demoMounted = (p) =>
+  p.waitForFunction(() => document.getElementById("preset")?.options.length, null, { timeout: 15000 });
+
+// The demo is reached from the landing page, the way a reader gets there.
+await page.goto(`${siteUrl}/`);
+await page.click('a:text-is("Try the live demo")');
+await demoMounted(page);
+ok("the landing page's demo link opens the demo");
 
 // Fresh visit: watch address prefills with the beacon deposit contract.
 if ((await page.inputValue("#watch")) !== "0x00000000219ab540356cBB839Cbe05303d7705Fa") {
@@ -303,6 +424,7 @@ ok("watch address prefilled with the default");
     return host === "127.0.0.1" || host === "localhost" ? route.continue() : route.abort();
   });
   await linked.goto(`${siteUrl}/demo/?worker=${target.id}`);
+  await demoMounted(linked);
   const got = {
     preset: await linked.inputValue("#preset"),
     specifier: await linked.inputValue("#specifier"),
@@ -450,6 +572,7 @@ ok(`balance change detected on next poll (${delta.trim()})`);
 // specifier/watch persist as typed. After the successful run above, a reload
 // must restore all four.
 await page.reload();
+await demoMounted(page);
 if (
   (await page.inputValue("#bootstrap")) !== rpc ||
   (await page.inputValue("#worker-rpc")) !== rpc ||
@@ -468,6 +591,7 @@ ok("all settings persist across reload after successful use");
 // pins the hash it computed and the harness verifies the bytes against it.
 {
   await page.reload();
+  await demoMounted(page);
   const b64 = workerBundle.toString("base64");
   const expectHash =
     "0x" + Buffer.from(keccak_256(new Uint8Array(workerBundle))).toString("hex");

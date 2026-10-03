@@ -25,3 +25,8 @@ packages/kotlin/build/
 packages/kotlin/anon-rpc/.cxx/
 packages/kotlin/anon-rpc/build/
 packages/kotlin/local.properties
+
+# The site's pages, generated from the repository's Markdown on every build,
+# and the route types Vocs's router writes beside them.
+impl/site/src/pages/
+impl/site/src/pages.gen.ts

@@ -20,7 +20,7 @@ worker, as six npm workspaces:
   [`@0xbow-io/anon-rpc-rs-browser-extension-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-extension-harness).
 - [demo-extension/](demo-extension/): the balance-watcher demo built as an
   MV3 extension on that package.
-- [site/](site/): the GitHub Pages site, a landing page and a live
+- [site/](site/): the Vocs documentation site, with a live
   balance-watcher demo of the browser harness.
 
 The on-chain half of §4, the `WorkerSpecifier` reference contract and the

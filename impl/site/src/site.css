@@ -1,11 +1,13 @@
 /* ==========================================================================
-   anon-rpc site — shared styles
+   anon-rpc demo styles
    Matches the KPS site's design language (which follows the tor-js site):
    dark-first, violet accent, ambient page glow, gradient headings,
-   Inter + JetBrains Mono, rounded glowing cards.
+   Inter + JetBrains Mono, rounded glowing cards. Every rule is scoped to the
+   demo's root, .anon-demo, so none of it reaches the documentation pages
+   around it.
    ========================================================================== */
 
-:root {
+.anon-demo {
   color-scheme: dark;
 
   /* Surfaces — near-black with a faint violet cast */
@@ -54,15 +56,9 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-* { box-sizing: border-box; }
+.anon-demo * { box-sizing: border-box; }
 
-/* <html> is the canvas and the sole scroller; <body> stays transparent so the
-   fixed ambient-glow layer on body::before (z-index:-1) shows through. */
-html { scroll-behavior: smooth; scroll-padding-top: 76px; background: var(--bg); }
-
-body {
-  margin: 0;
-  min-height: 100vh;
+.anon-demo {
   background: transparent;
   color: var(--text);
   font-family: var(--sans);
@@ -73,7 +69,7 @@ body {
 }
 
 /* Ambient page glow behind everything */
-body::before {
+.anon-demo::before {
   content: '';
   position: fixed;
   inset: 0;
@@ -85,18 +81,18 @@ body::before {
   pointer-events: none;
 }
 
-a { color: var(--violet-bright); text-decoration: none; }
-a:hover { color: var(--text); }
+.anon-demo a { color: var(--violet-bright); text-decoration: none; }
+.anon-demo a:hover { color: var(--text); }
 
-h1, h2, h3 { line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.5em; font-weight: 700; }
-h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); }
-h3 { font-size: 1.15rem; }
-p { margin: 0 0 1em; color: var(--text-dim); }
-strong { color: var(--text); font-weight: 600; }
-em { color: var(--violet-bright); font-style: normal; }
+.anon-demo h1, .anon-demo h2, .anon-demo h3 { line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.5em; font-weight: 700; }
+.anon-demo h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); }
+.anon-demo h3 { font-size: 1.15rem; }
+.anon-demo p { margin: 0 0 1em; color: var(--text-dim); }
+.anon-demo strong { color: var(--text); font-weight: 600; }
+.anon-demo em { color: var(--violet-bright); font-style: normal; }
 
-code, pre, .mono { font-family: var(--mono); }
-code {
+.anon-demo code, .anon-demo pre, .anon-demo .mono { font-family: var(--mono); }
+.anon-demo code {
   font-size: 0.86em;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -105,62 +101,17 @@ code {
   color: var(--violet-bright);
 }
 
-.wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
-.gradient-text {
+.anon-demo .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+.anon-demo .gradient-text {
   background: var(--grad-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* ---- Nav ---------------------------------------------------------------- */
-.nav {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  /* Frosted glass: translucent dark base blurring the content behind it,
-     with a faint violet/pink tint to stay on-theme. */
-  background:
-    radial-gradient(90% 300% at 50% -40%, rgba(109, 75, 216, 0.16), transparent 65%),
-    radial-gradient(45% 220% at 94% 0%, rgba(255, 121, 198, 0.08), transparent 70%),
-    rgba(12, 10, 18, 0.72);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--border);
-}
-.nav-inner {
-  max-width: var(--maxw);
-  margin: 0 auto;
-  padding: 13px 24px;
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-.brand {
-  display: flex; align-items: center; gap: 10px;
-  font-weight: 700; letter-spacing: -0.02em; color: var(--text);
-  user-select: none;
-}
-.brand:hover { color: var(--violet-bright); }
-.brand-mark { width: 27px; height: 27px; flex: none; }
-.brand-name { font-size: 1.1rem; white-space: nowrap; }
-
-.nav-links { display: flex; gap: 4px; margin-left: auto; align-items: center; }
-.nav-links a:not(.btn) {
-  color: var(--text-dim);
-  padding: 7px 13px;
-  border-radius: var(--radius-sm);
-  font-size: 0.92rem;
-  font-weight: 500;
-  transition: background 0.2s, color 0.2s;
-}
-.nav-links a:not(.btn):hover { background: var(--surface-hover); color: var(--text); }
-.nav-links a.gh { display: inline-flex; align-items: center; padding: 7px 9px; }
-.nav-links a.gh svg { width: 18px; height: 18px; }
-.nav-cta { margin-left: 4px; }
 
 /* ---- Buttons ------------------------------------------------------------ */
-.btn, .primary, button.primary {
+.anon-demo .btn, .anon-demo .primary, .anon-demo button.primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   font: inherit; font-weight: 600; font-size: 0.95rem;
   padding: 11px 20px;
@@ -175,14 +126,14 @@ code {
   background-origin: border-box;
   box-shadow: var(--glow);
 }
-.btn:hover, .primary:hover { transform: translateY(-2px); color: #fff; }
-.btn:active, .primary:active { transform: translateY(0); }
-.btn:disabled, .primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
-.btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: none; }
-.btn.secondary:hover { background: var(--surface-hover); border-color: var(--violet-deep); color: var(--text); }
-.btn.sm { padding: 8px 15px; font-size: 0.88rem; }
+.anon-demo .btn:hover, .anon-demo .primary:hover { transform: translateY(-2px); color: #fff; }
+.anon-demo .btn:active, .anon-demo .primary:active { transform: translateY(0); }
+.anon-demo .btn:disabled, .anon-demo .primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+.anon-demo .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: none; }
+.anon-demo .btn.secondary:hover { background: var(--surface-hover); border-color: var(--violet-deep); color: var(--text); }
+.anon-demo .btn.sm { padding: 8px 15px; font-size: 0.88rem; }
 
-.ghost, button.ghost {
+.anon-demo .ghost, .anon-demo button.ghost {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   font: inherit; font-weight: 600; font-size: 0.92rem;
   padding: 10px 16px;
@@ -193,331 +144,29 @@ code {
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.15s var(--ease);
 }
-.ghost:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); border-color: var(--violet-deep); }
-.ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+.anon-demo .ghost:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); border-color: var(--violet-deep); }
+.anon-demo .ghost:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* ---- Hero --------------------------------------------------------------- */
-.hero {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 68px 24px 20px;
-  overflow: hidden;
-}
-.hero-content { position: relative; z-index: 2; max-width: 820px; }
-.hero-eyebrow { font-size: 0.9rem; margin-bottom: 4px; }
-.hero h1 { font-size: clamp(2.6rem, 7.5vw, 4.6rem); font-weight: 800; margin: 10px 0 20px; }
-.hero .lead {
-  font-size: clamp(1.02rem, 2.1vw, 1.28rem);
-  color: var(--text-dim);
-  max-width: 680px;
-  margin: 0 auto 30px;
-  text-wrap: pretty;
-}
-.cta-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-.hero-sub {
-  display: inline-block; margin-top: 22px;
-  font-size: 0.92rem; color: var(--text-muted);
-}
-.hero-sub strong { color: var(--text-dim); font-weight: 600; }
-.hero-sub:hover { color: var(--text-dim); }
-.hero-sub:hover strong { color: var(--text); }
-
-/* ---- Sections ----------------------------------------------------------- */
-.section { padding-block: 60px; }
-.section-head { text-align: center; max-width: 680px; margin: 0 auto 42px; }
-.section-head p { font-size: 1.05rem; }
-.eyebrow {
+.anon-demo .eyebrow {
   text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.76rem;
   font-weight: 700; color: var(--violet); margin-bottom: 10px;
 }
 
-/* Prose bullet lists: gradient diamond markers. Inside a centered
-   .section-head the list shrink-wraps and left-aligns its items. */
-.section-head ul, .prose ul {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  color: var(--text-dim);
-}
-.section-head ul { display: inline-block; text-align: left; font-size: 1.05rem; }
-.section-head li, .prose li {
-  position: relative;
-  padding-left: 26px;
-  margin: 10px 0;
-}
-.section-head li::before, .prose li::before {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 0.58em;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  transform: rotate(45deg);
-  background: var(--grad-brand);
-  box-shadow: 0 0 12px -2px rgba(157, 123, 255, 0.7);
-}
 
 /* ---- Cards -------------------------------------------------------------- */
-.card {
+.anon-demo .card {
   background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 22px;
 }
 
-/* Steps */
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-.step-num {
-  width: 34px; height: 34px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: rgba(157,123,255,0.12); border: 1px solid var(--border-strong);
-  color: var(--violet-bright); font-weight: 700; font-size: 0.9rem;
-  margin-bottom: 14px;
-}
-.step h3 { margin-bottom: 6px; }
-.step p { font-size: 0.95rem; margin: 0; }
-
-/* Features */
-.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.feature { transition: transform 0.2s var(--ease), border-color 0.2s; }
-.feature:hover { transform: translateY(-3px); border-color: var(--violet-deep); }
-.feature .ic { font-size: 1.5rem; margin-bottom: 10px; }
-.feature h3 { font-size: 1.02rem; margin-bottom: 5px; }
-.feature p { font-size: 0.92rem; margin: 0; }
-
-/* Tighter section variant (e.g. the persona router right under the hero) */
-.section-tight { padding-block: 34px 10px; }
-.section-tight .section-head { margin-bottom: 26px; }
-
-/* Persona router cards */
-.personas {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  max-width: 880px;
-  margin: 0 auto;
-}
-
-/* Tool / link cards */
-.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-/* An odd card out would sit alone in half a row; let it take the whole one. */
-.tools .wide { grid-column: 1 / -1; }
-.tool-card { display: block; transition: transform 0.2s var(--ease), border-color 0.2s; }
-.tool-card:hover { transform: translateY(-3px); border-color: var(--violet-deep); }
-.tool-card h3 { color: var(--text); margin-bottom: 6px; }
-.tool-card p { font-size: 0.95rem; margin: 0; color: var(--text-dim); }
-.tool-card .arrow { color: var(--violet-bright); font-weight: 700; }
-
-/* Final CTA */
-.cta-final { text-align: center; padding: 74px 24px; }
-.cta-final h2 { margin-bottom: 18px; }
-
-/* ---- Prose (rendered markdown, e.g. the hosted spec) --------------------- */
-.prose {
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 40px 24px 60px;
-}
-/* The document title line: the rendered <h1> plus the GitHub link, wrapped
-   into a flex row at build time. */
-.prose .doc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  flex-wrap: wrap;
-  margin: 0.5em 0 0.9em;
-}
-.prose .doc-head .ghost { flex: none; white-space: nowrap; }
-.prose h1 { font-size: clamp(1.9rem, 4.5vw, 2.6rem); font-weight: 800; margin: 0; }
-.prose h2 {
-  font-size: 1.45rem;
-  margin: 2.4em 0 0.6em;
-  padding-top: 1.3em;
-  border-top: 1px solid var(--border);
-}
-.prose h3 { font-size: 1.12rem; margin: 1.9em 0 0.5em; }
-.prose p { color: var(--text-dim); }
-.prose ul { margin: 0.6em 0 1.1em; }
-.prose li { color: var(--text-dim); font-size: 0.97rem; }
-.prose li > ul { margin: 6px 0 0; }
-.prose pre {
-  background: #08060d;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px 18px;
-  overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.65;
-  margin: 1em 0 1.4em;
-}
-.prose pre code {
-  background: none;
-  border: none;
-  padding: 0;
-  font-size: inherit;
-  color: var(--text-dim);
-}
-/* The wallet guide's known-worker picker: tabs that swap the quick-start sample
-   between the deployments in known-workers.json. */
-.prose .picker {
-  margin: 1.2em 0 1.6em;
-  padding: 16px 18px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.prose .picker-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-.prose .picker-tab {
-  font-family: var(--mono);
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  padding: 9px 14px;
-  margin-bottom: -1px;
-  cursor: pointer;
-  transition: color 0.2s, border-color 0.2s, background 0.2s;
-}
-.prose .picker-tab:hover { color: var(--text); background: rgba(157, 123, 255, 0.07); }
-.prose .picker-tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--violet);
-}
-.prose .picker-tab:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(157, 123, 255, 0.25);
-}
-.prose .picker pre { margin: 14px 0 0; }
-.prose .picker-note {
-  margin: 14px 0 0;
-  font-size: 0.85rem;
-  line-height: 1.55;
-  color: var(--text-muted);
-}
-.prose .picker-note.warn { color: var(--warn); }
-
-.prose blockquote {
-  margin: 1em 0 1.4em;
-  padding: 10px 18px;
-  border-left: 3px solid var(--violet-deep);
-  background: var(--surface);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  color: var(--text-muted);
-}
-.prose blockquote p { margin: 0; color: inherit; }
-.prose table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1em 0 1.4em; }
-.prose th, .prose td { border: 1px solid var(--border); padding: 9px 12px; text-align: left; }
-.prose thead th {
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.prose hr { border: none; border-top: 1px solid var(--border); margin: 2.2em 0; }
-
-/* ---- Adopters directory -------------------------------------------------- */
-/* A registry page, not a trophy case: entries are laid out to be read and
-   copied from (the specifier address is the payload), so the cards are wide,
-   left-aligned and not clickable as a whole. */
-.adopters-page { padding-top: 118px; }
-.page-head { max-width: 760px; margin: 0 auto 10px; text-align: center; }
-.page-head h1 { font-size: clamp(2.1rem, 5.5vw, 3.2rem); font-weight: 800; margin: 8px 0 18px; }
-.page-head .lead { font-size: 1.05rem; color: var(--text-dim); }
-
-.entries { display: grid; gap: 16px; }
-
-.entry { padding: 24px 26px; }
-.entry-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.entry-head h3 { font-size: 1.25rem; margin: 0; }
-.entry-head h3 a { color: var(--text); }
-.entry-head h3 a:hover { color: var(--violet-bright); }
-.entry-tagline { color: var(--text); font-weight: 500; margin-bottom: 10px; }
-.entry p { font-size: 0.95rem; }
-.entry > p:last-of-type { margin-bottom: 0; }
-.entry-warn { color: var(--warn); font-size: 0.9rem; }
-
-.tag {
-  flex: none;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 3px 9px;
-  border-radius: 999px;
-  color: var(--violet-bright);
-  background: rgba(157, 123, 255, 0.12);
-  border: 1px solid var(--violet-deep);
-}
-/* Reads as a caveat, not a badge: a reference worker gives you no privacy. */
-.tag-muted { color: var(--text-muted); background: var(--surface); border-color: var(--border-strong); }
-
-.entry-meta { margin: 16px 0 0; display: grid; gap: 10px; }
-.entry-row { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
-.entry-row dt {
-  flex: none;
-  min-width: 108px;
-  font-size: 0.76rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.entry-row dd { margin: 0; min-width: 0; flex: 1; }
-.addr { font-size: 0.86rem; overflow-wrap: anywhere; }
-.entry-config {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  background: #08060d;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px;
-  overflow-x: auto;
-  color: var(--text-dim);
-}
-.entry-links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
-
-.empty { padding: 28px 26px; border-style: dashed; }
-.empty p:last-child { margin-bottom: 0; }
-
-/* "Get listed" ends on the one action it asks for: edit the file. */
-.listing-foot { text-align: center; margin: 0; }
-
-/* ---- Footer ------------------------------------------------------------- */
-.footer { border-top: 1px solid var(--border); margin-top: 70px; padding: 34px 0; color: var(--text-muted); font-size: 0.9rem; }
-.footer-inner { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
-.footer a { color: var(--text-dim); }
-.footer a:hover { color: var(--text); }
-.footer .spacer { flex: 1; }
 
 /* ---- Reduced motion ------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+  .anon-demo * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
 
-/* ---- Responsive ---------------------------------------------------------- */
-@media (max-width: 860px) {
-  .steps, .features { grid-template-columns: 1fr; }
-  .tools, .personas { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 680px) {
-  .nav-links a:not(.gh):not(.nav-cta) { display: none; }
-}
 
 /* --- §13 log drawer (demo) ------------------------------------------------
    A fixed bar at the foot of the page that expands into a console. Used by
@@ -525,11 +174,13 @@ code {
    The collapsed bar carries the latest line, so the drawer advertises that it
    has something worth opening without being open. */
 
-body.has-drawer { padding-bottom: 52px; }
+.anon-demo.has-drawer { padding-bottom: 52px; }
 
-.log-drawer {
+.anon-demo .log-drawer {
   position: fixed;
-  left: 0;
+  /* Clear of the documentation sidebar, which Vocs's layout keeps above
+     anything in the page's content. */
+  left: var(--vocs-spacing-gutter, 0px);
   right: 0;
   bottom: 0;
   z-index: 45;
@@ -537,8 +188,8 @@ body.has-drawer { padding-bottom: 52px; }
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
 }
-.log-bar { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
-.log-toggle {
+.anon-demo .log-bar { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
+.anon-demo .log-toggle {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -552,11 +203,11 @@ body.has-drawer { padding-bottom: 52px; }
   font: inherit;
   text-align: left;
 }
-.log-toggle:hover { color: var(--text); }
-.log-chevron { font-size: 0.75rem; color: var(--text-muted); transition: transform 0.2s var(--ease); }
-.log-drawer.open .log-chevron { transform: rotate(180deg); }
-.log-bar-title { flex: none; font-weight: 600; font-size: 0.85rem; }
-.log-latest {
+.anon-demo .log-toggle:hover { color: var(--text); }
+.anon-demo .log-chevron { font-size: 0.75rem; color: var(--text-muted); transition: transform 0.2s var(--ease); }
+.anon-demo .log-drawer.open .log-chevron { transform: rotate(180deg); }
+.anon-demo .log-bar-title { flex: none; font-weight: 600; font-size: 0.85rem; }
+.anon-demo .log-latest {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -566,7 +217,7 @@ body.has-drawer { padding-bottom: 52px; }
   font-size: 0.8rem;
   color: var(--text-muted);
 }
-.log-count {
+.anon-demo .log-count {
   flex: none;
   font-size: 0.72rem;
   color: var(--text-muted);
@@ -575,10 +226,10 @@ body.has-drawer { padding-bottom: 52px; }
   border-radius: 999px;
   padding: 1px 8px;
 }
-.log-body { height: 0; overflow: hidden; transition: height 0.25s var(--ease); }
-.log-drawer.open .log-body { height: 42vh; }
+.anon-demo .log-body { height: 0; overflow: hidden; transition: height 0.25s var(--ease); }
+.anon-demo .log-drawer.open .log-body { height: 42vh; }
 
-.console {
+.anon-demo .console {
   height: 100%;
   overflow: auto;
   padding: 12px 14px;
@@ -591,32 +242,32 @@ body.has-drawer { padding-bottom: 52px; }
   white-space: pre-wrap;
   word-break: break-word;
 }
-.log-row { display: flex; gap: 10px; }
-.log-at { flex: none; min-width: 3.6em; text-align: right; color: var(--text-muted); }
+.anon-demo .log-row { display: flex; gap: 10px; }
+.anon-demo .log-at { flex: none; min-width: 3.6em; text-align: right; color: var(--text-muted); }
 /* A fixed-width source tag, so "this came from inside the sandbox" is
    scannable down the column rather than something you read for. */
-.log-src { flex: none; min-width: 4.2em; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; }
-.log-src.worker { color: var(--violet-bright); }
-.log-src.demo { color: var(--text-muted); }
-.log-msg { min-width: 0; flex: 1; }
-.log-debug .log-msg { color: var(--text-muted); }
-.log-info .log-msg { color: var(--text-dim); }
-.log-warn .log-msg { color: var(--warn); }
-.log-error .log-msg { color: var(--err); }
+.anon-demo .log-src { flex: none; min-width: 4.2em; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.anon-demo .log-src.worker { color: var(--violet-bright); }
+.anon-demo .log-src.demo { color: var(--text-muted); }
+.anon-demo .log-msg { min-width: 0; flex: 1; }
+.anon-demo .log-debug .log-msg { color: var(--text-muted); }
+.anon-demo .log-info .log-msg { color: var(--text-dim); }
+.anon-demo .log-warn .log-msg { color: var(--warn); }
+.anon-demo .log-error .log-msg { color: var(--err); }
 
 @media (max-width: 640px) {
-  .log-toggle { padding: 12px 16px; }
-  .log-bar-title { display: none; }
-  .log-src { min-width: 0; }
-  .log-drawer.open .log-body { height: 50vh; }
+  .anon-demo .log-toggle { padding: 12px 16px; }
+  .anon-demo .log-bar-title { display: none; }
+  .anon-demo .log-src { min-width: 0; }
+  .anon-demo .log-drawer.open .log-body { height: 50vh; }
 }
 
 /* --- dropping an unpublished worker (demo) -------------------------------
    Two veils, deliberately separate. The first is feedback that a drag is
    understood; the second is a decision, and it asks before anything runs. */
 
-.drop-veil,
-.confirm-veil {
+.anon-demo .drop-veil,
+.anon-demo .confirm-veil {
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -627,14 +278,14 @@ body.has-drawer { padding-bottom: 52px; }
   background: rgba(8, 6, 13, 0.82);
   backdrop-filter: blur(6px);
 }
-.confirm-veil { z-index: 70; }
+.anon-demo .confirm-veil { z-index: 70; }
 /* `display: flex` above outranks the UA's `[hidden] { display: none }`, so
    without this the veils cover the page permanently — invisible in a static
    review, immediately fatal in use. Attribute specificity wins it back. */
-.drop-veil[hidden],
-.confirm-veil[hidden] { display: none; }
+.anon-demo .drop-veil[hidden],
+.anon-demo .confirm-veil[hidden] { display: none; }
 
-.drop-card {
+.anon-demo .drop-card {
   border: 2px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   padding: 44px 56px;
@@ -642,10 +293,10 @@ body.has-drawer { padding-bottom: 52px; }
   background: var(--bg-1);
   pointer-events: none; /* never swallow the drop itself */
 }
-.drop-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 6px; }
-.drop-card p { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
+.anon-demo .drop-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 6px; }
+.anon-demo .drop-card p { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
 
-.confirm-card {
+.anon-demo .confirm-card {
   width: min(560px, 100%);
   background: var(--bg-1);
   border: 1px solid var(--border-strong);
@@ -653,27 +304,197 @@ body.has-drawer { padding-bottom: 52px; }
   box-shadow: var(--shadow);
   padding: 24px 26px 20px;
 }
-.confirm-card h2 { margin: 0 0 16px; font-size: 1.15rem; }
-.confirm-facts {
+.anon-demo .confirm-card h2 { margin: 0 0 16px; font-size: 1.15rem; }
+.anon-demo .confirm-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 6px 16px;
   margin: 0 0 16px;
   font-size: 0.88rem;
 }
-.confirm-facts dt { color: var(--text-muted); }
-.confirm-facts dd { margin: 0; overflow-wrap: anywhere; }
-.confirm-facts dd.hash { font-family: var(--mono); font-size: 0.78rem; color: var(--violet-bright); }
-.confirm-note { margin: 0 0 10px; font-size: 0.85rem; line-height: 1.5; color: var(--text-dim); }
-.confirm-note.dim { color: var(--text-muted); font-size: 0.8rem; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.anon-demo .confirm-facts dt { color: var(--text-muted); }
+.anon-demo .confirm-facts dd { margin: 0; overflow-wrap: anywhere; }
+.anon-demo .confirm-facts dd.hash { font-family: var(--mono); font-size: 0.78rem; color: var(--violet-bright); }
+.anon-demo .confirm-note { margin: 0 0 10px; font-size: 0.85rem; line-height: 1.5; color: var(--text-dim); }
+.anon-demo .confirm-note.dim { color: var(--text-muted); font-size: 0.8rem; }
+.anon-demo .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 
 /* The picker entry for a dropped worker, and the hash shown beside it. */
-.local-note { color: var(--violet-bright); }
-.local-note .hash { font-family: var(--mono); font-size: 0.78rem; overflow-wrap: anywhere; }
+.anon-demo .local-note { color: var(--violet-bright); }
+.anon-demo .local-note .hash { font-family: var(--mono); font-size: 0.78rem; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
-  .drop-card { padding: 32px 24px; }
-  .confirm-facts { grid-template-columns: 1fr; gap: 2px 0; }
-  .confirm-facts dt { margin-top: 8px; }
+  .anon-demo .drop-card { padding: 32px 24px; }
+  .anon-demo .confirm-facts { grid-template-columns: 1fr; gap: 2px 0; }
+  .anon-demo .confirm-facts dt { margin-top: 8px; }
 }
+
+/* ---- Demo layout ---- */
+.anon-demo .demo-main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 40px 20px 60px;
+}
+
+.anon-demo .demo-head { text-align: center; margin-bottom: 30px; }
+.anon-demo .demo-head h1 { font-size: clamp(1.8rem, 4.5vw, 2.4rem); font-weight: 800; margin-bottom: 8px; }
+.anon-demo .demo-head p { color: var(--text-dim); max-width: 480px; margin: 0 auto; text-wrap: pretty; }
+
+.anon-demo .demo-main .card { margin-bottom: 16px; }
+
+.anon-demo .card h2 {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--violet);
+  font-weight: 700;
+  margin: 0 0 16px;
+}
+
+/* ---- Fields ---- */
+.anon-demo .field { margin-bottom: 14px; }
+.anon-demo .field:last-child { margin-bottom: 0; }
+
+.anon-demo label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.anon-demo .has-tip {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.anon-demo .row { display: flex; gap: 8px; }
+
+.anon-demo input, .anon-demo textarea {
+  width: 100%;
+  padding: 11px 13px;
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+/* Config is JSON the user may paste or hand-write, so it grows: vertical
+   resize only, since horizontal would break out of the card. */
+.anon-demo textarea { display: block; line-height: 1.5; resize: vertical; min-height: 44px; }
+
+.anon-demo input::placeholder, .anon-demo textarea::placeholder { color: var(--text-muted); }
+
+.anon-demo input:focus, .anon-demo textarea:focus {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 3px rgba(157, 123, 255, 0.18);
+}
+
+.anon-demo input:disabled, .anon-demo textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Inherit the input treatment so the preset picker doesn't read as a
+   different kind of control; only the affordances differ. */
+.anon-demo select {
+  width: 100%;
+  padding: 11px 13px;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.anon-demo select:focus {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 3px rgba(157, 123, 255, 0.18);
+}
+
+.anon-demo select:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.anon-demo .field-note {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.anon-demo .field-note.warn { color: var(--warn); }
+
+.anon-demo #copy { flex: none; padding: 10px 14px; font-size: 0.85rem; }
+
+.anon-demo #toggle { width: 100%; padding: 12px; }
+
+/* ---- Status ---- */
+.anon-demo .status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin-top: 14px;
+}
+
+.anon-demo .pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.anon-demo .pill.boot { color: var(--warn); border-color: rgba(255, 209, 102, 0.4); background: rgba(255, 209, 102, 0.08); }
+.anon-demo .pill.ready { color: var(--violet-bright); border-color: rgba(157, 123, 255, 0.45); background: rgba(157, 123, 255, 0.1); }
+.anon-demo .pill.live { color: var(--ok); border-color: rgba(110, 231, 168, 0.4); background: rgba(110, 231, 168, 0.08); }
+.anon-demo .pill.error { color: var(--err); border-color: rgba(255, 107, 125, 0.4); background: rgba(255, 107, 125, 0.08); }
+
+.anon-demo .status .detail { font-size: 0.85rem; color: var(--text-dim); }
+
+/* ---- Balance ---- */
+.anon-demo #balance-card { text-align: center; display: none; }
+
+.anon-demo #balance {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 2.6rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  margin: 6px 0 2px;
+  color: var(--text);
+  transition: color 0.3s;
+}
+
+.anon-demo #balance .unit { font-size: 1.1rem; color: var(--text-muted); font-weight: 500; }
+
+.anon-demo #balance.flash-up { color: var(--ok); }
+.anon-demo #balance.flash-down { color: var(--err); }
+
+.anon-demo #delta { font-family: var(--mono); font-size: 0.95rem; min-height: 1.4em; }
+.anon-demo #delta.up { color: var(--ok); }
+.anon-demo #delta.down { color: var(--err); }
+
+.anon-demo #checked { color: var(--text-muted); font-size: 0.82rem; }
+
+/* ---- Foot note ---- */
+.anon-demo .foot-note {
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  line-height: 1.55;
+  margin-top: 24px;
+}
+/* The extension download card's install steps: a numbered list that keeps
+   the muted field-note voice rather than becoming body copy. */
+.anon-demo .install-steps { margin: 4px 0 12px; padding-left: 20px; }
+.anon-demo .install-steps li { margin: 3px 0; }
+.anon-demo .install-steps code, .anon-demo .install-steps strong { color: var(--text); }
