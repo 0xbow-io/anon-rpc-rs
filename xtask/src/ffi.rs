@@ -327,7 +327,7 @@ fn strip_comments(header: &str) -> String {
 mod tests {
     use std::path::Path;
 
-    use anon_rpc_c_abi::c_abi_exports;
+    use anon_rpc_catalog::c_abi::c_abi_exports;
 
     use super::{dart_bindings, header};
 

@@ -747,6 +747,7 @@ name = "anon-rpc-c-abi"
 version = "0.1.0"
 dependencies = [
  "anon-rpc",
+ "anon-rpc-catalog",
  "anon-rpc-wire",
  "bytes",
  "futures-util",

@@ -9,7 +9,6 @@
 
 mod abi;
 mod error;
-mod exports;
 mod handles;
 mod json;
 mod operation;
@@ -19,8 +18,8 @@ mod provider;
 mod tests;
 
 pub use abi::*;
+pub use anon_rpc_catalog::c_abi::{CAbiExport, CallShape, Ownership, c_abi_exports};
 pub use error::error_codes;
-pub use exports::{CAbiExport, CallShape, Ownership, c_abi_exports};
 
 use std::sync::LazyLock;
 
