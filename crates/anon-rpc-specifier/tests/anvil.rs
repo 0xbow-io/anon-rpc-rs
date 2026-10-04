@@ -1,8 +1,6 @@
 //! Transactions on a local anvil chain, with local resolvers and verifiers.
 //! Each test skips without `anvil` on `PATH`, and fails in CI.
 
-#![cfg(unix)]
-
 mod support;
 
 use std::sync::{

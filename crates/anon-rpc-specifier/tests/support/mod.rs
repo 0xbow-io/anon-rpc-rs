@@ -65,8 +65,9 @@ impl Run {
     }
 }
 
-/// A directory to run the CLI in, with a `PATH` holding only `git`, and a
-/// `HOME` of its own, so that no user configuration applies.
+/// A directory to run the CLI in, with a `PATH` holding `git` but none of the
+/// tools the CLI can use instead of its own code, and a `HOME` of its own, so
+/// that no user configuration applies.
 pub struct Sandbox {
     pub dir: TempDir,
     bin: PathBuf,
@@ -75,12 +76,21 @@ pub struct Sandbox {
 impl Sandbox {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
         let git = which("git").expect("git on PATH");
-        std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
+        #[cfg(unix)]
+        let bin = {
+            let bin = dir.path().join("bin");
+            std::fs::create_dir(&bin).unwrap();
+            std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
+            bin
+        };
+        // A symlink needs a privilege on Windows, and Git for Windows' git.exe
+        // finds its installation from its own path, so `PATH` is git's own
+        // directory.
+        #[cfg(windows)]
+        let bin = git.parent().unwrap().to_path_buf();
         for tool in ["node", "forge", "cast"] {
-            assert!(!bin.join(tool).exists());
+            assert!(!bin.join(executable(tool)).exists());
         }
         std::fs::create_dir(dir.path().join("home")).unwrap();
         Self { dir, bin }
@@ -107,6 +117,9 @@ impl Sandbox {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .current_dir(self.path())
             .stdin(Stdio::null());
+        // Windows sockets need it.
+        #[cfg(windows)]
+        command.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
         command
     }
 
@@ -131,8 +144,12 @@ impl Sandbox {
 
 pub fn which(tool: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(tool))
+        .map(|dir| dir.join(executable(tool)))
         .find(|path| path.is_file())
+}
+
+fn executable(tool: &str) -> String {
+    format!("{tool}{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// One request a server received.
