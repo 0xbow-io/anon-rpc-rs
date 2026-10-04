@@ -1,0 +1,22 @@
+{
+  "name": "anon-rpc-react-native-example-legacy",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "prebuild": "expo prebuild --clean --no-install"
+  },
+  "dependencies": {
+    "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../../impl/browser-harness",
+    "@0xbow-io/anon-rpc-rs-react-native": "file:..",
+    "expo": "54.0.37",
+    "react": "19.1.0",
+    "react-native": "0.81.5"
+  },
+  "devDependencies": {
+    "@types/react": "~19.1.10",
+    "typescript": "~5.9.2"
+  },
+  "overrides": {
+    "uuid": "^14.0.2"
+  }
+}

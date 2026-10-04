@@ -1,7 +1,12 @@
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
     `maven-publish`
+}
+
+// AGP 9 compiles Kotlin itself. AGP 8, and AGP 9 with built-in Kotlin
+// turned off, need the Kotlin Android plugin from the app's classpath.
+if (extensions.findByName("kotlin") == null) {
+    apply(plugin = "org.jetbrains.kotlin.android")
 }
 
 // The repository root, whose Cargo workspace builds the C ABI.
@@ -35,10 +40,13 @@ val rustTargets: Map<String, String> =
 android {
     namespace = "io.anonrpc"
     compileSdk = 36
-    ndkVersion = "27.1.12297006"
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         minSdk = 23
+        // Consumers compile against any SDK level, as AGP 8 declared; AGP 9
+        // would otherwise require the library's compileSdk.
+        aarMetadata { minCompileSdk = 1 }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += rustTargets.keys }
         externalNativeBuild {
@@ -55,7 +63,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = "4.1.2"
         }
     }
 
@@ -65,9 +73,9 @@ android {
     sourceSets {
         for (name in listOf("test", "androidTest")) {
             getByName(name) {
-                java.srcDir("src/sharedTest/kotlin")
-                resources.srcDir(repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures"))
-                resources.srcDir(repositoryRoot.resolve("crates/anon-rpc-wire/conformance"))
+                kotlin.directories += "src/sharedTest/kotlin"
+                resources.directories += repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures").path
+                resources.directories += repositoryRoot.resolve("crates/anon-rpc-wire/conformance").path
             }
         }
     }
@@ -82,8 +90,13 @@ android {
     }
 }
 
-kotlin {
+configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
+    // Consumers compile against Kotlin 2.2: the metadata, the API surface,
+    // and the kotlin-stdlib the POM declares.
+    coreLibrariesVersion = "2.2.21"
     compilerOptions {
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         // The library's own sources use its wire codec.
         optIn.add("io.anonrpc.AnonRpcWireApi")
@@ -118,7 +131,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // Android's org.json, which the host JVM lacks.
-    testImplementation("org.json:json:20260522")
+    testImplementation("org.json:json:20260814")
 
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
@@ -129,7 +142,7 @@ dependencies {
 // which Cargo skips while the crate's rlib is built in the same step.
 val cargoNdk = tasks.register<Exec>("cargoNdk") {
     workingDir = repositoryRoot
-    environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+    environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath)
     commandLine(
         listOf("cargo", "ndk", "--platform", "23") +
             rustTargets.keys.flatMap { listOf("-t", it) } +

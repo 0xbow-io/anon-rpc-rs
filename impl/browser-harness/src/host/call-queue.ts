@@ -41,11 +41,14 @@ export class CallQueue<T> {
     else this.#items.push(item);
   }
 
-  /** Return an item to the FRONT of the queue (it was taken but not delivered). */
-  pushFront(item: T): void {
-    const waiter = this.#waiters.shift();
-    if (waiter) waiter.resolve(item);
-    else this.#items.unshift(item);
+  /** The number of items waiting for a take(). */
+  get size(): number {
+    return this.#items.length;
+  }
+
+  /** Reject the oldest pending take(), if any. */
+  rejectNext(err: unknown): void {
+    this.#waiters.shift()?.reject(err);
   }
 
   /** Withdraw a not-yet-delivered item. Returns false if it was already taken (or never queued). */

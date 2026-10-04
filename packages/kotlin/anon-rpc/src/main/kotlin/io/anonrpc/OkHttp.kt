@@ -70,7 +70,7 @@ private fun intercept(
     try {
         if (call.isCanceled()) Native.operationCancel(started.operation)
         if (streamed) upload(body!!, started.requestBody)
-        val response = AnonRpcResponse.parse(waitFor(started.operation), request.url.toString())
+        val response = AnonRpcResponse.parse(waitFor(started.operation), request.url.toString(), worker)
         cancels[call] = { Native.bodyCancel(response.body.handle) }
         return response(request, response) { cancels.remove(call) }
     } catch (error: Throwable) {

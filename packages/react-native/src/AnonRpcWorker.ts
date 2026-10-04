@@ -1,8 +1,8 @@
 // The browser harness's `AnonRpcWorker` API over the Swift and Kotlin SDKs.
 
-import type { EventSubscription } from "react-native";
+import { NativeEventEmitter, Platform, type EventSubscription } from "react-native";
 
-import native from "./NativeAnonRpc";
+import native, { type ProviderRequest } from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
   RpcError,
@@ -79,9 +79,22 @@ let nextId = 1;
 const providers = new Map<number, RpcProvider>();
 let subscription: EventSubscription | undefined;
 
+/**
+ * Subscribe to the native provider requests. Only the New Architecture
+ * gives the module its codegen event emitter; on the legacy architecture
+ * the module sends them as device events, which iOS counts the listeners of
+ * through the module itself.
+ */
+function onProviderRequest(listener: (request: ProviderRequest) => void): EventSubscription {
+  if (typeof native.onProviderRequest === "function") return native.onProviderRequest(listener);
+  type EmitterModule = ConstructorParameters<typeof NativeEventEmitter>[0];
+  const emitter = new NativeEventEmitter(Platform.OS === "ios" ? (native as unknown as EmitterModule) : undefined);
+  return emitter.addListener("onProviderRequest", listener);
+}
+
 /** Answer the native provider requests with each worker's JavaScript provider. */
 function serveProviders(): void {
-  subscription ??= native.onProviderRequest(async ({ workerId, requestId, method, params }) => {
+  subscription ??= onProviderRequest(async ({ workerId, requestId, method, params }) => {
     let response: ProviderResponse;
     try {
       const provider = providers.get(workerId);
@@ -92,6 +105,25 @@ function serveProviders(): void {
     }
     native.respondProvider(workerId, requestId, JSON.stringify(encodeProviderResponse(response)));
   });
+}
+
+/**
+ * The bytes of a request's body, or `null` without one. React Native's
+ * `Request` has no `body` stream, and reads every body, an empty one
+ * included, through a native `Blob` whose data can be released before the
+ * read completes, so string and byte bodies are copied directly.
+ */
+async function requestBody(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  request: Request,
+): Promise<Uint8Array | null> {
+  const body = init?.body;
+  if (body == null) return input instanceof Request ? new Uint8Array(await request.arrayBuffer()) : null;
+  if (typeof body === "string") return new TextEncoder().encode(body);
+  if (body instanceof ArrayBuffer) return new Uint8Array(body.slice(0));
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+  return new Uint8Array(await request.arrayBuffer());
 }
 
 /**
@@ -175,7 +207,7 @@ export class AnonRpcWorker {
     const request = new Request(input as RequestInfo, init);
     const signal = init?.signal ?? request.signal;
     if (signal?.aborted) throw abortReason(signal);
-    const body = request.body === null && !init?.body ? null : new Uint8Array(await request.arrayBuffer());
+    const body = await requestBody(input, init, request);
     const head = JSON.stringify(
       encodeRequestHead({
         method: request.method,

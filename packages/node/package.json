@@ -51,8 +51,8 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "3.10.5",
-    "@types/node": "^24.0.0",
-    "typescript": "^5.6.0",
+    "@types/node": "^24",
+    "typescript": "^7.0.2",
     "viem": "^2.57.2"
   },
   "publishConfig": {

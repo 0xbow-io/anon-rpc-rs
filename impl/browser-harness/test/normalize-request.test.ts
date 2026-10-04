@@ -77,16 +77,22 @@ test("caller-set content-type is not overridden by the derived one", async () =>
   assert.deepEqual(cts, [["Content-Type", "text/custom"]]);
 });
 
-test("fresh buffers are transferred; caller-owned Uint8Array is not", async () => {
+test("fresh buffers are transferred; caller-owned bytes are copied at call time", async () => {
   const fromString = await normalizeRequest("http://x.test/", { method: "POST", body: "abc" });
   assert.ok(
     fromString.transfer?.includes((fromString.requestInit?.body as Uint8Array).buffer as ArrayBuffer),
     "string-derived body buffer should be in the transfer list",
   );
 
-  const mine = new Uint8Array([1, 2, 3]);
-  const fromBytes = await normalizeRequest("http://x.test/", { method: "POST", body: mine });
-  assert.equal(fromBytes.transfer?.length, 0, "caller's own buffer must not be detached");
+  const backing = new Uint8Array([0, 1, 2, 3]);
+  for (const mine of [backing.subarray(1), Buffer.from(new Uint8Array([1, 2, 3]).buffer), new Uint8Array([1, 2, 3]).buffer]) {
+    const pending = normalizeRequest("http://x.test/", { method: "POST", body: mine });
+    new Uint8Array(mine instanceof ArrayBuffer ? mine : mine.buffer).fill(9);
+    const fromBytes = await pending;
+    const body = fromBytes.requestInit?.body as Uint8Array;
+    assert.deepEqual(fromBytes.transfer, [body.buffer], "only the copy is transferred, never the caller's buffer");
+    assert.deepEqual([...body], [1, 2, 3]);
+  }
 });
 
 test("Request input carries method/headers/body/signal (§5 typeof fetch)", async () => {

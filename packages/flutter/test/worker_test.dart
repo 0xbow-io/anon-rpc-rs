@@ -62,6 +62,34 @@ void main() {
     expect(tail.toString(), 'rest');
   });
 
+  test('a body outlives the last reference to its worker', () async {
+    final rest = Completer<void>();
+    final server = await LocalServer.start((connection) async {
+      await connection.readHead();
+      connection.write('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n');
+      await rest.future;
+      connection.write('4\r\nrest\r\n0\r\n\r\n');
+    });
+    addTearDown(server.close);
+    final (chunks, worker) = await firstChunkFromUnreferencedWorker(server.url());
+    expect(utf8.decode(chunks.current), 'first');
+    // Allocate until the collector could reclaim the worker, then let its
+    // finalizer run.
+    Object? garbage;
+    for (var i = 0; i < 200 && worker.target != null; i++) {
+      garbage = List<int>.filled(1 << 20, i);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(garbage, isNotNull);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    rest.complete();
+    final tail = StringBuffer();
+    while (await chunks.moveNext()) {
+      tail.write(utf8.decode(chunks.current));
+    }
+    expect(tail.toString(), 'rest');
+  });
+
   test('a streamed upload reaches the server before its producer finishes', () async {
     final arrived = Completer<void>();
     final server = await LocalServer.start((connection) async {
@@ -372,4 +400,14 @@ void main() {
     worker.close();
     await expectLater(worker.ready, throwsCode(ErrorCode.closed));
   });
+}
+
+/// An iterator over a response body, past its first chunk, from a worker the
+/// caller holds no reference to; neither the response nor its stream is
+/// kept. The weak reference shows when the worker is collected.
+Future<(StreamIterator<List<int>>, WeakReference<AnonRpcWorker>)> firstChunkFromUnreferencedWorker(Uri url) async {
+  final worker = bundleWorker(streaming);
+  final chunks = StreamIterator((await worker.fetch(AnonRpcRequest(url))).body);
+  expect(await chunks.moveNext().timeout(const Duration(seconds: 10)), isTrue);
+  return (chunks, WeakReference(worker));
 }

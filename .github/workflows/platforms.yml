@@ -27,11 +27,11 @@ on:
         type: boolean
         default: false
       react-native-ios:
-        description: React Native example app on an iOS simulator (macOS)
+        description: React Native example apps on an iOS simulator (macOS)
         type: boolean
         default: false
       react-native-android:
-        description: React Native example app on an Android emulator
+        description: React Native example apps on an Android emulator
         type: boolean
         default: false
       package:
@@ -55,19 +55,21 @@ jobs:
       run:
         working-directory: impl
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
       # Foundry: anvil for the site smoke test's local chain.
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@v1.9.1
+        with:
+          version: v1.8.3
 
       # The site smoke test deploys its specifier with anon-rpc-specifier.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
       - run: npm ci
 
@@ -95,15 +97,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: packages/node/package-lock.json
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
       - run: npm --prefix packages/node ci
 
@@ -113,34 +115,46 @@ jobs:
 
   kotlin:
     if: inputs.kotlin
+    strategy:
+      fail-fast: false
+      matrix:
+        # The repository's AGP, and the oldest an app may build the module
+        # with, on the Gradle version each needs.
+        include:
+          - agp: "9.4.1"
+            gradle: "9.8.0"
+          - agp: "8.11.0"
+            gradle: "8.14.4"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6.0.1
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6.3.0
         with:
-          gradle-version: "8.14.4"
+          gradle-version: ${{ matrix.gradle }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
-      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest
 
   swift:
     if: inputs.swift
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          shared-key: apple
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
 
@@ -154,15 +168,15 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2.23.0
         with:
           flutter-version: 3.47.5
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
       # The build hook compiles the C ABI for the host; the tests run
@@ -170,27 +184,63 @@ jobs:
       - run: flutter test
         working-directory: packages/flutter
 
-  # The example app runs its cases through the real module on a simulator;
+  # The Swift SDK and its xcframework, which the React Native package
+  # bundles, built once for both example apps.
+  react-native-ios-sdk:
+    if: inputs.react-native-ios
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          shared-key: apple
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
+
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+      - run: npm --prefix packages/react-native run build:native -- ios
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: react-native-ios-sdk
+          path: packages/react-native/native/ios
+          if-no-files-found: error
+          retention-days: 1
+
+  # The example apps run their cases through the real module on a simulator;
   # the live Tor case runs only by hand (ANON_RPC_LIVE=1).
   react-native-ios:
     if: inputs.react-native-ios
+    needs: react-native-ios-sdk
+    strategy:
+      fail-fast: false
+      matrix:
+        # example runs the conformance cases on the New Architecture;
+        # example-legacy, on the legacy architecture.
+        app: [example, example-legacy]
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
             packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
+            packages/react-native/${{ matrix.app }}/package-lock.json
 
-      - uses: Swatinem/rust-cache@v2
-
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: react-native-ios-sdk
+          path: packages/react-native/native/ios
 
       - run: npm --prefix impl ci
 
@@ -198,16 +248,13 @@ jobs:
 
       - run: npm --prefix packages/react-native ci
 
-      # The Swift SDK and its xcframework, which the package bundles.
-      - run: npm --prefix packages/react-native run build:native -- ios
-
-      - run: npm --prefix packages/react-native/example ci
+      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
 
       - run: npx expo prebuild --clean --no-install --platform ios
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
       - run: pod install
-        working-directory: packages/react-native/example/ios
+        working-directory: packages/react-native/${{ matrix.app }}/ios
 
       - id: simulator
         run: |
@@ -221,50 +268,109 @@ jobs:
           -configuration Debug -sdk iphonesimulator
           -destination "id=${{ steps.simulator.outputs.udid }}"
           -derivedDataPath build/DerivedData build
-        working-directory: packages/react-native/example/ios
+        working-directory: packages/react-native/${{ matrix.app }}/ios
 
       - run: >-
-          node check.mjs ios
+          node ../example/check.mjs ios
           ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app
           ${{ steps.simulator.outputs.udid }}
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
-  react-native-android:
+  # The Kotlin SDK and its C ABI, which the React Native package bundles,
+  # built once for both example apps, for the emulator's ABI only.
+  react-native-android-sdk:
     if: inputs.react-native-android
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6.0.1
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-node@v7
+      # The NDK that the Kotlin SDK pins; the runner image carries other
+      # versions.
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
+
+      - uses: Swatinem/rust-cache@v2.9.2
         with:
-          node-version: 24
+          shared-key: android-x86_64
+
+      - run: rustup target add x86_64-linux-android
+
+      - uses: taiki-e/install-action@v2.87.21
+        with:
+          tool: cargo-ndk@4.1.2
+
+      - uses: gradle/actions/setup-gradle@v6.3.0
+        with:
+          gradle-version: "9.8.0"
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
+
+      - run: npm --prefix packages/react-native run build:native -- android
+        env:
+          ANON_RPC_ABIS: x86_64
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: react-native-android-sdk
+          path: packages/react-native/native/android
+          if-no-files-found: error
+          retention-days: 1
+
+  react-native-android:
+    if: inputs.react-native-android
+    needs: react-native-android-sdk
+    strategy:
+      fail-fast: false
+      matrix:
+        # example runs the conformance cases on the New Architecture;
+        # example-legacy, on the legacy architecture.
+        app: [example, example-legacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # The runner image's preinstalled toolchains this job does not use,
+      # and its other NDKs: without them the emulator's system image and
+      # userdata do not fit on the disk.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 27.1.12297006 -exec sudo rm -rf {} +
+          df -h /
+
+      - uses: actions/setup-java@v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
             packages/react-native/package-lock.json
-            packages/react-native/example/package-lock.json
+            packages/react-native/${{ matrix.app }}/package-lock.json
 
-      # The NDK that the Kotlin SDK and React Native pin; the runner image
-      # carries other versions.
+      # The NDK that React Native pins; the runner image carries other
+      # versions.
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"'
 
-      - uses: Swatinem/rust-cache@v2
+      # Caches the app's Gradle dependencies; the app builds with its own
+      # Gradle wrapper.
+      - uses: gradle/actions/setup-gradle@v6.3.0
 
-      - run: rustup target add x86_64-linux-android
-
-      - uses: taiki-e/install-action@v2
+      - uses: actions/download-artifact@v8.0.1
         with:
-          tool: cargo-ndk
-
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: "8.14.4"
+          name: react-native-android-sdk
+          path: packages/react-native/native/android
 
       - run: npm --prefix impl ci
 
@@ -272,19 +378,13 @@ jobs:
 
       - run: npm --prefix packages/react-native ci
 
-      # The Kotlin SDK and its C ABI, which the package bundles, for the
-      # emulator's ABI only.
-      - run: npm --prefix packages/react-native run build:native -- android
-        env:
-          ANON_RPC_ABIS: x86_64
-
-      - run: npm --prefix packages/react-native/example ci
+      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
 
       - run: npx expo prebuild --clean --no-install --platform android
-        working-directory: packages/react-native/example
+        working-directory: packages/react-native/${{ matrix.app }}
 
       - run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
-        working-directory: packages/react-native/example/android
+        working-directory: packages/react-native/${{ matrix.app }}/android
 
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -292,22 +392,26 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          api-level: 35
+          # Google's automated-test image, built for headless CI: the full
+          # API 37 image does not boot within the action's ten minutes on
+          # these two-core runners. API 36 is the compileSdk and targetSdk
+          # the module and the apps build against.
+          api-level: 36
           arch: x86_64
-          target: google_apis
-          working-directory: packages/react-native/example
-          script: node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
+          target: google_atd
+          working-directory: packages/react-native/${{ matrix.app }}
+          script: node ../example/check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
 
   package:
     if: inputs.package
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked

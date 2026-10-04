@@ -1,6 +1,6 @@
 // The guest platform. This file is SOURCE TEXT, evaluated inside the QuickJS
 // isolate before the worker bundle by the Rust worker host (`include_str!` in
-// crates/anon-rpc/src/host/sandbox.rs).
+// crates/anon-rpc/src/host/sandbox/thread.rs).
 //
 // A bare QuickJS context has the ECMAScript intrinsics and nothing else: no
 // console, no timers, no TextEncoder, no URL, no fetch, no streams (see

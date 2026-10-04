@@ -248,6 +248,28 @@ class WorkerHostTest {
     }
 
     @Test
+    fun aBodyOutlivesTheLastReferenceToItsWorker() = runBlocking<Unit> {
+        val rest = CountDownLatch(1)
+        LocalServer { socket ->
+            chunkedFirst(socket)
+            rest.fired()
+            socket.write("4\r\nrest\r\n0\r\n\r\n")
+        }.use { server ->
+            val response = worker(streaming).fetch(AnonRpcRequest(server.url()))
+            val chunks = mutableListOf<String>()
+            response.body.asFlow().collect { chunk ->
+                chunks += chunk.decodeToString()
+                repeat(3) {
+                    System.gc()
+                    System.runFinalization()
+                }
+                rest.countDown()
+            }
+            assertEquals(listOf("first", "rest"), chunks)
+        }
+    }
+
+    @Test
     fun deliversTypedConfig() = runBlocking<Unit> {
         val echo = """
             (async () => {

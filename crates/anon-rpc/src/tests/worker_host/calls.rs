@@ -1,0 +1,188 @@
+//! The call contract: order, queueing, aborts, close, and header fields.
+
+use std::time::Duration;
+
+use http_body_util::BodyExt as _;
+
+use super::{ask, guest, next_log, promptly};
+use crate::{
+    ErrorCode,
+    tests::{get, read_text},
+};
+
+const HEADER_ECHO: &str = include_str!("../fixtures/header-echo-worker.js");
+const HEADER_CASES: &str = include_str!("../fixtures/header-cases.json");
+
+#[tokio::test]
+async fn delivers_calls_in_order_and_queues_them_before_readiness() {
+    let guest = guest(
+        r#"
+(async () => {
+  // Accept the first call before signalling readiness.
+  const first = await anonRpcWorker.acceptCall();
+  first.respond({ status: 200, headers: [], body: new TextEncoder().encode("before ready") });
+  anonRpcWorker.signalReady();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  let n = 0;
+  for (;;) {
+    const call = await anonRpcWorker.acceptCall();
+    call.respond({ status: 200, headers: [], body: new TextEncoder().encode(`${n++} ${call.url}`) });
+  }
+})();
+"#,
+    );
+    let worker = &guest.worker;
+    assert_eq!(ask(worker, "http://a.invalid/").await, "before ready");
+    promptly(worker.ready()).await.unwrap();
+    let (a, b, c) = tokio::join!(
+        ask(worker, "http://a.invalid/"),
+        ask(worker, "http://b.invalid/"),
+        ask(worker, "http://c.invalid/"),
+    );
+    assert_eq!(
+        [a, b, c],
+        [
+            "0 http://a.invalid/",
+            "1 http://b.invalid/",
+            "2 http://c.invalid/"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn honours_the_call_contract() {
+    let guest = guest(
+        r#"
+(async () => {
+  // An aborted accept consumes nothing.
+  const abort = new AbortController();
+  const pending = anonRpcWorker.acceptCall({ signal: abort.signal });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  abort.abort();
+  const aborted = await pending.then(() => "consumed", (e) => e.name);
+  anonRpcWorker.signalReady();
+  for (;;) {
+    const call = await anonRpcWorker.acceptCall();
+    const path = new URL(call.url).pathname;
+    if (path === "/aborted") {
+      call.respond({ status: 200, headers: [], body: new TextEncoder().encode(aborted) });
+    } else if (path === "/twice") {
+      call.respond({ status: 200, headers: [], body: new TextEncoder().encode("once") });
+      try { call.respond({ status: 200, headers: [], body: new Uint8Array() }); anonRpcWorker.log.info("second respond accepted"); }
+      catch (e) { anonRpcWorker.log.info("second respond threw"); }
+    } else if (path === "/reject") {
+      call.respond(Promise.reject(Object.assign(new Error("chain not served"), { code: "unsupported-chain" })));
+    } else if (path === "/hold") {
+      call.requestInit.signal.addEventListener("abort", () => anonRpcWorker.log.info("call aborted"));
+      anonRpcWorker.log.info("call held");
+    }
+  }
+})();
+"#,
+    );
+    let worker = &guest.worker;
+    promptly(worker.ready()).await.unwrap();
+    assert_eq!(ask(worker, "http://x.invalid/aborted").await, "AbortError");
+
+    assert_eq!(ask(worker, "http://x.invalid/twice").await, "once");
+    assert_eq!(next_log(worker).await, "second respond threw");
+
+    let error = promptly(worker.fetch(get("http://x.invalid/reject")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.worker_code(), Some("unsupported-chain"));
+    assert_eq!(error.code(), ErrorCode::InternalError);
+    assert_eq!(error.to_string(), "chain not served");
+
+    let held = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.fetch(get("http://x.invalid/hold")).await }
+    });
+    assert_eq!(next_log(worker).await, "call held");
+    held.abort();
+    assert_eq!(next_log(worker).await, "call aborted");
+}
+
+#[tokio::test]
+async fn close_fails_in_flight_calls_and_bodies() {
+    let guest = guest(
+        r#"
+(async () => {
+  anonRpcWorker.signalReady();
+  for (;;) {
+    const call = await anonRpcWorker.acceptCall();
+    if (call.url.endsWith("/hold")) continue;
+    call.respond({
+      status: 200,
+      headers: [],
+      body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("partial")); } }),
+    });
+  }
+})();
+"#,
+    );
+    let worker = &guest.worker;
+    let response = promptly(worker.fetch(get("http://x.invalid/stream")))
+        .await
+        .unwrap();
+    let mut body = response.into_body();
+    let first = promptly(body.frame()).await.unwrap().unwrap();
+    assert_eq!(first.into_data().unwrap(), "partial");
+    let held = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.fetch(get("http://x.invalid/hold")).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    worker.close();
+    let error = promptly(held).await.unwrap().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Closed);
+    let error = promptly(body.frame()).await.unwrap().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Closed);
+}
+
+/// The `[name, value]` pairs of a JSON array of them.
+fn pairs(json: &serde_json::Value) -> Vec<(String, String)> {
+    json.as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| {
+            (
+                pair[0].as_str().unwrap().to_owned(),
+                pair[1].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn header_fields_keep_their_order_and_repeats_in_both_directions() {
+    let cases: serde_json::Value = serde_json::from_str(HEADER_CASES).unwrap();
+    let guest = guest(HEADER_ECHO);
+    for case in cases["cases"].as_array().unwrap() {
+        let mut request = get("https://echo.test/");
+        for (name, value) in pairs(&case["request"]) {
+            request.headers_mut().append(
+                http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        request
+            .headers_mut()
+            .append("x-respond", case["response"].to_string().parse().unwrap());
+        let response = promptly(guest.worker.fetch(request)).await.unwrap();
+        let ordered: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_owned()))
+            .collect();
+        assert_eq!(ordered, pairs(&case["ordered"]), "{}", case["name"]);
+        let received: serde_json::Value = serde_json::from_str(&read_text(response).await).unwrap();
+        assert_eq!(
+            pairs(&received),
+            pairs(&case["received"]),
+            "{}",
+            case["name"]
+        );
+    }
+}

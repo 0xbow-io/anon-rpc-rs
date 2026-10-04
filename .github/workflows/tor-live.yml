@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
 
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
@@ -30,9 +30,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          shared-key: apple
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
 
@@ -46,28 +48,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v5
+      # The runner image's preinstalled toolchains this job does not use,
+      # and its other NDKs: without them the emulator's system image and
+      # userdata do not fit on the disk.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 29.0.14206865 -exec sudo rm -rf {} +
+          df -h /
+
+      - uses: actions/setup-java@v6.0.1
         with:
           distribution: temurin
           java-version: "17"
 
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          shared-key: android-x86_64
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.87.21
         with:
-          tool: cargo-ndk
+          tool: cargo-ndk@4.1.2
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6.3.0
         with:
-          gradle-version: "8.14.4"
+          gradle-version: "9.8.0"
 
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -77,9 +89,18 @@ jobs:
 
       # The local-server tests on the device, then the live ones, for the
       # emulator's ABI only.
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          api-level: 35
+          # Google's automated-test image, built for headless CI: the full
+          # API 37 image does not boot within the action's ten minutes on
+          # these two-core runners. API 36 is the compileSdk and targetSdk
+          # the module and the apps build against.
+          api-level: 36
           arch: x86_64
-          target: google_apis
+          target: google_atd
           script: gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest -PreactNativeArchitectures=x86_64
+
+      # Gradle names a failing device test only in its HTML report; print the
+      # results so the log shows which test failed and why.
+      - if: failure()
+        run: cat packages/kotlin/anon-rpc/build/outputs/androidTest-results/connected/debug/*.xml

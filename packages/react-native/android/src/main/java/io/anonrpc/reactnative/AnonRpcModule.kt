@@ -4,6 +4,8 @@ import android.util.Base64
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import io.anonrpc.AnonRpcException
 import io.anonrpc.AnonRpcRequest
 import io.anonrpc.AnonRpcValue
@@ -51,6 +53,20 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         scope.cancel()
         workers.values.forEach { it.close() }
         super.invalidate()
+    }
+
+    /**
+     * Send a provider request to JavaScript: through the codegen event
+     * emitter, which only the New Architecture wires up, or else as a device
+     * event, as the legacy architecture delivers module events.
+     */
+    private fun emitProviderRequest(request: WritableMap) {
+        if (mEventEmitterCallback != null) {
+            emitOnProviderRequest(request)
+        } else {
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("onProviderRequest", request)
+        }
     }
 
     private fun Promise.fail(error: Throwable) = when (error) {
@@ -194,7 +210,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
             val requestId = nextRequest.getAndIncrement()
             val response = CompletableFuture<String>()
             providerRequests[requestId] = workerId to response
-            emitOnProviderRequest(
+            emitProviderRequest(
                 Arguments.createMap().apply {
                     putInt("workerId", workerId)
                     putInt("requestId", requestId)

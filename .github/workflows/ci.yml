@@ -1,12 +1,14 @@
 name: ci
 
-# The checks every pull request and push to main runs: lints, type checks,
-# unit tests and the generated-file check, on Linux only. The platform
-# builds, emulators and end-to-end tests run on demand in platforms.yml.
+# The checks every pull request and push to main runs, and any branch on
+# demand: lints, type checks, unit tests and the generated-file check, on
+# Linux only. The platform builds, emulators and end-to-end tests run on
+# demand in platforms.yml.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,6 +19,9 @@ permissions:
 env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
+# The Rust caches are saved from main only. A pull request restores main's;
+# saving its own would push main's out of the repository's cache quota.
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -26,11 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
@@ -54,10 +59,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: cargo fmt --all --check
 
@@ -67,7 +74,9 @@ jobs:
 
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@v1.9.1
+        with:
+          version: v1.8.3
 
       # Unit and doc tests over local servers; the live Tor tests are
       # ignored here and run in tor-live.yml. The alloy feature only adds
@@ -85,26 +94,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: 24.21.0
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2.23.0
         with:
           flutter-version: 3.47.5
 
       # forge builds the specifier contract's artifact.
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@v1.9.1
+        with:
+          version: v1.8.3
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: npm --prefix impl ci
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
       - run: flutter analyze

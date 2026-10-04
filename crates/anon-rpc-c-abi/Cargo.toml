@@ -28,5 +28,5 @@ tokio-util = "0.7"
 
 [dev-dependencies]
 anon-rpc = { path = "../anon-rpc", features = ["test-route"] }
-object = "0.37"
-sha3 = "0.10"
+object = "0.40"
+sha3 = "0.12"

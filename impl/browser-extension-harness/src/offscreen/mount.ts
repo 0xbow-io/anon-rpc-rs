@@ -312,7 +312,7 @@ function renderLogArg(a: unknown): string {
  * silent doubling of everything the harness does.
  */
 function stableStringify(v: unknown): string {
-  if (v === undefined) return " undefined";
+  if (v === undefined) return "\u0000undefined";
   return JSON.stringify(v, (_k, val) => {
     if (val && typeof val === "object" && !Array.isArray(val)) {
       return Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)));

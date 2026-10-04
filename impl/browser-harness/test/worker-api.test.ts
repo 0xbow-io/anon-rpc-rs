@@ -153,21 +153,56 @@ test("call-abort after delivery aborts the live signal", async () => {
   }
 });
 
-test("acceptCall abort that loses the delivery race hands the call back (§8)", async () => {
+test("acceptCall abort that loses the delivery race keeps the call for the next acceptCall (§8)", async () => {
   const { host, api, close } = setup();
   try {
+    let accepts = 0;
     host.on("acceptCall", async () => {
+      accepts++;
       await new Promise((r) => setTimeout(r, 30)); // deliver AFTER the abort below
-      return { value: { callId: 5, url: "u" } };
+      const body = new TextEncoder().encode("abc");
+      return { value: { callId: 5, url: "late", requestInit: { body } }, transfer: [body.buffer] };
     });
-    const requeued = new Promise<any>((resolve) => host.onEvent("requeue-call", resolve));
 
     const ac = new AbortController();
     const p = api.acceptCall({ signal: ac.signal });
     setTimeout(() => ac.abort(), 5);
     await assert.rejects(p, (e: Error) => e.name === "AbortError");
-    // The host's late delivery must come back for redelivery, not vanish.
-    assert.deepEqual(await requeued, { callId: 5 });
+    await new Promise((r) => setTimeout(r, 60)); // the late delivery lands
+    // The late delivery is the next call, body intact, without asking the host again.
+    const call = await api.acceptCall();
+    assert.equal(call.url, "late");
+    assert.equal(await new Response(call.requestInit!.body as BodyInit).text(), "abc");
+    assert.equal(accepts, 1);
+  } finally {
+    close();
+  }
+});
+
+test("a late delivery goes to an acceptCall already waiting (§8)", async () => {
+  const { host, api, close } = setup();
+  try {
+    let accepts = 0;
+    host.on("acceptCall", async () => {
+      // The first request delivers after its acceptCall is aborted; the
+      // second never delivers.
+      if (accepts++ > 0) return new Promise(() => {});
+      await new Promise((r) => setTimeout(r, 30));
+      return { value: { callId: 7, url: "late" } };
+    });
+
+    const ac = new AbortController();
+    const first = api.acceptCall({ signal: ac.signal });
+    ac.abort();
+    await assert.rejects(first, (e: Error) => e.name === "AbortError");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const second = await Promise.race([
+      api.acceptCall(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("the late call never reached the waiting acceptCall")), 2000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    assert.equal(second.url, "late");
   } finally {
     close();
   }

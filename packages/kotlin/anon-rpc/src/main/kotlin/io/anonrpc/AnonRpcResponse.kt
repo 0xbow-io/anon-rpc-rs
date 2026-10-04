@@ -23,7 +23,12 @@ class AnonRpcResponse internal constructor(
      * A response body, read once as a [Flow] or with [bytes]. Closing it
      * before its end cancels the transfer.
      */
-    class Body internal constructor(internal val handle: Long) : Closeable {
+    class Body internal constructor(
+        internal val handle: Long,
+        // Finalizing a worker closes it, which fails its unread bodies; a
+        // body keeps its worker reachable for as long as it is.
+        internal val worker: AnonRpcWorker,
+    ) : Closeable {
         private val consumed = AtomicBoolean(false)
         private val closed = AtomicBoolean(false)
 
@@ -74,9 +79,9 @@ class AnonRpcResponse internal constructor(
     internal companion object {
         const val CHUNK = 64 * 1024
 
-        fun parse(json: ByteArray, requestUrl: String): AnonRpcResponse {
+        fun parse(json: ByteArray, requestUrl: String, worker: AnonRpcWorker): AnonRpcResponse {
             val head = ResponseHead.fromWire(json)
-            return AnonRpcResponse(head.status, head.headers, head.url ?: requestUrl, Body(head.body))
+            return AnonRpcResponse(head.status, head.headers, head.url ?: requestUrl, Body(head.body, worker))
         }
     }
 }

@@ -1,8 +1,8 @@
 # @0xbow-io/anon-rpc-rs-react-native
 
-Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a New Architecture TurboModule calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client with `AnonRpcWorker.tor()`. On web, the same import is the browser harness itself.
+Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client with `AnonRpcWorker.tor()`. On web, the same import is the browser harness itself.
 
-Requires React Native 0.81 or later with the New Architecture. Expo apps need a development build (`npx expo prebuild`); Expo Go does not include the module.
+Requires React Native 0.81 or later, on the New Architecture, where the module is a TurboModule, or on React Native 0.81's legacy architecture. Expo apps need SDK 54 or later and a development build (`npx expo prebuild`); Expo Go does not include the module. React Native 0.81's `fmt` pod does not compile as C++20 under Xcode 27; [`example-legacy/fmt-cxx17.plugin.js`](example-legacy/fmt-cxx17.plugin.js) is a config plugin that builds it as C++17.
 
 ## Setup
 
@@ -90,7 +90,7 @@ npm --prefix packages/react-native test
 
 `npm test` typechecks the package, runs its JavaScript tests over a fake native module, and checks that the example's Metro web resolution selects the web entry; that check needs the browser harness built (`npm --prefix impl/browser-harness run build`).
 
-The example app runs the conformance cases through the real module on a simulator or emulator and reports them to `check.mjs`. After `npm --prefix packages/react-native run build:native`, from `packages/react-native/example`:
+Two example apps run the conformance cases through the real module on a simulator or emulator and report them to `check.mjs`: `example` on the New Architecture, and `example-legacy` on the legacy architecture. To run `example-legacy`, install it with `npm --prefix packages/react-native/example-legacy install` and run the steps below from its directory, as `node ../example/check.mjs`. After `npm --prefix packages/react-native run build:native`, from `packages/react-native/example`:
 
 ```sh
 npx expo prebuild --clean --no-install

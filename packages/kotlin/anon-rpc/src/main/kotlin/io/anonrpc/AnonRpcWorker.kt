@@ -151,7 +151,7 @@ class AnonRpcWorker private constructor(
                 cancel = { Native.operationCancel(started.operation) },
                 release = { json -> Native.bodyFree(ResponseHead.fromWire(json).body) },
             ) { waitFor(started.operation) }
-            return AnonRpcResponse.parse(json, request.url)
+            return AnonRpcResponse.parse(json, request.url, this)
         } catch (error: Throwable) {
             upload?.cancel()
             throw error

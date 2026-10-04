@@ -6,9 +6,11 @@
 //
 // The case that needs the live Tor network runs only with ANON_RPC_LIVE=1.
 //
-// Serves the guest bundle and the local endpoints on port 8765, starts Metro
-// for the debug build, installs the app fresh, launches it, and waits for its
-// report.
+// Run it from the directory of the app under test: this example, or
+// example-legacy, which runs the same cases on the legacy architecture.
+// Serves the guest bundle and the local endpoints on port 8765, starts that
+// app's Metro for the debug build, installs the app fresh, launches it, and
+// waits for its report.
 
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -78,37 +80,46 @@ const server = createServer((request, response) => {
 server.listen(8765, "127.0.0.1");
 
 const metro = spawn("npx", ["expo", "start", "--port", "8081"], {
-  cwd: new URL(".", import.meta.url),
+  cwd: process.cwd(),
   env: { ...process.env, CI: "1" },
   stdio: "ignore",
   // Its own process group, so that stopping it also stops the Metro server npx starts.
   detached: true,
 });
-await new Promise((resolve) => setTimeout(resolve, 8000));
-
 const run = (command, ...args) => execFileSync(command, args, { stdio: "inherit" });
-if (platform === "ios") {
-  try {
-    run("xcrun", "simctl", "uninstall", device, bundleId);
-  } catch {}
-  run("xcrun", "simctl", "install", device, app);
-  run("xcrun", "simctl", "launch", device, bundleId);
-} else {
-  try {
-    run("adb", "-s", device, "uninstall", bundleId);
-  } catch {}
-  run("adb", "-s", device, "install", app);
-  for (const port of [8081, 8765]) run("adb", "-s", device, "reverse", `tcp:${port}`, `tcp:${port}`);
-  run("adb", "-s", device, "shell", "am", "start", "-n", `${bundleId}/.MainActivity`);
-}
-
-const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("no report within 5 minutes")), 300_000));
 let failed = true;
 try {
+  // The debug build loads its JavaScript from Metro at launch.
+  const deadline = Date.now() + 120_000;
+  const metroStatus = () =>
+    fetch("http://localhost:8081/status", { signal: AbortSignal.timeout(5000) }).then((r) => r.text()).catch(() => "");
+  while ((await metroStatus()) !== "packager-status:running") {
+    if (Date.now() > deadline) throw new Error("Metro did not start within 2 minutes");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+
+  if (platform === "ios") {
+    try {
+      run("xcrun", "simctl", "uninstall", device, bundleId);
+    } catch {}
+    run("xcrun", "simctl", "install", device, app);
+    run("xcrun", "simctl", "launch", device, bundleId);
+  } else {
+    try {
+      run("adb", "-s", device, "uninstall", bundleId);
+    } catch {}
+    run("adb", "-s", device, "install", app);
+    for (const port of [8081, 8765]) run("adb", "-s", device, "reverse", `tcp:${port}`, `tcp:${port}`);
+    run("adb", "-s", device, "shell", "am", "start", "-n", `${bundleId}/.MainActivity`);
+  }
+
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("no report within 5 minutes")), 300_000));
   const results = await Promise.race([reported, timeout]);
   for (const { name, ok, detail } of results) console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${detail}`);
   failed = results.length === 0 || results.some((result) => !result.ok);
   console.log(failed ? "check failed" : `all ${results.length} cases passed`);
+} catch (error) {
+  console.error(error);
 } finally {
   // Metro's process group may have exited on its own.
   try {

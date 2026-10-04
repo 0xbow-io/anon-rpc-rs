@@ -3,6 +3,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import { AnonRpcWorker, ErrorCode, RpcError, type RpcProvider } from "@0xbow-io/anon-rpc-rs-node";
 import { createPublicClient, http } from "viem";
@@ -81,6 +83,37 @@ test("a Request's body streams to the server before its producer finishes", () =
   streamsAnUpload((worker, url, body) =>
     worker.fetch(new Request(url, { method: "POST", body, duplex: "half" } as RequestInit)),
   ));
+
+test("a body outlives the last reference to its worker", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  let rest!: () => void;
+  const released = new Promise<void>((resolve) => (rest = resolve));
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.write("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+    await released;
+    connection.write("4\r\nrest\r\n0\r\n\r\n");
+  });
+  try {
+    const response = await bundleWorker(streaming).fetch(server.url());
+    const reader = response.body!.getReader();
+    assert.equal(Buffer.from((await within(reader.read())).value!).toString(), "first");
+    // Collect the unreferenced worker and let its finalizer run.
+    for (let i = 0; i < 3; i++) {
+      gc();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    rest();
+    let tail = "";
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      tail += Buffer.from(chunk.value).toString();
+    }
+    assert.equal(tail, "rest");
+  } finally {
+    server.close();
+  }
+});
 
 test("cancelling a body ends the transfer at the server", async () => {
   let closed!: Promise<void>;

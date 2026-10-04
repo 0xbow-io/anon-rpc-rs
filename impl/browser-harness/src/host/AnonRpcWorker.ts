@@ -205,14 +205,6 @@ export class AnonRpcWorker {
       );
     });
 
-    // The worker aborted an acceptCall that lost the race with delivery: the
-    // call comes back to the FRONT of the queue for the next acceptCall
-    // (§8: an aborted acceptCall must not consume a call).
-    rpc.onEvent("requeue-call", ({ callId }: { callId: number }) => {
-      const rec = this.#calls.get(callId);
-      if (rec) this.#queue.pushFront(rec);
-    });
-
     rpc.onEvent("log", ({ level, args }: { level: string; args: unknown[] }) => {
       this.#logs.push({ level: level as LogEntry["level"], args: args as LogEntry["args"] });
       if (this.#logsClaimed) return;

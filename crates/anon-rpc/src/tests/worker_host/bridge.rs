@@ -1,0 +1,121 @@
+//! Values that cross the bridge: config into the guest, logs out of it.
+
+use super::{ask, guest, guest_with, promptly, serving};
+use crate::{ErrorCode, LogArg, LogLevel, Value};
+
+#[tokio::test]
+async fn delivers_config_values_intact() {
+    let probe = serving(
+        r#"() => JSON.stringify({
+  type: typeof anonRpcWorker.config,
+  bytes: anonRpcWorker.config && anonRpcWorker.config.bytes instanceof Uint8Array
+    ? [...anonRpcWorker.config.bytes] : null,
+  keys: anonRpcWorker.config ? Object.keys(anonRpcWorker.config) : null,
+  plain: anonRpcWorker.config ? Object.getPrototypeOf(anonRpcWorker.config) === Object.prototype : null,
+  config: anonRpcWorker.config,
+})"#,
+    );
+    let config = Value::Map(vec![
+        ("bytes".into(), Value::Bytes(vec![1, 2, 255])),
+        (
+            "list".into(),
+            Value::Array(vec![
+                Value::Number(1.5),
+                Value::String("two".into()),
+                Value::Null,
+                Value::Bool(true),
+            ]),
+        ),
+        (
+            "nested".into(),
+            Value::Map(vec![("$bytes".into(), Value::String("AQI=".into()))]),
+        ),
+        (
+            "__proto__".into(),
+            Value::Map(vec![("inherited".into(), Value::Bool(true))]),
+        ),
+    ]);
+    let configured = guest_with(&probe, |init| init.config = Some(config));
+    let report: serde_json::Value =
+        serde_json::from_str(&ask(&configured.worker, "http://x.invalid/").await).unwrap();
+    assert_eq!(report["type"], "object");
+    assert_eq!(report["bytes"], serde_json::json!([1, 2, 255]));
+    assert_eq!(
+        report["config"]["list"],
+        serde_json::json!([1.5, "two", null, true])
+    );
+    assert_eq!(
+        report["config"]["nested"],
+        serde_json::json!({"$bytes": "AQI="})
+    );
+    // Each entry is an own property, as structured clone makes it, so a
+    // `__proto__` key never reaches the prototype setter.
+    assert_eq!(
+        report["keys"],
+        serde_json::json!(["bytes", "list", "nested", "__proto__"])
+    );
+    assert_eq!(report["plain"], true);
+    assert_eq!(
+        report["config"]["__proto__"],
+        serde_json::json!({"inherited": true})
+    );
+
+    let bare = guest(&probe);
+    let report: serde_json::Value =
+        serde_json::from_str(&ask(&bare.worker, "http://x.invalid/").await).unwrap();
+    assert_eq!(report["type"], "undefined");
+
+    let infinite = guest_with(&probe, |init| {
+        init.config = Some(Value::Number(f64::INFINITY))
+    });
+    let error = promptly(infinite.worker.ready()).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Unsupported);
+    assert!(error.to_string().contains("non-finite"), "{error}");
+}
+
+#[tokio::test]
+async fn structured_clone_keeps_a_proto_key_as_its_own() {
+    let guest = guest(&serving(
+        r#"() => {
+  const copy = structuredClone(JSON.parse('{"__proto__": {"inherited": true}}'));
+  return JSON.stringify([Object.keys(copy), Object.getPrototypeOf(copy) === Object.prototype]);
+}"#,
+    ));
+    assert_eq!(
+        ask(&guest.worker, "http://x.invalid/").await,
+        r#"[["__proto__"],true]"#
+    );
+}
+
+#[tokio::test]
+async fn logs_carry_every_log_arg() {
+    let guest = guest(
+        r#"
+anonRpcWorker.log.warn("text", 1.5, true, null, undefined, new Uint8Array([1, 2]), [1, "a"], { k: "v", n: { d: 2 } }, NaN);
+anonRpcWorker.signalReady();
+"#,
+    );
+    let entry = promptly(guest.worker.accept_log()).await.unwrap();
+    assert_eq!(entry.level, LogLevel::Warn);
+    let (last, args) = entry.args.split_last().unwrap();
+    assert!(matches!(last, LogArg::Number(n) if n.is_nan()));
+    assert_eq!(
+        args,
+        [
+            LogArg::String("text".into()),
+            LogArg::Number(1.5),
+            LogArg::Bool(true),
+            LogArg::Null,
+            LogArg::Undefined,
+            LogArg::Bytes(vec![1, 2]),
+            LogArg::Array(vec![LogArg::Number(1.0), LogArg::String("a".into())]),
+            LogArg::Object(vec![
+                ("k".into(), LogArg::String("v".into())),
+                (
+                    "n".into(),
+                    LogArg::Object(vec![("d".into(), LogArg::Number(2.0))])
+                ),
+            ]),
+        ]
+    );
+}

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import JSON5 from "json5";
 import { chromium } from "playwright";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { DOCS, REPO } from "../pages.mjs";
 
@@ -404,7 +404,7 @@ await page.route("**/*", (route) => {
   if (titles.join() !== known.map((w) => w.id).join()) fail(`/wallets/ picker tabs are [${titles}], want one per worker`);
   const last = known.at(-1);
   await tabs.last().click();
-  const shown = await page.locator("[data-v-code-group-panel]:not([hidden])").textContent();
+  const shown = await page.locator("[data-v-code-group-panel]:not([hidden]):not([inert])").textContent();
   if (!shown?.includes(last.specifier)) fail(`/wallets/ ${last.id} tab does not show its address`);
   ok(`/wallets/ shows ${titles.length} worker tabs, and switching shows each worker's sample`);
 }
