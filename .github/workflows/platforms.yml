@@ -115,6 +115,16 @@ jobs:
 
   kotlin:
     if: inputs.kotlin
+    strategy:
+      fail-fast: false
+      matrix:
+        # The repository's AGP, and the oldest an app may build the module
+        # with, on the Gradle version each needs.
+        include:
+          - agp: "9.4.1"
+            gradle: "9.8.0"
+          - agp: "8.11.0"
+            gradle: "8.14.4"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -127,13 +137,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6.3.0
         with:
-          gradle-version: "9.8.0"
+          gradle-version: ${{ matrix.gradle }}
 
       - uses: Swatinem/rust-cache@v2.9.2
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
-      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest
 
   swift:
     if: inputs.swift
