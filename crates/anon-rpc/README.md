@@ -102,7 +102,7 @@ One worker is one isolation group. A worker's requests reuse its HTTP connection
 - `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform data dir>/anon-rpc/tor-state`.
 - `cache_dir` holds directory material that can be downloaded again. It defaults to `<platform cache dir>/anon-rpc/tor-cache`.
 
-Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`.
+On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
 
 Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
 
@@ -126,3 +126,7 @@ opt-level = 1
 When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
 
 That guarantee comes from a patched arti-client that this repository builds against. A dependent that pulls `anon-rpc` from crates.io links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). Keep the dependency current, or apply the same `[patch.crates-io]` entry this repository uses.
+
+## Windows
+
+Windows counts `SystemTime` in 100 ns intervals, and saturating-time 0.5.0, which Arti uses to parse the Tor consensus, loops forever on a clock that coarse, so a Tor worker never becomes ready. This repository builds against a patched copy. A dependent that pulls `anon-rpc` from crates.io and runs on Windows needs the same `[patch.crates-io]` entry for `saturating-time`.
