@@ -8,7 +8,11 @@ buildscript {
 }
 
 apply plugin: "com.android.library"
-apply plugin: "org.jetbrains.kotlin.android"
+// AGP 9 compiles Kotlin itself. AGP 8, and AGP 9 with built-in Kotlin
+// turned off, need the Kotlin Android plugin from the app's classpath.
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "org.jetbrains.kotlin.android"
+}
 apply plugin: "com.facebook.react"
 
 android {
@@ -17,7 +21,6 @@ android {
 
   defaultConfig {
     minSdkVersion safeExtGet("minSdkVersion", 24)
-    targetSdkVersion safeExtGet("targetSdkVersion", 36)
   }
 
   compileOptions {
