@@ -9,7 +9,6 @@
 
 use std::{
     io,
-    os::unix::fs::PermissionsExt as _,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -39,13 +38,13 @@ impl io::Write for Capture {
 }
 
 /// Directories Arti refuses, so the worker fails without touching the
-/// network: the state directory's parent is writable by everyone.
+/// network: the state directory's parent is a regular file. Arti checks the
+/// type of each path on every platform, and permissions only on Unix.
 fn refused(root: &Path, name: &str) -> TorConfig {
-    let open = root.join(name);
-    std::fs::create_dir(&open).unwrap();
-    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let file = root.join(name);
+    std::fs::write(&file, b"").unwrap();
     TorConfig {
-        state_dir: open.join("state"),
+        state_dir: file.join("state"),
         cache_dir: root.join(format!("{name}-cache")),
     }
 }
