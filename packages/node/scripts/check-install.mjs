@@ -39,10 +39,17 @@ console.log(\`fetched \${response.status} through the passthrough worker on \${p
 `,
 );
 
-function run(command, args) {
-  const result = spawnSync(command, args, { cwd: scratch, stdio: "inherit", shell: process.platform === "win32" });
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { cwd: scratch, stdio: "inherit", ...options });
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
 }
 
-run("npm", ["install", "--no-audit", "--no-fund", ...tarballs]);
+const install = ["install", "--no-audit", "--no-fund", ...tarballs];
+if (process.platform === "win32") {
+  // npm is a batch file on Windows, which only a shell runs. A shell joins
+  // separate arguments unquoted, so pass one quoted command line.
+  run(["npm", ...install.map((arg) => `"${arg}"`)].join(" "), [], { shell: true });
+} else {
+  run("npm", install);
+}
 run(process.execPath, ["check.mjs"]);
