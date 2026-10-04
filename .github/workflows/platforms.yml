@@ -384,9 +384,13 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          api-level: 35
+          # Google's automated-test image, built for headless CI: the full
+          # API 37 image does not boot within the action's ten minutes on
+          # these two-core runners. API 36 is the compileSdk and targetSdk
+          # the module and the apps build against.
+          api-level: 36
           arch: x86_64
-          target: google_apis
+          target: google_atd
           working-directory: packages/react-native/${{ matrix.app }}
           script: node ../example/check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
 
