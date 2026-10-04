@@ -1,4 +1,4 @@
-// The repo's adopters.json5 is imported directly by the demo (src/demo/main.ts)
+// The repo's adopters.json5 is imported directly by the demo (src/demo/presets.ts)
 // and turned into a module at build time by the json5Modules() plugin in
 // vite.config.js. TypeScript can parse .json (resolveJsonModule) but not JSON5,
 // so the module's shape is declared here instead of inferred.

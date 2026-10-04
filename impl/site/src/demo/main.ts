@@ -3,98 +3,13 @@
 // the sandboxed worker's anonymized fetch.
 
 import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
-import { keccak_256 } from "@noble/hashes/sha3.js";
-import adoptersFile from "../../../../adopters.json5";
+import { bundleHash, type LocalWorker, localAddress, localProvider } from "./local-worker";
+import { CUSTOM, LOCAL, PRESETS, type Preset, presetById, presetBySpecifier } from "./presets";
 
 const SETTINGS_KEY = "anon-rpc-demo-settings";
 const POLL_MS = 12_000; // ~mainnet block time
 // The beacon deposit contract: a huge balance that changes constantly.
 const DEFAULT_WATCH = "0x00000000219ab540356cBB839Cbe05303d7705Fa";
-
-/* --- worker presets --- */
-
-// Workers published on mainnet, from the repo's adopters.json5 — the same
-// list the wallet integration guide shows. A preset only prefills the fields
-// below; any specifier address can be pasted in by hand, which switches the
-// picker to "custom".
-//
-// `config` is the JSON text prefilled into the config textarea — §7.1 config is
-// network-defined and opaque to the harness, so this page treats it as opaque
-// too: it edits and parses JSON without knowing what any key means. A worker
-// with an example config gets it as its starting value; every other preset
-// starts blank.
-type Preset = {
-  id: string;
-  label: string;
-  specifier: string;
-  config: string;
-  note?: string;
-  configNote?: string;
-};
-
-type KnownWorker = {
-  id: string;
-  label: string;
-  specifier: string;
-  note?: string;
-  exampleConfig?: unknown;
-  exampleConfigNote?: string;
-};
-
-/**
- * JSON.stringify(value, null, 2), except that an array of primitives stays on
- * one line. Plain stringify explodes `["…"]` across three lines, turning a
- * one-key config into a five-line block that then soft-wraps in the box; this
- * prints it the way it is written by hand in adopters.json5.
- */
-function prettyJson(value: unknown, indent = ""): string {
-  const inner = indent + "  ";
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "[]";
-    if (value.every((v) => v === null || typeof v !== "object")) {
-      return `[${value.map((v) => JSON.stringify(v)).join(", ")}]`;
-    }
-    return `[\n${value.map((v) => inner + prettyJson(v, inner)).join(",\n")}\n${indent}]`;
-  }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value);
-    if (entries.length === 0) return "{}";
-    const body = entries
-      .map(([k, v]) => `${inner}${JSON.stringify(k)}: ${prettyJson(v, inner)}`)
-      .join(",\n");
-    return `{\n${body}\n${indent}}`;
-  }
-  // undefined has no JSON form; a config carrying one is malformed either way.
-  return JSON.stringify(value) ?? "null";
-}
-
-const PRESETS: Preset[] = [
-  ...(adoptersFile.workers as KnownWorker[]).map((w) => ({
-    id: w.id,
-    label: w.label,
-    specifier: w.specifier,
-    config: w.exampleConfig === undefined ? "" : prettyJson(w.exampleConfig),
-    note: w.note,
-    configNote: w.exampleConfigNote,
-  })),
-  {
-    id: "custom",
-    label: "Custom: paste a specifier",
-    specifier: "",
-    config: "",
-    note: "Any IWorkerSpecifier address. Add whatever config that worker expects, if any.",
-  },
-  {
-    id: "local",
-    label: "Local file: drop a bundle on this page",
-    specifier: "",
-    config: "",
-    note: "Drag a .js worker bundle anywhere onto this page. Nothing needs publishing: the page pins its hash and builds the specifier itself.",
-  },
-];
-
-const CUSTOM = PRESETS.find((p) => p.id === "custom")!;
-const LOCAL = PRESETS.find((p) => p.id === "local")!;
 
 /**
  * Binds the demo to its markup (Demo.client.tsx), which must be in the
@@ -105,95 +20,13 @@ export function mount(): () => void {
   const listening = new AbortController();
   const { signal } = listening;
 
-  /* --- running a worker that was never published ---------------------------
-     Drop a bundle on the page and it runs, under exactly the §4 rules a
-     published one runs under — because the page builds a specifier for it
-     rather than skipping the specifier.
-
-     The chain's job in §4 is to say "these bytes, by this hash, are the worker".
-     Nothing says a host cannot answer that question itself when it already has
-     the bytes: §4 makes the hash the identity and `workerResolvers()` advisory,
-     and §4.1 lists `blob:` precisely so a locally built specifier has somewhere
-     to point. So the page hashes the dropped file, serves it from a blob: URL,
-     and answers the two specifier reads from memory.
-
-     What this is NOT is a way around verification. The harness re-hashes the
-     bytes it fetches and compares them with the hash this provider gave it —
-     the same code path, the same comparison, no special case. Tamper with the
-     blob between drop and boot and the boot fails. */
-
-  type LocalWorker = {
-    name: string;
-    bytes: Uint8Array;
-    /** keccak256 of the bytes: the §4 identity, computed here instead of read. */
-    hash: string;
-    /** A §4.1 resolver entry this page can serve. Revoked when superseded. */
-    url: string;
-    /** Synthetic specifier address, derived from the hash — see below. */
-    address: string;
-  };
-
+  /** The bundle dropped on the page and confirmed, if any (see local-worker.ts). */
   let localWorker: LocalWorker | undefined;
 
   /** Whether the next start should run the dropped file rather than a chain one. */
   const usingLocalWorker = (): boolean =>
     !!localWorker && els.preset.value === "local" && els.specifier.value.trim() === localWorker.address;
 
-  const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  const selector = (sig: string) => "0x" + toHex(keccak_256(new TextEncoder().encode(sig))).slice(0, 8);
-
-  /**
-   * A specifier address for a worker that has none.
-   *
-   * Taken from the bundle hash, so it is stable for the same bytes and distinct
-   * for different bytes. That matters beyond tidiness: §11 storage is namespaced
-   * per specifier address, so two dropped workers get two storage namespaces,
-   * and re-dropping the same file returns to the one it had.
-   */
-  const localAddress = (hash: string) => "0x" + hash.slice(2, 42);
-
-  /** ABI-encode `string[]` as eth_call return data. */
-  function encodeStringArray(strings: string[]): string {
-    const word = (n: number) => n.toString(16).padStart(64, "0");
-    let offsets = "";
-    let bodies = "";
-    let cursor = strings.length * 32;
-    for (const str of strings) {
-      offsets += word(cursor);
-      const b = new TextEncoder().encode(str);
-      const padded = Math.ceil(b.length / 32) * 32;
-      bodies += word(b.length) + toHex(b).padEnd(padded * 2, "0");
-      cursor += 32 + padded;
-    }
-    return "0x" + word(32) + word(strings.length) + offsets + bodies;
-  }
-
-  /**
-   * The §4 half of an `IWorkerSpecifier`, answered from memory.
-   *
-   * Only `eth_call` to this worker's own address is handled; anything else
-   * throws rather than being forwarded, so a local run cannot quietly depend on
-   * a chain connection it is supposed to be doing without.
-   */
-  function localProvider(local: LocalWorker) {
-    const HASH = selector("workerHash()");
-    const RESOLVERS = selector("workerResolvers()");
-    return {
-      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
-        const call = (params as [{ to?: string; data?: string }] | undefined)?.[0];
-        if (method !== "eth_call" || call?.to?.toLowerCase() !== local.address.toLowerCase()) {
-          throw new Error(`local worker: no chain to answer ${method}`);
-        }
-        const sel = (call.data ?? "").slice(0, 10);
-        if (sel === HASH) return local.hash;
-        if (sel === RESOLVERS) return encodeStringArray([local.url]);
-        throw new Error(`local worker: unexpected specifier call ${sel}`);
-      },
-    };
-  }
-  const presetById = (id: string): Preset => PRESETS.find((p) => p.id === id) ?? CUSTOM;
-  const presetBySpecifier = (addr: string): Preset | undefined =>
-    PRESETS.find((p) => p.specifier && p.specifier.toLowerCase() === addr.toLowerCase());
   // Probed in order on first visit to prefill the RPC fields (all mainnet,
   // CORS-open). Availability shifts, hence the probe rather than a hardcode.
   const PUBLIC_RPCS = [
@@ -280,7 +113,7 @@ export function mount(): () => void {
       setStatus("error", `${file.name} is empty`);
       return;
     }
-    pending = { name: file.name, bytes, hash: "0x" + toHex(keccak_256(bytes)) };
+    pending = { name: file.name, bytes, hash: bundleHash(bytes) };
     els.confirmName.textContent = file.name;
     els.confirmSize.textContent = `${bytes.length.toLocaleString("en-US")} bytes`;
     els.confirmHash.textContent = pending.hash;
