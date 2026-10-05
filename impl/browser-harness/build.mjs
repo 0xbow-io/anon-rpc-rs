@@ -8,9 +8,14 @@
 // define), because the null-origin iframe cannot load host-origin scripts and
 // must be handed their source text at runtime. They MUST stay fully bundled:
 // they are blob-spawned where imports cannot resolve.
+//
+// dist/THIRD-PARTY-LICENSES.md lists the npm packages they inline, and
+// dist/inlined.json records them for a package that copies or bundles
+// iframe-boot.js or host.js in turn.
 
 import { build } from "esbuild";
 import { readFile, mkdir, rm } from "node:fs/promises";
+import { inlinedPackages, writeNotice, writeRecord } from "../third-party-licenses.mjs";
 
 // Fresh dist every build: without this, renamed/deleted sources leave stale
 // bundles and .d.ts files behind — and dist/types ships wholesale in the
@@ -24,19 +29,20 @@ const common = {
   platform: "browser",
   target: "es2022",
   logLevel: "info",
+  metafile: true,
 };
 
 async function buildOne(entry, outfile, format) {
-  await build({ ...common, entryPoints: [entry], outfile, format });
-  return readFile(outfile, "utf8");
+  const { metafile } = await build({ ...common, entryPoints: [entry], outfile, format });
+  return [await readFile(outfile, "utf8"), metafile];
 }
 
 // Standalone bundles.
-const runtimeSrc = await buildOne("src/worker/worker-runtime.ts", `${outdir}/worker-runtime.js`, "iife");
-const iframeSrc = await buildOne("src/iframe/iframe-boot.ts", `${outdir}/iframe-boot.js`, "iife");
+const [runtimeSrc, runtimeMeta] = await buildOne("src/worker/worker-runtime.ts", `${outdir}/worker-runtime.js`, "iife");
+const [iframeSrc, iframeMeta] = await buildOne("src/iframe/iframe-boot.ts", `${outdir}/iframe-boot.js`, "iife");
 
 // Host builds, with the runtime + iframe sources inlined.
-await build({
+const { metafile: hostMeta } = await build({
   ...common,
   entryPoints: ["src/host/index.ts"],
   outfile: `${outdir}/host.js`,
@@ -52,5 +58,12 @@ await build({
     __IFRAME_BOOT_SRC__: JSON.stringify(iframeSrc),
   },
 });
+
+const hostInlines = inlinedPackages(".", [runtimeMeta, iframeMeta, hostMeta]);
+writeRecord(".", {
+  "dist/host.js": hostInlines,
+  "dist/iframe-boot.js": inlinedPackages(".", [iframeMeta]),
+});
+writeNotice(`${outdir}/THIRD-PARTY-LICENSES.md`, hostInlines);
 
 console.log("build complete");

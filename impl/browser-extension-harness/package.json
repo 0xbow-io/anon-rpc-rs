@@ -48,6 +48,7 @@
     "dist/offscreen.js.map",
     "dist/static",
     "dist/types",
+    "dist/THIRD-PARTY-LICENSES.md",
     "src"
   ],
   "publishConfig": {
