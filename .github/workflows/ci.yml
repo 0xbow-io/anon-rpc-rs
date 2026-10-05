@@ -88,9 +88,10 @@ jobs:
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
   # impl/ type and protocol copies, the worker fixtures and their manifest,
-  # the specifier contract's artifact, the package versions, each package's
-  # copy of the licence, and the Rust crates' licence notices. The fixtures
-  # come from the impl/ workers' builds.
+  # the specifier contract's artifact, the package versions and the release
+  # the install guides name, each package's copy of the licence, and the
+  # Rust crates' licence notices. The fixtures come from the impl/ workers'
+  # builds.
   generated:
     runs-on: ubuntu-latest
     timeout-minutes: 30

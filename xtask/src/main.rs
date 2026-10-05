@@ -105,6 +105,9 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     for path in version::MANIFESTS {
         outputs.push((path, version::synced(root, path)?));
     }
+    for path in version::DOCS {
+        outputs.push((path, version::doc_synced(root, path)?));
+    }
     let license = copies::license(root)?;
     for path in copies::LICENSES {
         outputs.push((path, license.clone()));

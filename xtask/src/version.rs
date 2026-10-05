@@ -27,6 +27,21 @@ pub const MANIFESTS: &[&str] = &[
     "packages/swift/AnonRpc.podspec",
 ];
 
+/// Each document whose install steps name the release.
+pub const DOCS: &[&str] = &[
+    "README.md",
+    "crates/anon-rpc/README.md",
+    "crates/anon-rpc-specifier/README.md",
+    "docs/integrate-wallet.md",
+    "impl/browser-harness/README.md",
+    "impl/browser-extension-harness/README.md",
+    "packages/flutter/README.md",
+    "packages/kotlin/README.md",
+    "packages/node/README.md",
+    "packages/react-native/README.md",
+    "packages/swift/README.md",
+];
+
 /// The npm packages the workspace versions, besides the platform packages.
 const NPM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-browser-harness",
@@ -51,6 +66,91 @@ const DART_PACKAGE: &str = "anon_rpc_rs";
 pub fn synced(root: &Path, path: &str) -> Result<String, String> {
     let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
     rewrite(path, &contents, VERSION)
+}
+
+/// The document at `path` with the workspace version in each of its
+/// references to the release.
+pub fn doc_synced(root: &Path, path: &str) -> Result<String, String> {
+    let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
+    rewrite_doc(path, &contents, VERSION)
+}
+
+/// `contents`, the document at `path`, with `version` in place of each
+/// version that follows `v`, `-` or `:` on a line naming anon-rpc-rs: a
+/// release tag, an asset's file name or a Maven coordinate.
+fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(contents.len());
+    let mut replaced = 0;
+    for line in contents.split_inclusive('\n') {
+        if !line.contains("anon-rpc-rs") {
+            out.push_str(line);
+            continue;
+        }
+        let bytes = line.as_bytes();
+        let mut copied = 0;
+        let mut i = 1;
+        while i < bytes.len() {
+            let after_v = bytes[i - 1] == b'v' && (i < 2 || !bytes[i - 2].is_ascii_alphanumeric());
+            let follows = after_v || matches!(bytes[i - 1], b'-' | b':');
+            match version_len(&bytes[i..]).filter(|_| follows) {
+                Some(len) => {
+                    out.push_str(&line[copied..i]);
+                    out.push_str(version);
+                    replaced += 1;
+                    i += len;
+                    copied = i;
+                }
+                None => i += 1,
+            }
+        }
+        out.push_str(&line[copied..]);
+    }
+    if replaced == 0 {
+        return Err(format!("{path} names no release"));
+    }
+    Ok(out)
+}
+
+/// The length of the version `s` starts with: `major.minor.patch`, with a
+/// pre-release part such as `-alpha.1` when one follows.
+fn version_len(s: &[u8]) -> Option<usize> {
+    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let mut end = 0;
+    for part in 0..3 {
+        if part > 0 {
+            if s.get(end) != Some(&b'.') {
+                return None;
+            }
+            end += 1;
+        }
+        let len = digits(end);
+        if len == 0 {
+            return None;
+        }
+        end += len;
+    }
+    let ends = |at: usize| match s.get(at) {
+        Some(b'.') => !s.get(at + 1).is_some_and(u8::is_ascii_digit),
+        Some(b) => !b.is_ascii_alphanumeric(),
+        None => true,
+    };
+    if s.get(end) == Some(&b'-') {
+        let mut pre = end + 1;
+        let letters = s[pre..]
+            .iter()
+            .take_while(|b| b.is_ascii_lowercase())
+            .count();
+        if letters > 0 {
+            pre += letters;
+            while s.get(pre) == Some(&b'.') && digits(pre + 1) > 0 {
+                pre += 1 + digits(pre + 1);
+            }
+            if ends(pre) {
+                return Some(pre);
+            }
+        }
+    }
+    ends(end).then_some(end)
 }
 
 /// `contents`, the manifest at `path`, declaring `version`.
@@ -121,7 +221,7 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::rewrite;
+    use super::{rewrite, rewrite_doc};
 
     #[test]
     fn rewrites_only_the_workspace_packages_versions() {
@@ -210,6 +310,37 @@ mod tests {
             rewrite("AnonRpc.podspec", podspec, "1.2.3").unwrap(),
             podspec.replace("0.1.0", "1.2.3")
         );
+    }
+
+    #[test]
+    fn rewrites_a_documents_release_references_and_nothing_else() {
+        let doc = r#"Requires Node 24.21.0 and glibc 2.28.
+
+```sh
+gh release download v0.3.9 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-0.3.9-x86_64-pc-windows-msvc.zip'
+gh release download v0.3.9-rc.2 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-0.3.9-rc.2.tgz'
+```
+
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.3.9" }
+    implementation("io.0xbow:anon-rpc-rs:0.3.9")
+    "@0xbow/anon-rpc-rs-browser-harness": "^0.3.9", "anon-rpc-rs-flutter-0.3.9.1"
+"#;
+        let expected = r#"Requires Node 24.21.0 and glibc 2.28.
+
+```sh
+gh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-1.2.3-alpha.1-x86_64-pc-windows-msvc.zip'
+gh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-1.2.3-alpha.1.tgz'
+```
+
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v1.2.3-alpha.1" }
+    implementation("io.0xbow:anon-rpc-rs:1.2.3-alpha.1")
+    "@0xbow/anon-rpc-rs-browser-harness": "^0.3.9", "anon-rpc-rs-flutter-0.3.9.1"
+"#;
+        assert_eq!(
+            rewrite_doc("README.md", doc, "1.2.3-alpha.1").unwrap(),
+            expected
+        );
+        assert!(rewrite_doc("README.md", "Node 24.21.0\n", "1.2.3").is_err());
     }
 
     #[test]
