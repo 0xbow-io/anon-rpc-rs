@@ -395,16 +395,16 @@ jobs:
           npm_version() { node -p "require('./$1/package.json').version"; }
           node=$(npm_version packages/node)
           assets=(
-            "0xbow-io-anon-rpc-rs-node-$node.tgz"
-            "0xbow-io-anon-rpc-rs-react-native-$(npm_version packages/react-native).tgz"
-            "0xbow-io-anon-rpc-rs-browser-harness-$(npm_version impl/browser-harness).tgz"
-            "0xbow-io-anon-rpc-rs-browser-extension-harness-$(npm_version impl/browser-extension-harness).tgz"
+            "0xbow-anon-rpc-rs-node-$node.tgz"
+            "0xbow-anon-rpc-rs-react-native-$(npm_version packages/react-native).tgz"
+            "0xbow-anon-rpc-rs-browser-harness-$(npm_version impl/browser-harness).tgz"
+            "0xbow-anon-rpc-rs-browser-extension-harness-$(npm_version impl/browser-extension-harness).tgz"
             "anon-rpc-rs-swift-$workspace.zip"
             "anon-rpc-rs-android-maven-$workspace.zip"
             "anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml).tar.gz"
           )
           for platform in darwin-arm64 darwin-x64 linux-x64-gnu linux-arm64-gnu win32-x64-msvc; do
-            assets+=("0xbow-io-anon-rpc-rs-node-$platform-$node.tgz")
+            assets+=("0xbow-anon-rpc-rs-node-$platform-$node.tgz")
           done
           # The targets of the build matrix.
           for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do

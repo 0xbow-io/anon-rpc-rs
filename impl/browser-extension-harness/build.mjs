@@ -86,13 +86,13 @@ const { metafile: documentMeta } = await build({
 
 // The sandboxed page's script, copied from the browser harness.
 const require = createRequire(import.meta.url);
-const bhDir = dirname(require.resolve("@0xbow-io/anon-rpc-rs-browser-harness/package.json"));
+const bhDir = dirname(require.resolve("@0xbow/anon-rpc-rs-browser-harness/package.json"));
 const bootSrc = resolve(bhDir, "dist/iframe-boot.js");
 try {
   await stat(bootSrc);
 } catch {
   throw new Error(
-    `@0xbow-io/anon-rpc-rs-browser-harness has not been built (${bootSrc} is missing). ` +
+    `@0xbow/anon-rpc-rs-browser-harness has not been built (${bootSrc} is missing). ` +
       "Run `npm run build --workspaces` so its dist/iframe-boot.js exists.",
   );
 }
@@ -106,10 +106,10 @@ try {
 const bhPkg = JSON.parse(
   await readFile(resolve(bhDir, "package.json"), "utf8"),
 );
-const declared = JSON.parse(await readFile("package.json", "utf8")).dependencies["@0xbow-io/anon-rpc-rs-browser-harness"];
+const declared = JSON.parse(await readFile("package.json", "utf8")).dependencies["@0xbow/anon-rpc-rs-browser-harness"];
 if (declared !== bhPkg.version) {
   throw new Error(
-    `@0xbow-io/anon-rpc-rs-browser-harness is pinned to "${declared}" but ${bhPkg.version} is what this build ` +
+    `@0xbow/anon-rpc-rs-browser-harness is pinned to "${declared}" but ${bhPkg.version} is what this build ` +
       "would copy sandbox.js from. Update the pin in package.json to match, so the published " +
       "package's sandbox page and its offscreen entry come from the same harness.",
   );

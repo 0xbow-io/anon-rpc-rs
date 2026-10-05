@@ -1,5 +1,5 @@
 // Bundles test/web-probe.ts for web with the Expo example's Metro
-// config, then checks that importing @0xbow-io/anon-rpc-rs-react-native selected the
+// config, then checks that importing @0xbow/anon-rpc-rs-react-native selected the
 // web entry, which exports the browser harness's AnonRpcWorker and RpcError.
 // Needs the example's dependencies installed and the browser harness built.
 
@@ -44,4 +44,4 @@ const context = { console, setTimeout, clearTimeout, queueMicrotask, URL, TextEn
 context.window = context.self = context.globalThis = context;
 vm.runInNewContext(bundle, context);
 assert.deepEqual({ ...context.webProbe }, { worker: true, error: true, tor: "function" });
-console.log("web resolution: @0xbow-io/anon-rpc-rs-react-native selects src/index.web.ts and exports the browser harness's AnonRpcWorker and RpcError");
+console.log("web resolution: @0xbow/anon-rpc-rs-react-native selects src/index.web.ts and exports the browser harness's AnonRpcWorker and RpcError");

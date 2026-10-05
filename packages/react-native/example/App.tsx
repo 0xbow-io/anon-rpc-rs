@@ -1,7 +1,7 @@
 // Runs the conformance cases through the real native module and reports
 // each result to the host that `check.mjs` serves on port 8765.
 
-import { AnonRpcWorker, RpcError } from "@0xbow-io/anon-rpc-rs-react-native";
+import { AnonRpcWorker, RpcError } from "@0xbow/anon-rpc-rs-react-native";
 import { useEffect, useState } from "react";
 import { ScrollView, Text } from "react-native";
 

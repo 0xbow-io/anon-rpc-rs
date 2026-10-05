@@ -3,4 +3,4 @@ export { AnonRpcWorker, DEFAULT_OFFSCREEN_URL, DEFAULT_IFRAME_URL } from "./Anon
 export type { ExtensionWorkerInit } from "./AnonRpcWorker.js";
 export { ensureOffscreenDocument, closeOffscreenDocument } from "./offscreen.js";
 export { ASSET_PATH, PKG_VERSION, assetUrl } from "./assets.js";
-export type * from "@0xbow-io/anon-rpc-rs-browser-harness";
+export type * from "@0xbow/anon-rpc-rs-browser-harness";

@@ -1,4 +1,4 @@
-# @0xbow-io/anon-rpc-rs-browser-extension-harness
+# @0xbow/anon-rpc-rs-browser-extension-harness
 
 A Manifest V3 (MV3) browser extension harness for
 [anon-rpc](https://github.com/ethereum/anon-rpc), a standard that lets a wallet
@@ -9,7 +9,7 @@ Implements the [anon-rpc specification](../../SPEC.md)
 version **0.3.2**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
-This is a variant of [`@0xbow-io/anon-rpc-rs-browser-harness`](../browser-harness), not a
+This is a variant of [`@0xbow/anon-rpc-rs-browser-harness`](../browser-harness), not a
 reimplementation: it depends on it and runs it. The isolation, the §7
 capability API, §8's call discipline, §9 payloads, §10's KPS bridge, and §11
 storage are all that package's. What this one adds is the two things an
@@ -34,7 +34,7 @@ once by hand**:
 
 ```sh
 rm -rf extension/anon-rpc
-cp -r node_modules/@0xbow-io/anon-rpc-rs-browser-extension-harness/dist/static/anon-rpc extension/
+cp -r node_modules/@0xbow/anon-rpc-rs-browser-extension-harness/dist/static/anon-rpc extension/
 ```
 
 That gives you `extension/anon-rpc/<version>-<hash>/` holding four files:
@@ -110,7 +110,7 @@ already matches every port.
 In the service worker:
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-extension-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
 
 const worker = new AnonRpcWorker({
   address: "0x…",                            // the §4 specifier contract
@@ -141,7 +141,7 @@ An extension can have only one offscreen document. Rather than fighting over it,
 
 ```ts
 // in your existing offscreen document
-import { mountOffscreenHost } from "@0xbow-io/anon-rpc-rs-browser-extension-harness/offscreen";
+import { mountOffscreenHost } from "@0xbow/anon-rpc-rs-browser-extension-harness/offscreen";
 mountOffscreenHost();
 
 // in the service worker

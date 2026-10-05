@@ -3,7 +3,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AnonRpcWorker, type Value } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker, type Value } from "@0xbow/anon-rpc-rs-node";
 
 /** A fixture of the anon-rpc crate's worker host tests. */
 export function fixture(name: string): Buffer {

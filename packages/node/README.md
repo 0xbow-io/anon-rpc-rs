@@ -1,4 +1,4 @@
-# @0xbow-io/anon-rpc-rs-node
+# @0xbow/anon-rpc-rs-node
 
 Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
 
@@ -22,7 +22,7 @@ The native add-on comes prebuilt in a platform package that npm installs alongsi
 ## Quick start
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
 
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.

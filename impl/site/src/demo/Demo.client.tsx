@@ -113,7 +113,7 @@ export function Demo() {
           <p className="field-note">
             The same demo, packaged for Chrome with{" "}
             <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/browser-extension-harness">
-              <code>@0xbow-io/anon-rpc-rs-browser-extension-harness</code>
+              <code>@0xbow/anon-rpc-rs-browser-extension-harness</code>
             </a>
             . A service worker owns the harness, an offscreen document holds the null-origin sandbox, and the worker
             stays verified and running between popup opens.

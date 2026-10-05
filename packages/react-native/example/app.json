@@ -6,6 +6,6 @@
     "platforms": ["ios", "android", "web"],
     "ios": { "bundleIdentifier": "anonrpc.example" },
     "android": { "package": "anonrpc.example", "usesCleartextTraffic": true },
-    "plugins": ["@0xbow-io/anon-rpc-rs-react-native"]
+    "plugins": ["@0xbow/anon-rpc-rs-react-native"]
   }
 }

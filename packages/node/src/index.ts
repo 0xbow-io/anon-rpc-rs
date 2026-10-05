@@ -1,4 +1,4 @@
-// `@0xbow-io/anon-rpc-rs-node`: the browser harness's `AnonRpcWorker` API over the
+// `@0xbow/anon-rpc-rs-node`: the browser harness's `AnonRpcWorker` API over the
 // `anon-rpc` crate's embedded worker host and native Tor client.
 
 import { existsSync } from "node:fs";
@@ -38,12 +38,12 @@ function loadBinding(): typeof Binding {
   const name = platform();
   if (!PLATFORMS.includes(name)) {
     throw new Error(
-      `@0xbow-io/anon-rpc-rs-node has no native add-on for ${name}; supported platforms: ${PLATFORMS.join(", ")}`,
+      `@0xbow/anon-rpc-rs-node has no native add-on for ${name}; supported platforms: ${PLATFORMS.join(", ")}`,
     );
   }
   const require = createRequire(import.meta.url);
   const local = fileURLToPath(new URL(`../native/anon-rpc-node.${name}.node`, import.meta.url));
-  return require(existsSync(local) ? local : `@0xbow-io/anon-rpc-rs-node-${name}`);
+  return require(existsSync(local) ? local : `@0xbow/anon-rpc-rs-node-${name}`);
 }
 
 const binding = loadBinding();

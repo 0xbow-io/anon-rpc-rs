@@ -29,19 +29,19 @@ pub const MANIFESTS: &[&str] = &[
 
 /// The npm packages the workspace versions, besides the platform packages.
 const NPM_PACKAGES: &[&str] = &[
-    "@0xbow-io/anon-rpc-rs-browser-harness",
-    "@0xbow-io/anon-rpc-rs-browser-extension-harness",
-    "@0xbow-io/anon-rpc-rs-node",
-    "@0xbow-io/anon-rpc-rs-react-native",
+    "@0xbow/anon-rpc-rs-browser-harness",
+    "@0xbow/anon-rpc-rs-browser-extension-harness",
+    "@0xbow/anon-rpc-rs-node",
+    "@0xbow/anon-rpc-rs-react-native",
 ];
 
 /// The Node add-on's platform packages.
 const PLATFORM_PACKAGES: &[&str] = &[
-    "@0xbow-io/anon-rpc-rs-node-darwin-arm64",
-    "@0xbow-io/anon-rpc-rs-node-darwin-x64",
-    "@0xbow-io/anon-rpc-rs-node-linux-x64-gnu",
-    "@0xbow-io/anon-rpc-rs-node-linux-arm64-gnu",
-    "@0xbow-io/anon-rpc-rs-node-win32-x64-msvc",
+    "@0xbow/anon-rpc-rs-node-darwin-arm64",
+    "@0xbow/anon-rpc-rs-node-darwin-x64",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc",
 ];
 
 /// The Dart package the workspace versions.
@@ -126,18 +126,18 @@ mod tests {
     #[test]
     fn rewrites_only_the_workspace_packages_versions() {
         let lock = r#"{
-  "name": "@0xbow-io/anon-rpc-rs-react-native",
+  "name": "@0xbow/anon-rpc-rs-react-native",
   "version": "0.1.0",
   "packages": {
     "": {
-      "name": "@0xbow-io/anon-rpc-rs-react-native",
+      "name": "@0xbow/anon-rpc-rs-react-native",
       "version": "0.1.0",
       "dependencies": {
-        "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
+        "@0xbow/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
       }
     },
     "../../impl/browser-harness": {
-      "name": "@0xbow-io/anon-rpc-rs-browser-harness",
+      "name": "@0xbow/anon-rpc-rs-browser-harness",
       "version": "0.1.0",
       "dependencies": {
         "@kpstreams/webrtc-client": "^0.2.1"
@@ -156,27 +156,27 @@ mod tests {
     #[test]
     fn rewrites_an_exact_dependency_on_a_harness_and_keeps_a_range() {
         let manifest = r#"{
-  "name": "@0xbow-io/anon-rpc-rs-browser-extension-harness",
+  "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
   "version": "0.1.0",
   "dependencies": {
-    "@0xbow-io/anon-rpc-rs-browser-harness": "0.1.0"
+    "@0xbow/anon-rpc-rs-browser-harness": "0.1.0"
   }
 }
 "#;
         let out = rewrite("package.json", manifest, "1.2.3").unwrap();
         assert_eq!(out, manifest.replace("0.1.0", "1.2.3"));
-        let site = "{\n  \"name\": \"anon-rpc-site\",\n  \"version\": \"0.0.0\",\n  \"dependencies\": {\n    \"@0xbow-io/anon-rpc-rs-browser-harness\": \"*\"\n  }\n}\n";
+        let site = "{\n  \"name\": \"anon-rpc-site\",\n  \"version\": \"0.0.0\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"*\"\n  }\n}\n";
         assert!(rewrite("package.json", site, "1.2.3").is_err());
     }
 
     #[test]
     fn rewrites_the_platform_packages_and_the_dependencies_on_them() {
         let manifest = r#"{
-  "name": "@0xbow-io/anon-rpc-rs-node",
+  "name": "@0xbow/anon-rpc-rs-node",
   "version": "0.1.0",
   "optionalDependencies": {
-    "@0xbow-io/anon-rpc-rs-node-darwin-arm64": "0.1.0",
-    "@0xbow-io/anon-rpc-rs-node-win32-x64-msvc": "0.1.0"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "0.1.0",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "0.1.0"
   },
   "devDependencies": {
     "typescript": "^5.6.0"
@@ -185,7 +185,7 @@ mod tests {
 "#;
         let out = rewrite("package.json", manifest, "1.2.3").unwrap();
         assert_eq!(out, manifest.replace("0.1.0", "1.2.3"));
-        let platform = "{\n  \"name\": \"@0xbow-io/anon-rpc-rs-node-linux-x64-gnu\",\n  \"version\": \"0.1.0\",\n  \"os\": [\"linux\"]\n}\n";
+        let platform = "{\n  \"name\": \"@0xbow/anon-rpc-rs-node-linux-x64-gnu\",\n  \"version\": \"0.1.0\",\n  \"os\": [\"linux\"]\n}\n";
         assert_eq!(
             rewrite("package.json", platform, "1.2.3").unwrap(),
             platform.replace("0.1.0", "1.2.3")

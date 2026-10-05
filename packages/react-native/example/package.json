@@ -7,8 +7,8 @@
     "check": "node check.mjs"
   },
   "dependencies": {
-    "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../../impl/browser-harness",
-    "@0xbow-io/anon-rpc-rs-react-native": "file:..",
+    "@0xbow/anon-rpc-rs-browser-harness": "file:../../../impl/browser-harness",
+    "@0xbow/anon-rpc-rs-react-native": "file:..",
     "expo": "57.0.25",
     "react": "19.2.3",
     "react-dom": "19.2.3",

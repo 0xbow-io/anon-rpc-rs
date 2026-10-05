@@ -10,7 +10,7 @@
     "test": "node test/run.mjs"
   },
   "dependencies": {
-    "@0xbow-io/anon-rpc-rs-browser-extension-harness": "*"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "*"
   },
   "devDependencies": {
     "@noble/hashes": "^2.4.0",

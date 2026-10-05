@@ -9,7 +9,7 @@ switch networks.
 
 Your app sets up that sandbox and communicates with the worker inside it.
 You can implement that yourself, or use
-`@0xbow-io/anon-rpc-rs-browser-harness`, a library that runs inside your app.
+`@0xbow/anon-rpc-rs-browser-harness`, a library that runs inside your app.
 
 To implement the sandbox yourself, follow the [specification](../SPEC.md).
 To use the harness, read on.
@@ -30,7 +30,7 @@ npm install @0xbow-io/anon-rpc-rs-browser-harness
 The package runs in browsers only: the sandbox is a null-origin iframe, and
 the built-in [KPS](https://ethereum.github.io/kps/) transport runs over
 WebRTC. For a Manifest V3 browser extension, use
-[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../impl/browser-extension-harness/).
+[`@0xbow/anon-rpc-rs-browser-extension-harness`](../impl/browser-extension-harness/).
 For native apps, see [Native platforms](#native-platforms).
 
 ## Quick start
@@ -38,7 +38,7 @@ For native apps, see [Native platforms](#native-platforms).
 <!--WORKER_PICKER:START-->
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.
@@ -130,7 +130,7 @@ the worker can't be started or has failed:
   you carries the network-defined `code`:
 
 ```ts
-import { RpcError } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import { RpcError } from "@0xbow/anon-rpc-rs-browser-harness";
 
 try {
   await worker.ready;
@@ -194,7 +194,7 @@ networks you can reach.
   errors).
 - [Adopters](../adopters.json5): the anonymizing
   networks and reference workers live on mainnet today, with the specifier address for each.
-- [`@0xbow-io/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
+- [`@0xbow/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
   the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the
   other side of this contract.

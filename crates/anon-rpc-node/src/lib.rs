@@ -1,4 +1,4 @@
-//! The Node-API add-on behind `@0xbow-io/anon-rpc-rs-node`: `anon-rpc` workers for the
+//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers for the
 //! package's JavaScript facade, which owns the public API.
 //!
 //! A failure rejects with an `Error` whose message is a wire `Failure`, which

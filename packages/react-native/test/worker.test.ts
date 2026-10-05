@@ -48,7 +48,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   },
 }));
 
-import { AnonRpcWorker, ErrorCode, RpcError } from "@0xbow-io/anon-rpc-rs-react-native";
+import { AnonRpcWorker, ErrorCode, RpcError } from "@0xbow/anon-rpc-rs-react-native";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 

@@ -18,7 +18,7 @@
 // called, the bundle was re-fetched and re-verified. If it was not, the
 // offscreen document handed back the worker it already had.
 
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-extension-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
 
 declare const chrome: {
   runtime: {

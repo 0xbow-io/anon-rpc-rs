@@ -1,5 +1,5 @@
 {
-  "name": "@0xbow-io/anon-rpc-rs-react-native",
+  "name": "@0xbow/anon-rpc-rs-react-native",
   "version": "0.4.0-alpha.1",
   "description": "anon-rpc for React Native: hash-pinned anon-client workers and native Tor behind a standard fetch, on iOS, Android, and web.",
   "license": "MIT",
@@ -51,7 +51,7 @@
     }
   },
   "dependencies": {
-    "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",

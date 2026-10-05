@@ -19,7 +19,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   },
 }));
 
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-react-native";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-react-native";
 import native from "../src/NativeAnonRpc";
 
 test("provider requests arrive through the module's device events", async () => {

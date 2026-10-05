@@ -2,7 +2,7 @@
 // vocs.config.ts) with the live demo as a client component.
 //
 // Note: Vite does NOT read tsconfig `paths`, so the typecheck-only mapping of
-// @0xbow-io/anon-rpc-rs-browser-harness to the harness SOURCE (tsconfig.json)
+// @0xbow/anon-rpc-rs-browser-harness to the harness SOURCE (tsconfig.json)
 // cannot leak into the bundle — the bundler resolves the real package
 // exports: the BUILT dist/host.js with its define-injected iframe/
 // worker-runtime sources. The site smoke test still verifies the built bundle

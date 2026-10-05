@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { suite, test } from "node:test";
 
-import { AnonRpcWorker, type RpcProvider } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker, type RpcProvider } from "@0xbow/anon-rpc-rs-node";
 
 import { temporaryDir, within } from "./support.ts";
 

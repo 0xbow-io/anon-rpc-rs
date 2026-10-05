@@ -7,6 +7,6 @@
     "platforms": ["ios", "android"],
     "ios": { "bundleIdentifier": "anonrpc.example" },
     "android": { "package": "anonrpc.example", "usesCleartextTraffic": true },
-    "plugins": ["@0xbow-io/anon-rpc-rs-react-native", "./fmt-cxx17.plugin.js"]
+    "plugins": ["@0xbow/anon-rpc-rs-react-native", "./fmt-cxx17.plugin.js"]
   }
 }

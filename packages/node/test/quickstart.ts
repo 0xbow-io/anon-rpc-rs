@@ -1,4 +1,4 @@
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
 
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.

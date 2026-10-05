@@ -1,4 +1,4 @@
-# @0xbow-io/anon-rpc-rs-browser-harness
+# @0xbow/anon-rpc-rs-browser-harness
 
 A browser harness for [anon-rpc](https://github.com/ethereum/anon-rpc),
 a standard that lets a wallet or application make **anonymized RPC requests**
@@ -38,7 +38,7 @@ npm install @0xbow-io/anon-rpc-rs-browser-harness
 ## Use
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 
 const worker = new AnonRpcWorker({
   // The IWorkerSpecifier contract identifying the anon-client by hash.
@@ -124,7 +124,7 @@ new AnonRpcWorker({ address, preExisting, iframeUrl: "/anon-rpc-iframe.html" });
 ```
 
 The page needs only the harness's own bootstrap script, which the package
-exports as `@0xbow-io/anon-rpc-rs-browser-harness/iframe-boot.js`
+exports as `@0xbow/anon-rpc-rs-browser-harness/iframe-boot.js`
 (`dist/iframe-boot.js`). Serve it from your own origin, here as
 `/anon-rpc-iframe.js`:
 
@@ -139,14 +139,14 @@ isolation boundary to a third party, so the harness rejects one.
 
 For MV3 browser extensions this is not optional and the page must additionally
 be declared in the manifest's `sandbox.pages`;
-[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
+[`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
 all of that.
 
 ## Notes
 
 - Browser-only: the isolation model is a null-origin iframe and the KPS
   transport runs over WebRTC. Node applications use
-  [`@0xbow-io/anon-rpc-rs-node`](../../packages/node/) instead.
+  [`@0xbow/anon-rpc-rs-node`](../../packages/node/) instead.
 - The worker-facing capability API (`anonRpcWorker`) and all conformance
   requirements are defined in the
   [specification](../../SPEC.md).

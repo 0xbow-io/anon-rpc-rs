@@ -1,7 +1,7 @@
 [package]
 name = "anon-rpc-node"
 version.workspace = true
-description = "The Node-API add-on of @0xbow-io/anon-rpc-rs-node"
+description = "The Node-API add-on of @0xbow/anon-rpc-rs-node"
 publish = false
 edition.workspace = true
 rust-version.workspace = true

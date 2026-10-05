@@ -2,7 +2,7 @@
 // user-supplied specifier contract and polls an address's ETH balance through
 // the sandboxed worker's anonymized fetch.
 
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 import { bundleHash, type LocalWorker, localAddress, localProvider } from "./local-worker";
 import { CUSTOM, LOCAL, PRESETS, type Preset, presetById, presetBySpecifier } from "./presets";
 
