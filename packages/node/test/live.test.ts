@@ -6,7 +6,7 @@ import { suite, test } from "node:test";
 
 import { AnonRpcWorker, type RpcProvider } from "@0xbow-io/anon-rpc-rs-node";
 
-import { temporaryDir } from "./support.ts";
+import { temporaryDir, within } from "./support.ts";
 
 const rpc = "https://ethereum-rpc.publicnode.com";
 const check = "https://check.torproject.org/api/ip";
@@ -27,7 +27,7 @@ suite("live", { skip: process.env.ANON_RPC_LIVE !== "1" }, () => {
     const dir = temporaryDir();
     const worker = AnonRpcWorker.tor({ stateDir: join(dir, "state"), cacheDir: join(dir, "cache") });
     try {
-      await worker.ready;
+      await within(worker.ready, 300_000, "Tor did not bootstrap within five minutes");
       const response = await worker.fetch(check);
       assert.equal(response.status, 200);
       assert.equal(response.url, check);

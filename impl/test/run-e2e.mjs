@@ -18,8 +18,15 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { chromium } from "playwright";
-import { listen } from "@kpstreams/server";
 import { build as esbuild } from "esbuild";
+
+// The KPS echo peer's QUIC library, @infisical/quic, publishes native builds
+// for Linux only.
+if (process.platform !== "linux") {
+  console.error("npm run test:e2e needs Linux; README.md shows how to run it in a container.");
+  process.exit(1);
+}
+const { listen } = await import("@kpstreams/server");
 
 const HERE = new URL(".", import.meta.url).pathname;
 const ROOT = new URL("..", import.meta.url).pathname;

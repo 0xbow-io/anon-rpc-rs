@@ -1,8 +1,6 @@
 //! The command line, its JSON errors and exit codes, and `upload-github`
 //! against a local bare repository.
 
-#![cfg(unix)]
-
 mod support;
 
 use std::{path::Path, process::Command};

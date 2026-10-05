@@ -9,7 +9,7 @@ members = [
     "crates/anon-rpc-wire",
     "xtask",
 ]
-exclude = ["third_party/arti-client"]
+exclude = ["third_party/arti-client", "third_party/saturating-time"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
 [patch.crates-io]
 arti-client = { path = "third_party/arti-client" }
+saturating-time = { path = "third_party/saturating-time" }
 
 # Arti parses and verifies the Tor directory in Rust. Unoptimized, a warm
 # bootstrap takes about ten times as long.

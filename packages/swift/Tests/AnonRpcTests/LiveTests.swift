@@ -4,7 +4,9 @@ import Testing
 
 /// Checks against the live Tor network and mainnet. Run with `ANON_RPC_LIVE=1`, or
 /// `TEST_RUNNER_ANON_RPC_LIVE=1` under `xcodebuild test`.
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["ANON_RPC_LIVE"] == "1"), .serialized)
+@Suite(
+    .enabled(if: ProcessInfo.processInfo.environment["ANON_RPC_LIVE"] == "1"), .serialized,
+    .timeLimit(.minutes(5)))
 struct LiveTests {
     static let worker = AnonRpcWorker.tor(config: temporaryConfig())
     static let check = URLRequest(url: URL(string: "https://check.torproject.org/api/ip")!)

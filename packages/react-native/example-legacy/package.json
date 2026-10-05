@@ -3,7 +3,9 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "prebuild": "expo prebuild --clean --no-install"
+    "prebuild": "expo prebuild --clean --no-install",
+    "android": "expo run:android",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "@0xbow-io/anon-rpc-rs-browser-harness": "file:../../../impl/browser-harness",
@@ -18,5 +20,9 @@
   },
   "overrides": {
     "uuid": "^14.0.2"
+  },
+  "version": "1.0.0",
+  "allowScripts": {
+    "fsevents@2.3.3": true
   }
 }
