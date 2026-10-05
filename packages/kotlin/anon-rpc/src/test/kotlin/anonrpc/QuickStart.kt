@@ -1,4 +1,4 @@
-package io.anonrpc
+package anonrpc
 
 import android.content.Context
 

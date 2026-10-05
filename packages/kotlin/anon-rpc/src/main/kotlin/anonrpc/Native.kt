@@ -1,7 +1,7 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.ErrorCode
-import io.anonrpc.generated.Native
+import anonrpc.generated.ErrorCode
+import anonrpc.generated.Native
 import java.util.concurrent.Executors
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resumeWithException

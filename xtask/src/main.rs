@@ -57,15 +57,15 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             wire::swift::render(),
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/ErrorCode.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/ErrorCode.kt",
             error_code::kotlin(),
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/Native.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/Native.kt",
             native,
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/Wire.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/Wire.kt",
             wire::kotlin::render(),
         ),
         (

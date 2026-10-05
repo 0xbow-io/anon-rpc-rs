@@ -1,6 +1,6 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.ErrorCode
+import anonrpc.generated.ErrorCode
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket

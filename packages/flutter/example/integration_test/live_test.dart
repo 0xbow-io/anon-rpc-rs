@@ -1,10 +1,10 @@
-// anon_rpc's live checks on a device or simulator: native Tor and the
+// anon_rpc_rs's live checks on a device or simulator: native Tor and the
 // passthrough worker from its specifier on mainnet.
 
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 

@@ -21,5 +21,5 @@ its JavaScript browser harness, and adds a native host written in Rust.
 - [packages/swift](packages/swift/): `AnonRpc`, the Swift package for iOS and macOS apps.
 - [packages/kotlin](packages/kotlin/): `io.0xbow:anon-rpc-rs`, the Android library.
 - [packages/react-native](packages/react-native/): `@0xbow-io/anon-rpc-rs-react-native`, the React Native and Expo module for iOS, Android, and web.
-- [packages/flutter](packages/flutter/): `anon_rpc`, the Dart package for Flutter apps on iOS, Android and macOS.
+- [packages/flutter](packages/flutter/): `anon_rpc_rs`, the Dart package for Flutter apps on iOS, Android and macOS.
 - [packages/node](packages/node/): `@0xbow-io/anon-rpc-rs-node`, the Node package.

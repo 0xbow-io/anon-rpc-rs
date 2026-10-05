@@ -16,7 +16,7 @@ if (project.extensions.findByName("kotlin") == null) {
 apply plugin: "com.facebook.react"
 
 android {
-  namespace "io.anonrpc.reactnative"
+  namespace "anonrpc.reactnative"
   compileSdkVersion safeExtGet("compileSdkVersion", 36)
 
   defaultConfig {
@@ -53,5 +53,5 @@ dependencies {
 react {
   jsRootDir = file("../src")
   libraryName = "AnonRpcSpec"
-  codegenJavaPackageName = "io.anonrpc.reactnative"
+  codegenJavaPackageName = "anonrpc.reactnative"
 }

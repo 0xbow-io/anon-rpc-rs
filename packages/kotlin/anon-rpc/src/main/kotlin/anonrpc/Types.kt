@@ -1,7 +1,7 @@
-package io.anonrpc
+package anonrpc
 
 import android.content.Context
-import io.anonrpc.generated.ErrorCode
+import anonrpc.generated.ErrorCode
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow

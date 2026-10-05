@@ -1,6 +1,6 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.ErrorCode
+import anonrpc.generated.ErrorCode
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -67,7 +67,7 @@ class AnonRpcWorkerTest {
         assertTrue(lines.size <= 32)
 
         // QuickStart.kt holds the same statements, indented inside a function.
-        val compiled = File("src/test/kotlin/io/anonrpc/QuickStart.kt").readText()
+        val compiled = File("src/test/kotlin/anonrpc/QuickStart.kt").readText()
         val body = compiled.substringAfter("(context: Context) {\n").lines().dropLast(2)
             .map { it.removePrefix("    ") }
         assertEquals(lines, body)

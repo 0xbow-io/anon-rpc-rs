@@ -18,7 +18,7 @@ import { createServer } from "node:http";
 
 const [platform, app, device] = process.argv.slice(2);
 const live = process.env.ANON_RPC_LIVE === "1";
-const bundleId = "io.anonrpc.example";
+const bundleId = "anonrpc.example";
 const fixture = (name) => readFileSync(new URL(`../../../crates/anon-rpc/src/tests/fixtures/${name}`, import.meta.url));
 const fixtures = Object.fromEntries(
   ["streaming-worker.js", "passthrough-worker.js", "header-echo-worker.js", "header-cases.json", "manifest.json"].map(

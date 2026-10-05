@@ -1,7 +1,7 @@
-package io.anonrpc
+package anonrpc
 
 import android.content.Context
-import io.anonrpc.generated.Native
+import anonrpc.generated.Native
 import java.io.Closeable
 import java.io.File
 import kotlinx.coroutines.CoroutineScope

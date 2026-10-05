@@ -1,5 +1,5 @@
 name: anon_rpc_example
-description: Runs anon_rpc's live checks on a device or simulator.
+description: Runs anon_rpc_rs's live checks on a device or simulator.
 publish_to: none
 version: 1.0.0+1
 
@@ -7,7 +7,7 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
-  anon_rpc:
+  anon_rpc_rs:
     path: ..
   flutter:
     sdk: flutter

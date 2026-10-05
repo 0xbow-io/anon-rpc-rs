@@ -1,6 +1,6 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.Native
+import anonrpc.generated.Native
 import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Call
 import okhttp3.EventListener

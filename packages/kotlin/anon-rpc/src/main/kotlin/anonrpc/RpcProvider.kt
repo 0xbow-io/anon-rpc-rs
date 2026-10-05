@@ -1,6 +1,6 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.Native
+import anonrpc.generated.Native
 
 /**
  * Reads a worker's specifier contract: an EIP-1193-shaped JSON-RPC provider,

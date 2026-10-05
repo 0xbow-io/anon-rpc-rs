@@ -1,6 +1,6 @@
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.Native
+import anonrpc.generated.Native
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean

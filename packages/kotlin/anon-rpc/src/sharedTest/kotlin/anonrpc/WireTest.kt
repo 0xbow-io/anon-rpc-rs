@@ -1,4 +1,4 @@
-package io.anonrpc
+package anonrpc
 
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray

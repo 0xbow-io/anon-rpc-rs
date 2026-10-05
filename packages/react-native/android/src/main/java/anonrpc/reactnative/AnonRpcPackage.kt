@@ -1,4 +1,4 @@
-package io.anonrpc.reactnative
+package anonrpc.reactnative
 
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule

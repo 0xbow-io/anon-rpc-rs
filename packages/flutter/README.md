@@ -1,4 +1,4 @@
-# anon_rpc for Flutter
+# anon_rpc_rs for Flutter
 
 Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally await `ready`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your app. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
@@ -20,7 +20,7 @@ Android builds also need the NDK that Flutter's Android toolchain uses. Then dep
 ```dart
 import 'dart:convert';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 
 Future<String> blockNumber() async {
   final worker = AnonRpcWorker(

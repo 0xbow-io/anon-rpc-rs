@@ -1,9 +1,9 @@
-package io.anonrpc
+package anonrpc
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.anonrpc.generated.ErrorCode
-import io.anonrpc.generated.Native
+import anonrpc.generated.ErrorCode
+import anonrpc.generated.Native
 import java.io.File
 import java.util.UUID
 import kotlin.concurrent.thread

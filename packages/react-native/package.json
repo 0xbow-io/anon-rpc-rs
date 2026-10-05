@@ -33,7 +33,7 @@
     "type": "modules",
     "jsSrcsDir": "src",
     "android": {
-      "javaPackageName": "io.anonrpc.reactnative"
+      "javaPackageName": "anonrpc.reactnative"
     },
     "ios": {
       "modulesProvider": {

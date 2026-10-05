@@ -3,9 +3,9 @@
 @file:JvmName("WireCodec")
 @file:OptIn(AnonRpcWireApi::class)
 
-package io.anonrpc
+package anonrpc
 
-import io.anonrpc.generated.ErrorCode
+import anonrpc.generated.ErrorCode
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
