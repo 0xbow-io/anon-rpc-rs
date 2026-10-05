@@ -9,6 +9,7 @@ mod error_code;
 mod ffi;
 mod fixtures;
 mod jni;
+mod notices;
 mod version;
 mod wire;
 
@@ -98,6 +99,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
     outputs.extend(built);
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
+    outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)?));
     for path in version::MANIFESTS {
@@ -143,6 +145,9 @@ fn generate(check: bool) -> Result<bool, String> {
         }
         if check {
             eprintln!("stale: {path} (run `cargo xtask generate`)");
+            if path == notices::PATH {
+                eprintln!("  {}", notices::STALE);
+            }
             current = false;
         } else {
             write(&file, &contents)?;
