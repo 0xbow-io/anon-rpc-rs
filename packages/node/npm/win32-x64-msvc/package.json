@@ -6,7 +6,8 @@
   ],
   "main": "anon-rpc-node.win32-x64-msvc.node",
   "files": [
-    "anon-rpc-node.win32-x64-msvc.node"
+    "anon-rpc-node.win32-x64-msvc.node",
+    "THIRD-PARTY-LICENSES.md"
   ],
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",

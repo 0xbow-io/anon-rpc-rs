@@ -22,7 +22,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD-PARTY-LICENSES.md"
   ],
   "napi": {
     "binaryName": "anon-rpc-node",

@@ -6,7 +6,8 @@
   ],
   "main": "anon-rpc-node.darwin-x64.node",
   "files": [
-    "anon-rpc-node.darwin-x64.node"
+    "anon-rpc-node.darwin-x64.node",
+    "THIRD-PARTY-LICENSES.md"
   ],
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",

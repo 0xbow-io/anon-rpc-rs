@@ -6,7 +6,8 @@
   ],
   "main": "anon-rpc-node.linux-arm64-gnu.node",
   "files": [
-    "anon-rpc-node.linux-arm64-gnu.node"
+    "anon-rpc-node.linux-arm64-gnu.node",
+    "THIRD-PARTY-LICENSES.md"
   ],
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",
