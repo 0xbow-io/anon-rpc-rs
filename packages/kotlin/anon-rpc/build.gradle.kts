@@ -38,7 +38,7 @@ val rustTargets: Map<String, String> =
         ?: supportedRustTargets
 
 android {
-    namespace = "io.anonrpc"
+    namespace = "anonrpc"
     compileSdk = 36
     ndkVersion = "29.0.14206865"
 
@@ -99,21 +99,29 @@ configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
         apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         // The library's own sources use its wire codec.
-        optIn.add("io.anonrpc.AnonRpcWireApi")
+        optIn.add("anonrpc.AnonRpcWireApi")
     }
 }
 
-// The release AAR as io.anonrpc:anon-rpc, which the React Native package
+// The release AAR as io.0xbow:anon-rpc-rs, which the React Native package
 // bundles: `publishReleasePublicationToBundleRepository` writes it to the
 // Maven repository directory `anonRpcRepository` names, at version
 // `anonRpcVersion`.
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "io.anonrpc"
-            artifactId = "anon-rpc"
+            groupId = "io.0xbow"
+            artifactId = "anon-rpc-rs"
             version = findProperty("anonRpcVersion") as String?
             afterEvaluate { from(components["release"]) }
+            pom {
+                licenses {
+                    license {
+                        name = "MIT License"
+                        url = "https://opensource.org/license/mit"
+                    }
+                }
+            }
         }
     }
     repositories {

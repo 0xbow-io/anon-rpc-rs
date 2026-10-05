@@ -4,8 +4,8 @@
 
 import 'dart:convert';
 
-import 'package:anon_rpc/anon_rpc.dart';
-import 'package:anon_rpc/src/wire.g.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
+import 'package:anon_rpc_rs/src/wire.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

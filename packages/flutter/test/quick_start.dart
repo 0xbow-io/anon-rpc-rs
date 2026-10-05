@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 
 Future<String> blockNumber() async {
   final worker = AnonRpcWorker(

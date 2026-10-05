@@ -1,15 +1,19 @@
 name: release
 
-# Builds the Node add-on and anon-rpc-specifier on each target's own runner,
-# tests them, and with `publish` releases them: the platform packages and
-# then the main package to GitHub Packages, and the CLI archives as GitHub
-# Release v<version>.
+# Builds an installable package for every lane on each target's own runner
+# and collects them, with a SHA256SUMS over them, as the `release` workflow
+# artifact: the Node packages, the React Native package, the two harnesses,
+# the Swift package, the Android library as a Maven repository, the
+# Flutter package with its native libraries prebuilt, and the
+# anon-rpc-specifier CLI for each target. With `publish`, they become the
+# assets of GitHub Release v<version>, the Cargo workspace's version.
+# Nothing goes to a package registry.
 
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the npm packages and create the GitHub Release
+        description: Create the GitHub Release
         type: boolean
         default: false
 
@@ -91,6 +95,8 @@ jobs:
           version=$(node -p 'require("./packages/node/package.json").version')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           cp packages/node/native/anon-rpc-node.${{ matrix.platform }}.node packages/node/npm/${{ matrix.platform }}/
+          cp THIRD-PARTY-LICENSES.md packages/node/
+          cp THIRD-PARTY-LICENSES.md packages/node/npm/${{ matrix.platform }}/
           mkdir -p dist-npm/platform dist-npm/main
           npm pack ./packages/node/npm/${{ matrix.platform }} --pack-destination dist-npm/platform
           npm pack ./packages/node --pack-destination dist-npm/main
@@ -100,13 +106,18 @@ jobs:
           cp dist-npm/platform/*.tgz dist-npm/main/*.tgz dist-install/
           node packages/node/scripts/check-install.mjs dist-install
 
+      - id: version
+        run: |
+          id=$(cargo pkgid -p anon-rpc-specifier)
+          echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
+
       - name: Archive the CLI
         run: |
-          name=anon-rpc-specifier-${{ steps.pack.outputs.version }}-${{ matrix.target }}
+          name=anon-rpc-rs-specifier-${{ steps.version.outputs.version }}-${{ matrix.target }}
           exe=""
           if [ "${{ runner.os }}" = Windows ]; then exe=.exe; fi
           mkdir -p "dist-cli/$name"
-          cp "target/${{ matrix.target }}/release/anon-rpc-specifier$exe" crates/anon-rpc-specifier/README.md LICENSE "dist-cli/$name/"
+          cp "target/${{ matrix.target }}/release/anon-rpc-specifier$exe" crates/anon-rpc-specifier/README.md LICENSE THIRD-PARTY-LICENSES.md "dist-cli/$name/"
           "dist-cli/$name/anon-rpc-specifier$exe" --version
           cd dist-cli
           if [ "${{ runner.os }}" = Windows ]; then
@@ -132,40 +143,315 @@ jobs:
           name: cli-${{ matrix.platform }}
           path: dist-cli/*
 
-  publish:
-    needs: build
-    if: inputs.publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      packages: write
+  # The Swift package, the React Native package's iOS SDK and the Flutter
+  # package's Apple libraries.
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1
 
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24.21.0
-          registry-url: https://npm.pkg.github.com
-          scope: "@0xbow-io"
+
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          key: apple
+
+      - id: version
+        run: |
+          id=$(cargo pkgid -p anon-rpc-c-abi)
+          echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
+
+      # Package.swift with the directory of every target it declares, and
+      # the xcframework of every slice build-xcframework.sh builds; describe
+      # fails if a target's directory is missing.
+      - name: Package the Swift SDK
+        run: |
+          packages/swift/build-xcframework.sh
+          name=anon-rpc-rs-swift-${{ steps.version.outputs.version }}
+          mkdir -p "dist/$name/Artifacts"
+          cp -R packages/swift/Package.swift packages/swift/Sources packages/swift/Tests packages/swift/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
+          cp -R packages/swift/Artifacts/AnonRpcC.xcframework "dist/$name/Artifacts/"
+          swift package --package-path "dist/$name" --scratch-path "$RUNNER_TEMP/swift-package" describe
+          cd dist
+          zip -qry "$name.zip" "$name"
+          rm -r "$name"
+
+      - run: npm --prefix packages/react-native run build:native -- ios
+
+      # The Flutter package's prebuilt libraries, for Flutter 3.47.5's
+      # minimum iOS and macOS versions.
+      - name: Build the Flutter package's Apple libraries
+        run: |
+          for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin; do
+            case $target in
+              *-apple-ios-sim | x86_64-apple-ios) sdk=iphonesimulator ;;
+              *-apple-ios) sdk=iphoneos ;;
+              *) sdk=macosx ;;
+            esac
+            SDKROOT=$(xcrun --sdk "$sdk" --show-sdk-path) \
+              cargo rustc --release --locked -p anon-rpc-c-abi --target "$target" --crate-type cdylib
+            mkdir -p "flutter-native/$target"
+            cp "target/$target/release/libanon_rpc_c_abi.dylib" "flutter-native/$target/"
+          done
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: swift
+          path: dist/*.zip
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: react-native-ios
+          path: packages/react-native/native
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: flutter-apple
+          path: flutter-native
+
+  # The Android library as a Maven repository, the React Native package's
+  # Android SDK and the Flutter package's Android libraries, for every ABI.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The NDK that the Kotlin SDK pins; the runner image carries other
+      # versions.
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
+
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          key: android
+
+      - uses: taiki-e/install-action@v2.87.21
+        with:
+          tool: cargo-ndk@4.1.2
+
+      - uses: gradle/actions/setup-gradle@v6.3.0
+        with:
+          gradle-version: "9.8.0"
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
+
+      - id: version
+        run: |
+          id=$(cargo pkgid -p anon-rpc-c-abi)
+          echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
+
+      # The Maven repository directory that the bundle task writes.
+      - name: Package the Android library
+        run: |
+          name=anon-rpc-rs-android-maven-${{ steps.version.outputs.version }}
+          gradle -p packages/kotlin :anon-rpc:publishReleasePublicationToBundleRepository \
+            -PanonRpcVersion="${{ steps.version.outputs.version }}" -PanonRpcRepository="$PWD/dist/$name"
+          cp packages/kotlin/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
+          cd dist
+          zip -qr "$name.zip" "$name"
+          rm -r "$name"
+
+      - run: npm --prefix packages/react-native run build:native -- android
+
+      # The Flutter package's prebuilt libraries, for Flutter 3.47.5's
+      # minimum Android API level.
+      - name: Build the Flutter package's Android libraries
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            rustc --release --locked -p anon-rpc-c-abi --crate-type cdylib
+          for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            mkdir -p "flutter-native/$target"
+            cp "target/$target/release/libanon_rpc_c_abi.so" "flutter-native/$target/"
+          done
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: android-maven
+          path: dist/*.zip
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: react-native-android
+          path: packages/react-native/native
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: flutter-android
+          path: flutter-native
+
+  # The two harnesses and the React Native package, which depends on the
+  # browser harness by name and version.
+  javascript:
+    needs: [apple, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: impl/package-lock.json
+
+      - run: npm --prefix impl ci
+
+      - run: npm --prefix impl run build -w browser-harness -w browser-extension-harness
+
+      - run: |
+          mkdir dist
+          npm pack ./impl/browser-harness ./impl/browser-extension-harness --pack-destination dist
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: react-native-*
+          path: packages/react-native/native
+          merge-multiple: true
+
+      - run: |
+          node packages/react-native/scripts/pack.mjs
+          mv packages/react-native/*.tgz dist/
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: javascript
+          path: dist/*.tgz
+
+  flutter:
+    needs: [apple, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: flutter-*
+          path: flutter-native
+          merge-multiple: true
+
+      - name: Package the Flutter package
+        run: |
+          name=anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml)
+          mkdir -p "dist/$name"
+          cp -R packages/flutter/pubspec.yaml packages/flutter/lib packages/flutter/hook packages/flutter/README.md packages/flutter/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
+          cp -R flutter-native "dist/$name/native"
+          # The prebuilt library for each target the build hook supports.
+          for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin; do
+            case $target in
+              *-android*) library=libanon_rpc_c_abi.so ;;
+              *) library=libanon_rpc_c_abi.dylib ;;
+            esac
+            if [ ! -f "dist/$name/native/$target/$library" ]; then
+              echo "native/$target/$library is missing" >&2
+              exit 1
+            fi
+          done
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: flutter
+          path: dist/*.tar.gz
+
+  # Every asset, checked against the list a release carries, with their
+  # checksums.
+  assets:
+    needs: [build, apple, android, javascript, flutter]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.collect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
 
       - uses: actions/download-artifact@v8.0.1
         with:
           path: artifacts
 
-      - run: |
-          for package in artifacts/platform-*/*.tgz; do
-            npm publish "$package"
+      - id: collect
+        run: |
+          # The Cargo workspace's version, which every crate inherits.
+          workspace=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          npm_version() { node -p "require('./$1/package.json').version"; }
+          node=$(npm_version packages/node)
+          assets=(
+            "0xbow-anon-rpc-rs-node-$node.tgz"
+            "0xbow-anon-rpc-rs-react-native-$(npm_version packages/react-native).tgz"
+            "0xbow-anon-rpc-rs-browser-harness-$(npm_version impl/browser-harness).tgz"
+            "0xbow-anon-rpc-rs-browser-extension-harness-$(npm_version impl/browser-extension-harness).tgz"
+            "anon-rpc-rs-swift-$workspace.zip"
+            "anon-rpc-rs-android-maven-$workspace.zip"
+            "anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml).tar.gz"
+          )
+          for platform in darwin-arm64 darwin-x64 linux-x64-gnu linux-arm64-gnu win32-x64-msvc; do
+            assets+=("0xbow-anon-rpc-rs-node-$platform-$node.tgz")
           done
-          npm publish artifacts/main/*.tgz
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - run: |
-          version=$(node -p 'require("./packages/node/package.json").version')
+          # The targets of the build matrix.
+          for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            extension=tar.gz
+            if [ "$target" = x86_64-pc-windows-msvc ]; then extension=zip; fi
+            assets+=("anon-rpc-rs-specifier-$workspace-$target.$extension")
+          done
           mkdir release
-          cp artifacts/cli-*/* release/
+          missing=0
+          for asset in "${assets[@]}"; do
+            found=$(find artifacts -type f -name "$asset")
+            if [ -z "$found" ]; then
+              echo "$asset is missing" >&2
+              missing=1
+            else
+              cp "$found" release/
+            fi
+          done
+          if [ "$missing" = 1 ]; then exit 1; fi
           (cd release && sha256sum -- * > SHA256SUMS)
-          gh release create "v$version" release/* --title "v$version" --target "$GITHUB_SHA"
+          echo "tag=v$workspace" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  publish:
+    needs: assets
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: release
+          path: release
+
+      # A version with a pre-release part, such as 0.4.0-alpha.1, makes a
+      # pre-release, which GitHub never marks as the latest release.
+      - run: |
+          prerelease=()
+          if [[ $TAG == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --target "$GITHUB_SHA" "${prerelease[@]}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.assets.outputs.tag }}

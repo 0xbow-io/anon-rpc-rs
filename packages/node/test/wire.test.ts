@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { RpcError } from "@0xbow-io/anon-rpc-rs-node";
+import { RpcError } from "@0xbow/anon-rpc-rs-node";
 
 import { roundTrip } from "../dist/wire.g.js";
 import { bundleWorker, fixture } from "./support.ts";

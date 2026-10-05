@@ -12,7 +12,15 @@ With the Rust toolchain:
 cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
 ```
 
-Or download `anon-rpc-specifier-<version>-<target>.tar.gz` (`.zip` on Windows) from the repository's `v<version>` release, check it against the release's `SHA256SUMS`, and put the binary on your `PATH`. Release binaries exist for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (both glibc 2.28 or later), and `x86_64-pc-windows-msvc`.
+Or download the archive for your target from the repository's `v<version>` release, which needs an account with read access to the private repository, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`:
+
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-alpha.1-aarch64-apple-darwin.tar.gz'
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
+(cd vendor && shasum -a 256 --check --ignore-missing SHA256SUMS)
+```
+
+Release archives, `anon-rpc-rs-specifier-<version>-<target>.tar.gz` (`.zip` on Windows), exist for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (both glibc 2.28 or later), and `x86_64-pc-windows-msvc`.
 
 ## Trust model
 

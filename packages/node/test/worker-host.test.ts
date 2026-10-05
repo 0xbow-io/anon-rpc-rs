@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
-import { AnonRpcWorker, ErrorCode, RpcError, type RpcProvider } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker, ErrorCode, RpcError, type RpcProvider } from "@0xbow/anon-rpc-rs-node";
 import { createPublicClient, http } from "viem";
 
 import { abiStrings, bundleWorker, fixture, localServer, temporaryDir, within, workerHash } from "./support.ts";

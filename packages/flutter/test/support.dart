@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 
 /// A fixture of the anon-rpc crate's worker host tests.
 Uint8List fixture(String name) => File('../../crates/anon-rpc/src/tests/fixtures/$name').readAsBytesSync();

@@ -18,7 +18,7 @@
 // hands the same one back, so a reconnect costs a message rather than a
 // specifier read, a bundle fetch and a keccak verification.
 
-import type { LogEntry, RpcProvider, WorkerInit } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import type { LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {

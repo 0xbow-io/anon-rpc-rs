@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 import 'package:flutter/material.dart';
 
 void main() => runApp(const MaterialApp(home: TorCheck()));

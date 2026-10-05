@@ -46,7 +46,7 @@ fn kotlin_name(code: &str) -> String {
 pub fn kotlin() -> String {
     let mut out = format!(
         "{NOTICE}\n\n\
-         package io.anonrpc.generated\n\n\
+         package anonrpc.generated\n\n\
          /**\n \
          * Why an operation failed: an error code of the anon-rpc specification, §12.\n \
          *\n \

@@ -1,0 +1,228 @@
+package anonrpc
+
+import android.content.Context
+import anonrpc.generated.Native
+import java.io.Closeable
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/**
+ * An anon-rpc worker's `fetch` for Kotlin applications, backed by the Rust
+ * `anon-rpc` crate: Tor-anonymized from [tor], or served by a sandboxed
+ * worker bundle from the address or bundle constructors.
+ *
+ * Each Tor worker is its own isolation group: its requests never share a Tor
+ * circuit or an HTTP connection with another worker's.
+ */
+class AnonRpcWorker private constructor(
+    private val handle: Long,
+    /** The RPC provider of a worker started from its specifier, or 0. */
+    private val provider: Long = 0,
+) : Closeable {
+    /** Streamed request bodies still being sent. */
+    private val uploads = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private constructor(created: LongArray) : this(created[0], created[1])
+
+    /**
+     * Start a worker from its specifier contract and return at once, as the
+     * JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })`
+     * does. The worker reads the contract's `workerHash()` and
+     * `workerResolvers()` through [rpcProvider], fetches the bundle from the
+     * first resolver that serves bytes with that hash, and runs it in a
+     * sandbox; `ready` fails if none does. [config] reaches the worker as
+     * `anonRpcWorker.config`. Its own `fetch` refuses loopback and private
+     * networks unless [allowPrivateNetworks] is set. Throws `unsupported` for
+     * a malformed address or config.
+     */
+    @JvmOverloads
+    constructor(
+        address: String,
+        rpcProvider: RpcProvider,
+        storageDir: File,
+        config: AnonRpcValue? = null,
+        allowPrivateNetworks: Boolean = false,
+    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks))
+
+    /** The address constructor, with storage in the app's no-backup directory. */
+    @JvmOverloads
+    constructor(
+        context: Context,
+        address: String,
+        rpcProvider: RpcProvider,
+        config: AnonRpcValue? = null,
+        allowPrivateNetworks: Boolean = false,
+    ) : this(address, rpcProvider, defaultStorage(context), config, allowPrivateNetworks)
+
+    /**
+     * Start a worker from [bundle], whose keccak256 hash is its identity, and
+     * return at once. The options are those of the address constructor.
+     */
+    @JvmOverloads
+    constructor(
+        bundle: ByteArray,
+        storageDir: File,
+        config: AnonRpcValue? = null,
+        allowPrivateNetworks: Boolean = false,
+    ) : this(createFromBundle(bundle, storageDir, config, allowPrivateNetworks))
+
+    /** The bundle constructor, with storage in the app's no-backup directory. */
+    @JvmOverloads
+    constructor(
+        context: Context,
+        bundle: ByteArray,
+        config: AnonRpcValue? = null,
+        allowPrivateNetworks: Boolean = false,
+    ) : this(bundle, defaultStorage(context), config, allowPrivateNetworks)
+
+    companion object {
+        /** Start a worker over a native Tor client and begin bootstrapping in the background. Returns at once. */
+        @JvmStatic
+        fun tor(config: TorConfig): AnonRpcWorker {
+            check(Native.abiVersion() == Native.ABI_VERSION) {
+                "the anon-rpc native library does not match this package; rebuild it"
+            }
+            val json = TorInit(stateDir = config.stateDir.path, cacheDir = config.cacheDir.path).toWire()
+            val out = LongArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerTor(json, out, error), error)
+            return AnonRpcWorker(out[0])
+        }
+
+        private fun defaultStorage(context: Context) = File(context.noBackupFilesDir, "anon-rpc/worker-storage")
+
+        private fun createFromAddress(
+            address: String,
+            rpcProvider: RpcProvider,
+            storageDir: File,
+            config: AnonRpcValue?,
+            allowPrivateNetworks: Boolean,
+        ): LongArray {
+            val init = SpecifierInit(address, config, storageDir.path, allowPrivateNetworks).toWire()
+            val out = LongArray(2)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerNew(init, out, error), error)
+            serve(rpcProvider, out[1])
+            return out
+        }
+
+        private fun createFromBundle(
+            bundle: ByteArray,
+            storageDir: File,
+            config: AnonRpcValue?,
+            allowPrivateNetworks: Boolean,
+        ): LongArray {
+            val init = WorkerSettings(config, storageDir.path, allowPrivateNetworks).toWire()
+            val out = LongArray(2)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerFromBundle(bundle, init, out, error), error)
+            return out
+        }
+    }
+
+    /** Wait until the worker is ready for traffic. After a failure every caller receives the same error. */
+    suspend fun ready() {
+        runOperation { Native.workerReady(handle, it) }
+    }
+
+    /**
+     * Send [request] over Tor and return once the response headers arrive, with
+     * a body that streams the rest. Cancelling the coroutine cancels the transfer.
+     */
+    suspend fun fetch(request: AnonRpcRequest, redirect: Redirect = Redirect.FOLLOW): AnonRpcResponse {
+        val body = request.body
+        val started = when (body) {
+            null -> start(request.method, request.url, request.headers, redirect, Native.BODY_NONE, null)
+            is AnonRpcRequest.Body.Bytes ->
+                start(request.method, request.url, request.headers, redirect, Native.BODY_BYTES, body.bytes)
+            is AnonRpcRequest.Body.Stream ->
+                start(request.method, request.url, request.headers, redirect, Native.BODY_STREAM, null)
+        }
+        val upload = (body as? AnonRpcRequest.Body.Stream)?.let { upload(it.chunks, started.requestBody) }
+        try {
+            val json = blocking(
+                cancel = { Native.operationCancel(started.operation) },
+                release = { json -> Native.bodyFree(ResponseHead.fromWire(json).body) },
+            ) { waitFor(started.operation) }
+            return AnonRpcResponse.parse(json, request.url, this)
+        } catch (error: Throwable) {
+            upload?.cancel()
+            throw error
+        } finally {
+            Native.operationFree(started.operation)
+        }
+    }
+
+    /**
+     * The next log entry, waiting for one if none is retained. Cancelling the
+     * coroutine consumes no entry. After the worker fails or closes, retained
+     * entries are still delivered; then this throws.
+     */
+    suspend fun acceptLog(): LogEntry = LogEntry.fromWire(runOperation { Native.workerAcceptLog(handle, it) })
+
+    /**
+     * Close the worker: no new fetches are admitted, and in-flight fetches and
+     * unread response bodies fail with `closed`. Closing twice has no further effect.
+     */
+    override fun close() {
+        Native.workerClose(handle)
+        uploads.cancel()
+    }
+
+    /**
+     * An OkHttp client that sends every call through this worker. The worker's
+     * redirect mode applies; OkHttp's redirect, retry, cookie, cache and
+     * connection settings do not.
+     */
+    fun okHttpClient(): OkHttpClient = workerClient(this)
+
+    protected fun finalize() {
+        Native.workerFree(handle)
+        if (provider != 0L) Native.providerFree(provider)
+    }
+
+    internal class Started(val operation: Long, val requestBody: Long)
+
+    /** Start a fetch with a body of [kind]; the caller writes a streamed body. */
+    internal fun start(
+        method: String,
+        url: String,
+        headers: List<Pair<String, String>>,
+        redirect: Redirect,
+        kind: Int,
+        bytes: ByteArray?,
+    ): Started {
+        val head = RequestHead(method, url, headers, redirect).toWire()
+        val out = LongArray(2)
+        val error = arrayOfNulls<ByteArray>(1)
+        checkStatus(Native.workerFetch(handle, head, kind, bytes, out, error), error)
+        return Started(operation = out[0], requestBody = out[1])
+    }
+
+    /** Send [chunks] as the request body [requestBody], then free it. */
+    private fun upload(chunks: Flow<ByteArray>, requestBody: Long): Job = uploads.launch {
+        try {
+            chunks.collect { chunk ->
+                blocking(cancel = {}) { writeRequestBody(requestBody, chunk, 0, chunk.size) }
+            }
+            Native.requestBodyFinish(requestBody)
+        } catch (_: Throwable) {
+            // The fetch reports the failure: an unfinished body fails it.
+        } finally {
+            Native.requestBodyFree(requestBody)
+        }
+    }
+}
+
+/** Block until the request takes [length] bytes of [data] from [offset]. */
+internal fun writeRequestBody(requestBody: Long, data: ByteArray, offset: Int, length: Int) {
+    val error = arrayOfNulls<ByteArray>(1)
+    checkStatus(Native.requestBodyWrite(requestBody, data, offset, length, error), error)
+}

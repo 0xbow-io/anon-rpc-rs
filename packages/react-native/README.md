@@ -1,4 +1,4 @@
-# @0xbow-io/anon-rpc-rs-react-native
+# @0xbow/anon-rpc-rs-react-native
 
 Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client with `AnonRpcWorker.tor()`. On web, the same import is the browser harness itself.
 
@@ -6,24 +6,65 @@ Requires React Native 0.81 or later, on the New Architecture, where the module i
 
 ## Setup
 
-The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
+The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
-```ini
-@0xbow-io:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.1.tgz'
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
 ```
 
-1. Add `@0xbow-io/anon-rpc-rs-react-native` to the app, and its config plugin to `app.json`: `"plugins": ["@0xbow-io/anon-rpc-rs-react-native"]`.
+Then depend on the package's tarball, and resolve its browser harness dependency from the browser harness's tarball with the override field your package manager reads. npm and Bun read `overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.1.tgz"
+  },
+  "overrides": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
+```
+
+pnpm reads it under `pnpm.overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.1.tgz"
+  },
+  "pnpm": {
+    "overrides": {
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    }
+  }
+}
+```
+
+Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolutions`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.1.tgz"
+  },
+  "resolutions": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
+```
+
+1. Add the dependency above to the app, and the package's config plugin to `app.json`: `"plugins": ["@0xbow/anon-rpc-rs-react-native"]`.
 2. Run `npx expo prebuild`, then build as usual.
 
-The package carries the Swift and Kotlin SDKs prebuilt, so an app build needs no Rust toolchain, on EAS Build as on your own machine. The config plugin adds the bundled `AnonRpc` pod to the Podfile; an app without Expo adds `pod 'AnonRpc', :path => '../node_modules/@0xbow-io/anon-rpc-rs-react-native/native/ios'` itself. On Android the module adds the bundled Maven repository, which holds `io.anonrpc:anon-rpc`, to every Gradle project of the app.
+The package carries the Swift and Kotlin SDKs prebuilt, so an app build needs no Rust toolchain, on EAS Build as on your own machine. The config plugin adds the bundled `AnonRpc` pod to the Podfile; an app without Expo adds `pod 'AnonRpc', :path => '../node_modules/@0xbow/anon-rpc-rs-react-native/native/ios'` itself. On Android the module adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to every Gradle project of the app.
 
 Inside this repository, build the bundled SDKs from source first with `npm --prefix packages/react-native run build:native`, which needs Xcode and the Rust iOS targets as [`packages/swift`](../swift/) describes, and the Android NDK, `cargo-ndk`, and the Rust Android targets as [`packages/kotlin`](../kotlin/) describes. `ANON_RPC_ABIS=x86_64` limits the Android build to the ABIs it names.
 
 ## Quick start
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-react-native";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-react-native";
 
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.
@@ -78,7 +119,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow-io/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

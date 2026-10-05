@@ -20,7 +20,7 @@
     // dist/, which may not exist yet). The bundler still resolves the real
     // package exports at build time.
     "paths": {
-      "@0xbow-io/anon-rpc-rs-browser-harness": ["../browser-harness/src/host/index.ts"]
+      "@0xbow/anon-rpc-rs-browser-harness": ["../browser-harness/src/host/index.ts"]
     }
   },
   "include": ["src"]

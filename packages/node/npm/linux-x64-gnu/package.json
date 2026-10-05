@@ -1,12 +1,13 @@
 {
-  "name": "@0xbow-io/anon-rpc-rs-node-linux-x64-gnu",
-  "version": "0.1.0",
+  "name": "@0xbow/anon-rpc-rs-node-linux-x64-gnu",
+  "version": "0.4.0-alpha.1",
   "cpu": [
     "x64"
   ],
   "main": "anon-rpc-node.linux-x64-gnu.node",
   "files": [
-    "anon-rpc-node.linux-x64-gnu.node"
+    "anon-rpc-node.linux-x64-gnu.node",
+    "THIRD-PARTY-LICENSES.md"
   ],
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",
@@ -17,9 +18,6 @@
     "type": "git",
     "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
     "directory": "packages/node"
-  },
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
   },
   "os": [
     "linux"

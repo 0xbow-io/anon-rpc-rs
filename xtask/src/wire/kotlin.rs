@@ -1,4 +1,4 @@
-//! `io/anonrpc/Wire.kt`: the wire's types and their codecs over `org.json`
+//! `anonrpc/Wire.kt`: the wire's types and their codecs over `org.json`
 //! trees. The codecs are opt-in API, `@AnonRpcWireApi`, for the React
 //! Native module; applications see only the public types.
 
@@ -13,8 +13,8 @@ pub fn render() -> String {
         "// {NOTICE}\n\n\
          @file:JvmName(\"WireCodec\")\n\
          @file:OptIn(AnonRpcWireApi::class)\n\n\
-         package io.anonrpc\n\n\
-         import io.anonrpc.generated.ErrorCode\n\
+         package anonrpc\n\n\
+         import anonrpc.generated.ErrorCode\n\
          import okio.ByteString.Companion.decodeBase64\n\
          import okio.ByteString.Companion.toByteString\n\
          import org.json.JSONArray\n\

@@ -18,6 +18,29 @@ pub const COPIES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The repository's licence, which each package below carries unchanged.
+const LICENSE: &str = "LICENSE";
+
+/// Each package's copy of the repository's licence.
+pub const LICENSES: &[&str] = &[
+    "crates/anon-rpc/LICENSE",
+    "packages/flutter/LICENSE",
+    "packages/kotlin/LICENSE",
+    "packages/node/LICENSE",
+    "packages/node/npm/darwin-arm64/LICENSE",
+    "packages/node/npm/darwin-x64/LICENSE",
+    "packages/node/npm/linux-arm64-gnu/LICENSE",
+    "packages/node/npm/linux-x64-gnu/LICENSE",
+    "packages/node/npm/win32-x64-msvc/LICENSE",
+    "packages/react-native/LICENSE",
+    "packages/swift/LICENSE",
+];
+
+/// The repository's licence, byte for byte.
+pub fn license(root: &Path) -> Result<String, String> {
+    fs::read_to_string(root.join(LICENSE)).map_err(|e| format!("read {LICENSE}: {e}"))
+}
+
 /// The copy of `source`: its contents under a notice naming it.
 pub fn copy(root: &Path, source: &str) -> Result<String, String> {
     let contents =

@@ -2,11 +2,40 @@
 
 Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-The Android library module `anon-rpc` (Maven coordinates `io.anonrpc:anon-rpc`) supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`) supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+
+## Install
+
+The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
+
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.1.zip'
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.1.zip -d vendor
+```
+
+Then add the directory to your build's repositories and depend on the library:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.1") }
+    }
+}
+```
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.1")
+}
+```
 
 ## Build the native libraries
 
-Gradle builds the native libraries from this repository with [`cargo ndk`](https://github.com/bbqsrc/cargo-ndk), so a build needs:
+In a checkout of this repository, Gradle builds the native libraries from this repository with [`cargo ndk`](https://github.com/bbqsrc/cargo-ndk), so a build needs:
 
 - the Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
 - `cargo install cargo-ndk`

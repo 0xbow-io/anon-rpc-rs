@@ -2,6 +2,28 @@
 
 Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` gives an existing client the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process; `AnonRpcWorker::new` runs a hash-pinned worker bundle in an embedded sandbox instead.
 
+## Install
+
+The crate installs from the git tag of a release of this repository. The repository is private, so let Cargo fetch it with your git credentials:
+
+```toml
+# .cargo/config.toml
+[net]
+git-fetch-with-cli = true
+```
+
+Cargo ignores a dependency's `[patch]` section, so apply this repository's patched `arti-client` and `saturating-time`, from the same tag, in your own (see [Obsolete Tor software](#obsolete-tor-software) and [Windows](#windows)):
+
+```toml
+# Cargo.toml
+[dependencies]
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.1" }
+
+[patch.crates-io]
+arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.1" }
+saturating-time = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.1" }
+```
+
 ## Quick start
 
 ```rust,no_run
@@ -125,8 +147,8 @@ opt-level = 1
 
 When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
 
-That guarantee comes from a patched arti-client that this repository builds against. A dependent that pulls `anon-rpc` from crates.io links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). Keep the dependency current, or apply the same `[patch.crates-io]` entry this repository uses.
+That guarantee comes from a patched arti-client that this repository builds against. Without the `[patch.crates-io]` entry that [Install](#install) shows, a dependent links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)).
 
 ## Windows
 
-Windows counts `SystemTime` in 100 ns intervals, and saturating-time 0.5.0, which Arti uses to parse the Tor consensus, loops forever on a clock that coarse, so a Tor worker never becomes ready. This repository builds against a patched copy. A dependent that pulls `anon-rpc` from crates.io and runs on Windows needs the same `[patch.crates-io]` entry for `saturating-time`.
+Windows counts `SystemTime` in 100 ns intervals, and saturating-time 0.5.0, which Arti uses to parse the Tor consensus, loops forever on a clock that coarse, so a Tor worker never becomes ready. This repository builds against a patched copy, which a dependent that runs on Windows needs through the `[patch.crates-io]` entry for `saturating-time` that [Install](#install) shows.

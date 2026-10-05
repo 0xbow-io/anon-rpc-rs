@@ -43,12 +43,17 @@
 // sandboxed page must run exactly the code the harness's `srcdoc` path runs,
 // because the host half on the other side of the postMessage is identical. A
 // re-bundle could drift; a copy cannot.
+//
+// dist/THIRD-PARTY-LICENSES.md lists the npm packages the static bundles
+// inline: the offscreen script's inputs, and the browser harness with what
+// its own build records that iframe-boot.js inlines.
 
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+import { inlinedPackages, recorded, writeNotice } from "../third-party-licenses.mjs";
 
 const outdir = "dist";
 /** The directory an extension ends up with, name included. */
@@ -72,23 +77,22 @@ const common = {
 
 // The packaged offscreen document's script: fully bundled, because it is loaded
 // from a chrome-extension:// URL where bare specifiers do not resolve.
-await build({
+const { metafile: documentMeta } = await build({
   ...common,
   entryPoints: ["src/offscreen/document.ts"],
   outfile: `${staging}/offscreen.js`,
+  metafile: true,
 });
 
 // The sandboxed page's script, copied from the browser harness.
 const require = createRequire(import.meta.url);
-const bootSrc = resolve(
-  dirname(require.resolve("@0xbow-io/anon-rpc-rs-browser-harness/package.json")),
-  "dist/iframe-boot.js",
-);
+const bhDir = dirname(require.resolve("@0xbow/anon-rpc-rs-browser-harness/package.json"));
+const bootSrc = resolve(bhDir, "dist/iframe-boot.js");
 try {
   await stat(bootSrc);
 } catch {
   throw new Error(
-    `@0xbow-io/anon-rpc-rs-browser-harness has not been built (${bootSrc} is missing). ` +
+    `@0xbow/anon-rpc-rs-browser-harness has not been built (${bootSrc} is missing). ` +
       "Run `npm run build --workspaces` so its dist/iframe-boot.js exists.",
   );
 }
@@ -100,18 +104,21 @@ try {
 // another's host half. So the version being copied must be the version
 // declared.
 const bhPkg = JSON.parse(
-  await readFile(resolve(dirname(require.resolve("@0xbow-io/anon-rpc-rs-browser-harness/package.json")), "package.json"), "utf8"),
+  await readFile(resolve(bhDir, "package.json"), "utf8"),
 );
-const declared = JSON.parse(await readFile("package.json", "utf8")).dependencies["@0xbow-io/anon-rpc-rs-browser-harness"];
+const declared = JSON.parse(await readFile("package.json", "utf8")).dependencies["@0xbow/anon-rpc-rs-browser-harness"];
 if (declared !== bhPkg.version) {
   throw new Error(
-    `@0xbow-io/anon-rpc-rs-browser-harness is pinned to "${declared}" but ${bhPkg.version} is what this build ` +
+    `@0xbow/anon-rpc-rs-browser-harness is pinned to "${declared}" but ${bhPkg.version} is what this build ` +
       "would copy sandbox.js from. Update the pin in package.json to match, so the published " +
       "package's sandbox page and its offscreen entry come from the same harness.",
   );
 }
 
 await copyFile(bootSrc, `${staging}/sandbox.js`);
+writeNotice(`${outdir}/THIRD-PARTY-LICENSES.md`, [
+  ...new Set([...inlinedPackages(".", [documentMeta]), bhDir, ...recorded(bhDir, "dist/iframe-boot.js")]),
+]);
 
 // The two HTML pages.
 for (const f of await readdir(`static/${ASSET_DIR}`)) {

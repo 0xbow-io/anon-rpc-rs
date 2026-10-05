@@ -1,5 +1,5 @@
 //! `cargo xtask generate [--check]`: write, or check, every generated file,
-//! copied file and synced version.
+//! copied file, licence copy and synced version.
 
 #![forbid(unsafe_code)]
 
@@ -9,6 +9,7 @@ mod error_code;
 mod ffi;
 mod fixtures;
 mod jni;
+mod notices;
 mod version;
 mod wire;
 
@@ -57,15 +58,15 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             wire::swift::render(),
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/ErrorCode.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/ErrorCode.kt",
             error_code::kotlin(),
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/generated/Native.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/Native.kt",
             native,
         ),
         (
-            "packages/kotlin/anon-rpc/src/main/kotlin/io/anonrpc/Wire.kt",
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/Wire.kt",
             wire::kotlin::render(),
         ),
         (
@@ -98,10 +99,18 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
     outputs.extend(built);
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
+    outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)?));
     for path in version::MANIFESTS {
         outputs.push((path, version::synced(root, path)?));
+    }
+    for path in version::DOCS {
+        outputs.push((path, version::doc_synced(root, path)?));
+    }
+    let license = copies::license(root)?;
+    for path in copies::LICENSES {
+        outputs.push((path, license.clone()));
     }
     Ok(outputs)
 }
@@ -139,6 +148,9 @@ fn generate(check: bool) -> Result<bool, String> {
         }
         if check {
             eprintln!("stale: {path} (run `cargo xtask generate`)");
+            if path == notices::PATH {
+                eprintln!("  {}", notices::STALE);
+            }
             current = false;
         } else {
             write(&file, &contents)?;

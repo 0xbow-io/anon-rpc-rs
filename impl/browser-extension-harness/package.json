@@ -1,6 +1,6 @@
 {
-  "name": "@0xbow-io/anon-rpc-rs-browser-extension-harness",
-  "version": "0.3.2",
+  "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
+  "version": "0.4.0-alpha.1",
   "description": "anon-rpc harness for MV3 browser extensions: runs a hash-pinned anon-client worker in a null-origin sandboxed page inside an offscreen document, and exposes an anonymized fetch from the service worker.",
   "license": "MIT",
   "type": "module",
@@ -48,11 +48,9 @@
     "dist/offscreen.js.map",
     "dist/static",
     "dist/types",
+    "dist/THIRD-PARTY-LICENSES.md",
     "src"
   ],
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
@@ -60,7 +58,7 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@0xbow-io/anon-rpc-rs-browser-harness": "0.4.0"
+    "@0xbow/anon-rpc-rs-browser-harness": "0.4.0-alpha.1"
   },
   "devDependencies": {
     "@noble/hashes": "^2.4.0",

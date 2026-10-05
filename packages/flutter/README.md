@@ -1,12 +1,31 @@
-# anon_rpc for Flutter
+# anon_rpc_rs for Flutter
 
 Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally await `ready`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your app. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
 Requires Flutter 3.47 or later (Dart 3.13 or later).
 
+## Install
+
+The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and extract it into `vendor/`:
+
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz -C vendor
+```
+
+Then depend on it by path:
+
+```yaml
+dependencies:
+  anon_rpc_rs:
+    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.1
+```
+
 ## Build the native library
 
-The package's build hook compiles the C ABI crate for each target as a native asset, so a Flutter build needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for:
+The package's build hook bundles the C ABI library for each target as a native asset. A release's package carries the library prebuilt in `native/<rust target>/` for iOS devices and simulators, macOS, and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`), built for the minimums of Flutter 3.47.5: iOS 15.0, macOS 12.0, and Android API 24. An app that depends on it needs no Rust toolchain.
+
+In a checkout of this repository, the hook compiles the C ABI crate instead, so a Flutter build needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android
@@ -20,7 +39,7 @@ Android builds also need the NDK that Flutter's Android toolchain uses. Then dep
 ```dart
 import 'dart:convert';
 
-import 'package:anon_rpc/anon_rpc.dart';
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 
 Future<String> blockNumber() async {
   final worker = AnonRpcWorker(

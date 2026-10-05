@@ -12,7 +12,7 @@
 // harness makes that cheap — the offscreen document still has the booted worker
 // and hands the same one back.
 
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-extension-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
 
 declare const chrome: {
   runtime: {

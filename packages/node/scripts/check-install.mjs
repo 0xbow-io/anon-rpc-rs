@@ -25,7 +25,7 @@ writeFileSync(
   join(scratch, "check.mjs"),
   `import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-node";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
 
 const server = createServer((_request, response) => response.end("ok"));
 await new Promise((ready) => server.listen(0, "127.0.0.1", ready));

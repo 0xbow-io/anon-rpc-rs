@@ -20,7 +20,7 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@0xbow-io/anon-rpc-rs-react-native": [
+      "@0xbow/anon-rpc-rs-react-native": [
         "./src/index.ts"
       ]
     }

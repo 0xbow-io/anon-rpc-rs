@@ -1,6 +1,6 @@
 # Worker isolation outside the browser
 
-SPEC §6 requires a harness to run untrusted worker code with no ambient access to the host. A browser gets that from a Web Worker in a null-origin iframe. A native host has to build it. This note records what a Node prototype harness measured on the way to the design that `crates/anon-rpc` and `@0xbow-io/anon-rpc-rs-node` use today: the worker bundle runs in an embedded QuickJS interpreter whose only route out is the §7 capability API.
+SPEC §6 requires a harness to run untrusted worker code with no ambient access to the host. A browser gets that from a Web Worker in a null-origin iframe. A native host has to build it. This note records what a Node prototype harness measured on the way to the design that `crates/anon-rpc` and `@0xbow/anon-rpc-rs-node` use today: the worker bundle runs in an embedded QuickJS interpreter whose only route out is the §7 capability API.
 
 ## Node's permission model is not a boundary
 

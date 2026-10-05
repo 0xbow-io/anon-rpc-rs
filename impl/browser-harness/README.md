@@ -1,4 +1,4 @@
-# @0xbow-io/anon-rpc-rs-browser-harness
+# @0xbow/anon-rpc-rs-browser-harness
 
 A browser harness for [anon-rpc](https://github.com/ethereum/anon-rpc),
 a standard that lets a wallet or application make **anonymized RPC requests**
@@ -24,21 +24,26 @@ The harness:
 
 ## Install
 
-The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
-
-```ini
-@0xbow-io:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-npm install @0xbow-io/anon-rpc-rs-browser-harness
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+```
+
+Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
 ```
 
 ## Use
 
 ```ts
-import { AnonRpcWorker } from "@0xbow-io/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 
 const worker = new AnonRpcWorker({
   // The IWorkerSpecifier contract identifying the anon-client by hash.
@@ -124,7 +129,7 @@ new AnonRpcWorker({ address, preExisting, iframeUrl: "/anon-rpc-iframe.html" });
 ```
 
 The page needs only the harness's own bootstrap script, which the package
-exports as `@0xbow-io/anon-rpc-rs-browser-harness/iframe-boot.js`
+exports as `@0xbow/anon-rpc-rs-browser-harness/iframe-boot.js`
 (`dist/iframe-boot.js`). Serve it from your own origin, here as
 `/anon-rpc-iframe.js`:
 
@@ -139,14 +144,14 @@ isolation boundary to a third party, so the harness rejects one.
 
 For MV3 browser extensions this is not optional and the page must additionally
 be declared in the manifest's `sandbox.pages`;
-[`@0xbow-io/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
+[`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
 all of that.
 
 ## Notes
 
 - Browser-only: the isolation model is a null-origin iframe and the KPS
   transport runs over WebRTC. Node applications use
-  [`@0xbow-io/anon-rpc-rs-node`](../../packages/node/) instead.
+  [`@0xbow/anon-rpc-rs-node`](../../packages/node/) instead.
 - The worker-facing capability API (`anonRpcWorker`) and all conformance
   requirements are defined in the
   [specification](../../SPEC.md).

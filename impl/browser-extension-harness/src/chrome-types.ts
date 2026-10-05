@@ -36,7 +36,7 @@ export function chromeApi(): ChromeLike & { runtime: RuntimeApi } {
   const c = (globalThis as unknown as { chrome?: ChromeLike }).chrome;
   if (!c?.runtime) {
     throw new Error(
-      "@0xbow-io/anon-rpc-rs-browser-extension-harness must run in an extension context (chrome.runtime is missing)",
+      "@0xbow/anon-rpc-rs-browser-extension-harness must run in an extension context (chrome.runtime is missing)",
     );
   }
   return c as ChromeLike & { runtime: RuntimeApi };
