@@ -103,17 +103,25 @@ configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
     }
 }
 
-// The release AAR as io.anonrpc:anon-rpc, which the React Native package
+// The release AAR as io.0xbow:anon-rpc-rs, which the React Native package
 // bundles: `publishReleasePublicationToBundleRepository` writes it to the
 // Maven repository directory `anonRpcRepository` names, at version
 // `anonRpcVersion`.
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "io.anonrpc"
-            artifactId = "anon-rpc"
+            groupId = "io.0xbow"
+            artifactId = "anon-rpc-rs"
             version = findProperty("anonRpcVersion") as String?
             afterEvaluate { from(components["release"]) }
+            pom {
+                licenses {
+                    license {
+                        name = "MIT License"
+                        url = "https://opensource.org/license/mit"
+                    }
+                }
+            }
         }
     }
     repositories {

@@ -2,7 +2,7 @@
 # Builds the native SDKs this package bundles into native/: the AnonRpc pod
 # of packages/swift, with an xcframework for iOS devices and the arm64 and
 # x86_64 simulator, in native/ios, and the Kotlin SDK of packages/kotlin as
-# the Maven artifact io.anonrpc:anon-rpc in the repository native/android.
+# the Maven artifact io.0xbow:anon-rpc-rs in the repository native/android.
 # Pass ios or android to build one. ANON_RPC_ABIS, as "arm64-v8a,x86_64",
 # limits the Android ABIs.
 #

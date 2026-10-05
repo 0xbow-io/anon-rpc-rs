@@ -2,7 +2,7 @@
 
 Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-The Android library module `anon-rpc` (Maven coordinates `io.anonrpc:anon-rpc`) supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`) supports Android 6.0 (API 23) and later on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
 
 ## Build the native libraries
 

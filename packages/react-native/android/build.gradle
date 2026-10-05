@@ -1,5 +1,5 @@
 // The AnonRpc TurboModule over the Kotlin SDK of packages/kotlin, which this
-// package bundles as io.anonrpc:anon-rpc in the Maven repository
+// package bundles as io.0xbow:anon-rpc-rs in the Maven repository
 // native/android (scripts/build-native.sh).
 buildscript {
   ext.safeExtGet = { prop, fallback ->
@@ -46,7 +46,7 @@ def packageVersion = new groovy.json.JsonSlurper().parse(file("../package.json")
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "io.anonrpc:anon-rpc:${packageVersion}"
+  implementation "io.0xbow:anon-rpc-rs:${packageVersion}"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
 }
 
