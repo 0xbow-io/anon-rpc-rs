@@ -18,15 +18,52 @@ and a packaged page to load into it.
 
 ## Install
 
-The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
-
-```ini
-@0xbow-io:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-npm install @0xbow-io/anon-rpc-rs-browser-extension-harness
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz'
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+```
+
+Then depend on the package's tarball, and resolve its browser harness dependency from the browser harness's tarball with the override field your package manager reads. npm and Bun read `overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+  },
+  "overrides": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
+```
+
+pnpm reads it under `pnpm.overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+  },
+  "pnpm": {
+    "overrides": {
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    }
+  }
+}
+```
+
+Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolutions`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+  },
+  "resolutions": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
 ```
 
 Copy the packaged assets into your extension, **from your build script, not

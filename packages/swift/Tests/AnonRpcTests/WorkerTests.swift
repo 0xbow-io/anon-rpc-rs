@@ -62,7 +62,8 @@ func code(of error: any Error) -> ErrorCode? {
         .appendingPathComponent("../..")
     let readme = try String(
         contentsOf: package.appendingPathComponent("README.md"), encoding: .utf8)
-    let fence = try #require(readme.components(separatedBy: "```swift\n").dropFirst().first)
+    let quickStart = try #require(readme.components(separatedBy: "## Quick start\n").dropFirst().first)
+    let fence = try #require(quickStart.components(separatedBy: "```swift\n").dropFirst().first)
         .components(separatedBy: "```\n")[0]
     let lines = fence.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
     #expect(lines.count <= 32)

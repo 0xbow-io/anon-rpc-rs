@@ -24,15 +24,20 @@ The harness:
 
 ## Install
 
-The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
-
-```ini
-@0xbow-io:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-npm install @0xbow-io/anon-rpc-rs-browser-harness
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+```
+
+Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+  }
+}
 ```
 
 ## Use

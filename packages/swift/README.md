@@ -4,9 +4,27 @@ Anonymized HTTP for iOS and macOS applications. `AnonRpcWorker` gives Swift code
 
 Supports iOS 15 and later and macOS 13 and later. Requires Swift 6.
 
+## Install
+
+The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
+
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.1.zip'
+unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.1.zip -d vendor
+```
+
+Then add `vendor/anon-rpc-rs-swift-0.4.0-alpha.1` to your Xcode project as a local package and depend on the `AnonRpc` product, or depend on it from a `Package.swift`:
+
+```swift
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.1")],
+targets: [
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.1")]),
+]
+```
+
 ## Build the native library
 
-The package links `Artifacts/AnonRpcC.xcframework`, a static library built from this repository and not committed. Building it needs Xcode, the Rust toolchain that `rust-toolchain.toml` pins, and these Rust targets:
+In a checkout of this repository, the package links `Artifacts/AnonRpcC.xcframework`, a static library built from this repository and not committed. Building it needs Xcode, the Rust toolchain that `rust-toolchain.toml` pins, and these Rust targets:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin

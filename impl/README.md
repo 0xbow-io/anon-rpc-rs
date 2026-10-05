@@ -4,8 +4,8 @@ A working prototype of the [anon-rpc](../SPEC.md) harness and a conforming
 worker, as six npm workspaces:
 
 - [browser-harness/](browser-harness/): the wallet-side runtime (the §3.1
-  conformance target), published as
-  [`@0xbow-io/anon-rpc-rs-browser-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-harness).
+  conformance target), released as
+  `@0xbow/anon-rpc-rs-browser-harness`.
 - [passthrough-worker/](passthrough-worker/): the minimal template worker
   (the §3.2 conformance target): a pure fetch passthrough. **Copy that
   directory to write your own anon-client**; it deliberately copies the
@@ -16,8 +16,8 @@ worker, as six npm workspaces:
   wider capability surface (KPS routing, persistent storage) on top of the
   passthrough behavior.
 - [browser-extension-harness/](browser-extension-harness/): the browser
-  harness packaged for MV3 browser extensions, published as
-  [`@0xbow-io/anon-rpc-rs-browser-extension-harness`](https://github.com/0xbow-io/anon-rpc-rs/pkgs/npm/anon-rpc-rs-browser-extension-harness).
+  harness packaged for MV3 browser extensions, released as
+  `@0xbow/anon-rpc-rs-browser-extension-harness`.
 - [demo-extension/](demo-extension/): the balance-watcher demo built as an
   MV3 extension on that package.
 - [site/](site/): the Vocs documentation site, with a live

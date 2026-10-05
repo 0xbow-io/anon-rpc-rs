@@ -6,18 +6,66 @@ Requires Node 24 or later.
 
 ## Install
 
-The package is published to GitHub Packages. Point the `@0xbow-io` scope at it in your project's `.npmrc`, with a GitHub token that has the `read:packages` scope:
-
-```ini
-@0xbow-io:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+The package and its prebuilt add-ons are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download the package and all five platform packages into `vendor/`:
 
 ```sh
-npm install @0xbow-io/anon-rpc-rs-node
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
 ```
 
-The native add-on comes prebuilt in a platform package that npm installs alongside, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, including Linux with musl, importing the package throws an `Error` naming the platform.
+Then depend on the package's tarball, and resolve every platform package from its tarball with the override field your package manager reads. The package lists all five as optional dependencies, so a platform package left out of the overrides is looked up on the npm registry instead. npm and Bun read `overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.1.tgz"
+  },
+  "overrides": {
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.1.tgz"
+  }
+}
+```
+
+pnpm reads the same map under `pnpm.overrides`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.1.tgz"
+  },
+  "pnpm": {
+    "overrides": {
+      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.1.tgz",
+      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.1.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.1.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.1.tgz",
+      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.1.tgz"
+    }
+  }
+}
+```
+
+Yarn 4 reads it under `resolutions`, with `nodeLinker: node-modules` set in `.yarnrc.yml`:
+
+```json
+{
+  "dependencies": {
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.1.tgz"
+  },
+  "resolutions": {
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.1.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.1.tgz"
+  }
+}
+```
+
+The native add-on comes prebuilt in the platform package, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, including Linux with musl, importing the package throws an `Error` naming the platform.
 
 ## Quick start
 

@@ -4,6 +4,23 @@ Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` giv
 
 Requires Flutter 3.47 or later (Dart 3.13 or later).
 
+## Install
+
+The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and extract it into `vendor/`:
+
+```sh
+gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz -C vendor
+```
+
+Then depend on it by path:
+
+```yaml
+dependencies:
+  anon_rpc_rs:
+    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.1
+```
+
 ## Build the native library
 
 The package's build hook bundles the C ABI library for each target as a native asset. A release's package carries the library prebuilt in `native/<rust target>/` for iOS devices and simulators, macOS, and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`), built for the minimums of Flutter 3.47.5: iOS 15.0, macOS 12.0, and Android API 24. An app that depends on it needs no Rust toolchain.
