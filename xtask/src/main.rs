@@ -1,5 +1,5 @@
 //! `cargo xtask generate [--check]`: write, or check, every generated file,
-//! copied file and synced version.
+//! copied file, licence copy and synced version.
 
 #![forbid(unsafe_code)]
 
@@ -102,6 +102,10 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((ATTRIBUTES, attributes(root, &generated)?));
     for path in version::MANIFESTS {
         outputs.push((path, version::synced(root, path)?));
+    }
+    let license = copies::license(root)?;
+    for path in copies::LICENSES {
+        outputs.push((path, license.clone()));
     }
     Ok(outputs)
 }
