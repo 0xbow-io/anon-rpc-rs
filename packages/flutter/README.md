@@ -6,7 +6,9 @@ Requires Flutter 3.47 or later (Dart 3.13 or later).
 
 ## Build the native library
 
-The package's build hook compiles the C ABI crate for each target as a native asset, so a Flutter build needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for:
+The package's build hook bundles the C ABI library for each target as a native asset. A release's package carries the library prebuilt in `native/<rust target>/` for iOS devices and simulators, macOS, and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`), built for the minimums of Flutter 3.47.5: iOS 15.0, macOS 12.0, and Android API 24. An app that depends on it needs no Rust toolchain.
+
+In a checkout of this repository, the hook compiles the C ABI crate instead, so a Flutter build needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android

@@ -1,6 +1,8 @@
-// Builds the anon-rpc C ABI (crates/anon-rpc-c-abi) for the target with
-// cargo, and bundles it as the code asset the bindings load. Needs the Rust
-// toolchain with the target installed, and cargo-ndk for Android.
+// Bundles the anon-rpc C ABI (crates/anon-rpc-c-abi) for the target as the
+// code asset the bindings load: the prebuilt library at
+// native/<rust target>/ in a release's package, or else one built with
+// cargo, which needs the Rust toolchain with the target installed, and
+// cargo-ndk for Android.
 
 import 'dart:io';
 
@@ -11,8 +13,25 @@ void main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
     final code = input.config.code;
-    final root = input.packageRoot.resolve('../../');
     final (triple, file) = _target(code);
+    final rustTarget = code.targetOS == OS.android ? _androidRustTarget(triple) : triple;
+    void bundle(Uri library) => output.assets.code.add(
+      CodeAsset(
+        package: input.packageName,
+        name: 'src/bindings.g.dart',
+        linkMode: DynamicLoadingBundled(),
+        file: library,
+      ),
+    );
+
+    final prebuilt = input.packageRoot.resolve('native/$rustTarget/$file');
+    if (File.fromUri(prebuilt).existsSync()) {
+      bundle(prebuilt);
+      output.dependencies.add(prebuilt);
+      return;
+    }
+
+    final root = input.packageRoot.resolve('../../');
 
     // Building the shared library alone lets the release profile's LTO run,
     // which Cargo skips while the crate's rlib is built in the same step.
@@ -40,15 +59,7 @@ void main(List<String> args) async {
       throw Exception('cargo ${command.join(' ')} failed:\n${result.stderr}');
     }
 
-    final rustTarget = code.targetOS == OS.android ? _androidRustTarget(triple) : triple;
-    output.assets.code.add(
-      CodeAsset(
-        package: input.packageName,
-        name: 'src/bindings.g.dart',
-        linkMode: DynamicLoadingBundled(),
-        file: root.resolve('target/$rustTarget/release/$file'),
-      ),
-    );
+    bundle(root.resolve('target/$rustTarget/release/$file'));
     output.dependencies.addAll([
       root.resolve('Cargo.lock'),
       root.resolve('crates/anon-rpc/'),
