@@ -64,9 +64,6 @@
     "react-native": "0.86.3",
     "typescript": "^7.0.2"
   },
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
     "unrs-resolver@1.12.2": true

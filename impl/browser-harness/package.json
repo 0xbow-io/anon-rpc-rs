@@ -38,9 +38,6 @@
     "dist/THIRD-PARTY-LICENSES.md",
     "src"
   ],
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",

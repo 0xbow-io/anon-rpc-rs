@@ -19,9 +19,6 @@
     "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
     "directory": "packages/node"
   },
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "os": [
     "darwin"
   ]
