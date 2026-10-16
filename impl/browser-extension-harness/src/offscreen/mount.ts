@@ -143,7 +143,9 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         // constructed, and leaving it out meant a caller asking for a
         // different isolation document silently got a worker built with the
         // previous one.
-        const cacheKey = `${msg.address.toLowerCase()}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
+        // The chain is in it too: a worker booted without the check, or against
+        // another chain, is not the one this caller asked for.
+        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
         key = cacheKey;
         const hit = msg.reuse ? cache.get(cacheKey) : undefined;
         if (hit) {
@@ -158,6 +160,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
             config: msg.config,
             preExisting: { rpcProvider: provider },
             iframeUrl: msg.iframeUrl,
+            specifierChainId: msg.specifierChainId,
           });
           entry = { worker, refs: 1, ready: worker.ready };
           cache.set(cacheKey, entry);

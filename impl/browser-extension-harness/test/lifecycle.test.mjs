@@ -149,3 +149,22 @@ test("page mode: close during the asset check never constructs the worker", asyn
     env.restore();
   }
 });
+
+test("offscreen mode: the specifier chain reaches the offscreen document's boot", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({
+      address: "0x" + "11".repeat(20),
+      specifierChainId: 11155111,
+      preExisting: { rpcProvider },
+    });
+    await settle();
+    const boot = env.record.sent.find((m) => m.t === "boot");
+    assert.equal(boot?.specifierChainId, 11155111);
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+

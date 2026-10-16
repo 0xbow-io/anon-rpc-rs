@@ -70,6 +70,8 @@ export type ToOffscreen =
       address: string;
       config?: unknown;
       iframeUrl: string;
+      /** WorkerInit.specifierChainId: checked against the provider, which is on the far side. */
+      specifierChainId?: number;
       /**
        * Reuse an already-booted worker for the same address+config if the
        * offscreen document still has one. False re-boots from scratch, which

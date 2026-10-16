@@ -161,6 +161,7 @@ export class OffscreenWorker {
       t: "boot",
       address: init.address,
       config: init.config,
+      specifierChainId: init.specifierChainId,
       iframeUrl,
       reuse: init.reuse ?? true,
     });

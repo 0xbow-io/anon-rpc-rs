@@ -10,6 +10,9 @@ to exactly that version.
 
 Implements spec 0.3.2 (unchanged).
 
+- **Added: `specifierChainId` reaches the browser harness** in both modes,
+  and is part of the offscreen document's reuse key, so a worker booted
+  without the chain check, or for another chain, is not handed back.
 - **Fixed: `close()` during the extension's part of the boot.** Closing an
   `AnonRpcWorker` before its packaged-asset check finished went on to create
   the offscreen document and connect to it (Chromium), or to construct the

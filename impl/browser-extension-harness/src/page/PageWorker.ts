@@ -51,8 +51,8 @@ export class PageWorker {
       // anything else is §6's to reject, with §6's message.
       if (isOwnPage) await assertAssetPresent(iframeUrl, "sandboxed page");
       this.#closed.signal.throwIfAborted();
-      const { address, config, preExisting } = init;
-      return new BrowserHarnessWorker({ address, config, preExisting, iframeUrl });
+      const { address, config, preExisting, specifierChainId } = init;
+      return new BrowserHarnessWorker({ address, config, preExisting, iframeUrl, specifierChainId });
     })();
 
     this.ready = this.#inner.then((worker) => worker.ready);
