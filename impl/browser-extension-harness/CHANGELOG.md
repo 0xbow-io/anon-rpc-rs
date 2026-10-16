@@ -18,6 +18,10 @@ Implements spec 0.3.2 (unchanged).
   the offscreen document and connect to it (Chromium), or to construct the
   in-page worker and read the specifier (Firefox). Neither happens now, and
   `ready` rejects with "worker closed".
+- **Fixed: `close()` in the extension page (Firefox) tears down before it
+  returns.** Once the in-page worker existed, `close()` closed it a microtask
+  later, so its iframe was still in the document when the call returned. It
+  now closes the worker synchronously, as the browser harness does.
 - **Fixed: a POST caught by a close settles.** A request whose body was still
   being read when the worker closed or failed stayed pending forever; it now
   rejects with the failure.

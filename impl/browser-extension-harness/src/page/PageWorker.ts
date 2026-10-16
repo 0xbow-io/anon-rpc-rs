@@ -32,6 +32,8 @@ export class PageWorker {
   // closed before then is never constructed: constructing one starts its boot,
   // and the specifier read with it.
   #closed = new AbortController();
+  // The worker once constructed, so close() can reach it synchronously.
+  #worker?: BrowserHarnessWorker;
 
   /**
    * Takes the same init as the offscreen mode; `offscreenUrl` and `reuse` have
@@ -52,7 +54,8 @@ export class PageWorker {
       if (isOwnPage) await assertAssetPresent(iframeUrl, "sandboxed page");
       this.#closed.signal.throwIfAborted();
       const { address, config, preExisting, specifierChainId } = init;
-      return new BrowserHarnessWorker({ address, config, preExisting, iframeUrl, specifierChainId });
+      this.#worker = new BrowserHarnessWorker({ address, config, preExisting, iframeUrl, specifierChainId });
+      return this.#worker;
     })();
 
     this.ready = this.#inner.then((worker) => worker.ready);
@@ -70,12 +73,12 @@ export class PageWorker {
     return (await this.#inner).acceptLog(opts);
   }
 
-  /** Tears down the iframe and worker, or keeps them from being created. */
+  /**
+   * Tears down the iframe and worker before returning, as the browser harness
+   * does, or keeps them from being created if the asset check is still running.
+   */
   close(): void {
     this.#closed.abort(new Error("worker closed"));
-    void this.#inner.then(
-      (worker) => worker.close(),
-      () => {},
-    );
+    this.#worker?.close();
   }
 }

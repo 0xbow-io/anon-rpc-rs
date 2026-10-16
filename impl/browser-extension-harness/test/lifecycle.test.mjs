@@ -168,3 +168,49 @@ test("offscreen mode: the specifier chain reaches the offscreen document's boot"
   }
 });
 
+test("page mode: close() after the worker exists removes its iframe before returning", { timeout: 10_000 }, async () => {
+  // Every fetch answers "", so the bundle is the empty file and the asset
+  // check passes; the boot then waits on an iframe that never says ready.
+  const env = installChrome({ offscreen: false });
+  const word = (n) => n.toString(16).padStart(64, "0");
+  const url = Buffer.from("https://b.example/w.js").toString("hex");
+  const resolvers = "0x" + word(32) + word(1) + word(32) + word(url.length / 2) + url.padEnd(64, "0");
+  const EMPTY_KECCAK = "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470";
+  const frames = [];
+  let appended;
+  const append = new Promise((r) => (appended = r));
+  globalThis.document = {
+    createElement: () => {
+      const frame = { removed: false, style: {}, setAttribute() {}, contentWindow: { postMessage() {} } };
+      frame.remove = () => (frame.removed = true);
+      frames.push(frame);
+      return frame;
+    },
+    body: { appendChild: () => appended() },
+  };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  // The page the harness checks iframeUrl against (§6). Node gives a
+  // chrome-extension: URL the opaque origin "null", so that is its origin here.
+  globalThis.location = { href: ORIGIN, origin: new URL(ORIGIN).origin };
+  let worker;
+  try {
+    const rpcProvider = {
+      request: async ({ params }) => (params[0].data === "0x3898587d" ? EMPTY_KECCAK : resolvers),
+    };
+    worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await within(append, 2000);
+    worker.close();
+    assert.equal(frames.length, 1);
+    assert.equal(frames[0].removed, true, "removed before close() returned");
+    await assert.rejects(within(worker.ready), /worker closed/);
+  } finally {
+    // A close that has not finished by now (an assertion above failed) gets
+    // to finish before the fakes it uses are removed, so it releases its port.
+    worker?.close();
+    await settle();
+    delete globalThis.document;
+    delete globalThis.window;
+    delete globalThis.location;
+    env.restore();
+  }
+});
