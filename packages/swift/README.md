@@ -64,7 +64,7 @@ print(response.statusCode, String(decoding: data, as: UTF8.self))
 worker.close()  // fails anything still in flight with `closed`
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
 
 `data(for:)` returns the whole body. `bytes(for:)` returns once the response headers arrive, with an `AnonRpcWorker.Body` that yields `Data` chunks as they arrive. Cancelling the task cancels the transfer, and so does releasing a body before its end. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 

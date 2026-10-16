@@ -161,6 +161,30 @@ Practical notes:
   address (it persists across reloads); it can't read any other namespace.
 - To collect the worker's log entries, call `worker.acceptLog()` in a loop.
   From the first call, the harness stops echoing them to the console.
+- A specifier is read on the chain it is published on, which need not be
+  the chain your calls go to: Nox is published on Sepolia and carries
+  mainnet calls. Set `specifierChainId` (or build the init with
+  `knownWorkerInit`) and the harness checks `rpcProvider`'s `eth_chainId`
+  first, failing with a `SpecifierChainError` instead of reading the
+  address on the wrong chain.
+
+## Networks and runtimes
+
+Each published worker, and where it runs. A worker runs where its bundle's
+needs are met; the harness does not adapt one to a runtime that lacks them.
+
+| Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs | Runs | Not yet tested | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Not yet tested | Does not run (needs `Worker`) |
+| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Not yet tested | Does not run (needs `WebAssembly`) |
+
+Native packages run bundles in a QuickJS sandbox with no `WebAssembly` and
+no `Worker`, so these workers fail `ready` there rather than running
+partially. `AnonRpcWorker.tor()` on a native platform is Arti, a separate
+native Tor client: it is not the tor-js worker, and no package substitutes
+it for a worker you selected by address.
 
 ## Native platforms
 
