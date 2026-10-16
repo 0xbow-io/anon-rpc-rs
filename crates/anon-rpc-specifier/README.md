@@ -15,8 +15,8 @@ cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-sp
 Or download the archive for your target from the repository's `v<version>` release, which needs an account with read access to the private repository, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-alpha.1-aarch64-apple-darwin.tar.gz'
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-alpha.2-aarch64-apple-darwin.tar.gz'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
 (cd vendor && shasum -a 256 --check --ignore-missing SHA256SUMS)
 ```
 
