@@ -79,18 +79,56 @@ WebAssembly, from its specifier on mainnet:
 const worker = AnonRpcWorker.tor({
   // Required: the KPS gateways that relay Tor traffic, as
   // "<ip>:<port>:<certhash>". There is no default gateway.
-  gateways: ["170.64.236.147:12298:uEiBHwUMNRTetrbqScahm81Di57Xv2OphNrx-CurJGOq3ww"],
+  gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
   rpcProvider,
   // iframeUrl: optional, as for the constructor.
 });
 ```
 
-`AnonRpcWorker.tor()` is shorthand for `new AnonRpcWorker({ address: <tor-js specifier>, config: { gateways },
-iframeUrl, preExisting: { rpcProvider } })`. The gateway above is a
+`AnonRpcWorker.tor()` is shorthand for
+`new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }))`,
+so it also checks that `rpcProvider` is on mainnet (see below). The gateway above is a
 demonstration relay of limited capacity; run your own for anything real.
 Native platforms run no WebAssembly, so their packages construct Tor
 differently: the Rust crate and the Swift, Kotlin, React Native (on iOS and
 Android), Flutter, and Node packages use a native Tor client through their own `tor` constructor.
+
+### Nym, Nox, and the other published workers
+
+`KNOWN_WORKERS` lists the workers in
+[`adopters.json5`](../../adopters.json5) (passthrough, tor-js, Nym, and Nox)
+with each one's specifier and the chain it is published on. `knownWorkerInit`
+turns a name into a `WorkerInit`:
+
+```ts
+import { AnonRpcWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+
+// Nym is published on mainnet, Nox on Sepolia. Neither takes config.
+const nym = new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider }));
+const nox = new AnonRpcWorker(knownWorkerInit("nox", { rpcProvider: sepoliaProvider }));
+
+// Either one carries calls to any chain: the specifier's chain is only where
+// the bundle's identity is read.
+await nox.fetch("https://ethereum-rpc.publicnode.com", { method: "POST", body });
+```
+
+The list is data, not behavior: the harness boots every worker the same way.
+`kind` is `"reference"` for passthrough, which does not anonymize. A required
+config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
+throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
+takes several seconds to join; Nox's is about 2 MB.
+
+#### The specifier's chain
+
+`WorkerInit.specifierChainId` names the chain the specifier contract is
+published on, which is the chain `rpcProvider` must answer for.
+`knownWorkerInit` sets it. With it set, the harness asks `rpcProvider` for
+`eth_chainId` before the §4 reads and fails `ready` with a
+`SpecifierChainError` (`expectedChainId`, `actualChainId`) on any other answer,
+without reading the specifier. On another chain the same address may hold no
+contract, or one pinning different code. It does not limit the chains the
+worker's fetches reach. It is an extension of this harness; SPEC.md §5 does
+not define it, and without it the harness asks for no chain id.
 
 ### Collect the worker's logs
 

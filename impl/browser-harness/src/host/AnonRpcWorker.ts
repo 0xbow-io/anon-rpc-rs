@@ -6,13 +6,14 @@
 
 import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import { readSpecifier, fetchAndVerifyBundle } from "./specifier.js";
+import { readSpecifier, fetchAndVerifyBundle, checkSpecifierChain } from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
 import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { untilAborted } from "./abort.js";
+import { knownWorkerInit } from "./known-workers.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
@@ -29,9 +30,6 @@ declare const __IFRAME_BOOT_SRC__: string;
  */
 const LOG_RETENTION = 1000;
 
-/** The tor-js worker's specifier contract, on mainnet (adopters.json5). */
-const TOR_JS_SPECIFIER = "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e";
-
 /** What `AnonRpcWorker.tor` takes. */
 export type TorInit = {
   /**
@@ -39,7 +37,7 @@ export type TorInit = {
    * `<ip>:<port>:<certhash>`. Required: there is no default gateway.
    */
   gateways: string[];
-  /** Reads the tor-js specifier contract, as `preExisting.rpcProvider`. */
+  /** Reads the tor-js specifier contract on mainnet, as `preExisting.rpcProvider`. */
   rpcProvider: RpcProvider;
   iframeUrl?: string;
 };
@@ -94,12 +92,7 @@ export class AnonRpcWorker {
    * traffic leaves through `gateways`.
    */
   static tor({ gateways, rpcProvider, iframeUrl }: TorInit): AnonRpcWorker {
-    return new AnonRpcWorker({
-      address: TOR_JS_SPECIFIER,
-      config: { gateways },
-      iframeUrl,
-      preExisting: { rpcProvider },
-    });
+    return new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }));
   }
 
   constructor(init: WorkerInit) {
@@ -155,6 +148,11 @@ export class AnonRpcWorker {
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
     const signal = this.#lifetime.signal;
 
+    const chainId = this.#init.specifierChainId;
+    if (chainId !== undefined) {
+      await untilAborted(checkSpecifierChain(provider, chainId, signal), signal);
+      signal.throwIfAborted();
+    }
     const spec = await untilAborted(readSpecifier(provider, this.#init.address, signal), signal);
     signal.throwIfAborted();
     const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);

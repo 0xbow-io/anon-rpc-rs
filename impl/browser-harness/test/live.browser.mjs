@@ -1,0 +1,174 @@
+// Live smoke test: the published mixnet workers, booted by the built
+// dist/host.js in a real browser from their onchain specifiers, carrying real
+// RPC calls. Not part of `npm test`: it needs the network, public RPCs, and
+// the networks themselves, any of which can be down.
+//
+// For each worker it checks that the bootstrap chain check passes on the
+// specifier's chain and refuses the other one before any specifier read; that
+// a call reaches a chain other than the specifier's (Nox is published on
+// Sepolia and carries a mainnet call); and that the address an echo service
+// sees through the worker differs from this machine's own, which is the
+// evidence that the call left through the network rather than directly.
+//
+// Run: npm run test:live (after npm run build). WORKERS (default "nym,nox")
+// and BROWSERS (default "chromium") are comma-separated.
+
+import { createServer } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "esbuild";
+import * as playwright from "playwright";
+
+const HERE = new URL(".", import.meta.url).pathname;
+
+// macOS protects ~/Library/Application Support/Firefox from processes a shell
+// starts, and Firefox reads it even when handed a profile, failing with "Could
+// not find profile folder". A private app-data directory sidesteps it.
+if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
+const WORKERS = (process.env.WORKERS ?? "nym,nox").split(",").map((w) => w.trim()).filter(Boolean);
+const BROWSERS = (process.env.BROWSERS ?? "chromium").split(",").map((b) => b.trim()).filter(Boolean);
+const BOOT_LIMIT_MS = 240_000;
+
+// Public, CORS-open endpoints. The bootstrap RPC is the one per chain the
+// specifier read goes through; MAINNET is also what the worker carries calls to.
+const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ethereum-sepolia-rpc.publicnode.com" };
+const ECHO = "https://api.ipify.org?format=json";
+
+const hostBundle = (
+  await build({
+    stdin: {
+      contents: `export * from ${JSON.stringify(`${HERE}../dist/host.js`)};
+        import * as h from ${JSON.stringify(`${HERE}../dist/host.js`)}; window.harness = h;`,
+      resolveDir: HERE,
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    logLevel: "warning",
+  })
+).outputFiles[0].contents;
+
+const server = createServer((req, res) => {
+  if (req.url === "/host.js") {
+    res.writeHead(200, { "content-type": "text/javascript" });
+    return res.end(hostBundle);
+  }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end('<!doctype html><meta charset="utf-8"><body><script type="module" src="/host.js"></script>');
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const direct = (await (await fetch(ECHO)).json()).ip;
+console.log(`direct egress address: ${direct}`);
+
+let failures = 0;
+const ok = (m) => console.log(`  ✓ ${m}`);
+const bad = (m) => {
+  failures++;
+  console.error(`  ✗ ${m}`);
+};
+
+for (const browserName of BROWSERS) {
+  const browser = await playwright[browserName].launch();
+  try {
+    for (const id of WORKERS) {
+      console.log(`\n${browserName}: ${id}`);
+      const page = await browser.newPage();
+      page.on("console", (m) => process.env.VERBOSE && console.log(`    [page] ${m.text()}`));
+      await page.goto(base);
+      await page.waitForFunction(() => typeof window.harness?.knownWorkerInit === "function");
+      const result = await page.evaluate(
+        async ({ id, RPC, ECHO, BOOT_LIMIT_MS }) => {
+          const { AnonRpcWorker, knownWorker, knownWorkerInit } = window.harness;
+          const provider = (url) => {
+            const methods = [];
+            return {
+              methods,
+              request: async ({ method, params }) => {
+                methods.push(method);
+                const r = await fetch(url, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }),
+                });
+                const body = await r.json();
+                if (body.error) throw new Error(body.error.message);
+                return body.result;
+              },
+            };
+          };
+          const out = {};
+          const known = knownWorker(id);
+          out.specifierChainId = known.specifierChainId;
+
+          // The other chain: refused before the specifier is read.
+          const otherChain = known.specifierChainId === 1 ? 11155111 : 1;
+          const wrong = provider(RPC[otherChain]);
+          const refused = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: wrong }));
+          out.wrongChain = await refused.ready.then(
+            () => "booted",
+            (e) => `${e.name}: ${e.message}`,
+          );
+          out.wrongChainMethods = wrong.methods;
+          refused.close();
+
+          // The specifier's chain: boots, then carries calls.
+          const right = provider(RPC[known.specifierChainId]);
+          const worker = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: right }));
+          const t0 = performance.now();
+          const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("boot timed out")), BOOT_LIMIT_MS));
+          try {
+            await Promise.race([worker.ready, timeout]);
+            out.bootMs = Math.round(performance.now() - t0);
+            out.bootMethods = right.methods;
+            const call = await worker.fetch(RPC[1], {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+            });
+            out.carriedChainId = (await call.json()).result;
+            const echo = await worker.fetch(ECHO);
+            out.egress = (await echo.json()).ip;
+          } catch (e) {
+            out.error = `${e.name}: ${e.message}`;
+          } finally {
+            worker.close();
+            out.framesAfterClose = document.querySelectorAll("iframe").length;
+          }
+          return out;
+        },
+        { id, RPC, ECHO, BOOT_LIMIT_MS },
+      );
+
+      const want = result.specifierChainId === 1 ? "chain 1" : `chain ${result.specifierChainId}`;
+      if (/^SpecifierChainError/.test(result.wrongChain) && result.wrongChainMethods.join() === "eth_chainId") {
+        ok(`a bootstrap RPC on the other chain is refused before the specifier read (${result.wrongChain})`);
+      } else bad(`wrong-chain bootstrap: ${result.wrongChain}, methods ${result.wrongChainMethods}`);
+      if (result.error) {
+        bad(`boot or call failed: ${result.error}`);
+      } else {
+        ok(`booted from the ${want} specifier in ${(result.bootMs / 1000).toFixed(1)} s (provider: ${result.bootMethods.join(", ")})`);
+        if (result.carriedChainId === "0x1") ok("carried an eth_chainId call to mainnet: 0x1");
+        else bad(`mainnet call answered ${result.carriedChainId}`);
+        if (result.egress && result.egress !== direct) ok(`egress address ${result.egress} differs from the direct ${direct}`);
+        else bad(`egress address ${result.egress} is not distinct from the direct ${direct}`);
+      }
+      if (result.framesAfterClose === 0) ok("close() removed the iframe");
+      else bad(`${result.framesAfterClose} iframe(s) left after close()`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+server.close();
+if (failures) {
+  console.error(`\n❌ ${failures} live check(s) failed`);
+  process.exit(1);
+}
+console.log(`\n✅ live checks passed (${WORKERS.join(", ")} on ${BROWSERS.join(", ")})`);

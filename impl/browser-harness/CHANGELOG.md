@@ -9,6 +9,24 @@ workspace version.
 
 Implements spec 0.3.2 (unchanged).
 
+- **Added: `KNOWN_WORKERS`, `knownWorker()` and `knownWorkerInit()`.** The
+  workers adopters.json5 lists (passthrough, tor-js, Nym, and Nox) as frozen
+  data: specifier, the chain it is published on, whether the worker
+  anonymizes, and the config keys it requires. `knownWorkerInit("nym", {
+  rpcProvider })` builds the `WorkerInit`; Nym and Nox need no config, and
+  tor-js still needs `gateways`, with no default. The harness boots every
+  worker the same way.
+- **Added: `WorkerInit.specifierChainId`.** The chain the specifier contract
+  is published on. When set, the harness checks the bootstrap provider's
+  `eth_chainId` before the §4 reads and fails `ready` with a
+  `SpecifierChainError` on any other chain, without reading the specifier.
+  The error's `code` is `protocol-error`, the code the native packages fail
+  with for the same refusal. It does not restrict the chains the worker's fetches reach. An extension
+  of this harness, not part of SPEC.md §5.
+- **Changed: `AnonRpcWorker.tor()` checks for mainnet.** It now sets
+  `specifierChainId: 1`, so its provider receives an `eth_chainId` call
+  before the specifier read, and a provider on another chain fails `ready`.
+  An empty `gateways` list throws a `TypeError`.
 - **Fixed: `close()` stops a boot in progress.** Closing a worker that was
   still reading its specifier, downloading its bundle, or waiting for its
   iframe used to reject `ready` and leave the boot running: a late resolver

@@ -44,6 +44,7 @@
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
     "test": "node check-spec-version.mjs && node test/run.mjs",
     "test:browser": "node test/lifecycle.browser.mjs",
+    "test:live": "node test/live.browser.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
@@ -53,6 +54,7 @@
   "devDependencies": {
     "@types/node": "^24",
     "esbuild": "^0.28.0",
+    "json5": "^2.2.3",
     "typescript": "^7.0.2"
   }
 }

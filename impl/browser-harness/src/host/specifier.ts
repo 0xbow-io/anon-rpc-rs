@@ -31,6 +31,46 @@ function hexToBytes(hex: string): Uint8Array {
 export type Specifier = { workerHash: string; resolvers: string[] };
 
 /**
+ * The bootstrap provider answered for a different chain than the one the
+ * specifier is published on. The specifier read is not attempted: at the same
+ * address on another chain there may be no contract, or a different one
+ * pinning different code.
+ */
+export class SpecifierChainError extends Error {
+  /** The code the native packages fail `ready` with for the same refusal. */
+  readonly code = "protocol-error";
+  readonly expectedChainId: number;
+  readonly actualChainId: string;
+  constructor(expected: number, actual: string) {
+    super(`the bootstrap RPC is on chain ${actual}, but the specifier is published on chain ${expected}`);
+    this.name = "SpecifierChainError";
+    this.expectedChainId = expected;
+    this.actualChainId = actual;
+  }
+}
+
+/** Fail unless `provider` answers `eth_chainId` with `chainId`. */
+export async function checkSpecifierChain(
+  provider: RpcProvider,
+  chainId: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!Number.isSafeInteger(chainId) || chainId <= 0) {
+    throw new TypeError(`specifierChainId must be a positive integer, got ${String(chainId)}`);
+  }
+  signal?.throwIfAborted();
+  const res = await provider.request({ method: "eth_chainId", params: [] });
+  signal?.throwIfAborted();
+  // A JSON-RPC quantity: 0x-prefixed hex without leading zeros. Anything else
+  // is not an answer to compare, so it fails closed as a mismatch.
+  if (typeof res !== "string" || !/^0x(0|[1-9a-f][0-9a-f]*)$/i.test(res)) {
+    throw new SpecifierChainError(chainId, JSON.stringify(res) ?? String(res));
+  }
+  const actual = BigInt(res);
+  if (actual !== BigInt(chainId)) throw new SpecifierChainError(chainId, actual.toString());
+}
+
+/**
  * The two §4 reads. A provider call cannot be cancelled (EIP-1193 has no
  * signal), so an abort is checked between them: a closed worker issues no
  * further read, whatever the first one eventually returns.
