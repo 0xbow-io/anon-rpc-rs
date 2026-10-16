@@ -1,0 +1,151 @@
+// The extension's AnonRpcWorker, in both modes, closed while its own part of
+// the boot is still running: before the offscreen document exists, and before
+// the in-page worker is constructed. Neither may go on to create anything, and
+// a call caught in the gap must settle rather than hang.
+//
+// The browser harness's own lifecycle is tested in its package; this is the
+// layer in front of it, against a fake `chrome` (the e2es cover the real one).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const out = await build({
+  entryPoints: [resolve(HERE, "../src/background/index.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  write: false,
+  logLevel: "warning",
+});
+const tmp = resolve(HERE, ".lifecycle.built.mjs");
+await writeFile(tmp, out.outputFiles[0].text);
+// rmSync for the reason wire.test.mjs gives: an exit handler cannot await.
+process.on("exit", () => rmSync(tmp, { force: true }));
+const { AnonRpcWorker } = await import(tmp);
+
+const ORIGIN = "chrome-extension://abcdefghijklmnop/";
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  return { promise, resolve };
+}
+const settle = () => new Promise((r) => setTimeout(r, 10));
+const within = (p, ms = 500) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`still pending after ${ms} ms`)), ms))]);
+
+/** A fake extension context; `assets` gates the packaged-asset checks. */
+function installChrome({ offscreen, assets = Promise.resolve() }) {
+  const record = { created: 0, connects: 0, sent: [] };
+  const port = {
+    name: "anon-rpc.worker",
+    connected: true,
+    postMessage(msg) {
+      // As Chrome does: posting on a disconnected port throws.
+      if (!port.connected) throw new Error("Attempting to use a disconnected port object");
+      record.sent.push(msg);
+    },
+    disconnect() {
+      port.connected = false;
+    },
+    onMessage: { addListener() {} },
+    onDisconnect: { addListener() {} },
+  };
+  globalThis.chrome = {
+    runtime: {
+      getURL: (p) => ORIGIN + p,
+      connect() {
+        record.connects++;
+        return port;
+      },
+      onConnect: { addListener() {} },
+    },
+    ...(offscreen
+      ? {
+          offscreen: {
+            hasDocument: async () => false,
+            createDocument: async () => void record.created++,
+          },
+        }
+      : {}),
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    await assets;
+    return new Response("");
+  };
+  return {
+    record,
+    restore() {
+      delete globalThis.chrome;
+      globalThis.fetch = realFetch;
+    },
+  };
+}
+
+function countingProvider() {
+  const calls = [];
+  return { calls, rpcProvider: { request: async (args) => (calls.push(args), new Promise(() => {})) } };
+}
+
+test("offscreen mode: close during the asset check creates no document and opens no port", async () => {
+  const gate = deferred();
+  const env = installChrome({ offscreen: true, assets: gate.promise });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    worker.close();
+    await assert.rejects(worker.ready, /worker closed/);
+    gate.resolve();
+    await settle();
+    assert.equal(env.record.created, 0, "no offscreen document after close");
+    assert.equal(env.record.connects, 0, "no port after close");
+    assert.deepEqual(env.record.sent, []);
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a POST whose body is still being read when close() lands settles", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle(); // booted far enough to have its port
+    assert.equal(env.record.connects, 1);
+    const call = worker.fetch("https://rpc.example/", { method: "POST", body: '{"id":1}' });
+    worker.close();
+    await assert.rejects(within(call), /worker closed/);
+  } finally {
+    env.restore();
+  }
+});
+
+test("page mode: close during the asset check never constructs the worker", async () => {
+  const gate = deferred();
+  const env = installChrome({ offscreen: false, assets: gate.promise });
+  globalThis.document = {};
+  try {
+    const { rpcProvider, calls } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    worker.close();
+    gate.resolve();
+    await assert.rejects(within(worker.ready), /worker closed/);
+    await assert.rejects(within(worker.fetch("https://rpc.example/")), /worker closed/);
+    await settle();
+    assert.deepEqual(calls, [], "no specifier read after close");
+  } finally {
+    delete globalThis.document;
+    env.restore();
+  }
+});

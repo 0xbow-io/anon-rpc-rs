@@ -10,6 +10,16 @@ to exactly that version.
 
 Implements spec 0.3.2 (unchanged).
 
+- **Fixed: `close()` during the extension's part of the boot.** Closing an
+  `AnonRpcWorker` before its packaged-asset check finished went on to create
+  the offscreen document and connect to it (Chromium), or to construct the
+  in-page worker and read the specifier (Firefox). Neither happens now, and
+  `ready` rejects with "worker closed".
+- **Fixed: a POST caught by a close settles.** A request whose body was still
+  being read when the worker closed or failed stayed pending forever; it now
+  rejects with the failure.
+- Picks up the browser harness's lifecycle fixes (cancelled boots, teardown on
+  fatal failure) through its exact pin.
 - **Added: Firefox support.** `AnonRpcWorker` now picks where the browser
   harness runs when it is constructed: in an offscreen document where
   `chrome.offscreen` exists (Chromium, as before), or directly in the

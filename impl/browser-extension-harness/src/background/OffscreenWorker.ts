@@ -139,9 +139,12 @@ export class OffscreenWorker {
         : assertAssetPresent(chrome.runtime.getURL(offscreenUrl), "offscreen document"),
       iframeUrl.startsWith(ownOrigin) ? assertAssetPresent(iframeUrl, "sandboxed page") : undefined,
     ]);
+    // Closed while checking: nothing is created for a worker nobody wants.
+    if (this.#failure !== undefined) return;
 
     if (offscreenUrl !== false) {
       await ensureOffscreenDocument(chrome.runtime.getURL(offscreenUrl));
+      if (this.#failure !== undefined) return;
     }
 
     const port = chrome.runtime.connect({ name: PORT_NAME });
@@ -253,6 +256,9 @@ export class OffscreenWorker {
     if (req.method !== "GET" && req.method !== "HEAD") {
       const buf = await req.arrayBuffer();
       if (buf.byteLength) body = new Uint8Array(buf);
+      // Closed or failed while the body was read: a call registered now
+      // would never be answered or rejected.
+      if (this.#failure !== undefined) throw this.#failure;
     }
 
     const callId = this.#nextCallId++;

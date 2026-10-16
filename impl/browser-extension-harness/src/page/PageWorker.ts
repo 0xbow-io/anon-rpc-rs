@@ -28,6 +28,10 @@ export class PageWorker {
   fetch: typeof fetch;
 
   #inner: Promise<BrowserHarnessWorker>;
+  // Aborted by close(). Checked once the asset check is done, so a worker
+  // closed before then is never constructed: constructing one starts its boot,
+  // and the specifier read with it.
+  #closed = new AbortController();
 
   /**
    * Takes the same init as the offscreen mode; `offscreenUrl` and `reuse` have
@@ -46,6 +50,7 @@ export class PageWorker {
       // `ready` that never settles (assets.ts). Only our own pages are checked;
       // anything else is §6's to reject, with §6's message.
       if (isOwnPage) await assertAssetPresent(iframeUrl, "sandboxed page");
+      this.#closed.signal.throwIfAborted();
       const { address, config, preExisting } = init;
       return new BrowserHarnessWorker({ address, config, preExisting, iframeUrl });
     })();
@@ -65,8 +70,9 @@ export class PageWorker {
     return (await this.#inner).acceptLog(opts);
   }
 
-  /** Tears down the iframe and worker, once they exist. */
+  /** Tears down the iframe and worker, or keeps them from being created. */
   close(): void {
+    this.#closed.abort(new Error("worker closed"));
     void this.#inner.then(
       (worker) => worker.close(),
       () => {},
