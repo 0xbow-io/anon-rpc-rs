@@ -177,9 +177,15 @@ needs are met; the harness does not adapt one to a runtime that lacks them.
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs | Runs | Not yet tested | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
-| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Not yet tested | Does not run (needs `Worker`) |
-| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Not yet tested | Does not run (needs `WebAssembly`) |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
+| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
+
+In a Firefox extension the worker lives in the event page, which Firefox
+suspends 30 seconds after the extension's last event; the worker's own
+traffic does not keep it awake (see
+[Firefox](../impl/browser-extension-harness/README.md#firefox) in the
+extension harness README).
 
 Native packages run bundles in a QuickJS sandbox with no `WebAssembly` and
 no `Worker`, so these workers fail `ready` there rather than running
