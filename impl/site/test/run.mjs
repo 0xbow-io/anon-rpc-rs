@@ -172,12 +172,12 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
   ok("page footers link the previous and next pages in the sidebar");
 }
 
-// The landing page lists the platforms README.md lists, by the names it gives
-// them, each linked to its page.
+// The landing page lists the packages README.md's table lists, by the names it
+// gives them, each linked to its page.
 {
   const readme = await readFile(`${REPO}/README.md`, "utf8");
-  const entries = [...readme.matchAll(/^- \[((?:crates|packages)\/[^\]]+)\]\(([^)]+)\): (?:`([^`]+)`)?/gm)]
-    .map(([, text, path, name]) => ({ name: name ?? text.split("/").at(-1), route: path.replace(/\/$/, "") }));
+  const entries = [...readme.matchAll(/^\| \[[^\]]+\]\(((?:crates|packages|impl)\/[^)]+)\) \| `([^`]+)` \|/gm)]
+    .map(([, path, name]) => ({ name, route: path.replace(/\/$/, "") }));
   if (entries.length === 0) fail("README.md lists no packages or crates");
   const html = await htmlOf("");
   for (const { name, route } of entries) {
