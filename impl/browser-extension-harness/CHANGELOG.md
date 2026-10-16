@@ -22,6 +22,10 @@ Implements spec 0.3.2 (unchanged).
   returns.** Once the in-page worker existed, `close()` closed it a microtask
   later, so its iframe was still in the document when the call returned. It
   now closes the worker synchronously, as the browser harness does.
+- **Added: `KNOWN_WORKERS`, `knownWorker`, `knownWorkerInit`, and
+  `SpecifierChainError`** are re-exported from the browser harness, so an
+  extension builds a published worker's init, chain check included, from
+  this package alone.
 - **Fixed: a POST caught by a close settles.** A request whose body was still
   being read when the worker closed or failed stayed pending forever; it now
   rejects with the failure.
