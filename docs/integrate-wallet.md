@@ -198,7 +198,8 @@ networks you can reach.
   normative behavior for everything above (§5 host API, §6 isolation, §12
   errors).
 - [Adopters](../adopters.json5): the anonymizing
-  networks and reference workers live on mainnet today, with the specifier address for each.
+  networks and reference workers live today, with the specifier address for
+  each and the chain it is published on.
 - [`@0xbow/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
   the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the

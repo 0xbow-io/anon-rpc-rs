@@ -31,6 +31,7 @@
     "./iframe-boot.js": "./dist/iframe-boot.js"
   },
   "files": [
+    "CHANGELOG.md",
     "dist/host.js",
     "dist/host.js.map",
     "dist/iframe-boot.js",

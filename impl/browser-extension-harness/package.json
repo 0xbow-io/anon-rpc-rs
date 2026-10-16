@@ -1,7 +1,7 @@
 {
   "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
   "version": "0.4.0-alpha.1",
-  "description": "anon-rpc harness for MV3 browser extensions: runs a hash-pinned anon-client worker in a null-origin sandboxed page inside an offscreen document, and exposes an anonymized fetch from the service worker.",
+  "description": "anon-rpc harness for MV3 browser extensions (Chromium and Firefox): runs a hash-pinned anon-client worker in a null-origin sandboxed page, hosted by an offscreen document on Chromium and by the background page on Firefox, and exposes an anonymized fetch to the extension's background.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -17,6 +17,7 @@
     "privacy",
     "browser-extension",
     "manifest-v3",
+    "firefox",
     "offscreen",
     "wallet"
   ],
@@ -42,6 +43,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "CHANGELOG.md",
     "dist/background.js",
     "dist/background.js.map",
     "dist/offscreen.js",

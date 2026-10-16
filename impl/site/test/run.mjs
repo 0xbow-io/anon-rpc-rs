@@ -218,7 +218,10 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
     for (const field of [name, tagline.join(": "), w.note, w.exampleConfigNote].filter(Boolean)) {
       if (!text.includes(field)) fail(`/adopters/ is missing ${w.id}'s ${JSON.stringify(field)}`);
     }
-    if (!html.includes(`https://etherscan.io/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
+    // A specifier links to the explorer of the chain it is published on.
+    const explorer = (w.chainId ?? 1) === 1 ? "https://etherscan.io" : "https://sepolia.etherscan.io";
+    if (!html.includes(`${explorer}/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
+    if (w.chainId === 11155111 && !text.includes("Sepolia testnet")) fail(`/adopters/ does not badge ${w.id} as a Sepolia testnet deployment`);
     if (!html.includes(`href="${BASE}demo/?worker=${w.id}"`)) fail(`/adopters/ has no demo link for ${w.id}`);
     const gateway = w.exampleConfig?.gateways?.[0];
     if (gateway && !html.includes(gateway)) fail(`/adopters/ omits ${w.id}'s config gateway`);
