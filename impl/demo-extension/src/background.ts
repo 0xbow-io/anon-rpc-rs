@@ -215,6 +215,8 @@ async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootM
   const w = new AnonRpcWorker({
     address: s.specifier,
     config: parseConfig(s.config),
+    // The harness repeats the check above for itself, failing closed.
+    specifierChainId: want,
     preExisting: {
       rpcProvider: {
         request: ({ method, params }) => {

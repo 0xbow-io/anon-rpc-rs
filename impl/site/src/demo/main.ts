@@ -640,6 +640,8 @@ export function mount(): () => void {
     worker = new AnonRpcWorker({
       address: local ? local.address : s.specifier,
       config: parseConfig(s.config),
+      // The harness repeats the check above for itself, failing closed.
+      ...(local ? {} : { specifierChainId: presetById(els.preset.value).chainId }),
       preExisting: {
         rpcProvider: local
           ? localProvider(local)
