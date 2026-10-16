@@ -79,7 +79,7 @@ jobs:
       # extension e2e all drive it. That last one needs the FULL chromium build
       # rather than playwright's default chromium-headless-shell, which has no
       # extension support — installing "chromium" brings both.
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox
 
       # Firefox for the browser-extension Firefox e2e. Playwright's Firefox
       # cannot load extensions, so it is a real Firefox driven through the
@@ -96,6 +96,12 @@ jobs:
       # a temporary add-on in Firefox), the demo-extension test, and the site
       # smoke test (built demo bundle driven against anvil).
       - run: npm test
+
+      # The browser harness's lifecycle in real engines: what close() and a
+      # fatal failure leave behind in the page and on the network.
+      - run: npm --prefix browser-harness run test:browser
+        env:
+          BROWSERS: chromium,firefox
 
       # Browser e2e: builds all workspaces, boots the in-process kps echo
       # peer (@kpstreams/server), and drives headless Chromium — including

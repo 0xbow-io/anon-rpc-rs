@@ -90,16 +90,21 @@ export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi 
     };
   }
 
+  // `hasSignal` tells the host whether this dial has a deadline of the
+  // worker's own. The host's side of the call always has a signal, and the
+  // kps client treats any signal as replacing its default dial timeout.
   const kps: KpsApi = {
     dial: async (addr, opts) => {
       const { connId, remoteAddress } = await rpc.call<{
         connId: number;
         remoteAddress: { ip: string; port: number };
-      }>("kps.dial", { addr }, sigOpt(opts));
+      }>("kps.dial", { addr, hasSignal: !!opts?.signal }, sigOpt(opts));
       return makeConn(connId, remoteAddress);
     },
     openStream: async (addr, opts) =>
-      makeStream(await rpc.call<StreamParts>("kps.openStream", { addr }, sigOpt(opts))),
+      makeStream(
+        await rpc.call<StreamParts>("kps.openStream", { addr, hasSignal: !!opts?.signal }, sigOpt(opts)),
+      ),
   };
 
   const storage: StorageApi = {

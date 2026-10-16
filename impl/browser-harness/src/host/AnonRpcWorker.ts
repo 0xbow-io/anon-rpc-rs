@@ -12,6 +12,7 @@ import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
 import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
+import { untilAborted } from "./abort.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
@@ -60,6 +61,7 @@ export class AnonRpcWorker {
 
   #init: WorkerInit;
   #rpc?: PortRpc;
+  #port?: MessagePort;
   #iframe?: HTMLIFrameElement;
   #disposeKps?: () => void;
   #onWindowMessage?: (ev: MessageEvent) => void;
@@ -80,6 +82,10 @@ export class AnonRpcWorker {
   // Set on fatal failure (boot failure, worker crash, close): everything
   // pending is rejected with it and future fetches fail fast.
   #failure?: unknown;
+  // Aborted with that failure. The boot runs under it, so a boot still reading
+  // the specifier, downloading the bundle or waiting for the iframe stops
+  // there, and cancels the download rather than finishing it.
+  #lifetime = new AbortController();
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
 
@@ -112,10 +118,15 @@ export class AnonRpcWorker {
   }
 
   // A dead worker fails everything, not just `ready`: in-flight and queued
-  // fetches would otherwise hang with no error surfaced.
+  // fetches would otherwise hang with no error surfaced. It is torn down too,
+  // whatever the cause: after an uncaught error or signalFailed the worker is
+  // untrusted code in an unknown state, and it keeps no frame, no channel and
+  // no KPS connection to act on.
   #fail(err: unknown): void {
     if (this.#failure !== undefined) return;
     this.#failure = err;
+    this.#lifetime.abort(err);
+    this.#teardown();
     this.#readyReject(err);
     for (const rec of this.#calls.values()) {
       rec.cleanup?.();
@@ -129,14 +140,28 @@ export class AnonRpcWorker {
     this.#logs.close(err);
   }
 
+  #teardown(): void {
+    this.#disposeKps?.();
+    if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
+    this.#iframe?.remove();
+    this.#port?.close();
+  }
+
+  // Every await below is raced against the lifetime signal and followed by a
+  // check of it, so a close() at any point, including one whose cancellation
+  // the awaited work ignores, ends the boot before its next side effect.
   async #boot(): Promise<void> {
     const provider = this.#init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
+    const signal = this.#lifetime.signal;
 
-    const spec = await readSpecifier(provider, this.#init.address);
-    const bundleBytes = await fetchAndVerifyBundle(spec);
+    const spec = await untilAborted(readSpecifier(provider, this.#init.address, signal), signal);
+    signal.throwIfAborted();
+    const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);
+    signal.throwIfAborted();
 
     const channel = new MessageChannel();
+    this.#port = channel.port1;
     const rpc = new PortRpc(channel.port1);
     this.#rpc = rpc;
     this.#registerHandlers(rpc);
@@ -168,7 +193,8 @@ export class AnonRpcWorker {
       window.addEventListener("message", onMessage);
     });
     document.body.appendChild(iframe);
-    await ready;
+    await untilAborted(ready, signal);
+    signal.throwIfAborted();
 
     // §7.1: config rides the init message — postMessage structured-clones it,
     // which is exactly the delivery semantic the spec requires.
@@ -276,6 +302,9 @@ export class AnonRpcWorker {
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (this.#failure !== undefined) throw this.#failure;
     const { url, requestInit, transfer, signal: hostSignal } = await normalizeRequest(input, init);
+    // Normalizing awaits, and the worker may have failed or been closed
+    // meanwhile; a call queued after that would never be taken or rejected.
+    if (this.#failure !== undefined) throw this.#failure;
     const callId = this.#nextCallId++;
 
     return new Promise<Response>((resolve, reject) => {
@@ -323,10 +352,13 @@ export class AnonRpcWorker {
     return this.#logs.take(opts?.signal);
   }
 
+  /**
+   * Stop the worker for good: a boot still in progress stops at its next step
+   * and creates nothing, and the iframe, channel and KPS connections are torn
+   * down. Pending and future calls fail with "worker closed". Repeating it, or
+   * calling it after a failure, does nothing.
+   */
   close(): void {
-    this.#disposeKps?.();
-    if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
-    this.#iframe?.remove();
     this.#fail(new Error("worker closed"));
   }
 }

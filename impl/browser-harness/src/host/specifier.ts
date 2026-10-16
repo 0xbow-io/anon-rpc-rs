@@ -30,12 +30,21 @@ function hexToBytes(hex: string): Uint8Array {
 
 export type Specifier = { workerHash: string; resolvers: string[] };
 
+/**
+ * The two §4 reads. A provider call cannot be cancelled (EIP-1193 has no
+ * signal), so an abort is checked between them: a closed worker issues no
+ * further read, whatever the first one eventually returns.
+ */
 export async function readSpecifier(
   provider: RpcProvider,
   address: string,
+  signal?: AbortSignal,
 ): Promise<Specifier> {
+  signal?.throwIfAborted();
   const hashRet = await ethCall(provider, address, SEL_WORKER_HASH);
+  signal?.throwIfAborted();
   const resolversRet = await ethCall(provider, address, SEL_WORKER_RESOLVERS);
+  signal?.throwIfAborted();
   return {
     workerHash: "0x" + decodeBytes32(hashRet),
     resolvers: decodeStringArray(resolversRet),
@@ -57,26 +66,36 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
 export const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 
 // Read a response body, streaming and counting: past the cap the read is
-// cancelled without buffering the excess.
-async function readBodyCapped(resp: Response, cap: number): Promise<Uint8Array> {
+// cancelled without buffering the excess. An abort cancels it too, rather than
+// trusting the fetch that produced the body to have wired its signal through.
+async function readBodyCapped(resp: Response, cap: number, signal?: AbortSignal): Promise<Uint8Array> {
   const overflow = () => new Error(`body exceeds the ${cap}-byte bundle cap`);
   if (!resp.body) {
     const buf = new Uint8Array(await resp.arrayBuffer());
+    signal?.throwIfAborted();
     if (buf.byteLength > cap) throw overflow();
     return buf;
   }
   const reader = resp.body.getReader();
+  const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
+  signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > cap) {
-      await reader.cancel().catch(() => {});
-      throw overflow();
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { value, done } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      total += value.byteLength;
+      if (total > cap) {
+        await reader.cancel().catch(() => {});
+        throw overflow();
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
   const out = new Uint8Array(total);
   let off = 0;
@@ -87,13 +106,21 @@ async function readBodyCapped(resp: Response, cap: number): Promise<Uint8Array> 
   return out;
 }
 
-/** Fetch bundle bytes from the first working resolver and verify the hash (§4). */
+/**
+ * Fetch bundle bytes from the first working resolver and verify the hash (§4).
+ *
+ * `signal` ends the whole search: an abort fails it with the signal's reason,
+ * and a resolver that failed because of the abort is not a reason to try the
+ * next one.
+ */
 export async function fetchAndVerifyBundle(
   spec: Specifier,
   maxBytes = MAX_BUNDLE_BYTES,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const errors: string[] = [];
   for (const url of spec.resolvers) {
+    signal?.throwIfAborted();
     let bytes: Uint8Array;
     try {
       // §4.1 entry kinds. `http:` is accepted alongside `https:` as a
@@ -103,12 +130,13 @@ export async function fetchAndVerifyBundle(
       // context that minted it — the worker never sees the URL, and would
       // not be able to resolve it if it did.
       if (/^(https?|blob):/.test(url)) {
-        const resp = await fetch(url);
+        const resp = await fetch(url, { signal });
+        signal?.throwIfAborted();
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        bytes = await readBodyCapped(resp, maxBytes);
+        bytes = await readBodyCapped(resp, maxBytes, signal);
       } else if (url.startsWith("kps:")) {
         const { addr, path } = parseKpsResolver(url)!;
-        bytes = await fetchBundleOverKps(addr, path, maxBytes);
+        bytes = await fetchBundleOverKps(addr, path, maxBytes, signal);
       } else {
         // §4.1: unrecognized entry kinds MUST be ignored — they never fail
         // the boot; recorded only for the all-resolvers-failed diagnostic.
@@ -116,9 +144,11 @@ export async function fetchAndVerifyBundle(
         continue;
       }
     } catch (e) {
+      signal?.throwIfAborted();
       errors.push(`${url}: ${(e as Error).message}`);
       continue;
     }
+    signal?.throwIfAborted();
     const got = "0x" + toHex(keccak_256(bytes));
     if (got !== spec.workerHash) {
       // A resolver served bytes that don't match the pinned hash: reject and

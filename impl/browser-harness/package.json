@@ -43,6 +43,7 @@
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
     "test": "node check-spec-version.mjs && node test/run.mjs",
+    "test:browser": "node test/lifecycle.browser.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

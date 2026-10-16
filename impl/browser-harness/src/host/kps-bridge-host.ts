@@ -12,6 +12,7 @@ import { dial, openStream } from "@kpstreams/webrtc-client";
 import type { Connection, Stream } from "@kpstreams/webrtc-client";
 import type { KpsReason } from "../spec-types.js";
 import type { PortRpc, RpcResult } from "../protocol.js";
+import { KPS_DIAL_TIMEOUT_MS } from "./kps-http.js";
 
 /** The KPS client the bridge exposes; tests substitute their own. */
 export type KpsClient = { dial: typeof dial; openStream: typeof openStream };
@@ -20,8 +21,23 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
   const conns = new Map<number, Connection>();
   const streams = new Map<number, Stream>();
   let nextId = 1;
+  // Aborted by dispose(): a dial or stream still being opened then is
+  // cancelled, and one that completes anyway is closed rather than registered,
+  // so nothing outlives the worker it was opened for.
+  const lifetime = new AbortController();
+  const live = (signal: AbortSignal) => AbortSignal.any([signal, lifetime.signal]);
+  const disposed = () => new Error("kps bridge closed: the worker is gone");
+  // The signal for a dial on the worker's behalf. A caller's signal owns a kps
+  // dial's deadline, and the handler's signal always exists, so a worker that
+  // set no deadline of its own gets the client's default back here.
+  const dialSignal = (signal: AbortSignal, hasSignal: unknown) =>
+    live(hasSignal === true ? signal : AbortSignal.any([signal, AbortSignal.timeout(KPS_DIAL_TIMEOUT_MS)]));
 
   const addStream = (s: Stream): RpcResult => {
+    if (lifetime.signal.aborted) {
+      void s.close({ code: "closed" }).catch(() => {});
+      throw disposed();
+    }
     const streamId = nextId++;
     streams.set(streamId, s);
     // Close info is PUSHED to the worker (rather than pulled via an RPC): the
@@ -55,8 +71,12 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
     return { value: undefined };
   };
 
-  rpc.on("kps.dial", async ({ addr }, { signal }) => {
-    const c = await client.dial(addr, { signal });
+  rpc.on("kps.dial", async ({ addr, hasSignal }, { signal }) => {
+    const c = await client.dial(addr, { signal: dialSignal(signal, hasSignal) });
+    if (lifetime.signal.aborted) {
+      void c.close({ code: "closed" });
+      throw disposed();
+    }
     const connId = nextId++;
     conns.set(connId, c);
     void c.closed.then((info) => {
@@ -69,17 +89,17 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
     return { value: { connId, remoteAddress: c.remoteAddress } };
   });
 
-  rpc.on("kps.openStream", async ({ addr }, { signal }) => {
-    const s = await client.openStream(addr, { signal });
+  rpc.on("kps.openStream", async ({ addr, hasSignal }, { signal }) => {
+    const s = await client.openStream(addr, { signal: dialSignal(signal, hasSignal) });
     return addStream(s);
   });
 
   rpc.on("conn.openStream", async ({ connId }, { signal }) => {
-    return addStream(await conn(connId).openStream({ signal }));
+    return addStream(await conn(connId).openStream({ signal: live(signal) }));
   });
 
   rpc.on("conn.acceptStream", async ({ connId }, { signal }) => {
-    return addStream(await conn(connId).acceptStream({ signal }));
+    return addStream(await conn(connId).acceptStream({ signal: live(signal) }));
   });
 
   rpc.on("conn.close", async ({ connId, reason }: { connId: number; reason?: KpsReason }) => {
@@ -112,6 +132,7 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
   );
 
   return () => {
+    lifetime.abort(disposed());
     // Streams first: a stream from kps.openStream owns a hidden dedicated
     // connection that is only torn down when the stream itself closes — the
     // conns map never saw it.
