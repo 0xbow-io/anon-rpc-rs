@@ -1,6 +1,7 @@
 package anonrpc
 
 import android.content.Context
+import anonrpc.generated.ErrorCode
 import anonrpc.generated.Native
 import java.io.Closeable
 import java.io.File
@@ -39,8 +40,11 @@ class AnonRpcWorker private constructor(
      * first resolver that serves bytes with that hash, and runs it in a
      * sandbox; `ready` fails if none does. [config] reaches the worker as
      * `anonRpcWorker.config`. Its own `fetch` refuses loopback and private
-     * networks unless [allowPrivateNetworks] is set. Throws `unsupported` for
-     * a malformed address or config.
+     * networks unless [allowPrivateNetworks] is set. When [specifierChainId]
+     * is set, the worker first asks [rpcProvider] for `eth_chainId`, and
+     * `ready` fails with `protocol-error` on any chain but the one the
+     * specifier is published on. Throws `unsupported` for a malformed address
+     * or config.
      */
     @JvmOverloads
     constructor(
@@ -49,7 +53,8 @@ class AnonRpcWorker private constructor(
         storageDir: File,
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
-    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks))
+        specifierChainId: Long? = null,
+    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId))
 
     /** The address constructor, with storage in the app's no-backup directory. */
     @JvmOverloads
@@ -59,7 +64,8 @@ class AnonRpcWorker private constructor(
         rpcProvider: RpcProvider,
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
-    ) : this(address, rpcProvider, defaultStorage(context), config, allowPrivateNetworks)
+        specifierChainId: Long? = null,
+    ) : this(address, rpcProvider, defaultStorage(context), config, allowPrivateNetworks, specifierChainId)
 
     /**
      * Start a worker from [bundle], whose keccak256 hash is its identity, and
@@ -104,8 +110,18 @@ class AnonRpcWorker private constructor(
             storageDir: File,
             config: AnonRpcValue?,
             allowPrivateNetworks: Boolean,
+            specifierChainId: Long?,
         ): LongArray {
-            val init = SpecifierInit(address, config, storageDir.path, allowPrivateNetworks).toWire()
+            if (specifierChainId != null && specifierChainId <= 0) {
+                throw AnonRpcException(ErrorCode.UNSUPPORTED, "specifierChainId must be a positive integer, got $specifierChainId")
+            }
+            val init = SpecifierInit(
+                address,
+                config,
+                specifierChainId = specifierChainId,
+                storageDir = storageDir.path,
+                allowPrivateNetworks = allowPrivateNetworks,
+            ).toWire()
             val out = LongArray(2)
             val error = arrayOfNulls<ByteArray>(1)
             checkStatus(Native.workerNew(init, out, error), error)

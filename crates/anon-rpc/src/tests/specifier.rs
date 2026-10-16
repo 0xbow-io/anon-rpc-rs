@@ -221,6 +221,104 @@ async fn names_every_failed_resolver_and_reports_a_provider_failure() {
     );
 }
 
+/// A provider that answers `eth_chainId` with `chain_id`, records each method
+/// it is asked for, and fails any `eth_call`.
+struct OnChain {
+    chain_id: Json,
+    methods: std::sync::Mutex<Vec<String>>,
+}
+
+impl RpcProvider for OnChain {
+    fn request<'a>(&'a self, method: &'a str, params: Json) -> BoxFuture<'a, Result<Json, Error>> {
+        Box::pin(async move {
+            self.methods.lock().unwrap().push(method.to_owned());
+            match method {
+                "eth_chainId" => {
+                    assert_eq!(params, json!([]));
+                    Ok(self.chain_id.clone())
+                }
+                _ => Err(Error::provider("stop after the chain check")),
+            }
+        })
+    }
+}
+
+fn on_chain(chain_id: Json) -> Arc<OnChain> {
+    Arc::new(OnChain {
+        chain_id,
+        methods: std::sync::Mutex::default(),
+    })
+}
+
+#[tokio::test]
+async fn checks_the_specifier_chain_before_reading_it() {
+    // The right chain: the check passes and the specifier read follows.
+    let sepolia = on_chain(json!("0xaa36a7"));
+    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), sepolia.clone());
+    init.specifier_chain_id = Some(11_155_111);
+    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
+    let error = promptly(AnonRpcWorker::new(init).ready())
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "stop after the chain check");
+    assert_eq!(
+        *sepolia.methods.lock().unwrap(),
+        ["eth_chainId", "eth_call"]
+    );
+
+    // Another chain: refused, and the specifier is never read.
+    let mainnet = on_chain(json!("0x1"));
+    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), mainnet.clone());
+    init.specifier_chain_id = Some(11_155_111);
+    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
+    let error = promptly(AnonRpcWorker::new(init).ready())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::ProtocolError);
+    assert_eq!(
+        error.to_string(),
+        "the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111"
+    );
+    assert_eq!(*mainnet.methods.lock().unwrap(), ["eth_chainId"]);
+
+    // Unset: no chain id is asked for.
+    let unchecked = on_chain(json!("0x1"));
+    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), unchecked.clone());
+    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
+    promptly(AnonRpcWorker::new(init).ready())
+        .await
+        .unwrap_err();
+    assert_eq!(*unchecked.methods.lock().unwrap(), ["eth_call"]);
+}
+
+#[tokio::test]
+async fn refuses_a_chain_id_that_is_not_a_quantity() {
+    for answer in [
+        json!("0x01"),
+        json!("0x"),
+        json!("1"),
+        json!("0x+1"),
+        json!("0xzz"),
+        json!(1),
+        json!(null),
+    ] {
+        let error = specifier::check_chain(on_chain(answer.clone()).as_ref(), 1)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::ProtocolError, "{answer}");
+    }
+    let zero = specifier::check_chain(on_chain(json!("0x0")).as_ref(), 0)
+        .await
+        .unwrap_err();
+    assert_eq!(zero.code(), ErrorCode::Unsupported);
+    specifier::check_chain(on_chain(json!("0x1")).as_ref(), 1)
+        .await
+        .unwrap();
+    specifier::check_chain(on_chain(json!("0xaa36a7")).as_ref(), 11_155_111)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn caps_the_bundle_size() {
     let (url, _) = resolver(StatusCode::OK, b"0123456789abcdef!").await;

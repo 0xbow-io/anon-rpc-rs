@@ -166,7 +166,8 @@ Practical notes:
   mainnet calls. Set `specifierChainId` (or build the init with
   `knownWorkerInit`) and the harness checks `rpcProvider`'s `eth_chainId`
   first, failing with a `SpecifierChainError` instead of reading the
-  address on the wrong chain.
+  address on the wrong chain. The native packages take the same
+  `specifierChainId` and fail `ready` with `protocol-error`.
 
 ## Networks and runtimes
 

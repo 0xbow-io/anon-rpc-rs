@@ -77,12 +77,13 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func createFromAddress(_ id: Int, address: String, configJson: String?, storageDir: String?,
-                                        allowPrivateNetworks: Bool,
+                                        allowPrivateNetworks: Bool, specifierChainId: NSNumber?,
                                         resolve: @escaping Resolve, reject: @escaping Reject) {
         create(id, resolve, reject) {
             try AnonRpcWorker(
                 address: address, config: try configJson.map(Self.value),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id),
+                specifierChainId: specifierChainId?.uint64Value,
                 storageDirectory: storageDir.map { URL(fileURLWithPath: $0) },
                 allowPrivateNetworks: allowPrivateNetworks)
         }

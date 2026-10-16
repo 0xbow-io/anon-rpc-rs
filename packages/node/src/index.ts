@@ -14,6 +14,7 @@ import {
   encodeAnonRpcValue,
   encodeRequestHead,
   failureError,
+  unsupported,
   type AnonRpcValue,
   type LogEntry,
 } from "./wire.g.js";
@@ -75,6 +76,14 @@ export type WorkerInit = HostOptions & {
   address: string;
   /** Delivered to the worker as `anonRpcWorker.config`. */
   config?: Value;
+  /**
+   * The chain the specifier contract is published on, which is the chain
+   * `rpcProvider` must answer for. When set, the worker asks the provider for
+   * `eth_chainId` before reading the specifier, and `ready` fails with
+   * `protocol-error` on any other chain. It does not limit the chains the
+   * worker's fetches reach.
+   */
+  specifierChainId?: number;
   preExisting?: {
     /** Reads the specifier contract. */
     rpcProvider?: RpcProvider;
@@ -213,6 +222,11 @@ export class AnonRpcWorker {
     } else {
       const provider = init.preExisting?.rpcProvider;
       if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
+      const chainId = init.specifierChainId;
+      // As for a config the wire cannot carry: unsupported, before anything starts.
+      if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
+        throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
+      }
       const request = async (json: string): Promise<string> => {
         const { method, params } = decodeRpcCall(JSON.parse(json));
         return JSON.stringify((await provider.request({ method, params: params as unknown[] })) ?? null);
@@ -223,6 +237,7 @@ export class AnonRpcWorker {
           configJson(init.config),
           init.storageDir,
           init.allowPrivateNetworks ?? false,
+          chainId,
           request,
         ),
       );

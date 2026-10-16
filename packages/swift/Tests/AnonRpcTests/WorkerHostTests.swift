@@ -213,6 +213,14 @@ import Testing
         }
     }
 
+    /// Answers `eth_chainId` with mainnet and expects nothing else.
+    struct Mainnet: RpcProvider {
+        func request(method: String, params: Data) async throws -> Data {
+            #expect(method == "eth_chainId")
+            return Data("\"0x1\"".utf8)
+        }
+    }
+
     /// Never answers.
     struct Silent: RpcProvider {
         func request(method: String, params: Data) async throws -> Data {
@@ -248,6 +256,23 @@ import Testing
         }
         #expect(throws: AnonRpcError.self) {
             try AnonRpcWorker(address: "0x1234", rpcProvider: Failing())
+        }
+    }
+
+    @Test func aZeroSpecifierChainIdIsUnsupported() {
+        #expect { try AnonRpcWorker(address: Self.address, rpcProvider: Mainnet(), specifierChainId: 0) } throws: {
+            code(of: $0) == .unsupported
+        }
+    }
+
+    @Test func specifierChainIdRefusesAProviderOnAnotherChain() async throws {
+        let worker = try AnonRpcWorker(
+            address: Self.address, rpcProvider: Mainnet(), specifierChainId: 11_155_111,
+            storageDirectory: temporaryStorage())
+        await #expect { try await worker.ready() } throws: {
+            code(of: $0) == .protocolError
+                && ($0 as? AnonRpcError)?.message
+                    == "the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111"
         }
     }
 

@@ -368,6 +368,12 @@ pub const CATALOG: &[Def] = &[
                 presence: Presence::Required,
             },
             CONFIG,
+            Field {
+                name: "specifier_chain_id",
+                doc: "The chain the specifier contract is published on; when present, the worker checks the provider's `eth_chainId` before reading it and fails with `protocol-error` on any other chain.",
+                ty: Ty::U64,
+                presence: Presence::Optional,
+            },
             STORAGE_DIR,
             ALLOW_PRIVATE_NETWORKS,
         ],

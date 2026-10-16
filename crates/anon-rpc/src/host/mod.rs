@@ -91,6 +91,12 @@ pub struct WorkerInit {
     pub config: Option<Value>,
     /// Reads the specifier. Its requests are not anonymized.
     pub rpc_provider: Arc<dyn RpcProvider>,
+    /// The chain the specifier contract is published on, which is the chain
+    /// `rpc_provider` must answer for. When set, the worker asks the
+    /// provider for `eth_chainId` before reading the specifier and fails
+    /// with [`ErrorCode::ProtocolError`](crate::ErrorCode) on any other
+    /// chain. It does not limit the chains the worker's fetches reach.
+    pub specifier_chain_id: Option<u64>,
     /// Where the worker's storage lives, shared by every worker that uses the
     /// same directory and scoped within it to the specifier address.
     pub storage_dir: PathBuf,
@@ -106,6 +112,7 @@ impl WorkerInit {
             address,
             config: None,
             rpc_provider,
+            specifier_chain_id: None,
             storage_dir: default_storage_dir(),
             allow_private_networks: false,
         }
@@ -117,6 +124,7 @@ impl fmt::Debug for WorkerInit {
         f.debug_struct("WorkerInit")
             .field("address", &self.address)
             .field("config", &self.config)
+            .field("specifier_chain_id", &self.specifier_chain_id)
             .field("storage_dir", &self.storage_dir)
             .field("allow_private_networks", &self.allow_private_networks)
             .finish_non_exhaustive()
@@ -160,6 +168,7 @@ enum Source {
     Specifier {
         address: Address,
         provider: Arc<dyn RpcProvider>,
+        chain_id: Option<u64>,
     },
     Bundle(Vec<u8>),
 }
@@ -175,8 +184,9 @@ impl AnonRpcWorker {
     /// Start a worker from its specifier contract, as the JavaScript
     /// `new AnonRpcWorker(init)` does, and return at once.
     ///
-    /// The worker reads `workerHash()` and `workerResolvers()` through
-    /// `init.rpc_provider`, fetches the bundle from the first resolver that
+    /// The worker checks the provider's chain when
+    /// `init.specifier_chain_id` is set, reads `workerHash()` and
+    /// `workerResolvers()` through `init.rpc_provider`, fetches the bundle from the first resolver that
     /// serves bytes with that hash, and runs it in a sandbox. `ready` fails
     /// if no resolver does, or if the worker fails.
     ///
@@ -188,6 +198,7 @@ impl AnonRpcWorker {
             Source::Specifier {
                 address: init.address,
                 provider: init.rpc_provider,
+                chain_id: init.specifier_chain_id,
             },
             Settings {
                 config: init.config,
@@ -258,7 +269,14 @@ impl AnonRpcWorker {
 /// The bundle and the namespace its storage lives in.
 async fn acquire(source: Source) -> Result<(Vec<u8>, String), Error> {
     match source {
-        Source::Specifier { address, provider } => {
+        Source::Specifier {
+            address,
+            provider,
+            chain_id,
+        } => {
+            if let Some(chain_id) = chain_id {
+                specifier::check_chain(provider.as_ref(), chain_id).await?;
+            }
             let pinned = specifier::read(provider.as_ref(), &address).await?;
             let bundle = specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES).await?;
             Ok((bundle, address.to_string()))

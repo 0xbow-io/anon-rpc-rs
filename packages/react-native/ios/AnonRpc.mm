@@ -85,6 +85,7 @@ RCT_EXPORT_METHOD(createFromAddress:(double)workerId
                configJson:(NSString *)configJson
                storageDir:(NSString *)storageDir
      allowPrivateNetworks:(BOOL)allowPrivateNetworks
+         specifierChainId:(NSNumber *)specifierChainId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject)
 {
@@ -93,6 +94,7 @@ RCT_EXPORT_METHOD(createFromAddress:(double)workerId
                   configJson:configJson
                   storageDir:storageDir
         allowPrivateNetworks:allowPrivateNetworks
+            specifierChainId:specifierChainId
                      resolve:Resolver(resolve)
                       reject:Rejecter(reject)];
 }

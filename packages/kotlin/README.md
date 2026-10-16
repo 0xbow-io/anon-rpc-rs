@@ -91,6 +91,7 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 - `config` is an `AnonRpcValue`. It reaches the worker as `anonRpcWorker.config`; `Bytes` arrive as a `Uint8Array`, and a `Map` as a plain object in its order.
 - Storage defaults to `anon-rpc/worker-storage` in the app's no-backup directory, one namespace per specifier address or bundle hash; the constructors that take `storageDir` place it elsewhere.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - A failure the worker reports keeps its code in `AnonRpcException.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
 ## OkHttp

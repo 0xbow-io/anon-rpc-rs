@@ -58,17 +58,20 @@ public final class AnonRpcWorker: Sendable {
     /// Storage defaults to `Library/Application Support/anon-rpc/worker-storage`,
     /// which on iOS is excluded from backup.
     /// The worker's own `fetch` refuses loopback and private networks unless
-    /// `allowPrivateNetworks` is set. Throws `unsupported` for a malformed
-    /// address or config.
+    /// `allowPrivateNetworks` is set. When `specifierChainId` is set, the
+    /// worker first asks `rpcProvider` for `eth_chainId`, and `ready` fails
+    /// with `protocolError` on any chain but the one the specifier is
+    /// published on. Throws `unsupported` for a malformed address or config.
     public convenience init(
         address: String,
         config: AnonRpcValue? = nil,
         rpcProvider: any RpcProvider,
+        specifierChainId: UInt64? = nil,
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
         let json = try SpecifierInit(
-            address: address, config: config,
+            address: address, config: config, specifierChainId: specifierChainId,
             storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
             allowPrivateNetworks: allowPrivateNetworks
         ).wire()
@@ -85,7 +88,7 @@ public final class AnonRpcWorker: Sendable {
 
     /// Start a worker from `bundle`, whose keccak256 hash is its identity,
     /// and return at once. The options are those of
-    /// `init(address:config:rpcProvider:storageDirectory:allowPrivateNetworks:)`.
+    /// `init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)`.
     public convenience init(
         bundle: Data,
         config: AnonRpcValue? = nil,

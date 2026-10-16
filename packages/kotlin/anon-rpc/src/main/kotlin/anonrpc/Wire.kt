@@ -345,6 +345,12 @@ data class SpecifierInit(
     /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
     val config: AnonRpcValue? = null,
     /**
+     * The chain the specifier contract is published on; when present, the worker checks the
+     * provider's `eth_chainId` before reading it and fails with `protocol-error` on any other
+     * chain.
+     */
+    val specifierChainId: Long? = null,
+    /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
      * `anon-rpc/worker-storage` in the platform data directory.
      */
@@ -359,10 +365,11 @@ data class SpecifierInit(
 
 @AnonRpcWireApi
 fun SpecifierInit.Companion.fromJson(json: Any?): SpecifierInit {
-    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"))
     return SpecifierInit(
         address = Wire.string(Wire.required(o, "address", "SpecifierInit"), "SpecifierInit"),
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
+        specifierChainId = Wire.present(o, "specifier_chain_id")?.let { Wire.integer(it, "SpecifierInit", Wire.MAX_SAFE_INTEGER) },
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "SpecifierInit") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "SpecifierInit") },
     )
@@ -372,6 +379,7 @@ fun SpecifierInit.Companion.fromJson(json: Any?): SpecifierInit {
 fun SpecifierInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("address", address)
     config?.let { o.put("config", it.toJson()) }
+    specifierChainId?.let { o.put("specifier_chain_id", it) }
     storageDir?.let { o.put("storage_dir", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }

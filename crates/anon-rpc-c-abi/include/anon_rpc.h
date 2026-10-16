@@ -138,11 +138,14 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
 // hash, and runs it in a sandbox.
 //
 // `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
-// ..., "storage_dir": ..., "allow_private_networks": false}`, where only
-// `address` is required. An absent `config` delivers `undefined`. A config
-// value is JSON whose strings, numbers, booleans, `null` and arrays stand
-// for themselves, and whose objects are tags: `{"bytes": base64}` for bytes
-// and `{"map": [[key, value], ...]}` for a map.
+// ..., "specifier_chain_id": 1, "storage_dir": ..., "allow_private_networks":
+// false}`, where only `address` is required. With `specifier_chain_id`, the
+// worker first asks the provider for `eth_chainId` and fails with
+// `protocol-error` on any other chain. An absent `config` delivers
+// `undefined`. A config value is JSON whose strings, numbers, booleans,
+// `null` and arrays stand for themselves, and whose objects are tags:
+// `{"bytes": base64}` for bytes and `{"map": [[key, value], ...]}` for a
+// map.
 //
 // On success `*out_worker` receives a worker handle, freed with
 // `anon_rpc_worker_free`, and `*out_provider` a provider handle, freed with

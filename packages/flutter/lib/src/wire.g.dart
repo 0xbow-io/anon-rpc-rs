@@ -214,13 +214,17 @@ class WorkerSettings {
 
 /// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
 class SpecifierInit {
-  const SpecifierInit({required this.address, this.config = absent, this.storageDir, this.allowPrivateNetworks});
+  const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.storageDir, this.allowPrivateNetworks});
 
   /// The specifier contract's address.
   final String address;
 
   /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
   final Object? config;
+
+  /// The chain the specifier contract is published on; when present, the worker checks the provider's `eth_chainId`
+  /// before reading it and fails with `protocol-error` on any other chain.
+  final int? specifierChainId;
 
   /// The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage`
   /// in the platform data directory.
@@ -230,10 +234,11 @@ class SpecifierInit {
   final bool? allowPrivateNetworks;
 
   factory SpecifierInit.fromJson(Object? json) {
-    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'storage_dir', 'allow_private_networks'});
+    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'specifier_chain_id', 'storage_dir', 'allow_private_networks'});
     return SpecifierInit(
       address: _string(_required(o, 'address', 'SpecifierInit'), 'SpecifierInit'),
       config: o.containsKey('config') ? decodeAnonRpcValue(o['config']) : absent,
+      specifierChainId: o['specifier_chain_id'] == null ? null : _integer(o['specifier_chain_id'], 'SpecifierInit', _maxSafeInteger),
       storageDir: o['storage_dir'] == null ? null : _string(o['storage_dir'], 'SpecifierInit'),
       allowPrivateNetworks: o['allow_private_networks'] == null ? null : _bool(o['allow_private_networks'], 'SpecifierInit'),
     );
@@ -242,6 +247,7 @@ class SpecifierInit {
   Object? toJson() => {
     'address': address,
     if (!identical(config, absent)) 'config': encodeAnonRpcValue(config),
+    'specifier_chain_id': ?specifierChainId,
     'storage_dir': ?storageDir,
     'allow_private_networks': ?allowPrivateNetworks,
   };

@@ -117,12 +117,14 @@
     "SpecifierInit": {
       "valid": [
         { "name": "address only", "json": { "address": "0x00000000000000000000000000000000000000aa" } },
-        { "name": "every field", "json": { "address": "0x00000000000000000000000000000000000000aa", "config": [1, "two"], "storage_dir": "/data", "allow_private_networks": false } },
+        { "name": "every field", "json": { "address": "0x00000000000000000000000000000000000000aa", "config": [1, "two"], "specifier_chain_id": 11155111, "storage_dir": "/data", "allow_private_networks": false } },
         { "name": "null config", "json": { "address": "0x00000000000000000000000000000000000000aa", "config": null } }
       ],
       "invalid": [
         { "name": "no address", "json": { "storage_dir": "/data" } },
-        { "name": "unknown field", "json": { "address": "0x00000000000000000000000000000000000000aa", "provider": "x" } }
+        { "name": "unknown field", "json": { "address": "0x00000000000000000000000000000000000000aa", "provider": "x" } },
+        { "name": "chain id as hex", "json": { "address": "0x00000000000000000000000000000000000000aa", "specifier_chain_id": "0xaa36a7" } },
+        { "name": "negative chain id", "json": { "address": "0x00000000000000000000000000000000000000aa", "specifier_chain_id": -1 } }
       ]
     },
     "RequestHead": {

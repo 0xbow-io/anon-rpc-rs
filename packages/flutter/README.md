@@ -82,6 +82,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 - `config` is null, a `bool`, a finite `num`, a `String`, a `Uint8List`, or a `List` or `Map<String, Object?>` of these, and reaches the worker as `anonRpcWorker.config`; bytes arrive as a `Uint8Array`, and a map as a plain object in its order. Leaving it out delivers `undefined`. Other values fail `ready` with `ErrorCode.unsupported`.
 - Storage defaults to `anon-rpc/worker-storage` in the app's private data directory (the no-backup directory on Android; application support elsewhere, excluded from backup on iOS), one namespace per specifier address or bundle hash; pass `storageDirectory` to change it.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 
 ## Errors, logs, and directories
 

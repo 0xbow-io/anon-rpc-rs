@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'bindings.g.dart';
 import 'client.dart';
+import 'error.dart';
 import 'error_code.g.dart';
 import 'native.dart';
 import 'provider.dart';
@@ -41,19 +42,26 @@ class AnonRpcWorker {
   ///
   /// The worker reads the contract's `workerHash()` and `workerResolvers()`
   /// through [rpcProvider], fetches the bundle with that hash, and runs it.
-  /// See [AnonRpcWorker.bundle] for [config], [storageDirectory] and
-  /// [allowPrivateNetworks].
+  /// When [specifierChainId] is set, the worker first asks [rpcProvider] for
+  /// `eth_chainId`, and [ready] fails with `protocol-error` on any chain but
+  /// the one the specifier is published on. See [AnonRpcWorker.bundle] for
+  /// [config], [storageDirectory] and [allowPrivateNetworks].
   AnonRpcWorker({
     required String address,
     Object? config = absent,
     required RpcProvider rpcProvider,
+    int? specifierChainId,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
   }) {
     _start(() async {
+      if (specifierChainId != null && specifierChainId <= 0) {
+        throw AnonRpcException(ErrorCode.unsupported, 'specifierChainId must be a positive integer, got $specifierChainId');
+      }
       final init = SpecifierInit(
         address: address,
         config: config,
+        specifierChainId: specifierChainId,
         storageDir: await _storage(storageDirectory),
         allowPrivateNetworks: allowPrivateNetworks,
       );

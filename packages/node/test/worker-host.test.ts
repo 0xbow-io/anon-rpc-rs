@@ -375,6 +375,38 @@ test("a provider failure fails ready", async () => {
   );
 });
 
+test("specifierChainId refuses a provider on another chain before the specifier read", async () => {
+  const methods: string[] = [];
+  const worker = new AnonRpcWorker({
+    address,
+    specifierChainId: 11155111,
+    preExisting: {
+      rpcProvider: {
+        async request({ method }) {
+          methods.push(method);
+          return "0x1";
+        },
+      },
+    },
+    storageDir: temporaryDir(),
+  });
+  await assert.rejects(worker.ready, (error: unknown) => {
+    assert.ok(isCode(ErrorCode.protocolError)(error));
+    assert.equal(
+      (error as Error).message,
+      "the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111",
+    );
+    return true;
+  });
+  assert.deepEqual(methods, ["eth_chainId"]);
+  for (const specifierChainId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => new AnonRpcWorker({ address, specifierChainId, preExisting: { rpcProvider: specifier("") } }),
+      isCode(ErrorCode.unsupported),
+    );
+  }
+});
+
 test("close during an outstanding provider request", async () => {
   const worker = new AnonRpcWorker({
     address,

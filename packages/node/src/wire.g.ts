@@ -239,6 +239,11 @@ export type SpecifierInit = {
   /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
   config?: AnonRpcValue;
   /**
+   * The chain the specifier contract is published on; when present, the worker checks the
+   * provider's `eth_chainId` before reading it and fails with `protocol-error` on any other chain.
+   */
+  specifier_chain_id?: number;
+  /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
    * `anon-rpc/worker-storage` in the platform data directory.
    */
@@ -250,11 +255,12 @@ export type SpecifierInit = {
 };
 
 export function decodeSpecifierInit(json: unknown): SpecifierInit {
-  const o = object(json, "SpecifierInit", ["address", "config", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"]);
   const value: SpecifierInit = {
     address: string(required(o, "address", "SpecifierInit"), "SpecifierInit"),
   };
   if ("config" in o) value.config = decodeAnonRpcValue(o.config);
+  if (o.specifier_chain_id != null) value.specifier_chain_id = integer(o.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "SpecifierInit");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "SpecifierInit");
   return value;
@@ -264,6 +270,7 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
   const o: Record<string, unknown> = {};
   o.address = value.address;
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
+  if (value.specifier_chain_id !== undefined) o.specifier_chain_id = value.specifier_chain_id;
   if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
   if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
   return o;
