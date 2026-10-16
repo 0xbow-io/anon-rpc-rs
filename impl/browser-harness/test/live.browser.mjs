@@ -10,11 +10,13 @@
 // sees through the worker differs from this machine's own, which is the
 // evidence that the call left through the network rather than directly.
 //
-// Run: npm run test:live (after npm run build). WORKERS (default "nym,nox")
-// and BROWSERS (default "chromium") are comma-separated.
+// Run: npm run test:live (after npm run build). WORKERS (default
+// "nym,nox,tor-js") and BROWSERS (default "chromium") are comma-separated.
+// tor-js uses the demonstration gateway from adopters.json5 unless
+// TOR_GATEWAY names another.
 
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -26,7 +28,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // starts, and Firefox reads it even when handed a profile, failing with "Could
 // not find profile folder". A private app-data directory sidesteps it.
 if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
-const WORKERS = (process.env.WORKERS ?? "nym,nox").split(",").map((w) => w.trim()).filter(Boolean);
+const WORKERS = (process.env.WORKERS ?? "nym,nox,tor-js").split(",").map((w) => w.trim()).filter(Boolean);
 const BROWSERS = (process.env.BROWSERS ?? "chromium").split(",").map((b) => b.trim()).filter(Boolean);
 const BOOT_LIMIT_MS = 240_000;
 
@@ -63,7 +65,13 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const direct = (await (await fetch(ECHO)).json()).ip;
-console.log(`direct egress address: ${direct}`);
+
+const adopters = readFileSync(new URL("../../../adopters.json5", import.meta.url), "utf8");
+const gateway = process.env.TOR_GATEWAY ?? adopters.match(/gateways: \["([^"]+)"\]/)?.[1];
+const CONFIG = { "tor-js": { gateways: [gateway] } };
+if (WORKERS.includes("tor-js")) {
+  console.log(`tor-js gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
+}
 
 let failures = 0;
 const ok = (m) => console.log(`  ✓ ${m}`);
@@ -82,7 +90,7 @@ for (const browserName of BROWSERS) {
       await page.goto(base);
       await page.waitForFunction(() => typeof window.harness?.knownWorkerInit === "function");
       const result = await page.evaluate(
-        async ({ id, RPC, ECHO, BOOT_LIMIT_MS }) => {
+        async ({ id, RPC, ECHO, BOOT_LIMIT_MS, config }) => {
           const { AnonRpcWorker, knownWorker, knownWorkerInit } = window.harness;
           const provider = (url) => {
             const methods = [];
@@ -108,7 +116,7 @@ for (const browserName of BROWSERS) {
           // The other chain: refused before the specifier is read.
           const otherChain = known.specifierChainId === 1 ? 11155111 : 1;
           const wrong = provider(RPC[otherChain]);
-          const refused = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: wrong }));
+          const refused = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: wrong, config }));
           out.wrongChain = await refused.ready.then(
             () => "booted",
             (e) => `${e.name}: ${e.message}`,
@@ -118,7 +126,7 @@ for (const browserName of BROWSERS) {
 
           // The specifier's chain: boots, then carries calls.
           const right = provider(RPC[known.specifierChainId]);
-          const worker = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: right }));
+          const worker = new AnonRpcWorker(knownWorkerInit(id, { rpcProvider: right, config }));
           const t0 = performance.now();
           const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("boot timed out")), BOOT_LIMIT_MS));
           try {
@@ -141,7 +149,7 @@ for (const browserName of BROWSERS) {
           }
           return out;
         },
-        { id, RPC, ECHO, BOOT_LIMIT_MS },
+        { id, RPC, ECHO, BOOT_LIMIT_MS, config: CONFIG[id] },
       );
 
       const want = result.specifierChainId === 1 ? "chain 1" : `chain ${result.specifierChainId}`;
@@ -154,8 +162,8 @@ for (const browserName of BROWSERS) {
         ok(`booted from the ${want} specifier in ${(result.bootMs / 1000).toFixed(1)} s (provider: ${result.bootMethods.join(", ")})`);
         if (result.carriedChainId === "0x1") ok("carried an eth_chainId call to mainnet: 0x1");
         else bad(`mainnet call answered ${result.carriedChainId}`);
-        if (result.egress && result.egress !== direct) ok(`egress address ${result.egress} differs from the direct ${direct}`);
-        else bad(`egress address ${result.egress} is not distinct from the direct ${direct}`);
+        if (result.egress && result.egress !== direct) ok("the echo service saw a different address than a direct request");
+        else bad("the echo service saw this machine's own address");
       }
       if (result.framesAfterClose === 0) ok("close() removed the iframe");
       else bad(`${result.framesAfterClose} iframe(s) left after close()`);
