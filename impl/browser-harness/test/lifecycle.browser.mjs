@@ -56,6 +56,19 @@ const BUNDLES = {
         call.respond({ status: 200, headers: [["content-type", "text/plain"]], body: new TextEncoder().encode("pong") });
       }
     })();`,
+  // Streams one chunk of each response body and never ends it, pinging when
+  // the body is cancelled.
+  trickle: `anonRpcWorker.signalReady();
+    (async () => {
+      for (;;) {
+        const call = await anonRpcWorker.acceptCall();
+        const body = new ReadableStream({
+          start: (c) => c.enqueue(new TextEncoder().encode("first")),
+          cancel: () => fetch(PING + "?w=trickle-cancel").catch(() => {}),
+        });
+        call.respond({ status: 200, headers: [], body });
+      }
+    })();`,
   // Reports failure, then keeps running: what a harness must not allow.
   fails: `${pinger("fails")}
     setTimeout(() => anonRpcWorker.signalFailed({ code: "E_GAVE_UP", message: "gave up" }), 100);`,
@@ -281,6 +294,39 @@ for (const name of BROWSERS) {
       check(true, "an iframe whose bootstrap never runs fails ready");
       check((await frames(page)) === 0, "an iframe whose bootstrap never runs is removed");
     });
+
+    // A streamed body still arriving ends with its call: the caller's abort
+    // and close() both reach it after the response headers.
+    for (const end of ["abort", "close"]) {
+      await scenario(browser, `body ${end}`, async (page) => {
+        state.pings.delete("trickle-cancel");
+        await start(page, "trickle", specifier("trickle", "/bundle/trickle"));
+        await until(async () => (await outcome(page, "trickle")) === "ready", "the trickle worker to be ready");
+        const got = await page.evaluate(async (end) => {
+          const ac = new AbortController();
+          const res = await window.workers.trickle.fetch("https://rpc.example/", { signal: ac.signal });
+          const reader = res.body.getReader();
+          const first = new TextDecoder().decode((await reader.read()).value);
+          if (end === "abort") ac.abort();
+          else window.workers.trickle.close();
+          const next = await Promise.race([
+            reader.read().then(
+              () => "read",
+              (e) => `errored: ${e.name === "AbortError" ? "AbortError" : e.message}`,
+            ),
+            new Promise((r) => setTimeout(() => r("pending"), 2000)),
+          ]);
+          return { first, next };
+        }, end);
+        check(got.first === "first", `body ${end}: the first chunk arrives`);
+        const want = end === "abort" ? "errored: AbortError" : "errored: worker closed";
+        check(got.next === want, `body ${end}: the body errors (${got.next})`);
+        if (end === "abort") {
+          await until(() => pings("trickle-cancel") > 0, "the worker's body to be cancelled");
+          check(true, "body abort: the worker's body stream is cancelled");
+        }
+      });
+    }
 
     // Fatal failures tear the sandbox down without a close().
     for (const [id, want] of [

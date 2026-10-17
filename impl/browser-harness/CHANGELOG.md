@@ -73,6 +73,10 @@ Implements spec 0.3.2 (unchanged).
 - **Fixed: a call made just before a close or failure settles.** `fetch()`
   normalizes its request asynchronously; a close or failure in that gap used to
   leave the call pending forever. It now rejects with the failure.
+- **Fixed: a response body ends with its call.** A streamed body still
+  arriving when the caller aborted, or when the worker closed or failed, kept
+  the caller waiting on the next chunk. It now errors with the abort reason or
+  the failure, and the worker's stream is cancelled (§9.2).
 - **Fixed: a worker's KPS dial without a signal times out again.** The kps
   client applies its 15-second dial deadline only when the caller passes no
   signal, and the bridge always passed one, so a worker dialling an

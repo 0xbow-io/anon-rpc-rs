@@ -47,6 +47,7 @@ type CallRecord = {
   url: string;
   requestInit?: WireRequestInit;
   bodyTransfer?: Transferable[];
+  signal?: AbortSignal;
   resolve: (r: Response) => void;
   reject: (e: unknown) => void;
   // Detaches the host-signal abort listener; called when the call settles.
@@ -74,6 +75,8 @@ export class AnonRpcWorker {
   // looking at, and one that never reads still gets the old behaviour.
   #logsClaimed = false;
   #calls = new Map<number, CallRecord>();
+  // Ends each response body still streaming in; see #trackBody.
+  #bodies = new Set<(reason: unknown) => void>();
   #nextCallId = 1;
   #readyResolve!: () => void;
   #readyReject!: (e: unknown) => void;
@@ -128,6 +131,7 @@ export class AnonRpcWorker {
       rec.reject(err);
     }
     this.#calls.clear();
+    for (const end of this.#bodies) end(err);
     this.#queue.rejectAll(err);
     // Note the asymmetry with the call queue above, which is emptied: §13.1
     // keeps retained log entries deliverable after a failure. The lines a
@@ -293,11 +297,14 @@ export class AnonRpcWorker {
       this.#calls.delete(msg.callId);
       rec.cleanup?.();
       if (msg.ok && msg.response) {
+        const r = msg.response;
+        const body = r.body instanceof ReadableStream ? this.#trackBody(r.body, rec.signal) : r.body;
         // toResponse validates worker-supplied status/headers; a throw must
         // settle the fetch (the record is already removed) rather than escape.
         try {
-          rec.resolve(toResponse(msg.response));
+          rec.resolve(toResponse({ ...r, body }));
         } catch (e) {
+          if (body instanceof ReadableStream) void body.cancel(e).catch(() => {});
           rec.reject(e);
         }
       } else {
@@ -345,6 +352,7 @@ export class AnonRpcWorker {
         url,
         requestInit,
         bodyTransfer: transfer,
+        signal: hostSignal,
         resolve,
         reject,
       };
@@ -369,6 +377,64 @@ export class AnonRpcWorker {
       }
       this.#queue.push(rec);
     });
+  }
+
+  // §9.2: a streamed body is part of its call, so what fails a call before
+  // its response (the caller aborting, the worker failing or closing) must also
+  // fail a body still arriving. The transferred stream notices neither: the
+  // caller's signal was detached when the response came, and a torn-down frame
+  // need not error the stream on this side. Cancelling the source tells the
+  // worker to stop producing.
+  #trackBody(src: ReadableStream<Uint8Array>, signal?: AbortSignal): ReadableStream<Uint8Array> {
+    const reader = src.getReader();
+    let ended = false;
+    let end!: (reason: unknown) => void;
+    const onAbort = () => end(signal!.reason ?? new DOMException("aborted", "AbortError"));
+    const settle = () => {
+      ended = true;
+      this.#bodies.delete(end);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          end = (reason) => {
+            if (ended) return;
+            settle();
+            controller.error(reason);
+            void reader.cancel(reason).catch(() => {});
+          };
+        },
+        pull: async (controller) => {
+          let chunk: ReadableStreamReadResult<Uint8Array>;
+          try {
+            chunk = await reader.read();
+          } catch (e) {
+            if (!ended) {
+              settle();
+              controller.error(e);
+            }
+            return;
+          }
+          if (ended) return;
+          if (chunk.done) {
+            settle();
+            controller.close();
+          } else {
+            controller.enqueue(chunk.value);
+          }
+        },
+        cancel: (reason) => {
+          settle();
+          return reader.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    this.#bodies.add(end);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    return body;
   }
 
   /**
@@ -432,8 +498,10 @@ function toResponse(r: AnonFetchResponse): Response {
   const headers = new Headers();
   for (const [k, v] of r.headers) headers.append(k, v);
   const status = r.status;
-  // 204/205/304 must have a null body.
-  const body = status === 204 || status === 205 || status === 304 ? null : (r.body as BodyInit);
+  // 204/205/304 must have a null body; a stream sent anyway is not read.
+  const nullBody = status === 204 || status === 205 || status === 304;
+  if (nullBody && r.body instanceof ReadableStream) void r.body.cancel().catch(() => {});
+  const body = nullBody ? null : (r.body as BodyInit);
   const resp = new Response(body, { status, headers });
   // Response.url is read-only and unset by the constructor; surface the
   // worker-reported post-redirect URL (§9.2) by shadowing the getter.
