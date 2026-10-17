@@ -193,7 +193,24 @@ function jsonRpc(fetchImpl: typeof fetch, url: string) {
 async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootMs: number; cold: boolean }> {
   const key = `${s.specifier.toLowerCase()}|${s.config}`;
   if (worker && workerKey === key) return { worker, bootMs: 0, cold: false };
+  // A poll that lands while the same worker is still booting through the same
+  // bootstrap RPC (a cold tor-js boot outlasts the popup's poll interval)
+  // waits for that boot rather than starting a second one.
+  const bootKey = `${key}|${s.bootstrap}`;
+  if (booting?.key === bootKey) return booting.boot;
+  const boot = bootWorker(s, key).finally(() => {
+    if (booting?.boot === boot) booting = undefined;
+  });
+  booting = { key: bootKey, boot };
+  return boot;
+}
 
+let booting: { key: string; boot: ReturnType<typeof bootWorker> } | undefined;
+// Counts stops: a boot that a stop overtook does not become the worker.
+let stops = 0;
+
+async function bootWorker(s: Settings, key: string): Promise<{ worker: AnonRpcWorker; bootMs: number; cold: boolean }> {
+  const startedAfter = stops;
   worker?.close();
   const bootstrapCall = jsonRpc(fetch, s.bootstrap);
   const before = providerCalls;
@@ -231,7 +248,16 @@ async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootM
   // this does NOT cache `w` yet — a worker whose ready rejects must not become
   // the cached one, or every retry returns the original failure.
   pumpWorkerLogs(w);
-  await w.ready;
+  try {
+    await w.ready;
+  } catch (e) {
+    w.close();
+    throw e;
+  }
+  if (stops !== startedAfter) {
+    w.close();
+    throw new Error("stopped while booting");
+  }
 
   worker = w;
   workerKey = key;
@@ -369,6 +395,8 @@ async function handle(req: Request): Promise<unknown> {
 
     case "stop": {
       void appendLog("demo", "info", "stopped — worker closed");
+      stops++;
+      booting = undefined;
       worker?.close();
       worker = undefined;
       workerKey = undefined;
