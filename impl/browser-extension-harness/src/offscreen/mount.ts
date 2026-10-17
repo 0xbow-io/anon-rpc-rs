@@ -20,7 +20,7 @@
 //     bundle every time the extension woke up. Keyed by address+config, they
 //     are reused instead.
 
-import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker, SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-harness";
 import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
@@ -104,10 +104,19 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
   let key: string | undefined;
   let closed = false;
   const inFlight = new Map<number, AbortController>();
+  // Withdraws this connection's pending acceptLog() when it goes, so a dead
+  // connection takes no entry with it (§13.1).
+  const gone = new AbortController();
+  const failed = (e: unknown): FromOffscreen => ({
+    t: "failed",
+    error: toWireError(e),
+    ...(e instanceof SpecifierChainError ? { chain: { expected: e.expectedChainId, actual: e.actualChainId } } : {}),
+  });
 
   const detach = () => {
     if (closed) return;
     closed = true;
+    gone.abort();
     for (const ac of inFlight.values()) ac.abort();
     inFlight.clear();
     for (const p of providerCalls.values()) p.reject(new Error("service worker disconnected"));
@@ -170,17 +179,26 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           // the usual cause of a boot failure is a setting the user is about
           // to correct, which would then appear not to help. Evicting makes
           // the retry a real retry.
-          const failed = entry;
-          void failed.ready.catch(() => {
-            if (cache.get(cacheKey) === failed) cache.delete(cacheKey);
-            failed.worker.close();
+          const booting = entry;
+          void booting.ready.catch(() => {
+            if (cache.get(cacheKey) === booting) cache.delete(cacheKey);
+            booting.worker.close();
           });
         }
-        entry.ready.then(
+        const served = entry;
+        served.ready.then(
           () => send({ t: "ready" }),
-          (e) => send({ t: "failed", error: toWireError(e) }),
+          (e) => send(failed(e)),
         );
-        pumpLogs(entry.worker, send, () => closed);
+        // The log stream ends when the worker fails or closes. A failure after
+        // `ready` is otherwise invisible here: evict the worker so the next
+        // boot is a real one, and tell this connection, whose `ready` has
+        // already resolved.
+        pumpLogs(served.worker, send, gone.signal, (e) => {
+          if (closed) return;
+          if (cache.get(cacheKey) === served) cache.delete(cacheKey);
+          send(failed(e));
+        });
         return;
       }
 
@@ -192,35 +210,37 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         const ac = new AbortController();
         inFlight.set(msg.callId, ac);
         const body = fromB64(msg.body);
-        void entry.worker
-          .fetch(msg.url, {
-            method: msg.request.method,
-            headers: msg.request.headers,
-            ...(body ? { body: body as BodyInit } : {}),
-            ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
-            signal: ac.signal,
-          })
-          .then(
-            async (res) => {
-              const bytes = new Uint8Array(await res.arrayBuffer());
-              const headers: [string, string][] = [];
-              res.headers.forEach((v, k2) => headers.push([k2, v]));
-              inFlight.delete(msg.callId);
-              send({
-                t: "response",
-                callId: msg.callId,
-                ok: true,
-                status: res.status,
-                headers,
-                url: res.url || undefined,
-                body: toB64(bytes),
-              });
-            },
-            (e) => {
-              inFlight.delete(msg.callId);
-              send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
-            },
-          );
+        const worker = entry.worker;
+        void (async () => {
+          // One try for the call and the body read: a body that fails partway
+          // (§9.2) must answer the call too, or the service worker's fetch
+          // never settles.
+          try {
+            const res = await worker.fetch(msg.url, {
+              method: msg.request.method,
+              headers: msg.request.headers,
+              ...(body ? { body: body as BodyInit } : {}),
+              ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
+              signal: ac.signal,
+            });
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            const headers: [string, string][] = [];
+            res.headers.forEach((v, k2) => headers.push([k2, v]));
+            send({
+              t: "response",
+              callId: msg.callId,
+              ok: true,
+              status: res.status,
+              headers,
+              url: res.url || undefined,
+              body: toB64(bytes),
+            });
+          } catch (e) {
+            send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
+          } finally {
+            inFlight.delete(msg.callId);
+          }
+        })();
         return;
       }
 
@@ -275,17 +295,27 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
  * when a new service worker attaches, and the two compete for entries. That is
  * acceptable and the alternative is worse — a pump tied to the worker would
  * outlive every connection and swallow entries with nowhere to send them.
+ *
+ * The stream ending without the connection going is the worker closing or
+ * failing; `ended` receives the reason.
  */
-function pumpLogs(worker: AnonRpcWorker, send: (m: FromOffscreen) => void, closed: () => boolean): void {
+function pumpLogs(
+  worker: AnonRpcWorker,
+  send: (m: FromOffscreen) => void,
+  gone: AbortSignal,
+  ended: (reason: unknown) => void,
+): void {
   void (async () => {
-    while (!closed()) {
+    while (!gone.aborted) {
       let entry;
       try {
-        entry = await worker.acceptLog();
-      } catch {
-        return; // worker closed or failed; its retained entries are drained
+        entry = await worker.acceptLog({ signal: gone });
+      } catch (e) {
+        // The connection went (nothing to do), or the worker closed or failed
+        // with its retained entries drained.
+        if (!gone.aborted) ended(e);
+        return;
       }
-      if (closed()) return;
       send({ t: "log", level: entry.level, args: entry.args.map(renderLogArg) });
     }
   })();

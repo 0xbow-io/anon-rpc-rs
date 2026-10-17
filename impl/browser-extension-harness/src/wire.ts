@@ -91,7 +91,9 @@ export type ToOffscreen =
 /** offscreen document → service worker */
 export type FromOffscreen =
   | { t: "ready" }
-  | { t: "failed"; error: WireError }
+  // `chain` carries a SpecifierChainError's fields, so the service worker can
+  // rebuild the class the in-page mode would have thrown.
+  | { t: "failed"; error: WireError; chain?: { expected: number; actual: string } }
   | {
       t: "response";
       callId: number;
