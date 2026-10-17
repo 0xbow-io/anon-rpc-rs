@@ -151,9 +151,12 @@ test("aborting the stand-in aborts the sink with the reason's code", async () =>
 test("the holder forgets a stream once the other side's stand-in is collected", async () => {
   const { a, b, peer, close } = pair();
   try {
-    const endless = () => new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(new Uint8Array([1])) });
+    let cancelled = 0;
+    let aborted = false;
+    const endless = () =>
+      new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(new Uint8Array([1])), cancel: () => void cancelled++ });
     const read = a.sendReadable(endless());
-    const write = a.sendWritable(new WritableStream<Uint8Array>());
+    const write = a.sendWritable(new WritableStream<Uint8Array>({ abort: () => void (aborted = true) }));
     const keptRef = a.sendReadable(endless());
     const kept = b.readable(keptRef);
     b.readable(read);
@@ -166,6 +169,8 @@ test("the holder forgets a stream once the other side's stand-in is collected", 
     }
     await assert.rejects(peer.call("relay.read", { id: read.relay }), /unknown stream/);
     await assert.rejects(peer.call("relay.write", { id: write.relay, chunk: chunk() }), /unknown stream/);
+    assert.equal(cancelled, 1, "the abandoned source is cancelled");
+    assert.equal(aborted, true, "the abandoned sink is aborted");
     // A stand-in still in use keeps its stream.
     await peer.call("relay.read", { id: keptRef.relay });
     assert.equal(kept.locked, false);

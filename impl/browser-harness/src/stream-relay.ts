@@ -8,8 +8,9 @@
 // stream, and cancel, close and abort cross with their reason. The holder
 // forgets a stream once it ends, once the other side's stand-in for it is
 // garbage-collected, or once the port closes, so it keeps the stream exactly
-// as long as the other side can still use it. The native harness's sandbox relays its streams the same
-// way.
+// as long as the other side can still use it, and cancels or aborts one it
+// forgets before its end. The native harness's sandbox relays its streams the
+// same way.
 
 import type { PortRpc } from "./protocol.js";
 
@@ -53,7 +54,11 @@ class StreamRelay {
 
   constructor(rpc: PortRpc) {
     this.#rpc = rpc;
+    // Nothing on the other side can use the stream any more, so it is ended
+    // as dispose() ends it: the source stops producing, the sink is reset.
     rpc.onEvent("relay.drop", ({ id }: { id: number }) => {
+      void this.#readers.get(id)?.cancel().catch(() => {});
+      void this.#writers.get(id)?.abort().catch(() => {});
       this.#readers.delete(id);
       this.#writers.delete(id);
     });
