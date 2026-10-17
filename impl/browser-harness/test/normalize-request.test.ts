@@ -113,6 +113,19 @@ test("Request input carries method/headers/body/signal (§5 typeof fetch)", asyn
   assert.equal(await drain(n.requestInit?.body), "req-body");
 });
 
+test("a Request body reaches the wire where the engine has no Request.body (Firefox)", async () => {
+  const withoutStream = (req: Request) => Object.defineProperty(req, "body", { value: undefined });
+  const post = withoutStream(new Request("http://x.test/req", { method: "POST", body: "req-body" }));
+  const n = await normalizeRequest(post);
+  assert.ok(n.requestInit?.body instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(n.requestInit?.body as Uint8Array), "req-body");
+  assert.equal(n.transfer?.length, 1);
+  const get = await normalizeRequest(withoutStream(new Request("http://x.test/req")));
+  assert.equal(get.requestInit?.body, undefined);
+  const empty = await normalizeRequest(withoutStream(new Request("http://x.test/req", { method: "POST" })));
+  assert.equal(empty.requestInit?.body, undefined);
+});
+
 test("init overrides a Request input's fields", async () => {
   const req = new Request("http://x.test/req", { method: "POST", body: "orig" });
   const n = await normalizeRequest(req, { method: "PUT", body: "override" });

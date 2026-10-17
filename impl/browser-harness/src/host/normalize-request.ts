@@ -44,6 +44,14 @@ export async function normalizeRequest(
     if (req.body) {
       requestInit.body = req.body;
       transfer.push(req.body as unknown as Transferable);
+    } else if (req.body === undefined && req.method !== "GET" && req.method !== "HEAD") {
+      // An engine without Request body streams (Firefox) has no `body` to
+      // transfer, so read the bytes instead; `null` means there are none.
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      if (bytes.byteLength) {
+        requestInit.body = bytes;
+        transfer.push(bytes.buffer as ArrayBuffer);
+      }
     }
     return { url: req.url, requestInit, transfer, signal: req.signal };
   }

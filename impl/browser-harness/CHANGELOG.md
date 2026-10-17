@@ -27,6 +27,10 @@ Implements spec 0.3.2 (unchanged).
   `specifierChainId: 1`, so its provider receives an `eth_chainId` call
   before the specifier read, and a provider on another chain fails `ready`.
   An empty `gateways` list throws a `TypeError`.
+- **Fixed: a `Request` body reaches the worker in Firefox.** Firefox has no
+  `Request.body` stream, so `fetch(new Request(url, { method: "POST", body }))`
+  sent the request without its body. The harness now reads the bytes where
+  the engine exposes no stream.
 - **Fixed: `close()` stops a boot in progress.** Closing a worker that was
   still reading its specifier, downloading its bundle, or waiting for its
   iframe used to reject `ready` and leave the boot running: a late resolver
