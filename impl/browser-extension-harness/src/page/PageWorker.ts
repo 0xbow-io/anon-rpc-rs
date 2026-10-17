@@ -48,11 +48,16 @@ export class PageWorker {
     const iframeUrl = resolveIframeUrl(init.iframeUrl ?? DEFAULT_IFRAME_URL);
     const isOwnPage = iframeUrl.startsWith(chromeApi().runtime.getURL(""));
 
+    // Settles with close(), so a close during the asset check ends that wait.
+    const closed = new Promise<never>((_, reject) => {
+      this.#closed.signal.addEventListener("abort", () => reject(this.#closed.signal.reason), { once: true });
+    });
+    closed.catch(() => {});
     this.#inner = (async () => {
       // Before the iframe exists: a missing page would otherwise surface as a
       // `ready` that never settles (assets.ts). Only our own pages are checked;
       // anything else is §6's to reject, with §6's message.
-      if (isOwnPage) await assertAssetPresent(iframeUrl, "sandboxed page");
+      if (isOwnPage) await Promise.race([assertAssetPresent(iframeUrl, "sandboxed page"), closed]);
       this.#closed.signal.throwIfAborted();
       const { address, config, preExisting, specifierChainId } = init;
       this.#worker = new BrowserHarnessWorker({ address, config, preExisting, iframeUrl, specifierChainId });
@@ -81,7 +86,8 @@ export class PageWorker {
    * does, or keeps them from being created if the asset check is still running.
    */
   close(): void {
-    this.#closed.abort(new Error("worker closed"));
+    // §12: code "closed", as the worker itself and the offscreen mode report it.
+    this.#closed.abort(Object.assign(new Error("worker closed"), { code: "closed" }));
     this.#worker?.close();
   }
 }

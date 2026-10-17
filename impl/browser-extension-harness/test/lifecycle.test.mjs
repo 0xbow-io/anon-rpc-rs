@@ -141,9 +141,10 @@ test("page mode: close during the asset check never constructs the worker", asyn
     const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
     await settle();
     worker.close();
+    // Settled by the close itself, while the asset check is still pending.
+    await assert.rejects(within(worker.ready), { message: "worker closed", code: "closed" });
+    await assert.rejects(within(worker.fetch("https://rpc.example/")), { message: "worker closed", code: "closed" });
     gate.resolve();
-    await assert.rejects(within(worker.ready), /worker closed/);
-    await assert.rejects(within(worker.fetch("https://rpc.example/")), /worker closed/);
     await settle();
     assert.deepEqual(calls, [], "no specifier read after close");
   } finally {
