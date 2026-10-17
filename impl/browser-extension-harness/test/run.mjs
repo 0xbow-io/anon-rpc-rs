@@ -19,5 +19,6 @@ const run = (file, label) =>
 
 await run("wire.test.mjs", "wire tests");
 await run("lifecycle.test.mjs", "lifecycle tests");
+await run("keep-alive.test.mjs", "keepalive tests");
 await run("e2e.mjs", "extension e2e");
 await run("e2e-firefox.mjs", "Firefox extension e2e");

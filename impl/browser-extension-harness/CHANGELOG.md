@@ -18,6 +18,13 @@ Implements spec 0.3.2 (unchanged).
   the offscreen document and connect to it (Chromium), or to construct the
   in-page worker and read the specifier (Firefox). Neither happens now, and
   `ready` rejects with "worker closed".
+- **Fixed: Firefox no longer suspends the page under a working worker.**
+  Firefox suspends an event page 30 seconds after its last extension event,
+  and a worker's traffic is not one, so a boot or a run of calls that crossed
+  the limit was cut off with the page. While a worker boots, and while a call
+  waits for its response, the in-page mode now makes an extension API call
+  every 10 seconds, which Firefox counts as activity. A response body still
+  streaming afterwards, and an idle worker, still let the page go.
 - **Fixed: `close()` in the extension page (Firefox) tears down before it
   returns.** Once the in-page worker existed, `close()` closed it a microtask
   later, so its iframe was still in the document when the call returned. It

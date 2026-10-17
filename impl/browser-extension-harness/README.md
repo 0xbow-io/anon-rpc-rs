@@ -249,13 +249,17 @@ The manifest differs from Chrome's in three places:
 Two things change with the host being an event page:
 
 - **Lifetime.** Firefox suspends an event page 30 seconds after its last
-  extension event, and the iframe and worker go with it. A worker's own
-  traffic does not count as activity: measured on Firefox 155, a page that was
-  booting a worker and carrying calls through others was suspended at 30.0 s,
-  mid-boot. So a boot or call in flight when the limit passes is cut off, and
-  the next boot re-reads the specifier, re-fetches and re-verifies the bundle.
-  There is no offscreen cache to hand a booted worker back, so `reuse` has no
-  meaning here. §11 storage lives on the extension's origin and survives.
+  extension event, and the iframe and worker go with it. A worker's traffic
+  does not count as activity, so while a worker boots, and while a call waits
+  for its response, the harness makes an extension API call every 10 seconds,
+  which does. Measured on Firefox 155: a worker polled every 5 seconds kept the
+  page loaded, and without the harness's calls the page was suspended at 30
+  seconds. A response body still streaming after its response arrived is not
+  covered, so read long downloads in a context that stays loaded. An idle
+  worker still goes with the page, and the next use re-reads the specifier,
+  re-fetches and re-verifies the bundle. There is no offscreen cache to hand a
+  booted worker back, so `reuse` has no meaning here. §11 storage lives on the
+  extension's origin and survives.
 - **Retry is always fresh.** `close()` tears the worker down, and constructing a
   new `AnonRpcWorker` boots a new one.
 

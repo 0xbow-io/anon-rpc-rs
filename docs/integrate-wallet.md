@@ -182,8 +182,10 @@ needs are met; the harness does not adapt one to a runtime that lacks them.
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
 
 In a Firefox extension the worker lives in the event page, which Firefox
-suspends 30 seconds after the extension's last event; the worker's own
-traffic does not keep it awake (see
+suspends 30 seconds after the extension's last event. The harness keeps the
+page loaded while a worker boots and while a call waits for its response; a
+response body still streaming after that, and an idle worker, go with the
+page, and the worker boots again on next use (see
 [Firefox](../impl/browser-extension-harness/README.md#firefox) in the
 extension harness README).
 

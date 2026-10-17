@@ -62,6 +62,7 @@ function installChrome({ offscreen, assets = Promise.resolve() }) {
   globalThis.chrome = {
     runtime: {
       getURL: (p) => ORIGIN + p,
+      getPlatformInfo: async () => ({ os: "test" }),
       connect() {
         record.connects++;
         return port;

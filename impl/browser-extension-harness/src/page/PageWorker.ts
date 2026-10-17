@@ -22,6 +22,7 @@ import { assertAssetPresent } from "../background/assets.js";
 import { DEFAULT_IFRAME_URL, type ExtensionWorkerInit } from "../background/OffscreenWorker.js";
 import { chromeApi } from "../chrome-types.js";
 import { resolveIframeUrl } from "../iframe-url.js";
+import { whileHeld } from "./keep-alive.js";
 
 export class PageWorker {
   readonly ready: Promise<void>;
@@ -58,14 +59,16 @@ export class PageWorker {
       return this.#worker;
     })();
 
-    this.ready = this.#inner.then((worker) => worker.ready);
+    // The page stays loaded while the worker boots and while a call is in
+    // flight (keep-alive.ts).
+    this.ready = whileHeld(this.#inner.then((worker) => worker.ready));
     // A caller need not await `ready`; this keeps the rejection from being
     // "unhandled" while awaiting callers still observe it.
     this.ready.catch(() => {});
     // §5: `fetch` MUST be this-bound so it works as a free function. Calls made
     // before the asset check finishes wait for it, as the browser harness
     // buffers calls made before its worker is ready (§8).
-    this.fetch = async (input, requestInit) => (await this.#inner).fetch(input, requestInit);
+    this.fetch = (input, requestInit) => whileHeld(this.#inner.then((worker) => worker.fetch(input, requestInit)));
   }
 
   /** §5/§13.1: the next log entry from the worker. */
