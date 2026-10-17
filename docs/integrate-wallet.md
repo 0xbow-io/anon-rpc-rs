@@ -48,6 +48,8 @@ import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.
   address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+  // Its chain: rpcProvider's eth_chainId is checked against it first.
+  specifierChainId: 1,
 
   // Optional, network-defined (see the network's docs for its schema).
   // Delivered to the worker as-is; the harness never interprets it.

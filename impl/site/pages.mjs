@@ -192,7 +192,13 @@ function workerPicker(region, workers) {
   // `config:` here is the harness's own WorkerInit field (§7.1): the API name
   // stays put; only the value substituted into it comes from exampleConfig.
   const chainComment = (w) => `specifier contract, on ${chainOf(w).name}.`;
-  const anchors = [`"${base.specifier}"`, `config: ${configLiteral(base.exampleConfig)},`, chainComment(base)];
+  const chainField = (w) => `specifierChainId: ${w.chainId ?? 1},`;
+  const anchors = [
+    `"${base.specifier}"`,
+    `config: ${configLiteral(base.exampleConfig)},`,
+    chainComment(base),
+    chainField(base),
+  ];
   for (const anchor of anchors) {
     if (!template.includes(anchor)) {
       throw new Error(
@@ -207,7 +213,8 @@ function workerPicker(region, workers) {
     const code = template
       .replace(anchors[0], `"${w.specifier}"`)
       .replace(anchors[1], `config: ${configLiteral(w.exampleConfig)},`)
-      .replace(anchors[2], chainComment(w));
+      .replace(anchors[2], chainComment(w))
+      .replace(anchors[3], chainField(w));
     return `\`\`\`ts [${w.id}]\n${code}\n\`\`\``;
   });
   // What each worker is (and isn't) follows the samples, a line per tab.
