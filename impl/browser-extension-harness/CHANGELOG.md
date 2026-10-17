@@ -24,6 +24,12 @@ Implements spec 0.3.2 (unchanged).
   in the offscreen cache, so each new service worker was told `ready` and then
   failed every call; it is now evicted, and the connections using it are told.
   A service worker that went no longer takes one log entry with it.
+- **Fixed: the offscreen mode handles requests and errors as the in-page mode
+  does.** A `Request` input's `signal` and `redirect` are honoured, a stream
+  body no longer throws, and headers the `Request` constructor drops (`Cookie`,
+  `Origin`, …) reach the worker. A `TypeError` or `SpecifierChainError` from
+  the offscreen document arrives as that class, `close()` fails calls with
+  code `closed`, and a failed instance releases its port.
 - **Fixed: Firefox no longer suspends the page under a working worker.**
   Firefox suspends an event page 30 seconds after its last extension event,
   and a worker's traffic is not one, so a boot or a run of calls that crossed

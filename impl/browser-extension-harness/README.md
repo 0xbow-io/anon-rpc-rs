@@ -385,7 +385,7 @@ Firefox (140+) and a geckodriver.
 Everything the browser harness implements, it implements (§4 verification, §5,
 §7, §8, §9, §10's KPS bridge, §11 storage), because it *is* the browser harness,
 one document over. What this package owns is the remoting, and that part is
-deliberately incomplete in three ways:
+deliberately incomplete in five ways:
 
 - **Bodies are buffered, not streamed.** Extension messaging cannot carry a
   `ReadableStream`, so a §9 body is read to bytes before it crosses and base64'd.
@@ -400,3 +400,11 @@ deliberately incomplete in three ways:
   `Uint8Array` cross directly. It is not used, because doing so would make the
   wire format depend on a manifest key the integrator sets and on a Chrome
   version, and one code path that is always correct beats two that are usually.
+- **`config` crosses as JSON.** §7.1 delivers it as a structured clone, but here
+  it rides extension messaging first, so use JSON values: a `Uint8Array`
+  arrives as `{"0":…}`, a `Date` as a string, and `undefined` properties
+  vanish. The in-page mode (Firefox) passes the structured clone.
+- **Errors cross as their name, message and `code`.** A `TypeError` and a
+  `SpecifierChainError` (with its chain ids) are rebuilt as those classes;
+  anything else arrives as an `Error`, so branch on `name` or `code`, not on
+  `instanceof`.

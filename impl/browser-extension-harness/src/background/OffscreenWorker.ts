@@ -19,6 +19,7 @@
 // specifier read, a bundle fetch and a keccak verification.
 
 import type { LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+import { SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-harness";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
@@ -97,6 +98,7 @@ export class OffscreenWorker {
   #nextCallId = 1;
   #readyResolve!: () => void;
   #readyReject!: (e: unknown) => void;
+  #failed = false;
   #failure?: unknown;
   /** Buffered until the port exists, so a fetch before boot is not dropped (§8). */
   #outbox: ToOffscreen[] = [];
@@ -140,11 +142,11 @@ export class OffscreenWorker {
       iframeUrl.startsWith(ownOrigin) ? assertAssetPresent(iframeUrl, "sandboxed page") : undefined,
     ]);
     // Closed while checking: nothing is created for a worker nobody wants.
-    if (this.#failure !== undefined) return;
+    if (this.#failed) return;
 
     if (offscreenUrl !== false) {
       await ensureOffscreenDocument(chrome.runtime.getURL(offscreenUrl));
-      if (this.#failure !== undefined) return;
+      if (this.#failed) return;
     }
 
     const port = chrome.runtime.connect({ name: PORT_NAME });
@@ -187,7 +189,11 @@ export class OffscreenWorker {
         return;
 
       case "failed":
-        this.#fail(rehydrate(msg.error));
+        this.#fail(
+          msg.chain
+            ? Object.assign(new SpecifierChainError(msg.chain.expected, msg.chain.actual), { message: msg.error.message })
+            : rehydrate(msg.error),
+        );
         return;
 
       case "response": {
@@ -242,14 +248,24 @@ export class OffscreenWorker {
   }
 
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    if (this.#failure !== undefined) throw this.#failure;
+    if (this.#failed) throw this.#failure;
 
-    const req = input instanceof Request && !init ? input : new Request(input as RequestInfo, init);
+    // A stream body needs `duplex` to construct; it is buffered below anyway.
+    const duplex = init?.body instanceof ReadableStream ? { duplex: "half" } : {};
+    const req =
+      input instanceof Request && !init ? input : new Request(input as RequestInfo, { ...duplex, ...init } as RequestInit);
     const headers: [string, string][] = [];
     req.headers.forEach((v, k) => headers.push([k, v]));
+    // The Request constructor drops headers a page may not set (Cookie,
+    // Origin, Referer…). The worker is not a page and the in-page mode passes
+    // them, so carry the caller's own over too.
+    for (const [k, v] of headerEntries(init?.headers)) {
+      if (!req.headers.has(k)) headers.push([k.toLowerCase(), v]);
+    }
     const request: WireRequest = { method: req.method };
     if (headers.length) request.headers = headers;
-    if (init?.redirect) request.redirect = init.redirect;
+    // From the Request, which takes them from `init` or from a Request input.
+    if (req.redirect !== "follow") request.redirect = req.redirect;
 
     // Buffered to bytes: a streaming body cannot cross extension messaging, and
     // §9 permits a buffered one.
@@ -259,11 +275,12 @@ export class OffscreenWorker {
       if (buf.byteLength) body = new Uint8Array(buf);
       // Closed or failed while the body was read: a call registered now
       // would never be answered or rejected.
-      if (this.#failure !== undefined) throw this.#failure;
+      if (this.#failed) throw this.#failure;
     }
 
     const callId = this.#nextCallId++;
-    const signal = init?.signal ?? undefined;
+    // The Request's signal follows `init.signal`, and is a Request input's own.
+    const signal = req.signal;
 
     return new Promise<Response>((resolve, reject) => {
       if (signal?.aborted) {
@@ -292,13 +309,6 @@ export class OffscreenWorker {
   }
 
   /**
-   * Release this instance's claim on the worker.
-   *
-   * The offscreen document is NOT closed: it is extension-wide, and may be
-   * serving other workers or other features. The worker itself is closed once
-   * nothing is using it.
-   */
-  /**
    * §5/§13.1: the next log entry, forwarded from the offscreen document.
    *
    * The first call claims them, which stops them also being printed to the
@@ -310,6 +320,14 @@ export class OffscreenWorker {
     return this.#logs.take(opts?.signal);
   }
 
+  /**
+   * Release this instance's claim on the worker. Pending and later calls fail
+   * with "worker closed", code `closed`.
+   *
+   * The offscreen document is NOT closed: it is extension-wide, and may be
+   * serving other workers or other features. The worker itself is closed once
+   * nothing is using it.
+   */
   close(): void {
     this.#send({ t: "close" });
     try {
@@ -317,12 +335,20 @@ export class OffscreenWorker {
     } catch {
       /* already gone */
     }
-    this.#fail(new Error("worker closed"));
+    // §12: code "closed", as the browser harness reports it in the in-page mode.
+    this.#fail(Object.assign(new Error("worker closed"), { code: "closed" }));
   }
 
   #fail(err: unknown): void {
-    if (this.#failure !== undefined) return; // failure is final (§7)
+    if (this.#failed) return; // failure is final (§7)
+    this.#failed = true;
     this.#failure = err;
+    // Released, so the offscreen side drops this connection's claim.
+    try {
+      this.#port?.disconnect();
+    } catch {
+      /* already gone */
+    }
     this.#readyReject(err);
     for (const call of this.#calls.values()) {
       call.cleanup?.();
@@ -334,7 +360,17 @@ export class OffscreenWorker {
   }
 }
 
+/** Header entries from any `HeadersInit`, unfiltered, unlike `new Headers()`. */
+function headerEntries(h: HeadersInit | undefined): [string, string][] {
+  if (!h) return [];
+  if (h instanceof Headers) return [...h];
+  if (Array.isArray(h)) return h.map(([k, v]) => [k, v]);
+  return Object.entries(h).map(([k, v]) => [k, String(v)]);
+}
+
+/** An error from the offscreen document, as the class the in-page mode would throw where one exists. */
 function rehydrate(e: { name: string; message: string; code?: string }): Error {
+  if (e.name === "TypeError") return new TypeError(e.message);
   const err = new Error(e.message);
   err.name = e.name;
   if (e.code) (err as Error & { code: string }).code = e.code;
