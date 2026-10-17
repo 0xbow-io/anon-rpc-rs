@@ -24,6 +24,12 @@ Implements spec 0.3.2 (unchanged).
   in the offscreen cache, so each new service worker was told `ready` and then
   failed every call; it is now evicted, and the connections using it are told.
   A service worker that went no longer takes one log entry with it.
+- **Fixed: `config` reaches an offscreen worker intact.** It crossed extension
+  messaging as JSON, which turned a `Uint8Array` into `{"0":…}` and dropped
+  `undefined` properties and non-finite numbers without an error. These now
+  cross tagged and arrive as they were, and a value JSON cannot carry (a
+  `Date`, a `Map`, a class instance, a cycle) fails `ready` with a `TypeError`.
+  An array hole arrives as `undefined`, and a shared value as two copies.
 - **Fixed: the offscreen mode handles requests and errors as the in-page mode
   does.** A `Request` input's `signal` and `redirect` are honoured, a stream
   body no longer throws, and headers the `Request` constructor drops (`Cookie`,

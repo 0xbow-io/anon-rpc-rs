@@ -400,10 +400,14 @@ deliberately incomplete in five ways:
   `Uint8Array` cross directly. It is not used, because doing so would make the
   wire format depend on a manifest key the integrator sets and on a Chrome
   version, and one code path that is always correct beats two that are usually.
-- **`config` crosses as JSON.** §7.1 delivers it as a structured clone, but here
-  it rides extension messaging first, so use JSON values: a `Uint8Array`
-  arrives as `{"0":…}`, a `Date` as a string, and `undefined` properties
-  vanish. The in-page mode (Firefox) passes the structured clone.
+- **`config` crosses tagged.** §7.1 delivers it as a structured clone, but here
+  it rides extension messaging first, which is JSON. So `Uint8Array` values,
+  `undefined` properties and non-finite numbers are tagged on the way and
+  arrive as they were, and a value JSON cannot carry otherwise (a `Date`, a
+  `Map`, a class instance, a cycle) fails `ready` with a `TypeError` naming
+  it. An array hole arrives as `undefined`, and a value referenced twice as
+  two equal copies. The in-page mode (Firefox) passes any structured-cloneable
+  config.
 - **Errors cross as their name, message and `code`.** A `TypeError` and a
   `SpecifierChainError` (with its chain ids) are rebuilt as those classes;
   anything else arrives as an `Error`, so branch on `name` or `code`, not on

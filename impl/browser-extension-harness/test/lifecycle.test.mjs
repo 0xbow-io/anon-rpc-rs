@@ -276,3 +276,35 @@ test("offscreen mode: close() fails calls with code closed", async () => {
     env.restore();
   }
 });
+
+test("offscreen mode: config crosses tagged, and one that cannot is refused before anything is created", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({
+      address: "0x" + "11".repeat(20),
+      config: { key: new Uint8Array([1, 2]) },
+      preExisting: { rpcProvider },
+    });
+    await settle();
+    const boot = env.record.sent.find((m) => m.t === "boot");
+    assert.deepEqual(boot.config, { object: [["key", { bytes: "AQI=" }]] });
+    worker.close();
+  } finally {
+    env.restore();
+  }
+  const refusing = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({
+      address: "0x" + "11".repeat(20),
+      config: { when: new Date(0) },
+      preExisting: { rpcProvider },
+    });
+    await assert.rejects(worker.ready, TypeError);
+    assert.equal(refusing.record.created, 0);
+    assert.equal(refusing.record.connects, 0);
+  } finally {
+    refusing.restore();
+  }
+});

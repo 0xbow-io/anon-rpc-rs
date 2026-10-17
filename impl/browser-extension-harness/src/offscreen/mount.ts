@@ -24,11 +24,13 @@ import { AnonRpcWorker, SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-h
 import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
+  decodeConfig,
   fromB64,
   toB64,
   toWireError,
   type FromOffscreen,
   type ToOffscreen,
+  type WireConfig,
 } from "../wire.js";
 
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
@@ -166,7 +168,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           cache.get(cacheKey)?.worker.close(); // a re-boot replaces any existing one
           const worker = new AnonRpcWorker({
             address: msg.address,
-            config: msg.config,
+            config: msg.config === undefined ? undefined : decodeConfig(msg.config),
             preExisting: { rpcProvider: provider },
             iframeUrl: msg.iframeUrl,
             specifierChainId: msg.specifierChainId,
@@ -344,11 +346,13 @@ function renderLogArg(a: unknown): string {
  * entry. Two structurally identical configs producing two workers would be a
  * silent doubling of everything the harness does.
  */
-function stableStringify(v: unknown): string {
+function stableStringify(v: WireConfig | undefined): string {
   if (v === undefined) return "\u0000undefined";
   return JSON.stringify(v, (_k, val) => {
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      return Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)));
+    // An encoded plain object (wire.ts) lists its entries; sort them by key.
+    if (val && typeof val === "object" && Array.isArray((val as { object?: unknown }).object)) {
+      const entries = [...(val as { object: [string, unknown][] }).object];
+      return { object: entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) };
     }
     return val;
   });

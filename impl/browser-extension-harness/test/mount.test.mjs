@@ -147,3 +147,13 @@ test("a connection that goes withdraws its log wait and takes no entry", async (
   assert.equal(worker.logWaiters.length, 0, "the pending acceptLog was withdrawn");
   assert.ok(!sw.received.some((m) => m.t === "failed"), "a connection going is not a worker failure");
 });
+
+test("a config arrives decoded, and key order does not split the cache", async () => {
+  const host = mount();
+  const config = (pairs) => ({ object: pairs });
+  host.connect().send({ ...BOOT, config: config([["a", 1], ["key", { bytes: "AQI=" }]]) });
+  const [worker] = host.workers;
+  assert.deepEqual(worker.init.config, { a: 1, key: new Uint8Array([1, 2]) });
+  host.connect().send({ ...BOOT, config: config([["key", { bytes: "AQI=" }], ["a", 1]]) });
+  assert.equal(host.workers.length, 1, "the same config in another key order reuses the worker");
+});

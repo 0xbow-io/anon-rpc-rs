@@ -24,6 +24,7 @@ import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
   PORT_NAME,
+  encodeConfig,
   fromB64,
   toB64,
   toWireError,
@@ -124,6 +125,9 @@ export class OffscreenWorker {
     const provider = init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier (§4)");
     this.#provider = provider;
+    // Before anything is created: a config that cannot cross to the offscreen
+    // document fails `ready` here rather than arriving changed (wire.ts).
+    const config = init.config === undefined ? undefined : encodeConfig(init.config);
 
     const chrome = chromeApi();
     const offscreenUrl = init.offscreenUrl ?? DEFAULT_OFFSCREEN_URL;
@@ -162,7 +166,7 @@ export class OffscreenWorker {
     this.#send({
       t: "boot",
       address: init.address,
-      config: init.config,
+      config,
       specifierChainId: init.specifierChainId,
       iframeUrl,
       reuse: init.reuse ?? true,
