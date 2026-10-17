@@ -140,6 +140,8 @@ export class AnonRpcWorker {
     if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
     this.#iframe?.remove();
     this.#port?.close();
+    // IndexedDB lets transactions already begun finish, then closes.
+    void this.#storage?.then((storage) => storage.close(), () => {});
   }
 
   // Every await below is raced against the lifetime signal and followed by a

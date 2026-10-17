@@ -44,6 +44,8 @@ Implements spec 0.3.2 (unchanged).
   JSON-RPC quantity (including a `0X` prefix) is reported as "not a chain id"
   rather than as a chain mismatch, and an `eth_call` result that is not whole
   bytes of hex fails with code `protocol-error` instead of decoding to zeros.
+- **Fixed: storage is released on close.** Teardown closes the IndexedDB
+  connection once operations already begun finish.
 - **Fixed: a `Request` body reaches the worker in Firefox.** Firefox has no
   `Request.body` stream, so `fetch(new Request(url, { method: "POST", body }))`
   sent the request without its body. The harness now reads the bytes where

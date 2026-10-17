@@ -14,6 +14,8 @@ export interface StorageBackend {
   has(address: string, key: string): Promise<boolean>;
   listKeys(address: string, prefix?: string): Promise<string[]>;
   clear(address: string, prefix?: string): Promise<void>;
+  /** Release the backend once operations already begun have finished. */
+  close(): void;
 }
 
 const DB_NAME = "anon-rpc-harness";
@@ -108,6 +110,10 @@ class IdbBackend implements StorageBackend {
       r.onerror = () => reject(r.error);
     });
   }
+
+  close(): void {
+    this.#db.close();
+  }
 }
 
 class MemoryBackend implements StorageBackend {
@@ -144,4 +150,6 @@ class MemoryBackend implements StorageBackend {
     if (!prefix) return space.clear();
     for (const k of [...space.keys()]) if (k.startsWith(prefix)) space.delete(k);
   }
+
+  close(): void {}
 }
