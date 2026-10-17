@@ -385,11 +385,12 @@ export class AnonRpcWorker {
   /**
    * Stop the worker for good: a boot still in progress stops at its next step
    * and creates nothing, and the iframe, channel and KPS connections are torn
-   * down. Pending and future calls fail with "worker closed". Repeating it, or
-   * calling it after a failure, does nothing.
+   * down. Pending and future calls fail with "worker closed", code `closed`.
+   * Repeating it, or calling it after a failure, does nothing.
    */
   close(): void {
-    this.#fail(new Error("worker closed"));
+    // §12: code "closed", as the native packages report it.
+    this.#fail(new RpcError({ name: "Error", message: "worker closed", code: "closed" }));
   }
 }
 

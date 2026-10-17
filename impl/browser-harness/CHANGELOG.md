@@ -39,6 +39,11 @@ Implements spec 0.3.2 (unchanged).
   stream locked after `fetch` was called fails its call when the worker
   reaches it, and the worker gets the next call. A failure whose reason is
   `undefined` now fails later calls too.
+- **Changed: errors match the native packages.** `close()` fails pending and
+  later calls with code `closed`. An `eth_chainId` answer that is not a
+  JSON-RPC quantity (including a `0X` prefix) is reported as "not a chain id"
+  rather than as a chain mismatch, and an `eth_call` result that is not whole
+  bytes of hex fails with code `protocol-error` instead of decoding to zeros.
 - **Fixed: a `Request` body reaches the worker in Firefox.** Firefox has no
   `Request.body` stream, so `fetch(new Request(url, { method: "POST", body }))`
   sent the request without its body. The harness now reads the bytes where

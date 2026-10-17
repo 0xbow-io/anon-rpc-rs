@@ -86,8 +86,18 @@ test("the chain check accepts the specifier's chain and nothing else", async () 
   const answering = (result: unknown): RpcProvider => ({ request: async () => result });
   await checkSpecifierChain(answering("0xaa36a7"), 11155111);
   await checkSpecifierChain(answering("0x1"), 1);
-  for (const bad of ["0x1", "0x01", "1", "0xzz", 11155111, null, undefined, ""]) {
-    await assert.rejects(checkSpecifierChain(answering(bad), 11155111), SpecifierChainError, String(bad));
+  await assert.rejects(checkSpecifierChain(answering("0x1"), 11155111), {
+    name: "SpecifierChainError",
+    message: "the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111",
+  });
+  // Not a quantity: named as such, as the native packages do, not as a chain.
+  for (const bad of ["0x01", "0X1", "1", "0xzz", 11155111, null, undefined, ""]) {
+    await assert.rejects(checkSpecifierChain(answering(bad), 11155111), (e: unknown) => {
+      assert.ok(e instanceof SpecifierChainError, String(bad));
+      assert.match(e.message, /answered eth_chainId with .*, which is not a chain id$/, String(bad));
+      assert.equal(e.code, "protocol-error");
+      return true;
+    });
   }
   for (const id of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
     await assert.rejects(checkSpecifierChain(answering("0x1"), id), TypeError);

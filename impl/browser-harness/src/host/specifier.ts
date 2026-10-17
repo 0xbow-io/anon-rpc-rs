@@ -6,6 +6,7 @@
 
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import type { RpcProvider } from "../spec-types.js";
+import { RpcError } from "../protocol.js";
 import { parseKpsResolver, fetchBundleOverKps } from "./kps-http.js";
 
 const SEL_WORKER_HASH = selector("workerHash()");
@@ -41,8 +42,13 @@ export class SpecifierChainError extends Error {
   readonly code = "protocol-error";
   readonly expectedChainId: number;
   readonly actualChainId: string;
-  constructor(expected: number, actual: string) {
-    super(`the bootstrap RPC is on chain ${actual}, but the specifier is published on chain ${expected}`);
+  /** `actual` is the answered chain id, or, with `notAChainId`, the answer that was not one. */
+  constructor(expected: number, actual: string, notAChainId = false) {
+    super(
+      notAChainId
+        ? `the bootstrap RPC answered eth_chainId with ${actual}, which is not a chain id`
+        : `the bootstrap RPC is on chain ${actual}, but the specifier is published on chain ${expected}`,
+    );
     this.name = "SpecifierChainError";
     this.expectedChainId = expected;
     this.actualChainId = actual;
@@ -61,10 +67,10 @@ export async function checkSpecifierChain(
   signal?.throwIfAborted();
   const res = await provider.request({ method: "eth_chainId", params: [] });
   signal?.throwIfAborted();
-  // A JSON-RPC quantity: 0x-prefixed hex without leading zeros. Anything else
-  // is not an answer to compare, so it fails closed as a mismatch.
-  if (typeof res !== "string" || !/^0x(0|[1-9a-f][0-9a-f]*)$/i.test(res)) {
-    throw new SpecifierChainError(chainId, JSON.stringify(res) ?? String(res));
+  // A JSON-RPC quantity: 0x and hex digits without leading zeros, as the
+  // native packages accept. Anything else is not an answer to compare.
+  if (typeof res !== "string" || !/^0x(0|[1-9a-fA-F][0-9a-fA-F]*)$/.test(res)) {
+    throw new SpecifierChainError(chainId, JSON.stringify(res) ?? String(res), true);
   }
   const actual = BigInt(res);
   if (actual !== BigInt(chainId)) throw new SpecifierChainError(chainId, actual.toString());
@@ -96,7 +102,11 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
     method: "eth_call",
     params: [{ to, data }, "latest"],
   });
-  if (typeof res !== "string") throw new Error("eth_call did not return data");
+  // As the native packages require: anything but 0x and whole bytes of hex
+  // would decode to zeros or lose its last nibble.
+  if (typeof res !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(res)) {
+    throw new RpcError({ name: "Error", message: "eth_call did not return hex data", code: "protocol-error" });
+  }
   return hexToBytes(res);
 }
 

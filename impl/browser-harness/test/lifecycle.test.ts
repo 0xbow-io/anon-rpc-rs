@@ -423,7 +423,7 @@ test("repeated close() is a no-op", async () => {
       const { worker, frame } = await bootedWorker(dom);
       worker.close();
       worker.close();
-      await assert.rejects(worker.fetch("https://rpc.example/"), /worker closed/);
+      await assert.rejects(worker.fetch("https://rpc.example/"), { message: "worker closed", code: "closed" });
       assert.equal(frame.removed, true);
       assert.ok(dom.hostPortsClosed());
     });
