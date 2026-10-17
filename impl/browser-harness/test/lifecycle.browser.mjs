@@ -79,6 +79,24 @@ const BUNDLES = {
         call.respond({ status: 200, headers: [], body });
       }
     })();`,
+  // Streams each response body as 64 MiB in 64 KiB chunks: enough garbage for
+  // the collector to run while the body is still being read.
+  bulk: `anonRpcWorker.signalReady();
+    (async () => {
+      for (;;) {
+        const call = await anonRpcWorker.acceptCall();
+        let sent = 0;
+        const body = new ReadableStream({
+          pull(c) {
+            if (sent === 1024) return c.close();
+            const chunk = new Uint8Array(65536);
+            chunk[0] = sent++ & 0xff;
+            c.enqueue(chunk);
+          },
+        });
+        call.respond({ status: 200, headers: [], body });
+      }
+    })();`,
   // Reports failure, then keeps running: what a harness must not allow.
   fails: `${pinger("fails")}
     setTimeout(() => anonRpcWorker.signalFailed({ code: "E_GAVE_UP", message: "gave up" }), 100);`,
@@ -337,6 +355,29 @@ for (const name of BROWSERS) {
         }
       });
     }
+
+    // A body read through the relay arrives whole and in order while the
+    // collector runs, so nothing in use is released under it.
+    await scenario(browser, "large body", async (page) => {
+      await start(page, "bulk", specifier("bulk", "/bundle/bulk"));
+      await until(async () => (await outcome(page, "bulk")) === "ready", "the bulk worker to be ready");
+      const got = await page.evaluate(async () => {
+        const reader = (await window.workers.bulk.fetch("https://rpc.example/")).body.getReader();
+        let bytes = 0;
+        let chunks = 0;
+        let inOrder = true;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          // Each chunk is 64 KiB unless the platform splits them; the first
+          // byte of each chunk the worker sent counts them off.
+          if (bytes % 65536 === 0) inOrder &&= value[0] === (chunks++ & 0xff);
+          bytes += value.byteLength;
+        }
+        return { bytes, inOrder };
+      });
+      check(got.bytes === 64 * 1024 * 1024 && got.inOrder, `large body: 64 MiB arrive in order (${got.bytes} bytes)`);
+    });
 
     // Bytes are described at any depth on the console.
     await scenario(browser, "nested log bytes", async (page) => {

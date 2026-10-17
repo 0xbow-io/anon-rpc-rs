@@ -45,6 +45,10 @@ class StreamRelay {
   #nextId = 1;
   #readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
   #writers = new Map<number, WritableStreamDefaultWriter<Uint8Array>>();
+  // Keyed on a stand-in's underlying source or sink, not on the stream: the
+  // stream keeps it for as long as it can still call it, while Chromium and
+  // WebKit may collect a stream's JS object whose native stream is still being
+  // read through a reader.
   #collected = new FinalizationRegistry<number>((id) => this.#rpc.emit("relay.drop", { id }));
 
   constructor(rpc: PortRpc) {
@@ -126,31 +130,31 @@ class StreamRelay {
   /** The peer's readable stream `ref`, read through the port. */
   readable({ relay: id }: StreamRef): ReadableStream<Uint8Array> {
     const rpc = this.#rpc;
-    const stream = new ReadableStream<Uint8Array>({
+    const source: UnderlyingDefaultSource<Uint8Array> = {
       async pull(controller) {
         const r = await rpc.call<{ done?: true; chunk?: Uint8Array }>("relay.read", { id });
         if (r.done) controller.close();
         else controller.enqueue(r.chunk!);
       },
       cancel: (reason) => rpc.call<void>("relay.cancel", { id, reason: wireReason(reason) }),
-    });
-    this.#collected.register(stream, id);
-    return stream;
+    };
+    this.#collected.register(source, id);
+    return new ReadableStream<Uint8Array>(source);
   }
 
   /** The peer's writable stream `ref`, written through the port. */
   writable({ relay: id }: StreamRef): WritableStream<Uint8Array> {
     const rpc = this.#rpc;
-    const stream = new WritableStream<Uint8Array>({
+    const sink: UnderlyingSink<Uint8Array> = {
       write(chunk) {
         const bytes = ownBytes(chunk);
         return rpc.call<void>("relay.write", { id, chunk: bytes }, { transfer: [bytes.buffer as ArrayBuffer] });
       },
       close: () => rpc.call<void>("relay.close", { id }),
       abort: (reason) => rpc.call<void>("relay.abort", { id, reason: wireReason(reason) }),
-    });
-    this.#collected.register(stream, id);
-    return stream;
+    };
+    this.#collected.register(sink, id);
+    return new WritableStream<Uint8Array>(sink);
   }
 }
 
