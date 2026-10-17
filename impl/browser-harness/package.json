@@ -48,7 +48,7 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@kpstreams/webrtc-client": "^0.2.1",
+    "@kpstreams/core": "^0.2.1",
     "@noble/hashes": "^1.8.0 || ^2.0.0"
   },
   "devDependencies": {

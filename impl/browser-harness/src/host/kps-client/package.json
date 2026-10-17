@@ -1,0 +1,8 @@
+{
+  "name": "@kpstreams/webrtc-client",
+  "version": "0.2.1",
+  "description": "@kpstreams/webrtc-client 0.2.1's source, bundled into the harness.",
+  "license": "MIT",
+  "private": true,
+  "type": "module"
+}

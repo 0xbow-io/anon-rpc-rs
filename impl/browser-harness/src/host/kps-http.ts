@@ -189,7 +189,7 @@ export async function fetchBundleOverKps(
   open?: OpenKpsStream,
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
-  const openStream = open ?? (await import("@kpstreams/webrtc-client")).openStream;
+  const openStream = open ?? (await import("./kps-client/index.js")).openStream;
   signal?.throwIfAborted();
   const opening = openStream(
     addr,
