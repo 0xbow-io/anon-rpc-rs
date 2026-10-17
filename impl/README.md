@@ -118,6 +118,13 @@ npm run test:e2e
 - `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
   and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
 
+`npm --prefix browser-harness run bench:browser`, after a build, measures
+stream throughput through the sandbox: a streamed response body in Chromium,
+Firefox, and WebKit, and a KPS echo in Chromium. It prints MB/s and has no
+pass or fail; the header of
+[`browser-harness/test/throughput.browser.mjs`](browser-harness/test/throughput.browser.mjs)
+lists the variables that size the runs.
+
 The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay; elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 
 The same peers, serving QUIC, test the native packages' KPS client (Rust, quinn) against the Node server's QUIC (quiche): streams, datagrams, a pin mismatch, and every §4.2 bundle route. That needs QUIC, so it runs on Linux, after `npm ci` here, from the repository root:
