@@ -273,6 +273,18 @@ for (const name of BROWSERS) {
       check((await outcome(page, "silent")) === "rejected: worker closed", "close during the iframe-ready wait: ready rejects");
     });
 
+    // Left alone, a bootstrap that never runs fails ready rather than hanging.
+    await scenario(browser, "an iframe whose bootstrap never runs", async (page) => {
+      await start(page, "mute", specifier("serve", "/bundle/serve"), { iframeUrl: "/silent.html" });
+      await until(
+        async () => /bootstrap did not run/.test(await outcome(page, "mute")),
+        "ready to reject for the silent iframe",
+        10_000,
+      );
+      check(true, "an iframe whose bootstrap never runs fails ready");
+      check((await frames(page)) === 0, "an iframe whose bootstrap never runs is removed");
+    });
+
     // Fatal failures tear the sandbox down without a close().
     for (const [id, want] of [
       ["fails", "rejected: gave up"],

@@ -176,10 +176,14 @@ export class AnonRpcWorker {
     else iframe.srcdoc = `<!doctype html><meta charset="utf-8"><script>${__IFRAME_BOOT_SRC__}</script>`;
     this.#iframe = iframe;
 
-    const ready = new Promise<void>((resolve) => {
+    const ready = new Promise<void>((resolve, reject) => {
+      let said = false;
       const onMessage = (ev: MessageEvent) => {
         if (ev.source !== iframe.contentWindow) return;
-        if (ev.data?.kind === "iframe-ready") resolve();
+        if (ev.data?.kind === "iframe-ready") {
+          said = true;
+          resolve();
+        }
         // An uncaught worker error is fatal harness policy: the worker is
         // untrusted code in an unknown state, so everything pending fails —
         // whether it happens during boot or after signalReady.
@@ -189,6 +193,21 @@ export class AnonRpcWorker {
       };
       this.#onWindowMessage = onMessage;
       window.addEventListener("message", onMessage);
+      // The bootstrap says iframe-ready as its first statement, so a document
+      // that has loaded and stays silent never ran it: a host CSP without
+      // 'unsafe-inline' and no iframeUrl, or an iframeUrl page without the
+      // bootstrap. Waiting on would leave `ready` pending forever.
+      iframe.addEventListener("load", () => {
+        setTimeout(() => {
+          if (!said) {
+            reject(
+              new Error(
+                "the sandboxed iframe loaded but its bootstrap did not run; a Content Security Policy without 'unsafe-inline' needs iframeUrl (§6)",
+              ),
+            );
+          }
+        }, IFRAME_READY_GRACE_MS);
+      });
     });
     document.body.appendChild(iframe);
     await untilAborted(ready, signal);
@@ -360,6 +379,9 @@ export class AnonRpcWorker {
     this.#fail(new Error("worker closed"));
   }
 }
+
+// How long after the iframe's load event its iframe-ready may still arrive.
+const IFRAME_READY_GRACE_MS = 3_000;
 
 /**
  * §6: `iframeUrl` MUST be same-origin with the host document.

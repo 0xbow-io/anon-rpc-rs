@@ -119,6 +119,9 @@ type FakeFrame = {
   posted: { data: unknown; transfer: unknown[] }[];
   contentWindow: { postMessage(data: unknown, origin: string, transfer?: unknown[]): void };
   setAttribute(name: string, value: string): void;
+  addEventListener(type: string, fn: () => void): void;
+  /** Fires the frame's load listeners, as a loaded document does. */
+  load(): void;
   remove(): void;
 };
 
@@ -140,6 +143,7 @@ function installDom() {
   const document = {
     createElement(tag: string) {
       assert.equal(tag, "iframe");
+      const onLoad: (() => void)[] = [];
       const frame: FakeFrame = {
         style: {},
         removed: false,
@@ -151,6 +155,12 @@ function installDom() {
         },
         setAttribute(name, value) {
           if (name === "sandbox") frame.sandbox = value;
+        },
+        addEventListener(type, fn) {
+          if (type === "load") onLoad.push(fn);
+        },
+        load() {
+          for (const fn of onLoad) fn();
         },
         remove() {
           frame.removed = true;
@@ -416,6 +426,22 @@ test("repeated close() is a no-op", async () => {
       await assert.rejects(worker.fetch("https://rpc.example/"), /worker closed/);
       assert.equal(frame.removed, true);
       assert.ok(dom.hostPortsClosed());
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("an iframe that loads without its bootstrap running fails ready", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { provider } = specProvider(["https://a.example/w.js"]);
+      const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      const frame = await dom.nextAppend();
+      frame.load(); // loaded, and silent: as under a CSP without 'unsafe-inline'
+      await assert.rejects(within(worker.ready, 5_000), /bootstrap did not run/);
+      assert.equal(frame.removed, true);
     });
   } finally {
     dom.restore();

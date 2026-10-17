@@ -27,6 +27,12 @@ Implements spec 0.3.2 (unchanged).
   `specifierChainId: 1`, so its provider receives an `eth_chainId` call
   before the specifier read, and a provider on another chain fails `ready`.
   An empty `gateways` list throws a `TypeError`.
+- **Fixed: `ready` rejects when the iframe's bootstrap never runs.** A host
+  page whose Content Security Policy forbids inline script, with no
+  `iframeUrl`, left `ready` and every call pending forever. Three seconds after
+  the iframe loads without saying it is ready, `ready` now rejects with a
+  message naming `iframeUrl`, and a sandbox that cannot construct its Web
+  Worker reports that as the worker's failure.
 - **Fixed: a `Request` body reaches the worker in Firefox.** Firefox has no
   `Request.body` stream, so `fetch(new Request(url, { method: "POST", body }))`
   sent the request without its body. The harness now reads the bytes where
