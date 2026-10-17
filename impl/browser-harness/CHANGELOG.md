@@ -27,6 +27,12 @@ Implements spec 0.3.2 (unchanged).
   `specifierChainId: 1`, so its provider receives an `eth_chainId` call
   before the specifier read, and a provider on another chain fails `ready`.
   An empty `gateways` list throws a `TypeError`.
+- **Fixed: an aborted KPS dial ends at once.** `@kpstreams/webrtc-client`
+  0.2.1 missed an abort that landed while a dial was still setting up, and
+  kept the peer connection open until the handshake finished or failed (up to
+  15 seconds); a failed setup left it open too. The harness now bundles a
+  patched copy of the client (`third_party/PATCHES.md` describes it) and
+  depends on `@kpstreams/core` directly.
 - **Fixed: `ready` rejects when the iframe's bootstrap never runs.** A host
   page whose Content Security Policy forbids inline script, with no
   `iframeUrl`, left `ready` and every call pending forever. Three seconds after

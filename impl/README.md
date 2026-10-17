@@ -31,8 +31,9 @@ The harness runs hash-pinned worker code inside a Web Worker in a null-origin
 sandboxed iframe (§6), and exposes the `AnonRpcWorkerApi` capability surface
 (§7–§13) across the `postMessage` boundary, including a **real KPS transport**
 ([`@kpstreams/webrtc-client`](https://www.npmjs.com/package/@kpstreams/webrtc-client),
-from [KPS](https://ethereum.github.io/kps/)) bridged
-from the host to the worker.
+from [KPS](https://ethereum.github.io/kps/), in a patched copy that
+[`third_party/PATCHES.md`](../third_party/PATCHES.md) describes) bridged from
+the host to the worker.
 
 ## Architecture
 
@@ -69,7 +70,7 @@ the worker never needs WebRTC itself: the harness owns the transport.
 | [`browser-harness/src/protocol-wire.ts`](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [`browser-harness/src/host/AnonRpcWorker.ts`](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
 | [`browser-harness/src/host/specifier.ts`](browser-harness/src/host/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify |
-| [`browser-harness/src/host/kps-bridge-host.ts`](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` |
+| [`browser-harness/src/host/kps-bridge-host.ts`](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` (patched copy in `kps-client/`) |
 | [`browser-harness/src/host/idb-storage.ts`](browser-harness/src/host/idb-storage.ts) | §11 storage backend: IndexedDB, namespaced per specifier address (memory fallback) |
 | [`browser-harness/src/iframe/iframe-boot.ts`](browser-harness/src/iframe/iframe-boot.ts) | Null-origin iframe: spawns worker, relays port |
 | [`browser-harness/src/worker/worker-runtime.ts`](browser-harness/src/worker/worker-runtime.ts) | Harness code in the Worker: builds `anonRpcWorker`, loads bundle |
@@ -81,10 +82,10 @@ the worker never needs WebRTC itself: the harness owns the transport.
 
 ## Prerequisites
 
-- Node 22.15 or later (CI uses Node 24). Everything KPS comes from npm: the
-  harness uses `@kpstreams/webrtc-client`, and the end-to-end test runs its
-  echo peer in-process with `@kpstreams/server`, so you need no Go toolchain
-  or [KPS](https://github.com/ethereum/kps) checkout.
+- Node 22.15 or later (CI uses Node 24). Everything KPS comes from npm or this
+  repository: the harness carries `@kpstreams/webrtc-client`, and the
+  end-to-end test runs its peers in-process on `@kpstreams/server`, so you need
+  no Go toolchain or [KPS](https://github.com/ethereum/kps) checkout.
 - [Foundry](https://getfoundry.sh)'s `anvil` and the Rust toolchain only for
   the site smoke test, which deploys a specifier on a local chain with
   `anon-rpc-specifier`; it skips when `anvil` is absent.

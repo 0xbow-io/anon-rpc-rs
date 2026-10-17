@@ -1,5 +1,6 @@
-// Copied unchanged from @kpstreams/webrtc-client 0.2.1 (src/connection.ts), MIT,
-// Copyright (c) 2026 Ethereum Foundation (see LICENSE beside this file).
+// Copied from @kpstreams/webrtc-client 0.2.1 (src/connection.ts), MIT,
+// Copyright (c) 2026 Ethereum Foundation (see LICENSE beside this file), with
+// the anon-rpc-rs patch marked below. third_party/PATCHES.md records why.
 //
 // Connection — a kps session to a single server (SPEC §4) over a browser
 // RTCPeerConnection. All protocol logic (framing, §6.5 flow control, §8 typed
@@ -126,23 +127,48 @@ export class Connection implements CoreConnection {
     const addr = parseAddress(addrStr)
     const digest = decodeCerthash(addr.certhash)
     const pc = new RTCPeerConnection({})
+    // anon-rpc-rs patch: an abort that lands while the offer and answer are
+    // being set up is watched from here, not only once the handshake wait
+    // starts. A signal fires its abort event once, so one that fired during
+    // these awaits used to go unseen and leave the peer connection dialing
+    // until the handshake finished or failed. A dial that fails at any step
+    // closes its peer connection.
+    // Each step is raced against the signal: a step in flight when the peer
+    // connection closes need not settle at all.
+    let onAbort = () => {}
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => {
+        try { pc.close() } catch { /* ignore */ }
+        reject(dialAbortError(signal))
+      }
+    })
+    aborted.catch(() => {})
+    signal.addEventListener('abort', onAbort, { once: true })
+    const closePc = () => { try { pc.close() } catch { /* ignore */ } }
+    const step = <T>(work: Promise<T>): Promise<T> => Promise.race([work, aborted])
+    try {
+      // Pre-allocate the negotiated control channel (ID 0) before the offer so the
+      // offer carries the application m-line and SCTP comes up; it carries the §8
+      // typed control messages (HELLO, CONNECTION_CLOSE, credit).
+      const control = pc.createDataChannel(CONTROL_LABEL, { negotiated: true, id: CONTROL_ID })
 
-    // Pre-allocate the negotiated control channel (ID 0) before the offer so the
-    // offer carries the application m-line and SCTP comes up; it carries the §8
-    // typed control messages (HELLO, CONNECTION_CLOSE, credit).
-    const control = pc.createDataChannel(CONTROL_LABEL, { negotiated: true, id: CONTROL_ID })
+      const offer = await step(pc.createOffer())
+      const ufrag = generateUfrag()
+      const pwd = await step(deriveICEPwd(digest, ufrag))
+      await step(pc.setLocalDescription({ type: offer.type, sdp: rewriteOfferUfrag(offer.sdp ?? '', ufrag, pwd) }))
+      await step(pc.setRemoteDescription({ type: 'answer', sdp: synthesizeAnswer(addr, ufrag, pwd) }))
 
-    const offer = await pc.createOffer()
-    const ufrag = generateUfrag()
-    const pwd = await deriveICEPwd(digest, ufrag)
-    await pc.setLocalDescription({ type: offer.type, sdp: rewriteOfferUfrag(offer.sdp ?? '', ufrag, pwd) })
-    await pc.setRemoteDescription({ type: 'answer', sdp: synthesizeAnswer(addr, ufrag, pwd) })
-
-    const conn = new Connection(pc, control, { ip: addr.ip, port: addr.port })
-    // Established = transport up AND mutual HELLO (SPEC §8): dial MUST NOT
-    // complete before the HELLO exchange.
-    await conn.#waitEstablished(signal)
-    return conn
+      const conn = new Connection(pc, control, { ip: addr.ip, port: addr.port })
+      // Established = transport up AND mutual HELLO (SPEC §8): dial MUST NOT
+      // complete before the HELLO exchange.
+      await conn.#waitEstablished(signal)
+      return conn
+    } catch (e) {
+      closePc()
+      throw e
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
   }
 
   #waitEstablished(signal: AbortSignal): Promise<void> {
@@ -151,6 +177,8 @@ export class Connection implements CoreConnection {
         try { this.#pc.close() } catch { /* ignore */ }
         reject(dialAbortError(signal))
       }
+      // anon-rpc-rs patch: an abort that fired before this listener existed.
+      if (signal.aborted) return onAbort()
       signal.addEventListener('abort', onAbort, { once: true })
       this.#core.established.then(
         () => { signal.removeEventListener('abort', onAbort); resolve() },

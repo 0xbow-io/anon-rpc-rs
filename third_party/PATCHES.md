@@ -1,4 +1,4 @@
-# Patched third-party crates
+# Patched third-party code
 
 ## arti-client 0.47.0
 
@@ -19,3 +19,13 @@
 **Files touched.** `src/internal.rs`, `src/lib.rs` (the search, the two saturating operations, and the tests that assumed Unix's resolution and range).
 
 **Removal.** Delete this directory, this entry and the `[patch.crates-io]` entry once a saturating-time release finds its limits on a clock coarser than 1 ns.
+
+## @kpstreams/webrtc-client 0.2.1
+
+`impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` and depends on `@kpstreams/core` directly, so its consumers run the patched client.
+
+**Purpose.** `dial` checked its signal once on entry and registered its `abort` listener only after setting up the offer and answer. A signal fires `abort` once, so an abort during that setup went unseen: the dial kept its `RTCPeerConnection` open until the handshake completed or failed (up to 15 s, or 11 s in Firefox), and a harness that closed a worker mid-download left that connection behind. A failure in that setup also left the peer connection open. The patch watches the signal from the moment the peer connection exists, races each setup step against it (a step in flight on a closed peer connection need never settle), checks it before the handshake wait, and closes the peer connection on any failure.
+
+**Files touched.** `connection.ts` (`Connection.dial` and `#waitEstablished`, marked "anon-rpc-rs patch").
+
+**Removal.** Delete the directory, this entry and its test (`impl/browser-harness/test/kps-client.test.ts`), and depend on `@kpstreams/webrtc-client` again, once a release observes an abort during dial setup.
