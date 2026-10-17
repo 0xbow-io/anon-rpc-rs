@@ -448,6 +448,40 @@ test("an iframe that loads without its bootstrap running fails ready", async () 
   }
 });
 
+test("a body stream locked before the worker takes its call fails that call, not the next", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const body = new ReadableStream<Uint8Array>();
+      const locked = worker.fetch("https://rpc.example/a", { method: "POST", body, duplex: "half" } as RequestInit);
+      const next = worker.fetch("https://rpc.example/b");
+      next.catch(() => {}); // closed below, unanswered
+      await settle();
+      body.getReader(); // after fetch(), before the worker takes it
+      const taken = await within(workerSide.call<{ url: string }>("acceptCall"));
+      assert.equal(taken.url, "https://rpc.example/b");
+      await assert.rejects(within(locked), /locked before the worker took the call/);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a failure whose reason is undefined still fails later calls", async () => {
+  const dom = installDom();
+  try {
+    // A provider that rejects with no reason at all.
+    const provider = { request: () => Promise.reject(undefined) };
+    const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    await assert.rejects(worker.ready, (e: unknown) => e === undefined);
+    await assert.rejects(within(worker.fetch("https://rpc.example/")), (e: unknown) => e === undefined);
+  } finally {
+    dom.restore();
+  }
+});
+
 /* --- KPS bundle downloads --------------------------------------------------- */
 
 type OpenStream = NonNullable<Parameters<typeof fetchBundleOverKps>[4]>;

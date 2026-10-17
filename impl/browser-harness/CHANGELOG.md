@@ -33,6 +33,12 @@ Implements spec 0.3.2 (unchanged).
   the iframe loads without saying it is ready, `ready` now rejects with a
   message naming `iframeUrl`, and a sandbox that cannot construct its Web
   Worker reports that as the worker's failure.
+- **Fixed: calls that could hang.** A `Request` whose body was already read,
+  or a locked body stream, now fails the call with a `TypeError`, as `fetch`
+  does, instead of failing at transfer after the worker took the call; a
+  stream locked after `fetch` was called fails its call when the worker
+  reaches it, and the worker gets the next call. A failure whose reason is
+  `undefined` now fails later calls too.
 - **Fixed: a `Request` body reaches the worker in Firefox.** Firefox has no
   `Request.body` stream, so `fetch(new Request(url, { method: "POST", body }))`
   sent the request without its body. The harness now reads the bytes where

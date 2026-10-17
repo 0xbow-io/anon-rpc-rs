@@ -79,6 +79,7 @@ export class AnonRpcWorker {
   #readyReject!: (e: unknown) => void;
   // Set on fatal failure (boot failure, worker crash, close): everything
   // pending is rejected with it and future fetches fail fast.
+  #failed = false;
   #failure?: unknown;
   // Aborted with that failure. The boot runs under it, so a boot still reading
   // the specifier, downloading the bundle or waiting for the iframe stops
@@ -116,7 +117,8 @@ export class AnonRpcWorker {
   // untrusted code in an unknown state, and it keeps no frame, no channel and
   // no KPS connection to act on.
   #fail(err: unknown): void {
-    if (this.#failure !== undefined) return;
+    if (this.#failed) return;
+    this.#failed = true;
     this.#failure = err;
     this.#lifetime.abort(err);
     this.#teardown();
@@ -256,13 +258,24 @@ export class AnonRpcWorker {
     });
 
     rpc.on("acceptCall", async (_args, { signal }) => {
-      const rec = await this.#queue.take(signal);
-      const value = {
-        callId: rec.callId,
-        url: rec.url,
-        requestInit: rec.requestInit,
-      };
-      return { value, transfer: rec.bodyTransfer ?? [] };
+      for (;;) {
+        const rec = await this.#queue.take(signal);
+        // A body stream the caller locked after calling fetch cannot be
+        // transferred, and the failure would come after the worker took the
+        // call, leaving it unanswered. Fail that call and hand over the next.
+        if (rec.bodyTransfer?.some((t) => t instanceof ReadableStream && t.locked)) {
+          this.#calls.delete(rec.callId);
+          rec.cleanup?.();
+          rec.reject(new TypeError("the body stream was locked before the worker took the call"));
+          continue;
+        }
+        const value = {
+          callId: rec.callId,
+          url: rec.url,
+          requestInit: rec.requestInit,
+        };
+        return { value, transfer: rec.bodyTransfer ?? [] };
+      }
     });
 
     rpc.on("respond", async (msg: {
@@ -317,11 +330,11 @@ export class AnonRpcWorker {
   }
 
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    if (this.#failure !== undefined) throw this.#failure;
+    if (this.#failed) throw this.#failure;
     const { url, requestInit, transfer, signal: hostSignal } = await normalizeRequest(input, init);
     // Normalizing awaits, and the worker may have failed or been closed
     // meanwhile; a call queued after that would never be taken or rejected.
-    if (this.#failure !== undefined) throw this.#failure;
+    if (this.#failed) throw this.#failure;
     const callId = this.#nextCallId++;
 
     return new Promise<Response>((resolve, reject) => {

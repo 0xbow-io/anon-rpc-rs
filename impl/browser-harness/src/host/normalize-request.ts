@@ -28,6 +28,12 @@ export async function normalizeRequest(
   // A Request input carries method/headers/body/redirect/signal itself;
   // materialize it with any init overrides rather than reading init alone.
   if (input instanceof Request) {
+    // As fetch does: a body already read, or a stream someone holds, cannot be
+    // sent. Caught here, it fails the call; caught at transfer, it would fail
+    // only after the worker took the call, leaving it unanswered.
+    if (init?.body == null && (input.bodyUsed || input.body?.locked)) {
+      throw new TypeError("the Request's body has already been used");
+    }
     const needsDuplex = init?.body instanceof ReadableStream;
     const req = init
       ? new Request(input, { ...(needsDuplex ? { duplex: "half" } : {}), ...init } as RequestInit)
@@ -67,6 +73,7 @@ export async function normalizeRequest(
   let autoContentType: string | undefined;
   if (src.body != null) {
     if (src.body instanceof ReadableStream) {
+      if (src.body.locked) throw new TypeError("the body stream is locked");
       body = src.body;
       transfer.push(src.body as unknown as Transferable);
     } else if (typeof src.body === "string") {

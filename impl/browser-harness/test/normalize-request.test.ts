@@ -126,6 +126,18 @@ test("a Request body reaches the wire where the engine has no Request.body (Fire
   assert.equal(empty.requestInit?.body, undefined);
 });
 
+test("a body already read or locked is refused before the call is queued", async () => {
+  const read = new Request("http://x.test/req", { method: "POST", body: "once" });
+  await read.text();
+  await assert.rejects(normalizeRequest(read), TypeError);
+  // A replacement body, even an empty one, is what is sent instead.
+  const replaced = await normalizeRequest(read, { body: "" });
+  assert.equal(replaced.requestInit?.method, "POST");
+  const locked = new ReadableStream<Uint8Array>();
+  locked.getReader();
+  await assert.rejects(normalizeRequest("http://x.test/", { method: "POST", body: locked }), TypeError);
+});
+
 test("init overrides a Request input's fields", async () => {
   const req = new Request("http://x.test/req", { method: "POST", body: "orig" });
   const n = await normalizeRequest(req, { method: "PUT", body: "override" });
