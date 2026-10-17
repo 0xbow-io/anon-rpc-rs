@@ -109,6 +109,12 @@ jobs:
       # reloads.
       - run: npm run test:e2e
 
+      # The native packages' KPS client (Rust, quinn) against the same peers'
+      # QUIC (quiche through @infisical/quic, which builds for Linux only):
+      # streams, datagrams, a pin mismatch, and every §4.2 bundle route.
+      - run: cargo test -p anon-rpc --lib kps_interop -- --ignored
+        working-directory: .
+
   node:
     if: inputs.node
     runs-on: ubuntu-latest
