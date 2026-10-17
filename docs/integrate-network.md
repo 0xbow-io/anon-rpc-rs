@@ -166,9 +166,12 @@ anywhere), so hosting is low-stakes and you should list several:
   decode the codings they advertise, such as gzip and deflate). Optional, but if your network already runs KPS
   endpoints, it makes wallet bootstrap exactly as decentralized as the
   network itself. A reference responder over `@kpstreams/server` is about 40
-  lines; see the bundle server in `impl/test/run-e2e.mjs`. Its QUIC
-  library, `@infisical/quic`, publishes native builds for Linux (x64 and
-  arm64) only, so run the responder on Linux.
+  lines; see the bundle server in `impl/test/run-e2e.mjs`. Check your KPS
+  server with Firefox as well as Chromium: `@kpstreams/server` 0.2.1's
+  `listen` serves WebRTC through a single-port relay that reports its own
+  loopback socket to each client as the client's address, and Firefox cannot
+  connect through it (Chromium can). Firefox wallets then fall through to
+  your other resolvers, so list an `https:` resolver beside a `kps:` one.
 
 ## Checklist
 
