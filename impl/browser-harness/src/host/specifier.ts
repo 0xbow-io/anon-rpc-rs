@@ -62,7 +62,10 @@ export async function checkSpecifierChain(
   signal?: AbortSignal,
 ): Promise<void> {
   if (!Number.isSafeInteger(chainId) || chainId <= 0) {
-    throw new TypeError(`specifierChainId must be a positive integer, got ${String(chainId)}`);
+    // Still a TypeError, with the code the native packages report.
+    throw Object.assign(new TypeError(`specifierChainId must be a positive integer, got ${String(chainId)}`), {
+      code: "unsupported",
+    });
   }
   signal?.throwIfAborted();
   const res = await provider.request({ method: "eth_chainId", params: [] });

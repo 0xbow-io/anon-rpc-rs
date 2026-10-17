@@ -101,7 +101,11 @@ test("the chain check accepts the specifier's chain and nothing else", async () 
     });
   }
   for (const id of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
-    await assert.rejects(checkSpecifierChain(answering("0x1"), id), TypeError);
+    await assert.rejects(checkSpecifierChain(answering("0x1"), id), (e: unknown) => {
+      assert.ok(e instanceof TypeError, String(id));
+      assert.equal((e as { code?: string }).code, "unsupported", String(id));
+      return true;
+    });
   }
 });
 

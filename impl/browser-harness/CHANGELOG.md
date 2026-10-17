@@ -22,7 +22,9 @@ Implements spec 0.3.2 (unchanged).
   `SpecifierChainError` on any other chain, without reading the specifier.
   The error's `code` is `protocol-error`, the code the native packages fail
   with for the same refusal. It does not restrict the chains the worker's fetches reach. An extension
-  of this harness, not part of SPEC.md §5.
+  of this harness, not part of SPEC.md §5. A `specifierChainId` that is not a
+  positive integer throws a `TypeError` with code `unsupported`, as the native
+  packages report it.
 - **Changed: `AnonRpcWorker.tor()` checks for mainnet.** It now sets
   `specifierChainId: 1`, so its provider receives an `eth_chainId` call
   before the specifier read, and a provider on another chain fails `ready`.
