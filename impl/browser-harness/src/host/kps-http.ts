@@ -7,7 +7,7 @@
 // fetchBundleOverKps touches the WebRTC client, via dynamic import so this
 // module stays loadable outside a browser.
 
-import { untilAborted } from "./abort.js";
+import { combineSignals, untilAborted } from "./abort.js";
 
 const enc = new TextEncoder();
 const CRLF = "\r\n";
@@ -191,10 +191,9 @@ export async function fetchBundleOverKps(
   signal?.throwIfAborted();
   const openStream = open ?? (await import("./kps-client/index.js")).openStream;
   signal?.throwIfAborted();
-  const opening = openStream(
-    addr,
-    signal ? { signal: AbortSignal.any([signal, AbortSignal.timeout(KPS_DIAL_TIMEOUT_MS)]) } : undefined,
-  );
+  const dialSignal = signal && combineSignals([signal], KPS_DIAL_TIMEOUT_MS);
+  const opening = openStream(addr, dialSignal ? { signal: dialSignal.signal } : undefined);
+  if (dialSignal) void opening.then(dialSignal.release, dialSignal.release);
   let stream: KpsStream;
   try {
     stream = await untilAborted(opening, signal);
