@@ -8,7 +8,6 @@ import dgram from 'node:dgram';
 import { formatAddress } from '@kpstreams/core';
 import { loadOrCreateIdentity } from './identity.js';
 import { startWebRTCBackend } from './webrtc-backend.js';
-import { startQUICBackend } from './quic-backend.js';
 import { startDemux } from './demux.js';
 function freeUdpPort() {
     return new Promise((resolve, reject) => {
@@ -20,6 +19,18 @@ function freeUdpPort() {
             s.close(() => resolve(port));
         });
     });
+}
+async function loadQUIC(optional) {
+    try {
+        return (await import('./quic-backend.js')).startQUICBackend;
+    }
+    catch (e) {
+        // Only a platform without a native build serves WebRTC alone; any
+        // other failure to load is a failure.
+        if (optional && /Failed requiring possible native bindings/.test(String(e?.message)))
+            return undefined;
+        throw e;
+    }
 }
 export async function listen(opts) {
     const id = await loadOrCreateIdentity(opts.certPath, opts.keyPath);
@@ -44,10 +55,23 @@ export async function listen(opts) {
     // self-assigns its port (bind :0, report it) so there's no race; node-
     // datachannel's mux needs a real port up front, so WebRTC pre-picks a free one
     // (tiny loopback window).
-    const webrtcPort = await freeUdpPort();
-    const webrtc = startWebRTCBackend({ identity: id, host: '127.0.0.1', port: webrtcPort, onConnection });
-    const quic = await startQUICBackend({ identity: id, host: '127.0.0.1', onConnection });
-    const demux = await startDemux({ host: publicHost, port: opts.port, webrtcPort, quicPort: quic.port });
+    //
+    // anon-rpc-rs patch: the QUIC backend is loaded only when used, since
+    // @infisical/quic has native builds for Linux only. `quic: "if-available"`
+    // serves WebRTC alone, on the public port itself, where it has none. The
+    // relay gets the certhash digest so its binding responses carry each
+    // client's real address (stun-rewrite.js).
+    const startQUICBackend = await loadQUIC(opts.quic === 'if-available');
+    let webrtc, quic, demux;
+    if (startQUICBackend) {
+        const webrtcPort = await freeUdpPort();
+        webrtc = startWebRTCBackend({ identity: id, host: '127.0.0.1', port: webrtcPort, onConnection });
+        quic = await startQUICBackend({ identity: id, host: '127.0.0.1', onConnection });
+        demux = await startDemux({ host: publicHost, port: opts.port, webrtcPort, quicPort: quic.port, digest: id.digest });
+    }
+    else {
+        webrtc = startWebRTCBackend({ identity: id, host: publicHost, port: opts.port, onConnection });
+    }
     return {
         certhash: id.certhash,
         port: opts.port,
@@ -79,9 +103,9 @@ export async function listen(opts) {
         },
         async close() {
             closed = true;
-            demux.close();
+            demux?.close();
             webrtc.close();
-            await quic.close();
+            await quic?.close();
             // Close connections that were accepted by a backend but never consumed.
             while (ready.length)
                 await ready.shift().close().catch(() => { });

@@ -4,8 +4,8 @@
 //   1. build the bundles
 //   2. compute the worker bundle's keccak hash and ABI-encode a mock specifier
 //      (workerHash() / workerResolvers()) so the §4 path runs for real
-//   3. start in-process kps peers (@kpstreams/server's WebRTC answerer, see
-//      kps-peer.mjs) and format their ip:port:certhash addresses
+//   3. start in-process kps peers (this repository's patched @kpstreams/server,
+//      see kps-peer.mjs) and format their ip:port:certhash addresses
 //   4. serve the page + dist assets + a /hello passthrough endpoint
 //   5. drive headless Chromium and Firefox: instantiate AnonRpcWorker, await
 //      ready, exercise a plain-fetch passthrough AND a kps-routed echo, assert
@@ -541,7 +541,7 @@ function run(cmd, args, opts) {
   });
 }
 
-// In-process kps echo peer on @kpstreams/server's WebRTC answerer —
+// In-process kps echo peer on @kpstreams/server —
 // mirrors the Go demo server's behaviour: echo every stream's bytes back
 // until the peer finishes its write half, then close.
 async function startKpsServer() {

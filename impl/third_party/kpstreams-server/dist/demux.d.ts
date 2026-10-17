@@ -6,6 +6,12 @@ export interface DemuxOptions {
     quicPort: number;
     /** Drop a client's NAT socket after this much inactivity. */
     idleMs?: number;
+    /**
+     * The certhash digest the WebRTC backend derives its ICE passwords from;
+     * with it, binding responses carry the client's real address (anon-rpc-rs
+     * patch).
+     */
+    digest?: Uint8Array;
 }
 export interface Demux {
     close(): void;

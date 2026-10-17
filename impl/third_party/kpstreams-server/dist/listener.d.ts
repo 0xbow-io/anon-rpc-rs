@@ -6,6 +6,11 @@ export interface ListenOptions {
     /** Persisted self-signed cert/key paths (created on first run). */
     certPath?: string;
     keyPath?: string;
+    /**
+     * "if-available" serves WebRTC alone where @infisical/quic has no native
+     * build, rather than failing (anon-rpc-rs patch). QUIC is served otherwise.
+     */
+    quic?: 'if-available';
 }
 export interface Listener {
     readonly certhash: string;

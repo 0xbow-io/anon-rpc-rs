@@ -29,3 +29,16 @@
 **Files touched.** `connection.ts` (`Connection.dial` and `#waitEstablished`, marked "anon-rpc-rs patch").
 
 **Removal.** Delete the directory, this entry and its test (`impl/browser-harness/test/kps-client.test.ts`), and depend on `@kpstreams/webrtc-client` again, once a release observes an abort during dial setup.
+
+## @kpstreams/server 0.2.1
+
+`impl/third_party/kpstreams-server/` is `kpstreams-server-0.2.1.tgz` from npm (SHA-256 `6c4d06ea590950cd69866eca3a1441abf35cb62da72e610fcaa7e5bef79036a3`): its `dist/` JavaScript and type declarations without source maps, its `LICENSE` (MIT) and `README.md`, and a `package.json` made private, with its build scripts replaced by a test script. It is an `impl` workspace, so the end-to-end test's `@kpstreams/server` resolves to it. Nothing here is published.
+
+**Purpose.** Two defects kept the end-to-end test off Firefox and off any OS but Linux:
+
+- `listen` serves WebRTC behind a single-port relay that gives each client a loopback socket of its own, and the WebRTC backend answers each binding request with that socket as the client's XOR-MAPPED-ADDRESS. Chromium accepts the answer; Firefox never completes the connection. The relay now rewrites the address in each binding success response to the client's real one, and recomputes MESSAGE-INTEGRITY and FINGERPRINT. The integrity key is the backend's ICE password for the ufrag that the answered request named, matched by transaction ID and derived from the certhash.
+- `listen` imports the QUIC backend, and with it `@infisical/quic`, whose native builds exist for Linux only. The backend now loads when used, and `listen` takes `quic: "if-available"`, which serves WebRTC alone, on the public port, where `@infisical/quic` has no native build; any other failure to load QUIC still fails `listen`.
+
+**Files touched.** `dist/stun-rewrite.js` and its declarations (new), `dist/demux.js`, `dist/demux.d.ts`, `dist/listener.js`, `dist/listener.d.ts`, `package.json`; `test/stun-rewrite.test.mjs` and `test/demux.test.mjs` (new). Each change is marked "anon-rpc-rs patch".
+
+**Removal.** Delete the directory, this entry, its line in `impl/package.json`'s workspaces and the negation in `.gitignore`, and depend on `@kpstreams/server` from npm again, once a release reports each client's own address in binding responses and loads QUIC only when used.

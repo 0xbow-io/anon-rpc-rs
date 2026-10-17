@@ -114,7 +114,7 @@ npm run test:e2e
 - `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
   and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
 
-The KPS peers are `@kpstreams/server`'s WebRTC answerer on its own port ([`test/kps-peer.mjs`](test/kps-peer.mjs)), which is all a browser dials, so the test runs on any OS. The package's `listen` is not used: its single-port relay, which shares the port with QUIC, reports its own loopback socket to each client as the client's address, and Firefox cannot connect through it. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
+The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay; elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 
 The end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) asserts, among other checks, that:
 

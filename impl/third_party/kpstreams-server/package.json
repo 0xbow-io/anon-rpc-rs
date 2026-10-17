@@ -1,7 +1,7 @@
 {
   "name": "@kpstreams/server",
   "version": "0.2.1",
-  "description": "KPS server: accepts WebRTC and QUIC clients under one pinned identity.",
+  "description": "KPS server: accepts WebRTC and QUIC clients under one pinned identity. @kpstreams/server 0.2.1, patched for anon-rpc-rs (third_party/PATCHES.md).",
   "keywords": [
     "kps",
     "webrtc",
@@ -44,5 +44,8 @@
     "@peculiar/x509": "^2.0.0",
     "reflect-metadata": "^0.2.0"
   },
-  "private": true
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
 }
