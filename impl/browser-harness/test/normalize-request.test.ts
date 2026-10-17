@@ -42,11 +42,11 @@ test("init signal is surfaced and flagged", async () => {
   assert.equal(n.requestInit?.hasSignal, true);
 });
 
-test("ReadableStream body is passed through for transfer, not buffered", async () => {
+test("ReadableStream body is passed through for the relay, not buffered or transferred", async () => {
   const stream = new Blob(["streamed"]).stream();
   const n = await normalizeRequest("http://x.test/", { method: "POST", body: stream });
   assert.equal(n.requestInit?.body, stream);
-  assert.ok(n.transfer?.includes(stream as unknown as Transferable));
+  assert.deepEqual(n.transfer, []);
 });
 
 test("buffered URLSearchParams body keeps its derived content-type", async () => {
@@ -107,9 +107,9 @@ test("Request input carries method/headers/body/signal (§5 typeof fetch)", asyn
   assert.ok(n.requestInit?.headers?.some(([k, v]) => k === "x-b" && v === "2"));
   assert.equal(n.requestInit?.hasSignal, true);
   assert.equal(n.signal, req.signal);
-  // Request bodies are streams; it must be transferred, and carry the bytes.
+  // Request bodies are streams: kept as one for the relay, not transferred.
   assert.ok(n.requestInit?.body instanceof ReadableStream);
-  assert.ok(n.transfer?.length === 1);
+  assert.deepEqual(n.transfer, []);
   assert.equal(await drain(n.requestInit?.body), "req-body");
 });
 

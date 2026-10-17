@@ -3,10 +3,9 @@
 // The harness runs the REAL kps client (WebRTC) on the host, and exposes it to
 // the worker over the capability port. This is the whole point of the `kps`
 // capability (§10, draft rationale): worker code never touches WebRTC, so it is
-// not locked to web. Connections and streams are referenced by opaque ids;
-// stream readable/writable are transferred to the worker (transferable
-// streams, per the WHATWG Streams standard), so byte flow + backpressure ride
-// the platform pipe and only lifecycle calls cross as RPC.
+// not locked to web. Connections and streams are referenced by opaque ids, and
+// a stream's bytes cross through the stream relay (stream-relay.ts), which
+// carries backpressure; lifecycle calls cross as RPC.
 
 import { dial, openStream } from "./kps-client/index.js";
 import type { Connection, Stream } from "@kpstreams/core";
@@ -14,6 +13,7 @@ import type { KpsReason } from "../spec-types.js";
 import type { PortRpc, RpcResult } from "../protocol.js";
 import { KPS_DIAL_TIMEOUT_MS } from "./kps-http.js";
 import { combineSignals } from "./abort.js";
+import { streamRelay } from "../stream-relay.js";
 
 /** The KPS client the bridge exposes; tests substitute their own. */
 export type KpsClient = { dial: typeof dial; openStream: typeof openStream };
@@ -26,6 +26,7 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
   // cancelled, and one that completes anyway is closed rather than registered,
   // so nothing outlives the worker it was opened for.
   const lifetime = new AbortController();
+  const relay = streamRelay(rpc);
   const disposed = () => new Error("kps bridge closed: the worker is gone");
   // Runs `op` under the handler's signal and the bridge's lifetime, with an
   // optional deadline, detaching from both once `op` settles.
@@ -57,12 +58,9 @@ export function registerKpsBridge(rpc: PortRpc, client: KpsClient = { dial, open
       streams.delete(streamId);
       rpc.emit("stream.closed", { streamId, info });
     });
-    // Transfer the live readable/writable to the worker. Host keeps the Stream
-    // for lifecycle calls (those act on the data channel, not these objects).
-    return {
-      value: { streamId, readable: s.readable, writable: s.writable },
-      transfer: [s.readable as unknown as Transferable, s.writable as unknown as Transferable],
-    };
+    // The host keeps the Stream: the worker reads and writes its halves
+    // through the relay, and its lifecycle calls act on the data channel.
+    return { value: { streamId, readable: relay.sendReadable(s.readable), writable: relay.sendWritable(s.writable) } };
   };
 
   const conn = (id: number): Connection => {

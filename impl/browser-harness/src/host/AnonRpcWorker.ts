@@ -14,6 +14,7 @@ import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { untilAborted } from "./abort.js";
 import { knownWorkerInit } from "./known-workers.js";
+import { isStreamRef, streamRelay } from "../stream-relay.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
@@ -141,6 +142,7 @@ export class AnonRpcWorker {
 
   #teardown(): void {
     this.#disposeKps?.();
+    if (this.#rpc) streamRelay(this.#rpc).dispose();
     if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
     this.#iframe?.remove();
     this.#port?.close();
@@ -266,19 +268,21 @@ export class AnonRpcWorker {
     rpc.on("acceptCall", async (_args, { signal }) => {
       for (;;) {
         const rec = await this.#queue.take(signal);
-        // A body stream the caller locked after calling fetch cannot be
-        // transferred, and the failure would come after the worker took the
-        // call, leaving it unanswered. Fail that call and hand over the next.
-        if (rec.bodyTransfer?.some((t) => t instanceof ReadableStream && t.locked)) {
+        // A body stream the caller locked after calling fetch cannot be read
+        // for the worker. Fail that call and hand over the next.
+        const body = rec.requestInit?.body;
+        if (body instanceof ReadableStream && body.locked) {
           this.#calls.delete(rec.callId);
           rec.cleanup?.();
           rec.reject(new TypeError("the body stream was locked before the worker took the call"));
           continue;
         }
+        const requestInit =
+          body instanceof ReadableStream ? { ...rec.requestInit, body: streamRelay(rpc).sendReadable(body) } : rec.requestInit;
         const value = {
           callId: rec.callId,
           url: rec.url,
-          requestInit: rec.requestInit,
+          requestInit,
         };
         return { value, transfer: rec.bodyTransfer ?? [] };
       }
@@ -298,7 +302,8 @@ export class AnonRpcWorker {
       rec.cleanup?.();
       if (msg.ok && msg.response) {
         const r = msg.response;
-        const body = r.body instanceof ReadableStream ? this.#trackBody(r.body, rec.signal) : r.body;
+        const wireBody: unknown = r.body;
+        const body = isStreamRef(wireBody) ? this.#trackBody(streamRelay(rpc).readable(wireBody), rec.signal) : r.body;
         // toResponse validates worker-supplied status/headers; a throw must
         // settle the fetch (the record is already removed) rather than escape.
         try {
@@ -381,9 +386,9 @@ export class AnonRpcWorker {
 
   // §9.2: a streamed body is part of its call, so what fails a call before
   // its response (the caller aborting, the worker failing or closing) must also
-  // fail a body still arriving. The transferred stream notices neither: the
+  // fail a body still arriving. The relayed stream notices neither: the
   // caller's signal was detached when the response came, and a torn-down frame
-  // need not error the stream on this side. Cancelling the source tells the
+  // need not answer this side's reads again. Cancelling the source tells the
   // worker to stop producing.
   #trackBody(src: ReadableStream<Uint8Array>, signal?: AbortSignal): ReadableStream<Uint8Array> {
     const reader = src.getReader();

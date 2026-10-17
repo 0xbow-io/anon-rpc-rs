@@ -1,6 +1,8 @@
 // Normalizes the host's `fetch(input, init)` arguments (§5: `fetch: typeof
 // fetch`) into the wire shape sent to the worker (§9.1), plus the transfer
-// list and the effective abort signal.
+// list for its byte buffers and the effective abort signal. A stream body
+// stays a stream here; it crosses through the stream relay when the worker
+// takes the call.
 
 import type { AnonRequestInit, HeaderList } from "../spec-types.js";
 
@@ -49,7 +51,6 @@ export async function normalizeRequest(
     const transfer: Transferable[] = [];
     if (req.body) {
       requestInit.body = req.body;
-      transfer.push(req.body as unknown as Transferable);
     } else if (req.body === undefined && req.method !== "GET" && req.method !== "HEAD") {
       // An engine without Request body streams (Firefox) has no `body` to
       // transfer, so read the bytes instead; `null` means there are none.
@@ -75,7 +76,6 @@ export async function normalizeRequest(
     if (src.body instanceof ReadableStream) {
       if (src.body.locked) throw new TypeError("the body stream is locked");
       body = src.body;
-      transfer.push(src.body as unknown as Transferable);
     } else if (typeof src.body === "string") {
       body = new TextEncoder().encode(src.body);
       transfer.push(body.buffer as ArrayBuffer); // freshly allocated: transfer, don't clone

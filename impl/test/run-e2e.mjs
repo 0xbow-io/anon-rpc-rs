@@ -231,7 +231,7 @@ async function main() {
         );
         const echoedReq = await r3.text();
 
-        // A ReadableStream body is transferred across the boundary intact.
+        // A ReadableStream body crosses the boundary intact.
         const r4 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
           method: "POST",
           body: new Blob(["stream-body-via-kps"]).stream(),
@@ -358,7 +358,7 @@ async function main() {
       kpsAddr.split(":").slice(0, 2).join(":"),
     );
     check("Request-object POST body honored (§5)", result.echoedReq, "via-request-object");
-    check("ReadableStream body transfers across the boundary", result.echoedStream, "stream-body-via-kps");
+    check("ReadableStream body crosses the boundary", result.echoedStream, "stream-body-via-kps");
     check("pre-aborted fetch rejects with AbortError", result.abortName, "AbortError");
     check("fetch after an aborted fetch still works (§8 no-drop)", result.afterAbort, `hello from ${origin}`);
     // 5 calls were delivered above (the aborted one was withdrawn, never seen).

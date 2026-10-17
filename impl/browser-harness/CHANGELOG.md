@@ -79,6 +79,12 @@ Implements spec 0.3.2 (unchanged).
   arriving when the caller aborted, or when the worker closed or failed, kept
   the caller waiting on the next chunk. It now errors with the abort reason or
   the failure, and the worker's stream is cancelled (§9.2).
+- **Fixed: KPS workers run on Safari before 27 and iOS.** Safari 26 and
+  earlier cannot transfer a `ReadableStream` or `WritableStream` over
+  `postMessage`, so every KPS stream, and every streamed request or response
+  body, failed to cross into the sandbox: Nox and tor-js never became ready.
+  Stream bytes now cross as messages, a chunk per call with backpressure
+  kept, in every browser.
 - **Fixed: worker logs echoed to the console describe bytes at any depth.**
   Only a top-level `Uint8Array` was shown as `<n bytes>`; bytes inside an
   array or object were printed (§14).

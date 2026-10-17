@@ -469,6 +469,24 @@ test("a body stream locked before the worker takes its call fails that call, not
   }
 });
 
+test("close() cancels a streamed body the worker has not finished reading", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const cancelled = deferred<void>();
+      const body = new ReadableStream<Uint8Array>({ cancel: () => cancelled.resolve() });
+      const call = worker.fetch("https://rpc.example/", { method: "POST", body, duplex: "half" } as RequestInit);
+      call.catch(() => {}); // closed below, unanswered
+      await within(workerSide.call("acceptCall"));
+      worker.close();
+      await within(cancelled.promise);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
 test("a failure whose reason is undefined still fails later calls", async () => {
   const dom = installDom();
   try {

@@ -1,7 +1,7 @@
 // Worker side of the capability API. Builds the `anonRpcWorker` object that
 // untrusted worker code sees as its entire platform (§7). Every method is a thin
-// proxy across the capability port; KPS stream byte flow rides transferred
-// WHATWG streams, so only lifecycle calls round-trip.
+// proxy across the capability port; stream bytes (KPS streams and call
+// bodies) cross through the stream relay.
 
 import type {
   AnonRpcWorkerApi,
@@ -22,17 +22,18 @@ import type {
 } from "../spec-types.js";
 import { CallQueue } from "../host/call-queue.js";
 import { PortRpc, serializeError } from "../protocol.js";
+import { isStreamRef, streamRelay, type StreamRef } from "../stream-relay.js";
 
 type StreamParts = {
   streamId: number;
-  readable: ReadableStream<Uint8Array>;
-  writable: WritableStream<Uint8Array>;
+  readable: StreamRef;
+  writable: StreamRef;
 };
 
 type AcceptedCall = {
   callId: number;
   url: string;
-  requestInit?: AnonRequestInit & { hasSignal?: boolean };
+  requestInit?: Omit<AnonRequestInit, "body"> & { body?: Uint8Array | StreamRef; hasSignal?: boolean };
 };
 
 export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi {
@@ -65,8 +66,8 @@ export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi 
   function makeStream(p: StreamParts): KpsStream {
     const closed = new Promise<KpsStreamCloseInfo>((resolve) => streamClosed.set(p.streamId, resolve));
     return {
-      readable: p.readable,
-      writable: p.writable,
+      readable: streamRelay(rpc).readable(p.readable),
+      writable: streamRelay(rpc).writable(p.writable),
       closeWrite: () => rpc.call("stream.closeWrite", { streamId: p.streamId }),
       cancelRead: (reason?: KpsReason) => rpc.call("stream.cancelRead", { streamId: p.streamId, reason }),
       resetWrite: (reason?: KpsReason) => rpc.call("stream.resetWrite", { streamId: p.streamId, reason }),
@@ -129,8 +130,8 @@ export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi 
   // the call would be lost (§8 forbids that). Instead every host request runs
   // to completion, and what it delivers goes to the oldest acceptCall still
   // waiting, or is kept for the next one. The call stays on this side: its
-  // body has already crossed the port, and a transferred buffer or stream
-  // cannot cross it again.
+  // body has already crossed the port: a transferred buffer cannot cross it
+  // again, and a relayed stream is read from this side alone.
   const delivered = new CallQueue<AcceptedCall>();
 
   function acceptCall(opts?: { signal?: AbortSignal }): Promise<IncomingCall> {
@@ -167,11 +168,13 @@ function makeFetchCall(
   preAborted: Set<number>,
   callId: number,
   url: string,
-  wireInit?: AnonRequestInit & { hasSignal?: boolean },
+  wireInit?: AcceptedCall["requestInit"],
 ): FetchCall {
   let requestInit: AnonRequestInit | undefined;
   if (wireInit) {
-    const { hasSignal, ...rest } = wireInit;
+    const { hasSignal, body, ...wire } = wireInit;
+    const rest: AnonRequestInit = { ...wire };
+    if (body !== undefined) rest.body = isStreamRef(body) ? streamRelay(rpc).readable(body) : body;
     requestInit = rest;
     if (hasSignal) {
       const ac = new AbortController();
@@ -192,16 +195,15 @@ function makeFetchCall(
       responded = true;
       Promise.resolve(response)
         .then((r) => {
-          // respond() hands the body off: streams are transferred, and a
-          // Uint8Array's buffer is too (a multi-MB response must not be
-          // structured-cloned). Worker code must not reuse the buffer after
-          // responding with it.
-          const transfer =
-            r.body instanceof ReadableStream
-              ? [r.body as unknown as Transferable]
-              : r.body instanceof Uint8Array
-                ? [r.body.buffer as unknown as Transferable]
-                : [];
+          // respond() hands the body off: a stream is read through the relay,
+          // and a Uint8Array's buffer is transferred (a multi-MB response must
+          // not be structured-cloned). Worker code must not reuse the buffer
+          // after responding with it.
+          if (r.body instanceof ReadableStream) {
+            const response = { ...r, body: streamRelay(rpc).sendReadable(r.body) };
+            return rpc.call("respond", { callId, ok: true, response });
+          }
+          const transfer = r.body instanceof Uint8Array ? [r.body.buffer as unknown as Transferable] : [];
           return rpc.call("respond", { callId, ok: true, response: r }, { transfer });
         })
         .catch((e: unknown) =>
