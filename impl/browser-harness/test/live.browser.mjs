@@ -17,11 +17,13 @@
 
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import * as playwright from "playwright";
 import { listFromEnv, privateFirefoxAppData } from "../../test/runner-env.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const HOST = fileURLToPath(new URL("../dist/host.js", import.meta.url));
 
 privateFirefoxAppData();
 const WORKERS = listFromEnv("WORKERS", "nym,nox,tor-js");
@@ -36,8 +38,8 @@ const ECHO = "https://api.ipify.org?format=json";
 const hostBundle = (
   await build({
     stdin: {
-      contents: `export * from ${JSON.stringify(`${HERE}../dist/host.js`)};
-        import * as h from ${JSON.stringify(`${HERE}../dist/host.js`)}; window.harness = h;`,
+      contents: `export * from ${JSON.stringify(HOST)};
+        import * as h from ${JSON.stringify(HOST)}; window.harness = h;`,
       resolveDir: HERE,
     },
     bundle: true,

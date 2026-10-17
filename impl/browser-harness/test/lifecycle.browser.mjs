@@ -10,12 +10,14 @@
 // run rather than being skipped, so a green run means every listed engine ran.
 
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import * as playwright from "playwright";
 import { listFromEnv, privateFirefoxAppData } from "../../test/runner-env.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const HOST = fileURLToPath(new URL("../dist/host.js", import.meta.url));
 
 privateFirefoxAppData();
 const BROWSERS = listFromEnv("BROWSERS", "chromium");
@@ -144,7 +146,7 @@ async function until(fn, what, ms = 5000) {
 const hostBundle = (
   await build({
     stdin: {
-      contents: `import { AnonRpcWorker } from ${JSON.stringify(`${HERE}../dist/host.js`)}; window.AnonRpcWorker = AnonRpcWorker;`,
+      contents: `import { AnonRpcWorker } from ${JSON.stringify(HOST)}; window.AnonRpcWorker = AnonRpcWorker;`,
       resolveDir: HERE,
     },
     bundle: true,

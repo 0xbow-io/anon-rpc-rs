@@ -41,6 +41,7 @@
 
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import JSON5 from "json5";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -107,7 +108,7 @@ const pct = (sorted, p) =>
 // None of that applies when the server is in-process. The bench page needs no
 // plugins, and vite.config.js builds the Vocs site, so none is loaded.
 stage("starting vite…");
-const SITE_DIR = new URL("..", import.meta.url).pathname;
+const SITE_DIR = fileURLToPath(new URL("..", import.meta.url));
 const vite = await createServer({
   configFile: false,
   root: `${SITE_DIR}src`,

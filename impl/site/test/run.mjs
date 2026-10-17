@@ -13,15 +13,16 @@ import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import JSON5 from "json5";
 import { chromium } from "playwright";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { DOCS, REPO } from "../pages.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname; // impl/site/test/
-const SITE = new URL("..", import.meta.url).pathname; // impl/site/
-const IMPL = new URL("../..", import.meta.url).pathname; // impl/
+const HERE = fileURLToPath(new URL(".", import.meta.url)); // impl/site/test/
+const SITE = fileURLToPath(new URL("..", import.meta.url)); // impl/site/
+const IMPL = fileURLToPath(new URL("../..", import.meta.url)); // impl/
 
 // Anvil's well-known dev key #0 and dev account #1 as the watched address.
 const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";

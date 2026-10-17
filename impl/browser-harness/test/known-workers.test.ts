@@ -21,9 +21,10 @@ type Adopter = {
 // The repository root's file, found upward from wherever the runner put this
 // test once bundled.
 function findUp(name: string): URL {
-  for (let dir = new URL(".", import.meta.url); dir.pathname !== "/"; dir = new URL("..", dir)) {
+  for (let dir = new URL(".", import.meta.url); ; dir = new URL("..", dir)) {
     const file = new URL(name, dir);
     if (existsSync(file)) return file;
+    if (new URL("..", dir).href === dir.href) break;
   }
   throw new Error(`${name} not found above ${import.meta.url}`);
 }

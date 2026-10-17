@@ -18,6 +18,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { networkInterfaces } from "node:os";
+import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 import { build as esbuild } from "esbuild";
 import { startBundlePeer, startEchoPeer } from "./kps-peer.mjs";
@@ -35,8 +36,8 @@ const PEER_IP =
     .find((i) => i.family === "IPv4" && !i.internal)?.address ?? "127.0.0.1";
 privateFirefoxAppData();
 
-const HERE = new URL(".", import.meta.url).pathname;
-const ROOT = new URL("..", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const cleanups = [];
 const cleanup = () => cleanups.splice(0).reverse().forEach((fn) => { try { fn(); } catch {} });

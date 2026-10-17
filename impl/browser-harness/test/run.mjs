@@ -4,8 +4,9 @@
 import { build } from "esbuild";
 import { readdir, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL(".", import.meta.url));
 const OUT = `${HERE}.tmp`;
 
 await rm(OUT, { recursive: true, force: true });
