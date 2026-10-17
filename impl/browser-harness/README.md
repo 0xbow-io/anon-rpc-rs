@@ -190,6 +190,20 @@ be declared in the manifest's `sandbox.pages`;
 [`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
 all of that.
 
+## Browser support
+
+The harness needs Chrome 100, Firefox 100, or Safari 15.4 (iOS 15.4) or later:
+those versions add `AbortSignal.throwIfAborted`, `WritableStream` and
+`Object.hasOwn`, the newest platform features it uses. Stream bytes, for KPS
+streams and for streamed request and response bodies, cross the sandbox
+boundary as messages rather than as transferred streams, so browsers that
+cannot transfer a stream (Safari before 27) run every worker.
+
+Tested with Chromium 153, Firefox 155 and WebKit 26.6 (Playwright), Safari
+27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym, Nox and
+tor-js boot and carry calls in each. Older versions down to the floor are not
+tested.
+
 ## Notes
 
 - Browser-only: the isolation model is a null-origin iframe and the KPS
