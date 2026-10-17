@@ -24,6 +24,7 @@ export interface Spec extends TurboModule {
     configJson: string | null,
     storageDir: string | null,
     allowPrivateNetworks: boolean,
+    specifierChainId: number | null,
   ): Promise<void>;
   createFromBundle(
     workerId: number,

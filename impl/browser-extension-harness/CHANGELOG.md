@@ -1,0 +1,92 @@
+# @0xbow/anon-rpc-rs-browser-extension-harness changelog
+
+Changes to this package by version. Specification changes are in the
+[specification changelog](../../CHANGELOG.md); this package implements the
+spec version named in its README. Every first-party package shares the
+workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
+to exactly that version.
+
+## 0.4.0-alpha.2 (2026-10-16)
+
+Implements spec 0.3.2 (unchanged).
+
+- **Added: `specifierChainId` reaches the browser harness** in both modes,
+  and is part of the offscreen document's reuse key, so a worker booted
+  without the chain check, or for another chain, is not handed back.
+- **Fixed: `close()` during the extension's part of the boot.** Closing an
+  `AnonRpcWorker` before its packaged-asset check finished went on to create
+  the offscreen document and connect to it (Chromium), or to construct the
+  in-page worker and read the specifier (Firefox). Neither happens now, and
+  `ready` rejects with "worker closed".
+- **Fixed: offscreen calls and failures that went unanswered.** A response
+  whose body failed partway left the service worker's `fetch` pending forever;
+  it now rejects with the failure. A worker that failed after `ready` stayed
+  in the offscreen cache, so each new service worker was told `ready` and then
+  failed every call; it is now evicted, and the connections using it are told.
+  A service worker that went no longer takes one log entry with it.
+- **Fixed: `config` reaches an offscreen worker intact.** It crossed extension
+  messaging as JSON, which turned a `Uint8Array` into `{"0":…}` and dropped
+  `undefined` properties and non-finite numbers without an error. These now
+  cross tagged and arrive as they were, and a value JSON cannot carry (a
+  `Date`, a `Map`, a class instance, a cycle) fails `ready` with a `TypeError`.
+  An array hole arrives as `undefined`, and a shared value as two copies.
+- **Fixed: offscreen log entries describe bytes at any depth.** Bytes inside
+  an array or object crossed to the service worker as their contents; they now
+  cross as `<n bytes>`, and a `BigInt` as its digits (§14).
+- **Fixed: the offscreen mode handles requests and errors as the in-page mode
+  does.** A `Request` input's `signal` and `redirect` are honoured, a stream
+  body no longer throws, and headers the `Request` constructor drops (`Cookie`,
+  `Origin`, …) reach the worker. A `TypeError` or `SpecifierChainError` from
+  the offscreen document arrives as that class, `close()` fails calls with
+  code `closed`, and a failed instance releases its port.
+- **Fixed: Firefox no longer suspends the page under a working worker.**
+  Firefox suspends an event page 30 seconds after its last extension event,
+  and a worker's traffic is not one, so a boot or a run of calls that crossed
+  the limit was cut off with the page. While a worker boots, and while a call
+  waits for its response, the in-page mode now makes an extension API call
+  every 10 seconds, which Firefox counts as activity. A response body still
+  streaming afterwards, and an idle worker, still let the page go.
+- **Fixed: `close()` in the extension page (Firefox) tears down before it
+  returns.** Once the in-page worker existed, `close()` closed it a microtask
+  later, so its iframe was still in the document when the call returned. It
+  now closes the worker synchronously, as the browser harness does.
+- **Added: `KNOWN_WORKERS`, `knownWorker`, `knownWorkerInit`, and
+  `SpecifierChainError`** are re-exported from the browser harness, so an
+  extension builds a published worker's init, chain check included, from
+  this package alone.
+- **Fixed: a POST caught by a close settles.** A request whose body was still
+  being read when the worker closed or failed stayed pending forever; it now
+  rejects with the failure.
+- Picks up the browser harness's lifecycle fixes (cancelled boots, teardown on
+  fatal failure) through its exact pin.
+- **Added: Firefox support.** `AnonRpcWorker` now picks where the browser
+  harness runs when it is constructed: in an offscreen document where
+  `chrome.offscreen` exists (Chromium, as before), or directly in the
+  extension page where there is a DOM (Firefox's MV3 background page, which
+  has no offscreen documents and needs none). Same import, same init, same §5
+  surface; existing Chromium integrations need no change.
+- **Firefox manifest** (see the README's Firefox section): `background.page`,
+  `sandbox.pages` plus a `content_security_policy.sandbox` with `data:` in
+  `script-src`, and no `offscreen` permission. Measured on Firefox 140 ESR and
+  157.
+- **Firefox isolation model, documented.** The iframe's `sandbox` attribute is
+  the boundary there: Firefox applies no CSP inside an extension frame
+  carrying the attribute, even for a page listed in `sandbox.pages`. The page
+  and policy are still declared for forward compatibility.
+- **Firefox assets:** copy only `sandbox.html` and `sandbox.js`;
+  `offscreen.html` and `offscreen.js` are Chromium-only.
+- **Bundle size on Chromium:** both modes are now in the bundle, because a
+  service worker cannot load code on demand (`import()` is disallowed there).
+  The in-page mode is the browser harness itself, which the prebuilt
+  `offscreen.js` also contains, so a Chromium service worker carries it twice,
+  about 18 KB gzipped. Backgrounds under LavaMoat will see policy entries for
+  `@0xbow/anon-rpc-rs-browser-harness` and `@kpstreams/*`, whose code only
+  runs on Firefox.
+- **AMO policy:** the README now notes that Firefox's add-on review has no
+  exception for remotely hosted code in sandboxed pages, unlike the Chrome Web
+  Store.
+- **Tests:** a Firefox e2e (`test/e2e-firefox.mjs`) runs the Chromium e2e's
+  privilege-boundary checks against a real Firefox through geckodriver;
+  skipped unless `FIREFOX_BIN` and `GECKODRIVER` are set.
+
+Earlier releases are recorded in the git history.

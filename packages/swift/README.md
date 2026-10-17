@@ -9,16 +9,16 @@ Supports iOS 15 and later and macOS 13 and later. Requires Swift 6.
 The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.1.zip'
-unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.1.zip -d vendor
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.2.zip'
+unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.2.zip -d vendor
 ```
 
-Then add `vendor/anon-rpc-rs-swift-0.4.0-alpha.1` to your Xcode project as a local package and depend on the `AnonRpc` product, or depend on it from a `Package.swift`:
+Then add `vendor/anon-rpc-rs-swift-0.4.0-alpha.2` to your Xcode project as a local package and depend on the `AnonRpc` product, or depend on it from a `Package.swift`:
 
 ```swift
-dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.1")],
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.2")],
 targets: [
-    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.1")]),
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.2")]),
 ]
 ```
 
@@ -64,7 +64,7 @@ print(response.statusCode, String(decoding: data, as: UTF8.self))
 worker.close()  // fails anything still in flight with `closed`
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
 
 `data(for:)` returns the whole body. `bytes(for:)` returns once the response headers arrive, with an `AnonRpcWorker.Body` that yields `Data` chunks as they arrive. Cancelling the task cancels the transfer, and so does releasing a body before its end. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
@@ -81,12 +81,13 @@ The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final U
 
 ## Embedded workers
 
-`init(address:config:rpcProvider:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
+`init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(_:)` posts JSON-RPC over the plain network through the library's own HTTP client; implement `RpcProvider` to read the contract another way.
 - `config` is an `AnonRpcValue`, written as a literal: `["gateways": ["..."]]`. It reaches the worker as `anonRpcWorker.config`; bytes arrive as a `Uint8Array`, and a map as a plain object in its order.
 - Storage defaults to `Library/Application Support/anon-rpc/worker-storage`, one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - A failure the worker reports keeps its code in `AnonRpcError.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
 ## Errors, logs, and directories

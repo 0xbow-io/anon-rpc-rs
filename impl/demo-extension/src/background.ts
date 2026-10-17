@@ -19,6 +19,7 @@
 // offscreen document handed back the worker it already had.
 
 import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
+import { CHAINS, PRESETS } from "./presets.js";
 
 declare const chrome: {
   runtime: {
@@ -41,6 +42,11 @@ export type Settings = {
   config: string;
   watch: string;
   preset?: string;
+  /**
+   * Proven bootstrap URLs by chain id, so the popup can bring back the one
+   * that worked on a preset's chain. `bootstrap` is whichever was proven last.
+   */
+  bootstraps?: Record<string, string>;
 };
 
 type Runtime = {
@@ -187,15 +193,47 @@ function jsonRpc(fetchImpl: typeof fetch, url: string) {
 async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootMs: number; cold: boolean }> {
   const key = `${s.specifier.toLowerCase()}|${s.config}`;
   if (worker && workerKey === key) return { worker, bootMs: 0, cold: false };
+  // A poll that lands while the same worker is still booting through the same
+  // bootstrap RPC (a cold tor-js boot outlasts the popup's poll interval)
+  // waits for that boot rather than starting a second one.
+  const bootKey = `${key}|${s.bootstrap}`;
+  if (booting?.key === bootKey) return booting.boot;
+  const boot = bootWorker(s, key).finally(() => {
+    if (booting?.boot === boot) booting = undefined;
+  });
+  booting = { key: bootKey, boot };
+  return boot;
+}
 
+let booting: { key: string; boot: ReturnType<typeof bootWorker> } | undefined;
+// Counts stops: a boot that a stop overtook does not become the worker.
+let stops = 0;
+
+async function bootWorker(s: Settings, key: string): Promise<{ worker: AnonRpcWorker; bootMs: number; cold: boolean }> {
+  const startedAfter = stops;
   worker?.close();
   const bootstrapCall = jsonRpc(fetch, s.bootstrap);
   const before = providerCalls;
   const t0 = Date.now();
 
+  // Ask the bootstrap RPC which chain it is on before the specifier read does.
+  // A preset on another chain would otherwise fail as an opaque revert from an
+  // address with no contract, and the answer keys the URL's persistence below.
+  // Called directly, not through the provider: it is not a §4 read.
+  const chainId = Number(await bootstrapCall("eth_chainId", []));
+  const want = PRESETS.find((p) => p.id === s.preset)?.chainId;
+  if (want !== undefined && chainId !== want) {
+    throw new Error(
+      `bootstrap RPC is on chain ${chainId}, but this worker is published on ` +
+        `${CHAINS[want]?.name ?? "chain"} (${want})`,
+    );
+  }
+
   const w = new AnonRpcWorker({
     address: s.specifier,
     config: parseConfig(s.config),
+    // The harness repeats the check above for itself, failing closed.
+    specifierChainId: want,
     preExisting: {
       rpcProvider: {
         request: ({ method, params }) => {
@@ -210,13 +248,25 @@ async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootM
   // this does NOT cache `w` yet — a worker whose ready rejects must not become
   // the cached one, or every retry returns the original failure.
   pumpWorkerLogs(w);
-  await w.ready;
+  try {
+    await w.ready;
+  } catch (e) {
+    w.close();
+    throw e;
+  }
+  if (stops !== startedAfter) {
+    w.close();
+    throw new Error("stopped while booting");
+  }
 
   worker = w;
   workerKey = key;
 
   // A worker booted through this bootstrap URL: it has earned persistence.
-  await mergeSaved({ bootstrap: s.bootstrap });
+  await mergeSaved({
+    bootstrap: s.bootstrap,
+    bootstraps: { ...(await loadSaved()).bootstraps, [chainId]: s.bootstrap },
+  });
   // §4's specifier read goes through the provider above. If it never fired,
   // nothing was re-read, re-fetched or re-verified — the offscreen document
   // returned a worker it already had booted.
@@ -345,6 +395,8 @@ async function handle(req: Request): Promise<unknown> {
 
     case "stop": {
       void appendLog("demo", "info", "stopped — worker closed");
+      stops++;
+      booting = undefined;
       worker?.close();
       worker = undefined;
       workerKey = undefined;

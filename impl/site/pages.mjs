@@ -161,6 +161,28 @@ function configLiteral(config) {
 // means a drifted sample fails the build rather than silently publishing a
 // stale address.
 const PICKER_START = "<!--WORKER_PICKER:START-->";
+
+// The chains a specifier may be published on. An entry's `chainId` defaults to
+// mainnet; one not listed here fails the build rather than rendering a wrong
+// explorer link or a missing testnet badge.
+const CHAINS = {
+  1: { name: "mainnet", explorer: "https://etherscan.io" },
+  11155111: { name: "Sepolia", explorer: "https://sepolia.etherscan.io", testnet: true },
+};
+
+function chainOf(w) {
+  const chain = CHAINS[w.chainId ?? 1];
+  if (!chain) throw new Error(`adopters.json5 entry "${w.id}" has unknown chainId ${w.chainId}`);
+  return chain;
+}
+
+/** A testnet entry's caveat: the bootstrap RPC must answer for that chain. */
+function testnetNote(w) {
+  const chain = chainOf(w);
+  return chain.testnet
+    ? `Published on the ${chain.name} testnet: rpcProvider must answer for ${chain.name}, or the specifier read finds no contract.`
+    : undefined;
+}
 const PICKER_END = "<!--WORKER_PICKER:END-->";
 
 function workerPicker(region, workers) {
@@ -169,7 +191,14 @@ function workerPicker(region, workers) {
   if (template === undefined) throw new Error("WORKER_PICKER region has no ```ts code sample");
   // `config:` here is the harness's own WorkerInit field (§7.1): the API name
   // stays put; only the value substituted into it comes from exampleConfig.
-  const anchors = [`"${base.specifier}"`, `config: ${configLiteral(base.exampleConfig)},`];
+  const chainComment = (w) => `specifier contract, on ${chainOf(w).name}.`;
+  const chainField = (w) => `specifierChainId: ${w.chainId ?? 1},`;
+  const anchors = [
+    `"${base.specifier}"`,
+    `config: ${configLiteral(base.exampleConfig)},`,
+    chainComment(base),
+    chainField(base),
+  ];
   for (const anchor of anchors) {
     if (!template.includes(anchor)) {
       throw new Error(
@@ -183,7 +212,9 @@ function workerPicker(region, workers) {
   const samples = workers.map((w) => {
     const code = template
       .replace(anchors[0], `"${w.specifier}"`)
-      .replace(anchors[1], `config: ${configLiteral(w.exampleConfig)},`);
+      .replace(anchors[1], `config: ${configLiteral(w.exampleConfig)},`)
+      .replace(anchors[2], chainComment(w))
+      .replace(anchors[3], chainField(w));
     return `\`\`\`ts [${w.id}]\n${code}\n\`\`\``;
   });
   // What each worker is (and isn't) follows the samples, a line per tab.
@@ -198,7 +229,7 @@ function workerPicker(region, workers) {
           type: "paragraph",
           children: [
             { type: "strong", children: [{ type: "inlineCode", value: w.id }] },
-            { type: "text", value: `: ${[w.note, w.exampleConfigNote].filter(Boolean).join(" ")}` },
+            { type: "text", value: `: ${[w.note, testnetNote(w), w.exampleConfigNote].filter(Boolean).join(" ")}` },
           ],
         },
       ],
@@ -235,8 +266,6 @@ export function renderDoc(file, workers) {
 // rather than a code sample.
 // ---------------------------------------------------------------------------
 
-const ETHERSCAN = "https://etherscan.io/address/";
-
 const text = (value) => ({ type: "text", value });
 const strong = (value) => ({ type: "strong", children: [text(value)] });
 const code = (value) => ({ type: "inlineCode", value });
@@ -271,15 +300,18 @@ function workerEntry(w) {
     w.kind === "reference"
       ? jsx("Badge", { variant: "warning" }, [text("Reference worker")])
       : jsx("Badge", { variant: "success" }, [text("Anonymizing network")]);
+  // Likewise a testnet deployment: the address does nothing on mainnet.
+  const chain = chainOf(w);
+  const testnet = chain.testnet ? [text(" "), jsx("Badge", { variant: "warning" }, [text(`${chain.name} testnet`)])] : [];
   return [
     // An entry's anchor is its id, which stays put when its label changes.
     heading(3, jsx("span", { id: `worker-${w.id}` }, []), w.url ? link(w.url, text(name)) : text(name)),
-    para(badge, ...(tagline ? [text(" "), strong(tagline)] : [])),
+    para(badge, ...testnet, ...(tagline ? [text(" "), strong(tagline)] : [])),
     para(text(w.note ?? "")),
     ...(w.exampleConfigNote
       ? [{ type: "mdxJsxFlowElement", name: "Callout", attributes: [{ type: "mdxJsxAttribute", name: "variant", value: "warning" }], children: [para(text(w.exampleConfigNote))] }]
       : []),
-    list([text("Specifier: "), link(`${ETHERSCAN}${w.specifier}#readContract`, code(w.specifier))]),
+    list([text("Specifier: "), link(`${chain.explorer}/address/${w.specifier}#readContract`, code(w.specifier))]),
     // Labelled "Example config" rather than "Config": §7.1 config is opaque to
     // the harness and defined by the network, so what is listed here is one
     // set of values known to work, not the shape a wallet is obliged to send.
@@ -352,7 +384,7 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
       heading(2, text("Anonymizing networks")),
       para(
         text(
-          "Each entry is live on Ethereum mainnet; a Reference worker badge marks one that demonstrates the mechanism without anonymizing. The specifier address is everything a wallet needs: paste it into a harness, and the harness fetches, hash-verifies, and sandboxes the pinned client code for you.",
+          "Each entry is live on Ethereum mainnet unless badged as a testnet; a Reference worker badge marks one that demonstrates the mechanism without anonymizing. The specifier address is everything a wallet needs: paste it into a harness, and the harness fetches, hash-verifies, and sandboxes the pinned client code for you.",
         ),
       ),
       ...workers.flatMap(workerEntry),

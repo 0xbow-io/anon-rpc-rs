@@ -49,6 +49,75 @@ export function fromB64(b64: B64): Uint8Array | undefined {
   return out;
 }
 
+/**
+ * A §7.1 config as JSON can carry it.
+ *
+ * §7.1 delivers config by structured clone, and JSON loses the difference
+ * without a word: bytes become `{"0":…}`, `undefined` properties vanish, and
+ * `NaN` becomes `null`. So the values worker configs use are tagged:
+ * `{"bytes": base64}`, `{"undefined": true}`, `{"number": "NaN"}` (or
+ * `"Infinity"`, `"-Infinity"`, `"-0"`), and a plain object is
+ * `{"object": [[key, value], …]}`, so that no key of its own is read as a tag.
+ * `null`, booleans, other numbers, strings and arrays stand for themselves.
+ * Anything else (a `Date`, a `Map`, a class instance, a cycle) throws a
+ * `TypeError` rather than arrive changed. Two narrower differences from
+ * structured clone remain: an array hole arrives as `undefined`, and a value
+ * referenced twice arrives as two equal copies.
+ */
+export type WireConfig =
+  | null
+  | boolean
+  | number
+  | string
+  | WireConfig[]
+  | { bytes: string }
+  | { undefined: true }
+  | { number: "NaN" | "Infinity" | "-Infinity" | "-0" }
+  | { object: [string, WireConfig][] };
+
+export function encodeConfig(value: unknown, path = "config", seen = new Set<object>()): WireConfig {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return value;
+  if (value === undefined) return { undefined: true };
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) return { number: "NaN" };
+    if (value === Infinity) return { number: "Infinity" };
+    if (value === -Infinity) return { number: "-Infinity" };
+    if (Object.is(value, -0)) return { number: "-0" };
+    return value;
+  }
+  if (value instanceof Uint8Array) return { bytes: toB64(value) ?? "" };
+  const isArray = Array.isArray(value);
+  const proto = typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
+  if (!isArray && proto !== Object.prototype && proto !== null) {
+    const kind = typeof value === "object" ? (value.constructor?.name ?? "object") : typeof value;
+    throw new TypeError(
+      `${path} is a ${kind}, which cannot reach the offscreen document intact; use null, booleans, numbers, strings, Uint8Array, arrays and plain objects`,
+    );
+  }
+  const object = value as object;
+  if (seen.has(object)) throw new TypeError(`${path} refers back to itself, which cannot reach the offscreen document`);
+  seen.add(object);
+  try {
+    // Array.from visits holes too (as undefined), where map would skip them
+    // and JSON would turn them into null.
+    if (isArray) return Array.from(value as unknown[], (v, i) => encodeConfig(v, `${path}[${i}]`, seen));
+    return {
+      object: Object.entries(object).map(([k, v]): [string, WireConfig] => [k, encodeConfig(v, `${path}.${k}`, seen)]),
+    };
+  } finally {
+    seen.delete(object);
+  }
+}
+
+export function decodeConfig(wire: WireConfig): unknown {
+  if (wire === null || typeof wire !== "object") return wire;
+  if (Array.isArray(wire)) return wire.map(decodeConfig);
+  if ("bytes" in wire) return fromB64(wire.bytes) ?? new Uint8Array(0);
+  if ("undefined" in wire) return undefined;
+  if ("number" in wire) return wire.number === "-0" ? -0 : Number(wire.number);
+  return Object.fromEntries(wire.object.map(([k, v]) => [k, decodeConfig(v)]));
+}
+
 /** The long-lived port's name. One port per AnonRpcWorker instance. */
 export const PORT_NAME = "anon-rpc.worker";
 
@@ -68,8 +137,10 @@ export type ToOffscreen =
   | {
       t: "boot";
       address: string;
-      config?: unknown;
+      config?: WireConfig;
       iframeUrl: string;
+      /** WorkerInit.specifierChainId: checked against the provider, which is on the far side. */
+      specifierChainId?: number;
       /**
        * Reuse an already-booted worker for the same address+config if the
        * offscreen document still has one. False re-boots from scratch, which
@@ -89,7 +160,9 @@ export type ToOffscreen =
 /** offscreen document → service worker */
 export type FromOffscreen =
   | { t: "ready" }
-  | { t: "failed"; error: WireError }
+  // `chain` carries a SpecifierChainError's fields, so the service worker can
+  // rebuild the class the in-page mode would have thrown.
+  | { t: "failed"; error: WireError; chain?: { expected: number; actual: string } }
   | {
       t: "response";
       callId: number;

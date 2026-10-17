@@ -62,6 +62,54 @@ pub fn keccak256(bytes: &[u8]) -> [u8; 32] {
     Keccak256::digest(bytes).into()
 }
 
+/// Fail unless `provider` answers `eth_chainId` with `chain_id`, the chain a
+/// specifier is published on.
+///
+/// The same address on another chain may hold no contract, or one pinning
+/// different code, so a worker reads its specifier only through a provider
+/// on the chain it was published on. Fails with
+/// [`ErrorCode::ProtocolError`] on another chain or on an answer that is not
+/// a JSON-RPC quantity, with the provider's error when the call fails, and
+/// with [`ErrorCode::Unsupported`] for chain id 0.
+pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<(), Error> {
+    if chain_id == 0 {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "the specifier chain id must be a positive integer",
+        ));
+    }
+    let result = provider.request("eth_chainId", json!([])).await?;
+    let actual = result.as_str().and_then(parse_quantity).ok_or_else(|| {
+        Error::new(
+            ErrorCode::ProtocolError,
+            format!(
+                "the bootstrap RPC answered eth_chainId with {result}, which is not a chain id"
+            ),
+        )
+    })?;
+    if actual != u128::from(chain_id) {
+        return Err(Error::new(
+            ErrorCode::ProtocolError,
+            format!(
+                "the bootstrap RPC is on chain {actual}, but the specifier is published on chain {chain_id}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A JSON-RPC quantity: `0x` and hex digits with no leading zero.
+fn parse_quantity(quantity: &str) -> Option<u128> {
+    let digits = quantity.strip_prefix("0x")?;
+    let well_formed = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_hexdigit())
+        && (digits.len() == 1 || !digits.starts_with('0'));
+    if !well_formed {
+        return None;
+    }
+    u128::from_str_radix(digits, 16).ok()
+}
+
 /// Read the specifier contract at `address` through `provider`, at the
 /// latest block.
 ///

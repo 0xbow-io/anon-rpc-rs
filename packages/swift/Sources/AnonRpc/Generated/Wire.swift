@@ -396,15 +396,20 @@ extension WorkerSettings {
     public var address: String
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
     public var config: AnonRpcValue?
+    /// The chain the specifier contract is published on; when present, the worker checks the
+    /// provider's `eth_chainId` before reading it and fails with `protocol-error` on any other
+    /// chain.
+    public var specifierChainId: UInt64?
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
     /// `anon-rpc/worker-storage` in the platform data directory.
     public var storageDir: String?
     /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
     public var allowPrivateNetworks: Bool?
 
-    public init(address: String, config: AnonRpcValue? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
+    public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
         self.address = address
         self.config = config
+        self.specifierChainId = specifierChainId
         self.storageDir = storageDir
         self.allowPrivateNetworks = allowPrivateNetworks
     }
@@ -412,10 +417,11 @@ extension WorkerSettings {
 
 extension SpecifierInit {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "storage_dir", "allow_private_networks"])
+        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"])
         guard let address = Wire.present(object["address"]) else { throw Wire.invalid("SpecifierInit") }
         self.address = try Wire.string(address, "SpecifierInit")
         self.config = try object["config"].map { try AnonRpcValue(json: $0) }
+        self.specifierChainId = try Wire.present(object["specifier_chain_id"]).map { try Wire.integer($0, "SpecifierInit") }
         self.storageDir = try Wire.present(object["storage_dir"]).map { try Wire.string($0, "SpecifierInit") }
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "SpecifierInit") }
     }
@@ -425,6 +431,9 @@ extension SpecifierInit {
         object["address"] = address
         if let config {
             object["config"] = try config.json()
+        }
+        if let specifierChainId {
+            object["specifier_chain_id"] = specifierChainId
         }
         if let storageDir {
             object["storage_dir"] = storageDir

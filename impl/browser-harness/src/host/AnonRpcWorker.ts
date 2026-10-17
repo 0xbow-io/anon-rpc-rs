@@ -6,12 +6,15 @@
 
 import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import { readSpecifier, fetchAndVerifyBundle } from "./specifier.js";
+import { readSpecifier, fetchAndVerifyBundle, checkSpecifierChain } from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
 import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
+import { untilAborted } from "./abort.js";
+import { knownWorkerInit } from "./known-workers.js";
+import { isStreamRef, streamRelay } from "../stream-relay.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
@@ -28,9 +31,6 @@ declare const __IFRAME_BOOT_SRC__: string;
  */
 const LOG_RETENTION = 1000;
 
-/** The tor-js worker's specifier contract, on mainnet (adopters.json5). */
-const TOR_JS_SPECIFIER = "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e";
-
 /** What `AnonRpcWorker.tor` takes. */
 export type TorInit = {
   /**
@@ -38,7 +38,7 @@ export type TorInit = {
    * `<ip>:<port>:<certhash>`. Required: there is no default gateway.
    */
   gateways: string[];
-  /** Reads the tor-js specifier contract, as `preExisting.rpcProvider`. */
+  /** Reads the tor-js specifier contract on mainnet, as `preExisting.rpcProvider`. */
   rpcProvider: RpcProvider;
   iframeUrl?: string;
 };
@@ -48,6 +48,7 @@ type CallRecord = {
   url: string;
   requestInit?: WireRequestInit;
   bodyTransfer?: Transferable[];
+  signal?: AbortSignal;
   resolve: (r: Response) => void;
   reject: (e: unknown) => void;
   // Detaches the host-signal abort listener; called when the call settles.
@@ -60,6 +61,7 @@ export class AnonRpcWorker {
 
   #init: WorkerInit;
   #rpc?: PortRpc;
+  #port?: MessagePort;
   #iframe?: HTMLIFrameElement;
   #disposeKps?: () => void;
   #onWindowMessage?: (ev: MessageEvent) => void;
@@ -74,12 +76,19 @@ export class AnonRpcWorker {
   // looking at, and one that never reads still gets the old behaviour.
   #logsClaimed = false;
   #calls = new Map<number, CallRecord>();
+  // Ends each response body still streaming in; see #trackBody.
+  #bodies = new Set<(reason: unknown) => void>();
   #nextCallId = 1;
   #readyResolve!: () => void;
   #readyReject!: (e: unknown) => void;
   // Set on fatal failure (boot failure, worker crash, close): everything
   // pending is rejected with it and future fetches fail fast.
+  #failed = false;
   #failure?: unknown;
+  // Aborted with that failure. The boot runs under it, so a boot still reading
+  // the specifier, downloading the bundle or waiting for the iframe stops
+  // there, and cancels the download rather than finishing it.
+  #lifetime = new AbortController();
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
 
@@ -88,12 +97,7 @@ export class AnonRpcWorker {
    * traffic leaves through `gateways`.
    */
   static tor({ gateways, rpcProvider, iframeUrl }: TorInit): AnonRpcWorker {
-    return new AnonRpcWorker({
-      address: TOR_JS_SPECIFIER,
-      config: { gateways },
-      iframeUrl,
-      preExisting: { rpcProvider },
-    });
+    return new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }));
   }
 
   constructor(init: WorkerInit) {
@@ -112,16 +116,23 @@ export class AnonRpcWorker {
   }
 
   // A dead worker fails everything, not just `ready`: in-flight and queued
-  // fetches would otherwise hang with no error surfaced.
+  // fetches would otherwise hang with no error surfaced. It is torn down too,
+  // whatever the cause: after an uncaught error or signalFailed the worker is
+  // untrusted code in an unknown state, and it keeps no frame, no channel and
+  // no KPS connection to act on.
   #fail(err: unknown): void {
-    if (this.#failure !== undefined) return;
+    if (this.#failed) return;
+    this.#failed = true;
     this.#failure = err;
+    this.#lifetime.abort(err);
+    this.#teardown();
     this.#readyReject(err);
     for (const rec of this.#calls.values()) {
       rec.cleanup?.();
       rec.reject(err);
     }
     this.#calls.clear();
+    for (const end of this.#bodies) end(err);
     this.#queue.rejectAll(err);
     // Note the asymmetry with the call queue above, which is emptied: §13.1
     // keeps retained log entries deliverable after a failure. The lines a
@@ -129,14 +140,36 @@ export class AnonRpcWorker {
     this.#logs.close(err);
   }
 
+  #teardown(): void {
+    this.#disposeKps?.();
+    if (this.#rpc) streamRelay(this.#rpc).dispose();
+    if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
+    this.#iframe?.remove();
+    this.#port?.close();
+    // IndexedDB lets transactions already begun finish, then closes.
+    void this.#storage?.then((storage) => storage.close(), () => {});
+  }
+
+  // Every await below is raced against the lifetime signal and followed by a
+  // check of it, so a close() at any point, including one whose cancellation
+  // the awaited work ignores, ends the boot before its next side effect.
   async #boot(): Promise<void> {
     const provider = this.#init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
+    const signal = this.#lifetime.signal;
 
-    const spec = await readSpecifier(provider, this.#init.address);
-    const bundleBytes = await fetchAndVerifyBundle(spec);
+    const chainId = this.#init.specifierChainId;
+    if (chainId !== undefined) {
+      await untilAborted(checkSpecifierChain(provider, chainId, signal), signal);
+      signal.throwIfAborted();
+    }
+    const spec = await untilAborted(readSpecifier(provider, this.#init.address, signal), signal);
+    signal.throwIfAborted();
+    const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);
+    signal.throwIfAborted();
 
     const channel = new MessageChannel();
+    this.#port = channel.port1;
     const rpc = new PortRpc(channel.port1);
     this.#rpc = rpc;
     this.#registerHandlers(rpc);
@@ -153,10 +186,14 @@ export class AnonRpcWorker {
     else iframe.srcdoc = `<!doctype html><meta charset="utf-8"><script>${__IFRAME_BOOT_SRC__}</script>`;
     this.#iframe = iframe;
 
-    const ready = new Promise<void>((resolve) => {
+    const ready = new Promise<void>((resolve, reject) => {
+      let said = false;
       const onMessage = (ev: MessageEvent) => {
         if (ev.source !== iframe.contentWindow) return;
-        if (ev.data?.kind === "iframe-ready") resolve();
+        if (ev.data?.kind === "iframe-ready") {
+          said = true;
+          resolve();
+        }
         // An uncaught worker error is fatal harness policy: the worker is
         // untrusted code in an unknown state, so everything pending fails —
         // whether it happens during boot or after signalReady.
@@ -166,9 +203,25 @@ export class AnonRpcWorker {
       };
       this.#onWindowMessage = onMessage;
       window.addEventListener("message", onMessage);
+      // The bootstrap says iframe-ready as its first statement, so a document
+      // that has loaded and stays silent never ran it: a host CSP without
+      // 'unsafe-inline' and no iframeUrl, or an iframeUrl page without the
+      // bootstrap. Waiting on would leave `ready` pending forever.
+      iframe.addEventListener("load", () => {
+        setTimeout(() => {
+          if (!said) {
+            reject(
+              new Error(
+                "the sandboxed iframe loaded but its bootstrap did not run; a Content Security Policy without 'unsafe-inline' needs iframeUrl (§6)",
+              ),
+            );
+          }
+        }, IFRAME_READY_GRACE_MS);
+      });
     });
     document.body.appendChild(iframe);
-    await ready;
+    await untilAborted(ready, signal);
+    signal.throwIfAborted();
 
     // §7.1: config rides the init message — postMessage structured-clones it,
     // which is exactly the delivery semantic the spec requires.
@@ -209,17 +262,30 @@ export class AnonRpcWorker {
       this.#logs.push({ level: level as LogEntry["level"], args: args as LogEntry["args"] });
       if (this.#logsClaimed) return;
       const fn = (console as any)[level] ?? console.log;
-      fn.call(console, "[worker]", ...args.map(renderLogArg));
+      fn.call(console, "[worker]", ...args.map((a) => renderLogArg(a)));
     });
 
     rpc.on("acceptCall", async (_args, { signal }) => {
-      const rec = await this.#queue.take(signal);
-      const value = {
-        callId: rec.callId,
-        url: rec.url,
-        requestInit: rec.requestInit,
-      };
-      return { value, transfer: rec.bodyTransfer ?? [] };
+      for (;;) {
+        const rec = await this.#queue.take(signal);
+        // A body stream the caller locked after calling fetch cannot be read
+        // for the worker. Fail that call and hand over the next.
+        const body = rec.requestInit?.body;
+        if (body instanceof ReadableStream && body.locked) {
+          this.#calls.delete(rec.callId);
+          rec.cleanup?.();
+          rec.reject(new TypeError("the body stream was locked before the worker took the call"));
+          continue;
+        }
+        const requestInit =
+          body instanceof ReadableStream ? { ...rec.requestInit, body: streamRelay(rpc).sendReadable(body) } : rec.requestInit;
+        const value = {
+          callId: rec.callId,
+          url: rec.url,
+          requestInit,
+        };
+        return { value, transfer: rec.bodyTransfer ?? [] };
+      }
     });
 
     rpc.on("respond", async (msg: {
@@ -235,11 +301,15 @@ export class AnonRpcWorker {
       this.#calls.delete(msg.callId);
       rec.cleanup?.();
       if (msg.ok && msg.response) {
+        const r = msg.response;
+        const wireBody: unknown = r.body;
+        const body = isStreamRef(wireBody) ? this.#trackBody(streamRelay(rpc).readable(wireBody), rec.signal) : r.body;
         // toResponse validates worker-supplied status/headers; a throw must
         // settle the fetch (the record is already removed) rather than escape.
         try {
-          rec.resolve(toResponse(msg.response));
+          rec.resolve(toResponse({ ...r, body }));
         } catch (e) {
+          if (body instanceof ReadableStream) void body.cancel(e).catch(() => {});
           rec.reject(e);
         }
       } else {
@@ -274,8 +344,11 @@ export class AnonRpcWorker {
   }
 
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    if (this.#failure !== undefined) throw this.#failure;
+    if (this.#failed) throw this.#failure;
     const { url, requestInit, transfer, signal: hostSignal } = await normalizeRequest(input, init);
+    // Normalizing awaits, and the worker may have failed or been closed
+    // meanwhile; a call queued after that would never be taken or rejected.
+    if (this.#failed) throw this.#failure;
     const callId = this.#nextCallId++;
 
     return new Promise<Response>((resolve, reject) => {
@@ -284,6 +357,7 @@ export class AnonRpcWorker {
         url,
         requestInit,
         bodyTransfer: transfer,
+        signal: hostSignal,
         resolve,
         reject,
       };
@@ -310,6 +384,64 @@ export class AnonRpcWorker {
     });
   }
 
+  // §9.2: a streamed body is part of its call, so what fails a call before
+  // its response (the caller aborting, the worker failing or closing) must also
+  // fail a body still arriving. The relayed stream notices neither: the
+  // caller's signal was detached when the response came, and a torn-down frame
+  // need not answer this side's reads again. Cancelling the source tells the
+  // worker to stop producing.
+  #trackBody(src: ReadableStream<Uint8Array>, signal?: AbortSignal): ReadableStream<Uint8Array> {
+    const reader = src.getReader();
+    let ended = false;
+    let end!: (reason: unknown) => void;
+    const onAbort = () => end(signal!.reason ?? new DOMException("aborted", "AbortError"));
+    const settle = () => {
+      ended = true;
+      this.#bodies.delete(end);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          end = (reason) => {
+            if (ended) return;
+            settle();
+            controller.error(reason);
+            void reader.cancel(reason).catch(() => {});
+          };
+        },
+        pull: async (controller) => {
+          let chunk: ReadableStreamReadResult<Uint8Array>;
+          try {
+            chunk = await reader.read();
+          } catch (e) {
+            if (!ended) {
+              settle();
+              controller.error(e);
+            }
+            return;
+          }
+          if (ended) return;
+          if (chunk.done) {
+            settle();
+            controller.close();
+          } else {
+            controller.enqueue(chunk.value);
+          }
+        },
+        cancel: (reason) => {
+          settle();
+          return reader.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    this.#bodies.add(end);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    return body;
+  }
+
   /**
    * §5/§13.1: the next log entry the worker produced, waiting for one if the
    * buffer is empty.
@@ -323,13 +455,20 @@ export class AnonRpcWorker {
     return this.#logs.take(opts?.signal);
   }
 
+  /**
+   * Stop the worker for good: a boot still in progress stops at its next step
+   * and creates nothing, and the iframe, channel and KPS connections are torn
+   * down. Pending and future calls fail with "worker closed", code `closed`.
+   * Repeating it, or calling it after a failure, does nothing.
+   */
   close(): void {
-    this.#disposeKps?.();
-    if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
-    this.#iframe?.remove();
-    this.#fail(new Error("worker closed"));
+    // §12: code "closed", as the native packages report it.
+    this.#fail(new RpcError({ name: "Error", message: "worker closed", code: "closed" }));
   }
 }
+
+// How long after the iframe's load event its iframe-ready may still arrive.
+const IFRAME_READY_GRACE_MS = 3_000;
 
 /**
  * §6: `iframeUrl` MUST be same-origin with the host document.
@@ -355,17 +494,30 @@ function sameOriginIframeUrl(raw: string): string {
   return url.href;
 }
 
-function renderLogArg(a: unknown): unknown {
+// §14: log arguments may carry sensitive bytes, so bytes are described rather
+// than printed, at any depth. Structured cloning keeps shared and cyclic
+// references; `copies` keeps them too, so each object is copied once.
+function renderLogArg(a: unknown, copies = new Map<object, unknown>()): unknown {
   if (a instanceof Uint8Array) return `<${a.byteLength} bytes>`;
-  return a;
+  if (typeof a !== "object" || a === null) return a;
+  if (copies.has(a)) return copies.get(a);
+  const out = (Array.isArray(a) ? [] : {}) as Record<string, unknown>;
+  copies.set(a, out);
+  // Defined, not assigned: a cloned own "__proto__" key must stay a key.
+  for (const [k, v] of Object.entries(a)) {
+    Object.defineProperty(out, k, { value: renderLogArg(v, copies), enumerable: true, writable: true, configurable: true });
+  }
+  return out;
 }
 
 function toResponse(r: AnonFetchResponse): Response {
   const headers = new Headers();
   for (const [k, v] of r.headers) headers.append(k, v);
   const status = r.status;
-  // 204/205/304 must have a null body.
-  const body = status === 204 || status === 205 || status === 304 ? null : (r.body as BodyInit);
+  // 204/205/304 must have a null body; a stream sent anyway is not read.
+  const nullBody = status === 204 || status === 205 || status === 304;
+  if (nullBody && r.body instanceof ReadableStream) void r.body.cancel().catch(() => {});
+  const body = nullBody ? null : (r.body as BodyInit);
   const resp = new Response(body, { status, headers });
   // Response.url is read-only and unset by the constructor; surface the
   // worker-reported post-redirect URL (§9.2) by shadowing the getter.

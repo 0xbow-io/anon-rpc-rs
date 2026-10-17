@@ -1,7 +1,11 @@
 node_modules/
 dist/
+# The vendored @kpstreams/server is published JavaScript, kept as released.
+!impl/third_party/kpstreams-server/dist/
 .tmp/
 .tmp-*
+# Test bundles the extension harness's tests build beside themselves.
+.*.built.mjs
 *.log
 *.key
 .swp

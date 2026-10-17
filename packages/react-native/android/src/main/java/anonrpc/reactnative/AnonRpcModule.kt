@@ -117,6 +117,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         configJson: String?,
         storageDir: String?,
         allowPrivateNetworks: Boolean,
+        specifierChainId: Double?,
         promise: Promise,
     ) = create(workerId, promise) {
         AnonRpcWorker(
@@ -125,6 +126,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
             storage(storageDir),
             configJson?.let { AnonRpcValue.fromWire(it.toByteArray()) },
             allowPrivateNetworks,
+            specifierChainId?.toLong(),
         )
     }
 

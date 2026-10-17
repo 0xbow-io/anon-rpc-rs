@@ -19,7 +19,7 @@ To use the harness, read on.
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -27,7 +27,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz"
   }
 }
 ```
@@ -48,6 +48,8 @@ import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 const worker = new AnonRpcWorker({
   // The anonymizing network's specifier contract, on mainnet.
   address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+  // Its chain: rpcProvider's eth_chainId is checked against it first.
+  specifierChainId: 1,
 
   // Optional, network-defined (see the network's docs for its schema).
   // Delivered to the worker as-is; the harness never interprets it.
@@ -161,6 +163,39 @@ Practical notes:
   address (it persists across reloads); it can't read any other namespace.
 - To collect the worker's log entries, call `worker.acceptLog()` in a loop.
   From the first call, the harness stops echoing them to the console.
+- A specifier is read on the chain it is published on, which need not be
+  the chain your calls go to: Nox is published on Sepolia and carries
+  mainnet calls. Set `specifierChainId` (or build the init with
+  `knownWorkerInit`) and the harness checks `rpcProvider`'s `eth_chainId`
+  first, failing with a `SpecifierChainError` instead of reading the
+  address on the wrong chain. The native packages take the same
+  `specifierChainId` and fail `ready` with `protocol-error`.
+
+## Networks and runtimes
+
+Each published worker, and where it runs. A worker runs where its bundle's
+needs are met; the harness does not adapt one to a runtime that lacks them.
+
+| Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
+| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
+
+In a Firefox extension the worker lives in the event page, which Firefox
+suspends 30 seconds after the extension's last event. The harness keeps the
+page loaded while a worker boots and while a call waits for its response; a
+response body still streaming after that, and an idle worker, go with the
+page, and the worker boots again on next use (see
+[Firefox](../impl/browser-extension-harness/README.md#firefox) in the
+extension harness README).
+
+Native packages run bundles in a QuickJS sandbox with no `WebAssembly` and
+no `Worker`, so these workers fail `ready` there rather than running
+partially. `AnonRpcWorker.tor()` on a native platform is Arti, a separate
+native Tor client: it is not the tor-js worker, and no package substitutes
+it for a worker you selected by address.
 
 ## Native platforms
 
@@ -198,7 +233,8 @@ networks you can reach.
   normative behavior for everything above (§5 host API, §6 isolation, §12
   errors).
 - [Adopters](../adopters.json5): the anonymizing
-  networks and reference workers live on mainnet today, with the specifier address for each.
+  networks and reference workers live today, with the specifier address for
+  each and the chain it is published on.
 - [`@0xbow/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
   the harness package (README documents the full `WorkerInit`).
 - Networks: see [the network integration guide](integrate-network.md) for the

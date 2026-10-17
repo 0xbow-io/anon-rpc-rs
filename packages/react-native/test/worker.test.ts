@@ -197,6 +197,24 @@ test("the address constructor answers provider requests with its provider", asyn
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
 });
 
+test("the address constructor passes specifierChainId to the native module", async () => {
+  const rpcProvider = { request: async () => null };
+  const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
+  const checked = new AnonRpcWorker({ address, specifierChainId: 11155111, preExisting: { rpcProvider } });
+  const unchecked = new AnonRpcWorker({ address, preExisting: { rpcProvider } });
+  await Promise.all([checked.ready, unchecked.ready]);
+  const [first, second] = mockNative.callsOf("createFromAddress");
+  expect(first!.slice(4)).toEqual([false, 11155111]);
+  expect(second!.slice(4)).toEqual([false, null]);
+  checked.close();
+  unchecked.close();
+  for (const specifierChainId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(() => new AnonRpcWorker({ address, specifierChainId, preExisting: { rpcProvider } })).toThrow(
+      expect.objectContaining({ code: ErrorCode.unsupported }),
+    );
+  }
+});
+
 test("an unsupported config throws RpcError", () => {
   for (const config of [Infinity, { at: new Date() }]) {
     expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(

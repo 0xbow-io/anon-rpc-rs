@@ -9,8 +9,8 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.1.zip'
-unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.1.zip -d vendor
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.2.zip'
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.2.zip -d vendor
 ```
 
 Then add the directory to your build's repositories and depend on the library:
@@ -21,7 +21,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.1") }
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.2") }
     }
 }
 ```
@@ -29,7 +29,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.1")
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.2")
 }
 ```
 
@@ -79,7 +79,7 @@ println("${response.status} ${response.body.bytes().decodeToString()}")
 worker.close() // fails anything still in flight with `closed`
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
 
 `fetch` returns as soon as the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Cancelling the calling coroutine cancels the fetch. A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>` sent as it is produced, which it cannot: a redirect other than 303 then fails with `unsupported`. `response.url` is the final URL after redirects; pass `Redirect.MANUAL` or `Redirect.ERROR` to change the default, `Redirect.FOLLOW`. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
@@ -91,6 +91,7 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 - `config` is an `AnonRpcValue`. It reaches the worker as `anonRpcWorker.config`; `Bytes` arrive as a `Uint8Array`, and a `Map` as a plain object in its order.
 - Storage defaults to `anon-rpc/worker-storage` in the app's no-backup directory, one namespace per specifier address or bundle hash; the constructors that take `storageDir` place it elsewhere.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - A failure the worker reports keeps its code in `AnonRpcException.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
 ## OkHttp

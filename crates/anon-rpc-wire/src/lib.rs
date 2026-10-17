@@ -204,6 +204,8 @@ pub struct SpecifierInit {
     )]
     pub config: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specifier_chain_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
@@ -213,8 +215,14 @@ impl SpecifierInit {
     /// The specifier constructor's options, reading through `provider`.
     pub fn worker_init(self, provider: Arc<dyn RpcProvider>) -> Result<WorkerInit, WireError> {
         let address: Address = self.address.parse()?;
+        if self.specifier_chain_id == Some(0) {
+            return Err(WireError::unsupported(
+                "specifier_chain_id must be a positive integer",
+            ));
+        }
         let mut init = WorkerInit::new(address, provider);
         init.config = self.config.as_ref().map(value).transpose()?;
+        init.specifier_chain_id = self.specifier_chain_id;
         if let Some(dir) = self.storage_dir {
             init.storage_dir = dir.into();
         }

@@ -27,7 +27,7 @@ The harness:
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -35,7 +35,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz"
   }
 }
 ```
@@ -79,18 +79,56 @@ WebAssembly, from its specifier on mainnet:
 const worker = AnonRpcWorker.tor({
   // Required: the KPS gateways that relay Tor traffic, as
   // "<ip>:<port>:<certhash>". There is no default gateway.
-  gateways: ["170.64.236.147:12298:uEiBHwUMNRTetrbqScahm81Di57Xv2OphNrx-CurJGOq3ww"],
+  gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
   rpcProvider,
   // iframeUrl: optional, as for the constructor.
 });
 ```
 
-`AnonRpcWorker.tor()` is shorthand for `new AnonRpcWorker({ address: <tor-js specifier>, config: { gateways },
-iframeUrl, preExisting: { rpcProvider } })`. The gateway above is a
+`AnonRpcWorker.tor()` is shorthand for
+`new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }))`,
+so it also checks that `rpcProvider` is on mainnet (see below). The gateway above is a
 demonstration relay of limited capacity; run your own for anything real.
 Native platforms run no WebAssembly, so their packages construct Tor
 differently: the Rust crate and the Swift, Kotlin, React Native (on iOS and
 Android), Flutter, and Node packages use a native Tor client through their own `tor` constructor.
+
+### Nym, Nox, and the other published workers
+
+`KNOWN_WORKERS` lists the workers in
+[`adopters.json5`](../../adopters.json5) (passthrough, tor-js, Nym, and Nox)
+with each one's specifier and the chain it is published on. `knownWorkerInit`
+turns a name into a `WorkerInit`:
+
+```ts
+import { AnonRpcWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+
+// Nym is published on mainnet, Nox on Sepolia. Neither takes config.
+const nym = new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider }));
+const nox = new AnonRpcWorker(knownWorkerInit("nox", { rpcProvider: sepoliaProvider }));
+
+// Either one carries calls to any chain: the specifier's chain is only where
+// the bundle's identity is read.
+await nox.fetch("https://ethereum-rpc.publicnode.com", { method: "POST", body });
+```
+
+The list is data, not behavior: the harness boots every worker the same way.
+`kind` is `"reference"` for passthrough, which does not anonymize. A required
+config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
+throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
+takes several seconds to join; Nox's is about 2 MB.
+
+#### The specifier's chain
+
+`WorkerInit.specifierChainId` names the chain the specifier contract is
+published on, which is the chain `rpcProvider` must answer for.
+`knownWorkerInit` sets it. With it set, the harness asks `rpcProvider` for
+`eth_chainId` before the §4 reads and fails `ready` with a
+`SpecifierChainError` (`expectedChainId`, `actualChainId`) on any other answer,
+without reading the specifier. On another chain the same address may hold no
+contract, or one pinning different code. It does not limit the chains the
+worker's fetches reach. It is an extension of this harness; SPEC.md §5 does
+not define it, and without it the harness asks for no chain id.
 
 ### Collect the worker's logs
 
@@ -142,10 +180,29 @@ placed at an opaque origin whichever route it came from, and §6 requires the UR
 to be same-origin with your page. A cross-origin bootstrap would hand the
 isolation boundary to a third party, so the harness rejects one.
 
+On Firefox, allow `data:` in the bootstrap page's `script-src` wherever a policy
+applies there: Firefox refuses `importScripts(blob:)` in an opaque-origin
+worker, so the harness loads the verified bundle from a `data:` URL instead (it
+detects this; other browsers keep using `blob:`).
+
 For MV3 browser extensions this is not optional and the page must additionally
 be declared in the manifest's `sandbox.pages`;
 [`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness) packages
 all of that.
+
+## Browser support
+
+The harness needs Chrome 100, Firefox 100, or Safari 15.4 (iOS 15.4) or later:
+those versions add `AbortSignal.throwIfAborted`, `WritableStream` and
+`Object.hasOwn`, the newest platform features it uses. Stream bytes, for KPS
+streams and for streamed request and response bodies, cross the sandbox
+boundary as messages rather than as transferred streams, so browsers that
+cannot transfer a stream (Safari before 27) run every worker.
+
+Tested with Chromium 153, Firefox 155 and WebKit 26.6 (Playwright), Safari
+27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym, Nox and
+tor-js boot and carry calls in each. Older versions down to the floor are not
+tested.
 
 ## Notes
 

@@ -76,6 +76,16 @@ test("readSpecifier rejects malicious ABI data instead of hanging/OOM", async ()
   await assert.rejects(readSpecifier(provider, "0x" + "01".repeat(20)), /ABI decode/);
 });
 
+test("readSpecifier rejects an eth_call result that is not whole bytes of hex", async () => {
+  for (const bad of ["0xzz", "0x123", "1234", 42]) {
+    const provider = { request: async () => bad };
+    await assert.rejects(readSpecifier(provider, "0x" + "01".repeat(20)), {
+      message: "eth_call did not return hex data",
+      code: "protocol-error",
+    });
+  }
+});
+
 test("readSpecifier rejects truncated ABI data", async () => {
   const provider = mockProvider({
     [selector("workerHash()")]: "0x" + "ab".repeat(32),

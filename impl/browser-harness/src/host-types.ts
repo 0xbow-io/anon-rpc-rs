@@ -20,6 +20,14 @@ export type WorkerInit = {
   // embedder whose CSP will not let the harness construct one inline (§6).
   // A harness that does not use an iframe MUST ignore it.
   iframeUrl?: string;
+  // The chain the specifier contract is published on, which is the chain
+  // `rpcProvider` must answer for. Not the chain the worker's anonymized
+  // fetches reach: a worker published on a testnet can carry mainnet calls.
+  // When set, the harness asks `rpcProvider` for `eth_chainId` before the §4
+  // reads and fails with a SpecifierChainError on any other answer, rather
+  // than reading whatever is, or is not, at that address on another chain.
+  // An extension of this harness; SPEC.md §5 does not define it.
+  specifierChainId?: number;
   preExisting?: {
     rpcProvider?: RpcProvider;
   };

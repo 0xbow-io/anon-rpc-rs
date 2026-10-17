@@ -3,9 +3,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Stream, StreamCloseInfo } from "@kpstreams/webrtc-client";
+import type { Stream, StreamCloseInfo } from "@kpstreams/core";
 import { PortRpc } from "../src/protocol.js";
 import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
+import { makeWorkerApi } from "../src/worker/anon-rpc-worker-api.js";
 
 /** A stream that has already settled, as one does once both halves are done. */
 function settledStream(): Stream {
@@ -36,6 +37,54 @@ test("lifecycle calls on a stream that settled before they arrived succeed", asy
       await worker.call(method, { streamId });
     }
     await assert.rejects(worker.call("stream.close", { streamId: streamId + 1 }), /unknown streamId/);
+  } finally {
+    dispose();
+    ch.port1.close();
+    ch.port2.close();
+  }
+});
+
+test("a worker dial without a signal keeps the kps client's default deadline", async (t) => {
+  const ch = new MessageChannel();
+  const host = new PortRpc(ch.port1 as unknown as MessagePort);
+  const api = makeWorkerApi(new PortRpc(ch.port2 as unknown as MessagePort));
+  const seen: AbortSignal[] = [];
+  const hang = (_addr: string, opts?: { signal?: AbortSignal }) => {
+    seen.push(opts!.signal!);
+    return new Promise<never>((_, reject) =>
+      opts!.signal!.addEventListener("abort", () => reject(new Error("kps: dial timed out"))),
+    );
+  };
+  const dispose = registerKpsBridge(host, { dial: hang, openStream: hang } as unknown as KpsClient);
+  // The port's messages are delivered on the real event loop; only the
+  // deadline's timer is faked.
+  const crossings = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // No signal from the worker: the bridge restores the 15 s default.
+    const dial = api.kps.dial("192.0.2.1:1:uEiB");
+    const open = api.kps.openStream("192.0.2.1:1:uEiB");
+    await crossings();
+    assert.equal(seen.length, 2);
+    t.mock.timers.tick(14_999);
+    assert.ok(seen.every((s) => !s.aborted), "not before 15 s");
+    t.mock.timers.tick(1);
+    assert.ok(seen.every((s) => s.aborted && (s.reason as DOMException).name === "TimeoutError"));
+    await assert.rejects(dial, /timed out/);
+    await assert.rejects(open, /timed out/);
+
+    // A worker signal owns the deadline: none is added, and aborting it aborts the dial.
+    const ac = new AbortController();
+    const owned = api.kps.dial("192.0.2.1:1:uEiB", { signal: ac.signal });
+    await crossings();
+    t.mock.timers.tick(60_000);
+    assert.equal(seen.at(-1)?.aborted, false);
+    ac.abort();
+    await assert.rejects(owned);
+    await crossings();
+    assert.equal(seen.at(-1)?.aborted, true);
   } finally {
     dispose();
     ch.port1.close();

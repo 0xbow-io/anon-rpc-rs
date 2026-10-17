@@ -42,11 +42,11 @@ test("init signal is surfaced and flagged", async () => {
   assert.equal(n.requestInit?.hasSignal, true);
 });
 
-test("ReadableStream body is passed through for transfer, not buffered", async () => {
+test("ReadableStream body is passed through for the relay, not buffered or transferred", async () => {
   const stream = new Blob(["streamed"]).stream();
   const n = await normalizeRequest("http://x.test/", { method: "POST", body: stream });
   assert.equal(n.requestInit?.body, stream);
-  assert.ok(n.transfer?.includes(stream as unknown as Transferable));
+  assert.deepEqual(n.transfer, []);
 });
 
 test("buffered URLSearchParams body keeps its derived content-type", async () => {
@@ -107,10 +107,35 @@ test("Request input carries method/headers/body/signal (§5 typeof fetch)", asyn
   assert.ok(n.requestInit?.headers?.some(([k, v]) => k === "x-b" && v === "2"));
   assert.equal(n.requestInit?.hasSignal, true);
   assert.equal(n.signal, req.signal);
-  // Request bodies are streams; it must be transferred, and carry the bytes.
+  // Request bodies are streams: kept as one for the relay, not transferred.
   assert.ok(n.requestInit?.body instanceof ReadableStream);
-  assert.ok(n.transfer?.length === 1);
+  assert.deepEqual(n.transfer, []);
   assert.equal(await drain(n.requestInit?.body), "req-body");
+});
+
+test("a Request body reaches the wire where the engine has no Request.body (Firefox)", async () => {
+  const withoutStream = (req: Request) => Object.defineProperty(req, "body", { value: undefined });
+  const post = withoutStream(new Request("http://x.test/req", { method: "POST", body: "req-body" }));
+  const n = await normalizeRequest(post);
+  assert.ok(n.requestInit?.body instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(n.requestInit?.body as Uint8Array), "req-body");
+  assert.equal(n.transfer?.length, 1);
+  const get = await normalizeRequest(withoutStream(new Request("http://x.test/req")));
+  assert.equal(get.requestInit?.body, undefined);
+  const empty = await normalizeRequest(withoutStream(new Request("http://x.test/req", { method: "POST" })));
+  assert.equal(empty.requestInit?.body, undefined);
+});
+
+test("a body already read or locked is refused before the call is queued", async () => {
+  const read = new Request("http://x.test/req", { method: "POST", body: "once" });
+  await read.text();
+  await assert.rejects(normalizeRequest(read), TypeError);
+  // A replacement body, even an empty one, is what is sent instead.
+  const replaced = await normalizeRequest(read, { body: "" });
+  assert.equal(replaced.requestInit?.method, "POST");
+  const locked = new ReadableStream<Uint8Array>();
+  locked.getReader();
+  await assert.rejects(normalizeRequest("http://x.test/", { method: "POST", body: locked }), TypeError);
 });
 
 test("init overrides a Request input's fields", async () => {

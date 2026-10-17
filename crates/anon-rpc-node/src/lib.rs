@@ -139,11 +139,18 @@ impl NativeWorker {
         config_json: Option<String>,
         storage_dir: Option<String>,
         allow_private_networks: bool,
+        specifier_chain_id: Option<i64>,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
         let address = address.parse().map_err(failure)?;
         let mut init = WorkerInit::new(address, Arc::new(JsProvider(provider)));
         init.config = config(config_json)?;
+        init.specifier_chain_id = specifier_chain_id
+            .map(|id| {
+                u64::try_from(id)
+                    .map_err(|_| unsupported(format!("specifierChainId {id} is not a chain id")))
+            })
+            .transpose()?;
         if let Some(dir) = storage_dir {
             init.storage_dir = dir.into();
         }

@@ -9,8 +9,8 @@ Requires Flutter 3.47 or later (Dart 3.13 or later).
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz'
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.1.tar.gz -C vendor
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.2.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.2.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -18,7 +18,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.1
+    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.2
 ```
 
 ## Build the native library
@@ -64,7 +64,7 @@ Future<String> blockNumber() async {
 }
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here.
+The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
 
 ## Fetch and `client`
 
@@ -82,6 +82,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 - `config` is null, a `bool`, a finite `num`, a `String`, a `Uint8List`, or a `List` or `Map<String, Object?>` of these, and reaches the worker as `anonRpcWorker.config`; bytes arrive as a `Uint8Array`, and a map as a plain object in its order. Leaving it out delivers `undefined`. Other values fail `ready` with `ErrorCode.unsupported`.
 - Storage defaults to `anon-rpc/worker-storage` in the app's private data directory (the no-backup directory on Android; application support elsewhere, excluded from backup on iOS), one namespace per specifier address or bundle hash; pass `storageDirectory` to change it.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
+- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 
 ## Errors, logs, and directories
 

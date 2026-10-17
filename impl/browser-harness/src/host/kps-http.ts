@@ -7,6 +7,8 @@
 // fetchBundleOverKps touches the WebRTC client, via dynamic import so this
 // module stays loadable outside a browser.
 
+import { combineSignals, untilAborted } from "./abort.js";
+
 const enc = new TextEncoder();
 const CRLF = "\r\n";
 
@@ -158,24 +160,55 @@ function findHeaderEnd(b: Uint8Array): number {
 }
 
 /**
+ * The kps client's own dial deadline. A dial given a signal uses it in place of
+ * that default, so one combined with an abort signal has to carry it again.
+ */
+export const KPS_DIAL_TIMEOUT_MS = 15_000;
+
+type KpsStream = {
+  readable: ReadableStream<Uint8Array>;
+  writable: WritableStream<Uint8Array>;
+  close(): Promise<void>;
+};
+/** How a stream is opened: the kps client's `openStream`, unless a test substitutes one. */
+export type OpenKpsStream = (addr: string, opts?: { signal?: AbortSignal }) => Promise<KpsStream>;
+
+/**
  * One GET exchange on one KPS stream (§4.2): write request, closeWrite, read
  * to EOF (capped), parse, require 200. The kps.openStream sugar gives the
  * stream a hidden dedicated connection that is torn down with it.
+ *
+ * `signal` cancels every stage: the dial (whose deadline is kept), the write,
+ * and the read. A dial that connects after the abort has its stream closed.
  */
 export async function fetchBundleOverKps(
   addr: string,
   path: string,
   maxBytes: number,
+  signal?: AbortSignal,
+  open?: OpenKpsStream,
 ): Promise<Uint8Array> {
-  const { openStream } = await import("@kpstreams/webrtc-client");
-  const stream = await openStream(addr);
+  signal?.throwIfAborted();
+  const openStream = open ?? (await import("./kps-client/index.js")).openStream;
+  signal?.throwIfAborted();
+  const dialSignal = signal && combineSignals([signal], KPS_DIAL_TIMEOUT_MS);
+  const opening = openStream(addr, dialSignal ? { signal: dialSignal.signal } : undefined);
+  if (dialSignal) void opening.then(dialSignal.release, dialSignal.release);
+  let stream: KpsStream;
   try {
+    stream = await untilAborted(opening, signal);
+  } catch (e) {
+    if (signal?.aborted) opening.then((s) => s.close().catch(() => {}), () => {});
+    throw e;
+  }
+  try {
+    signal?.throwIfAborted();
     const certhash = addr.slice(addr.lastIndexOf(":") + 1);
     // §4.2: advertise the codings this environment can decode.
     const advertised = ambientCodings();
     const writer = stream.writable.getWriter();
-    await writer.write(buildKpsHttpRequest(path, certhash, advertised));
-    await writer.close(); // closeWrite: request is EOF-terminated
+    await untilAborted(writer.write(buildKpsHttpRequest(path, certhash, advertised)), signal);
+    await untilAborted(writer.close(), signal); // closeWrite: request is EOF-terminated
 
     // Read the whole EOF-delimited response, capped (headers + body; the
     // body cap proper is enforced after parsing).
@@ -184,7 +217,7 @@ export async function fetchBundleOverKps(
     let total = 0;
     const headroom = 64 * 1024; // header block allowance on top of the body cap
     for (;;) {
-      const { value, done } = await reader.read();
+      const { value, done } = await untilAborted(reader.read(), signal);
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes + headroom) {
@@ -213,13 +246,16 @@ export async function fetchBundleOverKps(
       if (!advertised.includes(coding)) {
         throw new Error(`unadvertised Content-Encoding: ${coding}`);
       }
-      return decodeBody(coding, resp.body, maxBytes);
+      return await untilAborted(decodeBody(coding, resp.body, maxBytes), signal);
     }
     if (resp.body.byteLength > maxBytes) {
       throw new Error(`body exceeds the ${maxBytes}-byte bundle cap`);
     }
     return resp.body;
   } finally {
-    await stream.close().catch(() => {});
+    // Not awaited past an abort: closing is the cancellation, and a peer that
+    // never acknowledges it must not hold the caller.
+    const closing = stream.close().catch(() => {});
+    if (!signal?.aborted) await closing;
   }
 }

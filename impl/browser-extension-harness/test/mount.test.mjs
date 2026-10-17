@@ -1,0 +1,178 @@
+// The offscreen document's side (src/offscreen/mount.ts) against a fake
+// browser harness and fake service-worker ports: a call whose body fails
+// partway is still answered, a worker that fails after `ready` is evicted and
+// reported, a connection that goes takes no log entry with it, and log bytes
+// are described rather than sent.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+// The browser harness, replaced: each AnonRpcWorker is recorded on
+// globalThis.harness and driven by the test.
+const FAKE_HARNESS = `
+export class SpecifierChainError extends Error {}
+export class AnonRpcWorker {
+  constructor(init) {
+    this.init = init;
+    this.closed = false;
+    this.ready = new Promise((res, rej) => { this.readyResolve = res; this.readyReject = rej; });
+    this.ready.catch(() => {});
+    this.logWaiters = [];
+    this.fetches = [];
+    globalThis.harness.workers.push(this);
+  }
+  fetch(url, init) {
+    return new Promise((resolve, reject) => this.fetches.push({ url, init, resolve, reject }));
+  }
+  acceptLog(opts) {
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, signal: opts?.signal };
+      this.logWaiters.push(waiter);
+      opts?.signal?.addEventListener("abort", () => {
+        this.logWaiters = this.logWaiters.filter((w) => w !== waiter);
+        reject(opts.signal.reason);
+      });
+    });
+  }
+  fail(err) {
+    for (const w of this.logWaiters.splice(0)) w.reject(err);
+  }
+  close() {
+    this.closed = true;
+    this.fail(new Error("worker closed"));
+  }
+}
+`;
+
+const out = await build({
+  entryPoints: [resolve(HERE, "../src/offscreen/mount.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  write: false,
+  logLevel: "warning",
+  plugins: [
+    {
+      name: "fake-harness",
+      setup(b) {
+        b.onResolve({ filter: /^@0xbow\/anon-rpc-rs-browser-harness$/ }, () => ({ path: "harness", namespace: "fake" }));
+        b.onLoad({ filter: /.*/, namespace: "fake" }, () => ({ contents: FAKE_HARNESS, loader: "js" }));
+      },
+    },
+  ],
+});
+const tmp = resolve(HERE, ".mount.built.mjs");
+await writeFile(tmp, out.outputFiles[0].text);
+process.on("exit", () => rmSync(tmp, { force: true }));
+const { mountOffscreenHost } = await import(tmp);
+
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+/** Mounts a host behind a fake runtime; `connect()` opens a service-worker port to it. */
+function mount() {
+  let onConnect;
+  globalThis.chrome = { runtime: { getURL: (p) => `chrome-extension://x/${p}`, onConnect: { addListener: (fn) => (onConnect = fn) } } };
+  globalThis.harness = { workers: [] };
+  mountOffscreenHost({ idleMs: Infinity });
+  return {
+    workers: globalThis.harness.workers,
+    connect() {
+      const received = [];
+      let deliver;
+      let disconnect;
+      onConnect({
+        name: "anon-rpc.worker",
+        postMessage: (m) => received.push(m),
+        disconnect() {},
+        onMessage: { addListener: (fn) => (deliver = fn) },
+        onDisconnect: { addListener: (fn) => (disconnect = fn) },
+      });
+      return { received, send: (m) => deliver(m), disconnect: () => disconnect() };
+    },
+  };
+}
+
+const BOOT = { t: "boot", address: "0x" + "11".repeat(20), iframeUrl: "chrome-extension://x/sandbox.html", reuse: true };
+
+test("a call whose body fails partway is answered with the failure", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [worker] = host.workers;
+  worker.readyResolve();
+  sw.send({ t: "fetch", callId: 1, url: "https://rpc.example/", request: { method: "GET" } });
+  await settle();
+  const failing = new Response(new ReadableStream({ pull: (c) => c.error(new Error("circuit dropped")) }));
+  worker.fetches[0].resolve(failing);
+  await settle();
+  const answer = sw.received.find((m) => m.t === "response");
+  assert.equal(answer?.ok, false);
+  assert.match(answer.error.message, /circuit dropped/);
+});
+
+test("a worker that fails after ready is evicted and reported", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [first] = host.workers;
+  first.readyResolve();
+  await settle();
+  assert.ok(sw.received.some((m) => m.t === "ready"));
+  first.fail(new Error("worker error: boom"));
+  await settle();
+  const failed = sw.received.find((m) => m.t === "failed");
+  assert.match(failed?.error.message, /boom/);
+  // A new service worker asking for the same worker gets a fresh boot.
+  host.connect().send(BOOT);
+  assert.equal(host.workers.length, 2);
+});
+
+test("a connection that goes withdraws its log wait and takes no entry", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [worker] = host.workers;
+  worker.readyResolve();
+  await settle();
+  assert.equal(worker.logWaiters.length, 1);
+  sw.disconnect();
+  await settle();
+  assert.equal(worker.logWaiters.length, 0, "the pending acceptLog was withdrawn");
+  assert.ok(!sw.received.some((m) => m.t === "failed"), "a connection going is not a worker failure");
+});
+
+test("log bytes are described at any depth", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [worker] = host.workers;
+  worker.readyResolve();
+  await settle();
+  const cyclic = [new Uint8Array(3)];
+  cyclic.push(cyclic);
+  worker.logWaiters.shift().resolve({
+    level: "info",
+    args: [new Uint8Array(8), { key: new Uint8Array(4), n: 10n }, [new Uint8Array(2)], cyclic],
+  });
+  await settle();
+  const log = sw.received.find((m) => m.t === "log");
+  assert.deepEqual(log?.args, ["<8 bytes>", '{"key":"<4 bytes>","n":"10"}', '["<2 bytes>"]', "[unserializable array]"]);
+});
+
+test("a config arrives decoded, and key order does not split the cache", async () => {
+  const host = mount();
+  const config = (pairs) => ({ object: pairs });
+  host.connect().send({ ...BOOT, config: config([["a", 1], ["key", { bytes: "AQI=" }]]) });
+  const [worker] = host.workers;
+  assert.deepEqual(worker.init.config, { a: 1, key: new Uint8Array([1, 2]) });
+  host.connect().send({ ...BOOT, config: config([["key", { bytes: "AQI=" }], ["a", 1]]) });
+  assert.equal(host.workers.length, 1, "the same config in another key order reuses the worker");
+});

@@ -21,7 +21,15 @@
     const bundleBytes: Uint8Array = ev.data.bundleBytes;
 
     const blob = new Blob([runtimeSource], { type: "text/javascript" });
-    const worker = new Worker(URL.createObjectURL(blob));
+    let worker: Worker;
+    try {
+      worker = new Worker(URL.createObjectURL(blob));
+    } catch (e) {
+      // A policy that forbids blob: workers throws here; report it as the
+      // worker's failure rather than leave the harness waiting.
+      parent.postMessage({ kind: "worker-error", message: (e as Error)?.message ?? String(e) }, "*");
+      return;
+    }
 
     // Re-transfer the entangled port (still entangled with the host's port1)
     // and hand over the hash-verified bundle bytes for the runtime to load,

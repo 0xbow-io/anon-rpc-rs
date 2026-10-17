@@ -1,0 +1,601 @@
+// The worker's lifecycle: what close() and a fatal failure stop, and what may
+// not happen after them, at every stage the boot awaits.
+//
+// Node has no DOM, so the iframe, the window and the capability channel are
+// small fakes that record what the harness does to them. The browser-level
+// half (real iframes, real workers, real fetch) is test/lifecycle.browser.mjs.
+
+import { test as nodeTest } from "node:test";
+import assert from "node:assert/strict";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
+import { fetchAndVerifyBundle, toHex } from "../src/host/specifier.js";
+import { fetchBundleOverKps } from "../src/host/kps-http.js";
+import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
+import { PortRpc } from "../src/protocol.js";
+import type { RpcProvider } from "../src/spec-types.js";
+
+// A lifecycle bug usually shows up as a hang, so every case has a deadline.
+const test = (name: string, fn: () => Promise<void>) => nodeTest(name, { timeout: 5000 }, fn);
+
+/* --- specifier fixtures --------------------------------------------------- */
+
+const enc = new TextEncoder();
+const BUNDLE = enc.encode("/* lifecycle fixture */");
+const HASH = "0x" + toHex(keccak_256(BUNDLE));
+const SEL_WORKER_HASH = "0x" + toHex(keccak_256(enc.encode("workerHash()"))).slice(0, 8);
+const ADDRESS = "0x000000000000000000000000000000000000c105";
+
+function word(n: number): string {
+  return n.toString(16).padStart(64, "0");
+}
+function encodeStringArray(strings: string[]): string {
+  let offsets = "";
+  let bodies = "";
+  let cursor = strings.length * 32;
+  for (const s of strings) {
+    const hex = toHex(enc.encode(s));
+    const padded = Math.ceil(hex.length / 64) * 64;
+    offsets += word(cursor);
+    bodies += word(hex.length / 2) + hex.padEnd(padded, "0");
+    cursor += 32 + padded / 2;
+  }
+  return "0x" + word(32) + word(strings.length) + offsets + bodies;
+}
+
+/** A provider answering the two §4 reads; `gate` can hold either one back. */
+function specProvider(resolvers: string[], gate?: (data: string) => Promise<void>) {
+  const reads: string[] = [];
+  const provider: RpcProvider = {
+    async request({ params }) {
+      const data = (params as [{ data: string }])[0].data;
+      reads.push(data);
+      await gate?.(data);
+      return data === SEL_WORKER_HASH ? HASH : encodeStringArray(resolvers);
+    },
+  };
+  return { provider, reads };
+}
+
+function deferred<T = void>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Lets every queued microtask and timer callback run. */
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+/** Rejects if `p` has not settled within `ms`: a hang is the failure here. */
+function within<T>(p: Promise<T>, ms = 500): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`still pending after ${ms} ms`)), ms)),
+  ]);
+}
+
+/* --- a fake DOM ----------------------------------------------------------- */
+
+// build.mjs injects the iframe and worker sources; the test bundle does not.
+Object.assign(globalThis, { __IFRAME_BOOT_SRC__: "/* iframe boot */", __WORKER_RUNTIME_SRC__: "/* runtime */" });
+
+type FakePort = {
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  peer?: FakePort;
+  closed: boolean;
+  start(): void;
+  postMessage(data: unknown): void;
+  close(): void;
+};
+
+function fakePort(): FakePort {
+  const port: FakePort = {
+    onmessage: null,
+    closed: false,
+    start() {},
+    postMessage(data) {
+      const peer = port.peer;
+      if (port.closed || !peer || peer.closed) return;
+      queueMicrotask(() => peer.closed || peer.onmessage?.({ data }));
+    },
+    close() {
+      port.closed = true;
+    },
+  };
+  return port;
+}
+
+type FakeFrame = {
+  sandbox?: string;
+  style: Record<string, string>;
+  src?: string;
+  srcdoc?: string;
+  removed: boolean;
+  /** What the harness posted into the frame, with its transfer list. */
+  posted: { data: unknown; transfer: unknown[] }[];
+  contentWindow: { postMessage(data: unknown, origin: string, transfer?: unknown[]): void };
+  setAttribute(name: string, value: string): void;
+  addEventListener(type: string, fn: () => void): void;
+  /** Fires the frame's load listeners, as a loaded document does. */
+  load(): void;
+  remove(): void;
+};
+
+/**
+ * Installs `document`, `window` and `MessageChannel` fakes. `appended` resolves
+ * with each frame the harness puts in the document.
+ */
+function installDom() {
+  const frames: FakeFrame[] = [];
+  const ports: FakePort[] = [];
+  const listeners = new Set<(ev: unknown) => void>();
+  let appended = deferred<FakeFrame>();
+  const saved = {
+    document: Object.getOwnPropertyDescriptor(globalThis, "document"),
+    window: Object.getOwnPropertyDescriptor(globalThis, "window"),
+    MessageChannel: globalThis.MessageChannel,
+  };
+
+  const document = {
+    createElement(tag: string) {
+      assert.equal(tag, "iframe");
+      const onLoad: (() => void)[] = [];
+      const frame: FakeFrame = {
+        style: {},
+        removed: false,
+        posted: [],
+        contentWindow: {
+          postMessage(data, _origin, transfer = []) {
+            frame.posted.push({ data, transfer });
+          },
+        },
+        setAttribute(name, value) {
+          if (name === "sandbox") frame.sandbox = value;
+        },
+        addEventListener(type, fn) {
+          if (type === "load") onLoad.push(fn);
+        },
+        load() {
+          for (const fn of onLoad) fn();
+        },
+        remove() {
+          frame.removed = true;
+        },
+      };
+      frames.push(frame);
+      return frame;
+    },
+    body: {
+      appendChild(frame: FakeFrame) {
+        appended.resolve(frame);
+        appended = deferred<FakeFrame>();
+      },
+    },
+  };
+  const window = {
+    addEventListener: (type: string, fn: (ev: unknown) => void) => type === "message" && listeners.add(fn),
+    removeEventListener: (type: string, fn: (ev: unknown) => void) => type === "message" && listeners.delete(fn),
+  };
+  class FakeChannel {
+    port1 = fakePort();
+    port2 = fakePort();
+    constructor() {
+      this.port1.peer = this.port2;
+      this.port2.peer = this.port1;
+      ports.push(this.port1, this.port2);
+    }
+  }
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: window });
+  globalThis.MessageChannel = FakeChannel as unknown as typeof MessageChannel;
+
+  return {
+    frames,
+    ports,
+    listeners,
+    nextAppend: () => appended.promise,
+    /** Whether the host closed its end of every channel (the other end is the worker's). */
+    hostPortsClosed: () => ports.length > 0 && ports.every((p, i) => i % 2 === 1 || p.closed),
+    /** Delivers a message to the window as if `frame` had posted it. */
+    fromFrame(frame: FakeFrame, data: unknown) {
+      for (const fn of [...listeners]) fn({ source: frame.contentWindow, data });
+    },
+    restore() {
+      for (const key of ["document", "window"] as const) {
+        const d = saved[key];
+        if (d) Object.defineProperty(globalThis, key, d);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+      globalThis.MessageChannel = saved.MessageChannel;
+    },
+  };
+}
+
+/** Replaces global fetch for the duration of `body`. */
+async function withFetch(impl: typeof fetch, body: () => Promise<void>): Promise<void> {
+  const real = globalThis.fetch;
+  globalThis.fetch = impl;
+  try {
+    await body();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+/* --- closing during each boot stage ---------------------------------------- */
+
+test("close during the specifier read stops the boot before the next read", async () => {
+  const dom = installDom();
+  const held = deferred();
+  const { provider, reads } = specProvider(["https://a.example/w.js"], (data) =>
+    data === SEL_WORKER_HASH ? held.promise : Promise.resolve(),
+  );
+  const fetched: string[] = [];
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await settle();
+      worker.close();
+      await assert.rejects(worker.ready, /worker closed/);
+      // The provider ignores cancellation; its late answer must not resume the boot.
+      held.resolve();
+      await settle();
+      assert.deepEqual(reads, [SEL_WORKER_HASH], "no workerResolvers() read after close");
+      assert.deepEqual(fetched, [], "no bundle fetch after close");
+      assert.equal(dom.frames.length, 0, "no iframe after close");
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+for (const phase of ["response", "body"] as const) {
+  test(`close during the bundle ${phase} creates no iframe, even if the fetch ignores abort`, async () => {
+    const dom = installDom();
+    const { provider } = specProvider(["https://a.example/w.js", "https://b.example/w.js"]);
+    const started = deferred();
+    let finish!: () => void;
+    let signal: AbortSignal | undefined;
+    let bodyCancelled = false;
+    const fetched: string[] = [];
+    try {
+      await withFetch((async (url: string, init?: RequestInit) => {
+        fetched.push(url);
+        signal = init?.signal ?? undefined;
+        started.resolve();
+        if (phase === "response") {
+          // Ignores its signal and answers late with the right bytes.
+          return new Promise<Response>((resolve) => (finish = () => resolve(new Response(BUNDLE))));
+        }
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              finish = () => {
+                try {
+                  c.enqueue(BUNDLE);
+                  c.close();
+                } catch {
+                  /* cancelled meanwhile */
+                }
+              };
+            },
+            cancel() {
+              bodyCancelled = true;
+            },
+          }),
+        );
+      }) as typeof fetch, async () => {
+        const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+        await started.promise;
+        await settle();
+        worker.close();
+        await assert.rejects(worker.ready, /worker closed/);
+        assert.equal(signal?.aborted, true, "the download's signal is aborted by close()");
+        finish();
+        await settle();
+        assert.deepEqual(fetched, ["https://a.example/w.js"], "the next resolver is not tried");
+        assert.equal(dom.frames.length, 0, "no iframe after close");
+        if (phase === "body") assert.equal(bodyCancelled, true, "the body read is cancelled");
+      });
+    } finally {
+      dom.restore();
+    }
+  });
+}
+
+test("a resolver failure caused by close is not retried on the next resolver", async () => {
+  const ac = new AbortController();
+  const fetched: string[] = [];
+  await withFetch((async (url: string, init?: RequestInit) => {
+    fetched.push(url);
+    // Honours its signal, as a real fetch does.
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  }) as typeof fetch, async () => {
+    const run = fetchAndVerifyBundle(
+      { workerHash: HASH, resolvers: ["https://a.example/w.js", "https://b.example/w.js"] },
+      undefined,
+      ac.signal,
+    );
+    await settle();
+    ac.abort(new Error("worker closed"));
+    await assert.rejects(within(run), /worker closed/);
+    assert.deepEqual(fetched, ["https://a.example/w.js"]);
+  });
+});
+
+test("close while waiting for iframe-ready releases the boot and tears the sandbox down", async () => {
+  const dom = installDom();
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      const frame = await dom.nextAppend();
+      // Captured while it is registered, to deliver a late iframe-ready below.
+      const listeners = [...dom.listeners];
+      assert.equal(listeners.length, 1);
+      worker.close();
+      await assert.rejects(worker.ready, /worker closed/);
+      assert.equal(frame.removed, true, "the iframe is removed");
+      assert.equal(dom.listeners.size, 0, "the window listener is removed");
+      assert.ok(dom.hostPortsClosed(), "the capability channel is closed");
+      // A late iframe-ready (a listener that fires during removal) must not
+      // hand a dead worker its bundle and capability port.
+      for (const fn of listeners) fn({ source: frame.contentWindow, data: { kind: "iframe-ready" } });
+      await settle();
+      assert.deepEqual(frame.posted, [], "init is never posted");
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+/** Boots a worker against the fakes up to the point the bundle is running. */
+async function bootedWorker(dom: ReturnType<typeof installDom>) {
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+  const frame = await dom.nextAppend();
+  dom.fromFrame(frame, { kind: "iframe-ready" });
+  await settle();
+  const init = frame.posted[0];
+  assert.equal((init?.data as { kind?: string })?.kind, "init");
+  const workerSide = new PortRpc(init.transfer[0] as unknown as MessagePort);
+  workerSide.emit("ready", {});
+  await worker.ready;
+  return { worker, frame, workerSide };
+}
+
+for (const [label, fail] of [
+  ["signalFailed", (side: PortRpc) => side.emit("failed", { reason: { code: "E_TEST", message: "gave up" } })],
+  ["an uncaught worker error", undefined],
+] as const) {
+  test(`a fatal failure (${label}) tears the sandbox down like close()`, async () => {
+    const dom = installDom();
+    try {
+      await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+        const { worker, frame, workerSide } = await bootedWorker(dom);
+        const call = worker.fetch("https://rpc.example/");
+        await settle(); // queued, so this is the in-flight case
+        if (fail) fail(workerSide);
+        else dom.fromFrame(frame, { kind: "worker-error", message: "boom" });
+        await assert.rejects(within(call), label === "signalFailed" ? /gave up/ : /worker error: boom/);
+        assert.equal(frame.removed, true, "untrusted code in an unknown state keeps no frame");
+        assert.equal(dom.listeners.size, 0, "the window listener is removed");
+        assert.ok(dom.hostPortsClosed(), "the capability channel is closed");
+        await assert.rejects(worker.fetch("https://rpc.example/"), label === "signalFailed" ? /gave up/ : /boom/);
+        worker.close(); // after a failure: a no-op, and still safe
+      });
+    } finally {
+      dom.restore();
+    }
+  });
+}
+
+test("a fetch still normalizing its request when the worker closes settles with the failure", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker } = await bootedWorker(dom);
+      // Normalization awaits even a plain GET; close() lands in that gap.
+      const get = worker.fetch("https://rpc.example/");
+      const post = worker.fetch("https://rpc.example/", { method: "POST", body: new Blob(["{}"]) });
+      worker.close();
+      await assert.rejects(within(get), /worker closed/);
+      await assert.rejects(within(post), /worker closed/);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("repeated close() is a no-op", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, frame } = await bootedWorker(dom);
+      worker.close();
+      worker.close();
+      await assert.rejects(worker.fetch("https://rpc.example/"), { message: "worker closed", code: "closed" });
+      assert.equal(frame.removed, true);
+      assert.ok(dom.hostPortsClosed());
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("an iframe that loads without its bootstrap running fails ready", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { provider } = specProvider(["https://a.example/w.js"]);
+      const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      const frame = await dom.nextAppend();
+      frame.load(); // loaded, and silent: as under a CSP without 'unsafe-inline'
+      await assert.rejects(within(worker.ready, 5_000), /bootstrap did not run/);
+      assert.equal(frame.removed, true);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a body stream locked before the worker takes its call fails that call, not the next", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const body = new ReadableStream<Uint8Array>();
+      const locked = worker.fetch("https://rpc.example/a", { method: "POST", body, duplex: "half" } as RequestInit);
+      const next = worker.fetch("https://rpc.example/b");
+      next.catch(() => {}); // closed below, unanswered
+      await settle();
+      body.getReader(); // after fetch(), before the worker takes it
+      const taken = await within(workerSide.call<{ url: string }>("acceptCall"));
+      assert.equal(taken.url, "https://rpc.example/b");
+      await assert.rejects(within(locked), /locked before the worker took the call/);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("close() cancels a streamed body the worker has not finished reading", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const cancelled = deferred<void>();
+      const body = new ReadableStream<Uint8Array>({ cancel: () => cancelled.resolve() });
+      const call = worker.fetch("https://rpc.example/", { method: "POST", body, duplex: "half" } as RequestInit);
+      call.catch(() => {}); // closed below, unanswered
+      await within(workerSide.call("acceptCall"));
+      worker.close();
+      await within(cancelled.promise);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a failure whose reason is undefined still fails later calls", async () => {
+  const dom = installDom();
+  try {
+    // A provider that rejects with no reason at all.
+    const provider = { request: () => Promise.reject(undefined) };
+    const worker = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    await assert.rejects(worker.ready, (e: unknown) => e === undefined);
+    await assert.rejects(within(worker.fetch("https://rpc.example/")), (e: unknown) => e === undefined);
+  } finally {
+    dom.restore();
+  }
+});
+
+/* --- KPS bundle downloads --------------------------------------------------- */
+
+type OpenStream = NonNullable<Parameters<typeof fetchBundleOverKps>[4]>;
+
+function kpsStream() {
+  let closes = 0;
+  let readable!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = {
+    readable: new ReadableStream<Uint8Array>({ start: (c) => void (readable = c) }),
+    writable: new WritableStream<Uint8Array>(),
+    close: async () => {
+      closes++;
+      try {
+        readable.error(new Error("stream closed"));
+      } catch {
+        /* already done */
+      }
+    },
+  };
+  return { stream, closes: () => closes };
+}
+
+test("close during a KPS dial closes the stream the dial delivers late", async () => {
+  const ac = new AbortController();
+  const { stream, closes } = kpsStream();
+  const dialed = deferred<typeof stream>();
+  let dialSignal: AbortSignal | undefined;
+  const open: OpenStream = async (_addr, opts) => {
+    dialSignal = opts?.signal;
+    return dialed.promise as never;
+  };
+  const run = fetchBundleOverKps("192.0.2.1:1:uEiB", "/w.js", 1024, ac.signal, open);
+  await settle();
+  ac.abort(new Error("worker closed"));
+  await assert.rejects(within(run), /worker closed/);
+  assert.equal(dialSignal?.aborted, true, "the dial sees the abort");
+  // A dial that ignores its signal and connects anyway.
+  dialed.resolve(stream);
+  await settle();
+  assert.equal(closes(), 1, "the late stream is closed");
+});
+
+test("close during a KPS body read closes the stream and ends the read", async () => {
+  const ac = new AbortController();
+  const { stream, closes } = kpsStream();
+  const open: OpenStream = async () => stream as never;
+  const run = fetchBundleOverKps("192.0.2.1:1:uEiB", "/w.js", 1024, ac.signal, open);
+  await settle();
+  ac.abort(new Error("worker closed"));
+  await assert.rejects(within(run), /worker closed/);
+  assert.ok(closes() >= 1, "the stream is closed");
+});
+
+test("the KPS bridge closes a connection or stream that arrives after it is disposed", async () => {
+  const ch = new MessageChannel();
+  const host = new PortRpc(ch.port1 as unknown as MessagePort);
+  const worker = new PortRpc(ch.port2 as unknown as MessagePort);
+  const conn = deferred<unknown>();
+  const stream = deferred<unknown>();
+  let connClosed = 0;
+  let streamClosed = 0;
+  const signals: AbortSignal[] = [];
+  const client = {
+    dial: async (_addr: string, opts?: { signal?: AbortSignal }) => {
+      signals.push(opts!.signal!);
+      return conn.promise;
+    },
+    openStream: async (_addr: string, opts?: { signal?: AbortSignal }) => {
+      signals.push(opts!.signal!);
+      return stream.promise;
+    },
+  } as unknown as KpsClient;
+  const dispose = registerKpsBridge(host, client);
+  try {
+    const dial = worker.call("kps.dial", { addr: "192.0.2.1:1:uEiB" });
+    const open = worker.call("kps.openStream", { addr: "192.0.2.1:1:uEiB" });
+    await settle();
+    dispose();
+    assert.ok(signals.length === 2 && signals.every((s) => s.aborted), "in-flight dials are aborted");
+    conn.resolve({
+      remoteAddress: { ip: "192.0.2.1", port: 1 },
+      closed: new Promise(() => {}),
+      close: async () => void connClosed++,
+    });
+    stream.resolve({
+      readable: new ReadableStream(),
+      writable: new WritableStream(),
+      closed: new Promise(() => {}),
+      close: async () => void streamClosed++,
+    });
+    await assert.rejects(within(dial), /closed/);
+    await assert.rejects(within(open), /closed/);
+    assert.equal(connClosed, 1, "the late connection is closed");
+    assert.equal(streamClosed, 1, "the late stream is closed");
+  } finally {
+    ch.port1.close();
+    ch.port2.close();
+  }
+});

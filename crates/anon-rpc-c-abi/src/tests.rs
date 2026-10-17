@@ -654,6 +654,17 @@ anonRpcWorker.signalReady();
 }
 
 #[test]
+fn a_zero_specifier_chain_id_is_unsupported() {
+    let init = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":0}}"#);
+    let (status, _, _, error) = new_worker(&init);
+    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
+    assert_eq!(
+        error["message"],
+        "specifier_chain_id must be a positive integer"
+    );
+}
+
+#[test]
 fn a_provider_failure_fails_ready() {
     let (status, _, _, error) = new_worker(r#"{"address":"0x1234"}"#);
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");

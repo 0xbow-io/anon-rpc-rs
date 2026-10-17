@@ -13,16 +13,17 @@ This is a variant of [`@0xbow/anon-rpc-rs-browser-harness`](../browser-harness),
 reimplementation: it depends on it and runs it. The isolation, the §7
 capability API, §8's call discipline, §9 payloads, §10's KPS bridge, and §11
 storage are all that package's. What this one adds is the two things an
-extension changes about *where* the harness can run: a DOM to hold the iframe,
-and a packaged page to load into it.
+extension changes about *where* the harness can run: a DOM to hold the iframe
+(an offscreen document on Chromium, the background page on Firefox) and a
+packaged page to load into it.
 
 ## Install
 
 The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz'
-gh release download v0.4.0-alpha.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.2.tgz'
+gh release download v0.4.0-alpha.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz'
 ```
 
 Then depend on the package's tarball, and resolve its browser harness dependency from the browser harness's tarball with the override field your package manager reads. npm and Bun read `overrides`:
@@ -30,10 +31,10 @@ Then depend on the package's tarball, and resolve its browser harness dependency
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.2.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz"
   }
 }
 ```
@@ -43,11 +44,11 @@ pnpm reads it under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.2.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz"
     }
   }
 }
@@ -58,10 +59,10 @@ Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolu
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-alpha.2.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.1.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.2.tgz"
   }
 }
 ```
@@ -188,6 +189,83 @@ new AnonRpcWorker({ address, preExisting, offscreenUrl: false });
 `mountOffscreenHost()` only claims ports named `anon-rpc.worker`, so it
 coexists with whatever else that document does.
 
+## Firefox
+
+Firefox has no offscreen documents, and does not need them: its MV3 background
+is an event **page**, with a document that can hold the §6 iframe directly.
+`AnonRpcWorker` notices (no offscreen API, but a DOM) and runs the browser
+harness in place, from the same import and with the same §5 surface:
+
+```ts
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
+
+const worker = new AnonRpcWorker({ address, preExisting: { rpcProvider } }); // Chrome or Firefox
+```
+
+Both modes are in the bundle, because a service worker cannot load code on
+demand (`import()` is disallowed there). The in-page mode is the browser
+harness itself, which the offscreen document's prebuilt `offscreen.js` also
+contains, so a Chromium build carries it twice: about 18 KB gzipped.
+
+Copy only the assets each browser uses: `sandbox.html` and `sandbox.js`
+everywhere, `offscreen.html` and `offscreen.js` only for Chromium. A Firefox
+build that copies the whole directory ships ~110 KB it never loads.
+
+The manifest differs from Chrome's in three places:
+
+```jsonc
+{
+  "manifest_version": 3,
+  "background": { "page": "background.html" },          // a page, not a service worker
+  "host_permissions": ["https://your-resolver.example/*"],
+  "sandbox": { "pages": ["anon-rpc/*/sandbox.html"] },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; script-src 'self' blob: data: 'wasm-unsafe-eval'; worker-src blob:; connect-src *;"
+  }
+  // no "offscreen" permission
+}
+```
+
+- **The boundary is the `sandbox` attribute.** §6 requires the iframe to carry
+  `sandbox="allow-scripts"`, and on Firefox that is what isolates the worker:
+  an opaque origin, no extension APIs. Measured on Firefox 140 and 157, Firefox
+  applies **no** Content Security Policy inside an extension frame that carries
+  the attribute: neither the extension's nor the manifest's `sandbox` policy,
+  even for a page listed in `sandbox.pages` (that policy only reaches the page
+  when it is loaded without the attribute, which §6 rules out). Declare the
+  page and the policy anyway: it is what Firefox 154+ would apply if it starts
+  honouring them for attributed frames, and a Firefox that instead applied the
+  extension's own policy there would block the boot script, failing closed,
+  which the e2e would catch.
+- **`data:` in `script-src`.** Firefox refuses `importScripts(blob:)` in a
+  worker whose origin is opaque (which §6 makes ours) even when a CSP allows
+  `blob:`. The browser harness detects that and loads the bundle from a `data:`
+  URL instead, with the same classic-script semantics. Chrome keeps using
+  `blob:`, so a Chrome manifest needs no change.
+- **Oldest measured: Firefox 140 (ESR).** The policy above is the narrowest one
+  measured to work where a policy applies; `'wasm-unsafe-eval'` is for bundles
+  that compile WebAssembly (tor-js does).
+
+Two things change with the host being an event page:
+
+- **Lifetime.** Firefox suspends an event page 30 seconds after its last
+  extension event, and the iframe and worker go with it. A worker's traffic
+  does not count as activity, so while a worker boots, and while a call waits
+  for its response, the harness makes an extension API call every 10 seconds,
+  which does. Measured on Firefox 155: a worker polled every 5 seconds kept the
+  page loaded, and without the harness's calls the page was suspended at 30
+  seconds. A response body still streaming after its response arrived is not
+  covered, so read long downloads in a context that stays loaded. An idle
+  worker still goes with the page, and the next use re-reads the specifier,
+  re-fetches and re-verifies the bundle. There is no offscreen cache to hand a
+  booted worker back, so `reuse` has no meaning here. §11 storage lives on the
+  extension's origin and survives.
+- **Retry is always fresh.** `close()` tears the worker down, and constructing a
+  new `AnonRpcWorker` boots a new one.
+
+`example-firefox/` is a complete Firefox extension, and `test/e2e-firefox.mjs`
+runs the same privilege-boundary checks as the Chromium e2e against it.
+
 ## Why an extension needs its own harness
 
 §6 isolation is a Web Worker inside a **null-origin sandboxed iframe**. That
@@ -254,6 +332,13 @@ integrity claim than "it was in the zip file", but that is an argument, and the
 carve-out is the rule. Confirm current policy before you ship; policy moves
 faster than specs do.
 
+**Firefox (AMO) has no such carve-out.** Its policy reads "add-ons must be
+self-contained and not load remote code for execution", with no exception for
+sandboxed pages, and `addons-linter` flags `blob:` or `data:` in
+`content_security_policy.sandbox` for manual review. Expect to explain the
+arrangement to a reviewer (the isolation and the on-chain hash pin are the
+argument) or to ship the bundle inside the extension.
+
 ## What the worker can and cannot reach
 
 The privilege boundary is the point of the whole arrangement, so the e2e
@@ -290,12 +375,17 @@ this reason. CI installs it with `npx playwright install --with-deps chromium`.
 `example/` is a complete, loadable extension. `chrome://extensions` →
 Developer mode → Load unpacked, after assembling it the way `test/e2e.mjs` does.
 
+The Firefox e2e (`test/e2e-firefox.mjs`) installs `example-firefox/` as a
+temporary add-on through geckodriver (Playwright's Firefox cannot load
+extensions) and skips itself unless `FIREFOX_BIN` and `GECKODRIVER` point at a
+Firefox (140+) and a geckodriver.
+
 ## Status
 
 Everything the browser harness implements, it implements (§4 verification, §5,
 §7, §8, §9, §10's KPS bridge, §11 storage), because it *is* the browser harness,
 one document over. What this package owns is the remoting, and that part is
-deliberately incomplete in three ways:
+deliberately incomplete in five ways:
 
 - **Bodies are buffered, not streamed.** Extension messaging cannot carry a
   `ReadableStream`, so a §9 body is read to bytes before it crosses and base64'd.
@@ -310,3 +400,15 @@ deliberately incomplete in three ways:
   `Uint8Array` cross directly. It is not used, because doing so would make the
   wire format depend on a manifest key the integrator sets and on a Chrome
   version, and one code path that is always correct beats two that are usually.
+- **`config` crosses tagged.** §7.1 delivers it as a structured clone, but here
+  it rides extension messaging first, which is JSON. So `Uint8Array` values,
+  `undefined` properties and non-finite numbers are tagged on the way and
+  arrive as they were, and a value JSON cannot carry otherwise (a `Date`, a
+  `Map`, a class instance, a cycle) fails `ready` with a `TypeError` naming
+  it. An array hole arrives as `undefined`, and a value referenced twice as
+  two equal copies. The in-page mode (Firefox) passes any structured-cloneable
+  config.
+- **Errors cross as their name, message and `code`.** A `TypeError` and a
+  `SpecifierChainError` (with its chain ids) are rebuilt as those classes;
+  anything else arrives as an `Error`, so branch on `name` or `code`, not on
+  `instanceof`.

@@ -2,8 +2,8 @@
 
 import adoptersFile from "../../../../adopters.json5";
 
-// Workers published on mainnet, from the repo's adopters.json5 — the same
-// list the wallet integration guide shows. A preset only prefills the fields
+// Published workers, from the repo's adopters.json5: the same list the wallet
+// integration guide shows. A preset only prefills the fields
 // below; any specifier address can be pasted in by hand, which switches the
 // picker to "custom".
 //
@@ -12,10 +12,16 @@ import adoptersFile from "../../../../adopters.json5";
 // too: it edits and parses JSON without knowing what any key means. A worker
 // with an example config gets it as its starting value; every other preset
 // starts blank.
+//
+// `chainId` is the chain the specifier is published on, so the chain the
+// bootstrap RPC must answer for; "custom" and "local" have none and leave that
+// field alone. It says nothing about the worker RPC: a worker published on a
+// testnet can still watch a mainnet balance.
 export type Preset = {
   id: string;
   label: string;
   specifier: string;
+  chainId?: number;
   config: string;
   note?: string;
   configNote?: string;
@@ -25,6 +31,7 @@ type KnownWorker = {
   id: string;
   label: string;
   specifier: string;
+  chainId?: number;
   note?: string;
   exampleConfig?: unknown;
   exampleConfigNote?: string;
@@ -57,11 +64,37 @@ function prettyJson(value: unknown, indent = ""): string {
   return JSON.stringify(value) ?? "null";
 }
 
+// The chains a preset may be published on, each with public RPCs probed in
+// order to prefill the RPC fields (all CORS-open). Availability shifts, hence
+// the probe rather than a hardcode.
+export const CHAINS: Record<number, { name: string; testnet?: boolean; rpcs: string[] }> = {
+  1: {
+    name: "mainnet",
+    rpcs: [
+      "https://ethereum-rpc.publicnode.com",
+      "https://eth.drpc.org",
+      "https://1rpc.io/eth",
+      "https://cloudflare-eth.com",
+    ],
+  },
+  11155111: {
+    name: "Sepolia",
+    testnet: true,
+    rpcs: [
+      "https://ethereum-sepolia-rpc.publicnode.com",
+      "https://sepolia.drpc.org",
+      "https://1rpc.io/sepolia",
+      "https://sepolia.gateway.tenderly.co",
+    ],
+  },
+};
+
 export const PRESETS: Preset[] = [
   ...(adoptersFile.workers as KnownWorker[]).map((w) => ({
     id: w.id,
     label: w.label,
     specifier: w.specifier,
+    chainId: w.chainId ?? 1,
     config: w.exampleConfig === undefined ? "" : prettyJson(w.exampleConfig),
     note: w.note,
     configNote: w.exampleConfigNote,

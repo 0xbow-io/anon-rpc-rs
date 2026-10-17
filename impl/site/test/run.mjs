@@ -13,15 +13,16 @@ import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import JSON5 from "json5";
 import { chromium } from "playwright";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { DOCS, REPO } from "../pages.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname; // impl/site/test/
-const SITE = new URL("..", import.meta.url).pathname; // impl/site/
-const IMPL = new URL("../..", import.meta.url).pathname; // impl/
+const HERE = fileURLToPath(new URL(".", import.meta.url)); // impl/site/test/
+const SITE = fileURLToPath(new URL("..", import.meta.url)); // impl/site/
+const IMPL = fileURLToPath(new URL("../..", import.meta.url)); // impl/
 
 // Anvil's well-known dev key #0 and dev account #1 as the watched address.
 const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -172,12 +173,12 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
   ok("page footers link the previous and next pages in the sidebar");
 }
 
-// The landing page lists the platforms README.md lists, by the names it gives
-// them, each linked to its page.
+// The landing page lists the packages README.md's table lists, by the names it
+// gives them, each linked to its page.
 {
   const readme = await readFile(`${REPO}/README.md`, "utf8");
-  const entries = [...readme.matchAll(/^- \[((?:crates|packages)\/[^\]]+)\]\(([^)]+)\): (?:`([^`]+)`)?/gm)]
-    .map(([, text, path, name]) => ({ name: name ?? text.split("/").at(-1), route: path.replace(/\/$/, "") }));
+  const entries = [...readme.matchAll(/^\| \[[^\]]+\]\(((?:crates|packages|impl)\/[^)]+)\) \| `([^`]+)` \|/gm)]
+    .map(([, path, name]) => ({ name, route: path.replace(/\/$/, "") }));
   if (entries.length === 0) fail("README.md lists no packages or crates");
   const html = await htmlOf("");
   for (const { name, route } of entries) {
@@ -218,7 +219,10 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
     for (const field of [name, tagline.join(": "), w.note, w.exampleConfigNote].filter(Boolean)) {
       if (!text.includes(field)) fail(`/adopters/ is missing ${w.id}'s ${JSON.stringify(field)}`);
     }
-    if (!html.includes(`https://etherscan.io/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
+    // A specifier links to the explorer of the chain it is published on.
+    const explorer = (w.chainId ?? 1) === 1 ? "https://etherscan.io" : "https://sepolia.etherscan.io";
+    if (!html.includes(`${explorer}/address/${w.specifier}#readContract`)) fail(`/adopters/ is missing ${w.id}'s specifier link`);
+    if (w.chainId === 11155111 && !text.includes("Sepolia testnet")) fail(`/adopters/ does not badge ${w.id} as a Sepolia testnet deployment`);
     if (!html.includes(`href="${BASE}demo/?worker=${w.id}"`)) fail(`/adopters/ has no demo link for ${w.id}`);
     const gateway = w.exampleConfig?.gateways?.[0];
     if (gateway && !html.includes(gateway)) fail(`/adopters/ omits ${w.id}'s config gateway`);

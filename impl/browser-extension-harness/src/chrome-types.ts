@@ -1,7 +1,7 @@
 // The slice of the extension API this package touches, typed locally.
 //
 // Deliberately not `@types/chrome`: that is a 4MB dependency describing every
-// extension API, and this package uses four of them. Declaring the shapes here
+// extension API, and this package uses five of them. Declaring the shapes here
 // keeps the surface visible — if something new is used, it has to be added
 // below, which is a review-sized change rather than an invisible one — and lets
 // the package build for hosts that are not Chrome.
@@ -22,6 +22,7 @@ export type OffscreenApi = {
 
 export type RuntimeApi = {
   getURL(path: string): string;
+  getPlatformInfo(): Promise<unknown>;
   connect(opts: { name: string }): RuntimePort;
   onConnect: { addListener(fn: (port: RuntimePort) => void): void };
 };

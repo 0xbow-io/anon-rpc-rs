@@ -390,6 +390,45 @@ void main() {
     await expectLater(invalid.ready, throwsA(isA<AnonRpcException>()));
   });
 
+  test('specifierChainId refuses a provider on another chain before the specifier read', () async {
+    final methods = <String>[];
+    final worker = AnonRpcWorker(
+      address: address,
+      rpcProvider: RpcProvider((method, _) async {
+        methods.add(method);
+        return '0x1';
+      }),
+      specifierChainId: 11155111,
+      storageDirectory: temporaryDirectory(),
+    );
+    addTearDown(worker.close);
+    await expectLater(
+      worker.ready,
+      throwsA(
+        isA<AnonRpcException>()
+            .having((error) => error.code, 'code', ErrorCode.protocolError)
+            .having(
+              (error) => error.message,
+              'message',
+              'the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111',
+            ),
+      ),
+    );
+    expect(methods, ['eth_chainId']);
+    for (final id in [0, -1]) {
+      final invalid = AnonRpcWorker(
+        address: address,
+        rpcProvider: RpcProvider((_, _) async => '0x1'),
+        specifierChainId: id,
+        storageDirectory: temporaryDirectory(),
+      );
+      await expectLater(
+        invalid.ready,
+        throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', ErrorCode.unsupported)),
+      );
+    }
+  });
+
   test('close during an outstanding provider request', () async {
     final worker = AnonRpcWorker(
       address: address,

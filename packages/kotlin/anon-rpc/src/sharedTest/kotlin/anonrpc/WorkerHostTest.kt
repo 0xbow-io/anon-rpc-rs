@@ -377,6 +377,23 @@ class WorkerHostTest {
     }
 
     @Test
+    fun specifierChainIdRefusesAProviderOnAnotherChain() = runBlocking<Unit> {
+        val methods = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val mainnet = RpcProvider { method, _ ->
+            methods.add(method)
+            "\"0x1\""
+        }
+        val error = assertCode(ErrorCode.PROTOCOL_ERROR) {
+            AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), specifierChainId = 11_155_111).ready()
+        }
+        assertEquals("the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111", error.message)
+        assertEquals(listOf("eth_chainId"), methods.toList())
+        for (id in listOf(0L, -1L)) {
+            assertCode(ErrorCode.UNSUPPORTED) { AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), specifierChainId = id) }
+        }
+    }
+
+    @Test
     fun closeDuringAnOutstandingProviderRequest() = runBlocking<Unit> {
         val asked = CountDownLatch(1)
         val silent = RpcProvider { _, _ ->

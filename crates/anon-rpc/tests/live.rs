@@ -1,4 +1,4 @@
-//! Checks against the live Tor network and mainnet. Run with
+//! Checks against the live Tor network, mainnet, and Sepolia. Run with
 //! `cargo test -p anon-rpc --locked -- --ignored --nocapture`.
 
 #[cfg(feature = "tor")]
@@ -15,7 +15,11 @@ use tempfile::TempDir;
 
 const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(300);
 const MAINNET: &str = "https://ethereum-rpc.publicnode.com";
+const SEPOLIA: &str = "https://ethereum-sepolia-rpc.publicnode.com";
 const PASSTHROUGH: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
+const NYM: &str = "0x3aCD9742C68F6d993066Ae25533e09b9e1f60eD0";
+// On Sepolia, unlike the others.
+const NOX: &str = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
 #[cfg(feature = "tor")]
 const ONION: &str = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/";
 
@@ -141,4 +145,43 @@ async fn the_passthrough_specifier_serves_by_address() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     assert!(String::from_utf8_lossy(&body).contains(r#""result":"0x1""#));
     worker.close();
+}
+
+/// Nym's and Nox's bundles need what the sandbox does not provide (Nym spawns
+/// a nested `Worker`, Nox instantiates `WebAssembly`), so each passes the
+/// chain check, verifies against its specifier, and then fails at its first
+/// instruction. Failing `ready` is
+/// the supported outcome; a bundle that starts here needs these docs updated.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses mainnet, Sepolia, and the Nym and Nox resolvers"]
+async fn the_mixnet_workers_fail_closed_in_the_sandbox() {
+    for (name, address, rpc, chain_id) in
+        [("nym", NYM, MAINNET, 1), ("nox", NOX, SEPOLIA, 11_155_111)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let mut init = WorkerInit::new(
+            address.parse().unwrap(),
+            Arc::new(HttpRpcProvider::new(rpc)),
+        );
+        init.specifier_chain_id = Some(chain_id);
+        init.storage_dir = dir.path().to_owned();
+        let worker = AnonRpcWorker::new(init);
+        let outcome = tokio::time::timeout(Duration::from_secs(120), worker.ready())
+            .await
+            .unwrap_or_else(|_| panic!("{name}: ready did not settle"));
+        let error = outcome.expect_err(name);
+        eprintln!("{name}: {error}");
+        // Failed by the bundle running, not by the chain check, the specifier
+        // read, or a resolver: those fail before any worker code runs.
+        assert!(
+            error.to_string().starts_with("worker error: "),
+            "{name}: {error}"
+        );
+        let request = Request::post(MAINNET).body(Body::from("{}")).unwrap();
+        assert!(
+            worker.fetch(request).await.is_err(),
+            "{name}: a failed worker serves nothing"
+        );
+        worker.close();
+    }
 }

@@ -10,7 +10,8 @@
     "passthrough-worker",
     "test-worker",
     "demo-extension",
-    "site"
+    "site",
+    "third_party/kpstreams-server"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",

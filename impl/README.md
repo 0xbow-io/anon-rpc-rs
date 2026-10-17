@@ -31,8 +31,9 @@ The harness runs hash-pinned worker code inside a Web Worker in a null-origin
 sandboxed iframe (§6), and exposes the `AnonRpcWorkerApi` capability surface
 (§7–§13) across the `postMessage` boundary, including a **real KPS transport**
 ([`@kpstreams/webrtc-client`](https://www.npmjs.com/package/@kpstreams/webrtc-client),
-from [KPS](https://ethereum.github.io/kps/)) bridged
-from the host to the worker.
+from [KPS](https://ethereum.github.io/kps/), in a patched copy that
+[`third_party/PATCHES.md`](../third_party/PATCHES.md) describes) bridged from
+the host to the worker.
 
 ## Architecture
 
@@ -53,12 +54,14 @@ from the host to the worker.
 ```
 
 The capability port carries a small request/response + event RPC
-([browser-harness/src/protocol.ts](browser-harness/src/protocol.ts)). KPS stream byte flow rides **transferred**
-WHATWG `ReadableStream`/`WritableStream` objects (transferable streams, per the
-Streams standard: the browser carries them over the `MessagePort`), so
-backpressure is handled by the platform pipe and only
-lifecycle calls (`closeWrite`, `cancelRead`, …) round-trip as RPC. This is why
-the worker never needs WebRTC itself: the harness owns the transport.
+([browser-harness/src/protocol.ts](browser-harness/src/protocol.ts)). Stream
+bytes, for KPS streams and streamed call bodies, cross through the stream relay
+([browser-harness/src/stream-relay.ts](browser-harness/src/stream-relay.ts)):
+the side holding a stream answers the other side's reads and writes, one chunk
+per call, so backpressure reaches the real stream; Safari before 27 cannot
+transfer a stream over the `MessagePort` at all. Lifecycle calls (`closeWrite`,
+`cancelRead`, …) round-trip as RPC. This is why the worker never needs WebRTC
+itself: the harness owns the transport.
 
 ### Source map
 
@@ -66,10 +69,11 @@ the worker never needs WebRTC itself: the harness owns the transport.
 | --- | --- |
 | [`browser-harness/src/spec-types.ts`](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13): re-exports [`host-types.ts`](browser-harness/src/host-types.ts) and [`worker-types.ts`](browser-harness/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
 | [`browser-harness/src/protocol.ts`](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
+| [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, with backpressure |
 | [`browser-harness/src/protocol-wire.ts`](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [`browser-harness/src/host/AnonRpcWorker.ts`](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
 | [`browser-harness/src/host/specifier.ts`](browser-harness/src/host/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify |
-| [`browser-harness/src/host/kps-bridge-host.ts`](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` |
+| [`browser-harness/src/host/kps-bridge-host.ts`](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` (patched copy in `kps-client/`) |
 | [`browser-harness/src/host/idb-storage.ts`](browser-harness/src/host/idb-storage.ts) | §11 storage backend: IndexedDB, namespaced per specifier address (memory fallback) |
 | [`browser-harness/src/iframe/iframe-boot.ts`](browser-harness/src/iframe/iframe-boot.ts) | Null-origin iframe: spawns worker, relays port |
 | [`browser-harness/src/worker/worker-runtime.ts`](browser-harness/src/worker/worker-runtime.ts) | Harness code in the Worker: builds `anonRpcWorker`, loads bundle |
@@ -81,15 +85,15 @@ the worker never needs WebRTC itself: the harness owns the transport.
 
 ## Prerequisites
 
-- Node 22.15 or later (CI uses Node 24). Everything KPS comes from npm: the
-  harness uses `@kpstreams/webrtc-client`, and the end-to-end test runs its
-  echo peer in-process with `@kpstreams/server`, so you need no Go toolchain
-  or [KPS](https://github.com/ethereum/kps) checkout.
+- Node 22.15 or later (CI uses Node 24). Everything KPS comes from npm or this
+  repository: the harness carries `@kpstreams/webrtc-client`, and the
+  end-to-end test runs its peers in-process on `@kpstreams/server`, so you need
+  no Go toolchain or [KPS](https://github.com/ethereum/kps) checkout.
 - [Foundry](https://getfoundry.sh)'s `anvil` and the Rust toolchain only for
   the site smoke test, which deploys a specifier on a local chain with
   `anon-rpc-specifier`; it skips when `anvil` is absent.
-- Playwright's Chromium for the browser tests: run
-  `npx playwright install --with-deps chromium` once.
+- Playwright's Chromium and Firefox for the browser tests: run
+  `npx playwright install --with-deps chromium firefox` once.
 
 Run the commands on this page from the `impl/` directory unless a step names another directory.
 
@@ -110,15 +114,15 @@ npm run test:e2e
 - `npm test` runs each workspace's tests: the browser harness's unit tests
   (`node --test`), the Chromium tests of the browser extension harness and the
   demo extension, and the site smoke test.
-- `npm run test:e2e` builds every workspace, starts the in-process KPS echo
-  peer, and drives headless Chromium.
+- `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
+  and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
 
-The KPS echo peer's QUIC library, `@infisical/quic`, publishes native builds for Linux (x64 and arm64) only, so on macOS or Windows run the end-to-end test against the committed tree in a Linux container, from the repository root:
+The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay; elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
+
+The same peers, serving QUIC, test the native packages' KPS client (Rust, quinn) against the Node server's QUIC (quiche): streams, datagrams, a pin mismatch, and every §4.2 bundle route. That needs QUIC, so it runs on Linux, after `npm ci` here, from the repository root:
 
 ```sh
-git archive HEAD | docker run --rm -i -w /work node:24-bookworm \
-  bash -c 'tar -x && cd impl && npm ci &&
-    npx playwright install --with-deps chromium && npm run test:e2e'
+cargo test -p anon-rpc --lib kps_interop -- --ignored
 ```
 
 The end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) asserts, among other checks, that:

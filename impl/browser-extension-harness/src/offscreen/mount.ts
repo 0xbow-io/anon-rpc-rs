@@ -20,15 +20,17 @@
 //     bundle every time the extension woke up. Keyed by address+config, they
 //     are reused instead.
 
-import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
+import { AnonRpcWorker, SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-harness";
 import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
+  decodeConfig,
   fromB64,
   toB64,
   toWireError,
   type FromOffscreen,
   type ToOffscreen,
+  type WireConfig,
 } from "../wire.js";
 
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
@@ -104,10 +106,19 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
   let key: string | undefined;
   let closed = false;
   const inFlight = new Map<number, AbortController>();
+  // Withdraws this connection's pending acceptLog() when it goes, so a dead
+  // connection takes no entry with it (§13.1).
+  const gone = new AbortController();
+  const failed = (e: unknown): FromOffscreen => ({
+    t: "failed",
+    error: toWireError(e),
+    ...(e instanceof SpecifierChainError ? { chain: { expected: e.expectedChainId, actual: e.actualChainId } } : {}),
+  });
 
   const detach = () => {
     if (closed) return;
     closed = true;
+    gone.abort();
     for (const ac of inFlight.values()) ac.abort();
     inFlight.clear();
     for (const p of providerCalls.values()) p.reject(new Error("service worker disconnected"));
@@ -143,7 +154,9 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         // constructed, and leaving it out meant a caller asking for a
         // different isolation document silently got a worker built with the
         // previous one.
-        const cacheKey = `${msg.address.toLowerCase()}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
+        // The chain is in it too: a worker booted without the check, or against
+        // another chain, is not the one this caller asked for.
+        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
         key = cacheKey;
         const hit = msg.reuse ? cache.get(cacheKey) : undefined;
         if (hit) {
@@ -155,9 +168,10 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           cache.get(cacheKey)?.worker.close(); // a re-boot replaces any existing one
           const worker = new AnonRpcWorker({
             address: msg.address,
-            config: msg.config,
+            config: msg.config === undefined ? undefined : decodeConfig(msg.config),
             preExisting: { rpcProvider: provider },
             iframeUrl: msg.iframeUrl,
+            specifierChainId: msg.specifierChainId,
           });
           entry = { worker, refs: 1, ready: worker.ready };
           cache.set(cacheKey, entry);
@@ -167,17 +181,26 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           // the usual cause of a boot failure is a setting the user is about
           // to correct, which would then appear not to help. Evicting makes
           // the retry a real retry.
-          const failed = entry;
-          void failed.ready.catch(() => {
-            if (cache.get(cacheKey) === failed) cache.delete(cacheKey);
-            failed.worker.close();
+          const booting = entry;
+          void booting.ready.catch(() => {
+            if (cache.get(cacheKey) === booting) cache.delete(cacheKey);
+            booting.worker.close();
           });
         }
-        entry.ready.then(
+        const served = entry;
+        served.ready.then(
           () => send({ t: "ready" }),
-          (e) => send({ t: "failed", error: toWireError(e) }),
+          (e) => send(failed(e)),
         );
-        pumpLogs(entry.worker, send, () => closed);
+        // The log stream ends when the worker fails or closes. A failure after
+        // `ready` is otherwise invisible here: evict the worker so the next
+        // boot is a real one, and tell this connection, whose `ready` has
+        // already resolved.
+        pumpLogs(served.worker, send, gone.signal, (e) => {
+          if (closed) return;
+          if (cache.get(cacheKey) === served) cache.delete(cacheKey);
+          send(failed(e));
+        });
         return;
       }
 
@@ -189,35 +212,37 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         const ac = new AbortController();
         inFlight.set(msg.callId, ac);
         const body = fromB64(msg.body);
-        void entry.worker
-          .fetch(msg.url, {
-            method: msg.request.method,
-            headers: msg.request.headers,
-            ...(body ? { body: body as BodyInit } : {}),
-            ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
-            signal: ac.signal,
-          })
-          .then(
-            async (res) => {
-              const bytes = new Uint8Array(await res.arrayBuffer());
-              const headers: [string, string][] = [];
-              res.headers.forEach((v, k2) => headers.push([k2, v]));
-              inFlight.delete(msg.callId);
-              send({
-                t: "response",
-                callId: msg.callId,
-                ok: true,
-                status: res.status,
-                headers,
-                url: res.url || undefined,
-                body: toB64(bytes),
-              });
-            },
-            (e) => {
-              inFlight.delete(msg.callId);
-              send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
-            },
-          );
+        const worker = entry.worker;
+        void (async () => {
+          // One try for the call and the body read: a body that fails partway
+          // (§9.2) must answer the call too, or the service worker's fetch
+          // never settles.
+          try {
+            const res = await worker.fetch(msg.url, {
+              method: msg.request.method,
+              headers: msg.request.headers,
+              ...(body ? { body: body as BodyInit } : {}),
+              ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
+              signal: ac.signal,
+            });
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            const headers: [string, string][] = [];
+            res.headers.forEach((v, k2) => headers.push([k2, v]));
+            send({
+              t: "response",
+              callId: msg.callId,
+              ok: true,
+              status: res.status,
+              headers,
+              url: res.url || undefined,
+              body: toB64(bytes),
+            });
+          } catch (e) {
+            send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
+          } finally {
+            inFlight.delete(msg.callId);
+          }
+        })();
         return;
       }
 
@@ -272,17 +297,27 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
  * when a new service worker attaches, and the two compete for entries. That is
  * acceptable and the alternative is worse — a pump tied to the worker would
  * outlive every connection and swallow entries with nowhere to send them.
+ *
+ * The stream ending without the connection going is the worker closing or
+ * failing; `ended` receives the reason.
  */
-function pumpLogs(worker: AnonRpcWorker, send: (m: FromOffscreen) => void, closed: () => boolean): void {
+function pumpLogs(
+  worker: AnonRpcWorker,
+  send: (m: FromOffscreen) => void,
+  gone: AbortSignal,
+  ended: (reason: unknown) => void,
+): void {
   void (async () => {
-    while (!closed()) {
+    while (!gone.aborted) {
       let entry;
       try {
-        entry = await worker.acceptLog();
-      } catch {
-        return; // worker closed or failed; its retained entries are drained
+        entry = await worker.acceptLog({ signal: gone });
+      } catch (e) {
+        // The connection went (nothing to do), or the worker closed or failed
+        // with its retained entries drained.
+        if (!gone.aborted) ended(e);
+        return;
       }
-      if (closed()) return;
       send({ t: "log", level: entry.level, args: entry.args.map(renderLogArg) });
     }
   })();
@@ -291,19 +326,32 @@ function pumpLogs(worker: AnonRpcWorker, send: (m: FromOffscreen) => void, close
 /**
  * A §13 LogArg as a string, because this boundary is JSON (see wire.ts).
  *
- * Bytes are described rather than transcribed: a log line is diagnostics, and
- * a base64'd megabyte helps nobody. Everything else round-trips through JSON,
- * with a fallback for the values that cannot (a cycle, a BigInt).
+ * Bytes are described rather than transcribed, at any depth: a log line is
+ * diagnostics, a base64'd megabyte helps nobody, and §14 notes that log bytes
+ * may be secrets. Everything else round-trips through JSON, a BigInt as its
+ * digits.
  */
 function renderLogArg(a: unknown): string {
   if (typeof a === "string") return a;
-  if (a instanceof Uint8Array) return `<${a.byteLength} bytes>`;
+  if (a instanceof Uint8Array) return describeBytes(a);
   if (a === undefined) return "undefined";
   try {
-    return JSON.stringify(a) ?? String(a);
+    return JSON.stringify(a, jsonLogValue) ?? String(a);
   } catch {
-    return String(a);
+    // A cycle. String() would print an array's nested bytes, so say only what
+    // it was.
+    return Array.isArray(a) ? "[unserializable array]" : String(a);
   }
+}
+
+function jsonLogValue(_key: string, v: unknown): unknown {
+  if (v instanceof Uint8Array) return describeBytes(v);
+  if (typeof v === "bigint") return String(v);
+  return v;
+}
+
+function describeBytes(a: Uint8Array): string {
+  return `<${a.byteLength} bytes>`;
 }
 
 /**
@@ -311,11 +359,13 @@ function renderLogArg(a: unknown): string {
  * entry. Two structurally identical configs producing two workers would be a
  * silent doubling of everything the harness does.
  */
-function stableStringify(v: unknown): string {
+function stableStringify(v: WireConfig | undefined): string {
   if (v === undefined) return "\u0000undefined";
   return JSON.stringify(v, (_k, val) => {
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      return Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)));
+    // An encoded plain object (wire.ts) lists its entries; sort them by key.
+    if (val && typeof val === "object" && Array.isArray((val as { object?: unknown }).object)) {
+      const entries = [...(val as { object: [string, unknown][] }).object];
+      return { object: entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) };
     }
     return val;
   });

@@ -4,32 +4,40 @@
 //   1. build the bundles
 //   2. compute the worker bundle's keccak hash and ABI-encode a mock specifier
 //      (workerHash() / workerResolvers()) so the §4 path runs for real
-//   3. start an in-process kps echo peer (@kpstreams/server, npm — no Go, no
-//      kps checkout) and format its ip:port:certhash address
+//   3. start in-process kps peers (this repository's patched @kpstreams/server,
+//      see kps-peer.mjs) and format their ip:port:certhash addresses
 //   4. serve the page + dist assets + a /hello passthrough endpoint
-//   5. drive headless Chromium: instantiate AnonRpcWorker, await ready,
-//      exercise a plain-fetch passthrough AND a kps-routed echo, assert results
+//   5. drive headless Chromium and Firefox: instantiate AnonRpcWorker, await
+//      ready, exercise a plain-fetch passthrough AND a kps-routed echo, assert
+//      results
 //
 // Run: npm run test:e2e
 
 import { spawn } from "node:child_process";
-import { gzipSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { chromium } from "playwright";
+import { networkInterfaces } from "node:os";
+import { fileURLToPath } from "node:url";
+import { chromium, firefox } from "playwright";
 import { build as esbuild } from "esbuild";
+import { startBundlePeer, startEchoPeer } from "./kps-peer.mjs";
+import { listFromEnv, privateFirefoxAppData } from "./runner-env.mjs";
 
-// The KPS echo peer's QUIC library, @infisical/quic, publishes native builds
-// for Linux only.
-if (process.platform !== "linux") {
-  console.error("npm run test:e2e needs Linux; README.md shows how to run it in a container.");
-  process.exit(1);
-}
-const { listen } = await import("@kpstreams/server");
+// BROWSERS (default "chromium,firefox") is comma-separated.
+const BROWSERS = listFromEnv("BROWSERS", "chromium,firefox");
+// The KPS peers' address: this machine's first external IPv4 address, else
+// loopback. Firefox leaves the loopback interface out of ICE gathering (on
+// macOS whatever its prefs say), so it can only reach a peer on an interface
+// it gathers from.
+const PEER_IP =
+  Object.values(networkInterfaces())
+    .flat()
+    .find((i) => i.family === "IPv4" && !i.internal)?.address ?? "127.0.0.1";
+privateFirefoxAppData();
 
-const HERE = new URL(".", import.meta.url).pathname;
-const ROOT = new URL("..", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const cleanups = [];
 const cleanup = () => cleanups.splice(0).reverse().forEach((fn) => { try { fn(); } catch {} });
@@ -112,9 +120,24 @@ async function main() {
   );
 
   // 3. kps echo server + a kps bundle server speaking the §4.2 GET exchange
-  const kpsAddr = await startKpsServer();
+  // A browser dials WebRTC only, so the peers serve QUIC only where it loads.
+  const echoPeer = await startEchoPeer({
+    ip: PEER_IP,
+    certPath: `${HERE}.tmp-kps.cert`,
+    keyPath: `${HERE}.tmp-kps.key`,
+    quic: "if-available",
+  });
+  cleanups.push(() => void echoPeer.close());
+  const kpsAddr = echoPeer.addr;
   console.log(`kps echo server: ${kpsAddr}`);
-  const { addr: kpsBundleAddr, requests: kpsBundleRequests } = await startKpsBundleServer(ptWorkerBytes);
+  const bundlePeer = await startBundlePeer(ptWorkerBytes, {
+    ip: PEER_IP,
+    certPath: `${HERE}.tmp-kps-bundle.cert`,
+    keyPath: `${HERE}.tmp-kps-bundle.key`,
+    quic: "if-available",
+  });
+  cleanups.push(() => void bundlePeer.close());
+  const { addr: kpsBundleAddr, requests: kpsBundleRequests } = bundlePeer;
   console.log(`kps bundle server: ${kpsBundleAddr}`);
 
   // 4. http server
@@ -125,282 +148,283 @@ async function main() {
   });
   console.log(`http server: ${origin}`);
 
-  // 5. drive chromium
-  const browser = await chromium.launch({
-    args: [
-      "--no-sandbox",
-      "--disable-features=WebRtcHideLocalIpsWithMdns",
-      "--force-webrtc-ip-handling-policy=default",
-    ],
-  });
-  cleanups.push(() => browser.close());
-  const page = await browser.newPage();
-  page.on("console", (m) => console.log(`  [page:${m.type()}] ${m.text()}`));
-  page.on("pageerror", (e) => console.log(`  [page:error] ${e.message}`));
+  // 5. drive each browser over the same servers
+  for (const browserName of BROWSERS) {
+    console.log(`\n${browserName}`);
+    // The bundle server's request log is per browser.
+    kpsBundleRequests.length = 0;
+    const browser = await launch(browserName);
+    cleanups.push(() => browser.close());
+    const page = await browser.newPage();
+    page.on("console", (m) => console.log(`  [page:${m.type()}] ${m.text()}`));
+    page.on("pageerror", (e) => console.log(`  [page:error] ${e.message}`));
 
-  await page.goto(`${origin}/`);
-  await page.waitForFunction(() => "AnonRpcWorker" in window, null, { timeout: 5000 });
+    await page.goto(`${origin}/`);
+    await page.waitForFunction(() => "AnonRpcWorker" in window, null, { timeout: 5000 });
 
-  const evalCfg = {
-    ethCallMap, // nested: address -> selector -> return data
-    testAddress: TEST_ADDR,
-    ptAddress: PT_ADDR,
-    ptKpsAddress: PT_KPS_ADDR,
-    ptKpsBadAddress: PT_KPS_BAD_ADDR,
-    ptKpsGzAddress: PT_KPS_GZ_ADDR,
-    failAddress: FAIL_ADDR,
-    kpsAddr,
-    origin,
-  };
+    const evalCfg = {
+      ethCallMap, // nested: address -> selector -> return data
+      testAddress: TEST_ADDR,
+      ptAddress: PT_ADDR,
+      ptKpsAddress: PT_KPS_ADDR,
+      ptKpsBadAddress: PT_KPS_BAD_ADDR,
+      ptKpsGzAddress: PT_KPS_GZ_ADDR,
+      failAddress: FAIL_ADDR,
+      kpsAddr,
+      origin,
+    };
 
-  const result = await page.evaluate(
-    async (cfg) => {
+    const result = await page.evaluate(
+      async (cfg) => {
+        const provider = {
+          request: async ({ method, params }) => {
+            if (method !== "eth_call") throw new Error(`unexpected method ${method}`);
+            const sel = params[0].data.slice(0, 10);
+            const ret = cfg.ethCallMap[params[0].to]?.[sel];
+            if (!ret) throw new Error(`no mock eth_call for ${params[0].to} ${sel}`);
+            return ret;
+          },
+        };
+        const w = new window.AnonRpcWorker({
+          address: cfg.testAddress,
+          // §7.1: delivered to the worker as anonRpcWorker.config (structured
+          // clone — the nested array must survive the two postMessage hops).
+          config: { network: "e2e", retries: 3, tags: ["a", "b"] },
+          preExisting: { rpcProvider: provider },
+        });
+        await w.ready;
+
+        // §13.1: the worker logged "test-worker starting" at its very first
+        // instruction, long before this line asked for it. Retention is what
+        // makes that entry still be here — a push-based sink would have had
+        // nobody to push it to.
+        const takeLog = (ms = 5000) =>
+          Promise.race([
+            w.acceptLog().catch((e) => ({ level: "!", args: [String(e?.message ?? e)] })),
+            new Promise((r) => setTimeout(() => r(null), ms)),
+          ]);
+        const firstLogRaw = await takeLog();
+        const firstLog = firstLogRaw && { level: firstLogRaw.level, args: firstLogRaw.args.map(String) };
+
+        const sandbox = document.querySelector("iframe")?.getAttribute("sandbox");
+
+        const r1 = await w.fetch(`${cfg.origin}/hello`);
+        const passthrough = await r1.text();
+        const configEcho = r1.headers.get("x-anon-rpc-config");
+
+        const payload = "ping-over-real-kps-" + "x".repeat(100);
+        // x-kps-via: dial → the worker uses kps.dial + an explicit connection
+        // and reports conn.remoteAddress back (§10.1). The stream-body call
+        // below keeps the kps.openStream sugar path covered.
+        const r2 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
+          method: "POST",
+          body: payload,
+          headers: { "x-kps-via": "dial" },
+        });
+        const echoed = await r2.text();
+        const kpsRemote = r2.headers.get("x-kps-remote");
+
+        // Request-object input: method/headers/body must be honored, not
+        // silently downgraded to a bare GET.
+        const r3 = await w.fetch(
+          new Request(`${cfg.origin}/echo`, { method: "POST", body: "via-request-object" }),
+        );
+        const echoedReq = await r3.text();
+
+        // A ReadableStream body crosses the boundary intact.
+        const r4 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
+          method: "POST",
+          body: new Blob(["stream-body-via-kps"]).stream(),
+        });
+        const echoedStream = await r4.text();
+
+        // A pre-aborted fetch rejects with AbortError and must not disturb the
+        // call queue for subsequent fetches.
+        let abortName = "";
+        try {
+          await w.fetch(`${cfg.origin}/hello`, { signal: AbortSignal.abort() });
+        } catch (e) {
+          abortName = e?.name ?? String(e);
+        }
+        const r5 = await w.fetch(`${cfg.origin}/hello`);
+        const afterAbort = await r5.text();
+        // §11 storage demo: the worker persists a call counter and reports it.
+        const callCount = r5.headers.get("x-anon-rpc-call-count");
+
+        w.close();
+
+        // The minimal template worker works standalone under its own specifier.
+        const pt = new window.AnonRpcWorker({
+          address: cfg.ptAddress,
+          preExisting: { rpcProvider: provider },
+        });
+        await pt.ready;
+        const rp = await pt.fetch(`${cfg.origin}/hello`);
+        const ptBody = await rp.text();
+        const ptCountHeader = rp.headers.get("x-anon-rpc-call-count");
+        pt.close();
+
+        // §4.1–4.2 gauntlet: unrecognized entry + every kps failure mode fall
+        // through, and the final pinned-bytes resolver boots the worker.
+        const ptKps = new window.AnonRpcWorker({
+          address: cfg.ptKpsAddress,
+          preExisting: { rpcProvider: provider },
+        });
+        await ptKps.ready;
+        const rk = await ptKps.fetch(`${cfg.origin}/hello`);
+        const ptKpsBody = await rk.text();
+        ptKps.close();
+
+        // Only failing kps resolvers: ready must reject (with the per-resolver
+        // diagnostics), not hang.
+        const ptKpsBad = new window.AnonRpcWorker({
+          address: cfg.ptKpsBadAddress,
+          preExisting: { rpcProvider: provider },
+        });
+        let kpsBadBootError = "";
+        try {
+          await ptKpsBad.ready;
+        } catch (e) {
+          kpsBadBootError = String(e?.message ?? e);
+        }
+        ptKpsBad.close();
+
+        // §7 signalFailed: ready rejects with the structured reason; the
+        // worker's follow-up signalReady() is ignored (failure is final).
+        const failing = new window.AnonRpcWorker({
+          address: cfg.failAddress,
+          preExisting: { rpcProvider: provider },
+        });
+        let signalFailedError = null;
+        try {
+          await failing.ready;
+        } catch (e) {
+          signalFailedError = { name: e?.name, code: e?.code, message: e?.message };
+        }
+        failing.close();
+
+        // §4.2 content coding: bundle served as Content-Encoding: gzip.
+        const ptKpsGz = new window.AnonRpcWorker({
+          address: cfg.ptKpsGzAddress,
+          preExisting: { rpcProvider: provider },
+        });
+        await ptKpsGz.ready;
+        const rgz = await ptKpsGz.fetch(`${cfg.origin}/hello`);
+        const ptKpsGzBody = await rgz.text();
+        ptKpsGz.close();
+
+        // A multi-argument entry, to show args cross as a LIST rather than a
+        // pre-joined string: the worker logs ("routing over kps to", addr).
+        let kpsLog = null;
+        for (let i = 0; i < 20 && !kpsLog; i++) {
+          const e = await takeLog(2000);
+          if (!e) break;
+          if (e.args.length > 1) kpsLog = { level: e.level, args: e.args.map(String) };
+        }
+
+        return {
+          firstLog, kpsLog,
+          sandbox, passthrough, echoed, sentPayload: payload, kpsRemote,
+          echoedReq, echoedStream, abortName, afterAbort, callCount, configEcho,
+          ptBody, ptCountHeader, ptKpsBody, kpsBadBootError, ptKpsGzBody, signalFailedError,
+        };
+      },
+      evalCfg,
+    );
+
+    // assertions
+    check("iframe sandbox is allow-scripts only (§6)", result.sandbox, "allow-scripts");
+    check(
+      "acceptLog delivers a line logged before anyone was listening (§13.1)",
+      JSON.stringify(result.firstLog),
+      JSON.stringify({ level: "info", args: ["test-worker starting"] }),
+    );
+    check(
+      "log args cross as a list, with the level intact (§13.1)",
+      JSON.stringify(result.kpsLog?.args?.[0]) + "/" + result.kpsLog?.level,
+      JSON.stringify("routing over kps to") + "/debug",
+    );
+    check("plain fetch passthrough body", result.passthrough, `hello from ${origin}`);
+    check(
+      "init config delivered to the worker (§7.1)",
+      result.configEcho,
+      '{"network":"e2e","retries":3,"tags":["a","b"]}',
+    );
+    check("kps-routed echo round-trips bytes", result.echoed, result.sentPayload);
+    // Dial side: remoteAddress is the dialed endpoint (SPEC §10.1, KPS 0.2.x).
+    check(
+      "worker observes conn.remoteAddress (§10.1)",
+      result.kpsRemote,
+      kpsAddr.split(":").slice(0, 2).join(":"),
+    );
+    check("Request-object POST body honored (§5)", result.echoedReq, "via-request-object");
+    check("ReadableStream body crosses the boundary", result.echoedStream, "stream-body-via-kps");
+    check("pre-aborted fetch rejects with AbortError", result.abortName, "AbortError");
+    check("fetch after an aborted fetch still works (§8 no-drop)", result.afterAbort, `hello from ${origin}`);
+    // 5 calls were delivered above (the aborted one was withdrawn, never seen).
+    check("worker-persisted call counter (§11 storage)", result.callCount, "5");
+    check("minimal passthrough-worker template serves fetch", result.ptBody, `hello from ${origin}`);
+    check("minimal template adds no extra headers", result.ptCountHeader, null);
+    check(
+      "bundle resolved over a kps resolver, unrecognized entry ignored (§4.1–4.2)",
+      result.ptKpsBody,
+      `hello from ${origin}`,
+    );
+    // The real @kpstreams/server saw each failure-mode route, in resolver-list
+    // order, before the pinned bytes were accepted (§4.2 fall-through) — plus
+    // the negative boot's lone /missing.js attempt.
+    check(
+      "every §4.2 failure mode was attempted in order against the kps server",
+      kpsBundleRequests.join(" "),
+      "/missing.js /redirect.js /chunked.js /tampered.js /badcoding.js /w.js /missing.js /gzip.js",
+    );
+    if (!/no resolver yielded bytes matching workerHash/.test(result.kpsBadBootError)) {
+      fail(`kps-only failing resolvers: expected a diagnostic boot rejection, got: ${result.kpsBadBootError}`);
+    }
+    console.log("  ✓ boot rejects with diagnostics when every kps resolver fails");
+    check(
+      "gzip-encoded bundle advertised, decoded, and verified (§4.2)",
+      result.ptKpsGzBody,
+      `hello from ${origin}`,
+    );
+    check(
+      "signalFailed rejects ready with the structured reason; late signalReady ignored (§7)",
+      JSON.stringify(result.signalFailedError),
+      JSON.stringify({ name: "WorkerFailedError", code: "e2e-refuse", message: "deliberately failing" }),
+    );
+
+    // Reload the page and start a fresh worker: the counter must continue —
+    // this is what proves the store is IndexedDB, not per-page memory.
+    await page.reload();
+    await page.waitForFunction(() => "AnonRpcWorker" in window, null, { timeout: 5000 });
+    const afterReload = await page.evaluate(async (cfg) => {
       const provider = {
         request: async ({ method, params }) => {
           if (method !== "eth_call") throw new Error(`unexpected method ${method}`);
-          const sel = params[0].data.slice(0, 10);
-          const ret = cfg.ethCallMap[params[0].to]?.[sel];
-          if (!ret) throw new Error(`no mock eth_call for ${params[0].to} ${sel}`);
+          const ret = cfg.ethCallMap[params[0].to]?.[params[0].data.slice(0, 10)];
+          if (!ret) throw new Error("no mock eth_call");
           return ret;
         },
       };
       const w = new window.AnonRpcWorker({
         address: cfg.testAddress,
-        // §7.1: delivered to the worker as anonRpcWorker.config (structured
-        // clone — the nested array must survive the two postMessage hops).
-        config: { network: "e2e", retries: 3, tags: ["a", "b"] },
         preExisting: { rpcProvider: provider },
       });
       await w.ready;
-
-      // §13.1: the worker logged "test-worker starting" at its very first
-      // instruction, long before this line asked for it. Retention is what
-      // makes that entry still be here — a push-based sink would have had
-      // nobody to push it to.
-      const takeLog = (ms = 5000) =>
-        Promise.race([
-          w.acceptLog().catch((e) => ({ level: "!", args: [String(e?.message ?? e)] })),
-          new Promise((r) => setTimeout(() => r(null), ms)),
-        ]);
-      const firstLogRaw = await takeLog();
-      const firstLog = firstLogRaw && { level: firstLogRaw.level, args: firstLogRaw.args.map(String) };
-
-      const sandbox = document.querySelector("iframe")?.getAttribute("sandbox");
-
-      const r1 = await w.fetch(`${cfg.origin}/hello`);
-      const passthrough = await r1.text();
-      const configEcho = r1.headers.get("x-anon-rpc-config");
-
-      const payload = "ping-over-real-kps-" + "x".repeat(100);
-      // x-kps-via: dial → the worker uses kps.dial + an explicit connection
-      // and reports conn.remoteAddress back (§10.1). The stream-body call
-      // below keeps the kps.openStream sugar path covered.
-      const r2 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
-        method: "POST",
-        body: payload,
-        headers: { "x-kps-via": "dial" },
-      });
-      const echoed = await r2.text();
-      const kpsRemote = r2.headers.get("x-kps-remote");
-
-      // Request-object input: method/headers/body must be honored, not
-      // silently downgraded to a bare GET.
-      const r3 = await w.fetch(
-        new Request(`${cfg.origin}/echo`, { method: "POST", body: "via-request-object" }),
-      );
-      const echoedReq = await r3.text();
-
-      // A ReadableStream body is transferred across the boundary intact.
-      const r4 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
-        method: "POST",
-        body: new Blob(["stream-body-via-kps"]).stream(),
-      });
-      const echoedStream = await r4.text();
-
-      // A pre-aborted fetch rejects with AbortError and must not disturb the
-      // call queue for subsequent fetches.
-      let abortName = "";
-      try {
-        await w.fetch(`${cfg.origin}/hello`, { signal: AbortSignal.abort() });
-      } catch (e) {
-        abortName = e?.name ?? String(e);
-      }
-      const r5 = await w.fetch(`${cfg.origin}/hello`);
-      const afterAbort = await r5.text();
-      // §11 storage demo: the worker persists a call counter and reports it.
-      const callCount = r5.headers.get("x-anon-rpc-call-count");
-
+      const r = await w.fetch(`${cfg.origin}/hello`);
+      const callCount = r.headers.get("x-anon-rpc-call-count");
+      const configEcho = r.headers.get("x-anon-rpc-config");
       w.close();
+      return { callCount, configEcho };
+    }, evalCfg);
+    check("storage persists across page reloads (IndexedDB, §11)", afterReload.callCount, "6");
+    // This worker was constructed WITHOUT config: §7.1 requires undefined.
+    check("absent config surfaces as undefined (§7.1)", afterReload.configEcho, null);
 
-      // The minimal template worker works standalone under its own specifier.
-      const pt = new window.AnonRpcWorker({
-        address: cfg.ptAddress,
-        preExisting: { rpcProvider: provider },
-      });
-      await pt.ready;
-      const rp = await pt.fetch(`${cfg.origin}/hello`);
-      const ptBody = await rp.text();
-      const ptCountHeader = rp.headers.get("x-anon-rpc-call-count");
-      pt.close();
-
-      // §4.1–4.2 gauntlet: unrecognized entry + every kps failure mode fall
-      // through, and the final pinned-bytes resolver boots the worker.
-      const ptKps = new window.AnonRpcWorker({
-        address: cfg.ptKpsAddress,
-        preExisting: { rpcProvider: provider },
-      });
-      await ptKps.ready;
-      const rk = await ptKps.fetch(`${cfg.origin}/hello`);
-      const ptKpsBody = await rk.text();
-      ptKps.close();
-
-      // Only failing kps resolvers: ready must reject (with the per-resolver
-      // diagnostics), not hang.
-      const ptKpsBad = new window.AnonRpcWorker({
-        address: cfg.ptKpsBadAddress,
-        preExisting: { rpcProvider: provider },
-      });
-      let kpsBadBootError = "";
-      try {
-        await ptKpsBad.ready;
-      } catch (e) {
-        kpsBadBootError = String(e?.message ?? e);
-      }
-      ptKpsBad.close();
-
-      // §7 signalFailed: ready rejects with the structured reason; the
-      // worker's follow-up signalReady() is ignored (failure is final).
-      const failing = new window.AnonRpcWorker({
-        address: cfg.failAddress,
-        preExisting: { rpcProvider: provider },
-      });
-      let signalFailedError = null;
-      try {
-        await failing.ready;
-      } catch (e) {
-        signalFailedError = { name: e?.name, code: e?.code, message: e?.message };
-      }
-      failing.close();
-
-      // §4.2 content coding: bundle served as Content-Encoding: gzip.
-      const ptKpsGz = new window.AnonRpcWorker({
-        address: cfg.ptKpsGzAddress,
-        preExisting: { rpcProvider: provider },
-      });
-      await ptKpsGz.ready;
-      const rgz = await ptKpsGz.fetch(`${cfg.origin}/hello`);
-      const ptKpsGzBody = await rgz.text();
-      ptKpsGz.close();
-
-      // A multi-argument entry, to show args cross as a LIST rather than a
-      // pre-joined string: the worker logs ("routing over kps to", addr).
-      let kpsLog = null;
-      for (let i = 0; i < 20 && !kpsLog; i++) {
-        const e = await takeLog(2000);
-        if (!e) break;
-        if (e.args.length > 1) kpsLog = { level: e.level, args: e.args.map(String) };
-      }
-
-      return {
-        firstLog, kpsLog,
-        sandbox, passthrough, echoed, sentPayload: payload, kpsRemote,
-        echoedReq, echoedStream, abortName, afterAbort, callCount, configEcho,
-        ptBody, ptCountHeader, ptKpsBody, kpsBadBootError, ptKpsGzBody, signalFailedError,
-      };
-    },
-    evalCfg,
-  );
-
-  // assertions
-  check("iframe sandbox is allow-scripts only (§6)", result.sandbox, "allow-scripts");
-  check(
-    "acceptLog delivers a line logged before anyone was listening (§13.1)",
-    JSON.stringify(result.firstLog),
-    JSON.stringify({ level: "info", args: ["test-worker starting"] }),
-  );
-  check(
-    "log args cross as a list, with the level intact (§13.1)",
-    JSON.stringify(result.kpsLog?.args?.[0]) + "/" + result.kpsLog?.level,
-    JSON.stringify("routing over kps to") + "/debug",
-  );
-  check("plain fetch passthrough body", result.passthrough, `hello from ${origin}`);
-  check(
-    "init config delivered to the worker (§7.1)",
-    result.configEcho,
-    '{"network":"e2e","retries":3,"tags":["a","b"]}',
-  );
-  check("kps-routed echo round-trips bytes", result.echoed, result.sentPayload);
-  // Dial side: remoteAddress is the dialed endpoint (SPEC §10.1, KPS 0.2.x).
-  check(
-    "worker observes conn.remoteAddress (§10.1)",
-    result.kpsRemote,
-    kpsAddr.split(":").slice(0, 2).join(":"),
-  );
-  check("Request-object POST body honored (§5)", result.echoedReq, "via-request-object");
-  check("ReadableStream body transfers across the boundary", result.echoedStream, "stream-body-via-kps");
-  check("pre-aborted fetch rejects with AbortError", result.abortName, "AbortError");
-  check("fetch after an aborted fetch still works (§8 no-drop)", result.afterAbort, `hello from ${origin}`);
-  // 5 calls were delivered above (the aborted one was withdrawn, never seen).
-  check("worker-persisted call counter (§11 storage)", result.callCount, "5");
-  check("minimal passthrough-worker template serves fetch", result.ptBody, `hello from ${origin}`);
-  check("minimal template adds no extra headers", result.ptCountHeader, null);
-  check(
-    "bundle resolved over a kps resolver, unrecognized entry ignored (§4.1–4.2)",
-    result.ptKpsBody,
-    `hello from ${origin}`,
-  );
-  // The real @kpstreams/server saw each failure-mode route, in resolver-list
-  // order, before the pinned bytes were accepted (§4.2 fall-through) — plus
-  // the negative boot's lone /missing.js attempt.
-  check(
-    "every §4.2 failure mode was attempted in order against the kps server",
-    kpsBundleRequests.join(" "),
-    "/missing.js /redirect.js /chunked.js /tampered.js /badcoding.js /w.js /missing.js /gzip.js",
-  );
-  if (!/no resolver yielded bytes matching workerHash/.test(result.kpsBadBootError)) {
-    fail(`kps-only failing resolvers: expected a diagnostic boot rejection, got: ${result.kpsBadBootError}`);
+    await browser.close();
   }
-  console.log("  ✓ boot rejects with diagnostics when every kps resolver fails");
-  check(
-    "gzip-encoded bundle advertised, decoded, and verified (§4.2)",
-    result.ptKpsGzBody,
-    `hello from ${origin}`,
-  );
-  check(
-    "signalFailed rejects ready with the structured reason; late signalReady ignored (§7)",
-    JSON.stringify(result.signalFailedError),
-    JSON.stringify({ name: "WorkerFailedError", code: "e2e-refuse", message: "deliberately failing" }),
-  );
 
-  // Reload the page and start a fresh worker: the counter must continue —
-  // this is what proves the store is IndexedDB, not per-page memory.
-  await page.reload();
-  await page.waitForFunction(() => "AnonRpcWorker" in window, null, { timeout: 5000 });
-  const afterReload = await page.evaluate(async (cfg) => {
-    const provider = {
-      request: async ({ method, params }) => {
-        if (method !== "eth_call") throw new Error(`unexpected method ${method}`);
-        const ret = cfg.ethCallMap[params[0].to]?.[params[0].data.slice(0, 10)];
-        if (!ret) throw new Error("no mock eth_call");
-        return ret;
-      },
-    };
-    const w = new window.AnonRpcWorker({
-      address: cfg.testAddress,
-      preExisting: { rpcProvider: provider },
-    });
-    await w.ready;
-    const r = await w.fetch(`${cfg.origin}/hello`);
-    const callCount = r.headers.get("x-anon-rpc-call-count");
-    const configEcho = r.headers.get("x-anon-rpc-config");
-    w.close();
-    return { callCount, configEcho };
-  }, evalCfg);
-  check("storage persists across page reloads (IndexedDB, §11)", afterReload.callCount, "6");
-  // This worker was constructed WITHOUT config: §7.1 requires undefined.
-  check("absent config surfaces as undefined (§7.1)", afterReload.configEcho, null);
-
-  console.log("\n✅ all e2e assertions passed");
+  console.log(`\n✅ all e2e assertions passed (${BROWSERS.join(", ")})`);
   cleanup();
   process.exit(0);
 
@@ -491,6 +515,25 @@ async function main() {
 
 const originRef = { value: "" };
 
+/** A headless browser whose WebRTC reaches the KPS peers at PEER_IP. */
+function launch(name) {
+  if (name === "chromium") {
+    return chromium.launch({
+      args: [
+        "--no-sandbox",
+        "--disable-features=WebRtcHideLocalIpsWithMdns",
+        "--force-webrtc-ip-handling-policy=default",
+      ],
+    });
+  }
+  if (name === "firefox") {
+    // Host candidates as addresses rather than mDNS names, as Chromium's flags
+    // above arrange.
+    return firefox.launch({ firefoxUserPrefs: { "media.peerconnection.ice.obfuscate_host_addresses": false } });
+  }
+  throw new Error(`unknown browser ${name}`);
+}
+
 function check(label, actual, expected) {
   if (actual !== expected) fail(`${label}\n   expected: ${JSON.stringify(expected)}\n   actual:   ${JSON.stringify(actual)}`);
   console.log(`  ✓ ${label}`);
@@ -508,161 +551,6 @@ function run(cmd, args, opts) {
     const p = spawn(cmd, args, { stdio: "inherit", ...opts });
     p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`))));
   });
-}
-
-// In-process kps echo peer via the published @kpstreams/server package —
-// mirrors the Go demo server's behaviour: echo every stream's bytes back
-// until the peer finishes its write half, then close.
-async function startKpsServer() {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const listener = await listen({
-    port,
-    address: "127.0.0.1",
-    certPath: `${HERE}.tmp-kps.cert`,
-    keyPath: `${HERE}.tmp-kps.key`,
-  });
-  cleanups.push(() => void listener.close());
-
-  (async () => {
-    for (;;) {
-      let conn;
-      try {
-        conn = await listener.accept();
-      } catch {
-        return; // listener closed
-      }
-      (async () => {
-        for (;;) {
-          let stream;
-          try {
-            stream = await conn.acceptStream();
-          } catch {
-            return; // connection closed
-          }
-          echoStream(stream).catch(() => {});
-        }
-      })();
-    }
-  })();
-
-  return listener.address("127.0.0.1");
-}
-
-// A KPS listener speaking the §4.2 bundle-fetch exchange: one GET per stream,
-// request read to EOF, response headers + bytes written, then closeWrite.
-// Routes cover every §4.2 failure mode so the harness's fall-through can be
-// proven against a real server:
-//   /w.js        → 200 + the pinned bytes
-//   /tampered.js → 200 + DIFFERENT bytes (harness must reject the hash)
-//   /missing.js  → 404 (non-200 fails the resolver)
-//   /chunked.js  → 200 + Transfer-Encoding header + the PINNED bytes — only
-//                  the §4.2 abandon rule stops this one from succeeding
-//   /redirect.js → 301 + Location (redirects must never be followed)
-//   /badcoding.js→ 200 + an UNADVERTISED Content-Encoding + the pinned bytes
-//                  (§4.2: only advertised codings may be used)
-//   /gzip.js     → 200 + Content-Encoding: gzip + gzipped pinned bytes; 500
-//                  unless the request advertised gzip in Accept-Encoding
-// Requests are recorded (in order) for the caller to assert on.
-async function startKpsBundleServer(bundleBytes) {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const listener = await listen({
-    port,
-    address: "127.0.0.1",
-    certPath: `${HERE}.tmp-kps-bundle.cert`,
-    keyPath: `${HERE}.tmp-kps-bundle.key`,
-  });
-  cleanups.push(() => void listener.close());
-
-  (async () => {
-    for (;;) {
-      let conn;
-      try {
-        conn = await listener.accept();
-      } catch {
-        return; // listener closed
-      }
-      (async () => {
-        for (;;) {
-          let stream;
-          try {
-            stream = await conn.acceptStream();
-          } catch {
-            return; // connection closed
-          }
-          serveBundle(stream).catch(() => {});
-        }
-      })();
-    }
-  })();
-
-  const requests = [];
-
-  async function serveBundle(stream) {
-    const reader = stream.readable.getReader();
-    const chunks = [];
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-    }
-    const req = Buffer.concat(chunks).toString("utf8");
-    console.log(`  [kps-bundle] ${req.split("\r\n")[0]}`);
-    const m = /^GET (\S+) HTTP\/1\.1\r\n/.exec(req);
-    const hasHost = /\r\nHost: \S+/i.test(req);
-    const path = m && hasHost ? m[1] : null;
-    if (path) requests.push(path);
-
-    const writer = stream.writable.getWriter();
-    const send = (head, body = Buffer.alloc(0)) =>
-      writer.write(Buffer.from(head)).then(() => (body.length ? writer.write(body) : undefined));
-
-    if (path === "/w.js") {
-      await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: ${bundleBytes.length}\r\n\r\n`, bundleBytes);
-    } else if (path === "/gzip.js") {
-      // §4.2: a server may only use a coding the request advertised — enforce
-      // that here so the e2e also proves the harness SENT Accept-Encoding.
-      const advertised = /\r\nAccept-Encoding: ([^\r]*)/i.exec(req)?.[1] ?? "";
-      if (!advertised.split(/,\s*/).includes("gzip")) {
-        await send("HTTP/1.1 500 Internal Server Error\r\n\r\n", Buffer.from("gzip not advertised"));
-      } else {
-        const gz = gzipSync(bundleBytes);
-        await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Encoding: gzip\r\nContent-Length: ${gz.length}\r\n\r\n`, gz);
-      }
-    } else if (path === "/badcoding.js") {
-      await send(`HTTP/1.1 200 OK\r\nContent-Encoding: x-magic\r\n\r\n`, bundleBytes);
-    } else if (path === "/tampered.js") {
-      const evil = Buffer.concat([Buffer.from("//evil\n"), bundleBytes]);
-      await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\n\r\n`, evil);
-    } else if (path === "/chunked.js") {
-      // The PINNED bytes behind a forbidden header: a lenient client would
-      // succeed here, so only the §4.2 abandon rule makes this entry fail.
-      await send(`HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n`, bundleBytes);
-    } else if (path === "/redirect.js") {
-      await send(`HTTP/1.1 301 Moved Permanently\r\nLocation: https://elsewhere.test/w.js\r\n\r\n`);
-    } else {
-      await send("HTTP/1.1 404 Not Found\r\n\r\n", Buffer.from("nope"));
-    }
-    await writer.close(); // EOF terminates the body (§4.2)
-    await stream.close().catch(() => {});
-  }
-
-  return { addr: listener.address("127.0.0.1"), requests };
-}
-
-async function echoStream(stream) {
-  console.log("  [kps] new stream");
-  const reader = stream.readable.getReader();
-  const writer = stream.writable.getWriter();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      await writer.write(value);
-    }
-    await writer.close(); // FIN: peer observes EOF after the echoed bytes
-  } finally {
-    await stream.close().catch(() => {});
-  }
 }
 
 main().catch((e) => fail(e.stack || String(e)));

@@ -7,6 +7,7 @@ import {
   parseKpsHttpResponse,
   ambientCodings,
   decodeBody,
+  fetchBundleOverKps,
 } from "../src/host/kps-http.js";
 
 const enc = new TextEncoder();
@@ -95,4 +96,18 @@ test("decodeBody enforces the cap on DECODED bytes (zip bomb, §4.2)", async () 
 
 test("decodeBody rejects undecodable codings", async () => {
   await assert.rejects(decodeBody("x-magic", new Uint8Array([1]), 1024), /undecodable/);
+});
+
+test("fetchBundleOverKps without a signal fails a dial without an unhandled rejection", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const open = () => Promise.reject(new Error("kps: dial failed"));
+    await assert.rejects(fetchBundleOverKps("kps:test", "/", 1, undefined, open), /dial failed/);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });

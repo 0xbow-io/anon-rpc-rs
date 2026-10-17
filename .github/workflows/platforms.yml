@@ -79,18 +79,41 @@ jobs:
       # extension e2e all drive it. That last one needs the FULL chromium build
       # rather than playwright's default chromium-headless-shell, which has no
       # extension support — installing "chromium" brings both.
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox
+
+      # Firefox for the browser-extension Firefox e2e. Playwright's Firefox
+      # cannot load extensions, so it is a real Firefox driven through the
+      # geckodriver the runner image provides.
+      - uses: browser-actions/setup-firefox@v1.7.2
+        with:
+          firefox-version: latest
+      - run: |
+          echo "FIREFOX_BIN=$(command -v firefox)" >> "$GITHUB_ENV"
+          echo "GECKODRIVER=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
 
       # Workspace tests: browser-harness unit suite (node --test), the
-      # browser-extension e2e and the demo-extension test (both load a real
-      # unpacked MV3 extension into Chromium), and the site smoke test
-      # (built demo bundle driven against anvil).
+      # browser-extension e2es (a real unpacked MV3 extension in Chromium, and
+      # a temporary add-on in Firefox), the demo-extension test, and the site
+      # smoke test (built demo bundle driven against anvil).
       - run: npm test
 
-      # Browser e2e: builds all workspaces, boots the in-process kps echo
-      # peer (@kpstreams/server), and drives headless Chromium — including
-      # real WebRTC to 127.0.0.1 and IndexedDB persistence across reloads.
+      # The browser harness's lifecycle in real engines: what close() and a
+      # fatal failure leave behind in the page and on the network.
+      - run: npm --prefix browser-harness run test:browser
+        env:
+          BROWSERS: chromium,firefox
+
+      # Browser e2e: builds all workspaces, boots the in-process kps peers
+      # (@kpstreams/server), and drives headless Chromium and Firefox,
+      # including real WebRTC to the peers and IndexedDB persistence across
+      # reloads.
       - run: npm run test:e2e
+
+      # The native packages' KPS client (Rust, quinn) against the same peers'
+      # QUIC (quiche through @infisical/quic, which builds for Linux only):
+      # streams, datagrams, a pin mismatch, and every §4.2 bundle route.
+      - run: cargo test -p anon-rpc --lib kps_interop -- --ignored
+        working-directory: .
 
   node:
     if: inputs.node

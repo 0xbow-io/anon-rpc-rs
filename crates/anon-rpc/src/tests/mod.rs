@@ -5,6 +5,7 @@
 mod alloy;
 mod fetch;
 mod kps;
+mod kps_interop;
 mod lifecycle;
 mod redirect;
 mod specifier;
