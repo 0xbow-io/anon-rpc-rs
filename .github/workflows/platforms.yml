@@ -103,9 +103,10 @@ jobs:
         env:
           BROWSERS: chromium,firefox
 
-      # Browser e2e: builds all workspaces, boots the in-process kps echo
-      # peer (@kpstreams/server), and drives headless Chromium — including
-      # real WebRTC to 127.0.0.1 and IndexedDB persistence across reloads.
+      # Browser e2e: builds all workspaces, boots the in-process kps peers
+      # (@kpstreams/server), and drives headless Chromium and Firefox,
+      # including real WebRTC to the peers and IndexedDB persistence across
+      # reloads.
       - run: npm run test:e2e
 
   node:

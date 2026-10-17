@@ -88,8 +88,8 @@ the worker never needs WebRTC itself: the harness owns the transport.
 - [Foundry](https://getfoundry.sh)'s `anvil` and the Rust toolchain only for
   the site smoke test, which deploys a specifier on a local chain with
   `anon-rpc-specifier`; it skips when `anvil` is absent.
-- Playwright's Chromium for the browser tests: run
-  `npx playwright install --with-deps chromium` once.
+- Playwright's Chromium and Firefox for the browser tests: run
+  `npx playwright install --with-deps chromium firefox` once.
 
 Run the commands on this page from the `impl/` directory unless a step names another directory.
 
@@ -110,16 +110,10 @@ npm run test:e2e
 - `npm test` runs each workspace's tests: the browser harness's unit tests
   (`node --test`), the Chromium tests of the browser extension harness and the
   demo extension, and the site smoke test.
-- `npm run test:e2e` builds every workspace, starts the in-process KPS echo
-  peer, and drives headless Chromium.
+- `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
+  and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
 
-The KPS echo peer's QUIC library, `@infisical/quic`, publishes native builds for Linux (x64 and arm64) only, so on macOS or Windows run the end-to-end test against the committed tree in a Linux container, from the repository root:
-
-```sh
-git archive HEAD | docker run --rm -i -w /work node:24-bookworm \
-  bash -c 'tar -x && cd impl && npm ci &&
-    npx playwright install --with-deps chromium && npm run test:e2e'
-```
+The KPS peers are `@kpstreams/server`'s WebRTC answerer on its own port ([`test/kps-peer.mjs`](test/kps-peer.mjs)), which is all a browser dials, so the test runs on any OS. The package's `listen` is not used: its single-port relay, which shares the port with QUIC, reports its own loopback socket to each client as the client's address, and Firefox cannot connect through it. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 
 The end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) asserts, among other checks, that:
 
