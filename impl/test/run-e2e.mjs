@@ -14,7 +14,6 @@
 // Run: npm run test:e2e
 
 import { spawn } from "node:child_process";
-import { gzipSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -23,7 +22,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, firefox } from "playwright";
 import { build as esbuild } from "esbuild";
-import { listen } from "./kps-peer.mjs";
+import { startBundlePeer, startEchoPeer } from "./kps-peer.mjs";
 
 // BROWSERS (default "chromium,firefox") is comma-separated.
 const BROWSERS = (process.env.BROWSERS ?? "chromium,firefox").split(",").map((b) => b.trim()).filter(Boolean);
@@ -123,9 +122,24 @@ async function main() {
   );
 
   // 3. kps echo server + a kps bundle server speaking the §4.2 GET exchange
-  const kpsAddr = await startKpsServer();
+  // A browser dials WebRTC only, so the peers serve QUIC only where it loads.
+  const echoPeer = await startEchoPeer({
+    ip: PEER_IP,
+    certPath: `${HERE}.tmp-kps.cert`,
+    keyPath: `${HERE}.tmp-kps.key`,
+    quic: "if-available",
+  });
+  cleanups.push(() => void echoPeer.close());
+  const kpsAddr = echoPeer.addr;
   console.log(`kps echo server: ${kpsAddr}`);
-  const { addr: kpsBundleAddr, requests: kpsBundleRequests } = await startKpsBundleServer(ptWorkerBytes);
+  const bundlePeer = await startBundlePeer(ptWorkerBytes, {
+    ip: PEER_IP,
+    certPath: `${HERE}.tmp-kps-bundle.cert`,
+    keyPath: `${HERE}.tmp-kps-bundle.key`,
+    quic: "if-available",
+  });
+  cleanups.push(() => void bundlePeer.close());
+  const { addr: kpsBundleAddr, requests: kpsBundleRequests } = bundlePeer;
   console.log(`kps bundle server: ${kpsBundleAddr}`);
 
   // 4. http server
@@ -539,161 +553,6 @@ function run(cmd, args, opts) {
     const p = spawn(cmd, args, { stdio: "inherit", ...opts });
     p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`))));
   });
-}
-
-// In-process kps echo peer on @kpstreams/server —
-// mirrors the Go demo server's behaviour: echo every stream's bytes back
-// until the peer finishes its write half, then close.
-async function startKpsServer() {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const listener = await listen({
-    port,
-    address: PEER_IP,
-    certPath: `${HERE}.tmp-kps.cert`,
-    keyPath: `${HERE}.tmp-kps.key`,
-  });
-  cleanups.push(() => void listener.close());
-
-  (async () => {
-    for (;;) {
-      let conn;
-      try {
-        conn = await listener.accept();
-      } catch {
-        return; // listener closed
-      }
-      (async () => {
-        for (;;) {
-          let stream;
-          try {
-            stream = await conn.acceptStream();
-          } catch {
-            return; // connection closed
-          }
-          echoStream(stream).catch(() => {});
-        }
-      })();
-    }
-  })();
-
-  return listener.address(PEER_IP);
-}
-
-// A KPS listener speaking the §4.2 bundle-fetch exchange: one GET per stream,
-// request read to EOF, response headers + bytes written, then closeWrite.
-// Routes cover every §4.2 failure mode so the harness's fall-through can be
-// proven against a real server:
-//   /w.js        → 200 + the pinned bytes
-//   /tampered.js → 200 + DIFFERENT bytes (harness must reject the hash)
-//   /missing.js  → 404 (non-200 fails the resolver)
-//   /chunked.js  → 200 + Transfer-Encoding header + the PINNED bytes — only
-//                  the §4.2 abandon rule stops this one from succeeding
-//   /redirect.js → 301 + Location (redirects must never be followed)
-//   /badcoding.js→ 200 + an UNADVERTISED Content-Encoding + the pinned bytes
-//                  (§4.2: only advertised codings may be used)
-//   /gzip.js     → 200 + Content-Encoding: gzip + gzipped pinned bytes; 500
-//                  unless the request advertised gzip in Accept-Encoding
-// Requests are recorded (in order) for the caller to assert on.
-async function startKpsBundleServer(bundleBytes) {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const listener = await listen({
-    port,
-    address: PEER_IP,
-    certPath: `${HERE}.tmp-kps-bundle.cert`,
-    keyPath: `${HERE}.tmp-kps-bundle.key`,
-  });
-  cleanups.push(() => void listener.close());
-
-  (async () => {
-    for (;;) {
-      let conn;
-      try {
-        conn = await listener.accept();
-      } catch {
-        return; // listener closed
-      }
-      (async () => {
-        for (;;) {
-          let stream;
-          try {
-            stream = await conn.acceptStream();
-          } catch {
-            return; // connection closed
-          }
-          serveBundle(stream).catch(() => {});
-        }
-      })();
-    }
-  })();
-
-  const requests = [];
-
-  async function serveBundle(stream) {
-    const reader = stream.readable.getReader();
-    const chunks = [];
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-    }
-    const req = Buffer.concat(chunks).toString("utf8");
-    console.log(`  [kps-bundle] ${req.split("\r\n")[0]}`);
-    const m = /^GET (\S+) HTTP\/1\.1\r\n/.exec(req);
-    const hasHost = /\r\nHost: \S+/i.test(req);
-    const path = m && hasHost ? m[1] : null;
-    if (path) requests.push(path);
-
-    const writer = stream.writable.getWriter();
-    const send = (head, body = Buffer.alloc(0)) =>
-      writer.write(Buffer.from(head)).then(() => (body.length ? writer.write(body) : undefined));
-
-    if (path === "/w.js") {
-      await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: ${bundleBytes.length}\r\n\r\n`, bundleBytes);
-    } else if (path === "/gzip.js") {
-      // §4.2: a server may only use a coding the request advertised — enforce
-      // that here so the e2e also proves the harness SENT Accept-Encoding.
-      const advertised = /\r\nAccept-Encoding: ([^\r]*)/i.exec(req)?.[1] ?? "";
-      if (!advertised.split(/,\s*/).includes("gzip")) {
-        await send("HTTP/1.1 500 Internal Server Error\r\n\r\n", Buffer.from("gzip not advertised"));
-      } else {
-        const gz = gzipSync(bundleBytes);
-        await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Encoding: gzip\r\nContent-Length: ${gz.length}\r\n\r\n`, gz);
-      }
-    } else if (path === "/badcoding.js") {
-      await send(`HTTP/1.1 200 OK\r\nContent-Encoding: x-magic\r\n\r\n`, bundleBytes);
-    } else if (path === "/tampered.js") {
-      const evil = Buffer.concat([Buffer.from("//evil\n"), bundleBytes]);
-      await send(`HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\n\r\n`, evil);
-    } else if (path === "/chunked.js") {
-      // The PINNED bytes behind a forbidden header: a lenient client would
-      // succeed here, so only the §4.2 abandon rule makes this entry fail.
-      await send(`HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n`, bundleBytes);
-    } else if (path === "/redirect.js") {
-      await send(`HTTP/1.1 301 Moved Permanently\r\nLocation: https://elsewhere.test/w.js\r\n\r\n`);
-    } else {
-      await send("HTTP/1.1 404 Not Found\r\n\r\n", Buffer.from("nope"));
-    }
-    await writer.close(); // EOF terminates the body (§4.2)
-    await stream.close().catch(() => {});
-  }
-
-  return { addr: listener.address(PEER_IP), requests };
-}
-
-async function echoStream(stream) {
-  console.log("  [kps] new stream");
-  const reader = stream.readable.getReader();
-  const writer = stream.writable.getWriter();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      await writer.write(value);
-    }
-    await writer.close(); // FIN: peer observes EOF after the echoed bytes
-  } finally {
-    await stream.close().catch(() => {});
-  }
 }
 
 main().catch((e) => fail(e.stack || String(e)));
