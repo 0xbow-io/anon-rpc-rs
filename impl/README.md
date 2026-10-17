@@ -58,7 +58,8 @@ The capability port carries a small request/response + event RPC
 bytes, for KPS streams and streamed call bodies, cross through the stream relay
 ([browser-harness/src/stream-relay.ts](browser-harness/src/stream-relay.ts)):
 the side holding a stream answers the other side's reads and writes, one chunk
-per call, so backpressure reaches the real stream; Safari before 27 cannot
+per call, with a few reads kept in flight (about 1 MiB) for a relayed
+readable, so backpressure reaches the real stream; Safari before 27 cannot
 transfer a stream over the `MessagePort` at all. Lifecycle calls (`closeWrite`,
 `cancelRead`, …) round-trip as RPC. This is why the worker never needs WebRTC
 itself: the harness owns the transport.
@@ -69,7 +70,7 @@ itself: the harness owns the transport.
 | --- | --- |
 | [`browser-harness/src/spec-types.ts`](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13): re-exports [`host-types.ts`](browser-harness/src/host-types.ts) and [`worker-types.ts`](browser-harness/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
 | [`browser-harness/src/protocol.ts`](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
-| [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, with backpressure |
+| [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, read ahead within a bounded window, with backpressure |
 | [`browser-harness/src/protocol-wire.ts`](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [`browser-harness/src/host/AnonRpcWorker.ts`](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
 | [`browser-harness/src/host/specifier.ts`](browser-harness/src/host/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify |
@@ -116,6 +117,13 @@ npm run test:e2e
   demo extension, and the site smoke test.
 - `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
   and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
+
+`npm --prefix browser-harness run bench:browser`, after a build, measures
+stream throughput through the sandbox: a streamed response body in Chromium,
+Firefox, and WebKit, and a KPS echo in Chromium. It prints MB/s and has no
+pass or fail; the header of
+[`browser-harness/test/throughput.browser.mjs`](browser-harness/test/throughput.browser.mjs)
+lists the variables that size the runs.
 
 The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay; elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 

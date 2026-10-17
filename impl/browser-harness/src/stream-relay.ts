@@ -3,13 +3,15 @@
 // No stream object crosses the port: Safari before 27 throws DataCloneError on
 // transferring a ReadableStream or a WritableStream. The side that holds a
 // stream keeps it and answers reads and writes for it; the other side gets a
-// stand-in stream that makes those calls. A read pulls one chunk and a write
-// waits for the holder to accept it, so backpressure still reaches the real
-// stream, and cancel, close and abort cross with their reason. The holder
-// forgets a stream once it ends, once the other side's stand-in for it is
+// stand-in stream that makes those calls. A read pulls one chunk, a stand-in
+// readable reads at most a few chunks ahead of its reader, and a write waits
+// for the holder to accept it, so backpressure still reaches the real stream,
+// and cancel, close and abort cross with their reason. The holder forgets a
+// stream once it ends, once the other side's stand-in for it is
 // garbage-collected, or once the port closes, so it keeps the stream exactly
-// as long as the other side can still use it. The native harness's sandbox relays its streams the same
-// way.
+// as long as the other side can still use it, and cancels or aborts one it
+// forgets before its end. The native harness's sandbox relays its streams the
+// same way.
 
 import type { PortRpc } from "./protocol.js";
 
@@ -40,16 +42,35 @@ function ownBytes(chunk: unknown): Uint8Array {
   throw new TypeError("a byte stream chunk must be a Uint8Array");
 }
 
+// How far a stand-in readable reads ahead of its reader. Each read is a round
+// trip over the port, and with one at a time the port sits idle while every
+// reply crosses, which more than halves throughput. A stand-in asks for
+// another chunk while the reads already in flight, judged by the last chunk's
+// size, bring at most READ_AHEAD_BYTES, and keeps at most READ_AHEAD_MAX of
+// them in flight.
+const READ_AHEAD_BYTES = 1 << 20;
+const READ_AHEAD_MAX = 16;
+
+type RelayRead = { done?: true; chunk?: Uint8Array };
+
 class StreamRelay {
   #rpc: PortRpc;
   #nextId = 1;
   #readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
   #writers = new Map<number, WritableStreamDefaultWriter<Uint8Array>>();
+  // Keyed on a stand-in's underlying source or sink, not on the stream: the
+  // stream keeps it for as long as it can still call it, while Chromium and
+  // WebKit may collect a stream's JS object whose native stream is still being
+  // read through a reader.
   #collected = new FinalizationRegistry<number>((id) => this.#rpc.emit("relay.drop", { id }));
 
   constructor(rpc: PortRpc) {
     this.#rpc = rpc;
+    // Nothing on the other side can use the stream any more, so it is ended
+    // as dispose() ends it: the source stops producing, the sink is reset.
     rpc.onEvent("relay.drop", ({ id }: { id: number }) => {
+      void this.#readers.get(id)?.cancel().catch(() => {});
+      void this.#writers.get(id)?.abort().catch(() => {});
       this.#readers.delete(id);
       this.#writers.delete(id);
     });
@@ -126,31 +147,44 @@ class StreamRelay {
   /** The peer's readable stream `ref`, read through the port. */
   readable({ relay: id }: StreamRef): ReadableStream<Uint8Array> {
     const rpc = this.#rpc;
-    const stream = new ReadableStream<Uint8Array>({
+    // Reads asked of the holder and not yet taken, oldest first. Once the
+    // stream ends, the rest are left unread.
+    const reads: Promise<RelayRead>[] = [];
+    // Taken as large until a chunk shows otherwise, so a first read asks for
+    // little.
+    let chunkSize = READ_AHEAD_BYTES;
+    const source: UnderlyingDefaultSource<Uint8Array> = {
       async pull(controller) {
-        const r = await rpc.call<{ done?: true; chunk?: Uint8Array }>("relay.read", { id });
-        if (r.done) controller.close();
-        else controller.enqueue(r.chunk!);
+        while (reads.length < READ_AHEAD_MAX && reads.length * chunkSize <= READ_AHEAD_BYTES) {
+          const read = rpc.call<RelayRead>("relay.read", { id });
+          read.catch(() => {});
+          reads.push(read);
+        }
+        const r = await reads.shift()!;
+        if (r.done) return controller.close();
+        chunkSize = r.chunk!.byteLength;
+        controller.enqueue(r.chunk!);
       },
       cancel: (reason) => rpc.call<void>("relay.cancel", { id, reason: wireReason(reason) }),
-    });
-    this.#collected.register(stream, id);
-    return stream;
+    };
+    this.#collected.register(source, id);
+    // No queue of its own: the reads in flight are the stand-in's buffer.
+    return new ReadableStream<Uint8Array>(source, { highWaterMark: 0 });
   }
 
   /** The peer's writable stream `ref`, written through the port. */
   writable({ relay: id }: StreamRef): WritableStream<Uint8Array> {
     const rpc = this.#rpc;
-    const stream = new WritableStream<Uint8Array>({
+    const sink: UnderlyingSink<Uint8Array> = {
       write(chunk) {
         const bytes = ownBytes(chunk);
         return rpc.call<void>("relay.write", { id, chunk: bytes }, { transfer: [bytes.buffer as ArrayBuffer] });
       },
       close: () => rpc.call<void>("relay.close", { id }),
       abort: (reason) => rpc.call<void>("relay.abort", { id, reason: wireReason(reason) }),
-    });
-    this.#collected.register(stream, id);
-    return stream;
+    };
+    this.#collected.register(sink, id);
+    return new WritableStream<Uint8Array>(sink);
   }
 }
 

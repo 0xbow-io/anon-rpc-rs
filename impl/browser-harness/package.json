@@ -45,6 +45,7 @@
     "test": "node check-spec-version.mjs && node test/run.mjs",
     "test:browser": "node test/lifecycle.browser.mjs",
     "test:live": "node test/live.browser.mjs",
+    "bench:browser": "node test/throughput.browser.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

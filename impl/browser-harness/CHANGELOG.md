@@ -84,8 +84,12 @@ Implements spec 0.3.2 (unchanged).
   `postMessage`, so every KPS stream, and every streamed request or response
   body, failed to cross into the sandbox: Nox and tor-js never became ready.
   Stream bytes now cross as messages, a chunk per call with backpressure
-  kept, in every browser. The README states the browser floor (Chrome 100,
-  Firefox 100, Safari 15.4) and the versions tested.
+  kept, in every browser. A relayed stream reads up to 16 chunks ahead of
+  its reader, fewer for chunks over 64 KB (about 1 MiB, judged by the last
+  chunk), so a streamed response body arrives faster than a transferred
+  stream did: at 64 KB chunks, about 2.5 times as fast in Firefox and 7 times
+  in WebKit. The README states the browser floor (Chrome 100, Firefox 100,
+  Safari 15.4) and the versions tested.
 - **Fixed: worker logs echoed to the console describe bytes at any depth.**
   Only a top-level `Uint8Array` was shown as `<n bytes>`; bytes inside an
   array or object were printed (§14).
