@@ -6,7 +6,9 @@
 // For each worker: a bootstrap RPC on the other chain is refused before any
 // specifier read; the right one boots the worker; a mainnet call goes through
 // it; and the address an echo service sees through it differs from this
-// machine's. tor-js uses the demonstration gateway from adopters.json5 unless
+// machine's. Then the first worker is kept open and polled every 5 s for
+// 45 s (POLL_SECONDS), past Firefox's 30 s idle limit for an event page.
+// tor-js uses the demonstration gateway from adopters.json5 unless
 // TOR_GATEWAY names another.
 //
 // Run: npm run test:live (after npm run build), with FIREFOX_BIN and
@@ -39,12 +41,14 @@ const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ether
 const CHAIN = { passthrough: 1, "tor-js": 1, nym: 1, nox: 11155111 };
 const ECHO = "https://api.ipify.org?format=json";
 const BOOT_LIMIT_MS = 240_000;
-// Firefox suspends an event page 30 s after its last extension event, and a
-// worker's network traffic is not one, so a run that boots several workers
-// would be cut off partway (the page reports "suspended" when it is). The test
-// raises the limit to see each worker through; IDLE_TIMEOUT_MS=30000 restores
-// Firefox's default.
-const IDLE_TIMEOUT_MS = Number(process.env.IDLE_TIMEOUT_MS ?? 900_000);
+// After the cases, the first worker is kept open and polled every 5 s for this
+// long, past Firefox's idle limit (POLL_SECONDS=0 skips it).
+const POLL_MS = Number(process.env.POLL_SECONDS ?? 45) * 1000;
+// Firefox suspends an event page 30 s after its last extension event; the
+// harness keeps the page loaded while a worker boots or awaits a response, and
+// the run fails if the page reports "suspended". IDLE_TIMEOUT_MS overrides
+// Firefox's limit.
+const IDLE_TIMEOUT_MS = process.env.IDLE_TIMEOUT_MS && Number(process.env.IDLE_TIMEOUT_MS);
 
 const adopters = await readFile(resolve(PKG, "../../adopters.json5"), "utf8");
 const demoGateway = adopters.match(/gateways: \["([^"]+)"\]/)?.[1];
@@ -129,6 +133,7 @@ await build({
     __MAINNET__: JSON.stringify(RPC[1]),
     __ECHO__: JSON.stringify(ECHO),
     __BOOT_LIMIT_MS__: String(BOOT_LIMIT_MS),
+    __POLL_MS__: String(POLL_MS),
   },
 });
 await cp(resolve(PKG, "example-firefox/background.html"), resolve(extDir, "background.html"));
@@ -169,7 +174,7 @@ const session = await webdriver("POST", "/session", {
       "moz:firefoxOptions": {
         binary: FIREFOX_BIN,
         args: ["-headless"],
-        prefs: { "extensions.background.idle.timeout": IDLE_TIMEOUT_MS },
+        ...(IDLE_TIMEOUT_MS ? { prefs: { "extensions.background.idle.timeout": IDLE_TIMEOUT_MS } } : {}),
       },
     },
   },
@@ -180,7 +185,7 @@ await webdriver("POST", `/session/${session.sessionId}/moz/addon/install`, { pat
 
 for (let i = 0; i < 120 && !reports.started; i++) await sleep(250);
 if (!reports.started) bad("the background page never started");
-const limit = Date.now() + cases.length * (BOOT_LIMIT_MS + 30_000);
+const limit = Date.now() + cases.length * (BOOT_LIMIT_MS + 30_000) + POLL_MS + BOOT_LIMIT_MS;
 while (!reports.done && suspendedAt === undefined && Date.now() < limit) await sleep(500);
 if (suspendedAt !== undefined) bad(`Firefox suspended the event page after ${(suspendedAt / 1000).toFixed(1)} s`);
 else if (!reports.done) bad("the extension did not report every case in time");
@@ -207,6 +212,15 @@ for (const { id } of cases) {
   }
   if (r.framesAfterClose === 0) ok("close() removed the iframe");
   else bad(`${r.framesAfterClose} iframe(s) left after close()`);
+}
+
+if (POLL_MS > 0) {
+  const r = reports.poll;
+  console.log(`\n  polling ${cases[0].id} for ${POLL_MS / 1000} s`);
+  // The point is the span: calls kept coming past Firefox's 30 s idle limit.
+  if (r && !r.error && r.spanMs >= 30_000) {
+    ok(`${r.calls} calls over ${(r.spanMs / 1000).toFixed(0)} s, 5 s apart, with the page still loaded`);
+  } else bad(`polling: ${r ? (r.error ?? `${r.calls} calls over ${r.spanMs} ms`) : "no report"}`);
 }
 
 await cleanup();

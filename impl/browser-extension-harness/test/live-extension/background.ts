@@ -12,6 +12,7 @@ declare const __CASES__: Case[];
 declare const __MAINNET__: string;
 declare const __ECHO__: string;
 declare const __BOOT_LIMIT_MS__: number;
+declare const __POLL_MS__: number;
 
 const provider = (url: string) => ({
   methods: [] as string[],
@@ -90,7 +91,34 @@ async function run(c: Case): Promise<Record<string, unknown>> {
 
 const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
+/**
+ * A wallet's pattern: one worker kept open, a short call every 5 s. Each call
+ * is far shorter than Firefox's 30 s idle limit, and the page must outlive it.
+ */
+async function poll(c: Case): Promise<Record<string, unknown>> {
+  const worker = new AnonRpcWorker(knownWorkerInit(c.id, { rpcProvider: provider(c.bootstrap), config: c.config }));
+  try {
+    await worker.ready;
+    let calls = 0;
+    const first = performance.now();
+    for (const end = first + __POLL_MS__; performance.now() < end; calls++) {
+      const res = await worker.fetch(__MAINNET__, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+      });
+      await res.json();
+      await step(c.id, `poll ${calls + 1}`);
+      await new Promise((r) => setTimeout(r, 5_000));
+    }
+    return { calls, spanMs: Math.round(performance.now() - first) };
+  } finally {
+    worker.close();
+  }
+}
+
 for (const c of __CASES__) {
   await report(c.id, await run(c).catch((e: unknown) => ({ error: describe(e) })));
 }
+if (__POLL_MS__ > 0) await report("poll", await poll(__CASES__[0]).catch((e: unknown) => ({ error: describe(e) })));
 await report("done", true);
