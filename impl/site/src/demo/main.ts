@@ -344,15 +344,20 @@ export function mount(): () => void {
    * started typing meanwhile or, for the bootstrap field, moved to a preset on
    * another chain.
    */
+  const placeholders = new Map<HTMLInputElement, { original: string; probe: number }>();
   async function prefill(input: HTMLInputElement, chainId: number): Promise<void> {
-    const restore = input.placeholder;
+    // Overlapping probes on one field (a preset switch mid-probe) restore the
+    // field's own placeholder, and only the latest probe restores it.
+    const state = placeholders.get(input) ?? { original: input.placeholder, probe: 0 };
+    placeholders.set(input, state);
+    const probe = ++state.probe;
     input.placeholder = `checking public ${CHAINS[chainId].name} RPCs…`;
     try {
       const url = await probeRpc(chainId);
       const stale = input === els.bootstrap && bootstrapChain !== chainId;
       if (url && !input.value && !stale && !signal.aborted) input.value = url;
     } finally {
-      input.placeholder = restore;
+      if (probe === state.probe) input.placeholder = state.original;
     }
   }
 
@@ -360,6 +365,7 @@ export function mount(): () => void {
   function useChain(chainId: number): void {
     if (chainId === bootstrapChain && els.bootstrap.value) return;
     bootstrapChain = chainId;
+    syncCopy();
     els.bootstrap.value = readSaved().bootstraps?.[chainId] ?? "";
     if (!els.bootstrap.value) void prefill(els.bootstrap, chainId);
   }
@@ -434,6 +440,15 @@ export function mount(): () => void {
   els.config.addEventListener("input", () => persist({ config: els.config.value }), { signal });
   els.watch.addEventListener("input", () => persist({ watch: els.watch.value.trim() }), { signal });
 
+  // The watched balance lives on mainnet, so a bootstrap URL for a public
+  // testnet (Nox's Sepolia) does not serve as the worker RPC. A local chain's
+  // does: there the balance is local too.
+  function syncCopy(): void {
+    const chain = bootstrapChain === undefined ? undefined : CHAINS[bootstrapChain];
+    els.copy.disabled = !!chain?.testnet;
+    els.copy.title = chain?.testnet ? `The bootstrap RPC is on ${chain.name}; the worker RPC needs mainnet.` : "";
+  }
+  syncCopy();
   els.copy.addEventListener("click", () => {
     els.workerRpc.value = els.bootstrap.value;
   }, { signal });
