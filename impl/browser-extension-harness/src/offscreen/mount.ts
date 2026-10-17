@@ -326,19 +326,32 @@ function pumpLogs(
 /**
  * A §13 LogArg as a string, because this boundary is JSON (see wire.ts).
  *
- * Bytes are described rather than transcribed: a log line is diagnostics, and
- * a base64'd megabyte helps nobody. Everything else round-trips through JSON,
- * with a fallback for the values that cannot (a cycle, a BigInt).
+ * Bytes are described rather than transcribed, at any depth: a log line is
+ * diagnostics, a base64'd megabyte helps nobody, and §14 notes that log bytes
+ * may be secrets. Everything else round-trips through JSON, a BigInt as its
+ * digits.
  */
 function renderLogArg(a: unknown): string {
   if (typeof a === "string") return a;
-  if (a instanceof Uint8Array) return `<${a.byteLength} bytes>`;
+  if (a instanceof Uint8Array) return describeBytes(a);
   if (a === undefined) return "undefined";
   try {
-    return JSON.stringify(a) ?? String(a);
+    return JSON.stringify(a, jsonLogValue) ?? String(a);
   } catch {
-    return String(a);
+    // A cycle. String() would print an array's nested bytes, so say only what
+    // it was.
+    return Array.isArray(a) ? "[unserializable array]" : String(a);
   }
+}
+
+function jsonLogValue(_key: string, v: unknown): unknown {
+  if (v instanceof Uint8Array) return describeBytes(v);
+  if (typeof v === "bigint") return String(v);
+  return v;
+}
+
+function describeBytes(a: Uint8Array): string {
+  return `<${a.byteLength} bytes>`;
 }
 
 /**

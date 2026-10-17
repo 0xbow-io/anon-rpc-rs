@@ -77,6 +77,9 @@ Implements spec 0.3.2 (unchanged).
   arriving when the caller aborted, or when the worker closed or failed, kept
   the caller waiting on the next chunk. It now errors with the abort reason or
   the failure, and the worker's stream is cancelled (§9.2).
+- **Fixed: worker logs echoed to the console describe bytes at any depth.**
+  Only a top-level `Uint8Array` was shown as `<n bytes>`; bytes inside an
+  array or object were printed (§14).
 - **Fixed: a worker's KPS dial without a signal times out again.** The kps
   client applies its 15-second dial deadline only when the caller passes no
   signal, and the bridge always passed one, so a worker dialling an

@@ -57,8 +57,18 @@ const BUNDLES = {
       }
     })();`,
   // Streams one chunk of each response body and never ends it, pinging when
-  // the body is cancelled.
+  // the body is cancelled; logs bytes nested inside an object and an array,
+  // then an array with a non-function own "map" beside a graph of 2^40 paths
+  // and an object whose own "__proto__" key refers to itself.
   trickle: `anonRpcWorker.signalReady();
+    anonRpcWorker.log.info("nested", { key: new Uint8Array(4) }, [new Uint8Array(2)]);
+    const odd = [new Uint8Array(3)];
+    odd.map = "x";
+    let shared = [new Uint8Array(1)];
+    for (let i = 0; i < 40; i++) shared = [shared, shared];
+    const proto = {};
+    Object.defineProperty(proto, "__proto__", { value: proto, enumerable: true });
+    anonRpcWorker.log.info("shared", odd, shared, proto);
     (async () => {
       for (;;) {
         const call = await anonRpcWorker.acceptCall();
@@ -327,6 +337,28 @@ for (const name of BROWSERS) {
         }
       });
     }
+
+    // Bytes are described at any depth on the console.
+    await scenario(browser, "nested log bytes", async (page) => {
+      const lines = [];
+      page.on("console", async (m) => {
+        if (!m.text().startsWith("[worker]")) return;
+        const args = m.args();
+        // The graph and the __proto__ key are checked by the line arriving at all.
+        const shown = (await args[1].jsonValue()) === "shared" ? args.slice(0, 3) : args;
+        lines.push(JSON.stringify(await Promise.all(shown.map((a) => a.jsonValue()))));
+      });
+      await start(page, "trickle", specifier("trickle", "/bundle/trickle"));
+      await until(() => lines.length > 1, "the worker's log lines");
+      check(
+        lines[0] === JSON.stringify(["[worker]", "nested", { key: "<4 bytes>" }, ["<2 bytes>"]]),
+        `nested bytes are described (${lines[0]})`,
+      );
+      check(
+        lines[1] === JSON.stringify(["[worker]", "shared", ["<3 bytes>"]]),
+        `an odd array, a shared graph and a __proto__ key are described (${lines[1]})`,
+      );
+    });
 
     // Fatal failures tear the sandbox down without a close().
     for (const [id, want] of [

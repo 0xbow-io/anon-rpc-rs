@@ -1,7 +1,8 @@
 // The offscreen document's side (src/offscreen/mount.ts) against a fake
 // browser harness and fake service-worker ports: a call whose body fails
 // partway is still answered, a worker that fails after `ready` is evicted and
-// reported, and a connection that goes takes no log entry with it.
+// reported, a connection that goes takes no log entry with it, and log bytes
+// are described rather than sent.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -146,6 +147,24 @@ test("a connection that goes withdraws its log wait and takes no entry", async (
   await settle();
   assert.equal(worker.logWaiters.length, 0, "the pending acceptLog was withdrawn");
   assert.ok(!sw.received.some((m) => m.t === "failed"), "a connection going is not a worker failure");
+});
+
+test("log bytes are described at any depth", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [worker] = host.workers;
+  worker.readyResolve();
+  await settle();
+  const cyclic = [new Uint8Array(3)];
+  cyclic.push(cyclic);
+  worker.logWaiters.shift().resolve({
+    level: "info",
+    args: [new Uint8Array(8), { key: new Uint8Array(4), n: 10n }, [new Uint8Array(2)], cyclic],
+  });
+  await settle();
+  const log = sw.received.find((m) => m.t === "log");
+  assert.deepEqual(log?.args, ["<8 bytes>", '{"key":"<4 bytes>","n":"10"}', '["<2 bytes>"]', "[unserializable array]"]);
 });
 
 test("a config arrives decoded, and key order does not split the cache", async () => {

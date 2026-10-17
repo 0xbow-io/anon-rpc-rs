@@ -30,6 +30,9 @@ Implements spec 0.3.2 (unchanged).
   cross tagged and arrive as they were, and a value JSON cannot carry (a
   `Date`, a `Map`, a class instance, a cycle) fails `ready` with a `TypeError`.
   An array hole arrives as `undefined`, and a shared value as two copies.
+- **Fixed: offscreen log entries describe bytes at any depth.** Bytes inside
+  an array or object crossed to the service worker as their contents; they now
+  cross as `<n bytes>`, and a `BigInt` as its digits (§14).
 - **Fixed: the offscreen mode handles requests and errors as the in-page mode
   does.** A `Request` input's `signal` and `redirect` are honoured, a stream
   body no longer throws, and headers the `Request` constructor drops (`Cookie`,
