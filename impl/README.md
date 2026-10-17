@@ -58,7 +58,8 @@ The capability port carries a small request/response + event RPC
 bytes, for KPS streams and streamed call bodies, cross through the stream relay
 ([browser-harness/src/stream-relay.ts](browser-harness/src/stream-relay.ts)):
 the side holding a stream answers the other side's reads and writes, one chunk
-per call, so backpressure reaches the real stream; Safari before 27 cannot
+per call, with a few reads kept in flight (about 1 MiB) for a relayed
+readable, so backpressure reaches the real stream; Safari before 27 cannot
 transfer a stream over the `MessagePort` at all. Lifecycle calls (`closeWrite`,
 `cancelRead`, …) round-trip as RPC. This is why the worker never needs WebRTC
 itself: the harness owns the transport.
@@ -69,7 +70,7 @@ itself: the harness owns the transport.
 | --- | --- |
 | [`browser-harness/src/spec-types.ts`](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13): re-exports [`host-types.ts`](browser-harness/src/host-types.ts) and [`worker-types.ts`](browser-harness/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
 | [`browser-harness/src/protocol.ts`](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
-| [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, with backpressure |
+| [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, read ahead within a bounded window, with backpressure |
 | [`browser-harness/src/protocol-wire.ts`](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [`browser-harness/src/host/AnonRpcWorker.ts`](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
 | [`browser-harness/src/host/specifier.ts`](browser-harness/src/host/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify |

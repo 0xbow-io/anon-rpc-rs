@@ -86,7 +86,7 @@ test("a source error reaches the reader with its name and code", async () => {
   }
 });
 
-test("the source is pulled only as the reader asks", async () => {
+test("the source is pulled only a few chunks ahead of the reader", async () => {
   const { a, b, close } = pair();
   try {
     let pulls = 0;
@@ -94,10 +94,82 @@ test("the source is pulled only as the reader asks", async () => {
       { pull: (c) => c.enqueue(new Uint8Array([pulls++])) },
       { highWaterMark: 0 },
     );
+    const settle = () => new Promise((r) => setTimeout(r, 20));
     const reader = b.readable(a.sendReadable(source)).getReader();
-    for (let i = 0; i < 3; i++) await reader.read();
+    await settle();
+    assert.equal(pulls, 0, "nothing is read before the reader asks");
+    for (let i = 0; i < 3; i++) assert.deepEqual([...(await reader.read()).value!], [i]);
+    await settle();
+    const ahead = pulls;
+    assert.ok(ahead > 3 && ahead <= 3 + 16, `pulled ${ahead} times for 3 reads`);
+    await settle();
+    assert.equal(pulls, ahead, "the reads ahead stop until the reader asks again");
+  } finally {
+    close();
+  }
+});
+
+test("large chunks are read ahead by about a mebibyte", async () => {
+  const { a, b, close } = pair();
+  try {
+    let pulls = 0;
+    const source = new ReadableStream<Uint8Array>(
+      { pull: (c) => void (pulls++, c.enqueue(new Uint8Array(512 * 1024))) },
+      { highWaterMark: 0 },
+    );
+    const reader = b.readable(a.sendReadable(source)).getReader();
+    await reader.read();
+    await reader.read();
     await new Promise((r) => setTimeout(r, 20));
-    assert.ok(pulls <= 4, `pulled ${pulls} times for 3 reads`);
+    assert.ok(pulls <= 2 + 3, `pulled ${pulls} chunks of 512 KiB for 2 reads`);
+  } finally {
+    close();
+  }
+});
+
+test("chunks read ahead of a source error arrive first, in order", async () => {
+  const { a, b, close } = pair();
+  try {
+    let n = 0;
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          if (n === 2) c.error(Object.assign(new Error("gone"), { code: "reset" }));
+          else c.enqueue(new Uint8Array([n++]));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const reader = b.readable(a.sendReadable(source)).getReader();
+    assert.deepEqual([...(await reader.read()).value!], [0]);
+    assert.deepEqual([...(await reader.read()).value!], [1]);
+    await assert.rejects(reader.read(), { code: "reset", message: "gone" });
+  } finally {
+    close();
+  }
+});
+
+test("cancelling the stand-in with reads in flight cancels the source", async () => {
+  const { a, b, close } = pair();
+  try {
+    let cancelled: unknown;
+    let release!: () => void;
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull: (c) =>
+          new Promise<void>((r) => {
+            c.enqueue(new Uint8Array([1]));
+            release = r;
+          }),
+        cancel: (r) => void (cancelled = r),
+      },
+      { highWaterMark: 0 },
+    );
+    const reader = b.readable(a.sendReadable(source)).getReader();
+    await reader.read();
+    await reader.cancel({ code: "cancelled", message: "enough" });
+    release();
+    assert.deepEqual(cancelled, { code: "cancelled", message: "enough" });
   } finally {
     close();
   }
