@@ -15,22 +15,19 @@ import { build } from "esbuild";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { keccak_256 } from "@noble/hashes/sha3.js";
+import { privateFirefoxAppData } from "../../test/runner-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(HERE, "..");
 const BUNDLE = resolve(PKG, "../passthrough-worker/dist/passthrough-worker.js");
 const { FIREFOX_BIN, GECKODRIVER } = process.env;
 
-// macOS protects ~/Library/Application Support/Firefox from processes a shell
-// starts, and Firefox reads it even when handed a profile, failing with "Could
-// not find profile folder". A private app-data directory sidesteps it.
-if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
+privateFirefoxAppData();
 
 if (!FIREFOX_BIN || !GECKODRIVER) {
   console.log("  - Firefox e2e skipped: set FIREFOX_BIN and GECKODRIVER to run it");

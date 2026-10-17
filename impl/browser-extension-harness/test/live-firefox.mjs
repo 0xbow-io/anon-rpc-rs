@@ -19,11 +19,11 @@ import { build } from "esbuild";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { listFromEnv, privateFirefoxAppData } from "../../test/runner-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(HERE, "..");
@@ -32,11 +32,9 @@ if (!FIREFOX_BIN || !GECKODRIVER) {
   console.error("❌ set FIREFOX_BIN and GECKODRIVER to run the live Firefox test");
   process.exit(1);
 }
-// As in the e2e: macOS keeps Firefox's own app-data directory from processes a
-// shell starts, and Firefox fails "Could not find profile folder" without this.
-if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
+privateFirefoxAppData();
 
-const WORKERS = (process.env.WORKERS ?? "nym,nox,tor-js").split(",").map((w) => w.trim()).filter(Boolean);
+const WORKERS = listFromEnv("WORKERS", "nym,nox,tor-js");
 const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ethereum-sepolia-rpc.publicnode.com" };
 const CHAIN = { passthrough: 1, "tor-js": 1, nym: 1, nox: 11155111 };
 const ECHO = "https://api.ipify.org?format=json";

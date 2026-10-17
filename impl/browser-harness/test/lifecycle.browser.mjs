@@ -10,20 +10,15 @@
 // run rather than being skipped, so a green run means every listed engine ran.
 
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { build } from "esbuild";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import * as playwright from "playwright";
+import { listFromEnv, privateFirefoxAppData } from "../../test/runner-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
-// macOS protects ~/Library/Application Support/Firefox from processes a shell
-// starts, and Firefox reads it even when handed a profile, failing with "Could
-// not find profile folder". A private app-data directory sidesteps it.
-if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
-const BROWSERS = (process.env.BROWSERS ?? "chromium").split(",").map((b) => b.trim()).filter(Boolean);
+privateFirefoxAppData();
+const BROWSERS = listFromEnv("BROWSERS", "chromium");
 
 /* --- fixtures ------------------------------------------------------------- */
 

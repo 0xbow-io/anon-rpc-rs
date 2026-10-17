@@ -17,15 +17,14 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { mkdtempSync } from "node:fs";
-import { networkInterfaces, tmpdir } from "node:os";
-import { join } from "node:path";
+import { networkInterfaces } from "node:os";
 import { chromium, firefox } from "playwright";
 import { build as esbuild } from "esbuild";
 import { startBundlePeer, startEchoPeer } from "./kps-peer.mjs";
+import { listFromEnv, privateFirefoxAppData } from "./runner-env.mjs";
 
 // BROWSERS (default "chromium,firefox") is comma-separated.
-const BROWSERS = (process.env.BROWSERS ?? "chromium,firefox").split(",").map((b) => b.trim()).filter(Boolean);
+const BROWSERS = listFromEnv("BROWSERS", "chromium,firefox");
 // The KPS peers' address: this machine's first external IPv4 address, else
 // loopback. Firefox leaves the loopback interface out of ICE gathering (on
 // macOS whatever its prefs say), so it can only reach a peer on an interface
@@ -34,9 +33,7 @@ const PEER_IP =
   Object.values(networkInterfaces())
     .flat()
     .find((i) => i.family === "IPv4" && !i.internal)?.address ?? "127.0.0.1";
-// macOS keeps Firefox's app-data directory from processes a shell starts, and
-// Firefox fails "Could not find profile folder" without a private one.
-if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
+privateFirefoxAppData();
 
 const HERE = new URL(".", import.meta.url).pathname;
 const ROOT = new URL("..", import.meta.url).pathname;

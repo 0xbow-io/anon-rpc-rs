@@ -16,20 +16,16 @@
 // TOR_GATEWAY names another.
 
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import * as playwright from "playwright";
+import { listFromEnv, privateFirefoxAppData } from "../../test/runner-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
-// macOS protects ~/Library/Application Support/Firefox from processes a shell
-// starts, and Firefox reads it even when handed a profile, failing with "Could
-// not find profile folder". A private app-data directory sidesteps it.
-if (process.platform === "darwin") process.env.MOZ_APP_DATA ??= mkdtempSync(join(tmpdir(), "anon-rpc-firefox-"));
-const WORKERS = (process.env.WORKERS ?? "nym,nox,tor-js").split(",").map((w) => w.trim()).filter(Boolean);
-const BROWSERS = (process.env.BROWSERS ?? "chromium").split(",").map((b) => b.trim()).filter(Boolean);
+privateFirefoxAppData();
+const WORKERS = listFromEnv("WORKERS", "nym,nox,tor-js");
+const BROWSERS = listFromEnv("BROWSERS", "chromium");
 const BOOT_LIMIT_MS = 240_000;
 
 // Public, CORS-open endpoints. The bootstrap RPC is the one per chain the
