@@ -5,6 +5,16 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## Unreleased
+
+Implements spec 0.3.2 (unchanged).
+
+- **Fixed: tuple headers are converted as fetch converts them.** A
+  `[name, value]` list passed as `headers` reached the worker as given, so a
+  number or `true` arrived where §9.1 promises strings. Each name and value
+  is now converted with `String()`, and one that cannot be converted fails
+  the `fetch` call, as `fetch` does.
+
 ## 0.4.0-alpha.2 (2026-10-16)
 
 Implements spec 0.3.2 (unchanged).

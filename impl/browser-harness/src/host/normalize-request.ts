@@ -112,7 +112,10 @@ function headersToList(h: HeadersInit | undefined): HeaderList | undefined {
   if (!h) return undefined;
   const out: HeaderList = [];
   if (h instanceof Headers) h.forEach((v, k) => out.push([k, v]));
-  else if (Array.isArray(h)) for (const [k, v] of h) out.push([k, v]);
+  // Converted as Headers converts them: a JavaScript caller's tuples are not
+  // checked against the type, and one that cannot become a string fails here,
+  // as fetch fails, rather than in the worker.
+  else if (Array.isArray(h)) for (const [k, v] of h) out.push([String(k), String(v)]);
   else for (const [k, v] of Object.entries(h)) out.push([k, String(v)]);
   return out;
 }
