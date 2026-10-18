@@ -5,7 +5,7 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
-## Unreleased
+## 0.4.0-alpha.3 (2026-10-18)
 
 Implements spec 0.3.2 (unchanged).
 
