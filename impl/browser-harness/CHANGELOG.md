@@ -9,6 +9,16 @@ workspace version.
 
 Implements spec 0.3.2 (unchanged).
 
+- **Fixed: request headers reach the destination through Nym.** Nym's
+  anon-rpc-worker 0.1.0 hands a call's `HeaderList` unchanged to mix-fetch,
+  whose reader takes only `{ name: value }` objects, so every request header
+  was dropped: a JSON-RPC POST arrived without `Content-Type`, and endpoints
+  that require it (Arbitrum, Citrea, and Robinhood Chain among them)
+  answered 415. For that bundle hash alone, the harness now also sets each
+  header as a named property on the same list. The list's pairs, length, and
+  JSON form are unchanged, so a worker that reads `headers` as §9.1 defines it
+  sees no difference, and a fixed Nym release, having a new hash, gets the
+  plain list.
 - **Fixed: tuple headers are converted as fetch converts them.** A
   `[name, value]` list passed as `headers` reached the worker as given, so a
   number or `true` arrived where §9.1 promises strings. Each name and value

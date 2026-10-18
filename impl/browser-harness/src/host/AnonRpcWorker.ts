@@ -14,6 +14,7 @@ import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { untilAborted } from "./abort.js";
 import { knownWorkerInit } from "./known-workers.js";
+import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
 import { isStreamRef, streamRelay } from "../stream-relay.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
@@ -91,6 +92,8 @@ export class AnonRpcWorker {
   #lifetime = new AbortController();
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
+  // Workarounds for the verified bundle's known defects, if it has any.
+  #quirks: WorkerQuirks = {};
 
   /**
    * A worker running tor-js, the Tor client compiled to WebAssembly, whose
@@ -167,6 +170,7 @@ export class AnonRpcWorker {
     signal.throwIfAborted();
     const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);
     signal.throwIfAborted();
+    this.#quirks = workerQuirks(spec.workerHash);
 
     const channel = new MessageChannel();
     this.#port = channel.port1;
@@ -277,8 +281,10 @@ export class AnonRpcWorker {
           rec.reject(new TypeError("the body stream was locked before the worker took the call"));
           continue;
         }
-        const requestInit =
-          body instanceof ReadableStream ? { ...rec.requestInit, body: streamRelay(rpc).sendReadable(body) } : rec.requestInit;
+        const requestInit = applyRequestQuirks(
+          body instanceof ReadableStream ? { ...rec.requestInit, body: streamRelay(rpc).sendReadable(body) } : rec.requestInit,
+          this.#quirks,
+        );
         const value = {
           callId: rec.callId,
           url: rec.url,
