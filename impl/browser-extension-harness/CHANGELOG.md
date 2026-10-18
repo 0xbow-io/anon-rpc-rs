@@ -6,6 +6,16 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-alpha.3 (2026-10-18)
+
+Implements spec 0.3.2 (unchanged).
+
+- **Fixed: request headers reach the destination through Nym,** in both
+  modes, by way of browser harness 0.4.0-alpha.3. Nym's worker 0.1.0 dropped
+  every request header, so endpoints that require `Content-Type` answered 415.
+- **Fixed: tuple request headers are converted as fetch converts them,**
+  by way of browser harness 0.4.0-alpha.3.
+
 ## 0.4.0-alpha.2 (2026-10-16)
 
 Implements spec 0.3.2 (unchanged).

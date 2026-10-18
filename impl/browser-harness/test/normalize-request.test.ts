@@ -35,6 +35,13 @@ test("init with method/headers/string body", async () => {
   assert.equal(n.requestInit?.hasSignal, undefined);
 });
 
+test("tuple headers become strings, and one that cannot fails the request", async () => {
+  const n = await normalizeRequest("http://x.test/", { headers: [[123, 4], ["x-a", true]] as unknown as HeadersInit });
+  assert.deepEqual(n.requestInit?.headers, [["123", "4"], ["x-a", "true"]]);
+  const unconvertible = { toString: null, valueOf: null };
+  await assert.rejects(normalizeRequest("http://x.test/", { headers: [["x-a", unconvertible]] as unknown as HeadersInit }), TypeError);
+});
+
 test("init signal is surfaced and flagged", async () => {
   const ac = new AbortController();
   const n = await normalizeRequest("http://x.test/", { signal: ac.signal });
