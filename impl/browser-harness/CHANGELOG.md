@@ -5,6 +5,14 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-alpha.4 (2026-10-19)
+
+Implements spec 0.3.2 (unchanged).
+
+- **Changed: the GitHub release is marked Latest.** Releases with a
+  pre-release version were published as GitHub pre-releases, which are never
+  marked Latest. The package's behaviour is unchanged.
+
 ## 0.4.0-alpha.3 (2026-10-18)
 
 Implements spec 0.3.2 (unchanged).

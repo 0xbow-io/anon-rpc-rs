@@ -1,6 +1,6 @@
 name: anon_rpc_rs
 description: Anonymized HTTP for Flutter apps over the anon-rpc native library, with a package:http client.
-version: 0.4.0-alpha.3
+version: 0.4.0-alpha.4
 repository: https://github.com/0xbow-io/anon-rpc-rs
 publish_to: none
 
