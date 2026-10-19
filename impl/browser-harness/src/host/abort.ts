@@ -36,11 +36,11 @@ export function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T>
  * with a TimeoutError after `timeoutMs`.
  *
  * `AbortSignal.any` and `AbortSignal.timeout` would do this, but need Chrome
- * 116 and Firefox 124, while nothing else on these paths needs more than
- * Chrome 100 and Firefox 103. `release` detaches the combined signal from its
- * inputs and stops the timer; call it once the work it guards has settled, so
- * a long-lived input (a worker's lifetime) does not collect one listener per
- * call.
+ * 116, Firefox 124 and Safari 17.4, above the harness's floor of Chrome 100,
+ * Firefox 100 and Safari 15.4 (README). `release` detaches the combined
+ * signal from its inputs and stops the timer; call it once the work it guards
+ * has settled, so a long-lived input (a worker's lifetime) does not collect
+ * one listener per call.
  */
 export function combineSignals(
   signals: AbortSignal[],

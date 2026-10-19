@@ -446,12 +446,9 @@ jobs:
           name: release
           path: release
 
-      # A version with a pre-release part, such as 0.4.0-alpha.1, makes a
-      # pre-release, which GitHub never marks as the latest release.
-      - run: |
-          prerelease=()
-          if [[ $TAG == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --target "$GITHUB_SHA" "${prerelease[@]}"
+      # Every release is published as the latest, an alpha such as
+      # 0.4.0-alpha.1 included. A pre-release would never be marked latest.
+      - run: gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --target "$GITHUB_SHA" --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.assets.outputs.tag }}

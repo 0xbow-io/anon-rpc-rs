@@ -38,7 +38,11 @@
       specifier: "0x3aCD9742C68F6d993066Ae25533e09b9e1f60eD0",
       kind: "network",
       url: "https://nym.com/",
-      note: "Runs a Nym mixnet client compiled to WebAssembly inside the sandbox. Requests travel as Sphinx packets through the mixnet and leave at a Nym IP Packet Router, so the RPC endpoint sees the router's address, not yours. The bundle is about 18 MB and the mixnet takes a few seconds to bootstrap.",
+      note: "Runs a Nym mixnet client compiled to WebAssembly inside the sandbox. Requests travel as Sphinx packets through the mixnet and leave at a Nym IP Packet Router, so the RPC endpoint sees the router's address, not yours. The bundle is about 18 MB and the mixnet takes a few seconds to bootstrap. The first call to each new host also sets up a route across the mixnet, which took 16 to 35 s on Android Chrome, and a client keeps the route it picks at boot even when that route carries nothing.",
+      exampleConfig: {
+        dnsTimeoutMs: 20000,
+      },
+      exampleConfigNote: "Optional. dnsTimeoutMs is how long each DNS-over-HTTPS resolver may take, the TLS handshake to it included. The 8 s default is too short on Android Chrome, where the first call to a host failed in 3 of 5 loads; with 20 s, every load answered.",
     },
     {
       id: "nox",

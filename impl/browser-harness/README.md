@@ -27,7 +27,7 @@ The harness:
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.3.tgz'
+gh release download v0.4.0-alpha.4 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -35,7 +35,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.3.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
   }
 }
 ```
@@ -103,8 +103,11 @@ turns a name into a `WorkerInit`:
 ```ts
 import { AnonRpcWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
 
-// Nym is published on mainnet, Nox on Sepolia. Neither takes config.
-const nym = new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider }));
+// Nym is published on mainnet, Nox on Sepolia. Neither requires config; Nym
+// takes a longer DNS budget than its default (see below).
+const nym = new AnonRpcWorker(
+  knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } }),
+);
 const nox = new AnonRpcWorker(knownWorkerInit("nox", { rpcProvider: sepoliaProvider }));
 
 // Either one carries calls to any chain: the specifier's chain is only where
@@ -116,7 +119,11 @@ The list is data, not behavior: the harness boots every worker the same way.
 `kind` is `"reference"` for passthrough, which does not anonymize. A required
 config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
 throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
-takes several seconds to join; Nox's is about 2 MB.
+takes several seconds to join; Nox's is about 2 MB. Nym's default DNS budget
+is too short on Android Chrome, its first call to each host can take half a
+minute, and a Nym worker can boot onto a route that carries nothing; see
+[Networks and runtimes](../../docs/integrate-wallet.md#networks-and-runtimes)
+in the integration guide.
 
 #### The specifier's chain
 
