@@ -180,8 +180,26 @@ needs are met; the harness does not adapt one to a runtime that lacks them.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
 | tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
-| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
+| Nym | Nym mixnet | mainnet | none required; `dnsTimeoutMs` recommended | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
+
+Nym takes no required config, but pass `{ dnsTimeoutMs: 20000 }`. Nym
+resolves each new host with DNS-over-HTTPS through the mixnet, and its 8 s
+default per resolver, which also has to cover the TLS handshake to that
+resolver, ran out on Android Chrome: the first call to a host failed in 3 of
+5 loads, and in none with 20 s. Two more Nym behaviours need handling in
+your app:
+
+- The first call to each new host is slow. It resolves the name, then opens
+  TCP and TLS across the mixnet, which took 16 to 35 s per host on Android
+  Chrome; a warm route answers in about a second. Timeouts of 5 or 10 s
+  aborted each of those cold calls, so allow for route setup in your
+  timeouts while Nym is selected.
+- A worker keeps the gateway and exit it picks at boot, and it does not fail
+  when that route stops carrying traffic. In 79 fresh boots on desktop
+  Chromium and Android Chrome, 7 drew a route that failed every call. When a
+  worker's calls keep failing or timing out with none answering, `close()` it
+  and construct a new one, which selects its route again.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the
