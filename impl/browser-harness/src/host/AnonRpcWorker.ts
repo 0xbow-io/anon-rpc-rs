@@ -12,6 +12,7 @@ import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
 import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
+import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { untilAborted } from "./abort.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
@@ -331,6 +332,16 @@ export class AnonRpcWorker {
     const addr = this.#init.address.toLowerCase();
     const store = () => (this.#storage ??= openStorageBackend());
     rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, key) }));
+    // The worker side's read-ahead (see storageApi). Each value is a fresh
+    // copy read from IndexedDB, so its buffer is transferred, not cloned.
+    rpc.on("storage.getMany", async ({ keys }: { keys: unknown }) => {
+      // The worker is untrusted: one message must not queue unbounded reads.
+      if (!Array.isArray(keys) || keys.length > READ_AHEAD_MAX || !keys.every((k) => typeof k === "string")) {
+        throw new TypeError(`storage.getMany takes at most ${READ_AHEAD_MAX} string keys`);
+      }
+      const values = await (await store()).getMany(addr, keys);
+      return { value: values, transfer: values.flatMap((v) => (v ? [v.buffer as ArrayBuffer] : [])) };
+    });
     rpc.on("storage.set", async ({ key, value }) => {
       await (await store()).set(addr, key, value);
       return { value: undefined };

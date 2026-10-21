@@ -257,3 +257,169 @@ test("log calls arrive as events with level and args", async () => {
     close();
   }
 });
+
+/* --- §11 storage read-ahead ----------------------------------------------- */
+
+// A scripted host backed by a Map, counting each storage method it serves and
+// every value it hands out.
+function storageHost(host: PortRpc, entries: [string, string][]) {
+  const data = new Map(entries.map(([k, v]) => [k, new TextEncoder().encode(v)]));
+  const calls: Record<string, number> = {};
+  let served = 0;
+  const count = (m: string) => (calls[m] = (calls[m] ?? 0) + 1);
+  host.on("storage.list", ({ prefix = "" }) => {
+    count("list");
+    return { value: [...data.keys()].filter((k) => k.startsWith(prefix)).sort() };
+  });
+  host.on("storage.get", ({ key }) => {
+    count("get");
+    served++;
+    return { value: data.get(key) };
+  });
+  host.on("storage.getMany", ({ keys }: { keys: string[] }) => {
+    count("getMany");
+    served += keys.length;
+    return { value: keys.map((k) => data.get(k)) };
+  });
+  host.on("storage.set", ({ key, value }) => {
+    count("set");
+    data.set(key, value);
+    return { value: undefined };
+  });
+  return { data, calls, served: () => served };
+}
+
+const keyed = (n: number): [string, string][] =>
+  Array.from({ length: n }, (_, i) => [`dir:md:${String(i).padStart(5, "0")}`, `value-${i}`]);
+const decode = (b?: Uint8Array) => (b ? new TextDecoder().decode(b) : undefined);
+
+test("reading back a listing in order takes a few round trips, not one per key (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    const store = storageHost(host, keyed(1000));
+    const got: [string, string | undefined][] = [];
+    for await (const k of api.storage.list({ prefix: "dir:" })) got.push([k, decode(await api.storage.get(k))]);
+    assert.deepEqual(got, keyed(1000));
+    const roundTrips = (store.calls.get ?? 0) + (store.calls.getMany ?? 0);
+    assert.ok(roundTrips <= 12, `${roundTrips} round trips for 1000 keys`);
+    assert.equal(store.served(), 1000, "every key read exactly once");
+  } finally {
+    close();
+  }
+});
+
+test("reads out of listing order fetch only what they read (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    const entries = keyed(200);
+    const store = storageHost(host, entries);
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    const order = keys.filter((_, i) => i % 7 === 3).reverse();
+    for (const k of order) assert.equal(decode(await api.storage.get(k)), new Map(entries).get(k));
+    assert.equal(store.served(), order.length);
+    assert.equal(store.calls.getMany, undefined);
+  } finally {
+    close();
+  }
+});
+
+test("a write drops values read ahead, so the worker reads its own write (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    storageHost(host, keyed(8));
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    await api.storage.get(keys[0]); // read ahead: keys[1] now held
+    await api.storage.set(keys[1], new TextEncoder().encode("rewritten"));
+    assert.equal(decode(await api.storage.get(keys[1])), "rewritten");
+    assert.equal(decode(await api.storage.get(keys[2])), "value-2");
+  } finally {
+    close();
+  }
+});
+
+test("a value read ahead and left too long is read again (§11)", async () => {
+  const { host, api, close } = setup();
+  const realNow = performance.now.bind(performance);
+  let skew = 0;
+  performance.now = () => realNow() + skew;
+  try {
+    const store = storageHost(host, keyed(8));
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    await api.storage.get(keys[0]); // read ahead: keys[1] now held
+    store.data.set(keys[1], new TextEncoder().encode("changed elsewhere"));
+    skew = 60_000;
+    assert.equal(decode(await api.storage.get(keys[1])), "changed elsewhere");
+  } finally {
+    performance.now = realNow;
+    close();
+  }
+});
+
+test("a get of a key not held drops the values read ahead (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    const store = storageHost(host, keyed(8));
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    await api.storage.get(keys[0]); // read ahead: keys[1] now held
+    await api.storage.get(keys[5]);
+    store.data.set(keys[1], new TextEncoder().encode("changed elsewhere"));
+    assert.equal(decode(await api.storage.get(keys[1])), "changed elsewhere");
+  } finally {
+    close();
+  }
+});
+
+test("a failed read-ahead fails only the get that asked for it (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    const store = storageHost(host, keyed(8));
+    let failNext = false;
+    host.on("storage.getMany", ({ keys }: { keys: string[] }) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("disk on fire");
+      }
+      return { value: keys.map((k) => store.data.get(k)) };
+    });
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    failNext = true;
+    await assert.rejects(api.storage.get(keys[0]), /disk on fire/);
+    // keys[1] was in the failed batch; its get asks again and succeeds.
+    assert.equal(decode(await api.storage.get(keys[1])), "value-1");
+  } finally {
+    close();
+  }
+});
+
+test("aborting one get leaves the read-ahead it shares to the others (§11)", async () => {
+  const { host, api, close } = setup();
+  try {
+    const store = storageHost(host, keyed(8));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let gated = false;
+    host.on("storage.getMany", async ({ keys }: { keys: string[] }) => {
+      if (gated) await gate;
+      return { value: keys.map((k) => store.data.get(k)) };
+    });
+    const keys: string[] = [];
+    for await (const k of api.storage.list()) keys.push(k);
+    await api.storage.get(keys[0]);
+    await api.storage.get(keys[1]); // read ahead: keys[0..1]; the next fetches keys[2..5]
+    gated = true;
+    const ac = new AbortController();
+    const first = api.storage.get(keys[2], { signal: ac.signal });
+    const second = api.storage.get(keys[3]);
+    ac.abort();
+    await assert.rejects(first, (e: Error) => e.name === "AbortError");
+    release();
+    assert.equal(decode(await second), "value-3");
+  } finally {
+    close();
+  }
+});

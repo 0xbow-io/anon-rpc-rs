@@ -2,7 +2,8 @@
 // what close() and a fatal failure leave behind in the page and on the
 // network. The unit suite (lifecycle.test.ts) pins each await of the boot with
 // fakes; this checks the resources the fakes can only stand in for: iframes in
-// the document, a Web Worker still running code, and a download still open.
+// the document, a Web Worker still running code, a download still open, and
+// storage that outlasts the worker.
 //
 // Run: npm run test:browser (after npm run build). BROWSERS picks the engines,
 // comma-separated, default "chromium"; "firefox" needs Playwright's Firefox
@@ -95,6 +96,33 @@ const BUNDLES = {
           },
         });
         call.respond({ status: 200, headers: [], body });
+      }
+    })();`,
+  // Stores keys for a call to /write?n=, and for any other call lists them and
+  // reads each back in turn, as tor-js loads its directory, answering
+  // "<keys read> <values that match>".
+  store: `anonRpcWorker.signalReady();
+    const { storage } = anonRpcWorker;
+    const key = (i) => "dir:" + String(i).padStart(5, "0");
+    (async () => {
+      for (;;) {
+        const call = await anonRpcWorker.acceptCall();
+        const url = new URL(call.url);
+        let out;
+        if (url.pathname === "/write") {
+          const n = Number(url.searchParams.get("n"));
+          await Promise.all(Array.from({ length: n }, (_, i) => storage.set(key(i), new TextEncoder().encode("v" + i))));
+          out = "wrote " + n;
+        } else {
+          let read = 0, match = 0;
+          for await (const k of storage.list({ prefix: "dir:" })) {
+            const v = new TextDecoder().decode(await storage.get(k));
+            read++;
+            if (v === "v" + Number(k.slice(4))) match++;
+          }
+          out = read + " " + match;
+        }
+        call.respond({ status: 200, headers: [], body: new TextEncoder().encode(out) });
       }
     })();`,
   // Reports failure, then keeps running: what a harness must not allow.
@@ -377,6 +405,36 @@ for (const name of BROWSERS) {
         return { bytes, inOrder };
       });
       check(got.bytes === 64 * 1024 * 1024 && got.inOrder, `large body: 64 MiB arrive in order (${got.bytes} bytes)`);
+    });
+
+    // Stored keys outlast the worker, and a worker that reads back what it
+    // listed, one get at a time, does so in a few transactions.
+    await scenario(browser, "stored keys", async (page) => {
+      const n = 3000;
+      await page.evaluate(() => {
+        window.transactions = 0;
+        const open = IDBDatabase.prototype.transaction;
+        IDBDatabase.prototype.transaction = function (...args) {
+          if (this.name === "anon-rpc-harness") window.transactions++;
+          return open.apply(this, args);
+        };
+      });
+      const call = (key, url) => page.evaluate(async ({ key, url }) => (await window.workers[key].fetch(url)).text(), { key, url });
+      const transactions = () => page.evaluate(() => window.transactions);
+      await start(page, "first", specifier("store", "/bundle/store"));
+      await until(async () => (await outcome(page, "first")) === "ready", "the first store worker to be ready");
+      check((await call("first", `https://rpc.example/write?n=${n}`)) === `wrote ${n}`, `stored keys: a worker stores ${n} keys`);
+      const writes = await transactions();
+      // Firefox commits fast enough that writes arriving one message at a time
+      // land in a few dozen smaller batches; one per key is what this rules out.
+      check(writes <= n / 20, `stored keys: ${n} concurrent writes take ${writes} transactions`);
+      await close(page, "first");
+      await start(page, "second", specifier("store", "/bundle/store"));
+      await until(async () => (await outcome(page, "second")) === "ready", "the second store worker to be ready");
+      const got = await call("second", "https://rpc.example/read");
+      check(got === `${n} ${n}`, `stored keys: a new worker reads back every key it listed (${got})`);
+      const reads = (await transactions()) - writes;
+      check(reads <= n / 20, `stored keys: reading ${n} listed keys in turn takes ${reads} transactions`);
     });
 
     // Bytes are described at any depth on the console.
