@@ -115,7 +115,9 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 ## Replacing a worker
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. Construct it with `start`, a function returning a new worker, and optionally `callTimeoutMs` and `readyTimeoutMs`. `ready()` starts a worker without a call. `WorkerPool` runs one `ReplacingWorker` per isolation group under a budget of live workers; see [Run isolation groups under a worker budget](../../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget). Both are the browser harness's, and on native their own `timeout` and `closed` failures are this package's `RpcError`; see [Replace a worker whose route fails](../../impl/browser-harness/README.md#replace-a-worker-whose-route-fails) for when one is replaced.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group under a budget of live workers; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served. On native both run in the anon-rpc crate, through the Swift and Kotlin SDKs, by the rule of the specification's §5.1 and §5.2.
+
+Each takes `start`, which names how every worker starts: `{ tor: torConfig }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `maxWorkers`, `spare` and `idleCloseMs`. `ready()` starts a worker without a call. Which traffic shares a group is yours to decide.
 
 ## Errors, logs, and directories
 
@@ -125,7 +127,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker`, `ReplacingWorker`, `WorkerPool`, and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe, and its `ReplacingWorker` and `WorkerPool` run the harness's, starting each worker as `start` says; a `bundle` start fails with `unsupported` there. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required, and a `tor` start takes the same object. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

@@ -12,11 +12,16 @@ import anonrpc.AnonRpcValue
 import anonrpc.AnonRpcWireApi
 import anonrpc.AnonRpcWorker
 import anonrpc.BufferedResponse
+import anonrpc.PoolGroup
+import anonrpc.PoolInit
 import anonrpc.ProviderResponse
 import anonrpc.Redirect
+import anonrpc.ReplacingInit
 import anonrpc.RequestHead
 import anonrpc.RpcProvider
 import anonrpc.TorConfig
+import anonrpc.WorkerPool
+import anonrpc.WorkerStart
 import anonrpc.fromWire
 import anonrpc.generated.ErrorCode
 import anonrpc.toWire
@@ -42,6 +47,7 @@ import org.json.JSONArray
 class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRpcSpec(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workers = ConcurrentHashMap<Int, AnonRpcWorker>()
+    private val pools = ConcurrentHashMap<Int, WorkerPool>()
     private val calls = ConcurrentHashMap<Int, Job>()
     /** Provider requests awaiting JavaScript, with the worker each belongs to. */
     private val providerRequests = ConcurrentHashMap<Int, Pair<Int, CompletableFuture<String>>>()
@@ -52,6 +58,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun invalidate() {
         scope.cancel()
         workers.values.forEach { it.close() }
+        pools.values.forEach { it.close() }
         super.invalidate()
     }
 
@@ -103,6 +110,18 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     private fun storage(dir: String?) = dir?.let(::File) ?: File(context.noBackupFilesDir, "anon-rpc/worker-storage")
 
+    /** [start] with this app's directories where it names none. */
+    private fun withDefaults(start: WorkerStart): WorkerStart {
+        val tor = TorConfig.default(context)
+        return start.copy(
+            tor = start.tor?.let { it.copy(stateDir = it.stateDir ?: tor.stateDir.path, cacheDir = it.cacheDir ?: tor.cacheDir.path) },
+            specifier = start.specifier?.let { it.copy(storageDir = storage(it.storageDir).path) },
+            bundle = start.bundle?.let { it.copy(storageDir = storage(it.storageDir).path) },
+        )
+    }
+
+    private fun bundle(base64: String?) = base64?.let { Base64.decode(it, Base64.DEFAULT) }
+
     override fun createTor(workerId: Double, stateDir: String?, cacheDir: String?, promise: Promise) =
         create(workerId, promise) {
             val default = TorConfig.default(context)
@@ -141,11 +160,39 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         promise: Promise,
     ) = create(workerId, promise) {
         AnonRpcWorker(
-            Base64.decode(bundleBase64, Base64.DEFAULT),
+            bundle(bundleBase64)!!,
             storage(storageDir),
             configJson?.let { AnonRpcValue.fromWire(it.toByteArray()) },
             allowPrivateNetworks,
         )
+    }
+
+    override fun createReplacing(workerId: Double, initJson: String, bundleBase64: String?, promise: Promise) =
+        create(workerId, promise) {
+            val init = ReplacingInit.fromWire(initJson.toByteArray())
+            AnonRpcWorker.replacing(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
+        }
+
+    override fun createPool(poolId: Double, initJson: String, bundleBase64: String?, promise: Promise) {
+        try {
+            val init = PoolInit.fromWire(initJson.toByteArray())
+            pools[poolId.toInt()] =
+                WorkerPool.fromWire(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
+            promise.resolve(null)
+        } catch (error: Throwable) {
+            promise.fail(error)
+        }
+    }
+
+    override fun poolGroup(poolId: Double, workerId: Double, groupJson: String, promise: Promise) =
+        create(workerId, promise) {
+            val pool = pools[poolId.toInt()] ?: throw AnonRpcException(ErrorCode.CLOSED, "no such pool")
+            pool.group(PoolGroup.fromWire(groupJson.toByteArray()))
+        }
+
+    override fun closePool(poolId: Double) {
+        pools.remove(poolId.toInt())?.close()
+        failProviderRequests(poolId.toInt())
     }
 
     override fun ready(workerId: Double, promise: Promise) {
@@ -197,10 +244,15 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     override fun close(workerId: Double) {
         workers[workerId.toInt()]?.close()
+        failProviderRequests(workerId.toInt())
+    }
+
+    /** Fail the provider requests of the worker or pool [id]. */
+    private fun failProviderRequests(id: Int) {
         providerRequests.entries.removeIf { (_, request) ->
-            val (worker, response) = request
-            if (worker == workerId.toInt()) response.complete(ProviderResponse.Error("worker closed").toWire().decodeToString())
-            worker == workerId.toInt()
+            val (owner, response) = request
+            if (owner == id) response.complete(ProviderResponse.Error("worker closed").toWire().decodeToString())
+            owner == id
         }
     }
 

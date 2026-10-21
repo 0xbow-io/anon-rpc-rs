@@ -34,6 +34,21 @@ export interface Spec extends TurboModule {
     storageDir: string | null,
     allowPrivateNetworks: boolean,
   ): Promise<void>;
+  /**
+   * A replacing worker (SPEC §5.1) from `ReplacingInit` JSON, with a bundle
+   * start's bytes as base64. A specifier start reads through the worker's
+   * provider requests.
+   */
+  createReplacing(workerId: number, initJson: string, bundleBase64: string | null): Promise<void>;
+  /**
+   * A worker pool (SPEC §5.2) from `PoolInit` JSON, with a bundle start's
+   * bytes as base64. A specifier start reads through the pool's provider
+   * requests.
+   */
+  createPool(poolId: number, initJson: string, bundleBase64: string | null): Promise<void>;
+  /** Register the pool's group that `PoolGroup` JSON names as worker `workerId`. */
+  poolGroup(poolId: number, workerId: number, groupJson: string): Promise<void>;
+  closePool(poolId: number): void;
   ready(workerId: number): Promise<void>;
   /**
    * Resolves with `{"status", "headers", "url", "body"}` JSON, the body as

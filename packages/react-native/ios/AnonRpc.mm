@@ -118,6 +118,50 @@ RCT_EXPORT_METHOD(createFromBundle:(double)workerId
                      reject:Rejecter(reject)];
 }
 
+RCT_EXPORT_METHOD(createReplacing:(double)workerId
+                 initJson:(NSString *)initJson
+             bundleBase64:(NSString *)bundleBase64
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject)
+{
+  [_bridge createReplacing:(NSInteger)workerId
+                  initJson:initJson
+              bundleBase64:bundleBase64
+                   resolve:Resolver(resolve)
+                    reject:Rejecter(reject)];
+}
+
+RCT_EXPORT_METHOD(createPool:(double)poolId
+            initJson:(NSString *)initJson
+        bundleBase64:(NSString *)bundleBase64
+             resolve:(RCTPromiseResolveBlock)resolve
+              reject:(RCTPromiseRejectBlock)reject)
+{
+  [_bridge createPool:(NSInteger)poolId
+             initJson:initJson
+         bundleBase64:bundleBase64
+              resolve:Resolver(resolve)
+               reject:Rejecter(reject)];
+}
+
+RCT_EXPORT_METHOD(poolGroup:(double)poolId
+           workerId:(double)workerId
+          groupJson:(NSString *)groupJson
+            resolve:(RCTPromiseResolveBlock)resolve
+             reject:(RCTPromiseRejectBlock)reject)
+{
+  [_bridge poolGroup:(NSInteger)poolId
+            workerId:(NSInteger)workerId
+           groupJson:groupJson
+             resolve:Resolver(resolve)
+              reject:Rejecter(reject)];
+}
+
+RCT_EXPORT_METHOD(closePool:(double)poolId)
+{
+  [_bridge closePool:(NSInteger)poolId];
+}
+
 RCT_EXPORT_METHOD(ready:(double)workerId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   [_bridge ready:(NSInteger)workerId resolve:Resolver(resolve) reject:Rejecter(reject)];

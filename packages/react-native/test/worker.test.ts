@@ -26,6 +26,10 @@ jest.mock("../src/NativeAnonRpc", () => ({
     createTor: async (...args: unknown[]) => mockNative.record("createTor", ...args),
     createFromAddress: async (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
     createFromBundle: async (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
+    createReplacing: async (...args: unknown[]) => mockNative.record("createReplacing", ...args),
+    createPool: async (...args: unknown[]) => mockNative.record("createPool", ...args),
+    poolGroup: async (...args: unknown[]) => mockNative.record("poolGroup", ...args),
+    closePool: (...args: unknown[]) => mockNative.record("closePool", ...args),
     ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
     fetch: (workerId: number, callId: number, head: string, body: string | null) => {
       mockNative.record("fetch", workerId, callId, head, body);
@@ -49,6 +53,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
 }));
 
 import { AnonRpcWorker, ErrorCode, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
+import native from "../src/NativeAnonRpc";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -122,6 +127,11 @@ test("an AbortSignal cancels the native operation", async () => {
     name: "AbortError",
   });
   expect(mockNative.callsOf("fetch")).toHaveLength(1);
+
+  // A caller's reason, even null, is the rejection.
+  const nulled = new AbortController();
+  nulled.abort(null);
+  await expect(worker.fetch("https://rpc.example/", { signal: nulled.signal })).rejects.toBeNull();
 });
 
 test("a worker-defined failure code reaches RpcError.code unchanged", async () => {
@@ -238,44 +248,67 @@ test("an unsupported config throws RpcError", () => {
   }
 });
 
-test("ReplacingWorker starts a new native worker after one whose first call fails", async () => {
-  const replacing = new ReplacingWorker({ start: () => AnonRpcWorker.tor() });
-  const first = replacing.fetch("https://rpc.example/");
-  await tick();
-  mockNative.pending.get(lastCallId("fetch"))!.reject(Object.assign(new Error("no route"), { code: "network-error" }));
-  await expect(first).rejects.toMatchObject({ code: "network-error" });
-  expect(mockNative.callsOf("close")).toHaveLength(1);
-
-  const second = replacing.fetch("https://rpc.example/");
-  await tick();
-  expect(mockNative.callsOf("createTor")).toHaveLength(2);
-  mockNative.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
-  expect((await second).status).toBe(200);
-  replacing.close();
-  // Its own failures are this package's RpcError too.
-  await expect(replacing.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
-  await expect(replacing.fetch("https://rpc.example/")).rejects.toMatchObject({ code: "closed" });
-});
-
-test("ReplacingWorker passes a start's own failure through unchanged", async () => {
-  const failure = Object.assign(new Error("gateway down"), { code: "network-error", retryAfterMs: 5 });
+test("ReplacingWorker hands the native module its start and deadlines, and fetches through it", async () => {
   const replacing = new ReplacingWorker({
-    start: () => {
-      throw failure;
-    },
+    start: { bundle: new Uint8Array([1, 2, 3]), init: { allowPrivateNetworks: true } },
+    callTimeoutMs: 90_000,
   });
-  await expect(replacing.fetch("https://rpc.example/")).rejects.toBe(failure);
+  const response = replacing.fetch("https://rpc.example/");
+  await tick();
+  const [workerId, init, bundle] = mockNative.callsOf("createReplacing")[0]!;
+  expect(JSON.parse(init as string)).toEqual({
+    start: { bundle: { allow_private_networks: true } },
+    call_timeout_ms: 90_000,
+  });
+  expect(bundle).toBe("AQID");
+  expect(mockNative.callsOf("fetch")[0]![0]).toBe(workerId);
+  mockNative.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
+  expect((await response).status).toBe(200);
+  expect(mockNative.callsOf("ready")).toHaveLength(0);
+  await replacing.ready();
+  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
+  replacing.close();
+  await tick();
+  expect(mockNative.callsOf("close")).toEqual([[workerId]]);
 });
 
-test("ReplacingWorker.ready and WorkerPool fail with this package's RpcError", async () => {
-  const replacing = new ReplacingWorker({ start: () => AnonRpcWorker.tor() });
-  replacing.close();
-  await expect(replacing.ready()).rejects.toBeInstanceOf(RpcError);
+test("a specifier start answers the replacing worker's provider requests", async () => {
+  const provider = { request: async () => "0x1" };
+  new ReplacingWorker({ start: { specifier: { address: "0xaa", preExisting: { rpcProvider: provider } } } });
+  await tick();
+  const [workerId, init] = mockNative.callsOf("createReplacing")[0]!;
+  expect(JSON.parse(init as string).start).toEqual({ specifier: { address: "0xaa" } });
+  mockNative.listener!({ workerId: workerId as number, requestId: 7, method: "eth_chainId", params: "[]" });
+  await tick();
+  expect(mockNative.callsOf("respondProvider")).toEqual([[workerId, 7, JSON.stringify({ result: "0x1" })]]);
+  expect(() => new ReplacingWorker({ start: { specifier: { address: "0xaa" } } })).toThrow(TypeError);
+});
 
-  const pool = new WorkerPool({ start: () => AnonRpcWorker.tor(), maxWorkers: 1 });
-  const group = pool.group("a");
+test("WorkerPool gives each key one group over the native pool", async () => {
+  const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 2, spare: 1 });
+  const group = pool.group("a", { idleCloseMs: 1_000 });
+  expect(pool.group("a")).toBe(group);
+  await group.ready();
+  const [poolId, init] = mockNative.callsOf("createPool")[0]!;
+  expect(JSON.parse(init as string)).toEqual({ start: { tor: {} }, max_workers: 2, spare: 1 });
+  const [groupPool, workerId, request] = mockNative.callsOf("poolGroup")[0]!;
+  expect([groupPool, JSON.parse(request as string)]).toEqual([poolId, { key: "a", idle_close_ms: 1_000 }]);
+  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
   group.close();
-  await expect(group.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
+  expect(pool.group("a")).not.toBe(group);
   pool.close();
-  expect(() => pool.group("b")).toThrow(RpcError);
+  await tick();
+  expect(mockNative.callsOf("closePool")).toEqual([[poolId]]);
+});
+
+test("native failures of replacing workers and pools are this package's RpcError", async () => {
+  const closed = Object.assign(new Error("no such pool"), { code: "closed" });
+  jest.spyOn(native, "poolGroup").mockRejectedValueOnce(closed);
+  const group = new WorkerPool({ start: { tor: {} }, maxWorkers: 1 }).group("a");
+  await expect(group.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
+  await expect(group.ready()).rejects.toMatchObject({ code: "closed" });
+
+  jest.spyOn(native, "createReplacing").mockRejectedValueOnce(Object.assign(new Error("bad"), { code: "unsupported" }));
+  const replacing = new ReplacingWorker({ start: { tor: {} } });
+  await expect(replacing.ready()).rejects.toBeInstanceOf(RpcError);
 });

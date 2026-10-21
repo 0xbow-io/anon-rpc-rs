@@ -77,14 +77,14 @@ export type TorConfig = {
   cacheDir?: string;
 };
 
-function rpcError(error: unknown): unknown {
+export function rpcError(error: unknown): unknown {
   const code = (error as { code?: unknown } | null)?.code;
   if (!(error instanceof Error) || typeof code !== "string") return error;
   return new RpcError({ name: "RpcError", message: error.message, code });
 }
 
 function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? Object.assign(new Error("aborted"), { name: "AbortError" });
+  return signal.reason === undefined ? Object.assign(new Error("aborted"), { name: "AbortError" }) : signal.reason;
 }
 
 function configJson(config: Value | undefined): string | null {
@@ -93,6 +93,22 @@ function configJson(config: Value | undefined): string | null {
 
 let nextId = 1;
 const providers = new Map<number, RpcProvider>();
+
+/** A new number for a native worker, pool or call. */
+export function nextNativeId(): number {
+  return nextId++;
+}
+
+/** Answer the provider requests of native worker or pool `id` with `provider`. */
+export function serveProvider(id: number, provider: RpcProvider): void {
+  providers.set(id, provider);
+  serveProviders();
+}
+
+/** Stop answering the provider requests of native worker or pool `id`. */
+export function forgetProvider(id: number): void {
+  providers.delete(id);
+}
 let subscription: EventSubscription | undefined;
 
 /**
@@ -163,6 +179,44 @@ function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, 
   });
 }
 
+/** Send a standard fetch through native worker `id`, once `created` settles. */
+export async function fetchThrough(
+  id: number,
+  created: Promise<void>,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const request = new Request(input as RequestInfo, init);
+  const signal = init?.signal ?? request.signal;
+  if (signal?.aborted) throw abortReason(signal);
+  const body = await requestBody(input, init, request);
+  const head = JSON.stringify(
+    encodeRequestHead({
+      method: request.method,
+      url: request.url,
+      headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+      redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
+    }),
+  );
+  await created;
+  const callId = nextId++;
+  const response = decodeBufferedResponse(
+    JSON.parse(
+      await cancellable(
+        callId,
+        signal,
+        native.fetch(id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
+      ),
+    ),
+  );
+  const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
+  const url = response.url ?? request.url;
+  // React Native's `Response` takes its `url` as an option.
+  const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
+  if (result.url !== url) Object.defineProperty(result, "url", { value: url });
+  return result;
+}
+
 // The native creation a factory hands to the constructor.
 let adopting: ((id: number) => Promise<void>) | undefined;
 
@@ -211,8 +265,7 @@ export class AnonRpcWorker {
         throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
       }
       const config = configJson(init.config);
-      providers.set(this.#id, provider);
-      serveProviders();
+      serveProvider(this.#id, provider);
       create = (id) =>
         native.createFromAddress(
           id,
@@ -236,36 +289,8 @@ export class AnonRpcWorker {
     this.fetch = this.#fetch.bind(this);
   }
 
-  async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const request = new Request(input as RequestInfo, init);
-    const signal = init?.signal ?? request.signal;
-    if (signal?.aborted) throw abortReason(signal);
-    const body = await requestBody(input, init, request);
-    const head = JSON.stringify(
-      encodeRequestHead({
-        method: request.method,
-        url: request.url,
-        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
-        redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
-      }),
-    );
-    await this.#created;
-    const callId = nextId++;
-    const response = decodeBufferedResponse(
-      JSON.parse(
-        await cancellable(
-          callId,
-          signal,
-          native.fetch(this.#id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
-        ),
-      ),
-    );
-    const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
-    const url = response.url ?? request.url;
-    // React Native's `Response` takes its `url` as an option.
-    const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
-    if (result.url !== url) Object.defineProperty(result, "url", { value: url });
-    return result;
+  #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return fetchThrough(this.#id, this.#created, input, init);
   }
 
   /**
@@ -292,7 +317,7 @@ export class AnonRpcWorker {
 
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
-    providers.delete(this.#id);
+    forgetProvider(this.#id);
     this.#created.then(
       () => native.close(this.#id),
       () => {},

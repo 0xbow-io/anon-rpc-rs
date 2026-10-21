@@ -14,6 +14,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     private let lock = NSLock()
     private var workers: [Int: AnonRpcWorker] = [:]
+    private var pools: [Int: WorkerPool] = [:]
     private var calls: [Int: Task<Void, Never>] = [:]
     /// Provider requests awaiting JavaScript, with the worker each belongs to.
     private var providerRequests: [Int: (workerId: Int, continuation: CheckedContinuation<Data, any Error>)] = [:]
@@ -95,14 +96,48 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
                                        allowPrivateNetworks: Bool,
                                        resolve: @escaping Resolve, reject: @escaping Reject) {
         create(id, resolve, reject) {
-            guard let bundle = Data(base64Encoded: bundleBase64) else {
-                throw AnonRpcError(code: .unsupported, message: "the bundle is not base64")
-            }
-            return try AnonRpcWorker(
-                bundle: bundle, config: try configJson.map(Self.value),
+            try AnonRpcWorker(
+                bundle: try Self.bundle(bundleBase64), config: try configJson.map(Self.value),
                 storageDirectory: storageDir.map { URL(fileURLWithPath: $0) },
                 allowPrivateNetworks: allowPrivateNetworks)
         }
+    }
+
+    @objc public func createReplacing(_ id: Int, initJson: String, bundleBase64: String?,
+                                      resolve: @escaping Resolve, reject: @escaping Reject) {
+        create(id, resolve, reject) {
+            try AnonRpcWorker.replacing(
+                wire: ReplacingInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
+                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
+        }
+    }
+
+    @objc public func createPool(_ id: Int, initJson: String, bundleBase64: String?,
+                                 resolve: @escaping Resolve, reject: @escaping Reject) {
+        do {
+            let pool = try WorkerPool(
+                wire: PoolInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
+                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
+            locked { pools[id] = pool }
+            resolve(nil)
+        } catch {
+            Self.fail(error, reject)
+        }
+    }
+
+    @objc public func poolGroup(_ poolId: Int, workerId: Int, groupJson: String,
+                                resolve: @escaping Resolve, reject: @escaping Reject) {
+        create(workerId, resolve, reject) {
+            guard let pool = locked({ pools[poolId] }) else {
+                throw AnonRpcError(code: .closed, message: "no such pool")
+            }
+            return try pool.group(wire: PoolGroup(wire: Data(groupJson.utf8)))
+        }
+    }
+
+    @objc public func closePool(_ id: Int) {
+        locked { pools.removeValue(forKey: id) }?.close()
+        failProviderRequests(of: id)
     }
 
     @objc public func ready(_ id: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
@@ -162,6 +197,11 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     @objc public func close(_ id: Int) {
         locked { workers[id] }?.close()
+        failProviderRequests(of: id)
+    }
+
+    /// Fail the provider requests of the worker or pool `id`.
+    private func failProviderRequests(of id: Int) {
         let pending = locked {
             let pending = providerRequests.filter { $0.value.workerId == id }
             pending.keys.forEach { providerRequests.removeValue(forKey: $0) }
@@ -199,6 +239,15 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         case nil:
             continuation.resume(throwing: AnonRpcError(code: .networkError, message: "invalid provider response"))
         }
+    }
+
+    /// Bundle bytes from base64; empty for none.
+    private static func bundle(_ base64: String?) throws -> Data {
+        guard let base64 else { return Data() }
+        guard let bundle = Data(base64Encoded: base64) else {
+            throw AnonRpcError(code: .unsupported, message: "the bundle is not base64")
+        }
+        return bundle
     }
 
     /// A config from the wire JSON the JavaScript side sends.
