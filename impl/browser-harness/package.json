@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-browser-harness",
-  "version": "0.4.0-alpha.4",
+  "version": "0.4.0-alpha.5",
   "description": "anon-rpc browser harness: loads a hash-pinned anon-client worker under null-origin iframe isolation and exposes an anonymized fetch (SPEC §3.1 conformance target).",
   "license": "MIT",
   "type": "module",
@@ -27,6 +27,10 @@
       "types": "./dist/types/host/index.d.ts",
       "default": "./dist/host.js"
     },
+    "./replacing-worker": {
+      "types": "./dist/types/host/replacing-worker.d.ts",
+      "default": "./dist/replacing-worker.js"
+    },
     "./package.json": "./package.json",
     "./iframe-boot.js": "./dist/iframe-boot.js"
   },
@@ -35,6 +39,8 @@
     "dist/host.js",
     "dist/host.js.map",
     "dist/iframe-boot.js",
+    "dist/replacing-worker.js",
+    "dist/replacing-worker.js.map",
     "dist/types",
     "dist/THIRD-PARTY-LICENSES.md",
     "src"
@@ -43,7 +49,7 @@
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
     "test": "node check-spec-version.mjs && node test/run.mjs",
-    "test:browser": "node test/lifecycle.browser.mjs",
+    "test:browser": "node test/lifecycle.browser.mjs && node test/storage.browser.mjs",
     "test:live": "node test/live.browser.mjs",
     "bench:browser": "node test/throughput.browser.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"

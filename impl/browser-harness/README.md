@@ -27,7 +27,7 @@ The harness:
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.4 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz'
+gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -35,7 +35,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
   }
 }
 ```
@@ -120,10 +120,11 @@ The list is data, not behavior: the harness boots every worker the same way.
 config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
 throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
 takes several seconds to join; Nox's is about 2 MB. Nym's default DNS budget
-is too short on Android Chrome, its first call to each host can take half a
-minute, and a Nym worker can boot onto a route that carries nothing; see
+is too short on Android Chrome, and its first call to each host can take half
+a minute; see
 [Networks and runtimes](../../docs/integrate-wallet.md#networks-and-runtimes)
-in the integration guide.
+in the integration guide. A Nym worker can also boot onto a route that carries
+nothing (see [Replace a worker whose route fails](#replace-a-worker-whose-route-fails)).
 
 #### The specifier's chain
 
@@ -136,6 +137,44 @@ without reading the specifier. On another chain the same address may hold no
 contract, or one pinning different code. It does not limit the chains the
 worker's fetches reach. It is an extension of this harness; SPEC.md §5 does
 not define it, and without it the harness asks for no chain id.
+
+### Replace a worker whose route fails
+
+A worker keeps the route it picks when it starts, and it can start on one that
+carries nothing: in 79 fresh Nym boots on desktop Chromium and Android Chrome,
+7 drew an exit that accepted connections and then failed every call, and the
+worker never reported itself failed. `ReplacingWorker` is a `fetch` that starts
+a worker on first use and starts a new one when the one in use stops
+answering:
+
+```ts
+import { AnonRpcWorker, ReplacingWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+
+const nym = new ReplacingWorker({
+  start: () =>
+    new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } })),
+  // A cold route took up to 35 s; a call still waiting at 90 s counts as failed.
+  callTimeoutMs: 90_000,
+  readyTimeoutMs: 180_000,
+});
+const response = await nym.fetch("https://ethereum-rpc.publicnode.com", { method: "POST", body });
+```
+
+A worker is replaced when a call has failed with none answering since (the
+second such failure, for a worker that has answered before) and no call to
+another host is still waiting, since one failing endpoint says nothing about
+the route while another may still answer. A call that answers with any status
+shows the route works. One that outlasts `callTimeoutMs` after the worker is
+ready fails with code `timeout` and counts as failed; one its caller aborts
+counts for nothing. Replacing closes the old worker, which ends the calls
+still on it. A worker that fails to start, or is not ready within
+`readyTimeoutMs`, is closed, and the next call starts another. `close()`
+closes the worker in use, and later calls fail with code `closed`.
+
+`start` receives a signal that aborts when that worker is closed, for
+anything it reads before constructing one. `ReplacingWorker` uses only a
+worker's `ready`, `fetch`, and `close`, so it takes the React Native package's
+workers too. It is an extension of this harness; SPEC.md does not define it.
 
 ### Collect the worker's logs
 

@@ -9,8 +9,8 @@ Requires React Native 0.81 or later, on the New Architecture, where the module i
 The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.4 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.4.tgz'
-gh release download v0.4.0-alpha.4 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz'
+gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz'
+gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
 ```
 
 Then depend on the package's tarball, and resolve its browser harness dependency from the browser harness's tarball with the override field your package manager reads. npm and Bun read `overrides`:
@@ -18,10 +18,10 @@ Then depend on the package's tarball, and resolve its browser harness dependency
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
   }
 }
 ```
@@ -31,11 +31,11 @@ pnpm reads it under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
     }
   }
 }
@@ -46,10 +46,10 @@ Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolu
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
   }
 }
 ```
@@ -112,6 +112,10 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 
+## Replacing a worker
+
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. Construct it with `start`, a function returning a new worker, and optionally `callTimeoutMs` and `readyTimeoutMs`. It is the browser harness's, and on native its own `timeout` and `closed` failures are this package's `RpcError`; see [Replace a worker whose route fails](../../impl/browser-harness/README.md#replace-a-worker-whose-route-fails) for when it replaces one.
+
 ## Errors, logs, and directories
 
 Failures are `RpcError`s whose `code` is one of the specification's error codes, listed in `ErrorCode`, or the code a worker gave its own failure. `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry, and entries retained before `close()` stay readable after it.
@@ -120,7 +124,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker`, `ReplacingWorker`, and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

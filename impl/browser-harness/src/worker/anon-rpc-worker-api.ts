@@ -21,7 +21,7 @@ import type {
   LogArg,
 } from "../spec-types.js";
 import { CallQueue } from "../host/call-queue.js";
-import { PortRpc, serializeError } from "../protocol.js";
+import { PortRpc, abortError, serializeError } from "../protocol.js";
 import { isStreamRef, streamRelay, type StreamRef } from "../stream-relay.js";
 
 type StreamParts = {
@@ -108,14 +108,7 @@ export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi 
       ),
   };
 
-  const storage: StorageApi = {
-    get: (key, opts) => rpc.call("storage.get", { key }, sigOpt(opts)),
-    set: (key, value, opts) => rpc.call("storage.set", { key, value }, sigOpt(opts)),
-    delete: (key, opts) => rpc.call("storage.delete", { key }, sigOpt(opts)),
-    has: (key, opts) => rpc.call("storage.has", { key }, sigOpt(opts)),
-    clear: (opts) => rpc.call("storage.clear", { prefix: opts?.prefix }, sigOpt(opts)),
-    list: (opts) => listKeys(rpc, opts?.prefix, opts?.signal),
-  };
+  const storage = storageApi(rpc);
 
   const log: LogApi = {
     debug: (...args: LogArg[]) => rpc.emit("log", { level: "debug", args }),
@@ -217,9 +210,113 @@ function makeFetchCall(
   };
 }
 
-async function* listKeys(rpc: PortRpc, prefix?: string, signal?: AbortSignal): AsyncIterable<StorageKey> {
-  const keys = await rpc.call<StorageKey[]>("storage.list", { prefix }, signal ? { signal } : undefined);
-  for (const k of keys) yield k;
+/** The most keys one read-ahead fetches. */
+export const READ_AHEAD_MAX = 256;
+
+/** How long a value read ahead may wait for its get before it is dropped. */
+export const READ_AHEAD_TTL_MS = 5_000;
+
+/**
+ * §11 storage over the capability port, with read-ahead for a worker that
+ * reads back the keys it listed, in order, one get at a time.
+ *
+ * tor-js loads its stored directory that way: about 7,500 keys, at one round
+ * trip each, took 22 to 25 s on Android Chrome, longer than downloading the
+ * directory again. A get of the key that follows the previous get in the
+ * latest listing also fetches the keys after it, in one `storage.getMany`,
+ * and the window doubles while reads keep following the listing, up to
+ * READ_AHEAD_MAX keys. A read out of that order costs one get, as before, and
+ * resets the window, so a worker that reads few or scattered keys fetches
+ * little it does not use.
+ *
+ * Values read ahead are a snapshot, and at most one window is held. Every
+ * write from this worker drops them first, so it always reads its own
+ * writes; a get of a key not held drops the rest; and one not read within
+ * READ_AHEAD_TTL_MS is read again, so a write from another worker sharing
+ * the namespace is not hidden for longer than that.
+ */
+function storageApi(rpc: PortRpc): StorageApi {
+  type Ahead = { value: Promise<Uint8Array | undefined>; batch: Promise<unknown>; at: number };
+  let listing: { keys: StorageKey[]; index: Map<StorageKey, number> } | undefined;
+  // Position in `listing` of the latest get of a listed key.
+  let last = -1;
+  let window = 1;
+  const ahead = new Map<StorageKey, Ahead>();
+
+  function get(key: StorageKey, opts?: { signal?: AbortSignal }): Promise<Uint8Array | undefined> {
+    const now = performance.now();
+    const hit = ahead.get(key);
+    if (hit) {
+      ahead.delete(key);
+      if (now - hit.at <= READ_AHEAD_TTL_MS) {
+        last = listing?.index.get(key) ?? -1;
+        return untilAborted(hit.value, opts?.signal);
+      }
+    }
+    // A miss starts a new window, so the values left from the last are ones
+    // the reader skipped: dropping them keeps at most one window held.
+    ahead.clear();
+    const i = listing?.index.get(key);
+    if (i === undefined || i !== last + 1) {
+      if (i !== undefined) last = i;
+      window = 1;
+      return rpc.call("storage.get", { key }, sigOpt(opts));
+    }
+    last = i;
+    window = Math.min(window * 2, READ_AHEAD_MAX);
+    const keys = listing!.keys.slice(i, i + window);
+    const batch = rpc.call<(Uint8Array | undefined)[]>("storage.getMany", { keys });
+    keys.forEach((k, j) => {
+      if (j === 0) return;
+      const value = batch.then((values) => values[j]);
+      // Only a get that takes the value reports a failure, not the batch.
+      value.catch(() => {});
+      ahead.set(k, { value, batch, at: now });
+    });
+    batch.catch(() => {
+      for (const k of keys) if (ahead.get(k)?.batch === batch) ahead.delete(k);
+    });
+    return untilAborted(
+      batch.then((values) => values[0]),
+      opts?.signal,
+    );
+  }
+
+  // Dropped before the write is sent, so no later get can see an older value.
+  const writing = <T>(send: () => Promise<T>): Promise<T> => {
+    ahead.clear();
+    return send();
+  };
+
+  async function* list(opts?: { prefix?: string; signal?: AbortSignal }): AsyncIterable<StorageKey> {
+    const keys = await rpc.call<StorageKey[]>("storage.list", { prefix: opts?.prefix }, sigOpt(opts));
+    listing = { keys, index: new Map(keys.map((k, i) => [k, i])) };
+    last = -1;
+    window = 1;
+    ahead.clear();
+    for (const k of keys) yield k;
+  }
+
+  return {
+    get,
+    set: (key, value, opts) => writing(() => rpc.call("storage.set", { key, value }, sigOpt(opts))),
+    delete: (key, opts) => writing(() => rpc.call("storage.delete", { key }, sigOpt(opts))),
+    has: (key, opts) => rpc.call("storage.has", { key }, sigOpt(opts)),
+    clear: (opts) => writing(() => rpc.call("storage.clear", { prefix: opts?.prefix }, sigOpt(opts))),
+    list,
+  };
+}
+
+// A value shared with other gets, which one caller's abort must not cancel.
+function untilAborted<T>(value: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return value;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    // Settling after an abort is a no-op, and handles a rejection nothing else awaits.
+    value.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    if (signal.aborted) onAbort();
+  });
 }
 
 function sigOpt(opts?: { signal?: AbortSignal }): { signal?: AbortSignal } | undefined {

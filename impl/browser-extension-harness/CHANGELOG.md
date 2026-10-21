@@ -6,6 +6,16 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-alpha.5 (2026-10-21)
+
+Implements spec 0.3.2 (unchanged).
+
+- **Fixed: a worker reads back its stored keys in a few round trips,** in
+  both modes, by way of browser harness 0.4.0-alpha.5, whose storage reads
+  ahead through a listing and shares IndexedDB transactions between
+  operations. A tor-js worker starting on a stored directory spent 22 to
+  37 s on Android Chrome reading it one key at a time, and now 1.7 to 5.1 s.
+
 ## 0.4.0-alpha.4 (2026-10-19)
 
 Implements spec 0.3.2 (unchanged).

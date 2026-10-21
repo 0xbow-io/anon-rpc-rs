@@ -19,7 +19,7 @@ To use the harness, read on.
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.4 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz'
+gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -27,7 +27,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.4.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
   }
 }
 ```
@@ -197,9 +197,11 @@ your app:
   timeouts while Nym is selected.
 - A worker keeps the gateway and exit it picks at boot, and it does not fail
   when that route stops carrying traffic. In 79 fresh boots on desktop
-  Chromium and Android Chrome, 7 drew a route that failed every call. When a
-  worker's calls keep failing or timing out with none answering, `close()` it
-  and construct a new one, which selects its route again.
+  Chromium and Android Chrome, 7 drew a route that failed every call. A new
+  worker selects its route again, and `ReplacingWorker` starts one for you
+  (see
+  [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
+  in the browser harness README).
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

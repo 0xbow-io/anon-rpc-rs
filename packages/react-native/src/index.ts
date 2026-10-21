@@ -12,3 +12,5 @@ export type {
   WorkerInit,
 } from "./AnonRpcWorker";
 export { ErrorCode } from "./error-code.g";
+export { ReplacingWorker } from "./ReplacingWorker";
+export type { ReplaceableWorker, ReplacingWorkerOptions } from "./ReplacingWorker";

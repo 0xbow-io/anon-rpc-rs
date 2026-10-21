@@ -5,6 +5,37 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-alpha.5 (2026-10-21)
+
+Implements spec 0.3.2 (unchanged).
+
+- **Fixed: a worker reads back its stored keys in a few round trips.** A
+  tor-js worker starting on a stored directory lists about 9,000 keys and
+  reads each with its own `storage.get`, and each read cost a round trip over
+  the capability port and an IndexedDB transaction: 22 to 37 s on Android
+  Chrome, longer than downloading the directory again, and now 1.7 to 5.1 s.
+  A get of the key after
+  the previous get in the latest listing now also fetches the keys that
+  follow, in one request, with the window doubling to 256 keys while reads
+  follow the listing; a read out of that order is still a single get. At
+  most one window is held. Values read ahead are dropped on any write from
+  the worker, so it always reads its own writes, and one left unread for 5 s
+  is read again.
+- **Changed: storage operations share IndexedDB transactions.** Every
+  operation queued while a transaction runs goes into the next one, in the
+  order it arrived; a listing or clear gets a transaction to itself. 3,000
+  concurrent writes from a worker, as tor-js makes after downloading its
+  directory, took 2 or 3 transactions in Chromium and WebKit and up to about
+  60 in Firefox, instead of 3,000. An operation that fails, such as a value
+  IndexedDB cannot store, fails alone.
+- **Added: `ReplacingWorker`.** A `fetch` that starts a worker on first use
+  and starts a new one when the worker's route stops carrying calls, as 7 of
+  79 fresh Nym boots did without the worker ever failing. `callTimeoutMs`
+  bounds the wait for a response once the worker is ready, and
+  `readyTimeoutMs` the wait for a worker to start. It is also published on
+  its own as `@0xbow/anon-rpc-rs-browser-harness/replacing-worker`. See
+  [Replace a worker whose route fails](README.md#replace-a-worker-whose-route-fails).
+
 ## 0.4.0-alpha.4 (2026-10-19)
 
 Implements spec 0.3.2 (unchanged).

@@ -3,6 +3,7 @@
 //   - iframe-boot.js   IIFE  : harness code that runs in the null-origin iframe
 //   - host.js          ESM   : the published library entry — npm dependencies
 //                              stay external so consumers dedupe/update them
+//   - replacing-worker.js ESM : ReplacingWorker on its own (no dependencies)
 //
 // worker-runtime and iframe-boot sources are inlined into host.js (via
 // define), because the null-origin iframe cannot load host-origin scripts and
@@ -57,6 +58,16 @@ const { metafile: hostMeta } = await build({
     __WORKER_RUNTIME_SRC__: JSON.stringify(runtimeSrc),
     __IFRAME_BOOT_SRC__: JSON.stringify(iframeSrc),
   },
+});
+
+// ReplacingWorker alone, for a package that wants it without the harness:
+// the React Native package's native entry, whose workers are not iframes.
+await build({
+  ...common,
+  entryPoints: ["src/host/replacing-worker.ts"],
+  outfile: `${outdir}/replacing-worker.js`,
+  format: "esm",
+  sourcemap: true,
 });
 
 const hostInlines = inlinedPackages(".", [runtimeMeta, iframeMeta, hostMeta]);
