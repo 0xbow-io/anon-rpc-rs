@@ -138,6 +138,13 @@ contract, or one pinning different code. It does not limit the chains the
 worker's fetches reach. It is an extension of this harness; SPEC.md §5 does
 not define it, and without it the harness asks for no chain id.
 
+Workers of one specifier in one page share this boot work: the chain check
+and the specifier reads are made once per `rpcProvider` object, and the
+verified bundle is kept by its hash, for the life of the page. A failed read
+or download is not kept, and work in flight is stopped only when every worker
+waiting on it has closed. A worker started later sees a changed specifier only
+through a new provider object or after a reload.
+
 ### Replace a worker whose route fails
 
 A worker keeps the route it picks when it starts, and it can start on one that

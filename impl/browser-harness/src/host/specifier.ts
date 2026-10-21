@@ -55,18 +55,23 @@ export class SpecifierChainError extends Error {
   }
 }
 
+/** `specifierChainId` as a positive safe integer, or an unsupported TypeError. */
+export function checkChainId(chainId: unknown): asserts chainId is number {
+  if (!Number.isSafeInteger(chainId) || (chainId as number) <= 0) {
+    // Still a TypeError, with the code the native packages report.
+    throw Object.assign(new TypeError(`specifierChainId must be a positive integer, got ${String(chainId)}`), {
+      code: "unsupported",
+    });
+  }
+}
+
 /** Fail unless `provider` answers `eth_chainId` with `chainId`. */
 export async function checkSpecifierChain(
   provider: RpcProvider,
   chainId: number,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!Number.isSafeInteger(chainId) || chainId <= 0) {
-    // Still a TypeError, with the code the native packages report.
-    throw Object.assign(new TypeError(`specifierChainId must be a positive integer, got ${String(chainId)}`), {
-      code: "unsupported",
-    });
-  }
+  checkChainId(chainId);
   signal?.throwIfAborted();
   const res = await provider.request({ method: "eth_chainId", params: [] });
   signal?.throwIfAborted();

@@ -5,10 +5,11 @@
 // small fakes that record what the harness does to them. The browser-level
 // half (real iframes, real workers, real fetch) is test/lifecycle.browser.mjs.
 
-import { test as nodeTest } from "node:test";
+import { beforeEach, test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
+import { clearBootCache } from "../src/host/boot-cache.js";
 import { fetchAndVerifyBundle, toHex } from "../src/host/specifier.js";
 import { fetchBundleOverKps } from "../src/host/kps-http.js";
 import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
@@ -17,6 +18,9 @@ import type { RpcProvider } from "../src/spec-types.js";
 
 // A lifecycle bug usually shows up as a hang, so every case has a deadline.
 const test = (name: string, fn: () => Promise<void>) => nodeTest(name, { timeout: 5000 }, fn);
+
+// Each case fetches its bundle afresh: a page keeps a verified one for good.
+beforeEach(() => clearBootCache());
 
 /* --- specifier fixtures --------------------------------------------------- */
 
@@ -598,4 +602,154 @@ test("the KPS bridge closes a connection or stream that arrives after it is disp
     ch.port1.close();
     ch.port2.close();
   }
+});
+
+/* --- boot work shared between workers -------------------------------------- */
+
+/** Resolves once the fake document holds `n` frames. */
+async function framesReach(dom: ReturnType<typeof installDom>, n: number): Promise<void> {
+  for (let i = 0; i < 50 && dom.frames.length < n; i++) await settle();
+  assert.equal(dom.frames.length, n);
+}
+
+test("workers booting together through one provider read the specifier and fetch the bundle once", async () => {
+  const dom = installDom();
+  const { provider, reads } = specProvider(["https://a.example/w.js"]);
+  const fetched: string[] = [];
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const workers = [1, 2, 3].map(() => new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } }));
+      await framesReach(dom, 3);
+      assert.equal(reads.length, 2, "one workerHash() and one workerResolvers() read");
+      assert.deepEqual(fetched, ["https://a.example/w.js"]);
+      // A worker started later reuses both.
+      const late = new AnonRpcWorker({ address: ADDRESS.toUpperCase().replace("0X", "0x"), preExisting: { rpcProvider: provider } });
+      await framesReach(dom, 4);
+      assert.equal(reads.length, 2);
+      assert.equal(fetched.length, 1);
+      for (const w of [...workers, late]) w.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("closing one of two booting workers leaves their shared read to the other", async () => {
+  const dom = installDom();
+  const held = deferred();
+  const { provider, reads } = specProvider(["https://a.example/w.js"], (data) =>
+    data === SEL_WORKER_HASH ? held.promise : Promise.resolve(),
+  );
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await settle();
+      a.close();
+      await assert.rejects(a.ready, /worker closed/);
+      held.resolve();
+      await framesReach(dom, 1);
+      assert.equal(reads.length, 2, "the read continued for the worker still booting");
+      b.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("closing every worker waiting on a shared read stops it before the next read", async () => {
+  const dom = installDom();
+  const held = deferred();
+  const { provider, reads } = specProvider(["https://a.example/w.js"], (data) =>
+    data === SEL_WORKER_HASH ? held.promise : Promise.resolve(),
+  );
+  try {
+    const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    await settle();
+    a.close();
+    b.close();
+    held.resolve();
+    await settle();
+    assert.deepEqual(reads, [SEL_WORKER_HASH], "no workerResolvers() read once every waiter closed");
+    assert.equal(dom.frames.length, 0);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a failed boot read is not kept: the next worker reads again", async () => {
+  const dom = installDom();
+  let fail = true;
+  const { provider, reads } = specProvider(["https://a.example/w.js"], async () => {
+    if (fail) throw new Error("provider unavailable");
+  });
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const first = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await assert.rejects(first.ready, /provider unavailable/);
+      fail = false;
+      const second = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await framesReach(dom, 1);
+      assert.equal(reads.length, 3, "the failed read, then both reads again");
+      assert.deepEqual(reads.slice(0, 2), [SEL_WORKER_HASH, SEL_WORKER_HASH]);
+      second.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("another provider reads the specifier itself but reuses the verified bundle", async () => {
+  const dom = installDom();
+  const one = specProvider(["https://a.example/w.js"]);
+  const two = specProvider(["https://b.example/w.js"]);
+  const fetched: string[] = [];
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: one.provider } });
+      await framesReach(dom, 1);
+      const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: two.provider } });
+      await framesReach(dom, 2);
+      assert.equal(one.reads.length, 2);
+      assert.equal(two.reads.length, 2);
+      assert.deepEqual(fetched, ["https://a.example/w.js"], "bytes matching the hash are not fetched again");
+      a.close();
+      b.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a cached chain check never stands in for another value's validation", async () => {
+  const methods: string[] = [];
+  const provider: RpcProvider = {
+    async request({ method }) {
+      methods.push(method);
+      if (method === "eth_chainId") return "0x1";
+      throw new Error("stop after the chain check");
+    },
+  };
+  const first = new AnonRpcWorker({ address: ADDRESS, specifierChainId: 1, preExisting: { rpcProvider: provider } });
+  await assert.rejects(first.ready, /stop after the chain check/);
+  const second = new AnonRpcWorker({
+    address: ADDRESS,
+    specifierChainId: "1" as unknown as number,
+    preExisting: { rpcProvider: provider },
+  });
+  await assert.rejects(second.ready, { name: "TypeError", code: "unsupported" });
+  const boxed = new AnonRpcWorker({
+    address: ADDRESS,
+    specifierChainId: new Number(1) as unknown as number,
+    preExisting: { rpcProvider: provider },
+  });
+  await assert.rejects(boxed.ready, { name: "TypeError", code: "unsupported" });
+  assert.deepEqual(methods, ["eth_chainId", "eth_call"], "the first worker's check was not repeated");
 });

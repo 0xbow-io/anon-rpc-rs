@@ -6,7 +6,7 @@
 
 import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import { readSpecifier, fetchAndVerifyBundle, checkSpecifierChain } from "./specifier.js";
+import { readSpecifier, fetchAndVerifyBundle, checkChainId, checkSpecifierChain } from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
@@ -14,6 +14,7 @@ import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { untilAborted } from "./abort.js";
+import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
 import { isStreamRef, streamRelay } from "../stream-relay.js";
@@ -162,14 +163,21 @@ export class AnonRpcWorker {
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
     const signal = this.#lifetime.signal;
 
+    // Shared with the page's other workers booting through the same
+    // provider and specifier (boot-cache.ts), so only the first one's boot
+    // reaches the network.
     const chainId = this.#init.specifierChainId;
     if (chainId !== undefined) {
-      await untilAborted(checkSpecifierChain(provider, chainId, signal), signal);
+      // Validated before the lookup, so a cached answer never stands in for
+      // another value's check.
+      checkChainId(chainId);
+      await sharedRead(provider, `chain:${chainId}`, (s) => checkSpecifierChain(provider, chainId, s), signal);
       signal.throwIfAborted();
     }
-    const spec = await untilAborted(readSpecifier(provider, this.#init.address, signal), signal);
+    const { address } = this.#init;
+    const spec = await sharedRead(provider, `specifier:${address.toLowerCase()}`, (s) => readSpecifier(provider, address, s), signal);
     signal.throwIfAborted();
-    const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);
+    const bundleBytes = await sharedBundle(spec.workerHash, (s) => fetchAndVerifyBundle(spec, undefined, s), signal);
     signal.throwIfAborted();
     this.#quirks = workerQuirks(spec.workerHash);
 

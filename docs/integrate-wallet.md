@@ -170,6 +170,11 @@ Practical notes:
   first, failing with a `SpecifierChainError` instead of reading the
   address on the wrong chain. The native packages take the same
   `specifierChainId` and fail `ready` with `protocol-error`.
+- Workers of one specifier in one page share their boot: the chain check
+  and the specifier reads are made once per `rpcProvider` object, and the
+  verified bundle once per hash, for the life of the page. A failed read is
+  not kept. A worker started later sees a changed specifier only through a
+  new provider object or after a reload.
 
 ## Networks and runtimes
 
