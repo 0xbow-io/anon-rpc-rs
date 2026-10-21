@@ -17,8 +17,7 @@ final passthrough = fixture('passthrough-worker.js');
 final passthroughHash = workerHash('passthrough-worker.js');
 const address = '0x4fd77be300f31c5fe6ab266d35d27750a3478d27';
 
-Matcher throwsCode(ErrorCode code) =>
-    throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', code));
+Matcher throwsCode(ErrorCode code) => throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', code));
 
 void main() {
   test('the passthrough bundle serves a fetch', () async {
@@ -452,6 +451,88 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     worker.close();
     await expectLater(worker.ready, throwsCode(ErrorCode.closed));
+  });
+
+  AnonRpcWorkerStart passthroughStart() =>
+      AnonRpcWorkerStart.bundle(passthrough, storageDirectory: temporaryDirectory(), allowPrivateNetworks: true);
+
+  /// A server that answers every request `ok`, one per connection.
+  Future<LocalServer> okServer() => LocalServer.start((connection) async {
+    await connection.readHead();
+    connection.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok');
+  });
+
+  Future<String> text(AnonRpcWorker worker, Uri url) async =>
+      utf8.decode(await http.ByteStream((await worker.fetch(AnonRpcRequest(url))).body).toBytes());
+
+  test('a replacing worker answers after a failed call', () async {
+    final server = await okServer();
+    final worker = AnonRpcWorker.replacing(passthroughStart(), callTimeout: const Duration(seconds: 5));
+    addTearDown(() {
+      worker.close();
+      return server.close();
+    });
+    // Nothing listens on port 1, so the first call fails; the crate's tests cover replacement.
+    await expectLater(text(worker, Uri.parse('http://127.0.0.1:1/')), throwsA(isA<AnonRpcException>()));
+    expect(await text(worker, server.url()), 'ok');
+    await expectLater(worker.acceptLog(), throwsCode(ErrorCode.unsupported));
+  });
+
+  test('a replacing specifier worker reads through its provider', () async {
+    final resolver = await LocalServer.start((connection) async {
+      await connection.readHead();
+      connection.write('HTTP/1.1 200 OK\r\ncontent-length: ${passthrough.length}\r\n\r\n');
+      connection.writeBytes(passthrough);
+    });
+    final server = await okServer();
+    final worker = AnonRpcWorker.replacing(
+      AnonRpcWorkerStart.specifier(
+        address: address,
+        rpcProvider: specifier(resolver.url('/w.js')),
+        storageDirectory: temporaryDirectory(),
+        allowPrivateNetworks: true,
+      ),
+    );
+    addTearDown(() {
+      worker.close();
+      return Future.wait([resolver.close(), server.close()]);
+    });
+    await worker.ready;
+    expect(await text(worker, server.url()), 'ok');
+  });
+
+  test('a pool gives each key one group and closes them all', () async {
+    final server = await okServer();
+    addTearDown(server.close);
+    final pool = WorkerPool(passthroughStart(), maxWorkers: 1);
+    expect(await text(pool.group('a'), server.url()), 'ok');
+    // Another worker for the key serves the same group; with a budget of
+    // one, another group's worker would wait.
+    final again = pool.group('a', idleClose: const Duration(minutes: 1));
+    expect(await text(again, server.url()), 'ok');
+    pool.close();
+    await expectLater(text(again, server.url()), throwsCode(ErrorCode.closed));
+    expect(() => pool.group('b'), throwsCode(ErrorCode.closed));
+  });
+
+  test("a group's ready asks the pool again on each read", () async {
+    final pool = WorkerPool(passthroughStart(), maxWorkers: 1);
+    addTearDown(pool.close);
+    final group = pool.group('a');
+    await group.ready;
+    group.close();
+    await expectLater(group.ready, throwsCode(ErrorCode.closed));
+  });
+
+  test('a pool refuses a budget it cannot keep', () async {
+    for (final pool in [
+      WorkerPool(passthroughStart(), maxWorkers: 0),
+      WorkerPool(passthroughStart(), maxWorkers: 1, spare: 2),
+      WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(seconds: -1)),
+      WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(microseconds: -1)),
+    ]) {
+      await expectLater(pool.group('a').ready, throwsCode(ErrorCode.unsupported));
+    }
   });
 }
 
