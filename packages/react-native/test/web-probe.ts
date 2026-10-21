@@ -7,5 +7,6 @@ import * as entry from "@0xbow/anon-rpc-rs-react-native";
   // The types are the native entry's; the bundle holds the web entry.
   worker: (entry.AnonRpcWorker as unknown) === harness.AnonRpcWorker,
   error: (entry.RpcError as unknown) === harness.RpcError,
+  replacing: (entry.ReplacingWorker as unknown) === harness.ReplacingWorker,
   tor: typeof entry.AnonRpcWorker.tor,
 };

@@ -48,7 +48,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   },
 }));
 
-import { AnonRpcWorker, ErrorCode, RpcError } from "@0xbow/anon-rpc-rs-react-native";
+import { AnonRpcWorker, ErrorCode, ReplacingWorker, RpcError } from "@0xbow/anon-rpc-rs-react-native";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -221,4 +221,33 @@ test("an unsupported config throws RpcError", () => {
       expect.objectContaining({ code: ErrorCode.unsupported }),
     );
   }
+});
+
+test("ReplacingWorker starts a new native worker after one whose first call fails", async () => {
+  const replacing = new ReplacingWorker({ start: () => AnonRpcWorker.tor() });
+  const first = replacing.fetch("https://rpc.example/");
+  await tick();
+  mockNative.pending.get(lastCallId("fetch"))!.reject(Object.assign(new Error("no route"), { code: "network-error" }));
+  await expect(first).rejects.toMatchObject({ code: "network-error" });
+  expect(mockNative.callsOf("close")).toHaveLength(1);
+
+  const second = replacing.fetch("https://rpc.example/");
+  await tick();
+  expect(mockNative.callsOf("createTor")).toHaveLength(2);
+  mockNative.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
+  expect((await second).status).toBe(200);
+  replacing.close();
+  // Its own failures are this package's RpcError too.
+  await expect(replacing.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
+  await expect(replacing.fetch("https://rpc.example/")).rejects.toMatchObject({ code: "closed" });
+});
+
+test("ReplacingWorker passes a start's own failure through unchanged", async () => {
+  const failure = Object.assign(new Error("gateway down"), { code: "network-error", retryAfterMs: 5 });
+  const replacing = new ReplacingWorker({
+    start: () => {
+      throw failure;
+    },
+  });
+  await expect(replacing.fetch("https://rpc.example/")).rejects.toBe(failure);
 });
