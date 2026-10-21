@@ -443,6 +443,74 @@ class WorkerHostTest {
         }
     }
 
+    private fun passthroughStart() =
+        AnonRpcWorker.Start.Bundle(fixture("passthrough-worker.js"), folder.newFolder(), allowPrivateNetworks = true)
+
+    /** A server that answers every request `ok`. */
+    private fun okServer() = LocalServer { socket ->
+        socket.readHead()
+        socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+    }
+
+    private suspend fun AnonRpcWorker.text(url: String) = fetch(AnonRpcRequest(url)).body.bytes().decodeToString()
+
+    @Test
+    fun aReplacingWorkerAnswersAfterAFailedCall() = runBlocking<Unit> {
+        val worker = AnonRpcWorker.replacing(passthroughStart(), callTimeoutMillis = 5_000)
+        // Nothing listens on port 1, so the first call fails; the crate's tests cover replacement.
+        try {
+            worker.text("http://127.0.0.1:1/")
+            fail("expected the call to fail")
+        } catch (_: AnonRpcException) {
+        }
+        okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+        assertCode(ErrorCode.UNSUPPORTED) { worker.acceptLog() }
+        worker.close()
+    }
+
+    @Test
+    fun aReplacingSpecifierWorkerReadsThroughItsProvider() = runBlocking<Unit> {
+        val bundle = fixture("passthrough-worker.js")
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${bundle.size}\r\n\r\n")
+            socket.getOutputStream().write(bundle)
+        }.use { resolver ->
+            val provider = RpcProvider { _, params ->
+                val call = JSONArray(params).getJSONObject(0)
+                val result = if (call.getString("data") == "0x3898587d") PASSTHROUGH_HASH else abiStrings(listOf(resolver.url("/w.js")))
+                "\"$result\""
+            }
+            val start = AnonRpcWorker.Start.Specifier(ADDRESS, provider, folder.newFolder(), allowPrivateNetworks = true)
+            val worker = AnonRpcWorker.replacing(start)
+            worker.ready()
+            okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+            worker.close()
+        }
+    }
+
+    @Test
+    fun aPoolGivesEachKeyOneGroupAndClosesThemAll() = runBlocking<Unit> {
+        val pool = WorkerPool(passthroughStart(), maxWorkers = 1)
+        okServer().use { server ->
+            assertEquals("ok", pool.group("a").text(server.url()))
+            // Another worker for the key serves the same group; with a budget
+            // of one, another group's worker would wait.
+            val again = pool.group("a", idleCloseMillis = 60_000)
+            assertEquals("ok", again.text(server.url()))
+            pool.close()
+            assertCode(ErrorCode.CLOSED) { again.text(server.url()) }
+            assertCode(ErrorCode.CLOSED) { pool.group("b") }
+        }
+    }
+
+    @Test
+    fun aPoolRefusesABudgetItCannotKeep() = runBlocking<Unit> {
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 0) }
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 1, spare = 2) }
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 1, idleCloseMillis = -1) }
+    }
+
     companion object {
         const val ADDRESS = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
 
