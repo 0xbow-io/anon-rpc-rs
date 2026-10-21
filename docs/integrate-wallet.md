@@ -197,9 +197,11 @@ your app:
   timeouts while Nym is selected.
 - A worker keeps the gateway and exit it picks at boot, and it does not fail
   when that route stops carrying traffic. In 79 fresh boots on desktop
-  Chromium and Android Chrome, 7 drew a route that failed every call. When a
-  worker's calls keep failing or timing out with none answering, `close()` it
-  and construct a new one, which selects its route again.
+  Chromium and Android Chrome, 7 drew a route that failed every call. A new
+  worker selects its route again, and `ReplacingWorker` starts one for you
+  (see
+  [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
+  in the browser harness README).
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

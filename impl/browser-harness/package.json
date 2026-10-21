@@ -27,6 +27,10 @@
       "types": "./dist/types/host/index.d.ts",
       "default": "./dist/host.js"
     },
+    "./replacing-worker": {
+      "types": "./dist/types/host/replacing-worker.d.ts",
+      "default": "./dist/replacing-worker.js"
+    },
     "./package.json": "./package.json",
     "./iframe-boot.js": "./dist/iframe-boot.js"
   },
@@ -35,6 +39,8 @@
     "dist/host.js",
     "dist/host.js.map",
     "dist/iframe-boot.js",
+    "dist/replacing-worker.js",
+    "dist/replacing-worker.js.map",
     "dist/types",
     "dist/THIRD-PARTY-LICENSES.md",
     "src"
