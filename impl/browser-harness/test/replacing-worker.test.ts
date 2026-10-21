@@ -214,6 +214,23 @@ test("the caller's signal still reaches the call after its response; the deadlin
   assert.equal(callSignal?.aborted, true, "the caller's abort reaches the body");
 });
 
+test("a caller's abort rejects with the caller's reason, while waiting for a worker or an answer", async () => {
+  for (const [stage, reason] of [
+    ["start", new Error("gave up at start")],
+    ["answer", new Error("gave up at answer")],
+    ["answer", null],
+  ] as const) {
+    const replacing = new ReplacingWorker<FakeWorker>({
+      start: () => new FakeWorker(0, () => "hang", stage === "answer"),
+    });
+    const ac = new AbortController();
+    const call = replacing.fetch("https://a.example/", { signal: ac.signal });
+    setTimeout(() => ac.abort(reason), 5);
+    await assert.rejects(call, (e) => e === reason);
+    replacing.close();
+  }
+});
+
 test("a call whose caller aborts while the worker fails it leaves no unhandled rejection", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (e: unknown) => unhandled.push(e);

@@ -136,9 +136,9 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
     // It ends at the response; the caller's signal still ends the body.
     const call = new AbortController();
     let timedOut = false;
-    const onAbort = () => call.abort();
+    const onAbort = () => call.abort(signal?.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) call.abort();
+    if (signal?.aborted) onAbort();
     const timer =
       this.#options.callTimeoutMs === undefined
         ? undefined
@@ -215,12 +215,14 @@ function closedError(): RpcError {
   return new RpcError({ name: "Error", message: "worker closed", code: "closed" });
 }
 
-// The value, or an AbortError as soon as the caller's signal aborts: a call
-// stops waiting for a worker or a response that other calls share.
+// The value, or the signal's reason as soon as it aborts, as AnonRpcWorker.fetch
+// rejects: a call stops waiting for a worker or a response that other calls
+// share. An AbortError stands in where the platform gives no reason (React
+// Native's AbortController).
 function untilAborted<T>(value: Promise<T>, signal?: AbortSignal | null): Promise<T> {
   if (!signal) return value;
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortError());
+    const onAbort = () => reject(signal.reason === undefined ? abortError() : signal.reason);
     signal.addEventListener("abort", onAbort);
     // Settling after an abort is a no-op, and handles a rejection nothing else awaits.
     value.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
