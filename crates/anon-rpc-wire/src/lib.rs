@@ -206,6 +206,8 @@ pub struct SpecifierInit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specifier_chain_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_worker_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
@@ -220,9 +222,19 @@ impl SpecifierInit {
                 "specifier_chain_id must be a positive integer",
             ));
         }
+        let expected_worker_hash = self
+            .expected_worker_hash
+            .as_deref()
+            .map(|text| {
+                anon_rpc::specifier::parse_hash(text).ok_or_else(|| {
+                    WireError::unsupported("expected_worker_hash must be 0x and 64 hex digits")
+                })
+            })
+            .transpose()?;
         let mut init = WorkerInit::new(address, provider);
         init.config = self.config.as_ref().map(value).transpose()?;
         init.specifier_chain_id = self.specifier_chain_id;
+        init.expected_worker_hash = expected_worker_hash;
         if let Some(dir) = self.storage_dir {
             init.storage_dir = dir.into();
         }

@@ -20,7 +20,12 @@
 //     bundle every time the extension woke up. Keyed by address+config, they
 //     are reused instead.
 
-import { AnonRpcWorker, SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-harness";
+import {
+  AnonRpcWorker,
+  normalizeWorkerHash,
+  SpecifierChainError,
+  WorkerHashMismatchError,
+} from "@0xbow/anon-rpc-rs-browser-harness";
 import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
@@ -113,6 +118,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
     t: "failed",
     error: toWireError(e),
     ...(e instanceof SpecifierChainError ? { chain: { expected: e.expectedChainId, actual: e.actualChainId } } : {}),
+    ...(e instanceof WorkerHashMismatchError ? { pin: { expected: e.expectedWorkerHash, actual: e.actualWorkerHash } } : {}),
   });
 
   const detach = () => {
@@ -154,9 +160,19 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         // constructed, and leaving it out meant a caller asking for a
         // different isolation document silently got a worker built with the
         // previous one.
-        // The chain is in it too: a worker booted without the check, or against
-        // another chain, is not the one this caller asked for.
-        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
+        // The chain and the expected hash are in it too: a worker booted
+        // without either check, or against another value, is not the one this
+        // caller asked for. The hash is validated before the lookup, so a
+        // malformed one is refused here rather than matched to a worker that
+        // was booted for another value.
+        let pin: string | undefined;
+        try {
+          pin = msg.expectedWorkerHash === undefined ? undefined : normalizeWorkerHash(msg.expectedWorkerHash);
+        } catch (e) {
+          send(failed(e));
+          break;
+        }
+        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${pin ?? ""}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
         key = cacheKey;
         const hit = msg.reuse ? cache.get(cacheKey) : undefined;
         if (hit) {
@@ -172,6 +188,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
             preExisting: { rpcProvider: provider },
             iframeUrl: msg.iframeUrl,
             specifierChainId: msg.specifierChainId,
+            expectedWorkerHash: pin,
           });
           entry = { worker, refs: 1, ready: worker.ready };
           cache.set(cacheKey, entry);

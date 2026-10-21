@@ -351,6 +351,12 @@ data class SpecifierInit(
      */
     val specifierChainId: Long? = null,
     /**
+     * The bundle hash the host requires, as `0x` and 64 hex digits; when present, the worker
+     * compares it with the specifier's `workerHash()` before fetching any bundle and fails with
+     * `protocol-error` when they differ.
+     */
+    val expectedWorkerHash: String? = null,
+    /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
      * `anon-rpc/worker-storage` in the platform data directory.
      */
@@ -365,11 +371,12 @@ data class SpecifierInit(
 
 @AnonRpcWireApi
 fun SpecifierInit.Companion.fromJson(json: Any?): SpecifierInit {
-    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"))
     return SpecifierInit(
         address = Wire.string(Wire.required(o, "address", "SpecifierInit"), "SpecifierInit"),
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
         specifierChainId = Wire.present(o, "specifier_chain_id")?.let { Wire.integer(it, "SpecifierInit", Wire.MAX_SAFE_INTEGER) },
+        expectedWorkerHash = Wire.present(o, "expected_worker_hash")?.let { Wire.string(it, "SpecifierInit") },
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "SpecifierInit") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "SpecifierInit") },
     )
@@ -380,6 +387,7 @@ fun SpecifierInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("address", address)
     config?.let { o.put("config", it.toJson()) }
     specifierChainId?.let { o.put("specifier_chain_id", it) }
+    expectedWorkerHash?.let { o.put("expected_worker_hash", it) }
     storageDir?.let { o.put("storage_dir", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }

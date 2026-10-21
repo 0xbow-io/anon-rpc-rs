@@ -6,7 +6,14 @@
 
 import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import { readSpecifier, fetchAndVerifyBundle, checkChainId, checkSpecifierChain } from "./specifier.js";
+import {
+  readSpecifier,
+  fetchAndVerifyBundle,
+  checkChainId,
+  checkSpecifierChain,
+  normalizeWorkerHash,
+  WorkerHashMismatchError,
+} from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
@@ -162,6 +169,8 @@ export class AnonRpcWorker {
     const provider = this.#init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
     const signal = this.#lifetime.signal;
+    const expected =
+      this.#init.expectedWorkerHash === undefined ? undefined : normalizeWorkerHash(this.#init.expectedWorkerHash);
 
     // Shared with the page's other workers booting through the same
     // provider and specifier (boot-cache.ts), so only the first one's boot
@@ -177,6 +186,9 @@ export class AnonRpcWorker {
     const { address } = this.#init;
     const spec = await sharedRead(provider, `specifier:${address.toLowerCase()}`, (s) => readSpecifier(provider, address, s), signal);
     signal.throwIfAborted();
+    if (expected !== undefined && spec.workerHash !== expected) {
+      throw new WorkerHashMismatchError(expected, spec.workerHash);
+    }
     const bundleBytes = await sharedBundle(spec.workerHash, (s) => fetchAndVerifyBundle(spec, undefined, s), signal);
     signal.throwIfAborted();
     this.#quirks = workerQuirks(spec.workerHash);

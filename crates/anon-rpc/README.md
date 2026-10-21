@@ -104,6 +104,7 @@ worker.ready().await?;
 - The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
 - `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` covers the subset of structured clone the host supports.
 - The worker's own `fetch` uses the plain network and refuses loopback, private, and other non-global addresses unless `allow_private_networks` is set.
+- `WorkerInit::expected_worker_hash` is the bundle hash the host requires. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `ProtocolError` when they differ.
 - `WorkerInit::specifier_chain_id` names the chain the specifier contract is published on. When it is set, the worker asks `rpc_provider` for `eth_chainId` before the specifier read, and `ready` fails with `ErrorCode::ProtocolError` on any other chain. It does not limit the chains the worker's fetches reach.
 - Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.

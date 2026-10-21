@@ -223,10 +223,13 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
 /// hash, and runs it in a sandbox.
 ///
 /// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
-/// ..., "specifier_chain_id": 1, "storage_dir": ..., "allow_private_networks":
-/// false}`, where only `address` is required. With `specifier_chain_id`, the
-/// worker first asks the provider for `eth_chainId` and fails with
-/// `protocol-error` on any other chain. An absent `config` delivers
+/// ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
+/// ..., "allow_private_networks": false}`, where only `address` is required.
+/// With `specifier_chain_id`, the worker first asks the provider for
+/// `eth_chainId` and fails with `protocol-error` on any other chain. With
+/// `expected_worker_hash` (`0x` and 64 hex digits), it fails with
+/// `protocol-error`, before fetching any bundle, when the specifier pins
+/// another hash. An absent `config` delivers
 /// `undefined`. A config value is JSON whose strings, numbers, booleans,
 /// `null` and arrays stand for themselves, and whose objects are tags:
 /// `{"bytes": base64}` for bytes and `{"map": [[key, value], ...]}` for a

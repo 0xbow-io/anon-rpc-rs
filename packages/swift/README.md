@@ -81,13 +81,14 @@ The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final U
 
 ## Embedded workers
 
-`init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
+`init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(_:)` posts JSON-RPC over the plain network through the library's own HTTP client; implement `RpcProvider` to read the contract another way.
 - `config` is an `AnonRpcValue`, written as a literal: `["gateways": ["..."]]`. It reaches the worker as `anonRpcWorker.config`; bytes arrive as a `Uint8Array`, and a map as a plain object in its order.
 - Storage defaults to `Library/Application Support/anon-rpc/worker-storage`, one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 - A failure the worker reports keeps its code in `AnonRpcError.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
 ## Errors, logs, and directories

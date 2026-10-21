@@ -43,8 +43,10 @@ class AnonRpcWorker private constructor(
      * networks unless [allowPrivateNetworks] is set. When [specifierChainId]
      * is set, the worker first asks [rpcProvider] for `eth_chainId`, and
      * `ready` fails with `protocol-error` on any chain but the one the
-     * specifier is published on. Throws `unsupported` for a malformed address
-     * or config.
+     * specifier is published on. When [expectedWorkerHash] (`0x` and 64 hex
+     * digits) is set, `ready` fails with `protocol-error`, before any bundle
+     * is fetched, when the specifier pins another hash. Throws `unsupported`
+     * for a malformed address, config or hash.
      */
     @JvmOverloads
     constructor(
@@ -54,7 +56,8 @@ class AnonRpcWorker private constructor(
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
         specifierChainId: Long? = null,
-    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId))
+        expectedWorkerHash: String? = null,
+    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash))
 
     /** The address constructor, with storage in the app's no-backup directory. */
     @JvmOverloads
@@ -65,7 +68,8 @@ class AnonRpcWorker private constructor(
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
         specifierChainId: Long? = null,
-    ) : this(address, rpcProvider, defaultStorage(context), config, allowPrivateNetworks, specifierChainId)
+        expectedWorkerHash: String? = null,
+    ) : this(address, rpcProvider, defaultStorage(context), config, allowPrivateNetworks, specifierChainId, expectedWorkerHash)
 
     /**
      * Start a worker from [bundle], whose keccak256 hash is its identity, and
@@ -111,6 +115,7 @@ class AnonRpcWorker private constructor(
             config: AnonRpcValue?,
             allowPrivateNetworks: Boolean,
             specifierChainId: Long?,
+            expectedWorkerHash: String?,
         ): LongArray {
             if (specifierChainId != null && specifierChainId <= 0) {
                 throw AnonRpcException(ErrorCode.UNSUPPORTED, "specifierChainId must be a positive integer, got $specifierChainId")
@@ -119,6 +124,7 @@ class AnonRpcWorker private constructor(
                 address,
                 config,
                 specifierChainId = specifierChainId,
+                expectedWorkerHash = expectedWorkerHash,
                 storageDir = storageDir.path,
                 allowPrivateNetworks = allowPrivateNetworks,
             ).toWire()

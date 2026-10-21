@@ -1,8 +1,8 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.2
-- **Date:** 2026-09-25
+- **Version:** 0.3.3
+- **Date:** 2026-10-21
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -186,6 +186,10 @@ export type WorkerInit = {
   // one inline (§6). A harness that does not use an iframe MUST ignore it.
   iframeUrl?: string;
 
+  // The bundle hash the host requires: "0x" and 64 hex digits, compared
+  // without regard to case. See below.
+  expectedWorkerHash?: string;
+
   preExisting?: {
     // An ethereum rpc provider used to break the circular dependency: we need
     // to read the chain in order to instantiate our anonymous system for reading
@@ -195,8 +199,11 @@ export type WorkerInit = {
 };
 ```
 
+`WorkerInit.expectedWorkerHash` lets a host accept only the code it has reviewed. When it is present, the harness MUST compare it with the specifier's `workerHash()` (§4) after reading the specifier and before obtaining any bundle, and MUST NOT obtain a bundle when they differ. A value that is not `0x` followed by 64 hex digits MUST be refused before the specifier is read: by failing `ready`, or where a harness refuses a malformed `WorkerInit` at construction, there. When it is absent, the harness runs whatever bundle the specifier pins.
+
 `ready` MUST reject when the worker cannot be started or has failed:
 
+- `expectedWorkerHash` differs from the specifier's `workerHash()`;
 - no bundle with the pinned hash could be obtained (§4–§4.2);
 - the worker suffered an uncaught error: untrusted code in an unknown state MUST be treated as an unrecoverable failure;
 - the worker reported failure via `signalFailed()` (§7).

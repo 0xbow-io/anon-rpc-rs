@@ -259,6 +259,12 @@ import Testing
         }
     }
 
+    @Test func aMalformedExpectedWorkerHashIsUnsupported() {
+        #expect { try AnonRpcWorker(address: Self.address, rpcProvider: Mainnet(), expectedWorkerHash: "0x1234") } throws: {
+            code(of: $0) == .unsupported
+        }
+    }
+
     @Test func aZeroSpecifierChainIdIsUnsupported() {
         #expect { try AnonRpcWorker(address: Self.address, rpcProvider: Mainnet(), specifierChainId: 0) } throws: {
             code(of: $0) == .unsupported

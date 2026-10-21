@@ -61,17 +61,22 @@ public final class AnonRpcWorker: Sendable {
     /// `allowPrivateNetworks` is set. When `specifierChainId` is set, the
     /// worker first asks `rpcProvider` for `eth_chainId`, and `ready` fails
     /// with `protocolError` on any chain but the one the specifier is
-    /// published on. Throws `unsupported` for a malformed address or config.
+    /// published on. When `expectedWorkerHash` (`0x` and 64 hex digits) is
+    /// set, `ready` fails with `protocolError`, before any bundle is fetched,
+    /// when the specifier pins another hash. Throws `unsupported` for a
+    /// malformed address, config or hash.
     public convenience init(
         address: String,
         config: AnonRpcValue? = nil,
         rpcProvider: any RpcProvider,
         specifierChainId: UInt64? = nil,
+        expectedWorkerHash: String? = nil,
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
         let json = try SpecifierInit(
             address: address, config: config, specifierChainId: specifierChainId,
+            expectedWorkerHash: expectedWorkerHash,
             storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
             allowPrivateNetworks: allowPrivateNetworks
         ).wire()
@@ -88,7 +93,7 @@ public final class AnonRpcWorker: Sendable {
 
     /// Start a worker from `bundle`, whose keccak256 hash is its identity,
     /// and return at once. The options are those of
-    /// `init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)`.
+    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`.
     public convenience init(
         bundle: Data,
         config: AnonRpcValue? = nil,

@@ -417,3 +417,24 @@ test("close during an outstanding provider request", async () => {
   worker.close();
   await assert.rejects(worker.ready, isCode(ErrorCode.closed));
 });
+
+test("expectedWorkerHash refuses a specifier that pins another bundle before fetching it", async () => {
+  const other = `0x${"ab".repeat(32)}`;
+  const worker = new AnonRpcWorker({
+    address,
+    expectedWorkerHash: other,
+    preExisting: { rpcProvider: specifier("http://127.0.0.1:9/never-fetched.js") },
+    storageDir: temporaryDir(),
+  });
+  await assert.rejects(worker.ready, (error: unknown) => {
+    assert.ok(isCode(ErrorCode.protocolError)(error));
+    assert.equal((error as Error).message, `the specifier pins bundle ${passthroughHash}, but this host expects ${other}`);
+    return true;
+  });
+  for (const expectedWorkerHash of ["", "0x1234", other.slice(2)]) {
+    assert.throws(
+      () => new AnonRpcWorker({ address, expectedWorkerHash, preExisting: { rpcProvider: specifier("") } }),
+      isCode(ErrorCode.unsupported),
+    );
+  }
+});

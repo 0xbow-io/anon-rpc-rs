@@ -781,3 +781,62 @@ test("the host refuses storage keys and prefixes that are not strings (§11)", a
     dom.restore();
   }
 });
+
+/* --- the host's pinned bundle hash ------------------------------------------ */
+
+test("a worker boots when the specifier pins the expected hash, in either case", async () => {
+  const dom = installDom();
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({
+        address: ADDRESS,
+        expectedWorkerHash: HASH.toUpperCase().replace("0X", "0x"),
+        preExisting: { rpcProvider: provider },
+      });
+      await framesReach(dom, 1);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a worker whose specifier pins another hash fails before any bundle is fetched", async () => {
+  const dom = installDom();
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  const fetched: string[] = [];
+  const other = "0x" + "ab".repeat(32);
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({ address: ADDRESS, expectedWorkerHash: other, preExisting: { rpcProvider: provider } });
+      await assert.rejects(worker.ready, {
+        name: "WorkerHashMismatchError",
+        code: "protocol-error",
+        expectedWorkerHash: other,
+        actualWorkerHash: HASH,
+      });
+      assert.deepEqual(fetched, []);
+      assert.equal(dom.frames.length, 0);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("an expected hash that is not 0x and 64 hex digits fails before anything is read", async () => {
+  const dom = installDom();
+  try {
+    for (const expectedWorkerHash of ["", "0x1234", HASH.slice(2), "0x" + "zz".repeat(32), 7 as unknown as string]) {
+      const { provider, reads } = specProvider(["https://a.example/w.js"]);
+      const worker = new AnonRpcWorker({ address: ADDRESS, expectedWorkerHash, preExisting: { rpcProvider: provider } });
+      await assert.rejects(worker.ready, { name: "TypeError", code: "unsupported" });
+      assert.deepEqual(reads, [], String(expectedWorkerHash));
+    }
+  } finally {
+    dom.restore();
+  }
+});

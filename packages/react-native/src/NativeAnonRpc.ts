@@ -25,6 +25,7 @@ export interface Spec extends TurboModule {
     storageDir: string | null,
     allowPrivateNetworks: boolean,
     specifierChainId: number | null,
+    expectedWorkerHash: string | null,
   ): Promise<void>;
   createFromBundle(
     workerId: number,

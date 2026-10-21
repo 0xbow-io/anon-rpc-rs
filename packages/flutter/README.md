@@ -83,6 +83,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 - Storage defaults to `anon-rpc/worker-storage` in the app's private data directory (the no-backup directory on Android; application support elsewhere, excluded from backup on iOS), one namespace per specifier address or bundle hash; pass `storageDirectory` to change it.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Errors, logs, and directories
 

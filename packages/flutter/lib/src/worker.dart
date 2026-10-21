@@ -44,13 +44,17 @@ class AnonRpcWorker {
   /// through [rpcProvider], fetches the bundle with that hash, and runs it.
   /// When [specifierChainId] is set, the worker first asks [rpcProvider] for
   /// `eth_chainId`, and [ready] fails with `protocol-error` on any chain but
-  /// the one the specifier is published on. See [AnonRpcWorker.bundle] for
-  /// [config], [storageDirectory] and [allowPrivateNetworks].
+  /// the one the specifier is published on. When [expectedWorkerHash] (`0x`
+  /// and 64 hex digits) is set, [ready] fails with `protocol-error`, before
+  /// any bundle is fetched, when the specifier pins another hash. See
+  /// [AnonRpcWorker.bundle] for [config], [storageDirectory] and
+  /// [allowPrivateNetworks].
   AnonRpcWorker({
     required String address,
     Object? config = absent,
     required RpcProvider rpcProvider,
     int? specifierChainId,
+    String? expectedWorkerHash,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
   }) {
@@ -62,6 +66,7 @@ class AnonRpcWorker {
         address: address,
         config: config,
         specifierChainId: specifierChainId,
+        expectedWorkerHash: expectedWorkerHash,
         storageDir: await _storage(storageDirectory),
         allowPrivateNetworks: allowPrivateNetworks,
       );

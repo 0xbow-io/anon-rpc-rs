@@ -377,6 +377,14 @@ class WorkerHostTest {
     }
 
     @Test
+    fun aMalformedExpectedWorkerHashIsUnsupported() = runBlocking<Unit> {
+        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
+        assertCode(ErrorCode.UNSUPPORTED) {
+            AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), expectedWorkerHash = "0x1234")
+        }
+    }
+
+    @Test
     fun specifierChainIdRefusesAProviderOnAnotherChain() = runBlocking<Unit> {
         val methods = java.util.Collections.synchronizedList(mutableListOf<String>())
         val mainnet = RpcProvider { method, _ ->

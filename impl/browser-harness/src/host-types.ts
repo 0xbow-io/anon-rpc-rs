@@ -28,6 +28,11 @@ export type WorkerInit = {
   // than reading whatever is, or is not, at that address on another chain.
   // An extension of this harness; SPEC.md §5 does not define it.
   specifierChainId?: number;
+  // The bundle hash the host requires (§5), as 0x and 64 hex digits in either
+  // case. When set, the harness compares it with the specifier's workerHash()
+  // before obtaining any bundle and fails with a WorkerHashMismatchError when
+  // they differ.
+  expectedWorkerHash?: string;
   preExisting?: {
     rpcProvider?: RpcProvider;
   };

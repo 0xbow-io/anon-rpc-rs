@@ -53,6 +53,13 @@ export type WorkerInit = HostOptions & {
    * worker's fetches reach.
    */
   specifierChainId?: number;
+  /**
+   * The bundle hash this host requires, as `0x` and 64 hex digits. When set,
+   * the worker compares it with the specifier's `workerHash()` before
+   * fetching any bundle, and `ready` fails with `protocol-error` when they
+   * differ.
+   */
+  expectedWorkerHash?: string;
   preExisting?: {
     /** Reads the specifier contract. */
     rpcProvider?: RpcProvider;
@@ -199,6 +206,10 @@ export class AnonRpcWorker {
       if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
         throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
       }
+      const expectedHash = init.expectedWorkerHash;
+      if (expectedHash !== undefined && !(typeof expectedHash === "string" && /^0x[0-9a-fA-F]{64}$/.test(expectedHash))) {
+        throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
+      }
       const config = configJson(init.config);
       providers.set(this.#id, provider);
       serveProviders();
@@ -210,6 +221,7 @@ export class AnonRpcWorker {
           init.storageDir ?? null,
           init.allowPrivateNetworks ?? false,
           chainId ?? null,
+          expectedHash ?? null,
         );
     }
     this.#created = create(this.#id).catch((error) => {

@@ -29,7 +29,7 @@ const tmp = resolve(HERE, ".lifecycle.built.mjs");
 await writeFile(tmp, out.outputFiles[0].text);
 // rmSync for the reason wire.test.mjs gives: an exit handler cannot await.
 process.on("exit", () => rmSync(tmp, { force: true }));
-const { AnonRpcWorker, SpecifierChainError } = await import(tmp);
+const { AnonRpcWorker, SpecifierChainError, WorkerHashMismatchError } = await import(tmp);
 
 const ORIGIN = "chrome-extension://abcdefghijklmnop/";
 
@@ -171,6 +171,21 @@ test("offscreen mode: the specifier chain reaches the offscreen document's boot"
   }
 });
 
+test("offscreen mode: the expected worker hash reaches the offscreen document's boot", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const expectedWorkerHash = "0x" + "ab".repeat(32);
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), expectedWorkerHash, preExisting: { rpcProvider } });
+    await settle();
+    const boot = env.record.sent.find((m) => m.t === "boot");
+    assert.equal(boot?.expectedWorkerHash, expectedWorkerHash);
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
 test("page mode: close() after the worker exists removes its iframe before returning", { timeout: 10_000 }, async () => {
   // Every fetch answers "", so the bundle is the empty file and the asset
   // check passes; the boot then waits on an iframe that never says ready.
@@ -261,6 +276,31 @@ test("offscreen mode: a chain refusal arrives as a SpecifierChainError, and the 
       return true;
     });
     assert.equal(env.port.connected, false, "the failed instance disconnects its port");
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const expected = "0x" + "ab".repeat(32);
+    const actual = "0x" + "cd".repeat(32);
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), expectedWorkerHash: expected, preExisting: { rpcProvider } });
+    await settle();
+    env.record.deliver({
+      t: "failed",
+      error: { name: "WorkerHashMismatchError", message: "pinned elsewhere", code: "protocol-error" },
+      pin: { expected, actual },
+    });
+    await assert.rejects(worker.ready, (e) => {
+      assert.ok(e instanceof WorkerHashMismatchError);
+      assert.equal(e.code, "protocol-error");
+      assert.equal(e.expectedWorkerHash, expected);
+      assert.equal(e.actualWorkerHash, actual);
+      return true;
+    });
   } finally {
     env.restore();
   }

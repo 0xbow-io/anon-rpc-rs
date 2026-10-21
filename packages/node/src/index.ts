@@ -50,6 +50,9 @@ function loadBinding(): typeof Binding {
 const binding = loadBinding();
 
 /** Minimal EIP-1193 provider: enough to read a specifier contract. */
+/** A bundle hash as `WorkerInit.expectedWorkerHash` takes it. */
+const WORKER_HASH = /^0x[0-9a-fA-F]{64}$/;
+
 export type RpcProvider = {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 };
@@ -84,6 +87,13 @@ export type WorkerInit = HostOptions & {
    * worker's fetches reach.
    */
   specifierChainId?: number;
+  /**
+   * The bundle hash this host requires, as `0x` and 64 hex digits. When set,
+   * the worker compares it with the specifier's `workerHash()` before
+   * fetching any bundle, and `ready` fails with `protocol-error` when they
+   * differ.
+   */
+  expectedWorkerHash?: string;
   preExisting?: {
     /** Reads the specifier contract. */
     rpcProvider?: RpcProvider;
@@ -227,6 +237,10 @@ export class AnonRpcWorker {
       if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
         throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
       }
+      const expectedHash = init.expectedWorkerHash;
+      if (expectedHash !== undefined && !(typeof expectedHash === "string" && WORKER_HASH.test(expectedHash))) {
+        throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
+      }
       const request = async (json: string): Promise<string> => {
         const { method, params } = decodeRpcCall(JSON.parse(json));
         return JSON.stringify((await provider.request({ method, params: params as unknown[] })) ?? null);
@@ -238,6 +252,7 @@ export class AnonRpcWorker {
           init.storageDir,
           init.allowPrivateNetworks ?? false,
           chainId,
+          expectedHash,
           request,
         ),
       );

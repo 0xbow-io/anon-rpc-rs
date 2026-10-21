@@ -197,6 +197,21 @@ test("the address constructor answers provider requests with its provider", asyn
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
 });
 
+test("the address constructor passes expectedWorkerHash to the native module", async () => {
+  const rpcProvider = { request: async () => null };
+  const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
+  const expectedWorkerHash = `0x${"ab".repeat(32)}`;
+  const worker = new AnonRpcWorker({ address, expectedWorkerHash, preExisting: { rpcProvider } });
+  await worker.ready;
+  expect(mockNative.callsOf("createFromAddress")[0]!.slice(6)).toEqual([expectedWorkerHash]);
+  worker.close();
+  for (const malformed of [null, "", "0x1234", expectedWorkerHash.slice(2)]) {
+    expect(
+      () => new AnonRpcWorker({ address, expectedWorkerHash: malformed as string, preExisting: { rpcProvider } }),
+    ).toThrow(expect.objectContaining({ code: ErrorCode.unsupported }));
+  }
+});
+
 test("the address constructor passes specifierChainId to the native module", async () => {
   const rpcProvider = { request: async () => null };
   const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
@@ -204,8 +219,8 @@ test("the address constructor passes specifierChainId to the native module", asy
   const unchecked = new AnonRpcWorker({ address, preExisting: { rpcProvider } });
   await Promise.all([checked.ready, unchecked.ready]);
   const [first, second] = mockNative.callsOf("createFromAddress");
-  expect(first!.slice(4)).toEqual([false, 11155111]);
-  expect(second!.slice(4)).toEqual([false, null]);
+  expect(first!.slice(4)).toEqual([false, 11155111, null]);
+  expect(second!.slice(4)).toEqual([false, null, null]);
   checked.close();
   unchecked.close();
   for (const specifierChainId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {

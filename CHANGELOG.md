@@ -2,6 +2,10 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## 0.3.3 (2026-10-21)
+
+- §5: `WorkerInit.expectedWorkerHash`: a host can require the bundle hash it has reviewed. The harness compares it with the specifier's `workerHash()` before obtaining any bundle and fails `ready` when they differ, so a change of the code a specifier pins reaches no host that has not accepted it. Hosts did this by intercepting the `workerHash()` read in their bootstrap provider; the field makes it part of the harness and of every native package. Additive: a host that does not set it is unaffected.
+
 ## 0.3.2 (2026-09-25)
 
 - §4.1: `blob:` URLs are a recognized resolver kind, as browsers define the scheme (and as an equivalent platform defines its own). Such an entry denotes bytes held by one running program, so it cannot appear usefully in a deployed contract; it exists for a host that builds a specifier locally around bytes it already has, such as a developer running an unpublished worker. Verification is untouched: the pinned hash is still the identity and the bytes are still checked against it. Additive.

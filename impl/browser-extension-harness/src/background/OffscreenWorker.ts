@@ -19,7 +19,7 @@
 // specifier read, a bundle fetch and a keccak verification.
 
 import type { LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
-import { SpecifierChainError } from "@0xbow/anon-rpc-rs-browser-harness";
+import { SpecifierChainError, WorkerHashMismatchError } from "@0xbow/anon-rpc-rs-browser-harness";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
@@ -168,6 +168,7 @@ export class OffscreenWorker {
       address: init.address,
       config,
       specifierChainId: init.specifierChainId,
+      expectedWorkerHash: init.expectedWorkerHash,
       iframeUrl,
       reuse: init.reuse ?? true,
     });
@@ -196,7 +197,9 @@ export class OffscreenWorker {
         this.#fail(
           msg.chain
             ? Object.assign(new SpecifierChainError(msg.chain.expected, msg.chain.actual), { message: msg.error.message })
-            : rehydrate(msg.error),
+            : msg.pin
+              ? new WorkerHashMismatchError(msg.pin.expected, msg.pin.actual)
+              : rehydrate(msg.error),
         );
         return;
 

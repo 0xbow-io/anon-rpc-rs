@@ -86,6 +86,7 @@ RCT_EXPORT_METHOD(createFromAddress:(double)workerId
                storageDir:(NSString *)storageDir
      allowPrivateNetworks:(BOOL)allowPrivateNetworks
          specifierChainId:(NSNumber *)specifierChainId
+       expectedWorkerHash:(NSString *)expectedWorkerHash
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject)
 {
@@ -95,6 +96,7 @@ RCT_EXPORT_METHOD(createFromAddress:(double)workerId
                   storageDir:storageDir
         allowPrivateNetworks:allowPrivateNetworks
             specifierChainId:specifierChainId
+          expectedWorkerHash:expectedWorkerHash
                      resolve:Resolver(resolve)
                       reject:Rejecter(reject)];
 }

@@ -18,6 +18,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // globalThis.harness and driven by the test.
 const FAKE_HARNESS = `
 export class SpecifierChainError extends Error {}
+export class WorkerHashMismatchError extends Error {}
+export function normalizeWorkerHash(hash) {
+  if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+    throw Object.assign(new TypeError("expectedWorkerHash must be 0x and 64 hex digits"), { code: "unsupported" });
+  }
+  return hash.toLowerCase();
+}
 export class AnonRpcWorker {
   constructor(init) {
     this.init = init;
@@ -175,4 +182,20 @@ test("a config arrives decoded, and key order does not split the cache", async (
   assert.deepEqual(worker.init.config, { a: 1, key: new Uint8Array([1, 2]) });
   host.connect().send({ ...BOOT, config: config([["key", { bytes: "AQI=" }], ["a", 1]]) });
   assert.equal(host.workers.length, 1, "the same config in another key order reuses the worker");
+});
+
+test("a malformed expected hash is refused before the cache, and a pin's case does not split it", async () => {
+  const host = mount();
+  const hash = "0x" + "ab".repeat(32);
+  host.connect().send(BOOT);
+  host.connect().send({ ...BOOT, expectedWorkerHash: hash });
+  host.connect().send({ ...BOOT, expectedWorkerHash: hash.toUpperCase().replace("0X", "0x") });
+  assert.equal(host.workers.length, 2, "a pin in another case reuses the pinned worker");
+  assert.equal(host.workers[1].init.expectedWorkerHash, hash);
+  for (const malformed of ["", null, hash.toUpperCase()]) {
+    const sw = host.connect();
+    sw.send({ ...BOOT, expectedWorkerHash: malformed });
+    assert.equal(host.workers.length, 2, `${JSON.stringify(malformed)} reuses no worker and starts none`);
+    assert.equal(sw.received.find((m) => m.t === "failed")?.error?.code, "unsupported");
+  }
 });

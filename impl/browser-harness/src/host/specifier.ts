@@ -55,6 +55,33 @@ export class SpecifierChainError extends Error {
   }
 }
 
+/**
+ * The specifier pins a bundle other than the one the host requires
+ * (`WorkerInit.expectedWorkerHash`). No bundle is obtained.
+ */
+export class WorkerHashMismatchError extends Error {
+  /** The code the native packages fail `ready` with for the same refusal. */
+  readonly code = "protocol-error";
+  readonly expectedWorkerHash: string;
+  readonly actualWorkerHash: string;
+  constructor(expected: string, actual: string) {
+    super(`the specifier pins bundle ${actual}, but this host expects ${expected}`);
+    this.name = "WorkerHashMismatchError";
+    this.expectedWorkerHash = expected;
+    this.actualWorkerHash = actual;
+  }
+}
+
+/** `expectedWorkerHash` in the form `workerHash` takes, or an unsupported TypeError. */
+export function normalizeWorkerHash(hash: unknown): string {
+  if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+    throw Object.assign(new TypeError(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(hash)}`), {
+      code: "unsupported",
+    });
+  }
+  return hash.toLowerCase();
+}
+
 /** `specifierChainId` as a positive safe integer, or an unsupported TypeError. */
 export function checkChainId(chainId: unknown): asserts chainId is number {
   if (!Number.isSafeInteger(chainId) || (chainId as number) <= 0) {

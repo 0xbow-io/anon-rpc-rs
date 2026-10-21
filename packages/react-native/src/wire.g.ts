@@ -244,6 +244,12 @@ export type SpecifierInit = {
    */
   specifier_chain_id?: number;
   /**
+   * The bundle hash the host requires, as `0x` and 64 hex digits; when present, the worker compares
+   * it with the specifier's `workerHash()` before fetching any bundle and fails with
+   * `protocol-error` when they differ.
+   */
+  expected_worker_hash?: string;
+  /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
    * `anon-rpc/worker-storage` in the platform data directory.
    */
@@ -255,12 +261,13 @@ export type SpecifierInit = {
 };
 
 export function decodeSpecifierInit(json: unknown): SpecifierInit {
-  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"]);
   const value: SpecifierInit = {
     address: string(required(o, "address", "SpecifierInit"), "SpecifierInit"),
   };
   if ("config" in o) value.config = decodeAnonRpcValue(o.config);
   if (o.specifier_chain_id != null) value.specifier_chain_id = integer(o.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
+  if (o.expected_worker_hash != null) value.expected_worker_hash = string(o.expected_worker_hash, "SpecifierInit");
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "SpecifierInit");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "SpecifierInit");
   return value;
@@ -271,6 +278,7 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
   o.address = value.address;
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
   if (value.specifier_chain_id !== undefined) o.specifier_chain_id = value.specifier_chain_id;
+  if (value.expected_worker_hash !== undefined) o.expected_worker_hash = value.expected_worker_hash;
   if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
   if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
   return o;

@@ -374,6 +374,12 @@ pub const CATALOG: &[Def] = &[
                 ty: Ty::U64,
                 presence: Presence::Optional,
             },
+            Field {
+                name: "expected_worker_hash",
+                doc: "The bundle hash the host requires, as `0x` and 64 hex digits; when present, the worker compares it with the specifier's `workerHash()` before fetching any bundle and fails with `protocol-error` when they differ.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
             STORAGE_DIR,
             ALLOW_PRIVATE_NETWORKS,
         ],

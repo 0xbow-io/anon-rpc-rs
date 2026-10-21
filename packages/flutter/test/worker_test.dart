@@ -390,6 +390,20 @@ void main() {
     await expectLater(invalid.ready, throwsA(isA<AnonRpcException>()));
   });
 
+  test('a malformed expectedWorkerHash is unsupported', () async {
+    final worker = AnonRpcWorker(
+      address: address,
+      rpcProvider: RpcProvider((_, _) async => '0x1'),
+      expectedWorkerHash: '0x1234',
+      storageDirectory: temporaryDirectory(),
+    );
+    addTearDown(worker.close);
+    await expectLater(
+      worker.ready,
+      throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', ErrorCode.unsupported)),
+    );
+  });
+
   test('specifierChainId refuses a provider on another chain before the specifier read', () async {
     final methods = <String>[];
     final worker = AnonRpcWorker(

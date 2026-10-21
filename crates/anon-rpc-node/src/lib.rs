@@ -140,6 +140,7 @@ impl NativeWorker {
         storage_dir: Option<String>,
         allow_private_networks: bool,
         specifier_chain_id: Option<i64>,
+        expected_worker_hash: Option<String>,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
         let address = address.parse().map_err(failure)?;
@@ -149,6 +150,15 @@ impl NativeWorker {
             .map(|id| {
                 u64::try_from(id)
                     .map_err(|_| unsupported(format!("specifierChainId {id} is not a chain id")))
+            })
+            .transpose()?;
+        init.expected_worker_hash = expected_worker_hash
+            .map(|text| {
+                anon_rpc::specifier::parse_hash(&text).ok_or_else(|| {
+                    unsupported(format!(
+                        "expectedWorkerHash {text} is not 0x and 64 hex digits"
+                    ))
+                })
             })
             .transpose()?;
         if let Some(dir) = storage_dir {

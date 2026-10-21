@@ -170,6 +170,11 @@ Practical notes:
   first, failing with a `SpecifierChainError` instead of reading the
   address on the wrong chain. The native packages take the same
   `specifierChainId` and fail `ready` with `protocol-error`.
+- A specifier's owner can change the code it pins. To run only the bundle
+  you have reviewed, set `expectedWorkerHash` to its hash: the harness
+  compares it with `workerHash()` before fetching anything and fails with a
+  `WorkerHashMismatchError` (`protocol-error` in the native packages) when
+  they differ.
 - Workers of one specifier in one page share their boot: the chain check
   and the specifier reads are made once per `rpcProvider` object, and the
   verified bundle once per hash, for the life of the page. A failed read is

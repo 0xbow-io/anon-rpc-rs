@@ -5,7 +5,7 @@ a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](../../SPEC.md)
-version **0.3.2**. (The package version is kept `>=` the implemented spec
+version **0.3.3**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
@@ -144,6 +144,17 @@ verified bundle is kept by its hash, for the life of the page. A failed read
 or download is not kept, and work in flight is stopped only when every worker
 waiting on it has closed. A worker started later sees a changed specifier only
 through a new provider object or after a reload.
+
+#### The expected bundle hash
+
+`WorkerInit.expectedWorkerHash` (§5) is the bundle hash the host requires, as
+`0x` and 64 hex digits in either case. With it set, the harness compares it
+with the specifier's `workerHash()` before fetching any bundle and fails
+`ready` with a `WorkerHashMismatchError` (`expectedWorkerHash`,
+`actualWorkerHash`, code `protocol-error`) when they differ; a malformed value
+fails `ready` with a `TypeError` (code `unsupported`) before anything is read.
+A specifier owner can change the code it pins at any time; this keeps a change
+from reaching a host that has not reviewed it.
 
 ### Replace a worker whose route fails
 
