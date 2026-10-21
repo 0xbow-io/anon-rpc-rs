@@ -12,10 +12,13 @@ public final class AnonRpcWorker: Sendable {
     let handle: UInt64
     /// The RPC provider of a worker started from its specifier, or 0.
     let provider: UInt64
+    /// The pool of a pool's group, which the group keeps open.
+    let pool: WorkerPool?
 
-    private init(handle: UInt64, provider: UInt64 = 0) {
+    init(handle: UInt64, provider: UInt64 = 0, pool: WorkerPool? = nil) {
         self.handle = handle
         self.provider = provider
+        self.pool = pool
     }
 
     deinit {
@@ -34,10 +37,7 @@ public final class AnonRpcWorker: Sendable {
         )
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
-        let json = try! TorInit(
-            stateDir: config.stateDirectory?.path ?? deviceDirectory("tor-state"),
-            cacheDir: config.cacheDirectory?.path
-        ).wire()
+        let json = try! Start.tor(config).wire().0.tor!.wire()
         let status = withBytes(of: json) { anon_rpc_worker_tor($0, $1, &worker, &error) }
         do {
             try check(status, error)
@@ -74,12 +74,11 @@ public final class AnonRpcWorker: Sendable {
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
-        let json = try SpecifierInit(
-            address: address, config: config, specifierChainId: specifierChainId,
-            expectedWorkerHash: expectedWorkerHash,
-            storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
-            allowPrivateNetworks: allowPrivateNetworks
-        ).wire()
+        let start = Start.specifier(
+            address: address, config: config, rpcProvider: rpcProvider,
+            specifierChainId: specifierChainId, expectedWorkerHash: expectedWorkerHash,
+            storageDirectory: storageDirectory, allowPrivateNetworks: allowPrivateNetworks)
+        let json = try start.wire().0.specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -100,10 +99,10 @@ public final class AnonRpcWorker: Sendable {
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
-        let json = try WorkerSettings(
-            config: config, storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
-            allowPrivateNetworks: allowPrivateNetworks
-        ).wire()
+        let start = Start.bundle(
+            bundle, config: config, storageDirectory: storageDirectory,
+            allowPrivateNetworks: allowPrivateNetworks)
+        let json = try start.wire().0.bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
         let status = withBytes(of: bundle) { bundle, bundleLength in

@@ -91,6 +91,10 @@ The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final U
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 - A failure the worker reports keeps its code in `AnonRpcError.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
+## Replacing workers and pools
+
+A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails. `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` says (`.tor`, `.specifier` or `.bundle`, with the options of the matching constructor) at the first call, and starts a new one when the route stops carrying calls. `WorkerPool(start:maxWorkers:spare:idleClose:callTimeout:readyTimeout:)` runs one such worker per isolation group under a budget of live workers: `pool.group(key)` returns the group's worker, `close()` on it closes the group and frees its place, and a group that needs a worker when the budget is spent waits, first come first served. Deadlines are in seconds. A worker is replaced when a call has failed or timed out with none answering since (the second such call, for a worker that has answered before), and either no call to another host is still waiting or the call timed out with no call to any host answering meanwhile. Both run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. Which traffic shares a group is yours to decide.
+
 ## Errors, logs, and directories
 
 Failures are `AnonRpcError` values whose `code` is one of the specification's error codes, such as `.networkError` or `.closed`. Messages the library writes never contain request or response content.
