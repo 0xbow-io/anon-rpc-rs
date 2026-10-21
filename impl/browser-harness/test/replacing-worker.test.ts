@@ -120,6 +120,50 @@ test("a call that outlasts callTimeoutMs fails with code timeout and replaces th
   assert.equal(await text("https://a.example/"), "worker 1");
 });
 
+test("a route that answers nothing is replaced at its first timeout while calls to new hosts wait", async () => {
+  const { replacing, workers } = harness([() => "hang", ok], { callTimeoutMs: 40 });
+  const a = replacing.fetch("https://a.example/");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const b = replacing.fetch("https://b.example/");
+  b.catch(() => {});
+  await assert.rejects(a, (e: Error & { code?: string }) => e.code === "timeout");
+  assert.equal(workers[0].closed, true, "nothing answered during a.example's deadline");
+  assert.equal(await (await replacing.fetch("https://b.example/")).text(), "worker 1");
+});
+
+test("a route that stops answering is replaced at its second timeout while calls to new hosts wait", async () => {
+  let up = true;
+  const { replacing, workers } = harness([() => (up ? "ok" : "hang"), ok], { callTimeoutMs: 30 });
+  assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 0");
+  up = false;
+  const first = replacing.fetch("https://a.example/");
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const second = replacing.fetch("https://a.example/");
+  const c = replacing.fetch("https://c.example/");
+  for (const call of [second, c]) call.catch(() => {});
+  await assert.rejects(first, (e: Error & { code?: string }) => e.code === "timeout");
+  assert.equal(workers[0].closed, false, "a worker that has answered survives its first failure");
+  await assert.rejects(second, (e: Error & { code?: string }) => e.code === "timeout");
+  assert.equal(workers[0].closed, true);
+});
+
+test("timeouts keep the route when another host answered during their deadline", async () => {
+  let bAnswers = true;
+  const { replacing, workers } = harness([(host) => (host === "b.example" && bAnswers ? "ok" : "hang")], {
+    callTimeoutMs: 30,
+  });
+  await replacing.fetch("https://b.example/");
+  const calls = [replacing.fetch("https://a.example/"), replacing.fetch("https://a.example/")];
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await replacing.fetch("https://b.example/");
+  bAnswers = false;
+  const b = replacing.fetch("https://b.example/");
+  for (const call of [...calls, b]) call.catch(() => {});
+  await Promise.allSettled(calls);
+  assert.equal(workers[0].closed, false, "b.example answered while a.example waited");
+  replacing.close();
+});
+
 test("the call deadline starts once the worker is ready", async () => {
   const workers: FakeWorker[] = [];
   const replacing = new ReplacingWorker<FakeWorker>({

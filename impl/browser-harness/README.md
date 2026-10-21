@@ -181,13 +181,18 @@ const response = await nym.fetch("https://ethereum-rpc.publicnode.com", { method
 A worker is replaced when a call has failed with none answering since (the
 second such failure, for a worker that has answered before) and no call to
 another host is still waiting, since one failing endpoint says nothing about
-the route while another may still answer. A call that answers with any status
-shows the route works. One that outlasts `callTimeoutMs` after the worker is
-ready fails with code `timeout` and counts as failed; one its caller aborts
-counts for nothing. Replacing closes the old worker, which ends the calls
-still on it. A worker that fails to start, or is not ready within
-`readyTimeoutMs`, is closed, and the next call starts another. `close()`
-closes the worker in use, and later calls fail with code `closed`.
+the route while another may still answer. If that failure is a call that
+outlasted its deadline while no call to any host answered, the worker is
+replaced even while calls to other hosts wait: the route has carried nothing
+for a whole `callTimeoutMs`, and waiting on calls to hosts first tried
+meanwhile would put the replacement off by a deadline per new host. A call
+that answers with any status shows the route works. One that outlasts
+`callTimeoutMs` after the worker is ready fails with code `timeout` and counts
+as failed; one its caller aborts counts for nothing. Replacing closes the old
+worker, which ends the calls still on it. A worker that fails to start, or is
+not ready within `readyTimeoutMs`, is closed, and the next call starts
+another. `close()` closes the worker in use, and later calls fail with code
+`closed`.
 
 `start` receives a signal that aborts when that worker is closed, for
 anything it reads before constructing one. `ReplacingWorker` uses only a

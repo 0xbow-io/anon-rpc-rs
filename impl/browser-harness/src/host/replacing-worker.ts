@@ -50,39 +50,47 @@ export type ReplacingWorkerOptions<W extends ReplaceableWorker> = {
   readyTimeoutMs?: number;
 };
 
-type Outcome = "answered" | "failed" | "abandoned";
+type Outcome = "answered" | "failed" | "timeout" | "abandoned";
 
 /**
  * Whether a worker's route has stopped carrying calls: a call has failed with
  * none answering since (the second such failure, for a worker that has
- * answered before), and no call to another host is still waiting. A host that
- * fails while another may still answer is that endpoint's problem, not the
- * route's, and replacing the worker would cut off the calls that work.
+ * answered before), and either no call to another host is still waiting or
+ * the failure is a timeout during which no call to any host answered. A host
+ * that fails while another may still answer is that endpoint's problem, not
+ * the route's, and replacing the worker would cut off the calls that work. A
+ * route that answered nothing for a whole call deadline has shown that no
+ * host still answers; waiting on calls to hosts first tried during it would
+ * only put the replacement off by a deadline per new host.
  */
 export function routeHealth() {
   const waiting = new Map<string, number>();
   const failedHosts = new Set<string>();
   let failures = 0;
-  let hasAnswered = false;
+  let answers = 0;
   return {
-    sent(host: string): void {
+    /** One call has been sent; pass the result to `settled`. */
+    sent(host: string): number {
       waiting.set(host, (waiting.get(host) ?? 0) + 1);
+      return answers;
     },
     /** One call has finished; true when the route should be replaced. */
-    settled(host: string, outcome: Outcome): boolean {
+    settled(host: string, outcome: Outcome, answersAtSend: number): boolean {
       const left = (waiting.get(host) ?? 1) - 1;
       if (left > 0) waiting.set(host, left);
       else waiting.delete(host);
       if (outcome === "abandoned") return false;
       if (outcome === "answered") {
-        hasAnswered = true;
+        answers++;
         failures = 0;
         failedHosts.clear();
         return false;
       }
       failures++;
       failedHosts.add(host);
-      return failures >= (hasAnswered ? 2 : 1) && [...waiting.keys()].every((other) => failedHosts.has(other));
+      if (failures < (answers > 0 ? 2 : 1)) return false;
+      if (outcome === "timeout" && answers === answersAtSend) return true;
+      return [...waiting.keys()].every((other) => failedHosts.has(other));
     },
   };
 }
@@ -147,15 +155,15 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
             call.abort();
           }, this.#options.callTimeoutMs);
     const host = hostOf(input);
-    slot.health.sent(host);
+    const answersAtSend = slot.health.sent(host);
     try {
       const response = await untilAborted(worker.fetch(input, { ...init, signal: call.signal }), call.signal);
-      slot.health.settled(host, "answered");
+      slot.health.settled(host, "answered", answersAtSend);
       return response;
     } catch (error) {
       signal?.removeEventListener("abort", onAbort);
-      const abandoned = !timedOut && !!signal?.aborted;
-      if (slot.health.settled(host, abandoned ? "abandoned" : "failed")) this.#retire(slot);
+      const outcome = timedOut ? "timeout" : signal?.aborted ? "abandoned" : "failed";
+      if (slot.health.settled(host, outcome, answersAtSend)) this.#retire(slot);
       if (timedOut) {
         throw new RpcError({ name: "TimeoutError", message: "the worker did not answer in time", code: "timeout" });
       }
