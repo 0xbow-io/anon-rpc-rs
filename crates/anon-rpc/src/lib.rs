@@ -9,6 +9,8 @@ mod fetch;
 mod host;
 mod kps;
 mod log;
+mod pool;
+mod replacing;
 pub mod specifier;
 mod tor;
 mod worker;
@@ -23,6 +25,8 @@ pub use error::{Error, ErrorCode};
 pub use fetch::{Redirect, ResponseUrl};
 pub use host::{Address, BundleInit, HttpRpcProvider, RpcProvider, Value, WorkerInit};
 pub use log::{LogArg, LogEntry, LogLevel};
+pub use pool::{WorkerPool, WorkerPoolOptions};
+pub use replacing::ReplacingOptions;
 #[cfg(feature = "tor")]
 pub use tor::TorConfig;
 pub use worker::AnonRpcWorker;

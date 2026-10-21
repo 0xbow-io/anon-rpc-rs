@@ -15,10 +15,12 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 #[cfg(feature = "tor")]
 use crate::TorConfig;
 use crate::{
-    Body, Error, LogEntry,
+    Body, Error, ErrorCode, LogEntry,
     fetch::{self, Pool},
     host::Guest,
     log::LogQueue,
+    pool::Group,
+    replacing::Replacing,
     tor::{Plain, SharedClient, Tor},
 };
 
@@ -28,7 +30,8 @@ use crate::{
 ///
 /// Each Tor worker is its own isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Clones share one
-/// worker; dropping the last clone closes it.
+/// worker; dropping the last clone closes it, except for a group of a
+/// [`WorkerPool`](crate::WorkerPool), which the pool keeps until it closes.
 #[derive(Clone)]
 pub struct AnonRpcWorker {
     handle: Arc<Handle>,
@@ -40,13 +43,22 @@ impl fmt::Debug for AnonRpcWorker {
     }
 }
 
-struct Handle {
-    shared: Arc<Shared>,
+enum Handle {
+    /// A worker of its own.
+    Own(Arc<Shared>),
+    /// A worker replaced when its route stops carrying calls (§5.1).
+    Replacing(Replacing),
+    /// One isolation group of a pool (§5.2).
+    Group(Arc<Group>),
 }
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        self.shared.close();
+        match self {
+            Handle::Own(shared) => shared.close(),
+            Handle::Replacing(replacing) => replacing.close(),
+            Handle::Group(_) => {}
+        }
     }
 }
 
@@ -126,19 +138,34 @@ impl AnonRpcWorker {
 
     pub(crate) fn with_shared(shared: Arc<Shared>) -> AnonRpcWorker {
         AnonRpcWorker {
-            handle: Arc::new(Handle { shared }),
+            handle: Arc::new(Handle::Own(shared)),
         }
     }
 
-    pub(crate) fn shared(&self) -> &Arc<Shared> {
-        &self.handle.shared
+    pub(crate) fn with_replacing(replacing: Replacing) -> AnonRpcWorker {
+        AnonRpcWorker {
+            handle: Arc::new(Handle::Replacing(replacing)),
+        }
+    }
+
+    pub(crate) fn with_group(group: Arc<Group>) -> AnonRpcWorker {
+        AnonRpcWorker {
+            handle: Arc::new(Handle::Group(group)),
+        }
     }
 
     /// Wait until the worker is ready for traffic: until Tor has bootstrapped,
     /// or an embedded worker has called `signalReady()`. After a failure every
     /// caller receives the same error.
+    ///
+    /// A replacing worker or a pool group starts a worker if none is in use,
+    /// and fails as a call waiting for that worker would.
     pub async fn ready(&self) -> Result<(), Error> {
-        self.handle.shared.ready().await
+        match &*self.handle {
+            Handle::Own(shared) => shared.ready().await,
+            Handle::Replacing(replacing) => replacing.ready().await,
+            Handle::Group(group) => group.ready().await,
+        }
     }
 
     /// Send `request` and return the response once its headers arrive, with
@@ -150,7 +177,11 @@ impl AnonRpcWorker {
     /// the worker, which may accept it before it is ready. Dropping the
     /// returned future cancels the transfer.
     pub async fn fetch(&self, request: Request<Body>) -> Result<Response<Body>, Error> {
-        let shared = &self.handle.shared;
+        let shared = match &*self.handle {
+            Handle::Own(shared) => shared,
+            Handle::Replacing(replacing) => return replacing.fetch(request).await,
+            Handle::Group(group) => return group.fetch(request).await,
+        };
         let response = async {
             match &shared.guest {
                 Some(guest) => guest.fetch(shared, request).await,
@@ -171,16 +202,31 @@ impl AnonRpcWorker {
     /// `tracing` event with target `anon_rpc`. After the worker fails or
     /// closes, retained entries are still delivered; then this fails with the
     /// failure or [`ErrorCode::Closed`](crate::ErrorCode::Closed).
+    ///
+    /// A replacing worker or a pool group has no log of its own and fails
+    /// with [`ErrorCode::Unsupported`].
     pub async fn accept_log(&self) -> Result<LogEntry, Error> {
-        self.handle.shared.logs.take().await
+        match &*self.handle {
+            Handle::Own(shared) => shared.logs.take().await,
+            Handle::Replacing(_) | Handle::Group(_) => Err(Error::new(
+                ErrorCode::Unsupported,
+                "a replacing worker has no log of its own",
+            )),
+        }
     }
 
     /// Close the worker: no new fetches are admitted, and in-flight fetches
     /// and unread response bodies fail with
     /// [`ErrorCode::Closed`](crate::ErrorCode::Closed). Closing twice has no
     /// further effect.
+    ///
+    /// Closing a pool group frees its place in the pool's budget.
     pub fn close(&self) {
-        self.handle.shared.close();
+        match &*self.handle {
+            Handle::Own(shared) => shared.close(),
+            Handle::Replacing(replacing) => replacing.close(),
+            Handle::Group(group) => group.close(),
+        }
     }
 }
 

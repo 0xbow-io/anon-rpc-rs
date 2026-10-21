@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ReplacingWorker, WorkerPool, type ReplaceableWorker, type WorkerPoolOptions } from "../src/host/replacing-worker.js";
+import { existsSync, readFileSync } from "node:fs";
+import {
+  ReplacingWorker,
+  WorkerPool,
+  routeHealth,
+  type ReplaceableWorker,
+  type WorkerPoolOptions,
+} from "../src/host/replacing-worker.js";
 
 type Answer = "ok" | "fail" | "hang";
 
@@ -60,6 +67,41 @@ function harness(routes: ((host: string) => Answer)[], options: { callTimeoutMs?
   });
   const text = async (url: string, init?: RequestInit) => (await replacing.fetch(url, init)).text();
   return { replacing, workers, text };
+}
+
+// The repository's file at `path`, found upward from wherever the runner put
+// this test once bundled.
+function findUp(path: string): URL {
+  for (let dir = new URL(".", import.meta.url); ; dir = new URL("..", dir)) {
+    const file = new URL(path, dir);
+    if (existsSync(file)) return file;
+    if (new URL("..", dir).href === dir.href) break;
+  }
+  throw new Error(`${path} not found above ${import.meta.url}`);
+}
+
+type Step =
+  | { send: string }
+  | { settle: number; outcome: "answered" | "failed" | "timeout" | "abandoned"; replace: boolean };
+
+// The cases the Rust crate's route health runs too, so the two cannot drift.
+const routeHealthCases: { cases: { name: string; steps: Step[] }[] } = JSON.parse(
+  readFileSync(findUp("crates/anon-rpc/src/tests/fixtures/route-health.json"), "utf8"),
+);
+
+for (const { name, steps } of routeHealthCases.cases) {
+  test(`route health: ${name}`, () => {
+    const health = routeHealth();
+    const sent: { host: string; answers: number }[] = [];
+    for (const step of steps) {
+      if ("send" in step) {
+        sent.push({ host: step.send, answers: health.sent(step.send) });
+      } else {
+        const { host, answers } = sent[step.settle];
+        assert.equal(health.settled(host, step.outcome, answers), step.replace, JSON.stringify(step));
+      }
+    }
+  });
 }
 
 const ok = () => "ok" as const;

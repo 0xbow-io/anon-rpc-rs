@@ -119,6 +119,37 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
+## Replacing workers and pools
+
+A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails. `AnonRpcWorker::replacing` starts a worker with your function at the first call and starts a new one when the route stops carrying calls, by the rule of the specification's §5.1. `WorkerPool` runs one such worker per isolation group, under a budget of live workers (§5.2):
+
+```rust,no_run
+# #[cfg(feature = "tor")]
+use std::time::Duration;
+# #[cfg(feature = "tor")]
+use anon_rpc::{AnonRpcWorker, ReplacingOptions, TorConfig, WorkerPool, WorkerPoolOptions};
+
+# #[cfg(feature = "tor")]
+#[tokio::main]
+async fn main() -> Result<(), anon_rpc::Error> {
+    let mut options = ReplacingOptions::default();
+    options.call_timeout = Some(Duration::from_secs(90));
+    let reads = AnonRpcWorker::replacing(|| AnonRpcWorker::tor(TorConfig::default()), options);
+
+    let mut options = WorkerPoolOptions::new(4); // every worker alive, spares included
+    options.spare = 1;
+    options.idle_close = Some(Duration::from_secs(120));
+    let pool = WorkerPool::new(|| AnonRpcWorker::tor(TorConfig::default()), options)?;
+    let account = pool.group("account:0")?; // an AnonRpcWorker of its own
+#   let _ = (reads, account);
+    Ok(())
+}
+# #[cfg(not(feature = "tor"))]
+# fn main() {}
+```
+
+Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. A group that needs a worker when the budget is spent waits, first come first served, until another group closes, idles out or retires a worker. Which traffic shares a group is yours to decide.
+
 ## Directories and runtime
 
 `TorConfig` names the directories Arti uses:

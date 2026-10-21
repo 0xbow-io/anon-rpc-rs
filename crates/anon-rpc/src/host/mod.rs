@@ -247,14 +247,14 @@ impl AnonRpcWorker {
             panic!("AnonRpcWorker must be constructed within a Tokio runtime");
         };
         let (sender, receiver) = mpsc::unbounded_channel();
-        let worker = AnonRpcWorker::with_shared(Shared::new(
+        let shared = Shared::new(
             worker_tls(&TLS),
             Some(Guest {
                 sender: sender.clone(),
                 next_call: Arc::new(AtomicU64::new(1)),
             }),
-        ));
-        let shared = worker.shared().clone();
+        );
+        let worker = AnonRpcWorker::with_shared(shared.clone());
         runtime.clone().spawn(async move {
             if settings
                 .config
