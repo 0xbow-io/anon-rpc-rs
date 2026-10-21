@@ -212,6 +212,11 @@ your app:
   (see
   [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
   in the browser harness README).
+- Each worker is a separate client with its own memory and route. On an
+  Android Chrome emulator each added 120 to 250 MB, and Nym workers stopped
+  answering past two at once. `WorkerPool` keeps one worker per isolation
+  group within a budget you set (see
+  [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

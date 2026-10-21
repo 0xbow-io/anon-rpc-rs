@@ -48,7 +48,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   },
 }));
 
-import { AnonRpcWorker, ErrorCode, ReplacingWorker, RpcError } from "@0xbow/anon-rpc-rs-react-native";
+import { AnonRpcWorker, ErrorCode, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -265,4 +265,17 @@ test("ReplacingWorker passes a start's own failure through unchanged", async () 
     },
   });
   await expect(replacing.fetch("https://rpc.example/")).rejects.toBe(failure);
+});
+
+test("ReplacingWorker.ready and WorkerPool fail with this package's RpcError", async () => {
+  const replacing = new ReplacingWorker({ start: () => AnonRpcWorker.tor() });
+  replacing.close();
+  await expect(replacing.ready()).rejects.toBeInstanceOf(RpcError);
+
+  const pool = new WorkerPool({ start: () => AnonRpcWorker.tor(), maxWorkers: 1 });
+  const group = pool.group("a");
+  group.close();
+  await expect(group.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
+  pool.close();
+  expect(() => pool.group("b")).toThrow(RpcError);
 });

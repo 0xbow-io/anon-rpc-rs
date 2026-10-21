@@ -44,5 +44,5 @@ assert.doesNotMatch(bundle, /NativeAnonRpc/, "the native module is not bundled")
 const context = { console, setTimeout, clearTimeout, queueMicrotask, URL, TextEncoder, TextDecoder };
 context.window = context.self = context.globalThis = context;
 vm.runInNewContext(bundle, context);
-assert.deepEqual({ ...context.webProbe }, { worker: true, error: true, replacing: true, tor: "function" });
+assert.deepEqual({ ...context.webProbe }, { worker: true, error: true, replacing: true, pool: true, tor: "function" });
 console.log("web resolution: @0xbow/anon-rpc-rs-react-native selects src/index.web.ts and exports the browser harness's AnonRpcWorker, RpcError, and ReplacingWorker");

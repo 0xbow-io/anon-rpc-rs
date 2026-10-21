@@ -195,9 +195,49 @@ another. `close()` closes the worker in use, and later calls fail with code
 `closed`.
 
 `start` receives a signal that aborts when that worker is closed, for
-anything it reads before constructing one. `ReplacingWorker` uses only a
-worker's `ready`, `fetch`, and `close`, so it takes the React Native package's
+anything it reads before constructing one. `ready()` starts a worker without a
+call and settles when it is ready. `ReplacingWorker` uses only a worker's
+`ready`, `fetch`, and `close`, so it takes the React Native and Node packages'
 workers too. It is an extension of this harness; SPEC.md does not define it.
+
+### Run isolation groups under a worker budget
+
+Traffic that must not be linked goes over separate workers, and each worker
+costs memory and its own route: on an Android Chrome emulator each added 120
+to 250 MB, Nym workers stopped answering past two at once, and tor-js workers
+slowed past four.
+`WorkerPool` runs one `ReplacingWorker` per isolation group and counts every
+worker alive against one budget:
+
+```ts
+import { AnonRpcWorker, WorkerPool, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+
+const pool = new WorkerPool({
+  start: () => new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
+  maxWorkers: 2, // every worker alive, spares included
+  spare: 1, // started ahead for the next group that needs a worker
+  idleCloseMs: 120_000, // close a group's worker unused this long
+  callTimeoutMs: 90_000,
+  readyTimeoutMs: 180_000,
+});
+
+await pool.group("reads").ready(); // start a long-lived group now
+const operation = pool.group(`withdrawal:${id}`); // takes the spare
+await operation.fetch(relayerUrl, { method: "POST", body });
+operation.close(); // frees its place; the pool starts a new spare
+```
+
+Calls in two groups never share a worker. A group that needs a worker when
+the budget is spent waits, first come first served, until a group closes, an
+idle worker closes, or a worker is retired; the wait counts towards
+`readyTimeoutMs`, and a caller's signal ends it for that call. Which traffic
+shares a group is yours to decide: put fewer groups to the pool when the
+budget is tight. A group's `idleCloseMs` can differ from the pool's
+(`pool.group(key, { idleCloseMs })`), and a response body still being read
+does not keep a group busy. A spare that fails to start frees its place
+without starting another until a group needs one. `pool.close()` closes every
+group and spare, and later calls fail with code `closed`. `WorkerPool` is an
+extension of this harness; SPEC.md does not define it.
 
 ### Collect the worker's logs
 

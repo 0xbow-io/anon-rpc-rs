@@ -128,6 +128,15 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
     return this.#current?.worker;
   }
 
+  /**
+   * Start a worker if none is in use, without a call, and settle when it is
+   * ready; it rejects as a call waiting for that worker would.
+   */
+  async ready(): Promise<void> {
+    if (this.#closed) throw closedError();
+    await (this.#current ??= this.#startSlot()).worker;
+  }
+
   /** Close the worker in use; pending and later calls fail with code `closed`. */
   close(): void {
     this.#closed = true;
@@ -217,6 +226,228 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
     if (this.#current === slot) this.#current = undefined;
     slot.lifetime.abort();
   }
+}
+
+export type WorkerPoolOptions<W extends ReplaceableWorker> = ReplacingWorkerOptions<W> & {
+  /** The most workers alive at once, over every group and every spare. */
+  maxWorkers: number;
+  /**
+   * How many workers to keep started for groups that have none, from the
+   * first `group()` call on. The next group to start a worker takes one, and
+   * the pool starts another while the budget allows. Defaults to 0.
+   */
+  spare?: number;
+  /**
+   * How long a group's worker may go with no call waiting before it is
+   * closed; the group's next call starts another. Without it, a group keeps
+   * its worker until it is closed. A response body still being read does not
+   * count as a call waiting.
+   */
+  idleCloseMs?: number;
+};
+
+/** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
+export type WorkerGroup = {
+  /** A standard `fetch`, bound so that it works as a free function. */
+  readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /** Start the group's worker without a call, and settle when it is ready. */
+  ready(): Promise<void>;
+  /** Close the group's worker and free its place; later calls fail with code `closed`. */
+  close(): void;
+};
+
+type Spare<W> = { worker: Promise<W>; lifetime: AbortController; claim(signal: AbortSignal): void };
+type Waiter = { grant(): void };
+
+/**
+ * Workers for isolation groups under one budget. Each group is a
+ * ReplacingWorker of its own, so calls in two groups never share a worker,
+ * and the pool counts every worker alive, spares included, against
+ * `maxWorkers`. A group whose worker would pass the budget waits, first come
+ * first served, until a group closes, idles out or retires a worker; the
+ * wait counts towards `readyTimeoutMs`, and a caller's signal ends it for
+ * that call. Which traffic shares a group is the host's policy.
+ */
+export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
+  #options: WorkerPoolOptions<W>;
+  #groups = new Map<string, WorkerGroup>();
+  #spares: Spare<W>[] = [];
+  #waiting: Waiter[] = [];
+  #live = 0;
+  #closed = false;
+
+  constructor(options: WorkerPoolOptions<W>) {
+    const { maxWorkers, spare = 0, idleCloseMs } = options;
+    if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw unsupported("maxWorkers must be a positive integer");
+    if (!Number.isInteger(spare) || spare < 0 || spare > maxWorkers) {
+      throw unsupported("spare must be an integer from 0 to maxWorkers");
+    }
+    checkIdleClose(idleCloseMs);
+    this.#options = options;
+  }
+
+  /**
+   * The group named `key`, made on first use; the same object until it is
+   * closed. `idleCloseMs` overrides the pool's for a group this call makes.
+   */
+  group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
+    if (this.#closed) throw closedError();
+    let group = this.#groups.get(key);
+    if (!group) {
+      checkIdleClose(options.idleCloseMs);
+      group = this.#makeGroup(key, options.idleCloseMs ?? this.#options.idleCloseMs);
+      this.#groups.set(key, group);
+      this.#refill();
+    }
+    return group;
+  }
+
+  /** Close every group and spare; waiting and later calls fail with code `closed`. */
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    for (const waiter of this.#waiting.splice(0)) waiter.grant();
+    for (const group of [...this.#groups.values()]) group.close();
+    for (const spare of this.#spares.splice(0)) closeSpare(spare);
+  }
+
+  #makeGroup(key: string, idleCloseMs: number | undefined): WorkerGroup {
+    const { callTimeoutMs, readyTimeoutMs } = this.#options;
+    let replacing: ReplacingWorker<W> | undefined;
+    let closed = false;
+    let busy = 0;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const current = () => (replacing ??= new ReplacingWorker<W>({ start: (signal) => this.#start(signal), callTimeoutMs, readyTimeoutMs }));
+    const using = async <T>(use: (worker: ReplacingWorker<W>) => Promise<T>): Promise<T> => {
+      if (closed) throw closedError();
+      busy++;
+      clearTimeout(idle);
+      try {
+        return await use(current());
+      } finally {
+        if (--busy === 0 && idleCloseMs !== undefined && !closed) {
+          idle = setTimeout(() => {
+            replacing?.close();
+            replacing = undefined;
+          }, idleCloseMs);
+        }
+      }
+    };
+    const group: WorkerGroup = {
+      fetch: (input, init) => using((worker) => worker.fetch(input, init)),
+      ready: () => using((worker) => worker.ready()),
+      close: () => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(idle);
+        replacing?.close();
+        replacing = undefined;
+        if (this.#groups.get(key) === group) this.#groups.delete(key);
+      },
+    };
+    return group;
+  }
+
+  // A group's ReplacingWorker starts each worker here. The worker holds its
+  // place in the budget until `signal`, its lifetime, aborts.
+  async #start(signal: AbortSignal): Promise<W> {
+    // A group closed before its start ran takes nothing: a spare claimed
+    // with a signal already aborted would never free its place.
+    if (this.#closed || signal.aborted) throw closedError();
+    const spare = this.#spares.shift();
+    if (spare) {
+      spare.claim(signal);
+      this.#refill();
+      return spare.worker;
+    }
+    await this.#acquire(signal);
+    if (this.#closed || signal.aborted) {
+      this.#release();
+      throw closedError();
+    }
+    signal.addEventListener("abort", () => this.#release(), { once: true });
+    return this.#options.start(signal);
+  }
+
+  #acquire(signal: AbortSignal): Promise<void> {
+    if (this.#live < this.#options.maxWorkers) {
+      this.#live++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const waiter: Waiter = {
+        grant: () => {
+          signal.removeEventListener("abort", onAbort);
+          this.#live++;
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        this.#waiting.splice(this.#waiting.indexOf(waiter), 1);
+        reject(closedError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.#waiting.push(waiter);
+    });
+  }
+
+  // A place in the budget is free: it goes to the longest waiting group, or
+  // else to a new spare. A spare that failed before any group took it frees
+  // its place without starting another, so a start that keeps failing does
+  // not loop.
+  #release(refill = true): void {
+    this.#live--;
+    const next = this.#waiting.shift();
+    if (next) next.grant();
+    else if (refill) this.#refill();
+  }
+
+  #refill(): void {
+    const { spare: wanted = 0, maxWorkers, readyTimeoutMs } = this.#options;
+    while (!this.#closed && this.#spares.length < wanted && this.#live < maxWorkers && this.#waiting.length === 0) {
+      this.#live++;
+      const lifetime = new AbortController();
+      let claimed = false;
+      const worker = Promise.resolve().then(() => this.#options.start(lifetime.signal));
+      const spare: Spare<W> = {
+        worker,
+        lifetime,
+        claim: (signal) => {
+          claimed = true;
+          signal.addEventListener("abort", () => closeSpare(spare, () => this.#release()), { once: true });
+        },
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        if (readyTimeoutMs !== undefined) timer = setTimeout(() => reject(new Error("spare not ready in time")), readyTimeoutMs);
+      });
+      Promise.race([worker.then((w) => w.ready), late])
+        .catch(() => {
+          if (claimed || this.#closed) return;
+          this.#spares.splice(this.#spares.indexOf(spare), 1);
+          closeSpare(spare, () => this.#release(false));
+        })
+        .finally(() => clearTimeout(timer));
+      this.#spares.push(spare);
+    }
+  }
+}
+
+function closeSpare<W extends ReplaceableWorker>(spare: Spare<W>, after?: () => void): void {
+  spare.lifetime.abort();
+  spare.worker.then(
+    (worker) => worker.close(),
+    () => {},
+  );
+  after?.();
+}
+
+function checkIdleClose(idleCloseMs: number | undefined): void {
+  if (idleCloseMs !== undefined && !(idleCloseMs >= 0)) throw unsupported("idleCloseMs must not be negative");
+}
+
+function unsupported(message: string): RpcError {
+  return new RpcError({ name: "RpcError", message, code: "unsupported" });
 }
 
 function closedError(): RpcError {

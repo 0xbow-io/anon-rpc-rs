@@ -115,7 +115,7 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 ## Replacing a worker
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. Construct it with `start`, a function returning a new worker, and optionally `callTimeoutMs` and `readyTimeoutMs`. It is the browser harness's, and on native its own `timeout` and `closed` failures are this package's `RpcError`; see [Replace a worker whose route fails](../../impl/browser-harness/README.md#replace-a-worker-whose-route-fails) for when it replaces one.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. Construct it with `start`, a function returning a new worker, and optionally `callTimeoutMs` and `readyTimeoutMs`. `ready()` starts a worker without a call. `WorkerPool` runs one `ReplacingWorker` per isolation group under a budget of live workers; see [Run isolation groups under a worker budget](../../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget). Both are the browser harness's, and on native their own `timeout` and `closed` failures are this package's `RpcError`; see [Replace a worker whose route fails](../../impl/browser-harness/README.md#replace-a-worker-whose-route-fails) for when one is replaced.
 
 ## Errors, logs, and directories
 
@@ -125,7 +125,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker`, `ReplacingWorker`, and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker`, `ReplacingWorker`, `WorkerPool`, and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

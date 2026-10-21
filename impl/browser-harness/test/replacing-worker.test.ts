@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ReplacingWorker, type ReplaceableWorker } from "../src/host/replacing-worker.js";
+import { ReplacingWorker, WorkerPool, type ReplaceableWorker, type WorkerPoolOptions } from "../src/host/replacing-worker.js";
 
 type Answer = "ok" | "fail" | "hang";
 
@@ -315,4 +315,145 @@ test("readyTimeoutMs also bounds a start that never returns a worker", async () 
   await assert.rejects(replacing.fetch("https://a.example/"), (e: Error & { code?: string }) => e.code === "timeout");
   assert.equal(firstSignal?.aborted, true, "the stuck start is told to stop");
   assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 1");
+});
+
+// A pool whose nth worker answers as routes[n] says (the last route repeats),
+// and whose start fails while `failStart` says so.
+function pool(routes: ((host: string) => Answer)[], options: Omit<WorkerPoolOptions<FakeWorker>, "start">) {
+  const workers: FakeWorker[] = [];
+  let failStart = false;
+  const p = new WorkerPool<FakeWorker>({
+    ...options,
+    start: () => {
+      if (failStart) throw new Error("start failed");
+      const id = workers.length;
+      const w = new FakeWorker(id, routes[Math.min(id, routes.length - 1)]);
+      workers.push(w);
+      return w;
+    },
+  });
+  const text = async (group: string, init?: RequestInit) => (await p.group(group).fetch(`https://${group}.example/`, init)).text();
+  return { pool: p, workers, text, failStarts: (v: boolean) => (failStart = v) };
+}
+
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const closedCode = (e: Error & { code?: string }) => e.code === "closed";
+
+test("a pool counts every live worker, and a new group waits for a place rather than share a worker", async () => {
+  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2 });
+  assert.equal(await text("a"), "worker 0");
+  assert.equal(await text("b"), "worker 1");
+  const c = text("c");
+  await tick(10);
+  assert.equal(workers.length, 2, "the third group waits");
+  p.group("a").close();
+  assert.equal(workers[0].closed, true);
+  assert.equal(await c, "worker 2");
+  assert.equal(await text("b"), "worker 1");
+  p.close();
+});
+
+test("spares start with the first group and go to the next group that needs a worker", async () => {
+  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2, spare: 1 });
+  assert.equal(workers.length, 0, "nothing starts before the first group");
+  p.group("a");
+  await tick();
+  assert.equal(workers.length, 1);
+  assert.equal(await text("a"), "worker 0");
+  await tick();
+  assert.equal(workers.length, 2, "a new spare replaces the one taken");
+  assert.equal(await text("b"), "worker 1");
+  await tick();
+  assert.equal(workers.length, 2, "no spare past maxWorkers");
+  p.close();
+});
+
+test("idleCloseMs closes an unused group's worker and frees its place; the group's next call starts another", async () => {
+  const { pool: p, workers, text } = pool([ok], { maxWorkers: 1, idleCloseMs: 20 });
+  assert.equal(await text("a"), "worker 0");
+  await tick(40);
+  assert.equal(workers[0].closed, true);
+  assert.equal(await text("b"), "worker 1");
+  p.group("b").close();
+  assert.equal(await text("a"), "worker 2");
+  p.close();
+});
+
+test("a group's idleCloseMs overrides the pool's", async () => {
+  const { pool: p, workers } = pool([ok], { maxWorkers: 2, idleCloseMs: 20 });
+  await p.group("kept", { idleCloseMs: 1_000 }).ready();
+  await tick(40);
+  assert.equal(workers[0].closed, false);
+  p.close();
+});
+
+test("ready() starts a group's worker without a call", async () => {
+  const { pool: p, workers } = pool([ok], { maxWorkers: 1 });
+  await p.group("a").ready();
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].calls, 0);
+  p.close();
+});
+
+test("a worker retired from a dead route frees its place for the group's next worker", async () => {
+  const { pool: p, workers, text } = pool([dead, ok], { maxWorkers: 1 });
+  await assert.rejects(text("a"), /no route/);
+  assert.equal(workers[0].closed, true);
+  assert.equal(await text("a"), "worker 1");
+  p.close();
+});
+
+test("a caller's abort ends its call's wait for a place", async () => {
+  const { pool: p, text } = pool([ok], { maxWorkers: 1 });
+  await text("a");
+  const ac = new AbortController();
+  const b = text("b", { signal: ac.signal });
+  ac.abort(new Error("gave up"));
+  await assert.rejects(b, /gave up/);
+  p.close();
+});
+
+test("a spare that fails to start frees its place and starts no other until a group needs one", async () => {
+  const { pool: p, workers, text, failStarts } = pool([ok], { maxWorkers: 1, spare: 1 });
+  failStarts(true);
+  p.group("a");
+  await tick(10);
+  assert.equal(workers.length, 0);
+  failStarts(false);
+  assert.equal(await text("a"), "worker 0");
+  p.close();
+});
+
+test("close() closes every group and spare, and fails waiting and later calls with code closed", async () => {
+  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2, spare: 1 });
+  assert.equal(await text("a"), "worker 0");
+  assert.equal(await text("b"), "worker 1");
+  const c = text("c");
+  await tick();
+  p.close();
+  await assert.rejects(c, closedCode);
+  assert.ok(workers.every((w) => w.closed));
+  assert.throws(() => p.group("a"), closedCode);
+});
+
+test("a group closed before its start ran frees the spare's place", async () => {
+  const { pool: p, text } = pool([ok], { maxWorkers: 1, spare: 1, readyTimeoutMs: 200 });
+  const a = p.group("a");
+  void a.ready().catch(() => {});
+  a.close();
+  assert.equal(await text("b"), "worker 0");
+  p.close();
+});
+
+test("a pool refuses a group's negative idleCloseMs", () => {
+  const p = new WorkerPool({ start: () => new FakeWorker(0, ok), maxWorkers: 1 });
+  assert.throws(() => p.group("a", { idleCloseMs: -1 }), { code: "unsupported" });
+  p.close();
+});
+
+test("a pool refuses a budget it cannot keep", () => {
+  const start = () => new FakeWorker(0, ok);
+  assert.throws(() => new WorkerPool({ start, maxWorkers: 0 }), { code: "unsupported" });
+  assert.throws(() => new WorkerPool({ start, maxWorkers: 1, spare: 2 }), { code: "unsupported" });
+  assert.throws(() => new WorkerPool({ start, maxWorkers: 1, idleCloseMs: -1 }), { code: "unsupported" });
 });

@@ -8,5 +8,6 @@ import * as entry from "@0xbow/anon-rpc-rs-react-native";
   worker: (entry.AnonRpcWorker as unknown) === harness.AnonRpcWorker,
   error: (entry.RpcError as unknown) === harness.RpcError,
   replacing: (entry.ReplacingWorker as unknown) === harness.ReplacingWorker,
+  pool: (entry.WorkerPool as unknown) === harness.WorkerPool,
   tor: typeof entry.AnonRpcWorker.tor,
 };
