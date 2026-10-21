@@ -22,6 +22,7 @@ const KINDS: &[&str] = &[
     "provider",
     "operation",
     "worker",
+    "pool",
     "body",
 ];
 
@@ -40,13 +41,14 @@ fn kind(export: &CAbiExport) -> &'static str {
         | CallShape::JsonCreate
         | CallShape::SpecifierCreate
         | CallShape::BundleCreate
+        | CallShape::StartCreate
         | CallShape::Buffer => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
         CallShape::ProviderOperation | CallShape::ProviderRespond => "provider",
         CallShape::Wait => "operation",
         CallShape::BodyRead => "body",
         CallShape::BodyWrite => "request_body",
-        CallShape::JsonOperation | CallShape::Handle => KINDS
+        CallShape::JsonOperation | CallShape::HandleCreate | CallShape::Handle => KINDS
             .iter()
             .find(|kind| stem(export).starts_with(&format!("{kind}_")))
             .unwrap_or_else(|| panic!("{} takes no known handle", export.symbol)),
@@ -93,6 +95,30 @@ fn shape(export: &CAbiExport) -> Option<(String, String)> {
                 call(
                     "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &failure"
                 )
+            ),
+        ),
+        CallShape::StartCreate => (
+            "bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
+            format!(
+                "    jsize bundle_len = length(env, bundle);\n    \
+                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{json_in}    \
+                 uint64_t handle = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                 free(bundle_bytes);\n    free(json_bytes);\n    put_handle(env, out, 0, handle);\n    \
+                 put_handle(env, out, 1, provider);\n    store(env, error, failure);\n    return status;\n",
+                call(
+                    "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &provider, &failure"
+                )
+            ),
+        ),
+        CallShape::HandleCreate => (
+            format!("{handle}: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>"),
+            format!(
+                "{json_in}    uint64_t created = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                 free(json_bytes);\n    put_handle(env, out, 0, created);\n    store(env, error, failure);\n    \
+                 return status;\n",
+                call(&format!(
+                    "(uint64_t){kind}, json_bytes, (size_t)json_len, &created, &failure"
+                ))
             ),
         ),
         CallShape::WorkerOperation | CallShape::ProviderOperation => (

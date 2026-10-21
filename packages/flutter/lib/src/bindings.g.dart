@@ -59,6 +59,71 @@ external int anon_rpc_worker_from_bundle(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_worker_replacing(
+  ffi.Pointer<ffi.Uint8> bundle,
+  int bundle_len,
+  ffi.Pointer<ffi.Uint8> init,
+  int init_len,
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<ffi.Uint64> out_provider,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_pool_new(
+  ffi.Pointer<ffi.Uint8> bundle,
+  int bundle_len,
+  ffi.Pointer<ffi.Uint8> init,
+  int init_len,
+  ffi.Pointer<ffi.Uint64> out_pool,
+  ffi.Pointer<ffi.Uint64> out_provider,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_pool_group(
+  int pool,
+  ffi.Pointer<ffi.Uint8> group,
+  int group_len,
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
+external int anon_rpc_pool_close(int pool);
+
+@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
+external int anon_rpc_pool_free(int pool);
+
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
 external int anon_rpc_provider_next(
   int provider,

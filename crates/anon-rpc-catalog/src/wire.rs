@@ -385,6 +385,79 @@ pub const CATALOG: &[Def] = &[
         ],
     }),
     Def::Record(Record {
+        name: "WorkerStart",
+        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "tor",
+                doc: "Start each worker over a native Tor client, as `anon_rpc_worker_tor`.",
+                ty: Ty::Named("TorInit"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "specifier",
+                doc: "Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.",
+                ty: Ty::Named("SpecifierInit"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "bundle",
+                doc: "Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.",
+                ty: Ty::Named("WorkerSettings"),
+                presence: Presence::Optional,
+            },
+        ],
+    }),
+    Def::Record(Record {
+        name: "ReplacingInit",
+        doc: "The configuration of `anon_rpc_worker_replacing`.",
+        visibility: Visibility::Binding,
+        fields: &[START, CALL_TIMEOUT_MS, READY_TIMEOUT_MS],
+    }),
+    Def::Record(Record {
+        name: "PoolInit",
+        doc: "The configuration of `anon_rpc_pool_new`.",
+        visibility: Visibility::Binding,
+        fields: &[
+            START,
+            Field {
+                name: "max_workers",
+                doc: "The most workers alive at once, over every group and every spare; at least 1.",
+                ty: Ty::U64,
+                presence: Presence::Required,
+            },
+            Field {
+                name: "spare",
+                doc: "How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.",
+                ty: Ty::U64,
+                presence: Presence::Optional,
+            },
+            IDLE_CLOSE_MS,
+            CALL_TIMEOUT_MS,
+            READY_TIMEOUT_MS,
+        ],
+    }),
+    Def::Record(Record {
+        name: "PoolGroup",
+        doc: "The isolation group `anon_rpc_pool_group` returns.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "key",
+                doc: "The group's name; one key names one group until it closes.",
+                ty: Ty::String,
+                presence: Presence::Required,
+            },
+            Field {
+                name: "idle_close_ms",
+                doc: "The pool's `idle_close_ms` in its place, for a group this call makes.",
+                ty: Ty::U64,
+                presence: Presence::Optional,
+            },
+        ],
+    }),
+    Def::Record(Record {
         name: "RequestHead",
         doc: "A request without its body.",
         visibility: Visibility::Binding,
@@ -541,6 +614,34 @@ const ALLOW_PRIVATE_NETWORKS: Field = Field {
     name: "allow_private_networks",
     doc: "Whether the worker's own `fetch` may reach loopback and private networks; false when absent.",
     ty: Ty::Bool,
+    presence: Presence::Optional,
+};
+
+const START: Field = Field {
+    name: "start",
+    doc: "How each worker starts.",
+    ty: Ty::Named("WorkerStart"),
+    presence: Presence::Required,
+};
+
+const CALL_TIMEOUT_MS: Field = Field {
+    name: "call_timeout_ms",
+    doc: "Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent.",
+    ty: Ty::U64,
+    presence: Presence::Optional,
+};
+
+const READY_TIMEOUT_MS: Field = Field {
+    name: "ready_timeout_ms",
+    doc: "Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent.",
+    ty: Ty::U64,
+    presence: Presence::Optional,
+};
+
+const IDLE_CLOSE_MS: Field = Field {
+    name: "idle_close_ms",
+    doc: "Milliseconds a group's worker may go with no call pending before it closes; never when absent.",
+    ty: Ty::U64,
     presence: Presence::Optional,
 };
 

@@ -12,10 +12,11 @@ mod tagged;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, path::PathBuf, sync::Arc};
+use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
 
 use anon_rpc::{
-    Address, Body, BundleInit, ErrorCode, ResponseUrl, RpcProvider, TorConfig, WorkerInit,
+    Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, ResponseUrl,
+    RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions,
 };
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
@@ -241,6 +242,127 @@ impl SpecifierInit {
         init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
         Ok(init)
     }
+}
+
+/// How a replacing worker or a pool starts each worker.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerStart {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tor: Option<TorInit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specifier: Option<SpecifierInit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<WorkerSettings>,
+}
+
+/// Starts each worker of a replacing worker or a pool.
+pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
+
+impl WorkerStart {
+    /// Whether it starts each worker from a specifier, which reads through a
+    /// provider.
+    pub fn reads_specifier(&self) -> bool {
+        self.specifier.is_some()
+    }
+
+    /// The starter it describes: `bundle` holds the bytes of a bundle start
+    /// and must be empty for any other, and `provider` is what a specifier
+    /// start reads through. Refuses a document that names none or more than
+    /// one form.
+    pub fn starter(
+        self,
+        bundle: Vec<u8>,
+        provider: Option<Arc<dyn RpcProvider>>,
+    ) -> Result<Starter, WireError> {
+        if !bundle.is_empty() && self.bundle.is_none() {
+            return Err(WireError::unsupported("bundle bytes need a bundle start"));
+        }
+        Ok(match (self.tor, self.specifier, self.bundle) {
+            (Some(tor), None, None) => {
+                let config = tor.config();
+                Arc::new(move || AnonRpcWorker::tor(config.clone()))
+            }
+            (None, Some(specifier), None) => {
+                let provider = provider.ok_or_else(|| {
+                    WireError::unsupported("a specifier start needs an RPC provider")
+                })?;
+                let init = specifier.worker_init(provider)?;
+                Arc::new(move || AnonRpcWorker::new(init.clone()))
+            }
+            (None, None, Some(settings)) => {
+                let init = settings.bundle_init()?;
+                Arc::new(move || AnonRpcWorker::from_bundle(bundle.clone(), init.clone()))
+            }
+            _ => {
+                return Err(WireError::unsupported(
+                    "start names exactly one of tor, specifier and bundle",
+                ));
+            }
+        })
+    }
+}
+
+/// The configuration of `anon_rpc_worker_replacing`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplacingInit {
+    pub start: WorkerStart,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_timeout_ms: Option<u64>,
+}
+
+impl ReplacingInit {
+    /// The replacing worker's deadlines.
+    pub fn options(&self) -> ReplacingOptions {
+        let mut options = ReplacingOptions::default();
+        options.call_timeout = self.call_timeout_ms.map(Duration::from_millis);
+        options.ready_timeout = self.ready_timeout_ms.map(Duration::from_millis);
+        options
+    }
+}
+
+/// The configuration of `anon_rpc_pool_new`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolInit {
+    pub start: WorkerStart,
+    pub max_workers: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spare: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_close_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_timeout_ms: Option<u64>,
+}
+
+impl PoolInit {
+    /// The pool's budget and deadlines; `unsupported` for a count this
+    /// platform's `usize` cannot hold.
+    pub fn options(&self) -> Result<WorkerPoolOptions, WireError> {
+        let count = |n: u64| {
+            usize::try_from(n).map_err(|_| WireError::unsupported("a worker count is too large"))
+        };
+        let mut options = WorkerPoolOptions::new(count(self.max_workers)?);
+        options.spare = self.spare.map_or(Ok(0), count)?;
+        options.idle_close = self.idle_close_ms.map(Duration::from_millis);
+        options.call_timeout = self.call_timeout_ms.map(Duration::from_millis);
+        options.ready_timeout = self.ready_timeout_ms.map(Duration::from_millis);
+        Ok(options)
+    }
+}
+
+/// The isolation group `anon_rpc_pool_group` returns.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolGroup {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_close_ms: Option<u64>,
 }
 
 /// A request without its body.

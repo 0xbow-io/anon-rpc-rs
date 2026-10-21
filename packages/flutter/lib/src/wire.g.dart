@@ -259,6 +259,137 @@ class SpecifierInit {
   };
 }
 
+/// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes
+/// it.
+class WorkerStart {
+  const WorkerStart({this.tor, this.specifier, this.bundle});
+
+  /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
+  final TorInit? tor;
+
+  /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.
+  final SpecifierInit? specifier;
+
+  /// Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.
+  final WorkerSettings? bundle;
+
+  factory WorkerStart.fromJson(Object? json) {
+    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle'});
+    return WorkerStart(
+      tor: o['tor'] == null ? null : TorInit.fromJson(o['tor']),
+      specifier: o['specifier'] == null ? null : SpecifierInit.fromJson(o['specifier']),
+      bundle: o['bundle'] == null ? null : WorkerSettings.fromJson(o['bundle']),
+    );
+  }
+
+  Object? toJson() => {
+    if (tor case final tor?) 'tor': tor.toJson(),
+    if (specifier case final specifier?) 'specifier': specifier.toJson(),
+    if (bundle case final bundle?) 'bundle': bundle.toJson(),
+  };
+}
+
+/// The configuration of `anon_rpc_worker_replacing`.
+class ReplacingInit {
+  const ReplacingInit({required this.start, this.callTimeoutMs, this.readyTimeoutMs});
+
+  /// How each worker starts.
+  final WorkerStart start;
+
+  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
+  /// `timeout` and counts against the route. No deadline when absent.
+  final int? callTimeoutMs;
+
+  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
+  /// on it fail with `timeout`. No deadline when absent.
+  final int? readyTimeoutMs;
+
+  factory ReplacingInit.fromJson(Object? json) {
+    final o = _object(json, 'ReplacingInit', const {'start', 'call_timeout_ms', 'ready_timeout_ms'});
+    return ReplacingInit(
+      start: WorkerStart.fromJson(_required(o, 'start', 'ReplacingInit')),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
+    );
+  }
+
+  Object? toJson() => {
+    'start': start.toJson(),
+    'call_timeout_ms': ?callTimeoutMs,
+    'ready_timeout_ms': ?readyTimeoutMs,
+  };
+}
+
+/// The configuration of `anon_rpc_pool_new`.
+class PoolInit {
+  const PoolInit({required this.start, required this.maxWorkers, this.spare, this.idleCloseMs, this.callTimeoutMs, this.readyTimeoutMs});
+
+  /// How each worker starts.
+  final WorkerStart start;
+
+  /// The most workers alive at once, over every group and every spare; at least 1.
+  final int maxWorkers;
+
+  /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.
+  final int? spare;
+
+  /// Milliseconds a group's worker may go with no call pending before it closes; never when absent.
+  final int? idleCloseMs;
+
+  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
+  /// `timeout` and counts against the route. No deadline when absent.
+  final int? callTimeoutMs;
+
+  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
+  /// on it fail with `timeout`. No deadline when absent.
+  final int? readyTimeoutMs;
+
+  factory PoolInit.fromJson(Object? json) {
+    final o = _object(json, 'PoolInit', const {'start', 'max_workers', 'spare', 'idle_close_ms', 'call_timeout_ms', 'ready_timeout_ms'});
+    return PoolInit(
+      start: WorkerStart.fromJson(_required(o, 'start', 'PoolInit')),
+      maxWorkers: _integer(_required(o, 'max_workers', 'PoolInit'), 'PoolInit', _maxSafeInteger),
+      spare: o['spare'] == null ? null : _integer(o['spare'], 'PoolInit', _maxSafeInteger),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolInit', _maxSafeInteger),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'PoolInit', _maxSafeInteger),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'PoolInit', _maxSafeInteger),
+    );
+  }
+
+  Object? toJson() => {
+    'start': start.toJson(),
+    'max_workers': maxWorkers,
+    'spare': ?spare,
+    'idle_close_ms': ?idleCloseMs,
+    'call_timeout_ms': ?callTimeoutMs,
+    'ready_timeout_ms': ?readyTimeoutMs,
+  };
+}
+
+/// The isolation group `anon_rpc_pool_group` returns.
+class PoolGroup {
+  const PoolGroup({required this.key, this.idleCloseMs});
+
+  /// The group's name; one key names one group until it closes.
+  final String key;
+
+  /// The pool's `idle_close_ms` in its place, for a group this call makes.
+  final int? idleCloseMs;
+
+  factory PoolGroup.fromJson(Object? json) {
+    final o = _object(json, 'PoolGroup', const {'key', 'idle_close_ms'});
+    return PoolGroup(
+      key: _string(_required(o, 'key', 'PoolGroup'), 'PoolGroup'),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolGroup', _maxSafeInteger),
+    );
+  }
+
+  Object? toJson() => {
+    'key': key,
+    'idle_close_ms': ?idleCloseMs,
+  };
+}
+
 /// A request without its body.
 class RequestHead {
   const RequestHead({this.method, required this.url, this.headers, this.redirect});
@@ -591,6 +722,10 @@ Object? roundTrip(String name, Object? json) => switch (name) {
   'TorInit' => TorInit.fromJson(json).toJson(),
   'WorkerSettings' => WorkerSettings.fromJson(json).toJson(),
   'SpecifierInit' => SpecifierInit.fromJson(json).toJson(),
+  'WorkerStart' => WorkerStart.fromJson(json).toJson(),
+  'ReplacingInit' => ReplacingInit.fromJson(json).toJson(),
+  'PoolInit' => PoolInit.fromJson(json).toJson(),
+  'PoolGroup' => PoolGroup.fromJson(json).toJson(),
   'RequestHead' => RequestHead.fromJson(json).toJson(),
   'ResponseHead' => ResponseHead.fromJson(json).toJson(),
   'BufferedResponse' => BufferedResponse.fromJson(json).toJson(),

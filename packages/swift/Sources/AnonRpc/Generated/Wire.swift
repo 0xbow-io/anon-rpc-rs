@@ -462,6 +462,213 @@ extension SpecifierInit {
     }
 }
 
+/// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
+/// constructor takes it.
+@_spi(AnonRpcWire) public struct WorkerStart: Sendable {
+    /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
+    public var tor: TorInit?
+    /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
+    /// through one provider.
+    public var specifier: SpecifierInit?
+    /// Start each worker from the bundle bytes passed beside this document, as
+    /// `anon_rpc_worker_from_bundle`.
+    public var bundle: WorkerSettings?
+
+    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil) {
+        self.tor = tor
+        self.specifier = specifier
+        self.bundle = bundle
+    }
+}
+
+extension WorkerStart {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle"])
+        self.tor = try Wire.present(object["tor"]).map { try TorInit(json: $0) }
+        self.specifier = try Wire.present(object["specifier"]).map { try SpecifierInit(json: $0) }
+        self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
+    }
+
+    @_spi(AnonRpcWire) public func json() throws -> Any {
+        var object: [String: Any] = [:]
+        if let tor {
+            object["tor"] = tor.json()
+        }
+        if let specifier {
+            object["specifier"] = try specifier.json()
+        }
+        if let bundle {
+            object["bundle"] = try bundle.json()
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "WorkerStart"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
+/// The configuration of `anon_rpc_worker_replacing`.
+@_spi(AnonRpcWire) public struct ReplacingInit: Sendable {
+    /// How each worker starts.
+    public var start: WorkerStart
+    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
+    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
+    public var callTimeoutMs: UInt64?
+    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
+    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
+    public var readyTimeoutMs: UInt64?
+
+    public init(start: WorkerStart, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+        self.start = start
+        self.callTimeoutMs = callTimeoutMs
+        self.readyTimeoutMs = readyTimeoutMs
+    }
+}
+
+extension ReplacingInit {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "ReplacingInit", fields: ["start", "call_timeout_ms", "ready_timeout_ms"])
+        guard let start = Wire.present(object["start"]) else { throw Wire.invalid("ReplacingInit") }
+        self.start = try WorkerStart(json: start)
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
+    }
+
+    @_spi(AnonRpcWire) public func json() throws -> Any {
+        var object: [String: Any] = [:]
+        object["start"] = try start.json()
+        if let callTimeoutMs {
+            object["call_timeout_ms"] = callTimeoutMs
+        }
+        if let readyTimeoutMs {
+            object["ready_timeout_ms"] = readyTimeoutMs
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "ReplacingInit"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
+/// The configuration of `anon_rpc_pool_new`.
+@_spi(AnonRpcWire) public struct PoolInit: Sendable {
+    /// How each worker starts.
+    public var start: WorkerStart
+    /// The most workers alive at once, over every group and every spare; at least 1.
+    public var maxWorkers: UInt64
+    /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when
+    /// absent.
+    public var spare: UInt64?
+    /// Milliseconds a group's worker may go with no call pending before it closes; never when
+    /// absent.
+    public var idleCloseMs: UInt64?
+    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
+    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
+    public var callTimeoutMs: UInt64?
+    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
+    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
+    public var readyTimeoutMs: UInt64?
+
+    public init(start: WorkerStart, maxWorkers: UInt64, spare: UInt64? = nil, idleCloseMs: UInt64? = nil, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+        self.start = start
+        self.maxWorkers = maxWorkers
+        self.spare = spare
+        self.idleCloseMs = idleCloseMs
+        self.callTimeoutMs = callTimeoutMs
+        self.readyTimeoutMs = readyTimeoutMs
+    }
+}
+
+extension PoolInit {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "PoolInit", fields: ["start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"])
+        guard let start = Wire.present(object["start"]) else { throw Wire.invalid("PoolInit") }
+        self.start = try WorkerStart(json: start)
+        guard let maxWorkers = Wire.present(object["max_workers"]) else { throw Wire.invalid("PoolInit") }
+        self.maxWorkers = try Wire.integer(maxWorkers, "PoolInit")
+        self.spare = try Wire.present(object["spare"]).map { try Wire.integer($0, "PoolInit") }
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolInit") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
+    }
+
+    @_spi(AnonRpcWire) public func json() throws -> Any {
+        var object: [String: Any] = [:]
+        object["start"] = try start.json()
+        object["max_workers"] = maxWorkers
+        if let spare {
+            object["spare"] = spare
+        }
+        if let idleCloseMs {
+            object["idle_close_ms"] = idleCloseMs
+        }
+        if let callTimeoutMs {
+            object["call_timeout_ms"] = callTimeoutMs
+        }
+        if let readyTimeoutMs {
+            object["ready_timeout_ms"] = readyTimeoutMs
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "PoolInit"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
+/// The isolation group `anon_rpc_pool_group` returns.
+@_spi(AnonRpcWire) public struct PoolGroup: Sendable {
+    /// The group's name; one key names one group until it closes.
+    public var key: String
+    /// The pool's `idle_close_ms` in its place, for a group this call makes.
+    public var idleCloseMs: UInt64?
+
+    public init(key: String, idleCloseMs: UInt64? = nil) {
+        self.key = key
+        self.idleCloseMs = idleCloseMs
+    }
+}
+
+extension PoolGroup {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "PoolGroup", fields: ["key", "idle_close_ms"])
+        guard let key = Wire.present(object["key"]) else { throw Wire.invalid("PoolGroup") }
+        self.key = try Wire.string(key, "PoolGroup")
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolGroup") }
+    }
+
+    @_spi(AnonRpcWire) public func json() -> Any {
+        var object: [String: Any] = [:]
+        object["key"] = key
+        if let idleCloseMs {
+            object["idle_close_ms"] = idleCloseMs
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "PoolGroup"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
 /// A request without its body.
 @_spi(AnonRpcWire) public struct RequestHead: Sendable {
     /// The request method; `GET` when absent.
@@ -933,6 +1140,10 @@ extension Wire {
         case "TorInit": return try TorInit(json: json).json()
         case "WorkerSettings": return try WorkerSettings(json: json).json()
         case "SpecifierInit": return try SpecifierInit(json: json).json()
+        case "WorkerStart": return try WorkerStart(json: json).json()
+        case "ReplacingInit": return try ReplacingInit(json: json).json()
+        case "PoolInit": return try PoolInit(json: json).json()
+        case "PoolGroup": return try PoolGroup(json: json).json()
         case "RequestHead": return try RequestHead(json: json).json()
         case "ResponseHead": return try ResponseHead(json: json).json()
         case "BufferedResponse": return try BufferedResponse(json: json).json()

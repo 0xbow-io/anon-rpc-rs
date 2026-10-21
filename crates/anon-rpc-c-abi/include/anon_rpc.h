@@ -1,10 +1,10 @@
 /*
  * anon_rpc.h: the C ABI of anon-rpc.
  *
- * Handles. Workers, operations, response bodies and request bodies are
- * opaque uint64_t handles. A handle is never 0 and never reused. A freed,
- * unknown or mistyped handle yields ANON_RPC_STATUS_INVALID_HANDLE. The
- * caller frees each handle it receives, once, with its kind's _free.
+ * Handles. Workers, pools, operations, response bodies and request bodies
+ * are opaque uint64_t handles. A handle is never 0 and never reused. A
+ * freed, unknown or mistyped handle yields ANON_RPC_STATUS_INVALID_HANDLE.
+ * The caller frees each handle it receives, once, with its kind's _free.
  *
  * Statuses. Every export but anon_rpc_abi_version and anon_rpc_buffer_free
  * returns an AnonRpcStatus: ANON_RPC_STATUS_OK, a status naming a §12
@@ -187,6 +187,91 @@ AnonRpcStatus anon_rpc_worker_from_bundle(const uint8_t *bundle,
                                           uint64_t *out_worker,
                                           struct AnonRpcBuffer *out_error);
 
+// Start a replacing worker (§5.1 of the anon-rpc specification) and return
+// at once. It starts a worker at the first call and starts a new one when
+// the worker's route stops carrying calls.
+//
+// `init` is `init_len` bytes of JSON: `{"start": ..., "call_timeout_ms":
+// 90000, "ready_timeout_ms": 180000}`, where only `start` is required.
+// `start` names exactly one way to start each worker: `{"tor": {...}}`
+// takes what `anon_rpc_worker_tor` takes, `{"specifier": {...}}` what
+// `anon_rpc_worker_new` takes, and `{"bundle": {...}}` what
+// `anon_rpc_worker_from_bundle` takes, with the `bundle_len` bytes at
+// `bundle`, which must be empty for any other start.
+//
+// On success `*out_worker` receives a worker handle, freed with
+// `anon_rpc_worker_free`, whose `anon_rpc_worker_accept_log` fails with
+// `unsupported`. For a specifier start `*out_provider` receives a provider
+// handle, freed with `anon_rpc_provider_free`, that every worker started
+// reads its specifier through; otherwise it receives 0. Safe from any
+// thread.
+//
+// # Safety
+//
+// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+// likewise for `init_len`; `out_worker` and `out_provider` are valid for
+// writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_replacing(const uint8_t *bundle,
+                                        size_t bundle_len,
+                                        const uint8_t *init,
+                                        size_t init_len,
+                                        uint64_t *out_worker,
+                                        uint64_t *out_provider,
+                                        struct AnonRpcBuffer *out_error);
+
+// Create a worker pool (§5.2 of the anon-rpc specification): replacing
+// workers for isolation groups under one budget of live workers.
+//
+// `init` is `init_len` bytes of JSON: `{"start": ..., "max_workers": 4,
+// "spare": 1, "idle_close_ms": 120000, "call_timeout_ms": 90000,
+// "ready_timeout_ms": 180000}`, where `start` and `max_workers` are
+// required; `start` and `bundle` are as for `anon_rpc_worker_replacing`.
+// Fails with `unsupported` when `max_workers` is 0 or `spare` exceeds it.
+//
+// On success `*out_pool` receives a pool handle, freed with
+// `anon_rpc_pool_free`, and `*out_provider` a provider handle or 0, as for
+// `anon_rpc_worker_replacing`. Safe from any thread.
+//
+// # Safety
+//
+// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+// likewise for `init_len`; `out_pool` and `out_provider` are valid for
+// writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_pool_new(const uint8_t *bundle,
+                                size_t bundle_len,
+                                const uint8_t *init,
+                                size_t init_len,
+                                uint64_t *out_pool,
+                                uint64_t *out_provider,
+                                struct AnonRpcBuffer *out_error);
+
+// Return the pool's isolation group named by `group`, `group_len` bytes of
+// JSON: `{"key": ..., "idle_close_ms": 60000}`, where `idle_close_ms`
+// replaces the pool's for a group this call makes. On success
+// `*out_worker` receives a worker handle, freed with
+// `anon_rpc_worker_free`. Every handle for one key names one group until
+// it closes; `anon_rpc_worker_close` closes it and frees its place, and
+// freeing a handle leaves it open. Fails with `closed` once the pool is
+// closed. Safe from any thread.
+//
+// # Safety
+//
+// `group` is null or valid for reads of `group_len` bytes; `out_worker`
+// is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_pool_group(uint64_t pool,
+                                  const uint8_t *group,
+                                  size_t group_len,
+                                  uint64_t *out_worker,
+                                  struct AnonRpcBuffer *out_error);
+
+// Close every group and spare of the pool. Calls waiting for a place and
+// later calls on its groups fail with `closed`. Closing twice has no
+// further effect. Safe from any thread.
+AnonRpcStatus anon_rpc_pool_close(uint64_t pool);
+
+// Free the pool handle, which closes the pool. Safe from any thread.
+AnonRpcStatus anon_rpc_pool_free(uint64_t pool);
+
 // Start waiting for the worker's next RPC request. `*out_operation`
 // receives an operation handle whose result is `{"id": 1, "method": ...,
 // "params": ...}`; the caller frees it with `anon_rpc_operation_free`. The
@@ -323,7 +408,10 @@ AnonRpcStatus anon_rpc_worker_fetch(uint64_t worker,
 AnonRpcStatus anon_rpc_worker_close(uint64_t worker);
 
 // Close the worker and free its handle. Operations and bodies keep their
-// own handles, and fail with `closed`. Safe from any thread.
+// own handles, and fail with `closed`. Freeing the handle of a pool's
+// group leaves the group open, for the pool's other handles to it; only
+// `anon_rpc_worker_close` or closing the pool closes it. Safe from any
+// thread.
 AnonRpcStatus anon_rpc_worker_free(uint64_t worker);
 
 // Block until the operation finishes, then return its JSON result in

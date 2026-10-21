@@ -284,6 +284,152 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
   return o;
 }
 
+/**
+ * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
+ * constructor takes it.
+ */
+export type WorkerStart = {
+  /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
+  tor?: TorInit;
+  /**
+   * Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
+   * through one provider.
+   */
+  specifier?: SpecifierInit;
+  /**
+   * Start each worker from the bundle bytes passed beside this document, as
+   * `anon_rpc_worker_from_bundle`.
+   */
+  bundle?: WorkerSettings;
+};
+
+export function decodeWorkerStart(json: unknown): WorkerStart {
+  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle"]);
+  const value: WorkerStart = {
+  };
+  if (o.tor != null) value.tor = decodeTorInit(o.tor);
+  if (o.specifier != null) value.specifier = decodeSpecifierInit(o.specifier);
+  if (o.bundle != null) value.bundle = decodeWorkerSettings(o.bundle);
+  return value;
+}
+
+export function encodeWorkerStart(value: WorkerStart): unknown {
+  const o: Record<string, unknown> = {};
+  if (value.tor !== undefined) o.tor = encodeTorInit(value.tor);
+  if (value.specifier !== undefined) o.specifier = encodeSpecifierInit(value.specifier);
+  if (value.bundle !== undefined) o.bundle = encodeWorkerSettings(value.bundle);
+  return o;
+}
+
+/** The configuration of `anon_rpc_worker_replacing`. */
+export type ReplacingInit = {
+  /** How each worker starts. */
+  start: WorkerStart;
+  /**
+   * Milliseconds a call may wait for its response head once the worker is ready; a call still
+   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   */
+  call_timeout_ms?: number;
+  /**
+   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
+   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   */
+  ready_timeout_ms?: number;
+};
+
+export function decodeReplacingInit(json: unknown): ReplacingInit {
+  const o = object(json, "ReplacingInit", ["start", "call_timeout_ms", "ready_timeout_ms"]);
+  const value: ReplacingInit = {
+    start: decodeWorkerStart(required(o, "start", "ReplacingInit")),
+  };
+  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodeReplacingInit(value: ReplacingInit): unknown {
+  const o: Record<string, unknown> = {};
+  o.start = encodeWorkerStart(value.start);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = value.call_timeout_ms;
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = value.ready_timeout_ms;
+  return o;
+}
+
+/** The configuration of `anon_rpc_pool_new`. */
+export type PoolInit = {
+  /** How each worker starts. */
+  start: WorkerStart;
+  /** The most workers alive at once, over every group and every spare; at least 1. */
+  max_workers: number;
+  /**
+   * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
+   * absent.
+   */
+  spare?: number;
+  /**
+   * Milliseconds a group's worker may go with no call pending before it closes; never when absent.
+   */
+  idle_close_ms?: number;
+  /**
+   * Milliseconds a call may wait for its response head once the worker is ready; a call still
+   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   */
+  call_timeout_ms?: number;
+  /**
+   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
+   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   */
+  ready_timeout_ms?: number;
+};
+
+export function decodePoolInit(json: unknown): PoolInit {
+  const o = object(json, "PoolInit", ["start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"]);
+  const value: PoolInit = {
+    start: decodeWorkerStart(required(o, "start", "PoolInit")),
+    max_workers: integer(required(o, "max_workers", "PoolInit"), "PoolInit", Number.MAX_SAFE_INTEGER),
+  };
+  if (o.spare != null) value.spare = integer(o.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodePoolInit(value: PoolInit): unknown {
+  const o: Record<string, unknown> = {};
+  o.start = encodeWorkerStart(value.start);
+  o.max_workers = value.max_workers;
+  if (value.spare !== undefined) o.spare = value.spare;
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = value.idle_close_ms;
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = value.call_timeout_ms;
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = value.ready_timeout_ms;
+  return o;
+}
+
+/** The isolation group `anon_rpc_pool_group` returns. */
+export type PoolGroup = {
+  /** The group's name; one key names one group until it closes. */
+  key: string;
+  /** The pool's `idle_close_ms` in its place, for a group this call makes. */
+  idle_close_ms?: number;
+};
+
+export function decodePoolGroup(json: unknown): PoolGroup {
+  const o = object(json, "PoolGroup", ["key", "idle_close_ms"]);
+  const value: PoolGroup = {
+    key: string(required(o, "key", "PoolGroup"), "PoolGroup"),
+  };
+  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodePoolGroup(value: PoolGroup): unknown {
+  const o: Record<string, unknown> = {};
+  o.key = value.key;
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = value.idle_close_ms;
+  return o;
+}
+
 /** A request without its body. */
 export type RequestHead = {
   /** The request method; `GET` when absent. */
@@ -640,6 +786,14 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeWorkerSettings(decodeWorkerSettings(json));
     case "SpecifierInit":
       return encodeSpecifierInit(decodeSpecifierInit(json));
+    case "WorkerStart":
+      return encodeWorkerStart(decodeWorkerStart(json));
+    case "ReplacingInit":
+      return encodeReplacingInit(decodeReplacingInit(json));
+    case "PoolInit":
+      return encodePoolInit(decodePoolInit(json));
+    case "PoolGroup":
+      return encodePoolGroup(decodePoolGroup(json));
     case "RequestHead":
       return encodeRequestHead(decodeRequestHead(json));
     case "ResponseHead":

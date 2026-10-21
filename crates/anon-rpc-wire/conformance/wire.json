@@ -128,6 +128,52 @@
         { "name": "worker hash as bytes", "json": { "address": "0x00000000000000000000000000000000000000aa", "expected_worker_hash": [1, 2] } }
       ]
     },
+    "WorkerStart": {
+      "valid": [
+        { "name": "tor", "json": {"tor": {}} },
+        { "name": "specifier", "json": {"specifier": {"address": "0x00000000000000000000000000000000000000aa", "config": {"bytes": "AQI="}, "expected_worker_hash": "0x00000000000000000000000000000000000000000000000000000000000000aa"}} },
+        { "name": "bundle", "json": {"bundle": {"storage_dir": "/data"}} },
+        { "name": "empty", "json": {} }
+      ],
+      "invalid": [
+        { "name": "unknown form", "json": {"nym": {}} },
+        { "name": "specifier without address", "json": {"specifier": {"storage_dir": "/data"}} },
+        { "name": "tor as a string", "json": {"tor": "/data"} }
+      ]
+    },
+    "ReplacingInit": {
+      "valid": [
+        { "name": "start only", "json": {"start": {"tor": {}}} },
+        { "name": "every field", "json": {"start": {"bundle": {}}, "call_timeout_ms": 90000, "ready_timeout_ms": 180000} }
+      ],
+      "invalid": [
+        { "name": "no start", "json": {"call_timeout_ms": 90000} },
+        { "name": "negative timeout", "json": {"start": {"tor": {}}, "call_timeout_ms": -1} },
+        { "name": "fractional timeout", "json": {"start": {"tor": {}}, "call_timeout_ms": 1.5} },
+        { "name": "unknown field", "json": {"start": {"tor": {}}, "timeout": 5} }
+      ]
+    },
+    "PoolInit": {
+      "valid": [
+        { "name": "budget only", "json": {"start": {"tor": {}}, "max_workers": 2} },
+        { "name": "every field", "json": {"start": {"specifier": {"address": "0x00000000000000000000000000000000000000aa"}}, "max_workers": 4, "spare": 1, "idle_close_ms": 120000, "call_timeout_ms": 90000, "ready_timeout_ms": 180000} }
+      ],
+      "invalid": [
+        { "name": "no budget", "json": {"start": {"tor": {}}} },
+        { "name": "budget as a string", "json": {"start": {"tor": {}}, "max_workers": "2"} },
+        { "name": "negative spare", "json": {"start": {"tor": {}}, "max_workers": 2, "spare": -1} }
+      ]
+    },
+    "PoolGroup": {
+      "valid": [
+        { "name": "key only", "json": {"key": "account:0"} },
+        { "name": "every field", "json": {"key": "withdrawal:1", "idle_close_ms": 0} }
+      ],
+      "invalid": [
+        { "name": "no key", "json": {"idle_close_ms": 1000} },
+        { "name": "numeric key", "json": {"key": 1} }
+      ]
+    },
     "RequestHead": {
       "valid": [
         { "name": "url only", "json": { "url": "https://rpc.example/" } },
