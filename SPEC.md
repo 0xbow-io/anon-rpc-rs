@@ -1,7 +1,7 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.3
+- **Version:** 0.3.4
 - **Date:** 2026-10-21
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
@@ -15,7 +15,7 @@ A wallet that wants to read from or write to a chain must reach an RPC endpoint.
 This specification covers the full system:
 
 - how anon-client worker code is identified, located, and integrity-checked (§4);
-- how a host bootstraps and integrates an anon-client (§5);
+- how a host bootstraps and integrates an anon-client, and optionally replaces and pools workers (§5);
 - the isolation properties a worker runs under (§6);
 - the **worker capability API** the worker is granted: inbound calls, KPS transport, storage, and logging (§7–§13);
 - the error model (§12) and security considerations (§14).
@@ -209,6 +209,88 @@ export type WorkerInit = {
 - the worker reported failure via `signalFailed()` (§7).
 
 After such a failure the harness MUST also fail all pending and future `fetch` calls; nothing may hang awaiting a worker that will never serve.
+
+### 5.1 Replacing a worker
+
+A worker keeps the network route it picks when it starts. A route can carry nothing while the worker never fails, so `ready` resolves and every call then fails or hangs; and a worker that has failed stays failed. Either way the only recovery is a new worker. A harness MAY offer `ReplacingWorker`, a `fetch` over a worker that it starts on first use and replaces when the worker's route stops carrying calls. A harness that offers it MUST implement it as this section specifies.
+
+```ts
+export class ReplacingWorker {
+  constructor(options: {
+    // Starts a worker. `signal` aborts when that worker is closed.
+    start: (signal: AbortSignal) => AnonRpcWorker | Promise<AnonRpcWorker>;
+    // How long a call may wait for its response head once the worker is ready.
+    callTimeoutMs?: number;
+    // How long `start` and the worker's `ready` together may take.
+    readyTimeoutMs?: number;
+  });
+
+  // Implements the web fetch API, this-bound as AnonRpcWorker.fetch is.
+  fetch: typeof fetch;
+
+  // Starts a worker if none is in use, without a call, and settles when it is
+  // ready; it rejects as a call waiting for that worker would.
+  ready(): Promise<void>;
+
+  // Closes the worker in use. Pending and later calls fail with `closed`.
+  close(): void;
+}
+```
+
+A harness whose host API cannot take a function, such as a C ABI, MAY take `start` as a description of the worker instead: what its own constructors take. Each worker is then constructed from that description. A worker started from a specifier reads it again, through the same host-served provider.
+
+- **Starting.** The first `fetch` or `ready()`, and the first after the worker in use was retired, starts a worker, which concurrent calls share. If `start` fails, the worker's `ready` rejects, or the two together take longer than `readyTimeoutMs`, the harness MUST retire the worker and fail the calls waiting for it with that error (code `timeout` for the deadline). The next call starts another worker.
+- **Call deadline.** `callTimeoutMs` runs from when the worker is ready to when the response head arrives; waiting for a worker does not count. A call still waiting then MUST fail with code `timeout`. Without `callTimeoutMs`, no call times out.
+- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* as above; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. An abandoned call rejects with its caller's abort reason.
+- **Route health.** A call's *host* is the authority of its URL without any userinfo, in lowercase. For each worker the harness counts the calls waiting per host, the answered calls, and the failed and timed-out calls since the last answer, and keeps the set of hosts that failed or timed out since then. An answered call clears the count and the set. When a call fails or times out, the harness MUST retire the worker if both of these hold, and MUST NOT retire it for a call otherwise:
+  1. the count since the last answer is at least 1 for a worker that has never answered, or at least 2 for one that has;
+  2. either the call timed out and no call to any host was answered between its sending and its timeout, or every host with a call still waiting is in the set.
+
+  An abandoned call counts for nothing. One host failing while another may still answer is that endpoint's problem, not the route's, and replacing the worker would cut off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers.
+- **Retiring** closes the worker, which ends the calls still on it as §5 specifies for a closed worker; their outcomes count for nothing.
+- **Logs.** `ReplacingWorker` offers no `acceptLog`. A harness that presents it as an `AnonRpcWorker`, such as through a C ABI worker handle, MUST fail `acceptLog` with `unsupported`.
+
+### 5.2 Worker pools
+
+Calls that must not be linked go over separate workers, and each worker costs memory and a route of its own. A harness MAY offer `WorkerPool`, which runs one `ReplacingWorker` per isolation group and counts every worker alive against one budget. A harness that offers it MUST implement it as this section specifies.
+
+```ts
+export class WorkerPool {
+  constructor(options: {
+    start: (signal: AbortSignal) => AnonRpcWorker | Promise<AnonRpcWorker>;
+    callTimeoutMs?: number;
+    readyTimeoutMs?: number;
+    // The most workers alive at once, over every group and every spare.
+    maxWorkers: number;
+    // Workers kept started for groups that have none. Defaults to 0.
+    spare?: number;
+    // How long a group's worker may go with no call pending before it closes.
+    idleCloseMs?: number;
+  });
+
+  // The group named `key`, made on first use; the same group until it closes.
+  // `idleCloseMs` overrides the pool's for a group this call makes.
+  group(key: string, options?: { idleCloseMs?: number }): WorkerGroup;
+
+  // Closes every group and spare. Pending and later calls fail with `closed`.
+  close(): void;
+}
+
+export type WorkerGroup = {
+  fetch: typeof fetch; // this-bound
+  ready(): Promise<void>;
+  // Closes the group's worker and frees its place. Later calls fail with `closed`.
+  close(): void;
+};
+```
+
+- **Options.** The harness MUST refuse, with `unsupported`, a `maxWorkers` that is not a positive integer, a `spare` that is not an integer from 0 to `maxWorkers`, and a negative `idleCloseMs`, the pool's or a group's. It refuses them at construction; a harness whose construction cannot finish synchronously, because its host API must first await something such as a platform directory, MAY instead fail the pool's first `group()`, `fetch` or `ready()` with that error.
+- **Groups.** Each group MUST behave as a `ReplacingWorker` (§5.1) with the pool's `start`, `callTimeoutMs` and `readyTimeoutMs`, and two groups MUST NOT share a worker. Once a group closes, its key names a new group. Which calls share a group is the host's policy.
+- **Budget.** A worker is alive from when the pool starts it until it is closed, whether a group or a spare holds it. A start still pending when its worker is retired frees its place at once, so that a start that never settles cannot hold one; a worker such a start returns later is closed when it arrives. The pool MUST NOT have more than `maxWorkers` alive.
+- **Waiting.** A group that needs a worker while none is spare and the budget is spent MUST wait, first come first served, until a place frees: a group closes, a worker idles out, or a worker is retired. A freed place goes to the longest-waiting group before any spare. The wait counts towards that group's `readyTimeoutMs`. A caller's abort ends the wait for that call only.
+- **Spares.** From the first `group()` call on, the pool keeps up to `spare` workers started while the budget allows and no group waits. A group that needs a worker MUST take a spare when there is one, ready or not, and the pool then starts another. A spare that fails, or is not ready within `readyTimeoutMs`, before a group takes it is closed, and its place frees without a new spare starting in its stead, so that a start that keeps failing does not loop.
+- **Idling.** With `idleCloseMs`, a group's worker that has had no `fetch` or `ready()` pending for that long MUST be closed, freeing its place; the group's next call starts another. A response body still being read does not count as pending.
+- **Closing.** `WorkerGroup.close()` closes the group's worker and frees its place. `WorkerPool.close()` closes every group and spare; groups waiting for a place and every later call, including `group()`, fail with `closed`.
 
 ## 6. Worker isolation
 

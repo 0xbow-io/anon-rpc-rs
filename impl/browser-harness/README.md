@@ -5,7 +5,7 @@ a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](../../SPEC.md)
-version **0.3.3**. (The package version is kept `>=` the implemented spec
+version **0.3.4**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
@@ -198,7 +198,7 @@ another. `close()` closes the worker in use, and later calls fail with code
 anything it reads before constructing one. `ready()` starts a worker without a
 call and settles when it is ready. `ReplacingWorker` uses only a worker's
 `ready`, `fetch`, and `close`, so it takes the React Native and Node packages'
-workers too. It is an extension of this harness; SPEC.md does not define it.
+workers too. SPEC §5.1 defines its behaviour.
 
 ### Run isolation groups under a worker budget
 
@@ -236,8 +236,8 @@ budget is tight. A group's `idleCloseMs` can differ from the pool's
 (`pool.group(key, { idleCloseMs })`), and a response body still being read
 does not keep a group busy. A spare that fails to start frees its place
 without starting another until a group needs one. `pool.close()` closes every
-group and spare, and later calls fail with code `closed`. `WorkerPool` is an
-extension of this harness; SPEC.md does not define it.
+group and spare, and later calls fail with code `closed`. SPEC §5.2 defines
+its behaviour.
 
 ### Collect the worker's logs
 

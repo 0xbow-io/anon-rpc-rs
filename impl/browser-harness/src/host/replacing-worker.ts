@@ -9,10 +9,11 @@
 // (§5, §7). Either way the only recovery is a new worker, which picks its
 // route again.
 //
-// An extension of this harness; SPEC.md does not define it. It uses nothing
-// but a worker's `ready`, `fetch`, and `close`, so it serves the React Native
-// package's workers as well, and it avoids AbortSignal.any, AbortSignal.timeout,
-// and URL, which React Native lacks or only partly implements.
+// SPEC.md §5.1 and §5.2 define ReplacingWorker and WorkerPool, which the
+// anon-rpc crate implements for the native lanes. They use nothing but a
+// worker's `ready`, `fetch`, and `close`, and avoid AbortSignal.any,
+// AbortSignal.timeout, and URL, which React Native lacks or only partly
+// implements.
 
 import { RpcError } from "../protocol-wire.js";
 
