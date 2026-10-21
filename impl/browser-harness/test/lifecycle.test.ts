@@ -753,3 +753,31 @@ test("a cached chain check never stands in for another value's validation", asyn
   await assert.rejects(boxed.ready, { name: "TypeError", code: "unsupported" });
   assert.deepEqual(methods, ["eth_chainId", "eth_call"], "the first worker's check was not repeated");
 });
+
+/* --- the host's storage boundary -------------------------------------------- */
+
+test("the host refuses storage keys and prefixes that are not strings (§11)", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const value = new Uint8Array([1]);
+      for (const [method, args] of [
+        ["storage.set", { key: 1, value }],
+        ["storage.set", { key: ["a"], value }],
+        ["storage.get", { key: 1 }],
+        ["storage.has", { key: null }],
+        ["storage.delete", { key: 1 }],
+        ["storage.list", { prefix: 1 }],
+        ["storage.clear", { prefix: ["a"] }],
+      ] as const) {
+        await assert.rejects(within(workerSide.call(method, args)), /storage (keys are|prefix is a) string/, method);
+      }
+      await within(workerSide.call("storage.set", { key: "k", value }));
+      assert.deepEqual(await within(workerSide.call("storage.list", {})), ["k"]);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});

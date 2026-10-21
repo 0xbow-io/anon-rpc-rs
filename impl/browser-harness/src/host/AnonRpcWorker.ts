@@ -339,7 +339,7 @@ export class AnonRpcWorker {
     // lowercased forms of one address share a namespace).
     const addr = this.#init.address.toLowerCase();
     const store = () => (this.#storage ??= openStorageBackend());
-    rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, key) }));
+    rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, storageKey(key)) }));
     // The worker side's read-ahead (see storageApi). Each value is a fresh
     // copy read from IndexedDB, so its buffer is transferred, not cloned.
     rpc.on("storage.getMany", async ({ keys }: { keys: unknown }) => {
@@ -351,19 +351,19 @@ export class AnonRpcWorker {
       return { value: values, transfer: values.flatMap((v) => (v ? [v.buffer as ArrayBuffer] : [])) };
     });
     rpc.on("storage.set", async ({ key, value }) => {
-      await (await store()).set(addr, key, value);
+      await (await store()).set(addr, storageKey(key), value);
       return { value: undefined };
     });
     rpc.on("storage.delete", async ({ key }) => {
-      await (await store()).delete(addr, key);
+      await (await store()).delete(addr, storageKey(key));
       return { value: undefined };
     });
-    rpc.on("storage.has", async ({ key }) => ({ value: await (await store()).has(addr, key) }));
-    rpc.on("storage.list", async ({ prefix }: { prefix?: string }) => ({
-      value: await (await store()).listKeys(addr, prefix),
+    rpc.on("storage.has", async ({ key }) => ({ value: await (await store()).has(addr, storageKey(key)) }));
+    rpc.on("storage.list", async ({ prefix }: { prefix?: unknown }) => ({
+      value: await (await store()).listKeys(addr, storagePrefix(prefix)),
     }));
-    rpc.on("storage.clear", async ({ prefix }: { prefix?: string }) => {
-      await (await store()).clear(addr, prefix);
+    rpc.on("storage.clear", async ({ prefix }: { prefix?: unknown }) => {
+      await (await store()).clear(addr, storagePrefix(prefix));
       return { value: undefined };
     });
   }
@@ -551,3 +551,16 @@ function toResponse(r: AnonFetchResponse): Response {
 }
 
 export { RpcError };
+
+// §11 keys are strings. The worker is untrusted, and IndexedDB would store a
+// number or an array as a key too, which the prefix and cursor walks behind
+// list, clear and the read-ahead do not expect.
+function storageKey(key: unknown): string {
+  if (typeof key !== "string") throw new TypeError("storage keys are strings");
+  return key;
+}
+
+function storagePrefix(prefix: unknown): string | undefined {
+  if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
+  return prefix;
+}
