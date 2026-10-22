@@ -194,8 +194,8 @@ export function decodeTorInit(json: unknown): TorInit {
 
 export function encodeTorInit(value: TorInit): unknown {
   const o: Record<string, unknown> = {};
-  if (value.state_dir !== undefined) o.state_dir = value.state_dir;
-  if (value.cache_dir !== undefined) o.cache_dir = value.cache_dir;
+  if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "TorInit");
+  if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "TorInit");
   return o;
 }
 
@@ -227,8 +227,8 @@ export function decodeWorkerSettings(json: unknown): WorkerSettings {
 export function encodeWorkerSettings(value: WorkerSettings): unknown {
   const o: Record<string, unknown> = {};
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
-  if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
-  if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
+  if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "WorkerSettings");
+  if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "WorkerSettings");
   return o;
 }
 
@@ -275,12 +275,12 @@ export function decodeSpecifierInit(json: unknown): SpecifierInit {
 
 export function encodeSpecifierInit(value: SpecifierInit): unknown {
   const o: Record<string, unknown> = {};
-  o.address = value.address;
+  o.address = string(value.address, "SpecifierInit");
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
-  if (value.specifier_chain_id !== undefined) o.specifier_chain_id = value.specifier_chain_id;
-  if (value.expected_worker_hash !== undefined) o.expected_worker_hash = value.expected_worker_hash;
-  if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
-  if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
+  if (value.specifier_chain_id !== undefined) o.specifier_chain_id = integer(value.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
+  if (value.expected_worker_hash !== undefined) o.expected_worker_hash = string(value.expected_worker_hash, "SpecifierInit");
+  if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "SpecifierInit");
+  if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "SpecifierInit");
   return o;
 }
 
@@ -350,8 +350,8 @@ export function decodeReplacingInit(json: unknown): ReplacingInit {
 export function encodeReplacingInit(value: ReplacingInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = value.call_timeout_ms;
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = value.ready_timeout_ms;
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -398,11 +398,11 @@ export function decodePoolInit(json: unknown): PoolInit {
 export function encodePoolInit(value: PoolInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  o.max_workers = value.max_workers;
-  if (value.spare !== undefined) o.spare = value.spare;
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = value.idle_close_ms;
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = value.call_timeout_ms;
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = value.ready_timeout_ms;
+  o.max_workers = integer(value.max_workers, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.spare !== undefined) o.spare = integer(value.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -425,8 +425,8 @@ export function decodePoolGroup(json: unknown): PoolGroup {
 
 export function encodePoolGroup(value: PoolGroup): unknown {
   const o: Record<string, unknown> = {};
-  o.key = value.key;
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = value.idle_close_ms;
+  o.key = string(value.key, "PoolGroup");
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -455,9 +455,9 @@ export function decodeRequestHead(json: unknown): RequestHead {
 
 export function encodeRequestHead(value: RequestHead): unknown {
   const o: Record<string, unknown> = {};
-  if (value.method !== undefined) o.method = value.method;
-  o.url = value.url;
-  if (value.headers !== undefined) o.headers = value.headers;
+  if (value.method !== undefined) o.method = string(value.method, "RequestHead");
+  o.url = string(value.url, "RequestHead");
+  if (value.headers !== undefined) o.headers = pairs(value.headers, "RequestHead");
   if (value.redirect !== undefined) o.redirect = encodeRedirect(value.redirect);
   return o;
 }
@@ -487,10 +487,10 @@ export function decodeResponseHead(json: unknown): ResponseHead {
 
 export function encodeResponseHead(value: ResponseHead): unknown {
   const o: Record<string, unknown> = {};
-  o.status = value.status;
-  o.headers = value.headers;
-  o.url = value.url === null ? null : value.url;
-  o.body = value.body;
+  o.status = integer(value.status, "ResponseHead", 0xffff);
+  o.headers = pairs(value.headers, "ResponseHead");
+  o.url = value.url === null ? null : string(value.url, "ResponseHead");
+  o.body = integer(value.body, "ResponseHead", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -519,10 +519,10 @@ export function decodeBufferedResponse(json: unknown): BufferedResponse {
 
 export function encodeBufferedResponse(value: BufferedResponse): unknown {
   const o: Record<string, unknown> = {};
-  o.status = value.status;
-  o.headers = value.headers;
-  o.url = value.url === null ? null : value.url;
-  o.body = value.body;
+  o.status = integer(value.status, "BufferedResponse", 0xffff);
+  o.headers = pairs(value.headers, "BufferedResponse");
+  o.url = value.url === null ? null : string(value.url, "BufferedResponse");
+  o.body = string(value.body, "BufferedResponse");
   return o;
 }
 
@@ -548,8 +548,8 @@ export function decodeProviderRequest(json: unknown): ProviderRequest {
 
 export function encodeProviderRequest(value: ProviderRequest): unknown {
   const o: Record<string, unknown> = {};
-  o.id = value.id;
-  o.method = value.method;
+  o.id = integer(value.id, "ProviderRequest", Number.MAX_SAFE_INTEGER);
+  o.method = string(value.method, "ProviderRequest");
   o.params = value.params;
   return o;
 }
@@ -589,7 +589,7 @@ export function decodeHttpProviderInit(json: unknown): HttpProviderInit {
 
 export function encodeHttpProviderInit(value: HttpProviderInit): unknown {
   const o: Record<string, unknown> = {};
-  o.url = value.url;
+  o.url = string(value.url, "HttpProviderInit");
   return o;
 }
 
@@ -615,7 +615,7 @@ export function decodeRpcCall(json: unknown): RpcCall {
 
 export function encodeRpcCall(value: RpcCall): unknown {
   const o: Record<string, unknown> = {};
-  o.method = value.method;
+  o.method = string(value.method, "RpcCall");
   o.params = value.params;
   return o;
 }
@@ -642,9 +642,9 @@ export function decodeFailure(json: unknown): Failure {
 
 export function encodeFailure(value: Failure): unknown {
   const o: Record<string, unknown> = {};
-  o.code = value.code;
-  o.message = value.message;
-  if (value.worker_code !== undefined) o.worker_code = value.worker_code;
+  o.code = string(value.code, "Failure");
+  o.message = string(value.message, "Failure");
+  if (value.worker_code !== undefined) o.worker_code = string(value.worker_code, "Failure");
   return o;
 }
 
