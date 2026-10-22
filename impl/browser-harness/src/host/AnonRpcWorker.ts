@@ -249,11 +249,15 @@ export class AnonRpcWorker {
     signal.throwIfAborted();
 
     // §7.1: config rides the init message — postMessage structured-clones it,
-    // which is exactly the delivery semantic the spec requires.
+    // which is exactly the delivery semantic the spec requires. The bundle
+    // goes as a copy of its own, transferred: a clone would keep a second
+    // copy alive in the page while the worker boots, and the page keeps the
+    // verified bytes for its next worker, so they must never be transferred.
+    const bytes = bundleBytes.slice();
     iframe.contentWindow!.postMessage(
-      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes, config: this.#init.config },
+      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes: bytes, config: this.#init.config },
       "*",
-      [channel.port2],
+      [channel.port2, bytes.buffer],
     );
 
     // `this.ready` resolves when the worker emits "ready" (signalReady, §7).

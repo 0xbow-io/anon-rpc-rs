@@ -33,8 +33,9 @@
 
     // Re-transfer the entangled port (still entangled with the host's port1)
     // and hand over the hash-verified bundle bytes for the runtime to load,
-    // plus the host's config (§7.1) — relayed untouched.
-    worker.postMessage({ kind: "init", port, bundleBytes, config: ev.data.config }, [port]);
+    // plus the host's config (§7.1) — relayed untouched. The bytes are the
+    // frame's own copy, so they are transferred rather than cloned.
+    worker.postMessage({ kind: "init", port, bundleBytes, config: ev.data.config }, [port, bundleBytes.buffer]);
 
     worker.addEventListener("error", (e) => {
       parent.postMessage({ kind: "worker-error", message: e.message }, "*");

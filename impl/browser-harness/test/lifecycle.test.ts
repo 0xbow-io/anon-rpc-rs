@@ -154,7 +154,10 @@ function installDom() {
         posted: [],
         contentWindow: {
           postMessage(data, _origin, transfer = []) {
-            frame.posted.push({ data, transfer });
+            // As postMessage does: the frame gets a clone, and a transferred
+            // buffer is detached on the sender's side.
+            const buffers = transfer.filter((t) => t instanceof ArrayBuffer);
+            frame.posted.push({ data: structuredClone(data, { transfer: buffers }), transfer });
           },
         },
         setAttribute(name, value) {
@@ -631,6 +634,24 @@ test("workers booting together through one provider read the specifier and fetch
       assert.equal(reads.length, 2);
       assert.equal(fetched.length, 1);
       for (const w of [...workers, late]) w.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("each frame gets a transferred copy of the bundle, and the page keeps its own", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      // The second worker boots from the page's kept bundle.
+      const booted = [await bootedWorker(dom), await bootedWorker(dom)];
+      for (const { frame } of booted) {
+        const init = frame.posted[0] as { data: { bundleBytes: Uint8Array }; transfer: unknown[] };
+        assert.deepEqual(init.data.bundleBytes, BUNDLE, "every worker gets the whole bundle");
+        assert.equal(init.transfer.filter((t) => t instanceof ArrayBuffer).length, 1, "the bundle's buffer is transferred");
+      }
+      for (const { worker } of booted) worker.close();
     });
   } finally {
     dom.restore();
