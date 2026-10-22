@@ -11,13 +11,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use anon_rpc::{
-    AnonRpcWorker, Body, BundleInit, Error, ErrorCode, RpcProvider, TorConfig, WorkerInit,
-    WorkerPool,
-};
+use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, RpcProvider, WorkerPool};
 use anon_rpc_wire::{
     Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    Starter, WireError, WorkerStart, parse, value,
+    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, parse,
 };
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -57,15 +54,6 @@ fn lost() -> napi::Error {
         "the operation ended without a result",
         None,
     )
-}
-
-/// A config value from its tagged JSON.
-fn config(json: Option<String>) -> napi::Result<Option<anon_rpc::Value>> {
-    json.map(|json| {
-        let json: Json = parse(json.as_bytes(), "config").map_err(wire)?;
-        value(&json).map_err(wire)
-    })
-    .transpose()
 }
 
 /// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
@@ -135,68 +123,36 @@ pub struct NativeWorker {
 
 #[napi]
 impl NativeWorker {
+    /// A Tor worker from a `TorInit` document.
     #[napi(factory)]
-    pub fn tor(state_dir: Option<String>, cache_dir: Option<String>) -> Self {
-        let default = TorConfig::default();
-        let config = TorConfig {
-            state_dir: state_dir.map_or(default.state_dir, Into::into),
-            cache_dir: cache_dir.map_or(default.cache_dir, Into::into),
-        };
-        Self {
+    pub fn tor(init_json: String) -> napi::Result<Self> {
+        let init: TorInit = parse(init_json.as_bytes(), "Tor configuration").map_err(wire)?;
+        let config = init.config();
+        Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::tor(config)),
-        }
+        })
     }
 
+    /// A worker from a `SpecifierInit` document, reading through `provider`.
     #[napi(factory)]
     pub fn from_address(
-        address: String,
-        config_json: Option<String>,
-        storage_dir: Option<String>,
-        allow_private_networks: bool,
-        specifier_chain_id: Option<i64>,
-        expected_worker_hash: Option<String>,
+        init_json: String,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
-        let address = address.parse().map_err(failure)?;
-        let mut init = WorkerInit::new(address, Arc::new(JsProvider(provider)));
-        init.config = config(config_json)?;
-        init.specifier_chain_id = specifier_chain_id
-            .map(|id| {
-                u64::try_from(id)
-                    .map_err(|_| unsupported(format!("specifierChainId {id} is not a chain id")))
-            })
-            .transpose()?;
-        init.expected_worker_hash = expected_worker_hash
-            .map(|text| {
-                anon_rpc::specifier::parse_hash(&text).ok_or_else(|| {
-                    unsupported(format!(
-                        "expectedWorkerHash {text} is not 0x and 64 hex digits"
-                    ))
-                })
-            })
-            .transpose()?;
-        if let Some(dir) = storage_dir {
-            init.storage_dir = dir.into();
-        }
-        init.allow_private_networks = allow_private_networks;
+        let init = parse::<SpecifierInit>(init_json.as_bytes(), "worker init")
+            .and_then(|init| init.worker_init(Arc::new(JsProvider(provider))))
+            .map_err(wire)?;
         Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::new(init)),
         })
     }
 
+    /// A worker from `bundle` and a `WorkerSettings` document.
     #[napi(factory)]
-    pub fn from_bundle(
-        bundle: Buffer,
-        config_json: Option<String>,
-        storage_dir: Option<String>,
-        allow_private_networks: bool,
-    ) -> napi::Result<Self> {
-        let mut init = BundleInit::default();
-        init.config = config(config_json)?;
-        if let Some(dir) = storage_dir {
-            init.storage_dir = dir.into();
-        }
-        init.allow_private_networks = allow_private_networks;
+    pub fn from_bundle(bundle: Buffer, settings_json: String) -> napi::Result<Self> {
+        let init = parse::<WorkerSettings>(settings_json.as_bytes(), "bundle init")
+            .and_then(WorkerSettings::bundle_init)
+            .map_err(wire)?;
         let bundle = bundle.to_vec();
         Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::from_bundle(bundle, init)),

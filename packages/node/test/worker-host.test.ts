@@ -431,7 +431,7 @@ test("expectedWorkerHash refuses a specifier that pins another bundle before fet
     assert.equal((error as Error).message, `the specifier pins bundle ${passthroughHash}, but this host expects ${other}`);
     return true;
   });
-  for (const expectedWorkerHash of ["", "0x1234", other.slice(2)]) {
+  for (const expectedWorkerHash of ["", "0x1234", other.slice(2), null as unknown as string]) {
     assert.throws(
       () => new AnonRpcWorker({ address, expectedWorkerHash, preExisting: { rpcProvider: specifier("") } }),
       isCode(ErrorCode.unsupported),

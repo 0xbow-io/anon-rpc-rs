@@ -11,13 +11,14 @@ import {
   decodeFailure,
   decodeLogEntry,
   decodeRpcCall,
-  encodeAnonRpcValue,
   encodePoolGroup,
   encodePoolInit,
   encodeReplacingInit,
   encodeRequestHead,
+  encodeSpecifierInit,
+  encodeTorInit,
+  encodeWorkerSettings,
   failureError,
-  unsupported,
   type AnonRpcValue,
   type LogEntry,
   type WorkerStart as WireWorkerStart,
@@ -52,9 +53,6 @@ function loadBinding(): typeof Binding {
 }
 
 const binding = loadBinding();
-
-/** A bundle hash as `WorkerInit.expectedWorkerHash` takes it. */
-const WORKER_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 /** Minimal EIP-1193 provider: enough to read a specifier contract. */
 export type RpcProvider = {
@@ -133,10 +131,6 @@ function native<T>(f: () => T): T {
   } catch (error) {
     throw rpcError(error);
   }
-}
-
-function configJson(config: Value | undefined): string | undefined {
-  return config === undefined ? undefined : JSON.stringify(encodeAnonRpcValue(config));
 }
 
 /** A `Response` whose body reads from `response` as the caller pulls. */
@@ -257,50 +251,25 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    return adopt(binding.NativeWorker.tor(config.stateDir, config.cacheDir));
+    const [start] = startParts({ tor: config });
+    const json = JSON.stringify(encodeTorInit(start.tor!));
+    return adopt(native(() => binding.NativeWorker.tor(json)));
   }
 
   /** A worker from bundle bytes already in hand. */
   static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    return adopt(
-      native(() =>
-        binding.NativeWorker.fromBundle(
-          Buffer.from(bundle),
-          configJson(init.config),
-          init.storageDir,
-          init.allowPrivateNetworks ?? false,
-        ),
-      ),
-    );
+    const [start, bytes] = startParts({ bundle, init });
+    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
+    return adopt(native(() => binding.NativeWorker.fromBundle(bytes!, json)));
   }
 
   constructor(init: WorkerInit) {
     if (adopting) {
       this.#native = adopting;
     } else {
-      const provider = init.preExisting?.rpcProvider;
-      if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-      const chainId = init.specifierChainId;
-      // As for a config the wire cannot carry: unsupported, before anything starts.
-      if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
-        throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
-      }
-      const expectedHash = init.expectedWorkerHash;
-      if (expectedHash !== undefined && !(typeof expectedHash === "string" && WORKER_HASH.test(expectedHash))) {
-        throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
-      }
-      const request = providerFn(provider);
-      this.#native = native(() =>
-        binding.NativeWorker.fromAddress(
-          init.address,
-          configJson(init.config),
-          init.storageDir,
-          init.allowPrivateNetworks ?? false,
-          chainId,
-          expectedHash,
-          request,
-        ),
-      );
+      const [start, , provider] = startParts({ specifier: init });
+      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
+      this.#native = native(() => binding.NativeWorker.fromAddress(json, provider!));
     }
     this.ready = this.#native.ready().catch((error) => {
       throw rpcError(error);
