@@ -13,9 +13,11 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Body, BundleInit, Error, ErrorCode, RpcProvider, TorConfig, WorkerInit,
+    WorkerPool,
 };
 use anon_rpc_wire::{
-    Failure, LogEntry, RequestHead, ResponseHead, RpcCall, WireError, parse, value,
+    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    Starter, WireError, WorkerStart, parse, value,
 };
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -93,6 +95,18 @@ impl RpcProvider for JsProvider {
                 .map_err(|_| Error::provider("the provider returned invalid JSON"))
         })
     }
+}
+
+/// The starter `start` describes, with the bundle bytes of a bundle start and
+/// the provider a specifier start reads through.
+fn starter(
+    start: WorkerStart,
+    bundle: Option<Buffer>,
+    provider: Option<ProviderFn>,
+) -> napi::Result<Starter> {
+    let provider = provider.map(|p| Arc::new(JsProvider(p)) as Arc<dyn RpcProvider>);
+    let bundle = bundle.map(|bundle| bundle.to_vec()).unwrap_or_default();
+    start.starter(bundle, provider).map_err(wire)
 }
 
 /// Run `future` on the add-on's runtime.
@@ -189,6 +203,25 @@ impl NativeWorker {
         })
     }
 
+    /// A replacing worker (SPEC §5.1) from a `ReplacingInit` document.
+    #[napi(factory)]
+    pub fn replacing(
+        init_json: String,
+        bundle: Option<Buffer>,
+        #[napi(ts_arg_type = "((request: string) => Promise<string>) | undefined | null")]
+        provider: Option<ProviderFn>,
+    ) -> napi::Result<Self> {
+        let init: ReplacingInit =
+            parse(init_json.as_bytes(), "replacing worker init").map_err(wire)?;
+        let options = init.options();
+        let start = starter(init.start, bundle, provider)?;
+        Ok(Self {
+            worker: within_runtime_if_available(|| {
+                AnonRpcWorker::replacing(move || start(), options)
+            }),
+        })
+    }
+
     #[napi]
     pub async fn ready(&self) -> napi::Result<()> {
         self.worker.ready().await.map_err(failure)
@@ -268,6 +301,49 @@ fn request(head: &str, body: Body) -> napi::Result<Request<Body>> {
     parse::<RequestHead>(head.as_bytes(), "request head")
         .and_then(|head| head.request(body))
         .map_err(wire)
+}
+
+/// A worker pool (SPEC §5.2).
+#[napi]
+pub struct NativePool {
+    pool: WorkerPool,
+}
+
+#[napi]
+impl NativePool {
+    /// A pool from a `PoolInit` document.
+    #[napi(factory)]
+    pub fn create(
+        init_json: String,
+        bundle: Option<Buffer>,
+        #[napi(ts_arg_type = "((request: string) => Promise<string>) | undefined | null")]
+        provider: Option<ProviderFn>,
+    ) -> napi::Result<Self> {
+        let init: PoolInit = parse(init_json.as_bytes(), "pool init").map_err(wire)?;
+        let options = init.options().map_err(wire)?;
+        let start = starter(init.start, bundle, provider)?;
+        let pool = within_runtime_if_available(|| WorkerPool::new(move || start(), options))
+            .map_err(failure)?;
+        Ok(Self { pool })
+    }
+
+    /// The group a `PoolGroup` document names.
+    #[napi]
+    pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
+        let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
+        let idle_close = group.idle_close_ms.map(std::time::Duration::from_millis);
+        let worker = within_runtime_if_available(|| match idle_close {
+            Some(idle_close) => self.pool.group_with_idle_close(&group.key, idle_close),
+            None => self.pool.group(&group.key),
+        })
+        .map_err(failure)?;
+        Ok(NativeWorker { worker })
+    }
+
+    #[napi]
+    pub fn close(&self) {
+        self.pool.close();
+    }
 }
 
 /// A pending log take.

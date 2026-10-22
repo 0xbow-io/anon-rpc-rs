@@ -12,11 +12,15 @@ import {
   decodeLogEntry,
   decodeRpcCall,
   encodeAnonRpcValue,
+  encodePoolGroup,
+  encodePoolInit,
+  encodeReplacingInit,
   encodeRequestHead,
   failureError,
   unsupported,
   type AnonRpcValue,
   type LogEntry,
+  type WorkerStart as WireWorkerStart,
 } from "./wire.g.js";
 
 export { ErrorCode } from "./error-code.g.js";
@@ -49,10 +53,10 @@ function loadBinding(): typeof Binding {
 
 const binding = loadBinding();
 
-/** Minimal EIP-1193 provider: enough to read a specifier contract. */
 /** A bundle hash as `WorkerInit.expectedWorkerHash` takes it. */
 const WORKER_HASH = /^0x[0-9a-fA-F]{64}$/;
 
+/** Minimal EIP-1193 provider: enough to read a specifier contract. */
 export type RpcProvider = {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 };
@@ -188,6 +192,50 @@ async function upload(body: ReadableStream<Uint8Array>, call: Binding.FetchCall)
   }
 }
 
+/** The add-on's form of `provider`: request JSON in, result JSON out. */
+function providerFn(provider: RpcProvider): (json: string) => Promise<string> {
+  return async (json) => {
+    const { method, params } = decodeRpcCall(JSON.parse(json));
+    return JSON.stringify((await provider.request({ method, params: params as unknown[] })) ?? null);
+  };
+}
+
+/** Send a standard fetch through `worker`. */
+async function fetchThrough(
+  worker: Binding.NativeWorker,
+  input: string | URL | Request,
+  init?: RequestInit,
+): Promise<Response> {
+  // A stream body, or a `Request` input's body (which is only exposed as a
+  // stream), streams; any other body is buffered so a redirect can resend it.
+  const streamed =
+    init?.body instanceof ReadableStream ||
+    (init?.body === undefined && input instanceof Request && input.body !== null);
+  const request = new Request(input, streamed ? ({ ...init, duplex: "half" } as RequestInit) : init);
+  const signal = request.signal;
+  signal.throwIfAborted();
+  const bytes = streamed || request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
+  const head = JSON.stringify(
+    encodeRequestHead({
+      method: request.method,
+      url: request.url,
+      headers: [...request.headers],
+      redirect: request.redirect,
+    }),
+  );
+  const call = native(() => worker.fetch(head, bytes, streamed));
+  const cancel = () => call.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  if (streamed) void upload(request.body!, call);
+  try {
+    return toResponse(await call.response(), signal);
+  } catch (error) {
+    throw signal.aborted ? signal.reason : rpcError(error);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 // The native worker a factory hands to the constructor.
 let adopting: Binding.NativeWorker | undefined;
 
@@ -241,10 +289,7 @@ export class AnonRpcWorker {
       if (expectedHash !== undefined && !(typeof expectedHash === "string" && WORKER_HASH.test(expectedHash))) {
         throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
       }
-      const request = async (json: string): Promise<string> => {
-        const { method, params } = decodeRpcCall(JSON.parse(json));
-        return JSON.stringify((await provider.request({ method, params: params as unknown[] })) ?? null);
-      };
+      const request = providerFn(provider);
       this.#native = native(() =>
         binding.NativeWorker.fromAddress(
           init.address,
@@ -266,35 +311,8 @@ export class AnonRpcWorker {
     this.fetch = this.#fetch.bind(this);
   }
 
-  async #fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-    // A stream body, or a `Request` input's body (which is only exposed as a
-    // stream), streams; any other body is buffered so a redirect can resend it.
-    const streamed =
-      init?.body instanceof ReadableStream ||
-      (init?.body === undefined && input instanceof Request && input.body !== null);
-    const request = new Request(input, streamed ? ({ ...init, duplex: "half" } as RequestInit) : init);
-    const signal = request.signal;
-    signal.throwIfAborted();
-    const bytes = streamed || request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
-    const head = JSON.stringify(
-      encodeRequestHead({
-        method: request.method,
-        url: request.url,
-        headers: [...request.headers],
-        redirect: request.redirect,
-      }),
-    );
-    const call = native(() => this.#native.fetch(head, bytes, streamed));
-    const cancel = () => call.cancel();
-    signal.addEventListener("abort", cancel, { once: true });
-    if (streamed) void upload(request.body!, call);
-    try {
-      return toResponse(await call.response(), signal);
-    } catch (error) {
-      throw signal.aborted ? signal.reason : rpcError(error);
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
+  #fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    return fetchThrough(this.#native, input, init);
   }
 
   /** The next log entry the worker produced, waiting for one if none is retained. */
@@ -315,6 +333,170 @@ export class AnonRpcWorker {
 
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
+    this.#native.close();
+  }
+}
+
+/**
+ * How a replacing worker or a pool starts each worker: the options of one of
+ * `AnonRpcWorker`'s constructors.
+ */
+export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+
+/**
+ * The wire form of `start`, its bundle bytes, and the provider a specifier
+ * start reads through. Every form `start` names crosses, so the crate refuses
+ * a start that names more than one.
+ */
+function startParts(
+  start: WorkerStart,
+): [WireWorkerStart, Buffer | undefined, ((json: string) => Promise<string>) | undefined] {
+  const wire: WireWorkerStart = {};
+  let bundle: Buffer | undefined;
+  let provider: ((json: string) => Promise<string>) | undefined;
+  if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
+  if ("bundle" in start) {
+    const init = start.init ?? {};
+    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
+    bundle = Buffer.from(start.bundle);
+  }
+  if ("specifier" in start) {
+    const init = start.specifier;
+    const rpcProvider = init.preExisting?.rpcProvider;
+    if (!rpcProvider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
+    wire.specifier = {
+      address: init.address,
+      config: init.config,
+      specifier_chain_id: init.specifierChainId,
+      expected_worker_hash: init.expectedWorkerHash,
+      storage_dir: init.storageDir,
+      allow_private_networks: init.allowPrivateNetworks,
+    };
+    provider = providerFn(rpcProvider);
+  }
+  return [wire, bundle, provider];
+}
+
+export type ReplacingWorkerOptions = {
+  /** How each worker starts. */
+  start: WorkerStart;
+  /**
+   * How long a call may wait for its response head once the worker is ready.
+   * A call still waiting then fails with code `timeout` and counts against
+   * the route. Without it, a route that hangs is never replaced.
+   */
+  callTimeoutMs?: number;
+  /** How long starting a worker and its `ready` together may take. */
+  readyTimeoutMs?: number;
+};
+
+/**
+ * A `fetch` over a worker it starts on first use and replaces when the
+ * worker's route stops carrying calls (SPEC §5.1). The anon-rpc crate runs
+ * the replacement rule.
+ */
+export class ReplacingWorker {
+  /** A standard `fetch`, bound so that it works as a free function. */
+  readonly fetch: typeof fetch;
+
+  #native: Binding.NativeWorker;
+
+  constructor(options: ReplacingWorkerOptions) {
+    const [start, bundle, provider] = startParts(options.start);
+    const init = encodeReplacingInit({
+      start,
+      call_timeout_ms: options.callTimeoutMs,
+      ready_timeout_ms: options.readyTimeoutMs,
+    });
+    this.#native = native(() => binding.NativeWorker.replacing(JSON.stringify(init), bundle, provider));
+    this.fetch = (input, init) => fetchThrough(this.#native, input, init);
+  }
+
+  /** Start a worker if none is in use, without a call, and settle when it is ready. */
+  async ready(): Promise<void> {
+    await this.#native.ready().catch((error) => {
+      throw rpcError(error);
+    });
+  }
+
+  /** Close the worker in use; pending and later calls fail with code `closed`. */
+  close(): void {
+    this.#native.close();
+  }
+}
+
+export type WorkerPoolOptions = ReplacingWorkerOptions & {
+  /** The most workers alive at once, over every group and every spare. */
+  maxWorkers: number;
+  /** How many workers to keep started for groups that have none. Defaults to 0. */
+  spare?: number;
+  /** How long a group's worker may go with no call pending before it closes. */
+  idleCloseMs?: number;
+};
+
+/** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
+export type WorkerGroup = {
+  /** A standard `fetch`, bound so that it works as a free function. */
+  readonly fetch: typeof fetch;
+  /** Start the group's worker without a call, and settle when it is ready. */
+  ready(): Promise<void>;
+  /** Close the group's worker and free its place; later calls fail with code `closed`. */
+  close(): void;
+};
+
+/**
+ * Workers for isolation groups under one budget (SPEC §5.2), run by the
+ * anon-rpc crate. Each group is a replacing worker of its own, and the pool
+ * counts every worker alive, spares included, against `maxWorkers`. Which
+ * traffic shares a group is the host's policy.
+ */
+export class WorkerPool {
+  #native: Binding.NativePool;
+  #groups = new Map<string, WorkerGroup>();
+
+  constructor(options: WorkerPoolOptions) {
+    const [start, bundle, provider] = startParts(options.start);
+    const init = encodePoolInit({
+      start,
+      max_workers: options.maxWorkers,
+      spare: options.spare,
+      idle_close_ms: options.idleCloseMs,
+      call_timeout_ms: options.callTimeoutMs,
+      ready_timeout_ms: options.readyTimeoutMs,
+    });
+    this.#native = native(() => binding.NativePool.create(JSON.stringify(init), bundle, provider));
+  }
+
+  /**
+   * The group named `key`, made on first use; the same object until it is
+   * closed. `idleCloseMs` replaces the pool's for a group this call makes.
+   */
+  group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
+    let group = this.#groups.get(key);
+    if (group) return group;
+    const request = JSON.stringify(encodePoolGroup({ key, idle_close_ms: options.idleCloseMs }));
+    const worker = native(() => this.#native.group(request));
+    // Each group keeps its pool reachable, so a pool closes only once
+    // neither it nor any of its groups is referenced.
+    const pool = this;
+    group = {
+      fetch: (input, init) => fetchThrough(worker, input, init),
+      ready: () =>
+        worker.ready().catch((error) => {
+          throw rpcError(error);
+        }),
+      close: () => {
+        worker.close();
+        if (pool.#groups.get(key) === group) pool.#groups.delete(key);
+      },
+    };
+    this.#groups.set(key, group);
+    return group;
+  }
+
+  /** Close every group and spare; waiting and later calls fail with code `closed`. */
+  close(): void {
+    this.#groups.clear();
     this.#native.close();
   }
 }
