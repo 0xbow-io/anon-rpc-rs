@@ -16,7 +16,7 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use crate::TorConfig;
 use crate::{
     Body, Error, ErrorCode, LogEntry,
-    fetch::{self, Pool},
+    fetch::{self, Isolation, Pool},
     host::Guest,
     log::LogQueue,
     pool::Group,
@@ -70,6 +70,7 @@ pub(crate) struct Shared {
     route: Mutex<Option<Route>>,
     pub(crate) logs: LogQueue,
     pub(crate) pool: Pool,
+    pub(crate) isolation: Isolation,
     pub(crate) tls: Arc<ClientConfig>,
     /// The sandboxed guest that serves an embedded worker's fetches.
     guest: Option<Guest>,
@@ -80,6 +81,11 @@ pub(crate) struct Shared {
 pub(crate) struct Route {
     pub(crate) tor: Arc<dyn Tor>,
     pub(crate) client: Arc<SharedClient>,
+    /// TLS with the session cache of the worker, or of the call's isolation
+    /// key.
+    pub(crate) tls: Arc<ClientConfig>,
+    /// A call's isolation key, whose client `tor` and cache `tls` are.
+    pub(crate) isolation_key: Option<String>,
 }
 
 impl AnonRpcWorker {
@@ -256,6 +262,7 @@ impl Shared {
             route: Mutex::new(None),
             logs: LogQueue::new(),
             pool: Pool::default(),
+            isolation: Isolation::default(),
             tls,
             guest,
         })
@@ -316,7 +323,12 @@ impl Shared {
             client.forget();
             return Err(error);
         }
-        Ok(Route { tor, client })
+        Ok(Route {
+            tor,
+            tls: self.tls.clone(),
+            client,
+            isolation_key: None,
+        })
     }
 
     pub(crate) async fn ready(&self) -> Result<(), Error> {
@@ -372,6 +384,7 @@ impl Shared {
         self.settle(Err(error));
         self.route.lock().expect("route lock").take();
         self.pool.clear();
+        self.isolation.clear();
         self.terminated.cancel();
     }
 

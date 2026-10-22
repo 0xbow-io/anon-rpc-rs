@@ -159,7 +159,7 @@ async fn rejects_a_certificate_outside_the_webpki_roots() {
 }
 
 #[tokio::test]
-async fn resumes_tls_sessions_within_a_worker_and_never_across_workers() {
+async fn resumes_tls_sessions_within_a_worker_and_key_and_never_across_them() {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     roots.add(certified.cert.der().clone()).unwrap();
@@ -206,20 +206,29 @@ async fn resumes_tls_sessions_within_a_worker_and_never_across_workers() {
     let url = format!("https://localhost:{port}/");
 
     let mut seen = Vec::new();
-    for worker in [&first, &first, &second] {
-        let response = worker.fetch(get(&url)).await.unwrap();
+    for (worker, key) in [
+        (&first, None),
+        (&first, None),
+        (&second, None),
+        (&first, Some("a")),
+        (&first, Some("a")),
+        (&first, Some("b")),
+        (&first, None),
+    ] {
+        let mut request = get(&url);
+        if let Some(key) = key {
+            request.extensions_mut().insert(crate::RequestFields(vec![(
+                "isolationKey".into(),
+                crate::Value::String(key.into()),
+            )]));
+        }
+        let response = worker.fetch(request).await.unwrap();
         assert_eq!(read_text(response).await, "ok");
         seen.push(kinds.recv().await.unwrap());
     }
 
-    assert_eq!(
-        seen,
-        [
-            HandshakeKind::Full,
-            HandshakeKind::Resumed,
-            HandshakeKind::Full
-        ]
-    );
+    use HandshakeKind::{Full, Resumed};
+    assert_eq!(seen, [Full, Resumed, Full, Full, Resumed, Full, Resumed]);
 }
 
 #[tokio::test]
@@ -358,4 +367,56 @@ async fn retries_a_failed_stream_only_once() {
     assert_eq!(server.connections(), 0);
     let response = worker.fetch(get(&server.url("/"))).await.unwrap();
     assert_eq!(read_text(response).await, "ok");
+}
+
+#[tokio::test]
+async fn an_isolation_key_takes_circuits_and_connections_of_its_own() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let fake = Fake::ready();
+    let worker = fake.worker();
+    worker.ready().await.unwrap();
+    let isolations = fake.isolations();
+    let keyed = |key: &str| {
+        let mut request = get(&server.url("/"));
+        request.extensions_mut().insert(crate::RequestFields(vec![(
+            "isolationKey".into(),
+            crate::Value::String(key.into()),
+        )]));
+        request
+    };
+    let call = |request| async {
+        let response = worker.fetch(request).await.unwrap();
+        assert_eq!(read_text(response).await, "ok");
+        // The connection returns to the pool in the background.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    call(keyed("a")).await;
+    call(keyed("a")).await;
+    assert_eq!(server.connections(), 1);
+    assert_eq!(fake.isolations(), isolations + 1);
+    call(keyed("b")).await;
+    assert_eq!(server.connections(), 2);
+    assert_eq!(fake.isolations(), isolations + 2);
+    call(get(&server.url("/"))).await;
+    assert_eq!(server.connections(), 3);
+    assert_eq!(fake.isolations(), isolations + 2);
+}
+
+#[tokio::test]
+async fn refuses_an_isolation_key_that_is_not_a_short_string() {
+    let fake = Fake::ready();
+    let worker = fake.worker();
+    for key in [
+        crate::Value::String(String::new()),
+        crate::Value::String("k".repeat(257)),
+        crate::Value::Number(1.0),
+    ] {
+        let mut request = get("http://a.invalid/");
+        request
+            .extensions_mut()
+            .insert(crate::RequestFields(vec![("isolationKey".into(), key)]));
+        let error = worker.fetch(request).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Unsupported);
+    }
 }

@@ -697,7 +697,9 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
 /// "fields": {"map": [[name, value], ...]}}`, where only `url` is required
 /// and `redirect` is `follow`, `manual` or `error`. `fields` are the
 /// worker-defined fields of the specification's §9.3, each value written as
-/// a worker config value is.
+/// a worker config value is; a Tor worker reads `isolationKey`, a string of
+/// 1 to 256 bytes, and calls with different keys share no circuit, connection
+/// or TLS session.
 ///
 /// `body_kind` is one of the `ANON_RPC_BODY_*` constants. For
 /// `ANON_RPC_BODY_BYTES` the library copies `body_len` bytes from `body`.

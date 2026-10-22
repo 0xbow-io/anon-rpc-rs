@@ -217,6 +217,14 @@ your app:
   answering past two at once. `WorkerPool` keeps one worker per isolation
   group within a budget you set (see
   [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
+- A worker can keep identities apart inside itself when it defines an
+  isolation key: pass `isolationKey` in `fetch`'s `init` (SPEC §9.3), one key
+  per identity, such as an account or an operation with its receipt polls.
+  The native `tor()` worker reads it, and calls with different keys never
+  share a circuit or a connection. The tor-js bundle pinned today (0.4.3)
+  does not read it, so on the web keep each identity in its own group until
+  the pinned bundle does. A worker that does not define the key ignores it,
+  so pass it only to a worker whose bundle hash you require.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

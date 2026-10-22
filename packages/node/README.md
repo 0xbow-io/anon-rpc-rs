@@ -118,7 +118,7 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 - Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
 - The method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
 
-- Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3): an embedded worker receives it as a member of its `requestInit`. Other values are left out, and the call is still sent.
+- Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3): an embedded worker receives it as a member of its `requestInit`. Other values are left out, and the call is still sent. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 ## Embedded workers
 

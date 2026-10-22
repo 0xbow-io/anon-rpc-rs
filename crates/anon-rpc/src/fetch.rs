@@ -109,6 +109,88 @@ struct Origin {
     https: bool,
     host: String,
     port: u16,
+    /// The call's isolation key: a connection never carries another key's
+    /// calls.
+    isolation_key: Option<String>,
+}
+
+/// The longest isolation key, in bytes.
+const MAX_ISOLATION_KEY: usize = 256;
+
+/// The most isolation keys a worker remembers. Past it the worker forgets
+/// them all and drops their idle connections, which bounds what it keeps; a
+/// key used again is still kept apart from every other key.
+const MAX_ISOLATION_KEYS: usize = 4096;
+
+/// A Tor worker's isolation keys, each with an isolated client and a TLS
+/// session cache of its own: a session ticket issued to one key would let a
+/// server recognise it under another.
+#[derive(Default)]
+pub(crate) struct Isolation {
+    keys: Mutex<HashMap<String, Keyed>>,
+}
+
+/// One isolation key's client and TLS configuration.
+#[derive(Clone)]
+struct Keyed {
+    tor: Arc<dyn Tor>,
+    tls: Arc<ClientConfig>,
+}
+
+impl Isolation {
+    /// The route for calls with `key`, made from the worker's `route` on
+    /// first use.
+    fn route(&self, route: &Route, key: String, pool: &Pool) -> Route {
+        let mut keys = self.keys.lock().expect("isolation lock");
+        let Keyed { tor, tls } = match keys.get(&key) {
+            Some(keyed) => keyed.clone(),
+            None => {
+                if keys.len() >= MAX_ISOLATION_KEYS {
+                    keys.clear();
+                    pool.idle
+                        .lock()
+                        .expect("pool lock")
+                        .retain(|origin, _| origin.isolation_key.is_none());
+                }
+                let keyed = Keyed {
+                    tor: route.tor.isolated(),
+                    tls: worker_tls(&route.tls),
+                };
+                keys.insert(key.clone(), keyed.clone());
+                keyed
+            }
+        };
+        Route {
+            tor,
+            tls,
+            client: route.client.clone(),
+            isolation_key: Some(key),
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        self.keys.lock().expect("isolation lock").clear();
+    }
+}
+
+/// The `isolationKey` worker-defined field of a request to a Tor worker: a
+/// string of 1 to 256 bytes, the same field tor-js reads. Calls with
+/// different keys, or with a key and without one, never share a circuit.
+fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {
+    let Some(fields) = fields else {
+        return Ok(None);
+    };
+    let fields = fields.delivered()?;
+    match fields.iter().find(|(name, _)| name == "isolationKey") {
+        None => Ok(None),
+        Some((_, Value::String(key))) if (1..=MAX_ISOLATION_KEY).contains(&key.len()) => {
+            Ok(Some(key.clone()))
+        }
+        Some(_) => Err(Error::new(
+            ErrorCode::Unsupported,
+            "isolationKey must be a string of 1 to 256 bytes",
+        )),
+    }
 }
 
 impl Pool {
@@ -141,7 +223,11 @@ pub(crate) async fn fetch(
     let mut method = parts.method;
     let mut headers = parts.headers;
     let mut url = request_url(&parts.uri.to_string())?;
-    let route = shared.route().await?;
+    let key = isolation_key(parts.extensions.get::<RequestFields>())?;
+    let mut route = shared.route().await?;
+    if let Some(key) = key {
+        route = shared.isolation.route(&route, key, &shared.pool);
+    }
 
     let mut redirects = 0;
     loop {
@@ -255,6 +341,7 @@ async fn send(
         port: url
             .port_or_known_default()
             .expect("http and https have default ports"),
+        isolation_key: route.isolation_key.clone(),
     };
     let path: Uri = url[Position::BeforePath..Position::AfterQuery]
         .parse()
@@ -344,7 +431,7 @@ async fn open(
     let stream: Box<dyn Io> = if origin.https {
         let name = ServerName::try_from(origin.host.clone())
             .map_err(|_| Error::new(ErrorCode::Unsupported, "invalid TLS server name"))?;
-        let tls = TlsConnector::from(shared.tls.clone())
+        let tls = TlsConnector::from(route.tls.clone())
             .connect(name, stream)
             .await
             .map_err(tls_error)?;
