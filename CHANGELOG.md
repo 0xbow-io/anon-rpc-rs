@@ -8,7 +8,7 @@ Changes to [SPEC.md](SPEC.md) by specification version.
 
 ## 0.3.4 (2026-10-21)
 
-- §5.1, §5.2: `ReplacingWorker` and `WorkerPool`, an optional host-side API. A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails, so a host needs a new worker to recover; `ReplacingWorker` replaces one by a stated route-health rule, and `WorkerPool` runs one per isolation group under a budget of live workers, with spares, idle close and a first-come-first-served wait at the cap. The harnesses offered both outside this document; specifying them holds the JavaScript and native implementations to one behaviour. Additive: a harness need not offer them.
+- §5.1, §5.2: `ReplacingWorker` and `WorkerPool`, an optional host-side API. A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails, so a host needs a new worker to recover; `ReplacingWorker` replaces one by a stated route-health rule, and `WorkerPool` runs one per isolation group under a budget of live workers, with spares, idle close, and a first-come-first-served wait at the cap during which the least recently used groups give up their workers. The harnesses offered both outside this document; specifying them holds the JavaScript and native implementations to one behaviour. Additive: a harness need not offer them.
 
 ## 0.3.3 (2026-10-21)
 
