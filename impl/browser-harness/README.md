@@ -203,9 +203,8 @@ workers too. SPEC §5.1 defines its behaviour.
 ### Run isolation groups under a worker budget
 
 Traffic that must not be linked goes over separate workers, and each worker
-costs memory and its own route: on an Android Chrome emulator each added 120
-to 250 MB, Nym workers stopped answering past two at once, and tor-js workers
-slowed past four.
+costs memory, CPU, and its own route: on an Android Chrome emulator each added
+120 to 250 MB, and tor-js workers slowed past four.
 `WorkerPool` runs one `ReplacingWorker` per isolation group and counts every
 worker alive against one budget:
 
@@ -238,6 +237,15 @@ does not keep a group busy. A spare that fails to start frees its place
 without starting another until a group needs one. `pool.close()` closes every
 group and spare, and later calls fail with code `closed`. SPEC §5.2 defines
 its behaviour.
+
+Size a Nym pool by CPU. Each Nym worker runs a full mixnet client whose cover
+traffic never stops, so it costs about a quarter of a 4-core Android device
+whether or not it carries a call. Four of them held a 4-vCPU emulator at 72 to
+96% before the first call, and first calls failed once other load took the
+rest. On phones, start from `maxWorkers: Math.max(1,
+Math.floor(navigator.hardwareConcurrency / 2))`, and give Nym groups an
+`idleCloseMs` of 60 to 120 s, since an idle Nym worker costs as much CPU as a
+busy one.
 
 ### Pass options a worker defines
 

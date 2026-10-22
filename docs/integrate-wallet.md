@@ -212,10 +212,13 @@ your app:
   (see
   [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
   in the browser harness README).
-- Each worker is a separate client with its own memory and route. On an
-  Android Chrome emulator each added 120 to 250 MB, and Nym workers stopped
-  answering past two at once. `WorkerPool` keeps one worker per isolation
-  group within a budget you set (see
+- Each worker is a separate client with its own memory, CPU, and route. On
+  an Android Chrome emulator each added 120 to 250 MB, and each Nym worker's
+  cover traffic took about a quarter of the 4-vCPU device even when idle, so
+  four left no headroom for first calls. `WorkerPool` keeps one worker per
+  isolation group within a budget you set; for Nym on phones, start from a
+  `maxWorkers` of half `navigator.hardwareConcurrency` (at least 1) and an
+  `idleCloseMs` of 60 to 120 s (see
   [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
 - A worker can keep identities apart inside itself when it defines an
   isolation key: pass `isolationKey` in `fetch`'s `init` (SPEC §9.3), one key
