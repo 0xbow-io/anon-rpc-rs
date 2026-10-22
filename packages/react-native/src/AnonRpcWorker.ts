@@ -8,11 +8,13 @@ import {
   RpcError,
   decodeBase64,
   decodeBufferedResponse,
+  decodeFailure,
   decodeLogEntry,
   encodeAnonRpcValue,
   encodeBase64,
   encodeProviderResponse,
   encodeRequestHead,
+  failureError,
   unsupported,
   type AnonRpcValue,
   type LogEntry,
@@ -76,6 +78,11 @@ export type TorConfig = {
   stateDir?: string;
   cacheDir?: string;
 };
+
+/** Throw the failure a synchronous native call returned, if it returned one. */
+export function created(failure: string | null): void {
+  if (failure !== null) throw failureError(decodeFailure(JSON.parse(failure)));
+}
 
 export function rpcError(error: unknown): unknown {
   const code = (error as { code?: unknown } | null)?.code;
@@ -179,10 +186,9 @@ function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, 
   });
 }
 
-/** Send a standard fetch through native worker `id`, once `created` settles. */
+/** Send a standard fetch through native worker `id`. */
 export async function fetchThrough(
   id: number,
-  created: Promise<void>,
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
@@ -198,7 +204,6 @@ export async function fetchThrough(
       redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
     }),
   );
-  await created;
   const callId = nextId++;
   const response = decodeBufferedResponse(
     JSON.parse(
@@ -218,9 +223,9 @@ export async function fetchThrough(
 }
 
 // The native creation a factory hands to the constructor.
-let adopting: ((id: number) => Promise<void>) | undefined;
+let adopting: ((id: number) => string | null) | undefined;
 
-function adopt(create: (id: number) => Promise<void>): AnonRpcWorker {
+function adopt(create: (id: number) => string | null): AnonRpcWorker {
   adopting = create;
   try {
     return new AnonRpcWorker(undefined as never);
@@ -235,7 +240,6 @@ export class AnonRpcWorker {
   fetch: typeof fetch;
 
   #id = nextId++;
-  #created: Promise<void>;
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
@@ -252,8 +256,9 @@ export class AnonRpcWorker {
 
   constructor(init: WorkerInit) {
     let create = adopting;
+    let provider: RpcProvider | undefined;
     if (!create) {
-      const provider = init.preExisting?.rpcProvider;
+      provider = init.preExisting?.rpcProvider;
       if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
       const chainId = init.specifierChainId;
       // As for a config the wire cannot carry: unsupported, before anything starts.
@@ -265,7 +270,6 @@ export class AnonRpcWorker {
         throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
       }
       const config = configJson(init.config);
-      serveProvider(this.#id, provider);
       create = (id) =>
         native.createFromAddress(
           id,
@@ -277,10 +281,14 @@ export class AnonRpcWorker {
           expectedHash ?? null,
         );
     }
-    this.#created = create(this.#id).catch((error) => {
-      throw rpcError(error);
-    });
-    this.ready = this.#created.then(() => native.ready(this.#id)).catch((error) => {
+    if (provider) serveProvider(this.#id, provider);
+    try {
+      created(create(this.#id));
+    } catch (error) {
+      forgetProvider(this.#id);
+      throw error;
+    }
+    this.ready = native.ready(this.#id).catch((error) => {
       throw rpcError(error);
     });
     // A caller need not await `ready`; awaiting callers still observe a
@@ -290,7 +298,7 @@ export class AnonRpcWorker {
   }
 
   #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    return fetchThrough(this.#id, this.#created, input, init);
+    return fetchThrough(this.#id, input, init);
   }
 
   /**
@@ -300,8 +308,6 @@ export class AnonRpcWorker {
    */
   async acceptLog(opts?: { signal?: AbortSignal }): Promise<LogEntry> {
     const signal = opts?.signal;
-    if (signal?.aborted) throw abortReason(signal);
-    await this.#created;
     if (signal?.aborted) throw abortReason(signal);
     const callId = nextId++;
     const cancel = () => native.cancel(callId);
@@ -318,9 +324,6 @@ export class AnonRpcWorker {
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
     forgetProvider(this.#id);
-    this.#created.then(
-      () => native.close(this.#id),
-      () => {},
-    );
+    native.close(this.#id);
   }
 }

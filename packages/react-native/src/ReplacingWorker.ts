@@ -3,6 +3,7 @@
 
 import native from "./NativeAnonRpc";
 import {
+  created,
   fetchThrough,
   forgetProvider,
   nextNativeId,
@@ -90,18 +91,19 @@ function startParts(start: WorkerStart): [WireWorkerStart, string | null, RpcPro
   return [wire, bundle, provider];
 }
 
-/** `created`, its failure made this package's RpcError, with no unhandled rejection. */
-function settled(created: Promise<void>): Promise<void> {
-  const result = created.catch((error) => {
-    throw rpcError(error);
-  });
-  result.catch(() => {});
-  return result;
+/** Create native worker or pool `id`, serving `provider` to it; the creation's failure is thrown. */
+function create(id: number, provider: RpcProvider | undefined, make: () => string | null): void {
+  if (provider) serveProvider(id, provider);
+  try {
+    created(make());
+  } catch (error) {
+    forgetProvider(id);
+    throw error;
+  }
 }
 
-/** Wait for native worker `id`, created once `created` settles, to be ready. */
-async function ready(id: number, created: Promise<void>): Promise<void> {
-  await created;
+/** Wait for native worker `id` to be ready. */
+async function ready(id: number): Promise<void> {
   await native.ready(id).catch((error) => {
     throw rpcError(error);
   });
@@ -113,30 +115,25 @@ export class ReplacingWorker {
   readonly fetch: typeof fetch;
 
   #id = nextNativeId();
-  #created: Promise<void>;
 
   constructor(options: ReplacingWorkerOptions) {
     const [start, bundle, provider] = startParts(options.start);
     const init = JSON.stringify(
       encodeReplacingInit({ start, call_timeout_ms: options.callTimeoutMs, ready_timeout_ms: options.readyTimeoutMs }),
     );
-    if (provider) serveProvider(this.#id, provider);
-    this.#created = settled(native.createReplacing(this.#id, init, bundle));
-    this.fetch = (input, init) => fetchThrough(this.#id, this.#created, input, init);
+    create(this.#id, provider, () => native.createReplacing(this.#id, init, bundle));
+    this.fetch = (input, init) => fetchThrough(this.#id, input, init);
   }
 
   /** Start a worker if none is in use, without a call, and settle when it is ready. */
   ready(): Promise<void> {
-    return ready(this.#id, this.#created);
+    return ready(this.#id);
   }
 
   /** Close the worker in use; pending and later calls fail with code `closed`. */
   close(): void {
     forgetProvider(this.#id);
-    this.#created.then(
-      () => native.close(this.#id),
-      () => {},
-    );
+    native.close(this.#id);
   }
 }
 
@@ -148,7 +145,6 @@ export class ReplacingWorker {
  */
 export class WorkerPool {
   #id = nextNativeId();
-  #created: Promise<void>;
   #groups = new Map<string, WorkerGroup>();
 
   constructor(options: WorkerPoolOptions) {
@@ -163,8 +159,7 @@ export class WorkerPool {
         ready_timeout_ms: options.readyTimeoutMs,
       }),
     );
-    if (provider) serveProvider(this.#id, provider);
-    this.#created = settled(native.createPool(this.#id, init, bundle));
+    create(this.#id, provider, () => native.createPool(this.#id, init, bundle));
   }
 
   /**
@@ -176,16 +171,13 @@ export class WorkerPool {
     if (existing) return existing;
     const id = nextNativeId();
     const request = JSON.stringify(encodePoolGroup({ key, idle_close_ms: options.idleCloseMs }));
-    const created = settled(this.#created.then(() => native.poolGroup(this.#id, id, request)));
+    created(native.poolGroup(this.#id, id, request));
     const groups = this.#groups;
     const group: WorkerGroup = {
-      fetch: (input, init) => fetchThrough(id, created, input, init),
-      ready: () => ready(id, created),
+      fetch: (input, init) => fetchThrough(id, input, init),
+      ready: () => ready(id),
       close: () => {
-        created.then(
-          () => native.close(id),
-          () => {},
-        );
+        native.close(id);
         if (groups.get(key) === group) groups.delete(key);
       },
     };
@@ -197,9 +189,6 @@ export class WorkerPool {
   close(): void {
     this.#groups.clear();
     forgetProvider(this.#id);
-    this.#created.then(
-      () => native.closePool(this.#id),
-      () => {},
-    );
+    native.closePool(this.#id);
   }
 }

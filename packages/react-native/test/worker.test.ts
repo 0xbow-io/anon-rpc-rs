@@ -8,8 +8,10 @@ const mockNative = {
   calls: [] as [string, ...unknown[]][],
   pending: new Map<number, Pending>(),
   listener: undefined as ((request: ProviderRequest) => void) | undefined,
-  record(name: string, ...args: unknown[]) {
+  /** Record a call; a synchronous create's `null` is its success. */
+  record(name: string, ...args: unknown[]): null {
     mockNative.calls.push([name, ...args]);
+    return null;
   },
   callsOf(name: string) {
     return mockNative.calls.filter(([called]) => called === name).map(([, ...args]) => args);
@@ -23,12 +25,12 @@ const mockNative = {
 jest.mock("../src/NativeAnonRpc", () => ({
   __esModule: true,
   default: {
-    createTor: async (...args: unknown[]) => mockNative.record("createTor", ...args),
-    createFromAddress: async (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
-    createFromBundle: async (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
-    createReplacing: async (...args: unknown[]) => mockNative.record("createReplacing", ...args),
-    createPool: async (...args: unknown[]) => mockNative.record("createPool", ...args),
-    poolGroup: async (...args: unknown[]) => mockNative.record("poolGroup", ...args),
+    createTor: (...args: unknown[]) => mockNative.record("createTor", ...args),
+    createFromAddress: (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
+    createFromBundle: (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
+    createReplacing: (...args: unknown[]) => mockNative.record("createReplacing", ...args),
+    createPool: (...args: unknown[]) => mockNative.record("createPool", ...args),
+    poolGroup: (...args: unknown[]) => mockNative.record("poolGroup", ...args),
     closePool: (...args: unknown[]) => mockNative.record("closePool", ...args),
     ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
     fetch: (workerId: number, callId: number, head: string, body: string | null) => {
@@ -295,20 +297,39 @@ test("WorkerPool gives each key one group over the native pool", async () => {
   expect([groupPool, JSON.parse(request as string)]).toEqual([poolId, { key: "a", idle_close_ms: 1_000 }]);
   expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
   group.close();
-  expect(pool.group("a")).not.toBe(group);
+  const again = pool.group("a");
+  expect(again).not.toBe(group);
+  // The closed group's native worker closes before the key's next group is made.
+  const order = mockNative.calls.filter(([name]) => name === "poolGroup" || name === "close");
+  expect(order.map(([name, ...args]) => [name, name === "close" ? args[0] : args[1]])).toEqual([
+    ["poolGroup", workerId],
+    ["close", workerId],
+    ["poolGroup", mockNative.callsOf("poolGroup")[1]![1]],
+  ]);
   pool.close();
-  await tick();
   expect(mockNative.callsOf("closePool")).toEqual([[poolId]]);
 });
 
-test("native failures of replacing workers and pools are this package's RpcError", async () => {
-  const closed = Object.assign(new Error("no such pool"), { code: "closed" });
-  jest.spyOn(native, "poolGroup").mockRejectedValueOnce(closed);
-  const group = new WorkerPool({ start: { tor: {} }, maxWorkers: 1 }).group("a");
-  await expect(group.fetch("https://rpc.example/")).rejects.toBeInstanceOf(RpcError);
-  await expect(group.ready()).rejects.toMatchObject({ code: "closed" });
+test("native refusals throw this package's RpcError from the constructor or group()", () => {
+  const thrown = (make: () => unknown) => {
+    try {
+      make();
+    } catch (error) {
+      return error;
+    }
+    throw new Error("nothing thrown");
+  };
+  const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 1 });
+  jest.spyOn(native, "poolGroup").mockReturnValueOnce(JSON.stringify({ code: "closed", message: "no such pool" }));
+  const closed = thrown(() => pool.group("a"));
+  expect(closed).toBeInstanceOf(RpcError);
+  expect(closed).toMatchObject({ code: "closed" });
 
-  jest.spyOn(native, "createReplacing").mockRejectedValueOnce(Object.assign(new Error("bad"), { code: "unsupported" }));
-  const replacing = new ReplacingWorker({ start: { tor: {} } });
-  await expect(replacing.ready()).rejects.toBeInstanceOf(RpcError);
+  jest.spyOn(native, "createPool").mockReturnValueOnce(JSON.stringify({ code: "unsupported", message: "max_workers must be at least 1" }));
+  expect(thrown(() => new WorkerPool({ start: { tor: {} }, maxWorkers: 0 }))).toMatchObject({ code: "unsupported" });
+
+  jest.spyOn(native, "createFromAddress").mockReturnValueOnce(JSON.stringify({ code: "unsupported", message: "bad hash" }));
+  const worker = thrown(() => new AnonRpcWorker({ address: "0xaa", preExisting: { rpcProvider: { request: async () => null } } }));
+  expect(worker).toBeInstanceOf(RpcError);
+  expect(worker).toMatchObject({ code: "unsupported" });
 });

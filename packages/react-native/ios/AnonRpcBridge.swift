@@ -43,13 +43,24 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         }
     }
 
-    private func create(_ id: Int, _ resolve: Resolve, _ reject: Reject, _ make: () throws -> AnonRpcWorker) {
+    /// `error` as `Failure` JSON, which a synchronous call returns.
+    private static func failure(_ error: any Error) -> String {
+        let failure = if let error = error as? AnonRpcError {
+            Failure(code: error.code.rawValue, message: error.message, workerCode: error.workerCode)
+        } else {
+            Failure(code: ErrorCode.internalError.rawValue, message: "\(error)")
+        }
+        return String(decoding: (try? failure.wire()) ?? Data(), as: UTF8.self)
+    }
+
+    /// Register the worker `make` returns as `id`: `nil`, or its failure.
+    private func create(_ id: Int, _ make: () throws -> AnonRpcWorker) -> String? {
         do {
             let worker = try make()
             locked { workers[id] = worker }
-            resolve(nil)
+            return nil
         } catch {
-            Self.fail(error, reject)
+            return Self.failure(error)
         }
     }
 
@@ -68,9 +79,8 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         locked { calls[callId] = task }
     }
 
-    @objc public func createTor(_ id: Int, stateDir: String?, cacheDir: String?,
-                                resolve: @escaping Resolve, reject: @escaping Reject) {
-        create(id, resolve, reject) {
+    @objc public func createTor(_ id: Int, stateDir: String?, cacheDir: String?) -> String? {
+        create(id) {
             .tor(config: TorConfig(
                 stateDirectory: stateDir.map { URL(fileURLWithPath: $0) },
                 cacheDirectory: cacheDir.map { URL(fileURLWithPath: $0) }))
@@ -79,9 +89,8 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     @objc public func createFromAddress(_ id: Int, address: String, configJson: String?, storageDir: String?,
                                         allowPrivateNetworks: Bool, specifierChainId: NSNumber?,
-                                        expectedWorkerHash: String?,
-                                        resolve: @escaping Resolve, reject: @escaping Reject) {
-        create(id, resolve, reject) {
+                                        expectedWorkerHash: String?) -> String? {
+        create(id) {
             try AnonRpcWorker(
                 address: address, config: try configJson.map(Self.value),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id),
@@ -93,9 +102,8 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func createFromBundle(_ id: Int, bundleBase64: String, configJson: String?, storageDir: String?,
-                                       allowPrivateNetworks: Bool,
-                                       resolve: @escaping Resolve, reject: @escaping Reject) {
-        create(id, resolve, reject) {
+                                       allowPrivateNetworks: Bool) -> String? {
+        create(id) {
             try AnonRpcWorker(
                 bundle: try Self.bundle(bundleBase64), config: try configJson.map(Self.value),
                 storageDirectory: storageDir.map { URL(fileURLWithPath: $0) },
@@ -103,31 +111,28 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         }
     }
 
-    @objc public func createReplacing(_ id: Int, initJson: String, bundleBase64: String?,
-                                      resolve: @escaping Resolve, reject: @escaping Reject) {
-        create(id, resolve, reject) {
+    @objc public func createReplacing(_ id: Int, initJson: String, bundleBase64: String?) -> String? {
+        create(id) {
             try AnonRpcWorker.replacing(
                 wire: ReplacingInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
         }
     }
 
-    @objc public func createPool(_ id: Int, initJson: String, bundleBase64: String?,
-                                 resolve: @escaping Resolve, reject: @escaping Reject) {
+    @objc public func createPool(_ id: Int, initJson: String, bundleBase64: String?) -> String? {
         do {
             let pool = try WorkerPool(
                 wire: PoolInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
             locked { pools[id] = pool }
-            resolve(nil)
+            return nil
         } catch {
-            Self.fail(error, reject)
+            return Self.failure(error)
         }
     }
 
-    @objc public func poolGroup(_ poolId: Int, workerId: Int, groupJson: String,
-                                resolve: @escaping Resolve, reject: @escaping Reject) {
-        create(workerId, resolve, reject) {
+    @objc public func poolGroup(_ poolId: Int, workerId: Int, groupJson: String) -> String? {
+        create(workerId) {
             guard let pool = locked({ pools[poolId] }) else {
                 throw AnonRpcError(code: .closed, message: "no such pool")
             }
@@ -135,9 +140,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         }
     }
 
-    @objc public func closePool(_ id: Int) {
+    @objc public func closePool(_ id: Int) -> String? {
         locked { pools.removeValue(forKey: id) }?.close()
         failProviderRequests(of: id)
+        return nil
     }
 
     @objc public func ready(_ id: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
@@ -195,9 +201,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         locked { calls[callId] }?.cancel()
     }
 
-    @objc public func close(_ id: Int) {
+    @objc public func close(_ id: Int) -> String? {
         locked { workers[id] }?.close()
         failProviderRequests(of: id)
+        return nil
     }
 
     /// Fail the provider requests of the worker or pool `id`.
