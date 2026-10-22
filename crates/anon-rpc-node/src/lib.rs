@@ -11,11 +11,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use anon_rpc::{
-    AnonRpcWorker, Body, BundleInit, Error, ErrorCode, RpcProvider, TorConfig, WorkerInit,
-};
+use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, RpcProvider, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, RequestHead, ResponseHead, RpcCall, WireError, parse, value,
+    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, parse,
 };
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -57,15 +56,6 @@ fn lost() -> napi::Error {
     )
 }
 
-/// A config value from its tagged JSON.
-fn config(json: Option<String>) -> napi::Result<Option<anon_rpc::Value>> {
-    json.map(|json| {
-        let json: Json = parse(json.as_bytes(), "config").map_err(wire)?;
-        value(&json).map_err(wire)
-    })
-    .transpose()
-}
-
 /// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
 /// request is `{"method", "params"}`.
 /// Weak, so a worker alone keeps no Node process alive.
@@ -95,6 +85,18 @@ impl RpcProvider for JsProvider {
     }
 }
 
+/// The starter `start` describes, with the bundle bytes of a bundle start and
+/// the provider a specifier start reads through.
+fn starter(
+    start: WorkerStart,
+    bundle: Option<Buffer>,
+    provider: Option<ProviderFn>,
+) -> napi::Result<Starter> {
+    let provider = provider.map(|p| Arc::new(JsProvider(p)) as Arc<dyn RpcProvider>);
+    let bundle = bundle.map(|bundle| bundle.to_vec()).unwrap_or_default();
+    start.starter(bundle, provider).map_err(wire)
+}
+
 /// Run `future` on the add-on's runtime.
 fn run<F>(future: F) -> JoinHandle<F::Output>
 where
@@ -121,61 +123,58 @@ pub struct NativeWorker {
 
 #[napi]
 impl NativeWorker {
+    /// A Tor worker from a `TorInit` document.
     #[napi(factory)]
-    pub fn tor(state_dir: Option<String>, cache_dir: Option<String>) -> Self {
-        let default = TorConfig::default();
-        let config = TorConfig {
-            state_dir: state_dir.map_or(default.state_dir, Into::into),
-            cache_dir: cache_dir.map_or(default.cache_dir, Into::into),
-        };
-        Self {
+    pub fn tor(init_json: String) -> napi::Result<Self> {
+        let init: TorInit = parse(init_json.as_bytes(), "Tor configuration").map_err(wire)?;
+        let config = init.config();
+        Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::tor(config)),
-        }
+        })
     }
 
+    /// A worker from a `SpecifierInit` document, reading through `provider`.
     #[napi(factory)]
     pub fn from_address(
-        address: String,
-        config_json: Option<String>,
-        storage_dir: Option<String>,
-        allow_private_networks: bool,
-        specifier_chain_id: Option<i64>,
+        init_json: String,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
-        let address = address.parse().map_err(failure)?;
-        let mut init = WorkerInit::new(address, Arc::new(JsProvider(provider)));
-        init.config = config(config_json)?;
-        init.specifier_chain_id = specifier_chain_id
-            .map(|id| {
-                u64::try_from(id)
-                    .map_err(|_| unsupported(format!("specifierChainId {id} is not a chain id")))
-            })
-            .transpose()?;
-        if let Some(dir) = storage_dir {
-            init.storage_dir = dir.into();
-        }
-        init.allow_private_networks = allow_private_networks;
+        let init = parse::<SpecifierInit>(init_json.as_bytes(), "worker init")
+            .and_then(|init| init.worker_init(Arc::new(JsProvider(provider))))
+            .map_err(wire)?;
         Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::new(init)),
         })
     }
 
+    /// A worker from `bundle` and a `WorkerSettings` document.
     #[napi(factory)]
-    pub fn from_bundle(
-        bundle: Buffer,
-        config_json: Option<String>,
-        storage_dir: Option<String>,
-        allow_private_networks: bool,
-    ) -> napi::Result<Self> {
-        let mut init = BundleInit::default();
-        init.config = config(config_json)?;
-        if let Some(dir) = storage_dir {
-            init.storage_dir = dir.into();
-        }
-        init.allow_private_networks = allow_private_networks;
+    pub fn from_bundle(bundle: Buffer, settings_json: String) -> napi::Result<Self> {
+        let init = parse::<WorkerSettings>(settings_json.as_bytes(), "bundle init")
+            .and_then(WorkerSettings::bundle_init)
+            .map_err(wire)?;
         let bundle = bundle.to_vec();
         Ok(Self {
             worker: within_runtime_if_available(|| AnonRpcWorker::from_bundle(bundle, init)),
+        })
+    }
+
+    /// A replacing worker (SPEC §5.1) from a `ReplacingInit` document.
+    #[napi(factory)]
+    pub fn replacing(
+        init_json: String,
+        bundle: Option<Buffer>,
+        #[napi(ts_arg_type = "((request: string) => Promise<string>) | undefined | null")]
+        provider: Option<ProviderFn>,
+    ) -> napi::Result<Self> {
+        let init: ReplacingInit =
+            parse(init_json.as_bytes(), "replacing worker init").map_err(wire)?;
+        let options = init.options();
+        let start = starter(init.start, bundle, provider)?;
+        Ok(Self {
+            worker: within_runtime_if_available(|| {
+                AnonRpcWorker::replacing(move || start(), options)
+            }),
         })
     }
 
@@ -258,6 +257,49 @@ fn request(head: &str, body: Body) -> napi::Result<Request<Body>> {
     parse::<RequestHead>(head.as_bytes(), "request head")
         .and_then(|head| head.request(body))
         .map_err(wire)
+}
+
+/// A worker pool (SPEC §5.2).
+#[napi]
+pub struct NativePool {
+    pool: WorkerPool,
+}
+
+#[napi]
+impl NativePool {
+    /// A pool from a `PoolInit` document.
+    #[napi(factory)]
+    pub fn create(
+        init_json: String,
+        bundle: Option<Buffer>,
+        #[napi(ts_arg_type = "((request: string) => Promise<string>) | undefined | null")]
+        provider: Option<ProviderFn>,
+    ) -> napi::Result<Self> {
+        let init: PoolInit = parse(init_json.as_bytes(), "pool init").map_err(wire)?;
+        let options = init.options().map_err(wire)?;
+        let start = starter(init.start, bundle, provider)?;
+        let pool = within_runtime_if_available(|| WorkerPool::new(move || start(), options))
+            .map_err(failure)?;
+        Ok(Self { pool })
+    }
+
+    /// The group a `PoolGroup` document names.
+    #[napi]
+    pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
+        let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
+        let idle_close = group.idle_close_ms.map(std::time::Duration::from_millis);
+        let worker = within_runtime_if_available(|| match idle_close {
+            Some(idle_close) => self.pool.group_with_idle_close(&group.key, idle_close),
+            None => self.pool.group(&group.key),
+        })
+        .map_err(failure)?;
+        Ok(NativeWorker { worker })
+    }
+
+    #[napi]
+    pub fn close(&self) {
+        self.pool.close();
+    }
 }
 
 /// A pending log take.

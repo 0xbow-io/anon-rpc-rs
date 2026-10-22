@@ -13,6 +13,7 @@ class AnonRpcRequest {
     this.headers = const [],
     Object? body,
     this.redirect = Redirect.follow,
+    this.fields = const {},
   }) : body = switch (body) {
          null || List<int>() || Stream<List<int>>() => body,
          String() => utf8.encode(body),
@@ -26,6 +27,12 @@ class AnonRpcRequest {
   /// Null, a `List<int>`, or a `Stream<List<int>>`.
   final Object? body;
   final Redirect redirect;
+
+  /// Worker-defined fields (SPEC §9.3), delivered to a worker bundle as
+  /// members of its `requestInit`; each value is an `AnonRpcValue`. A name the
+  /// Fetch standard's `RequestInit` defines is left out, and a non-finite
+  /// number fails the request with `unsupported`.
+  final Map<String, Object?> fields;
 }
 
 /// A response, returned once its headers arrive.

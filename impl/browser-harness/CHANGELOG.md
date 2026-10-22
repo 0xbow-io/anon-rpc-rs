@@ -5,6 +5,67 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-alpha.6 (2026-10-22)
+
+Implements spec 0.3.5 (was 0.3.2).
+
+- **Added: worker-defined fields** (spec 0.3.5, §9.3). A member of `fetch`'s
+  `init` that the Fetch standard's `RequestInit` does not define reaches the
+  worker as a member of its `requestInit` when its value is `null`, a
+  boolean, a finite number, a string, a `Uint8Array`, or an array or plain
+  object of these. It is copied when `fetch` is called and never logged. Any
+  other value stays behind and the call is still sent, and a `Request`
+  passed as the input carries none. A worker can define per-call options
+  this way, such as an isolation key.
+- **Added: `WorkerPool`** (spec §5.2). A host that keeps unlinkable traffic
+  on separate workers runs one `ReplacingWorker` per isolation group, and
+  the pool counts every live worker, spares included, against `maxWorkers`.
+  A group that needs a worker past the budget waits, first come first
+  served, and never shares another group's worker, while the least recently
+  used group gives up its worker once that worker's calls and response
+  bodies are done, or at the call deadline. `spare` starts workers ahead for
+  the next group, and `idleCloseMs` closes a group's worker after a quiet
+  period. On an Android Chrome emulator each worker added 120 to 250 MB,
+  four Nym workers left a 4-vCPU device no headroom for first calls, and
+  tor-js workers slowed past four. A `maxWorkers` that is not a positive
+  integer, a `spare` outside 0 to `maxWorkers`, or a negative `idleCloseMs`
+  throws `RpcError` with code `unsupported`. It is also exported from
+  `@0xbow/anon-rpc-rs-browser-harness/replacing-worker`.
+- **Added: `ReplacingWorker.ready()`** starts a worker without a call and
+  settles when it is ready.
+- **Changed: `ReplacingWorker` and every `WorkerPool` group read `init` when
+  called.** A call that waits for a worker keeps a copy of `init`'s members
+  and of its worker-defined fields, so a host that reuses its `init` object
+  or replaces a member meanwhile does not change the call; a headers object
+  or body the host mutates in place is still shared. Both pass worker-defined
+  fields on to the worker in use.
+- **Added: `WorkerInit.expectedWorkerHash`** (spec 0.3.3). The harness
+  compares it with the specifier's `workerHash()` before obtaining any
+  bundle, and `ready` rejects with `WorkerHashMismatchError` (code
+  `protocol-error`) when they differ. A value that is not `0x` and 64 hex
+  digits throws a `TypeError` with code `unsupported` before anything is
+  read.
+- **Changed: workers in one page share their boot reads.** The
+  `eth_chainId` check and the specifier reads are kept per provider object,
+  and the verified bundle by `workerHash` for the life of the page, so a
+  second worker of the same specifier starts without repeating them. A
+  failure is not kept.
+- **Changed: the bundle is transferred into the sandbox, not cloned.** Each
+  worker gets a copy of the verified bundle with a transfer list, from the
+  page to the iframe and on to the worker, and the page keeps its own for
+  the next worker. Four Nym workers starting together on an Android Chrome
+  emulator peaked at 679 to 696 MB in the renderer, down from 876 to 880 MB.
+- **Fixed: `ReplacingWorker` replaces a silent route at its first
+  deadline.** A call that times out while no call to any host answered
+  during its deadline now counts against the route even if other calls are
+  still waiting. Before, each new host's calls restarted the wait: an
+  Android Chrome Nym load waited 225 s for its second worker.
+- **Fixed: an aborted `ReplacingWorker` call rejects with the signal's
+  reason**, as `AnonRpcWorker.fetch` does, instead of a new `AbortError`.
+- **Fixed: storage refuses keys and prefixes that are not strings.** A
+  worker's `storage` call with a number or array key fails instead of
+  storing a key that listing, clearing, and read-ahead do not expect.
+
 ## 0.4.0-alpha.5 (2026-10-21)
 
 Implements spec 0.3.2 (unchanged).

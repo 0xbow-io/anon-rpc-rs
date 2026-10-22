@@ -22,6 +22,7 @@ internal object Native {
     external fun workerTor(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerFromBundle(bundle: ByteArray, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerReplacing(bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerReady(worker: Long, out: LongArray): Int
     external fun workerAcceptLog(worker: Long, out: LongArray): Int
     external fun workerFetch(worker: Long, head: ByteArray, bodyKind: Int, body: ByteArray?, out: LongArray, error: Array<ByteArray?>): Int
@@ -42,4 +43,8 @@ internal object Native {
     external fun httpProviderNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun httpProviderRequest(httpProvider: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun httpProviderFree(httpProvider: Long): Int
+    external fun poolNew(bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun poolGroup(pool: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun poolClose(pool: Long): Int
+    external fun poolFree(pool: Long): Int
 }

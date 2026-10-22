@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
 use anon_rpc_wire::{
-    HttpProviderInit, LogEntry, ProviderRequest, ProviderResponse, RequestHead, ResponseHead,
-    RpcCall, SpecifierInit, TorInit, WorkerSettings, parse,
+    HttpProviderInit, LogEntry, PoolGroup, PoolInit, ProviderRequest, ProviderResponse,
+    ReplacingInit, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, WorkerSettings,
+    parse,
 };
 use http::Request;
 use serde_json::Value;
@@ -29,6 +30,18 @@ pub(crate) fn worker_init(
 
 pub(crate) fn bundle_init(bytes: &[u8]) -> Result<BundleInit, AbiError> {
     Ok(parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?)
+}
+
+pub(crate) fn replacing_init(bytes: &[u8]) -> Result<ReplacingInit, AbiError> {
+    Ok(parse(bytes, "replacing worker init")?)
+}
+
+pub(crate) fn pool_init(bytes: &[u8]) -> Result<PoolInit, AbiError> {
+    Ok(parse(bytes, "pool init")?)
+}
+
+pub(crate) fn pool_group(bytes: &[u8]) -> Result<PoolGroup, AbiError> {
+    Ok(parse(bytes, "pool group")?)
 }
 
 pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, AbiError> {

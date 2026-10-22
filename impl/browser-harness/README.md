@@ -5,7 +5,7 @@ a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](../../SPEC.md)
-version **0.3.2**. (The package version is kept `>=` the implemented spec
+version **0.3.5**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
@@ -27,7 +27,7 @@ The harness:
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -35,7 +35,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -103,11 +103,8 @@ turns a name into a `WorkerInit`:
 ```ts
 import { AnonRpcWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
 
-// Nym is published on mainnet, Nox on Sepolia. Neither requires config; Nym
-// takes a longer DNS budget than its default (see below).
-const nym = new AnonRpcWorker(
-  knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } }),
-);
+// Nym is published on mainnet, Nox on Sepolia. Neither requires config.
+const nym = new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider }));
 const nox = new AnonRpcWorker(knownWorkerInit("nox", { rpcProvider: sepoliaProvider }));
 
 // Either one carries calls to any chain: the specifier's chain is only where
@@ -119,9 +116,8 @@ The list is data, not behavior: the harness boots every worker the same way.
 `kind` is `"reference"` for passthrough, which does not anonymize. A required
 config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
 throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
-takes several seconds to join; Nox's is about 2 MB. Nym's default DNS budget
-is too short on Android Chrome, and its first call to each host can take half
-a minute; see
+takes several seconds to join; Nox's is about 2 MB. Nym's first call to each
+host can take half a minute; see
 [Networks and runtimes](../../docs/integrate-wallet.md#networks-and-runtimes)
 in the integration guide. A Nym worker can also boot onto a route that carries
 nothing (see [Replace a worker whose route fails](#replace-a-worker-whose-route-fails)).
@@ -138,6 +134,24 @@ contract, or one pinning different code. It does not limit the chains the
 worker's fetches reach. It is an extension of this harness; SPEC.md §5 does
 not define it, and without it the harness asks for no chain id.
 
+Workers of one specifier in one page share this boot work: the chain check
+and the specifier reads are made once per `rpcProvider` object, and the
+verified bundle is kept by its hash, for the life of the page. A failed read
+or download is not kept, and work in flight is stopped only when every worker
+waiting on it has closed. A worker started later sees a changed specifier only
+through a new provider object or after a reload.
+
+#### The expected bundle hash
+
+`WorkerInit.expectedWorkerHash` (§5) is the bundle hash the host requires, as
+`0x` and 64 hex digits in either case. With it set, the harness compares it
+with the specifier's `workerHash()` before fetching any bundle and fails
+`ready` with a `WorkerHashMismatchError` (`expectedWorkerHash`,
+`actualWorkerHash`, code `protocol-error`) when they differ; a malformed value
+fails `ready` with a `TypeError` (code `unsupported`) before anything is read.
+A specifier owner can change the code it pins at any time; this keeps a change
+from reaching a host that has not reviewed it.
+
 ### Replace a worker whose route fails
 
 A worker keeps the route it picks when it starts, and it can start on one that
@@ -152,7 +166,7 @@ import { AnonRpcWorker, ReplacingWorker, knownWorkerInit } from "@0xbow/anon-rpc
 
 const nym = new ReplacingWorker({
   start: () =>
-    new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } })),
+    new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
   // A cold route took up to 35 s; a call still waiting at 90 s counts as failed.
   callTimeoutMs: 90_000,
   readyTimeoutMs: 180_000,
@@ -163,18 +177,96 @@ const response = await nym.fetch("https://ethereum-rpc.publicnode.com", { method
 A worker is replaced when a call has failed with none answering since (the
 second such failure, for a worker that has answered before) and no call to
 another host is still waiting, since one failing endpoint says nothing about
-the route while another may still answer. A call that answers with any status
-shows the route works. One that outlasts `callTimeoutMs` after the worker is
-ready fails with code `timeout` and counts as failed; one its caller aborts
-counts for nothing. Replacing closes the old worker, which ends the calls
-still on it. A worker that fails to start, or is not ready within
-`readyTimeoutMs`, is closed, and the next call starts another. `close()`
-closes the worker in use, and later calls fail with code `closed`.
+the route while another may still answer. If that failure is a call that
+outlasted its deadline while no call to any host answered, the worker is
+replaced even while calls to other hosts wait: the route has carried nothing
+for a whole `callTimeoutMs`, and waiting on calls to hosts first tried
+meanwhile would put the replacement off by a deadline per new host. A call
+that answers with any status shows the route works. One that outlasts
+`callTimeoutMs` after the worker is ready fails with code `timeout` and counts
+as failed; one its caller aborts counts for nothing. Replacing closes the old
+worker, which ends the calls still on it. A worker that fails to start, or is
+not ready within `readyTimeoutMs`, is closed, and the next call starts
+another. `close()` closes the worker in use, and later calls fail with code
+`closed`.
 
 `start` receives a signal that aborts when that worker is closed, for
-anything it reads before constructing one. `ReplacingWorker` uses only a
-worker's `ready`, `fetch`, and `close`, so it takes the React Native package's
-workers too. It is an extension of this harness; SPEC.md does not define it.
+anything it reads before constructing one. `ready()` starts a worker without a
+call and settles when it is ready. `ReplacingWorker` uses only a worker's
+`ready`, `fetch`, and `close`, so it takes the React Native and Node packages'
+workers too. SPEC §5.1 defines its behaviour.
+
+### Run isolation groups under a worker budget
+
+Traffic that must not be linked goes over separate workers, and each worker
+costs memory, CPU, and its own route: on an Android Chrome emulator each added
+120 to 250 MB, and tor-js workers slowed past four.
+`WorkerPool` runs one `ReplacingWorker` per isolation group and counts every
+worker alive against one budget:
+
+```ts
+import { AnonRpcWorker, WorkerPool, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+
+const pool = new WorkerPool({
+  start: () => new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
+  maxWorkers: 2, // every worker alive, spares included
+  spare: 1, // started ahead for the next group that needs a worker
+  idleCloseMs: 120_000, // close a group's worker unused this long
+  callTimeoutMs: 90_000,
+  readyTimeoutMs: 180_000,
+});
+
+await pool.group("reads").ready(); // start a long-lived group now
+const operation = pool.group(`withdrawal:${id}`); // takes the spare
+await operation.fetch(relayerUrl, { method: "POST", body });
+operation.close(); // frees its place; the pool starts a new spare
+```
+
+Calls in two groups never share a worker. A group that needs a worker when
+the budget is spent waits, first come first served, until a group closes, an
+idle worker closes, or a worker is retired; the wait counts towards
+`readyTimeoutMs`, and a caller's signal ends it for that call. While a group
+waits, the least recently used group gives up its worker: its later calls
+wait for a place in turn, and its worker closes once the calls already on it
+and their response bodies are done, or `callTimeoutMs` after it gave up its
+place. With `callTimeoutMs` set, a busy group cannot starve another. Which traffic
+shares a group is yours to decide: put fewer groups to the pool when the
+budget is tight. A group's `idleCloseMs` can differ from the pool's
+(`pool.group(key, { idleCloseMs })`), and a response body still being read
+does not keep a group busy. A spare that fails to start frees its place
+without starting another until a group needs one. `pool.close()` closes every
+group and spare, and later calls fail with code `closed`. SPEC §5.2 defines
+its behaviour.
+
+Size a Nym pool by CPU. Each Nym worker runs a full mixnet client whose cover
+traffic never stops, so it costs about a quarter of a 4-core Android device
+whether or not it carries a call. Four of them held a 4-vCPU emulator at 72 to
+96% before the first call, and first calls failed once other load took the
+rest. On phones, start from `maxWorkers: Math.max(1,
+Math.floor(navigator.hardwareConcurrency / 2))`, and give Nym groups an
+`idleCloseMs` of 60 to 120 s, since an idle Nym worker costs as much CPU as a
+busy one.
+
+### Pass options a worker defines
+
+A worker can define options of its own for each call. Pass them as further
+members of `fetch`'s `init`, and the worker receives them as members of its
+`requestInit` (SPEC §9.3):
+
+```ts
+await worker.fetch(rpcUrl, { method: "POST", body, isolationKey: account } as RequestInit);
+```
+
+Every member that is not a Fetch standard `RequestInit` member crosses when
+its value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or
+an array or plain object of these; it is copied when `fetch` is called and
+never logged. Other values (functions, class instances, `undefined`) stay
+behind, and the call is still sent. A `Request` passed as the input carries
+none; only `init` does. `ReplacingWorker` and every `WorkerPool` group pass
+them on. A worker that does not define a member ignores it, so pass one only
+to a worker whose bundle hash you require (`expectedWorkerHash`) and whose
+meaning for it you know. The tor-js bundle its specifier pins today (tor-js
+0.4.3) defines none, so its calls share circuits whatever `init` holds.
 
 ### Collect the worker's logs
 

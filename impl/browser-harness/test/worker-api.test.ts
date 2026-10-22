@@ -55,6 +55,33 @@ test("signalFailed reaches the host with the structured reason (§7)", async () 
   }
 });
 
+test("worker-defined fields arrive as members of requestInit, beneath the §9.1 members (§9.3)", async () => {
+  const { host, api, close } = setup();
+  try {
+    host.on("acceptCall", () => ({
+      value: {
+        callId: 1,
+        url: "https://t.test/",
+        requestInit: {
+          method: "POST",
+          fields: { isolationKey: "account-1", hasSignal: true, fields: [1], bytes: new Uint8Array([5]) },
+        },
+      },
+    }));
+    const call = await api.acceptCall();
+    const init = call.requestInit!;
+    assert.equal(init.method, "POST");
+    assert.equal(init.isolationKey, "account-1");
+    // Named like wire members, they are still the worker's fields.
+    assert.equal(init.hasSignal, true);
+    assert.deepEqual(init.fields, [1]);
+    assert.deepEqual(init.bytes, new Uint8Array([5]));
+    assert.equal(init.signal, undefined);
+  } finally {
+    close();
+  }
+});
+
 test("acceptCall delivers a fetch call; respond round-trips the response", async () => {
   const { host, api, close } = setup();
   try {

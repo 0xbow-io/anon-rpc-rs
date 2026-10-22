@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-node",
-  "version": "0.4.0-alpha.5",
+  "version": "0.4.0-alpha.6",
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",
   "type": "module",
@@ -44,11 +44,11 @@
     "test:built": "tsc -p test --noEmit && node --test --test-concurrency=1 test/*.test.ts"
   },
   "optionalDependencies": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "0.4.0-alpha.5",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "0.4.0-alpha.5",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "0.4.0-alpha.5",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "0.4.0-alpha.5",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "0.4.0-alpha.5"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "0.4.0-alpha.6",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "0.4.0-alpha.6",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "0.4.0-alpha.6",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "0.4.0-alpha.6",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "0.4.0-alpha.6"
   },
   "devDependencies": {
     "@napi-rs/cli": "3.10.5",

@@ -9,8 +9,8 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.5.zip'
-unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.5.zip -d vendor
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.6.zip'
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.6.zip -d vendor
 ```
 
 Then add the directory to your build's repositories and depend on the library:
@@ -21,7 +21,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.5") }
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.6") }
     }
 }
 ```
@@ -29,7 +29,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.5")
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.6")
 }
 ```
 
@@ -81,7 +81,7 @@ worker.close() // fails anything still in flight with `closed`
 
 The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor(TorConfig.default(context))` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
 
-`fetch` returns as soon as the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Cancelling the calling coroutine cancels the fetch. A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>` sent as it is produced, which it cannot: a redirect other than 303 then fails with `unsupported`. `response.url` is the final URL after redirects; pass `Redirect.MANUAL` or `Redirect.ERROR` to change the default, `Redirect.FOLLOW`. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` returns as soon as the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Cancelling the calling coroutine cancels the fetch. A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>` sent as it is produced, which it cannot: a redirect other than 303 then fails with `unsupported`. `response.url` is the final URL after redirects; pass `Redirect.MANUAL` or `Redirect.ERROR` to change the default, `Redirect.FOLLOW`. `AnonRpcRequest.fields` are worker-defined fields (SPEC §9.3), which an embedded worker receives as members of its `requestInit`; a `tor` worker reads `isolationKey`, a string of 1 to 256 bytes, and calls with different keys never share a circuit or a connection. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
 ## Embedded workers
 
@@ -92,11 +92,16 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 - Storage defaults to `anon-rpc/worker-storage` in the app's no-backup directory, one namespace per specifier address or bundle hash; the constructors that take `storageDir` place it elsewhere.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 - A failure the worker reports keeps its code in `AnonRpcException.workerCode`. A worker's log arguments and messages are its own and may contain request content.
 
 ## OkHttp
 
 `worker.okHttpClient()` returns an `OkHttpClient` whose interceptor sends every call through the worker. The worker's redirect mode, `Redirect.FOLLOW`, applies, and OkHttp's redirect, retry, cookie, cache, and connection settings do not. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace it.
+
+## Replacing workers and pools
+
+A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails. `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` says (`Tor`, `Specifier` or `Bundle`, with the options of the matching constructor) at the first call, and starts a new one when the route stops carrying calls. `WorkerPool(start, maxWorkers, spare, idleCloseMillis, callTimeoutMillis, readyTimeoutMillis)` runs one such worker per isolation group under a budget of live workers: `pool.group(key)` returns the group's worker, `close()` on it closes the group and frees its place, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. A worker is replaced when a call has failed or timed out with none answering since (the second such call, for a worker that has answered before), and either no call to another host is still waiting or the call timed out with no call to any host answering meanwhile. Both run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. Which traffic shares a group is yours to decide.
 
 ## Errors, logs, and directories
 

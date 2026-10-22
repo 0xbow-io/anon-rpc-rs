@@ -9,7 +9,7 @@ Requires Node 24 or later.
 The package and its prebuilt add-ons are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download the package and all five platform packages into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
 ```
 
 Then depend on the package's tarball, and resolve every platform package from its tarball with the override field your package manager reads. The package lists all five as optional dependencies, so a platform package left out of the overrides is looked up on the npm registry instead. npm and Bun read `overrides`:
@@ -17,14 +17,14 @@ Then depend on the package's tarball, and resolve every platform package from it
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.6.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -34,15 +34,15 @@ pnpm reads the same map under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.6.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.5.tgz",
-      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.5.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.5.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.5.tgz",
-      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.5.tgz"
+      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.6.tgz",
+      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.6.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.6.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.6.tgz",
+      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.6.tgz"
     }
   }
 }
@@ -53,14 +53,14 @@ Yarn 4 reads it under `resolutions`, with `nodeLinker: node-modules` set in `.ya
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-alpha.6.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.5.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-alpha.6.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -116,7 +116,9 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 - A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It cannot be sent twice, so a redirect other than 303 fails with `unsupported`. Other bodies are buffered and can be resent.
 - Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
-- Only the method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
+- The method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
+
+- Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3): an embedded worker receives it as a member of its `requestInit`. Other values are left out, and the call is still sent. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 ## Embedded workers
 
@@ -127,6 +129,7 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 - `storageDir` sets where worker storage lives. It defaults to `<platform data dir>/anon-rpc/worker-storage`, with one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Errors, logs, and directories
 
@@ -135,6 +138,12 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. Entries retained before `close()` stay readable after it. Up to 1,000 undelivered entries are kept.
 
 `AnonRpcWorker.tor({ stateDir, cacheDir })` names the directories Arti uses, by default `<platform data dir>/anon-rpc/tor-state` and `<platform cache dir>/anon-rpc/tor-cache`. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
+
+## Replacing workers and worker budgets
+
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, since a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group and counts every worker alive against `maxWorkers`; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. Both run in the anon-rpc crate, by the rule of the specification's §5.1 and §5.2.
+
+Each takes `start`, which names how every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `spare` and `idleCloseMs`. Which traffic shares a group is yours to decide.
 
 ## Build the add-on
 

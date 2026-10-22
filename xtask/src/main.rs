@@ -46,6 +46,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let native = jni::kotlin_native(&header)?;
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
+    copies::check_fetch_members(root)?;
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),

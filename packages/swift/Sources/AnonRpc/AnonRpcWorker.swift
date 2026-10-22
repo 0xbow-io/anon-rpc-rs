@@ -12,10 +12,13 @@ public final class AnonRpcWorker: Sendable {
     let handle: UInt64
     /// The RPC provider of a worker started from its specifier, or 0.
     let provider: UInt64
+    /// The pool of a pool's group, which the group keeps open.
+    let pool: WorkerPool?
 
-    private init(handle: UInt64, provider: UInt64 = 0) {
+    init(handle: UInt64, provider: UInt64 = 0, pool: WorkerPool? = nil) {
         self.handle = handle
         self.provider = provider
+        self.pool = pool
     }
 
     deinit {
@@ -28,22 +31,25 @@ public final class AnonRpcWorker: Sendable {
     /// Start a worker over a native Tor client and begin bootstrapping in the
     /// background. Returns at once.
     public static func tor(config: TorConfig = .default) -> AnonRpcWorker {
+        do {
+            return try tor(wire: Start.tor(config).wire().0.tor!)
+        } catch {
+            preconditionFailure("anon_rpc_worker_tor: \(error)")
+        }
+    }
+
+    /// `tor(config:)` from its wire document. Directories it leaves out are
+    /// this device's.
+    @_spi(AnonRpcWire) public static func tor(wire document: TorInit) throws -> AnonRpcWorker {
         precondition(
             anon_rpc_abi_version() == UInt32(ANON_RPC_ABI_VERSION),
             "AnonRpcC.xcframework does not match the AnonRpc sources; rebuild it"
         )
+        let json = try WorkerStart(tor: document).withDeviceDefaults().tor!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
-        let json = try! TorInit(
-            stateDir: config.stateDirectory?.path ?? deviceDirectory("tor-state"),
-            cacheDir: config.cacheDirectory?.path
-        ).wire()
         let status = withBytes(of: json) { anon_rpc_worker_tor($0, $1, &worker, &error) }
-        do {
-            try check(status, error)
-        } catch {
-            preconditionFailure("anon_rpc_worker_tor: \(error)")
-        }
+        try check(status, error)
         return AnonRpcWorker(handle: worker)
     }
 
@@ -61,20 +67,31 @@ public final class AnonRpcWorker: Sendable {
     /// `allowPrivateNetworks` is set. When `specifierChainId` is set, the
     /// worker first asks `rpcProvider` for `eth_chainId`, and `ready` fails
     /// with `protocolError` on any chain but the one the specifier is
-    /// published on. Throws `unsupported` for a malformed address or config.
+    /// published on. When `expectedWorkerHash` (`0x` and 64 hex digits) is
+    /// set, `ready` fails with `protocolError`, before any bundle is fetched,
+    /// when the specifier pins another hash. Throws `unsupported` for a
+    /// malformed address, config or hash.
     public convenience init(
         address: String,
         config: AnonRpcValue? = nil,
         rpcProvider: any RpcProvider,
         specifierChainId: UInt64? = nil,
+        expectedWorkerHash: String? = nil,
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
-        let json = try SpecifierInit(
-            address: address, config: config, specifierChainId: specifierChainId,
-            storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
-            allowPrivateNetworks: allowPrivateNetworks
-        ).wire()
+        let start = Start.specifier(
+            address: address, config: config, rpcProvider: rpcProvider,
+            specifierChainId: specifierChainId, expectedWorkerHash: expectedWorkerHash,
+            storageDirectory: storageDirectory, allowPrivateNetworks: allowPrivateNetworks)
+        try self.init(wire: start.wire().0.specifier!, rpcProvider: rpcProvider)
+    }
+
+    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`
+    /// from its wire document. A storage directory it leaves out is this
+    /// device's.
+    @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
+        let json = try WorkerStart(specifier: document).withDeviceDefaults().specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -88,17 +105,23 @@ public final class AnonRpcWorker: Sendable {
 
     /// Start a worker from `bundle`, whose keccak256 hash is its identity,
     /// and return at once. The options are those of
-    /// `init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)`.
+    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`.
     public convenience init(
         bundle: Data,
         config: AnonRpcValue? = nil,
         storageDirectory: URL? = nil,
         allowPrivateNetworks: Bool = false
     ) throws {
-        let json = try WorkerSettings(
-            config: config, storageDir: storageDirectory?.path ?? deviceDirectory("worker-storage"),
-            allowPrivateNetworks: allowPrivateNetworks
-        ).wire()
+        let start = Start.bundle(
+            bundle, config: config, storageDirectory: storageDirectory,
+            allowPrivateNetworks: allowPrivateNetworks)
+        try self.init(wire: start.wire().0.bundle!, bundle: bundle)
+    }
+
+    /// `init(bundle:config:storageDirectory:allowPrivateNetworks:)` from its
+    /// wire document. A storage directory it leaves out is this device's.
+    @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
+        let json = try WorkerStart(bundle: settings).withDeviceDefaults().bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
         let status = withBytes(of: bundle) { bundle, bundleLength in
@@ -161,7 +184,9 @@ public final class AnonRpcWorker: Sendable {
     ) async throws -> (Body, HTTPResponse) {
         let head = try RequestHead(
             method: request.method, url: request.url.absoluteString, headers: request.headers,
-            redirect: redirect
+            redirect: redirect,
+            fields: request.fields.isEmpty
+                ? nil : .map(request.fields.map { (key: $0.name, value: $0.value) })
         ).wire()
         nonisolated(unsafe) var stream: InputStream?
         var bytes = Data()

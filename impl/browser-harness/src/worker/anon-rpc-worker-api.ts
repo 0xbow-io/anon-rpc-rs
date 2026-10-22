@@ -9,6 +9,7 @@ import type {
   IncomingCall,
   AnonFetchResponse,
   AnonRequestInit,
+  HeaderList,
   KpsApi,
   KpsConn,
   KpsStream,
@@ -33,7 +34,16 @@ type StreamParts = {
 type AcceptedCall = {
   callId: number;
   url: string;
-  requestInit?: Omit<AnonRequestInit, "body"> & { body?: Uint8Array | StreamRef; hasSignal?: boolean };
+  // WireRequestInit as it arrives: named, since AnonRequestInit's index
+  // signature would swallow the members of an Omit<> of it.
+  requestInit?: {
+    method?: string;
+    headers?: HeaderList;
+    body?: Uint8Array | StreamRef;
+    redirect?: AnonRequestInit["redirect"];
+    hasSignal?: boolean;
+    fields?: Record<string, unknown>;
+  };
 };
 
 export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi {
@@ -165,8 +175,10 @@ function makeFetchCall(
 ): FetchCall {
   let requestInit: AnonRequestInit | undefined;
   if (wireInit) {
-    const { hasSignal, body, ...wire } = wireInit;
-    const rest: AnonRequestInit = { ...wire };
+    // Worker-defined fields first (§9.3): a §9.1 member always keeps its
+    // own meaning.
+    const { hasSignal, body, fields, ...wire } = wireInit;
+    const rest: AnonRequestInit = { ...fields, ...wire };
     if (body !== undefined) rest.body = isStreamRef(body) ? streamRelay(rpc).readable(body) : body;
     requestInit = rest;
     if (hasSignal) {

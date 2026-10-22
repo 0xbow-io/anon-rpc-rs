@@ -29,7 +29,7 @@ const tmp = resolve(HERE, ".lifecycle.built.mjs");
 await writeFile(tmp, out.outputFiles[0].text);
 // rmSync for the reason wire.test.mjs gives: an exit handler cannot await.
 process.on("exit", () => rmSync(tmp, { force: true }));
-const { AnonRpcWorker, SpecifierChainError } = await import(tmp);
+const { AnonRpcWorker, SpecifierChainError, WorkerHashMismatchError } = await import(tmp);
 
 const ORIGIN = "chrome-extension://abcdefghijklmnop/";
 
@@ -171,6 +171,21 @@ test("offscreen mode: the specifier chain reaches the offscreen document's boot"
   }
 });
 
+test("offscreen mode: the expected worker hash reaches the offscreen document's boot", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const expectedWorkerHash = "0x" + "ab".repeat(32);
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), expectedWorkerHash, preExisting: { rpcProvider } });
+    await settle();
+    const boot = env.record.sent.find((m) => m.t === "boot");
+    assert.equal(boot?.expectedWorkerHash, expectedWorkerHash);
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
 test("page mode: close() after the worker exists removes its iframe before returning", { timeout: 10_000 }, async () => {
   // Every fetch answers "", so the bundle is the empty file and the asset
   // check passes; the boot then waits on an iframe that never says ready.
@@ -240,6 +255,59 @@ test("offscreen mode: a Request input's signal, redirect and headers reach the o
   }
 });
 
+test("offscreen mode: worker-defined fields reach the offscreen document encoded, from init alone (§9.3)", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    void worker
+      .fetch("https://rpc.example/a", { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 })
+      .catch(() => {});
+    void worker.fetch(new Request("https://rpc.example/b")).catch(() => {});
+    await settle();
+    const fetches = env.record.sent.filter((m) => m.t === "fetch");
+    assert.deepEqual(fetches[0].request.fields, {
+      object: [
+        ["isolationKey", "account-1"],
+        ["bytes", { bytes: "AQ==" }],
+      ],
+    });
+    assert.equal(fetches[1].request.fields, undefined);
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a worker-defined getter is read once", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    let reads = 0;
+    const init = {
+      get isolationKey() {
+        reads += 1;
+        return `account-${reads}`;
+      },
+    };
+    void worker.fetch("https://rpc.example/a", init).catch(() => {});
+    void worker
+      .fetch("https://rpc.example/b", Object.create({ headers: { "x-auth": "token" } }))
+      .catch(() => {});
+    await settle();
+    const [fetch, inherited] = env.record.sent.filter((m) => m.t === "fetch");
+    assert.deepEqual(fetch.request.fields, { object: [["isolationKey", "account-1"]] });
+    assert.equal(reads, 1);
+    assert.deepEqual(inherited.request.headers, [["x-auth", "token"]], "an inherited headers member still counts");
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
 test("offscreen mode: a chain refusal arrives as a SpecifierChainError, and the port is released", async () => {
   const env = installChrome({ offscreen: true });
   try {
@@ -261,6 +329,31 @@ test("offscreen mode: a chain refusal arrives as a SpecifierChainError, and the 
       return true;
     });
     assert.equal(env.port.connected, false, "the failed instance disconnects its port");
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const expected = "0x" + "ab".repeat(32);
+    const actual = "0x" + "cd".repeat(32);
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), expectedWorkerHash: expected, preExisting: { rpcProvider } });
+    await settle();
+    env.record.deliver({
+      t: "failed",
+      error: { name: "WorkerHashMismatchError", message: "pinned elsewhere", code: "protocol-error" },
+      pin: { expected, actual },
+    });
+    await assert.rejects(worker.ready, (e) => {
+      assert.ok(e instanceof WorkerHashMismatchError);
+      assert.equal(e.code, "protocol-error");
+      assert.equal(e.expectedWorkerHash, expected);
+      assert.equal(e.actualWorkerHash, actual);
+      return true;
+    });
   } finally {
     env.restore();
   }

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 import { normalizeRequest } from "../src/host/normalize-request.js";
 
 const dec = new TextDecoder();
@@ -150,4 +151,112 @@ test("init overrides a Request input's fields", async () => {
   const n = await normalizeRequest(req, { method: "PUT", body: "override" });
   assert.equal(n.requestInit?.method, "PUT");
   assert.equal(await drain(n.requestInit?.body), "override");
+});
+
+test("worker-defined fields cross, and Fetch members and undefined do not (§9.3)", async () => {
+  const init = {
+    method: "POST",
+    mode: "cors",
+    credentials: "include",
+    cache: "no-store",
+    referrer: "https://host.test/page",
+    referrerPolicy: "no-referrer",
+    integrity: "sha256-x",
+    keepalive: true,
+    priority: "high",
+    window: null,
+    duplex: "half",
+    isolationKey: "account-1",
+    nested: { a: [1, "two", null, true], b: new Uint8Array([7]) },
+    absent: undefined,
+  } as unknown as RequestInit;
+  const n = await normalizeRequest("http://x.test/", init);
+  assert.equal(n.requestInit?.method, "POST");
+  assert.deepEqual(n.requestInit?.fields, {
+    isolationKey: "account-1",
+    nested: { a: [1, "two", null, true], b: new Uint8Array([7]) },
+  });
+});
+
+test("a field whose value is not a worker value stays behind, and the call is still sent", async () => {
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const init = {
+    keep: "yes",
+    fn: () => 1,
+    date: new Date(0),
+    map: new Map(),
+    nan: Number.NaN,
+    inf: Number.POSITIVE_INFINITY,
+    big: 1n,
+    sym: Symbol("s"),
+    instance: new (class Thing {})(),
+    cyclic,
+    hole: [1, , 3],
+    nestedUndefined: { a: undefined },
+    nestedFn: { a: [() => 1] },
+  } as unknown as RequestInit;
+  const n = await normalizeRequest("http://x.test/", init);
+  assert.deepEqual(n.requestInit?.fields, { keep: "yes" });
+});
+
+test("fields are copied when the call is made, and __proto__ stays a member", async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const init = JSON.parse('{"__proto__": {"polluted": true}}') as Record<string, unknown>;
+  init.bytes = bytes;
+  const n = await normalizeRequest("http://x.test/", init as RequestInit);
+  bytes[0] = 9;
+  const fields = n.requestInit?.fields as Record<string, unknown>;
+  assert.deepEqual(fields.bytes, new Uint8Array([1, 2, 3]));
+  assert.ok(Object.hasOwn(fields, "__proto__"));
+  assert.equal(Object.getPrototypeOf(fields), Object.prototype);
+  assert.equal((fields as { polluted?: unknown }).polluted, undefined);
+});
+
+test("only init carries fields when the input is a Request", async () => {
+  const req = new Request("http://x.test/req", { headers: { "x-a": "1" } });
+  const n = await normalizeRequest(req, { isolationKey: "k" } as RequestInit);
+  assert.deepEqual(n.requestInit?.headers, [["x-a", "1"]]);
+  assert.deepEqual(n.requestInit?.fields, { isolationKey: "k" });
+  const bare = await normalizeRequest(req);
+  assert.equal(bare.requestInit?.fields, undefined);
+});
+
+test("an init with only fields still has a requestInit, and one with none has no fields", async () => {
+  const n = await normalizeRequest("http://x.test/", { isolationKey: "k" } as RequestInit);
+  assert.deepEqual(n.requestInit, { fields: { isolationKey: "k" } });
+  const plain = await normalizeRequest("http://x.test/", { method: "GET" });
+  assert.equal(plain.requestInit?.fields, undefined);
+});
+
+test("fields are read when the call is made, before a body is buffered", async () => {
+  const init = { method: "POST", body: new Blob(["x"]), isolationKey: "a" };
+  const pending = normalizeRequest("http://x.test/", init as RequestInit);
+  init.isolationKey = "b";
+  assert.deepEqual((await pending).requestInit?.fields, { isolationKey: "a" });
+});
+
+test("each field value is read once, so the check and the copy see the same value", async () => {
+  let reads = 0;
+  const nested = {
+    get value() {
+      return reads++ === 0 ? "string" : () => 1;
+    },
+  };
+  const n = await normalizeRequest("http://x.test/", { nested } as unknown as RequestInit);
+  assert.deepEqual(n.requestInit?.fields, { nested: { value: "string" } });
+  assert.equal(reads, 1);
+});
+
+test("bytes and plain objects from another realm cross, and its class instances do not", async () => {
+  const foreign = runInNewContext("({ bytes: new Uint8Array([1]), plain: { a: 1 }, date: new Date(0), map: new Map() })");
+  const n = await normalizeRequest("http://x.test/", foreign as RequestInit);
+  assert.deepEqual(n.requestInit?.fields, { bytes: new Uint8Array([1]), plain: { a: 1 } });
+});
+
+test("a toStringTag cannot pass other bytes off as a Uint8Array, nor keep a plain object out", async () => {
+  const signed = Object.defineProperty(new Int8Array([-1]), Symbol.toStringTag, { value: "Uint8Array" });
+  const options = { a: 1, [Symbol.toStringTag]: "Options" };
+  const n = await normalizeRequest("http://x.test/", { signed, options } as unknown as RequestInit);
+  assert.deepEqual(n.requestInit?.fields, { options: { a: 1 } });
 });

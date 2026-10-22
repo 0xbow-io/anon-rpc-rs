@@ -1,0 +1,113 @@
+{
+  "description": "SPEC §5.1 route health, run by the Rust crate's and the browser harness's tests. Each step either sends a call to `send`, numbered from 0 in sending order, or settles call `settle` with `outcome` and expects `replace`.",
+  "cases": [
+    {
+      "name": "a worker that has never answered is replaced at its first failure",
+      "steps": [{ "send": "a.example" }, { "settle": 0, "outcome": "failed", "replace": true }]
+    },
+    {
+      "name": "a worker that has answered is replaced at its second failure in a row",
+      "steps": [
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example" },
+        { "settle": 1, "outcome": "failed", "replace": false },
+        { "send": "a.example" },
+        { "settle": 2, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "an answer between failures keeps the route",
+      "steps": [
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example" },
+        { "settle": 1, "outcome": "failed", "replace": false },
+        { "send": "a.example" },
+        { "settle": 2, "outcome": "answered", "replace": false },
+        { "send": "a.example" },
+        { "settle": 3, "outcome": "failed", "replace": false }
+      ]
+    },
+    {
+      "name": "a failing host keeps the route while another host's call waits, until that host fails too",
+      "steps": [
+        { "send": "b.example" },
+        { "send": "a.example" },
+        { "settle": 1, "outcome": "failed", "replace": false },
+        { "settle": 0, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "a call still waiting on a host that has failed does not keep the route",
+      "steps": [
+        { "send": "a.example" },
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "abandoned calls count for nothing",
+      "steps": [
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "abandoned", "replace": false },
+        { "send": "a.example" },
+        { "settle": 1, "outcome": "abandoned", "replace": false },
+        { "send": "a.example" },
+        { "settle": 2, "outcome": "abandoned", "replace": false }
+      ]
+    },
+    {
+      "name": "an abandoned call no longer keeps the route",
+      "steps": [
+        { "send": "b.example" },
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "abandoned", "replace": false },
+        { "settle": 1, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "a timeout with no answer during its deadline replaces the route while calls to other hosts wait",
+      "steps": [
+        { "send": "a.example" },
+        { "send": "b.example" },
+        { "settle": 0, "outcome": "timeout", "replace": true }
+      ]
+    },
+    {
+      "name": "a route that stops answering is replaced at its second timeout while calls to new hosts wait",
+      "steps": [
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example" },
+        { "send": "a.example" },
+        { "send": "c.example" },
+        { "settle": 1, "outcome": "timeout", "replace": false },
+        { "settle": 2, "outcome": "timeout", "replace": true }
+      ]
+    },
+    {
+      "name": "timeouts keep the route when another host answered during their deadline",
+      "steps": [
+        { "send": "b.example" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example" },
+        { "send": "a.example" },
+        { "send": "b.example" },
+        { "settle": 3, "outcome": "answered", "replace": false },
+        { "send": "b.example" },
+        { "settle": 1, "outcome": "timeout", "replace": false },
+        { "settle": 2, "outcome": "timeout", "replace": false }
+      ]
+    },
+    {
+      "name": "a failure, unlike a timeout, waits for calls to other hosts",
+      "steps": [
+        { "send": "a.example" },
+        { "send": "b.example" },
+        { "settle": 0, "outcome": "failed", "replace": false },
+        { "settle": 1, "outcome": "timeout", "replace": true }
+      ]
+    }
+  ]
+}

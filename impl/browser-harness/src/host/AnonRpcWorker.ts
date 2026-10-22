@@ -6,7 +6,14 @@
 
 import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import { readSpecifier, fetchAndVerifyBundle, checkSpecifierChain } from "./specifier.js";
+import {
+  readSpecifier,
+  fetchAndVerifyBundle,
+  checkChainId,
+  checkSpecifierChain,
+  normalizeWorkerHash,
+  WorkerHashMismatchError,
+} from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { CallQueue } from "./call-queue.js";
 import { LogQueue } from "./log-queue.js";
@@ -14,6 +21,7 @@ import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { untilAborted } from "./abort.js";
+import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
 import { isStreamRef, streamRelay } from "../stream-relay.js";
@@ -161,15 +169,27 @@ export class AnonRpcWorker {
     const provider = this.#init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier");
     const signal = this.#lifetime.signal;
+    const expected =
+      this.#init.expectedWorkerHash === undefined ? undefined : normalizeWorkerHash(this.#init.expectedWorkerHash);
 
+    // Shared with the page's other workers booting through the same
+    // provider and specifier (boot-cache.ts), so only the first one's boot
+    // reaches the network.
     const chainId = this.#init.specifierChainId;
     if (chainId !== undefined) {
-      await untilAborted(checkSpecifierChain(provider, chainId, signal), signal);
+      // Validated before the lookup, so a cached answer never stands in for
+      // another value's check.
+      checkChainId(chainId);
+      await sharedRead(provider, `chain:${chainId}`, (s) => checkSpecifierChain(provider, chainId, s), signal);
       signal.throwIfAborted();
     }
-    const spec = await untilAborted(readSpecifier(provider, this.#init.address, signal), signal);
+    const { address } = this.#init;
+    const spec = await sharedRead(provider, `specifier:${address.toLowerCase()}`, (s) => readSpecifier(provider, address, s), signal);
     signal.throwIfAborted();
-    const bundleBytes = await untilAborted(fetchAndVerifyBundle(spec, undefined, signal), signal);
+    if (expected !== undefined && spec.workerHash !== expected) {
+      throw new WorkerHashMismatchError(expected, spec.workerHash);
+    }
+    const bundleBytes = await sharedBundle(spec.workerHash, (s) => fetchAndVerifyBundle(spec, undefined, s), signal);
     signal.throwIfAborted();
     this.#quirks = workerQuirks(spec.workerHash);
 
@@ -229,11 +249,15 @@ export class AnonRpcWorker {
     signal.throwIfAborted();
 
     // §7.1: config rides the init message — postMessage structured-clones it,
-    // which is exactly the delivery semantic the spec requires.
+    // which is exactly the delivery semantic the spec requires. The bundle
+    // goes as a copy of its own, transferred: a clone would keep a second
+    // copy alive in the page while the worker boots, and the page keeps the
+    // verified bytes for its next worker, so they must never be transferred.
+    const bytes = bundleBytes.slice();
     iframe.contentWindow!.postMessage(
-      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes, config: this.#init.config },
+      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes: bytes, config: this.#init.config },
       "*",
-      [channel.port2],
+      [channel.port2, bytes.buffer],
     );
 
     // `this.ready` resolves when the worker emits "ready" (signalReady, §7).
@@ -331,7 +355,7 @@ export class AnonRpcWorker {
     // lowercased forms of one address share a namespace).
     const addr = this.#init.address.toLowerCase();
     const store = () => (this.#storage ??= openStorageBackend());
-    rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, key) }));
+    rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, storageKey(key)) }));
     // The worker side's read-ahead (see storageApi). Each value is a fresh
     // copy read from IndexedDB, so its buffer is transferred, not cloned.
     rpc.on("storage.getMany", async ({ keys }: { keys: unknown }) => {
@@ -343,19 +367,19 @@ export class AnonRpcWorker {
       return { value: values, transfer: values.flatMap((v) => (v ? [v.buffer as ArrayBuffer] : [])) };
     });
     rpc.on("storage.set", async ({ key, value }) => {
-      await (await store()).set(addr, key, value);
+      await (await store()).set(addr, storageKey(key), value);
       return { value: undefined };
     });
     rpc.on("storage.delete", async ({ key }) => {
-      await (await store()).delete(addr, key);
+      await (await store()).delete(addr, storageKey(key));
       return { value: undefined };
     });
-    rpc.on("storage.has", async ({ key }) => ({ value: await (await store()).has(addr, key) }));
-    rpc.on("storage.list", async ({ prefix }: { prefix?: string }) => ({
-      value: await (await store()).listKeys(addr, prefix),
+    rpc.on("storage.has", async ({ key }) => ({ value: await (await store()).has(addr, storageKey(key)) }));
+    rpc.on("storage.list", async ({ prefix }: { prefix?: unknown }) => ({
+      value: await (await store()).listKeys(addr, storagePrefix(prefix)),
     }));
-    rpc.on("storage.clear", async ({ prefix }: { prefix?: string }) => {
-      await (await store()).clear(addr, prefix);
+    rpc.on("storage.clear", async ({ prefix }: { prefix?: unknown }) => {
+      await (await store()).clear(addr, storagePrefix(prefix));
       return { value: undefined };
     });
   }
@@ -543,3 +567,16 @@ function toResponse(r: AnonFetchResponse): Response {
 }
 
 export { RpcError };
+
+// §11 keys are strings. The worker is untrusted, and IndexedDB would store a
+// number or an array as a key too, which the prefix and cursor walks behind
+// list, clear and the read-ahead do not expect.
+function storageKey(key: unknown): string {
+  if (typeof key !== "string") throw new TypeError("storage keys are strings");
+  return key;
+}
+
+function storagePrefix(prefix: unknown): string | undefined {
+  if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
+  return prefix;
+}

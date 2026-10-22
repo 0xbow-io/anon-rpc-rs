@@ -9,8 +9,8 @@ Requires React Native 0.81 or later, on the New Architecture, where the module i
 The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz'
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.6.tgz'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz'
 ```
 
 Then depend on the package's tarball, and resolve its browser harness dependency from the browser harness's tarball with the override field your package manager reads. npm and Bun read `overrides`:
@@ -18,10 +18,10 @@ Then depend on the package's tarball, and resolve its browser harness dependency
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.6.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -31,11 +31,11 @@ pnpm reads it under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.6.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
     }
   }
 }
@@ -46,10 +46,10 @@ Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolu
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.6.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -100,7 +100,7 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 ## Fetch
 
-`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves once the whole body has arrived, and request bodies are buffered before they are sent. `response.url` is the final URL after redirects. Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included. Aborting the request's `signal` cancels the native transfer. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves once the whole body has arrived, and request bodies are buffered before they are sent. `response.url` is the final URL after redirects. Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included. Aborting the request's `signal` cancels the native transfer. Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3), which an embedded worker receives as a member of its `requestInit`; other values are left out. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
 ## Embedded workers
 
@@ -111,10 +111,13 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 - `storageDir` sets where worker storage lives; it defaults to the app's own directories, as in the Swift and Kotlin SDKs.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Replacing a worker
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. Construct it with `start`, a function returning a new worker, and optionally `callTimeoutMs` and `readyTimeoutMs`. It is the browser harness's, and on native its own `timeout` and `closed` failures are this package's `RpcError`; see [Replace a worker whose route fails](../../impl/browser-harness/README.md#replace-a-worker-whose-route-fails) for when it replaces one.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group under a budget of live workers; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. On native both run in the anon-rpc crate, through the Swift and Kotlin SDKs, by the rule of the specification's §5.1 and §5.2.
+
+Each takes `start`, which names how every worker starts: `{ tor: torConfig }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `maxWorkers`, `spare` and `idleCloseMs`. `ready()` starts a worker without a call. Which traffic shares a group is yours to decide.
 
 ## Errors, logs, and directories
 
@@ -124,7 +127,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker`, `ReplacingWorker`, and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe, and its `ReplacingWorker` and `WorkerPool` run the harness's, starting each worker as `start` says; a `bundle` start fails with `unsupported` there. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required, and a `tor` start takes the same object. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
 
 ## Tests
 

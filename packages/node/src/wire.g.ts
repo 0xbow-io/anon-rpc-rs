@@ -194,8 +194,8 @@ export function decodeTorInit(json: unknown): TorInit {
 
 export function encodeTorInit(value: TorInit): unknown {
   const o: Record<string, unknown> = {};
-  if (value.state_dir !== undefined) o.state_dir = value.state_dir;
-  if (value.cache_dir !== undefined) o.cache_dir = value.cache_dir;
+  if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "TorInit");
+  if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "TorInit");
   return o;
 }
 
@@ -227,8 +227,8 @@ export function decodeWorkerSettings(json: unknown): WorkerSettings {
 export function encodeWorkerSettings(value: WorkerSettings): unknown {
   const o: Record<string, unknown> = {};
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
-  if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
-  if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
+  if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "WorkerSettings");
+  if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "WorkerSettings");
   return o;
 }
 
@@ -244,6 +244,12 @@ export type SpecifierInit = {
    */
   specifier_chain_id?: number;
   /**
+   * The bundle hash the host requires, as `0x` and 64 hex digits; when present, the worker compares
+   * it with the specifier's `workerHash()` before fetching any bundle and fails with
+   * `protocol-error` when they differ.
+   */
+  expected_worker_hash?: string;
+  /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
    * `anon-rpc/worker-storage` in the platform data directory.
    */
@@ -255,12 +261,13 @@ export type SpecifierInit = {
 };
 
 export function decodeSpecifierInit(json: unknown): SpecifierInit {
-  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"]);
   const value: SpecifierInit = {
     address: string(required(o, "address", "SpecifierInit"), "SpecifierInit"),
   };
   if ("config" in o) value.config = decodeAnonRpcValue(o.config);
   if (o.specifier_chain_id != null) value.specifier_chain_id = integer(o.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
+  if (o.expected_worker_hash != null) value.expected_worker_hash = string(o.expected_worker_hash, "SpecifierInit");
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "SpecifierInit");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "SpecifierInit");
   return value;
@@ -268,11 +275,158 @@ export function decodeSpecifierInit(json: unknown): SpecifierInit {
 
 export function encodeSpecifierInit(value: SpecifierInit): unknown {
   const o: Record<string, unknown> = {};
-  o.address = value.address;
+  o.address = string(value.address, "SpecifierInit");
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
-  if (value.specifier_chain_id !== undefined) o.specifier_chain_id = value.specifier_chain_id;
-  if (value.storage_dir !== undefined) o.storage_dir = value.storage_dir;
-  if (value.allow_private_networks !== undefined) o.allow_private_networks = value.allow_private_networks;
+  if (value.specifier_chain_id !== undefined) o.specifier_chain_id = integer(value.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
+  if (value.expected_worker_hash !== undefined) o.expected_worker_hash = string(value.expected_worker_hash, "SpecifierInit");
+  if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "SpecifierInit");
+  if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "SpecifierInit");
+  return o;
+}
+
+/**
+ * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
+ * constructor takes it.
+ */
+export type WorkerStart = {
+  /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
+  tor?: TorInit;
+  /**
+   * Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
+   * through one provider.
+   */
+  specifier?: SpecifierInit;
+  /**
+   * Start each worker from the bundle bytes passed beside this document, as
+   * `anon_rpc_worker_from_bundle`.
+   */
+  bundle?: WorkerSettings;
+};
+
+export function decodeWorkerStart(json: unknown): WorkerStart {
+  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle"]);
+  const value: WorkerStart = {
+  };
+  if (o.tor != null) value.tor = decodeTorInit(o.tor);
+  if (o.specifier != null) value.specifier = decodeSpecifierInit(o.specifier);
+  if (o.bundle != null) value.bundle = decodeWorkerSettings(o.bundle);
+  return value;
+}
+
+export function encodeWorkerStart(value: WorkerStart): unknown {
+  const o: Record<string, unknown> = {};
+  if (value.tor !== undefined) o.tor = encodeTorInit(value.tor);
+  if (value.specifier !== undefined) o.specifier = encodeSpecifierInit(value.specifier);
+  if (value.bundle !== undefined) o.bundle = encodeWorkerSettings(value.bundle);
+  return o;
+}
+
+/** The configuration of `anon_rpc_worker_replacing`. */
+export type ReplacingInit = {
+  /** How each worker starts. */
+  start: WorkerStart;
+  /**
+   * Milliseconds a call may wait for its response head once the worker is ready; a call still
+   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   */
+  call_timeout_ms?: number;
+  /**
+   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
+   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   */
+  ready_timeout_ms?: number;
+};
+
+export function decodeReplacingInit(json: unknown): ReplacingInit {
+  const o = object(json, "ReplacingInit", ["start", "call_timeout_ms", "ready_timeout_ms"]);
+  const value: ReplacingInit = {
+    start: decodeWorkerStart(required(o, "start", "ReplacingInit")),
+  };
+  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodeReplacingInit(value: ReplacingInit): unknown {
+  const o: Record<string, unknown> = {};
+  o.start = encodeWorkerStart(value.start);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  return o;
+}
+
+/** The configuration of `anon_rpc_pool_new`. */
+export type PoolInit = {
+  /** How each worker starts. */
+  start: WorkerStart;
+  /** The most workers alive at once, over every group and every spare; at least 1. */
+  max_workers: number;
+  /**
+   * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
+   * absent.
+   */
+  spare?: number;
+  /**
+   * Milliseconds a group's worker may go with no call pending before it closes; never when absent.
+   */
+  idle_close_ms?: number;
+  /**
+   * Milliseconds a call may wait for its response head once the worker is ready; a call still
+   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   */
+  call_timeout_ms?: number;
+  /**
+   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
+   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   */
+  ready_timeout_ms?: number;
+};
+
+export function decodePoolInit(json: unknown): PoolInit {
+  const o = object(json, "PoolInit", ["start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"]);
+  const value: PoolInit = {
+    start: decodeWorkerStart(required(o, "start", "PoolInit")),
+    max_workers: integer(required(o, "max_workers", "PoolInit"), "PoolInit", Number.MAX_SAFE_INTEGER),
+  };
+  if (o.spare != null) value.spare = integer(o.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodePoolInit(value: PoolInit): unknown {
+  const o: Record<string, unknown> = {};
+  o.start = encodeWorkerStart(value.start);
+  o.max_workers = integer(value.max_workers, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.spare !== undefined) o.spare = integer(value.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  return o;
+}
+
+/** The isolation group `anon_rpc_pool_group` returns. */
+export type PoolGroup = {
+  /** The group's name; one key names one group until it closes. */
+  key: string;
+  /** The pool's `idle_close_ms` in its place, for a group this call makes. */
+  idle_close_ms?: number;
+};
+
+export function decodePoolGroup(json: unknown): PoolGroup {
+  const o = object(json, "PoolGroup", ["key", "idle_close_ms"]);
+  const value: PoolGroup = {
+    key: string(required(o, "key", "PoolGroup"), "PoolGroup"),
+  };
+  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  return value;
+}
+
+export function encodePoolGroup(value: PoolGroup): unknown {
+  const o: Record<string, unknown> = {};
+  o.key = string(value.key, "PoolGroup");
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -286,25 +440,32 @@ export type RequestHead = {
   headers?: [string, string][];
   /** The redirect mode; `follow` when absent. */
   redirect?: Redirect;
+  /**
+   * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
+   * `requestInit`; none when absent.
+   */
+  fields?: AnonRpcValue;
 };
 
 export function decodeRequestHead(json: unknown): RequestHead {
-  const o = object(json, "RequestHead", ["method", "url", "headers", "redirect"]);
+  const o = object(json, "RequestHead", ["method", "url", "headers", "redirect", "fields"]);
   const value: RequestHead = {
     url: string(required(o, "url", "RequestHead"), "RequestHead"),
   };
   if (o.method != null) value.method = string(o.method, "RequestHead");
   if (o.headers != null) value.headers = pairs(o.headers, "RequestHead");
   if (o.redirect != null) value.redirect = decodeRedirect(o.redirect);
+  if (o.fields != null) value.fields = decodeAnonRpcValue(o.fields);
   return value;
 }
 
 export function encodeRequestHead(value: RequestHead): unknown {
   const o: Record<string, unknown> = {};
-  if (value.method !== undefined) o.method = value.method;
-  o.url = value.url;
-  if (value.headers !== undefined) o.headers = value.headers;
+  if (value.method !== undefined) o.method = string(value.method, "RequestHead");
+  o.url = string(value.url, "RequestHead");
+  if (value.headers !== undefined) o.headers = pairs(value.headers, "RequestHead");
   if (value.redirect !== undefined) o.redirect = encodeRedirect(value.redirect);
+  if (value.fields !== undefined) o.fields = encodeAnonRpcValue(value.fields);
   return o;
 }
 
@@ -333,10 +494,10 @@ export function decodeResponseHead(json: unknown): ResponseHead {
 
 export function encodeResponseHead(value: ResponseHead): unknown {
   const o: Record<string, unknown> = {};
-  o.status = value.status;
-  o.headers = value.headers;
-  o.url = value.url === null ? null : value.url;
-  o.body = value.body;
+  o.status = integer(value.status, "ResponseHead", 0xffff);
+  o.headers = pairs(value.headers, "ResponseHead");
+  o.url = value.url === null ? null : string(value.url, "ResponseHead");
+  o.body = integer(value.body, "ResponseHead", Number.MAX_SAFE_INTEGER);
   return o;
 }
 
@@ -365,10 +526,10 @@ export function decodeBufferedResponse(json: unknown): BufferedResponse {
 
 export function encodeBufferedResponse(value: BufferedResponse): unknown {
   const o: Record<string, unknown> = {};
-  o.status = value.status;
-  o.headers = value.headers;
-  o.url = value.url === null ? null : value.url;
-  o.body = value.body;
+  o.status = integer(value.status, "BufferedResponse", 0xffff);
+  o.headers = pairs(value.headers, "BufferedResponse");
+  o.url = value.url === null ? null : string(value.url, "BufferedResponse");
+  o.body = string(value.body, "BufferedResponse");
   return o;
 }
 
@@ -394,8 +555,8 @@ export function decodeProviderRequest(json: unknown): ProviderRequest {
 
 export function encodeProviderRequest(value: ProviderRequest): unknown {
   const o: Record<string, unknown> = {};
-  o.id = value.id;
-  o.method = value.method;
+  o.id = integer(value.id, "ProviderRequest", Number.MAX_SAFE_INTEGER);
+  o.method = string(value.method, "ProviderRequest");
   o.params = value.params;
   return o;
 }
@@ -435,7 +596,7 @@ export function decodeHttpProviderInit(json: unknown): HttpProviderInit {
 
 export function encodeHttpProviderInit(value: HttpProviderInit): unknown {
   const o: Record<string, unknown> = {};
-  o.url = value.url;
+  o.url = string(value.url, "HttpProviderInit");
   return o;
 }
 
@@ -461,7 +622,7 @@ export function decodeRpcCall(json: unknown): RpcCall {
 
 export function encodeRpcCall(value: RpcCall): unknown {
   const o: Record<string, unknown> = {};
-  o.method = value.method;
+  o.method = string(value.method, "RpcCall");
   o.params = value.params;
   return o;
 }
@@ -488,9 +649,9 @@ export function decodeFailure(json: unknown): Failure {
 
 export function encodeFailure(value: Failure): unknown {
   const o: Record<string, unknown> = {};
-  o.code = value.code;
-  o.message = value.message;
-  if (value.worker_code !== undefined) o.worker_code = value.worker_code;
+  o.code = string(value.code, "Failure");
+  o.message = string(value.message, "Failure");
+  if (value.worker_code !== undefined) o.worker_code = string(value.worker_code, "Failure");
   return o;
 }
 
@@ -632,6 +793,14 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeWorkerSettings(decodeWorkerSettings(json));
     case "SpecifierInit":
       return encodeSpecifierInit(decodeSpecifierInit(json));
+    case "WorkerStart":
+      return encodeWorkerStart(decodeWorkerStart(json));
+    case "ReplacingInit":
+      return encodeReplacingInit(decodeReplacingInit(json));
+    case "PoolInit":
+      return encodePoolInit(decodePoolInit(json));
+    case "PoolGroup":
+      return encodePoolGroup(decodePoolGroup(json));
     case "RequestHead":
       return encodeRequestHead(decodeRequestHead(json));
     case "ResponseHead":

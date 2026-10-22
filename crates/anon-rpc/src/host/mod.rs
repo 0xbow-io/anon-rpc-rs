@@ -27,7 +27,7 @@ pub use rpc::{HttpRpcProvider, RpcProvider};
 pub use value::Value;
 
 use crate::{
-    AnonRpcWorker, Body, Error, ErrorCode, Redirect,
+    AnonRpcWorker, Body, Error, ErrorCode, Redirect, RequestFields,
     fetch::{TLS, worker_tls},
     specifier::{self, keccak256},
     worker::Shared,
@@ -97,6 +97,12 @@ pub struct WorkerInit {
     /// with [`ErrorCode::ProtocolError`](crate::ErrorCode) on any other
     /// chain. It does not limit the chains the worker's fetches reach.
     pub specifier_chain_id: Option<u64>,
+    /// The bundle hash this host requires. When set, the worker compares it
+    /// with the specifier's `workerHash()` before fetching any bundle and
+    /// fails with [`ErrorCode::ProtocolError`](crate::ErrorCode) when they
+    /// differ, so an onchain change of the pinned code cannot reach a host
+    /// that has not accepted it.
+    pub expected_worker_hash: Option<[u8; 32]>,
     /// Where the worker's storage lives, shared by every worker that uses the
     /// same directory and scoped within it to the specifier address.
     pub storage_dir: PathBuf,
@@ -113,6 +119,7 @@ impl WorkerInit {
             config: None,
             rpc_provider,
             specifier_chain_id: None,
+            expected_worker_hash: None,
             storage_dir: default_storage_dir(),
             allow_private_networks: false,
         }
@@ -125,6 +132,12 @@ impl fmt::Debug for WorkerInit {
             .field("address", &self.address)
             .field("config", &self.config)
             .field("specifier_chain_id", &self.specifier_chain_id)
+            .field(
+                "expected_worker_hash",
+                &self
+                    .expected_worker_hash
+                    .map(|hash| format!("0x{}", to_hex(&hash))),
+            )
             .field("storage_dir", &self.storage_dir)
             .field("allow_private_networks", &self.allow_private_networks)
             .finish_non_exhaustive()
@@ -169,6 +182,7 @@ enum Source {
         address: Address,
         provider: Arc<dyn RpcProvider>,
         chain_id: Option<u64>,
+        expected_hash: Option<[u8; 32]>,
     },
     Bundle(Vec<u8>),
 }
@@ -186,9 +200,11 @@ impl AnonRpcWorker {
     ///
     /// The worker checks the provider's chain when
     /// `init.specifier_chain_id` is set, reads `workerHash()` and
-    /// `workerResolvers()` through `init.rpc_provider`, fetches the bundle from the first resolver that
-    /// serves bytes with that hash, and runs it in a sandbox. `ready` fails
-    /// if no resolver does, or if the worker fails.
+    /// `workerResolvers()` through `init.rpc_provider`, checks the hash
+    /// against `init.expected_worker_hash` when that is set, fetches the
+    /// bundle from the first resolver that serves bytes with that hash, and
+    /// runs it in a sandbox. `ready` fails if no resolver does, if the hash
+    /// is not the expected one, or if the worker fails.
     ///
     /// # Panics
     ///
@@ -199,6 +215,7 @@ impl AnonRpcWorker {
                 address: init.address,
                 provider: init.rpc_provider,
                 chain_id: init.specifier_chain_id,
+                expected_hash: init.expected_worker_hash,
             },
             Settings {
                 config: init.config,
@@ -230,14 +247,14 @@ impl AnonRpcWorker {
             panic!("AnonRpcWorker must be constructed within a Tokio runtime");
         };
         let (sender, receiver) = mpsc::unbounded_channel();
-        let worker = AnonRpcWorker::with_shared(Shared::new(
+        let shared = Shared::new(
             worker_tls(&TLS),
             Some(Guest {
                 sender: sender.clone(),
                 next_call: Arc::new(AtomicU64::new(1)),
             }),
-        ));
-        let shared = worker.shared().clone();
+        );
+        let worker = AnonRpcWorker::with_shared(shared.clone());
         runtime.clone().spawn(async move {
             if settings
                 .config
@@ -273,11 +290,15 @@ async fn acquire(source: Source) -> Result<(Vec<u8>, String), Error> {
             address,
             provider,
             chain_id,
+            expected_hash,
         } => {
             if let Some(chain_id) = chain_id {
                 specifier::check_chain(provider.as_ref(), chain_id).await?;
             }
             let pinned = specifier::read(provider.as_ref(), &address).await?;
+            if let Some(expected) = expected_hash {
+                specifier::check_hash(&pinned, &expected)?;
+            }
             let bundle = specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES).await?;
             Ok((bundle, address.to_string()))
         }
@@ -336,6 +357,10 @@ impl Guest {
                 )
             })
             .collect();
+        let fields = match parts.extensions.get::<RequestFields>() {
+            Some(fields) => fields.delivered()?,
+            None => Vec::new(),
+        };
         let id = self.next_call.fetch_add(1, Ordering::Relaxed);
         let (respond, response) = oneshot::channel();
         let call = sandbox::Call {
@@ -344,6 +369,7 @@ impl Guest {
             method: parts.method.as_str().to_owned(),
             headers,
             redirect: parts.extensions.get::<Redirect>().copied(),
+            fields,
             body: (!body.is_end_stream()).then_some(body),
             respond,
         };

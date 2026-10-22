@@ -270,10 +270,13 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as JSON.
-fn encode(ty: Ty, value: &str) -> String {
+/// An expression encoding `value` of `ty` as JSON. A scalar is checked as
+/// its decoder checks it: `JSON.stringify` writes `NaN` and `Infinity` as
+/// `null`, which a decoder reads as absent.
+fn encode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
-        Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json | Ty::Pairs => value.into(),
+        Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Pairs => decode(ty, value, what),
+        Ty::Json => value.into(),
         Ty::List(name) => format!("{value}.map(encode{name})"),
         Ty::Named(name) => format!("encode{name}({value})"),
     }
@@ -359,15 +362,18 @@ fn record_type(out: &mut String, record: &Record) {
         let key = field.name;
         let line = match field.presence {
             Presence::Required => {
-                format!("  o.{key} = {};", encode(field.ty, &format!("value.{key}")))
+                format!(
+                    "  o.{key} = {};",
+                    encode(field.ty, &format!("value.{key}"), name)
+                )
             }
             Presence::Optional | Presence::Undefinable => format!(
                 "  if (value.{key} !== undefined) o.{key} = {};",
-                encode(field.ty, &format!("value.{key}"))
+                encode(field.ty, &format!("value.{key}"), name)
             ),
             Presence::Nullable => format!(
                 "  o.{key} = value.{key} === null ? null : {};",
-                encode(field.ty, &format!("value.{key}"))
+                encode(field.ty, &format!("value.{key}"), name)
             ),
         };
         out.push_str(&line);

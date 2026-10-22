@@ -9,9 +9,10 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, ProviderRequest,
-    ProviderResponse, Redirect, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit,
-    WireError, WorkerSettings, log_arg, log_arg_json, value, value_json,
+    BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup, PoolInit,
+    ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg, log_arg_json, value,
+    value_json,
 };
 
 /// Captures the field or variant names a derived `Deserialize` declares.
@@ -66,6 +67,10 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "TorInit" => names::<TorInit>(),
         "WorkerSettings" => names::<WorkerSettings>(),
         "SpecifierInit" => names::<SpecifierInit>(),
+        "WorkerStart" => names::<WorkerStart>(),
+        "ReplacingInit" => names::<ReplacingInit>(),
+        "PoolInit" => names::<PoolInit>(),
+        "PoolGroup" => names::<PoolGroup>(),
         "RequestHead" => names::<RequestHead>(),
         "ResponseHead" => names::<ResponseHead>(),
         "BufferedResponse" => names::<BufferedResponse>(),
@@ -189,10 +194,32 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
             init.config.as_ref().map(value).transpose()?;
             Ok(serde_json::to_value(&init).unwrap())
         }
+        "WorkerStart" => {
+            let start: WorkerStart = crate::parse(json.to_string().as_bytes(), "case")?;
+            check_start(&start)?;
+            Ok(serde_json::to_value(&start).unwrap())
+        }
+        "ReplacingInit" => {
+            let init: ReplacingInit = crate::parse(json.to_string().as_bytes(), "case")?;
+            check_start(&init.start)?;
+            Ok(serde_json::to_value(&init).unwrap())
+        }
+        "PoolInit" => {
+            let init: PoolInit = crate::parse(json.to_string().as_bytes(), "case")?;
+            check_start(&init.start)?;
+            Ok(serde_json::to_value(&init).unwrap())
+        }
+        "PoolGroup" => serde_round_trip::<PoolGroup>(json),
         "Redirect" => serde_round_trip::<Redirect>(json),
         "LogLevel" => serde_round_trip::<LogLevel>(json),
         "TorInit" => serde_round_trip::<TorInit>(json),
-        "RequestHead" => serde_round_trip::<RequestHead>(json),
+        "RequestHead" => {
+            let head: RequestHead = crate::parse(json.to_string().as_bytes(), "case")?;
+            if let Some(fields) = &head.fields {
+                value(fields)?;
+            }
+            Ok(serde_json::to_value(&head).unwrap())
+        }
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
         "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
@@ -202,6 +229,22 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "Failure" => serde_round_trip::<Failure>(json),
         _ => panic!("no reference codec for {name}"),
     }
+}
+
+/// Decode the config values a start carries, as the codecs do.
+fn check_start(start: &WorkerStart) -> Result<(), WireError> {
+    let specifier = start
+        .specifier
+        .as_ref()
+        .and_then(|init| init.config.as_ref());
+    let bundle = start
+        .bundle
+        .as_ref()
+        .and_then(|settings| settings.config.as_ref());
+    for config in specifier.into_iter().chain(bundle) {
+        value(config)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -259,4 +302,39 @@ fn a_malformed_document_names_the_position_and_not_the_content() {
             .starts_with("invalid request head JSON at line 1")
     );
     assert!(!error.message().contains("secret"));
+}
+
+#[test]
+fn request_fields_become_a_request_extension_and_must_be_a_map() {
+    let head: RequestHead = serde_json::from_value(serde_json::json!({
+        "url": "https://rpc.example/",
+        "fields": {"map": [["isolationKey", "account-1"], ["bytes", {"bytes": "AQ=="}]]},
+    }))
+    .unwrap();
+    let request = head.request(anon_rpc::Body::empty()).unwrap();
+    assert_eq!(
+        request.extensions().get::<anon_rpc::RequestFields>(),
+        Some(&anon_rpc::RequestFields(vec![
+            (
+                "isolationKey".into(),
+                anon_rpc::Value::String("account-1".into())
+            ),
+            ("bytes".into(), anon_rpc::Value::Bytes(vec![1])),
+        ]))
+    );
+    let none: RequestHead =
+        serde_json::from_value(serde_json::json!({"url": "https://rpc.example/"})).unwrap();
+    let request = none.request(anon_rpc::Body::empty()).unwrap();
+    assert!(
+        request
+            .extensions()
+            .get::<anon_rpc::RequestFields>()
+            .is_none()
+    );
+    let list: RequestHead = serde_json::from_value(
+        serde_json::json!({"url": "https://rpc.example/", "fields": ["isolationKey"]}),
+    )
+    .unwrap();
+    let error = list.request(anon_rpc::Body::empty()).unwrap_err();
+    assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
 }

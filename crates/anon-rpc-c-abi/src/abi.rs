@@ -6,9 +6,11 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice,
     sync::Arc,
+    time::Duration,
 };
 
-use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _};
+use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _, WorkerPool};
+use anon_rpc_wire::{Starter, WorkerStart};
 
 use crate::{
     RUNTIME,
@@ -16,7 +18,7 @@ use crate::{
     handles::{self, Object},
     json,
     operation::{Done, Operation, RequestBody},
-    provider,
+    provider::{self, Provider},
 };
 
 /// The result of an export: `ANON_RPC_STATUS_OK`, a §12 error code, or
@@ -223,10 +225,13 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
 /// hash, and runs it in a sandbox.
 ///
 /// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
-/// ..., "specifier_chain_id": 1, "storage_dir": ..., "allow_private_networks":
-/// false}`, where only `address` is required. With `specifier_chain_id`, the
-/// worker first asks the provider for `eth_chainId` and fails with
-/// `protocol-error` on any other chain. An absent `config` delivers
+/// ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
+/// ..., "allow_private_networks": false}`, where only `address` is required.
+/// With `specifier_chain_id`, the worker first asks the provider for
+/// `eth_chainId` and fails with `protocol-error` on any other chain. With
+/// `expected_worker_hash` (`0x` and 64 hex digits), it fails with
+/// `protocol-error`, before fetching any bundle, when the specifier pins
+/// another hash. An absent `config` delivers
 /// `undefined`. A config value is JSON whose strings, numbers, booleans,
 /// `null` and arrays stand for themselves, and whose objects are tags:
 /// `{"bytes": base64}` for bytes and `{"map": [[key, value], ...]}` for a
@@ -301,6 +306,182 @@ pub unsafe extern "C" fn anon_rpc_worker_from_bundle(
                 AnonRpcWorker::from_bundle(bundle, init)
             };
             output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// The starter `start` describes, and for a specifier start the provider
+/// that every worker it starts reads through.
+fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Provider>>), Failure> {
+    let (provider, bridge) = if start.reads_specifier() {
+        let (provider, bridge) = provider::provider();
+        (Some(provider), Some(bridge))
+    } else {
+        (None, None)
+    };
+    let start = start
+        .starter(bundle.to_vec(), bridge)
+        .map_err(AbiError::from)?;
+    Ok((start, provider))
+}
+
+/// Start a replacing worker (§5.1 of the anon-rpc specification) and return
+/// at once. It starts a worker at the first call and starts a new one when
+/// the worker's route stops carrying calls.
+///
+/// `init` is `init_len` bytes of JSON: `{"start": ..., "call_timeout_ms":
+/// 90000, "ready_timeout_ms": 180000}`, where only `start` is required.
+/// `start` names exactly one way to start each worker: `{"tor": {...}}`
+/// takes what `anon_rpc_worker_tor` takes, `{"specifier": {...}}` what
+/// `anon_rpc_worker_new` takes, and `{"bundle": {...}}` what
+/// `anon_rpc_worker_from_bundle` takes, with the `bundle_len` bytes at
+/// `bundle`, which must be empty for any other start.
+///
+/// On success `*out_worker` receives a worker handle, freed with
+/// `anon_rpc_worker_free`, whose `anon_rpc_worker_accept_log` fails with
+/// `unsupported`. For a specifier start `*out_provider` receives a provider
+/// handle, freed with `anon_rpc_provider_free`, that every worker started
+/// reads its specifier through; otherwise it receives 0. Safe from any
+/// thread.
+///
+/// # Safety
+///
+/// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+/// likewise for `init_len`; `out_worker` and `out_provider` are valid for
+/// writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_worker_replacing(
+    bundle: *const u8,
+    bundle_len: usize,
+    init: *const u8,
+    init_len: usize,
+    out_worker: *mut u64,
+    out_provider: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let init = json::replacing_init(input(init, init_len)?)?;
+            let options = init.options();
+            let (start, provider) = starter(init.start, input(bundle, bundle_len)?)?;
+            require(out_worker)?;
+            require(out_provider)?;
+            let worker = {
+                let _runtime = RUNTIME.enter();
+                AnonRpcWorker::replacing(move || start(), options)
+            };
+            out_provider.write(provider.map_or(0, |p| handles::insert(Object::Provider(p))));
+            output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// Create a worker pool (§5.2 of the anon-rpc specification): replacing
+/// workers for isolation groups under one budget of live workers.
+///
+/// `init` is `init_len` bytes of JSON: `{"start": ..., "max_workers": 4,
+/// "spare": 1, "idle_close_ms": 120000, "call_timeout_ms": 90000,
+/// "ready_timeout_ms": 180000}`, where `start` and `max_workers` are
+/// required; `start` and `bundle` are as for `anon_rpc_worker_replacing`.
+/// Fails with `unsupported` when `max_workers` is 0 or `spare` exceeds it.
+///
+/// On success `*out_pool` receives a pool handle, freed with
+/// `anon_rpc_pool_free`, and `*out_provider` a provider handle or 0, as for
+/// `anon_rpc_worker_replacing`. Safe from any thread.
+///
+/// # Safety
+///
+/// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
+/// likewise for `init_len`; `out_pool` and `out_provider` are valid for
+/// writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_pool_new(
+    bundle: *const u8,
+    bundle_len: usize,
+    init: *const u8,
+    init_len: usize,
+    out_pool: *mut u64,
+    out_provider: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let init = json::pool_init(input(init, init_len)?)?;
+            let options = init.options().map_err(AbiError::from)?;
+            let (start, provider) = starter(init.start, input(bundle, bundle_len)?)?;
+            require(out_pool)?;
+            require(out_provider)?;
+            let pool = {
+                let _runtime = RUNTIME.enter();
+                WorkerPool::new(move || start(), options).map_err(AbiError::from)?
+            };
+            out_provider.write(provider.map_or(0, |p| handles::insert(Object::Provider(p))));
+            output(out_pool, handles::insert(Object::Pool(pool)))
+        })
+    }
+}
+
+/// Return the pool's isolation group named by `group`, `group_len` bytes of
+/// JSON: `{"key": ..., "idle_close_ms": 60000}`, where `idle_close_ms`
+/// replaces the pool's for a group this call makes. On success
+/// `*out_worker` receives a worker handle, freed with
+/// `anon_rpc_worker_free`. Every handle for one key names one group until
+/// it closes; `anon_rpc_worker_close` closes it and frees its place, and
+/// freeing a handle leaves it open. Fails with `closed` once the pool is
+/// closed. Safe from any thread.
+///
+/// # Safety
+///
+/// `group` is null or valid for reads of `group_len` bytes; `out_worker`
+/// is valid for writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_pool_group(
+    pool: u64,
+    group: *const u8,
+    group_len: usize,
+    out_worker: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let pool = handles::get(pool, handles::pool)?;
+            let group = json::pool_group(input(group, group_len)?)?;
+            require(out_worker)?;
+            let worker = match group.idle_close_ms {
+                Some(ms) => pool.group_with_idle_close(&group.key, Duration::from_millis(ms)),
+                None => pool.group(&group.key),
+            }
+            .map_err(AbiError::from)?;
+            output(out_worker, handles::insert(Object::Group(worker)))
+        })
+    }
+}
+
+/// Close every group and spare of the pool. Calls waiting for a place and
+/// later calls on its groups fail with `closed`. Closing twice has no
+/// further effect. Safe from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn anon_rpc_pool_close(pool: u64) -> AnonRpcStatus {
+    // SAFETY: no output buffer.
+    unsafe {
+        export(ptr::null_mut(), || {
+            handles::get(pool, handles::pool)?.close();
+            Ok(())
+        })
+    }
+}
+
+/// Free the pool handle, which closes the pool. Safe from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn anon_rpc_pool_free(pool: u64) -> AnonRpcStatus {
+    // SAFETY: no output buffer.
+    unsafe {
+        export(ptr::null_mut(), || {
+            handles::remove(pool, handles::pool)?;
+            Ok(())
         })
     }
 }
@@ -512,9 +693,13 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
 }
 
 /// Start a fetch. `head` is `head_len` bytes of JSON: `{"method": "GET",
-/// "url": ..., "headers": [[name, value], ...], "redirect": "follow"}`,
-/// where only `url` is required and `redirect` is `follow`, `manual` or
-/// `error`.
+/// "url": ..., "headers": [[name, value], ...], "redirect": "follow",
+/// "fields": {"map": [[name, value], ...]}}`, where only `url` is required
+/// and `redirect` is `follow`, `manual` or `error`. `fields` are the
+/// worker-defined fields of the specification's §9.3, each value written as
+/// a worker config value is; a Tor worker reads `isolationKey`, a string of
+/// 1 to 256 bytes, and calls with different keys share no circuit, connection
+/// or TLS session.
 ///
 /// `body_kind` is one of the `ANON_RPC_BODY_*` constants. For
 /// `ANON_RPC_BODY_BYTES` the library copies `body_len` bytes from `body`.
@@ -596,13 +781,19 @@ pub extern "C" fn anon_rpc_worker_close(worker: u64) -> AnonRpcStatus {
 }
 
 /// Close the worker and free its handle. Operations and bodies keep their
-/// own handles, and fail with `closed`. Safe from any thread.
+/// own handles, and fail with `closed`. Freeing the handle of a pool's
+/// group leaves the group open, for the pool's other handles to it; only
+/// `anon_rpc_worker_close` or closing the pool closes it. Safe from any
+/// thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_worker_free(worker: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(worker, handles::worker)?.close();
+            let (worker, group) = handles::remove(worker, handles::worker_or_group)?;
+            if !group {
+                worker.close();
+            }
             Ok(())
         })
     }

@@ -98,6 +98,31 @@ pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<()
     Ok(())
 }
 
+/// Fail unless the specifier pins `expected`, the bundle hash the host
+/// requires, with [`ErrorCode::ProtocolError`].
+pub fn check_hash(pinned: &Specifier, expected: &[u8; 32]) -> Result<(), Error> {
+    if &pinned.hash == expected {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::ProtocolError,
+        format!(
+            "the specifier pins bundle 0x{}, but this host expects 0x{}",
+            to_hex(&pinned.hash),
+            to_hex(expected)
+        ),
+    ))
+}
+
+/// A bundle hash as text: `0x` and 64 hex digits, in either case.
+pub fn parse_hash(text: &str) -> Option<[u8; 32]> {
+    let digits = text.strip_prefix("0x")?;
+    if digits.len() != 64 {
+        return None;
+    }
+    hex(digits)?.try_into().ok()
+}
+
 /// A JSON-RPC quantity: `0x` and hex digits with no leading zero.
 fn parse_quantity(quantity: &str) -> Option<u128> {
     let digits = quantity.strip_prefix("0x")?;

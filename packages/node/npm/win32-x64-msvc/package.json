@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-node-win32-x64-msvc",
-  "version": "0.4.0-alpha.5",
+  "version": "0.4.0-alpha.6",
   "cpu": [
     "x64"
   ],

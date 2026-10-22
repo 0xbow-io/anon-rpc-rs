@@ -9,16 +9,16 @@ Supports iOS 15 and later and macOS 13 and later. Requires Swift 6.
 The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and unzip it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.5.zip'
-unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.5.zip -d vendor
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.6.zip'
+unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.6.zip -d vendor
 ```
 
-Then add `vendor/anon-rpc-rs-swift-0.4.0-alpha.5` to your Xcode project as a local package and depend on the `AnonRpc` product, or depend on it from a `Package.swift`:
+Then add `vendor/anon-rpc-rs-swift-0.4.0-alpha.6` to your Xcode project as a local package and depend on the `AnonRpc` product, or depend on it from a `Package.swift`:
 
 ```swift
-dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.5")],
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.6")],
 targets: [
-    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.5")]),
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.6")]),
 ]
 ```
 
@@ -76,19 +76,25 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 - `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
 - An `httpBodyStream` is read once, as it is sent, so it cannot be sent again: a redirect other than 303 fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
 - Redirects follow the Fetch standard. Pass `redirect: .manual` or `.error` to change the default, `.follow`.
+- `AnonRpcRequest.fields` are worker-defined fields (SPEC §9.3): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
 
 ## Embedded workers
 
-`init(address:config:rpcProvider:specifierChainId:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
+`init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)` reads the specifier's `workerHash()` and `workerResolvers()` through the `RpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `init(bundle:...)` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(_:)` posts JSON-RPC over the plain network through the library's own HTTP client; implement `RpcProvider` to read the contract another way.
 - `config` is an `AnonRpcValue`, written as a literal: `["gateways": ["..."]]`. It reaches the worker as `anonRpcWorker.config`; bytes arrive as a `Uint8Array`, and a map as a plain object in its order.
 - Storage defaults to `Library/Application Support/anon-rpc/worker-storage`, one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 - A failure the worker reports keeps its code in `AnonRpcError.workerCode`. A worker's log arguments and messages are its own and may contain request content.
+
+## Replacing workers and pools
+
+A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails. `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` says (`.tor`, `.specifier` or `.bundle`, with the options of the matching constructor) at the first call, and starts a new one when the route stops carrying calls. `WorkerPool(start:maxWorkers:spare:idleClose:callTimeout:readyTimeout:)` runs one such worker per isolation group under a budget of live workers: `pool.group(key)` returns the group's worker, `close()` on it closes the group and frees its place, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. Deadlines are in seconds. A worker is replaced when a call has failed or timed out with none answering since (the second such call, for a worker that has answered before), and either no call to another host is still waiting or the call timed out with no call to any host answering meanwhile. Both run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. Which traffic shares a group is yours to decide.
 
 ## Errors, logs, and directories
 

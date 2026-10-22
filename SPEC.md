@@ -1,8 +1,8 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.2
-- **Date:** 2026-09-25
+- **Version:** 0.3.5
+- **Date:** 2026-10-22
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -15,7 +15,7 @@ A wallet that wants to read from or write to a chain must reach an RPC endpoint.
 This specification covers the full system:
 
 - how anon-client worker code is identified, located, and integrity-checked (§4);
-- how a host bootstraps and integrates an anon-client (§5);
+- how a host bootstraps and integrates an anon-client, and optionally replaces and pools workers (§5);
 - the isolation properties a worker runs under (§6);
 - the **worker capability API** the worker is granted: inbound calls, KPS transport, storage, and logging (§7–§13);
 - the error model (§12) and security considerations (§14).
@@ -186,6 +186,10 @@ export type WorkerInit = {
   // one inline (§6). A harness that does not use an iframe MUST ignore it.
   iframeUrl?: string;
 
+  // The bundle hash the host requires: "0x" and 64 hex digits, compared
+  // without regard to case. See below.
+  expectedWorkerHash?: string;
+
   preExisting?: {
     // An ethereum rpc provider used to break the circular dependency: we need
     // to read the chain in order to instantiate our anonymous system for reading
@@ -195,13 +199,99 @@ export type WorkerInit = {
 };
 ```
 
+`WorkerInit.expectedWorkerHash` lets a host accept only the code it has reviewed. When it is present, the harness MUST compare it with the specifier's `workerHash()` (§4) after reading the specifier and before obtaining any bundle, and MUST NOT obtain a bundle when they differ. A value that is not `0x` followed by 64 hex digits MUST be refused before the specifier is read: by failing `ready`, or where a harness refuses a malformed `WorkerInit` at construction, there. When it is absent, the harness runs whatever bundle the specifier pins.
+
 `ready` MUST reject when the worker cannot be started or has failed:
 
+- `expectedWorkerHash` differs from the specifier's `workerHash()`;
 - no bundle with the pinned hash could be obtained (§4–§4.2);
 - the worker suffered an uncaught error: untrusted code in an unknown state MUST be treated as an unrecoverable failure;
 - the worker reported failure via `signalFailed()` (§7).
 
 After such a failure the harness MUST also fail all pending and future `fetch` calls; nothing may hang awaiting a worker that will never serve.
+
+### 5.1 Replacing a worker
+
+A worker keeps the network route it picks when it starts. A route can carry nothing while the worker never fails, so `ready` resolves and every call then fails or hangs; and a worker that has failed stays failed. Either way the only recovery is a new worker. A harness MAY offer `ReplacingWorker`, a `fetch` over a worker that it starts on first use and replaces when the worker's route stops carrying calls. A harness that offers it MUST implement it as this section specifies.
+
+```ts
+export class ReplacingWorker {
+  constructor(options: {
+    // Starts a worker. `signal` aborts when that worker is closed.
+    start: (signal: AbortSignal) => AnonRpcWorker | Promise<AnonRpcWorker>;
+    // How long a call may wait for its response head once the worker is ready.
+    callTimeoutMs?: number;
+    // How long `start` and the worker's `ready` together may take.
+    readyTimeoutMs?: number;
+  });
+
+  // Implements the web fetch API, this-bound as AnonRpcWorker.fetch is.
+  fetch: typeof fetch;
+
+  // Starts a worker if none is in use, without a call, and settles when it is
+  // ready; it rejects as a call waiting for that worker would.
+  ready(): Promise<void>;
+
+  // Closes the worker in use. Pending and later calls fail with `closed`.
+  close(): void;
+}
+```
+
+A harness whose host API cannot take a function, such as a C ABI, MAY take `start` as a description of the worker instead: what its own constructors take. Each worker is then constructed from that description. A worker started from a specifier reads it again, through the same host-served provider.
+
+- **Starting.** The first `fetch` or `ready()`, and the first after the worker in use was retired, starts a worker, which concurrent calls share. If `start` fails, the worker's `ready` rejects, or the two together take longer than `readyTimeoutMs`, the harness MUST retire the worker and fail the calls waiting for it with that error (code `timeout` for the deadline). The next call starts another worker.
+- **Call deadline.** `callTimeoutMs` runs from when the worker is ready to when the response head arrives; waiting for a worker does not count. A call still waiting then MUST fail with code `timeout`. Without `callTimeoutMs`, no call times out.
+- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* as above; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. An abandoned call rejects with its caller's abort reason.
+- **Route health.** A call's *host* is the authority of its URL without any userinfo, in lowercase. For each worker the harness counts the calls waiting per host, the answered calls, and the failed and timed-out calls since the last answer, and keeps the set of hosts that failed or timed out since then. An answered call clears the count and the set. When a call fails or times out, the harness MUST retire the worker if both of these hold, and MUST NOT retire it for a call otherwise:
+  1. the count since the last answer is at least 1 for a worker that has never answered, or at least 2 for one that has;
+  2. either the call timed out and no call to any host was answered between its sending and its timeout, or every host with a call still waiting is in the set.
+
+  An abandoned call counts for nothing. One host failing while another may still answer is that endpoint's problem, not the route's, and replacing the worker would cut off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers.
+- **Retiring** closes the worker, which ends the calls still on it as §5 specifies for a closed worker; their outcomes count for nothing.
+- **Logs.** `ReplacingWorker` offers no `acceptLog`. A harness that presents it as an `AnonRpcWorker`, such as through a C ABI worker handle, MUST fail `acceptLog` with `unsupported`.
+
+### 5.2 Worker pools
+
+Calls that must not be linked go over separate workers, and each worker costs memory and a route of its own. A harness MAY offer `WorkerPool`, which runs one `ReplacingWorker` per isolation group and counts every worker alive against one budget. A harness that offers it MUST implement it as this section specifies.
+
+```ts
+export class WorkerPool {
+  constructor(options: {
+    start: (signal: AbortSignal) => AnonRpcWorker | Promise<AnonRpcWorker>;
+    callTimeoutMs?: number;
+    readyTimeoutMs?: number;
+    // The most workers alive at once, over every group and every spare.
+    maxWorkers: number;
+    // Workers kept started for groups that have none. Defaults to 0.
+    spare?: number;
+    // How long a group's worker may go with no call pending before it closes.
+    idleCloseMs?: number;
+  });
+
+  // The group named `key`, made on first use; the same group until it closes.
+  // `idleCloseMs` overrides the pool's for a group this call makes.
+  group(key: string, options?: { idleCloseMs?: number }): WorkerGroup;
+
+  // Closes every group and spare. Pending and later calls fail with `closed`.
+  close(): void;
+}
+
+export type WorkerGroup = {
+  fetch: typeof fetch; // this-bound
+  ready(): Promise<void>;
+  // Closes the group's worker and frees its place. Later calls fail with `closed`.
+  close(): void;
+};
+```
+
+- **Options.** The harness MUST refuse, with `unsupported`, a `maxWorkers` that is not a positive integer, a `spare` that is not an integer from 0 to `maxWorkers`, and a negative `idleCloseMs`, the pool's or a group's. It refuses them at construction; a harness whose construction cannot finish synchronously, because its host API must first await something such as a platform directory, MAY instead fail the pool's first `group()`, `fetch` or `ready()` with that error.
+- **Groups.** Each group MUST behave as a `ReplacingWorker` (§5.1) with the pool's `start`, `callTimeoutMs` and `readyTimeoutMs`, and two groups MUST NOT share a worker. Once a group closes, its key names a new group. Which calls share a group is the host's policy.
+- **Budget.** A worker is alive from when the pool starts it until it is closed, whether a group or a spare holds it. A start still pending when its worker is retired frees its place at once, so that a start that never settles cannot hold one; a worker such a start returns later is closed when it arrives. The pool MUST NOT have more than `maxWorkers` alive.
+- **Waiting.** A group that needs a worker while none is spare and the budget is spent MUST wait, first come first served, until a place frees: a group closes, a worker idles out, a worker is retired, or a drained worker closes. A freed place goes to the longest-waiting group before any spare. The wait counts towards that group's `readyTimeoutMs`. A caller's abort ends the wait for that call only.
+- **Turnover.** While groups wait, the pool MUST drain groups that hold a worker, least recently used first (the group whose latest `fetch` or `ready()` began longest ago), until each waiting group has a drained worker to take the place of. A drained group's later calls start its next worker, which waits for a place like any other. The drained worker closes, freeing its place, once it has no `fetch` or `ready()` pending and no response body still arriving from it, or `callTimeoutMs` after it was drained, whichever comes first. With `callTimeoutMs` set, a group that keeps its worker busy therefore cannot starve a group that waits.
+- **Spares.** From the first `group()` call on, the pool keeps up to `spare` workers started while the budget allows and no group waits. A group that needs a worker MUST take a spare when there is one, ready or not, and the pool then starts another. A spare that fails, or is not ready within `readyTimeoutMs`, before a group takes it is closed, and its place frees without a new spare starting in its stead, so that a start that keeps failing does not loop.
+- **Idling.** With `idleCloseMs`, a group's worker that has had no `fetch` or `ready()` pending for that long MUST be closed, freeing its place; the group's next call starts another. A response body still being read does not count as pending.
+- **Closing.** `WorkerGroup.close()` closes the group's worker and frees its place. `WorkerPool.close()` closes every group and spare; groups waiting for a place and every later call, including `group()`, fail with `closed`.
 
 ## 6. Worker isolation
 
@@ -298,6 +388,7 @@ export type AnonRequestInit = {
 - `HeaderList` preserves header order and duplicates.
 - A `ByteBody` that is a `ReadableStream<Uint8Array>` is single-consumption, applies normal stream backpressure, and MUST error if the underlying transfer fails or `signal` aborts.
 - `signal`, when supplied, aborts the in-flight call (as in `fetch(url, { signal })`).
+- `AnonRequestInit` also carries the worker-defined fields of §9.3 as further members.
 
 ### 9.2 Responses
 
@@ -311,6 +402,17 @@ export type AnonFetchResponse = {
 ```
 
 - When `body` is a streaming `ByteBody`, the call is **not complete** until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is fully drained or aborted.
+
+### 9.3 Worker-defined fields
+
+A host MAY pass members of `init` that this specification does not define; these are **worker-defined fields**. A worker defines their names and meanings, as it defines its config (§7.1). A harness MUST treat them as opaque and MUST NOT log their values.
+
+- **Which members.** The worker-defined fields of a call are the own enumerable string-keyed members of the host's `init` argument whose value is not `undefined`, other than the members of the Fetch standard's `RequestInit` dictionary: `body`, `cache`, `credentials`, `duplex`, `headers`, `integrity`, `keepalive`, `method`, `mode`, `priority`, `redirect`, `referrer`, `referrerPolicy`, `signal` and `window`. Those either have a meaning in §9.1 or describe the host's own fetch, which the worker does not perform; `referrer` and `window` would also hand the worker state of the host page. A `Request` passed as `input` carries no worker-defined fields; only `init` does.
+- **Values.** A field crosses when its value is a *worker value*: `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of worker values. A harness MUST NOT forward a field whose value is anything else, and MUST still send the call: hosts often pass `init` objects that libraries have extended with members of their own.
+- **Delivery.** The harness MUST deliver each field to the worker as a member of the call's `requestInit`, with the same name and an equivalent value, as by the structured clone algorithm; the worker receives a copy. A call with worker-defined fields and no members of §9.1 still has a `requestInit`.
+- **Hosts without `init`.** A harness whose host API has no `RequestInit`, such as a C ABI, MUST take worker-defined fields as a map from name to worker value beside the request, and apply the same rules to it, except that it MAY refuse a call whose map holds a value that is not a worker value, with `unsupported`: a host names such fields deliberately.
+- **Replacing and pools.** `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's worker-defined fields to the worker in use unchanged.
+- **Workers.** A worker MUST ignore a worker-defined field it does not define. A name this specification later gives to a member of `AnonRequestInit` takes that meaning, so a worker SHOULD choose names a fetch option is unlikely to take.
 
 ## 10. KPS transport
 
@@ -466,6 +568,7 @@ Where a harness routes entries no host ever collects is not specified.
 - Hash pinning (§4) is the supply-chain control. A host that executes bytes without verifying `workerHash()` voids the security model.
 - Because KPS pins peers by certificate hash (§10), trust derives from the pinned hash, not from CA/DNS; the source distributing an address is untrusted.
 - Log arguments may carry sensitive bytes; §13 permits redaction precisely so harnesses can avoid leaking secrets into host logs.
+- A worker-defined field (§9.3) can carry a linking handle, such as a key that keeps calls on separate routes. A worker that does not define the field ignores it, and the calls it was meant to separate may then be linked. A host should pass such a field only to a worker whose bundle hash it requires (§5) and whose meaning for the field it knows.
 
 ## 15. References
 
@@ -504,3 +607,7 @@ while (true) {
 ### Why KPS is a built-in capability
 
 Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
+
+### Fields a worker defines
+
+Worker-defined fields (§9.3) cross as members of `init` rather than as request headers because a worker that does not know a header forwards it to the destination, while an unknown member of `init` never leaves the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.

@@ -9,8 +9,8 @@ Requires Flutter 3.47 or later (Dart 3.13 or later).
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.5.tar.gz'
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.5.tar.gz -C vendor
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.6.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.6.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -18,7 +18,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.5
+    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.6
 ```
 
 ## Build the native library
@@ -70,7 +70,7 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 `fetch(AnonRpcRequest, {abortTrigger})` completes once the response headers arrive, with an `AnonRpcResponse` whose `body` is a `Stream<List<int>>` of chunks as they arrive and whose `url` is the final URL after redirects. Cancelling the body's subscription cancels the transfer, and so does `abortTrigger` completing. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
-A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it and which a redirect other than 303 cannot resend: that fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; set `redirect` to `Redirect.manual` or `Redirect.error` to change the default.
+A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it and which a redirect other than 303 cannot resend: that fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; set `redirect` to `Redirect.manual` or `Redirect.error` to change the default. `fields` are worker-defined fields (SPEC §9.3), which an embedded worker receives as members of its `requestInit`; a `tor` worker reads `isolationKey`, a string of 1 to 256 bytes, and calls with different keys never share a circuit or a connection.
 
 `worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honors an `AbortableRequest`'s `abortTrigger`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` for an abort). Closing it leaves the worker open.
 
@@ -83,6 +83,11 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 - Storage defaults to `anon-rpc/worker-storage` in the app's private data directory (the no-backup directory on Android; application support elsewhere, excluded from backup on iOS), one namespace per specifier address or bundle hash; pass `storageDirectory` to change it.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
+
+## Replacing workers and pools
+
+A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails. `AnonRpcWorker.replacing(start, callTimeout:, readyTimeout:)` starts a worker as an `AnonRpcWorkerStart` says (`.tor`, `.specifier` or `.bundle`, with the options of the matching constructor) at the first call, and starts a new one when the route stops carrying calls. `WorkerPool(start, maxWorkers:, spare:, idleClose:, callTimeout:, readyTimeout:)` runs one such worker per isolation group under a budget of live workers: `pool.group(key)` returns the group's worker, `close()` on it closes the group and frees its place, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. A worker is replaced when a call has failed or timed out with none answering since (the second such call, for a worker that has answered before), and either no call to another host is still waiting or the call timed out with no call to any host answering meanwhile. Both run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. Which traffic shares a group is yours to decide.
 
 ## Errors, logs, and directories
 

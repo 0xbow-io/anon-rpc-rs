@@ -7,6 +7,17 @@ import * as entry from "@0xbow/anon-rpc-rs-react-native";
   // The types are the native entry's; the bundle holds the web entry.
   worker: (entry.AnonRpcWorker as unknown) === harness.AnonRpcWorker,
   error: (entry.RpcError as unknown) === harness.RpcError,
-  replacing: (entry.ReplacingWorker as unknown) === harness.ReplacingWorker,
+  // The web entry's take a `start` description and run the harness's.
+  replacing: entry.ReplacingWorker.prototype instanceof harness.ReplacingWorker,
+  pool: entry.WorkerPool.prototype instanceof harness.WorkerPool,
   tor: typeof entry.AnonRpcWorker.tor,
+  // A start that names two forms is refused, as the native entry's crate does.
+  ambiguous: (() => {
+    try {
+      new entry.ReplacingWorker({ start: { tor: {}, specifier: {} } as never });
+      return "accepted";
+    } catch (error) {
+      return (error as { code?: string }).code;
+    }
+  })(),
 };

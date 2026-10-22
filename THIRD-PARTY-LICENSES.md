@@ -48,12 +48,12 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | amplify_derive | 4.0.1 | Apache-2.0 |
 | amplify_num | 0.5.4 | Apache-2.0 |
 | amplify_syn | 2.0.1 | Apache-2.0 |
-| anon-rpc | 0.4.0-alpha.5 | MIT |
-| anon-rpc-c-abi | 0.4.0-alpha.5 | MIT |
-| anon-rpc-catalog | 0.4.0-alpha.5 | MIT |
-| anon-rpc-node | 0.4.0-alpha.5 | MIT |
-| anon-rpc-specifier | 0.4.0-alpha.5 | MIT |
-| anon-rpc-wire | 0.4.0-alpha.5 | MIT |
+| anon-rpc | 0.4.0-alpha.6 | MIT |
+| anon-rpc-c-abi | 0.4.0-alpha.6 | MIT |
+| anon-rpc-catalog | 0.4.0-alpha.6 | MIT |
+| anon-rpc-node | 0.4.0-alpha.6 | MIT |
+| anon-rpc-specifier | 0.4.0-alpha.6 | MIT |
+| anon-rpc-wire | 0.4.0-alpha.6 | MIT |
 | anstream | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle | 1.0.14 | MIT OR Apache-2.0 |
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
@@ -362,9 +362,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rusticata-macros | 4.1.0 | MIT OR Apache-2.0 |
 | rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| rustls | 0.23.45 | Apache-2.0 OR ISC OR MIT |
+| rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
-| rustls-webpki | 0.103.15 | ISC |
+| rustls-webpki | 0.103.16 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | safelog | 0.10.0 | MIT OR Apache-2.0 |
 | same-file | 1.0.6 | Unlicense OR MIT |
@@ -511,7 +511,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | want | 0.3.1 | MIT |
 | weak-table | 0.4.0 | MIT |
 | web-time-compat | 0.3.0 | MIT OR Apache-2.0 |
-| webpki-roots | 1.0.9 | CDLA-Permissive-2.0 |
+| webpki-roots | 1.0.10 | CDLA-Permissive-2.0 |
 | winapi | 0.3.9 | MIT OR Apache-2.0 |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
@@ -1859,7 +1859,7 @@ For these and/or other purposes and motivations, and without any expectation of 
 
 ### Community Data License Agreement Permissive 2.0 (CDLA-Permissive-2.0)
 
-Used by: webpki-roots 1.0.9.
+Used by: webpki-roots 1.0.10.
 
 ```text
 # Community Data License Agreement - Permissive - Version 2.0
@@ -2005,7 +2005,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### ISC License (ISC)
 
-Used by: rustls-webpki 0.103.15.
+Used by: rustls-webpki 0.103.16.
 
 ```text
 Except as otherwise noted, this project is licensed under the following
@@ -2114,7 +2114,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.16, alloy-rlp-derive 0.3.16, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-alpha.5, anon-rpc-catalog 0.4.0-alpha.5, anon-rpc-node 0.4.0-alpha.5, anon-rpc-specifier 0.4.0-alpha.5, anon-rpc-wire 0.4.0-alpha.5, arti-client 0.47.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.12.1, fs-mistrust 0.16.0, fslock-guard 0.9.0, libm 0.2.16, napi 3.14.0, napi-derive 3.6.10, napi-derive-backend 6.1.4, napi-sys 3.4.0, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.20.1, ruint-macro 1.2.1, safelog 0.10.0, saturating-time 0.5.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.47.0, tor-basic-utils 0.47.0, tor-bytes 0.47.0, tor-cell 0.47.0, tor-cert 0.47.0, tor-chanmgr 0.47.0, tor-checkable 0.47.0, tor-circmgr 0.47.0, tor-config 0.47.0, tor-config-path 0.47.0, tor-consdiff 0.47.0, tor-dirclient 0.47.0, tor-dircommon 0.47.0, tor-dirmgr 0.47.0, tor-error 0.47.0, tor-general-addr 0.47.0, tor-guardmgr 0.47.0, tor-hsclient 0.47.0, tor-hscrypto 0.47.0, tor-key-forge 0.47.0, tor-keymgr 0.47.0, tor-linkspec 0.47.0, tor-llcrypto 0.47.0, tor-log-ratelim 0.47.0, tor-memquota 0.47.0, tor-memquota-cost 0.47.0, tor-netdir 0.47.0, tor-netdoc 0.47.0, tor-persist 0.47.0, tor-proto 0.47.0, tor-protover 0.47.0, tor-relay-selection 0.47.0, tor-rtcompat 0.47.0, tor-rtmock 0.47.0, tor-socksproto 0.47.0, tor-units 0.47.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_gnu 0.53.1, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1.
+Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.16, alloy-rlp-derive 0.3.16, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-alpha.6, anon-rpc-catalog 0.4.0-alpha.6, anon-rpc-node 0.4.0-alpha.6, anon-rpc-specifier 0.4.0-alpha.6, anon-rpc-wire 0.4.0-alpha.6, arti-client 0.47.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.12.1, fs-mistrust 0.16.0, fslock-guard 0.9.0, libm 0.2.16, napi 3.14.0, napi-derive 3.6.10, napi-derive-backend 6.1.4, napi-sys 3.4.0, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.20.1, ruint-macro 1.2.1, safelog 0.10.0, saturating-time 0.5.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.47.0, tor-basic-utils 0.47.0, tor-bytes 0.47.0, tor-cell 0.47.0, tor-cert 0.47.0, tor-chanmgr 0.47.0, tor-checkable 0.47.0, tor-circmgr 0.47.0, tor-config 0.47.0, tor-config-path 0.47.0, tor-consdiff 0.47.0, tor-dirclient 0.47.0, tor-dircommon 0.47.0, tor-dirmgr 0.47.0, tor-error 0.47.0, tor-general-addr 0.47.0, tor-guardmgr 0.47.0, tor-hsclient 0.47.0, tor-hscrypto 0.47.0, tor-key-forge 0.47.0, tor-keymgr 0.47.0, tor-linkspec 0.47.0, tor-llcrypto 0.47.0, tor-log-ratelim 0.47.0, tor-memquota 0.47.0, tor-memquota-cost 0.47.0, tor-netdir 0.47.0, tor-netdoc 0.47.0, tor-persist 0.47.0, tor-proto 0.47.0, tor-protover 0.47.0, tor-relay-selection 0.47.0, tor-rtcompat 0.47.0, tor-rtmock 0.47.0, tor-socksproto 0.47.0, tor-units 0.47.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_gnu 0.53.1, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1.
 
 ```text
 MIT License
@@ -2167,7 +2167,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc 0.4.0-alpha.5.
+Used by: anon-rpc 0.4.0-alpha.6.
 
 ```text
 MIT License
@@ -6375,7 +6375,7 @@ THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: rustls 0.23.45.
+Used by: rustls 0.23.46.
 
 ```text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>

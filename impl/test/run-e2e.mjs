@@ -166,9 +166,6 @@ async function main() {
       ethCallMap, // nested: address -> selector -> return data
       testAddress: TEST_ADDR,
       ptAddress: PT_ADDR,
-      ptKpsAddress: PT_KPS_ADDR,
-      ptKpsBadAddress: PT_KPS_BAD_ADDR,
-      ptKpsGzAddress: PT_KPS_GZ_ADDR,
       failAddress: FAIL_ADDR,
       kpsAddr,
       origin,
@@ -264,31 +261,6 @@ async function main() {
         const ptCountHeader = rp.headers.get("x-anon-rpc-call-count");
         pt.close();
 
-        // §4.1–4.2 gauntlet: unrecognized entry + every kps failure mode fall
-        // through, and the final pinned-bytes resolver boots the worker.
-        const ptKps = new window.AnonRpcWorker({
-          address: cfg.ptKpsAddress,
-          preExisting: { rpcProvider: provider },
-        });
-        await ptKps.ready;
-        const rk = await ptKps.fetch(`${cfg.origin}/hello`);
-        const ptKpsBody = await rk.text();
-        ptKps.close();
-
-        // Only failing kps resolvers: ready must reject (with the per-resolver
-        // diagnostics), not hang.
-        const ptKpsBad = new window.AnonRpcWorker({
-          address: cfg.ptKpsBadAddress,
-          preExisting: { rpcProvider: provider },
-        });
-        let kpsBadBootError = "";
-        try {
-          await ptKpsBad.ready;
-        } catch (e) {
-          kpsBadBootError = String(e?.message ?? e);
-        }
-        ptKpsBad.close();
-
         // §7 signalFailed: ready rejects with the structured reason; the
         // worker's follow-up signalReady() is ignored (failure is final).
         const failing = new window.AnonRpcWorker({
@@ -303,16 +275,6 @@ async function main() {
         }
         failing.close();
 
-        // §4.2 content coding: bundle served as Content-Encoding: gzip.
-        const ptKpsGz = new window.AnonRpcWorker({
-          address: cfg.ptKpsGzAddress,
-          preExisting: { rpcProvider: provider },
-        });
-        await ptKpsGz.ready;
-        const rgz = await ptKpsGz.fetch(`${cfg.origin}/hello`);
-        const ptKpsGzBody = await rgz.text();
-        ptKpsGz.close();
-
         // A multi-argument entry, to show args cross as a LIST rather than a
         // pre-joined string: the worker logs ("routing over kps to", addr).
         let kpsLog = null;
@@ -326,11 +288,53 @@ async function main() {
           firstLog, kpsLog,
           sandbox, passthrough, echoed, sentPayload: payload, kpsRemote,
           echoedReq, echoedStream, abortName, afterAbort, callCount, configEcho,
-          ptBody, ptCountHeader, ptKpsBody, kpsBadBootError, ptKpsGzBody, signalFailedError,
+          ptBody, ptCountHeader, signalFailedError,
         };
       },
       evalCfg,
     );
+
+    // A page keeps each verified bundle by workerHash while it lives, and the
+    // minimal template above already verified the bytes these specifiers pin.
+    // Each §4.2 boot starts on a fresh page, so it resolves its bundle.
+    const bootOnFreshPage = async (address) => {
+      await page.reload();
+      await page.waitForFunction(() => "AnonRpcWorker" in window, null, { timeout: 5000 });
+      return page.evaluate(
+        async (cfg) => {
+          const provider = {
+            request: async ({ method, params }) => {
+              if (method !== "eth_call") throw new Error(`unexpected method ${method}`);
+              const ret = cfg.ethCallMap[params[0].to]?.[params[0].data.slice(0, 10)];
+              if (!ret) throw new Error("no mock eth_call");
+              return ret;
+            },
+          };
+          const w = new window.AnonRpcWorker({
+            address: cfg.address,
+            preExisting: { rpcProvider: provider },
+          });
+          try {
+            await w.ready;
+            const r = await w.fetch(`${cfg.origin}/hello`);
+            return { body: await r.text() };
+          } catch (e) {
+            return { error: String(e?.message ?? e) };
+          } finally {
+            w.close();
+          }
+        },
+        { ethCallMap, origin, address },
+      );
+    };
+    // §4.1–4.2 gauntlet: unrecognized entry + every kps failure mode fall
+    // through, and the final pinned-bytes resolver boots the worker.
+    const ptKps = await bootOnFreshPage(PT_KPS_ADDR);
+    // Only failing kps resolvers: ready must reject (with the per-resolver
+    // diagnostics), not hang.
+    const ptKpsBad = await bootOnFreshPage(PT_KPS_BAD_ADDR);
+    // §4.2 content coding: bundle served as Content-Encoding: gzip.
+    const ptKpsGz = await bootOnFreshPage(PT_KPS_GZ_ADDR);
 
     // assertions
     check("iframe sandbox is allow-scripts only (§6)", result.sandbox, "allow-scripts");
@@ -367,7 +371,7 @@ async function main() {
     check("minimal template adds no extra headers", result.ptCountHeader, null);
     check(
       "bundle resolved over a kps resolver, unrecognized entry ignored (§4.1–4.2)",
-      result.ptKpsBody,
+      ptKps.body ?? ptKps.error,
       `hello from ${origin}`,
     );
     // The real @kpstreams/server saw each failure-mode route, in resolver-list
@@ -378,13 +382,13 @@ async function main() {
       kpsBundleRequests.join(" "),
       "/missing.js /redirect.js /chunked.js /tampered.js /badcoding.js /w.js /missing.js /gzip.js",
     );
-    if (!/no resolver yielded bytes matching workerHash/.test(result.kpsBadBootError)) {
-      fail(`kps-only failing resolvers: expected a diagnostic boot rejection, got: ${result.kpsBadBootError}`);
+    if (!/no resolver yielded bytes matching workerHash/.test(ptKpsBad.error ?? "")) {
+      fail(`kps-only failing resolvers: expected a diagnostic boot rejection, got: ${ptKpsBad.error ?? `a booted worker`}`);
     }
     console.log("  ✓ boot rejects with diagnostics when every kps resolver fails");
     check(
       "gzip-encoded bundle advertised, decoded, and verified (§4.2)",
-      result.ptKpsGzBody,
+      ptKpsGz.body ?? ptKpsGz.error,
       `hello from ${origin}`,
     );
     check(

@@ -10,8 +10,9 @@ const mockResponses: unknown[][] = [];
 jest.mock("../src/NativeAnonRpc", () => ({
   __esModule: true,
   default: {
-    createFromAddress: async (workerId: number) => {
+    createFromAddress: (workerId: number) => {
       mockCreated.push(workerId);
+      return null;
     },
     ready: async () => {},
     respondProvider: (...args: unknown[]) => mockResponses.push(args),

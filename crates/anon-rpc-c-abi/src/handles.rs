@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use anon_rpc::{AnonRpcWorker, HttpRpcProvider};
+use anon_rpc::{AnonRpcWorker, HttpRpcProvider, WorkerPool};
 
 use crate::{
     error::{Failure, lock},
@@ -14,6 +14,9 @@ use crate::{
 /// What a handle names.
 pub(crate) enum Object {
     Worker(AnonRpcWorker),
+    /// A pool's group, which freeing its handle leaves open.
+    Group(AnonRpcWorker),
+    Pool(WorkerPool),
     Operation(Arc<Operation>),
     Body(Arc<ResponseBody>),
     RequestBody(Arc<RequestBody>),
@@ -57,7 +60,7 @@ pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T
         .and_then(pick)
         .ok_or(Failure::InvalidHandle)?;
     let removed = table.objects.remove(&handle);
-    // Dropping a worker closes it; do that outside the lock.
+    // Dropping a worker or a pool closes it; do that outside the lock.
     drop(table);
     drop(removed);
     Ok(value)
@@ -65,7 +68,23 @@ pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T
 
 pub(crate) fn worker(object: &Object) -> Option<AnonRpcWorker> {
     match object {
-        Object::Worker(worker) => Some(worker.clone()),
+        Object::Worker(worker) | Object::Group(worker) => Some(worker.clone()),
+        _ => None,
+    }
+}
+
+/// A worker, and whether it is a pool's group.
+pub(crate) fn worker_or_group(object: &Object) -> Option<(AnonRpcWorker, bool)> {
+    match object {
+        Object::Worker(worker) => Some((worker.clone(), false)),
+        Object::Group(group) => Some((group.clone(), true)),
+        _ => None,
+    }
+}
+
+pub(crate) fn pool(object: &Object) -> Option<WorkerPool> {
+    match object {
+        Object::Pool(pool) => Some(pool.clone()),
         _ => None,
     }
 }

@@ -8,16 +8,21 @@ import {
   RpcError,
   decodeBase64,
   decodeBufferedResponse,
+  decodeFailure,
   decodeLogEntry,
-  encodeAnonRpcValue,
   encodeBase64,
   encodeProviderResponse,
   encodeRequestHead,
-  unsupported,
+  encodeSpecifierInit,
+  encodeTorInit,
+  encodeWorkerSettings,
+  failureError,
   type AnonRpcValue,
   type LogEntry,
   type ProviderResponse,
+  type WorkerStart as WireWorkerStart,
 } from "./wire.g";
+import { workerFields } from "./worker-fields";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
 
@@ -53,6 +58,13 @@ export type WorkerInit = HostOptions & {
    * worker's fetches reach.
    */
   specifierChainId?: number;
+  /**
+   * The bundle hash this host requires, as `0x` and 64 hex digits. When set,
+   * the worker compares it with the specifier's `workerHash()` before
+   * fetching any bundle, and `ready` fails with `protocol-error` when they
+   * differ.
+   */
+  expectedWorkerHash?: string;
   preExisting?: {
     /** Reads the specifier contract. */
     rpcProvider?: RpcProvider;
@@ -70,22 +82,76 @@ export type TorConfig = {
   cacheDir?: string;
 };
 
-function rpcError(error: unknown): unknown {
+/**
+ * How a replacing worker or a pool starts each worker: the options of one of
+ * `AnonRpcWorker`'s constructors.
+ */
+export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+
+/**
+ * The wire form of `start`, its bundle as base64, and the provider a
+ * specifier start reads through. Every form `start` names crosses, so the
+ * crate refuses a start that names more than one.
+ */
+export function startParts(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
+  const wire: WireWorkerStart = {};
+  let bundle: string | null = null;
+  let provider: RpcProvider | undefined;
+  if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
+  if ("bundle" in start) {
+    const init = start.init ?? {};
+    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
+    bundle = encodeBase64(start.bundle);
+  }
+  if ("specifier" in start) {
+    const init = start.specifier;
+    provider = init.preExisting?.rpcProvider;
+    if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
+    wire.specifier = {
+      address: init.address,
+      config: init.config,
+      specifier_chain_id: init.specifierChainId,
+      expected_worker_hash: init.expectedWorkerHash,
+      storage_dir: init.storageDir,
+      allow_private_networks: init.allowPrivateNetworks,
+    };
+  }
+  return [wire, bundle, provider];
+}
+
+/** Throw the failure a synchronous native call returned, if it returned one. */
+export function created(failure: string | null): void {
+  if (failure !== null) throw failureError(decodeFailure(JSON.parse(failure)));
+}
+
+export function rpcError(error: unknown): unknown {
   const code = (error as { code?: unknown } | null)?.code;
   if (!(error instanceof Error) || typeof code !== "string") return error;
   return new RpcError({ name: "RpcError", message: error.message, code });
 }
 
 function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? Object.assign(new Error("aborted"), { name: "AbortError" });
-}
-
-function configJson(config: Value | undefined): string | null {
-  return config === undefined ? null : JSON.stringify(encodeAnonRpcValue(config));
+  return signal.reason === undefined ? Object.assign(new Error("aborted"), { name: "AbortError" }) : signal.reason;
 }
 
 let nextId = 1;
 const providers = new Map<number, RpcProvider>();
+
+/** A new number for a native worker, pool or call. */
+export function nextNativeId(): number {
+  return nextId++;
+}
+
+/** Answer the provider requests of native worker or pool `id` with `provider`. */
+export function serveProvider(id: number, provider: RpcProvider): void {
+  providers.set(id, provider);
+  serveProviders();
+}
+
+/** Stop answering the provider requests of native worker or pool `id`. */
+export function forgetProvider(id: number): void {
+  providers.delete(id);
+}
 let subscription: EventSubscription | undefined;
 
 /**
@@ -156,10 +222,50 @@ function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, 
   });
 }
 
-// The native creation a factory hands to the constructor.
-let adopting: ((id: number) => Promise<void>) | undefined;
+/** Send a standard fetch through native worker `id`. */
+export async function fetchThrough(
+  id: number,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  // Read before anything is awaited, as fetch reads init; a Request carries
+  // no worker-defined fields (§9.3).
+  const fields = workerFields(init);
+  const request = new Request(input as RequestInfo, init);
+  const signal = init?.signal ?? request.signal;
+  if (signal?.aborted) throw abortReason(signal);
+  const body = await requestBody(input, init, request);
+  const head = JSON.stringify(
+    encodeRequestHead({
+      method: request.method,
+      url: request.url,
+      headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+      redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
+      fields,
+    }),
+  );
+  const callId = nextId++;
+  const response = decodeBufferedResponse(
+    JSON.parse(
+      await cancellable(
+        callId,
+        signal,
+        native.fetch(id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
+      ),
+    ),
+  );
+  const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
+  const url = response.url ?? request.url;
+  // React Native's `Response` takes its `url` as an option.
+  const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
+  if (result.url !== url) Object.defineProperty(result, "url", { value: url });
+  return result;
+}
 
-function adopt(create: (id: number) => Promise<void>): AnonRpcWorker {
+// The native creation a factory hands to the constructor.
+let adopting: ((id: number) => string | null) | undefined;
+
+function adopt(create: (id: number) => string | null): AnonRpcWorker {
   adopting = create;
   try {
     return new AnonRpcWorker(undefined as never);
@@ -174,48 +280,38 @@ export class AnonRpcWorker {
   fetch: typeof fetch;
 
   #id = nextId++;
-  #created: Promise<void>;
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    return adopt((id) => native.createTor(id, config.stateDir ?? null, config.cacheDir ?? null));
+    const [start] = startParts({ tor: config });
+    const json = JSON.stringify(encodeTorInit(start.tor!));
+    return adopt((id) => native.createTor(id, json));
   }
 
   /** A worker from bundle bytes already in hand. */
   static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const config = configJson(init.config);
-    return adopt((id) =>
-      native.createFromBundle(id, encodeBase64(bundle), config, init.storageDir ?? null, init.allowPrivateNetworks ?? false),
-    );
+    const [start, bytes] = startParts({ bundle, init });
+    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
+    return adopt((id) => native.createFromBundle(id, bytes!, json));
   }
 
   constructor(init: WorkerInit) {
     let create = adopting;
+    let provider: RpcProvider | undefined;
     if (!create) {
-      const provider = init.preExisting?.rpcProvider;
-      if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-      const chainId = init.specifierChainId;
-      // As for a config the wire cannot carry: unsupported, before anything starts.
-      if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
-        throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
-      }
-      const config = configJson(init.config);
-      providers.set(this.#id, provider);
-      serveProviders();
-      create = (id) =>
-        native.createFromAddress(
-          id,
-          init.address,
-          config,
-          init.storageDir ?? null,
-          init.allowPrivateNetworks ?? false,
-          chainId ?? null,
-        );
+      const [start, , rpcProvider] = startParts({ specifier: init });
+      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
+      provider = rpcProvider;
+      create = (id) => native.createFromAddress(id, json);
     }
-    this.#created = create(this.#id).catch((error) => {
-      throw rpcError(error);
-    });
-    this.ready = this.#created.then(() => native.ready(this.#id)).catch((error) => {
+    if (provider) serveProvider(this.#id, provider);
+    try {
+      created(create(this.#id));
+    } catch (error) {
+      forgetProvider(this.#id);
+      throw error;
+    }
+    this.ready = native.ready(this.#id).catch((error) => {
       throw rpcError(error);
     });
     // A caller need not await `ready`; awaiting callers still observe a
@@ -224,36 +320,8 @@ export class AnonRpcWorker {
     this.fetch = this.#fetch.bind(this);
   }
 
-  async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const request = new Request(input as RequestInfo, init);
-    const signal = init?.signal ?? request.signal;
-    if (signal?.aborted) throw abortReason(signal);
-    const body = await requestBody(input, init, request);
-    const head = JSON.stringify(
-      encodeRequestHead({
-        method: request.method,
-        url: request.url,
-        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
-        redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
-      }),
-    );
-    await this.#created;
-    const callId = nextId++;
-    const response = decodeBufferedResponse(
-      JSON.parse(
-        await cancellable(
-          callId,
-          signal,
-          native.fetch(this.#id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
-        ),
-      ),
-    );
-    const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
-    const url = response.url ?? request.url;
-    // React Native's `Response` takes its `url` as an option.
-    const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
-    if (result.url !== url) Object.defineProperty(result, "url", { value: url });
-    return result;
+  #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return fetchThrough(this.#id, input, init);
   }
 
   /**
@@ -263,8 +331,6 @@ export class AnonRpcWorker {
    */
   async acceptLog(opts?: { signal?: AbortSignal }): Promise<LogEntry> {
     const signal = opts?.signal;
-    if (signal?.aborted) throw abortReason(signal);
-    await this.#created;
     if (signal?.aborted) throw abortReason(signal);
     const callId = nextId++;
     const cancel = () => native.cancel(callId);
@@ -280,10 +346,7 @@ export class AnonRpcWorker {
 
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
-    providers.delete(this.#id);
-    this.#created.then(
-      () => native.close(this.#id),
-      () => {},
-    );
+    forgetProvider(this.#id);
+    native.close(this.#id);
   }
 }

@@ -1,4 +1,4 @@
-//! The C ABI of `anon-rpc`: `AnonRpcWorker` for Swift, Kotlin and any other
+//! The C ABI of `anon-rpc`: `AnonRpcWorker` and `WorkerPool` for Swift, Kotlin and any other
 //! caller that can link a C library.
 //!
 //! The header `include/anon_rpc.h` is generated from this crate by

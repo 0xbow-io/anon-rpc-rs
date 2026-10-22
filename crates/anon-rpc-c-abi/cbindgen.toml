@@ -8,10 +8,10 @@ header = """
 /*
  * anon_rpc.h: the C ABI of anon-rpc.
  *
- * Handles. Workers, operations, response bodies and request bodies are
- * opaque uint64_t handles. A handle is never 0 and never reused. A freed,
- * unknown or mistyped handle yields ANON_RPC_STATUS_INVALID_HANDLE. The
- * caller frees each handle it receives, once, with its kind's _free.
+ * Handles. Workers, pools, operations, response bodies and request bodies
+ * are opaque uint64_t handles. A handle is never 0 and never reused. A
+ * freed, unknown or mistyped handle yields ANON_RPC_STATUS_INVALID_HANDLE.
+ * The caller frees each handle it receives, once, with its kind's _free.
  *
  * Statuses. Every export but anon_rpc_abi_version and anon_rpc_buffer_free
  * returns an AnonRpcStatus: ANON_RPC_STATUS_OK, a status naming a §12

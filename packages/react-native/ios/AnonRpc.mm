@@ -67,53 +67,49 @@ static void (^Rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *)
   return ^(NSString *code, NSString *message) { reject(code, message, nil); };
 }
 
-RCT_EXPORT_METHOD(createTor:(double)workerId
-         stateDir:(NSString *)stateDir
-         cacheDir:(NSString *)cacheDir
-          resolve:(RCTPromiseResolveBlock)resolve
-           reject:(RCTPromiseRejectBlock)reject)
+// The creates, poolGroup, close and closePool are synchronous, so they run
+// in JavaScript's order: each returns nil, or its failure as Failure JSON.
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createTor:(double)workerId initJson:(NSString *)initJson)
 {
-  [_bridge createTor:(NSInteger)workerId
-            stateDir:stateDir
-            cacheDir:cacheDir
-             resolve:Resolver(resolve)
-              reject:Rejecter(reject)];
+  return [_bridge createTor:(NSInteger)workerId initJson:initJson];
 }
 
-RCT_EXPORT_METHOD(createFromAddress:(double)workerId
-                  address:(NSString *)address
-               configJson:(NSString *)configJson
-               storageDir:(NSString *)storageDir
-     allowPrivateNetworks:(BOOL)allowPrivateNetworks
-         specifierChainId:(NSNumber *)specifierChainId
-                  resolve:(RCTPromiseResolveBlock)resolve
-                   reject:(RCTPromiseRejectBlock)reject)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromAddress:(double)workerId initJson:(NSString *)initJson)
 {
-  [_bridge createFromAddress:(NSInteger)workerId
-                     address:address
-                  configJson:configJson
-                  storageDir:storageDir
-        allowPrivateNetworks:allowPrivateNetworks
-            specifierChainId:specifierChainId
-                     resolve:Resolver(resolve)
-                      reject:Rejecter(reject)];
+  return [_bridge createFromAddress:(NSInteger)workerId initJson:initJson];
 }
 
-RCT_EXPORT_METHOD(createFromBundle:(double)workerId
-            bundleBase64:(NSString *)bundleBase64
-              configJson:(NSString *)configJson
-              storageDir:(NSString *)storageDir
-    allowPrivateNetworks:(BOOL)allowPrivateNetworks
-                 resolve:(RCTPromiseResolveBlock)resolve
-                  reject:(RCTPromiseRejectBlock)reject)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromBundle:(double)workerId
+                                    bundleBase64:(NSString *)bundleBase64
+                                    settingsJson:(NSString *)settingsJson)
 {
-  [_bridge createFromBundle:(NSInteger)workerId
-               bundleBase64:bundleBase64
-                 configJson:configJson
-                 storageDir:storageDir
-       allowPrivateNetworks:allowPrivateNetworks
-                    resolve:Resolver(resolve)
-                     reject:Rejecter(reject)];
+  return [_bridge createFromBundle:(NSInteger)workerId bundleBase64:bundleBase64 settingsJson:settingsJson];
+}
+
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createReplacing:(double)workerId
+                                    initJson:(NSString *)initJson
+                                    bundleBase64:(NSString *)bundleBase64)
+{
+  return [_bridge createReplacing:(NSInteger)workerId initJson:initJson bundleBase64:bundleBase64];
+}
+
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createPool:(double)poolId
+                                    initJson:(NSString *)initJson
+                                    bundleBase64:(NSString *)bundleBase64)
+{
+  return [_bridge createPool:(NSInteger)poolId initJson:initJson bundleBase64:bundleBase64];
+}
+
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, poolGroup:(double)poolId
+                                    workerId:(double)workerId
+                                    groupJson:(NSString *)groupJson)
+{
+  return [_bridge poolGroup:(NSInteger)poolId workerId:(NSInteger)workerId groupJson:groupJson];
+}
+
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, closePool:(double)poolId)
+{
+  return [_bridge closePool:(NSInteger)poolId];
 }
 
 RCT_EXPORT_METHOD(ready:(double)workerId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
@@ -149,9 +145,9 @@ RCT_EXPORT_METHOD(cancel:(double)callId)
   [_bridge cancel:(NSInteger)callId];
 }
 
-RCT_EXPORT_METHOD(close:(double)workerId)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, close:(double)workerId)
 {
-  [_bridge close:(NSInteger)workerId];
+  return [_bridge close:(NSInteger)workerId];
 }
 
 RCT_EXPORT_METHOD(respondProvider:(double)workerId requestId:(double)requestId responseJson:(NSString *)responseJson)

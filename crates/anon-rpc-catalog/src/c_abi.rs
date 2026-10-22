@@ -22,6 +22,11 @@ pub enum CallShape {
     SpecifierCreate,
     /// Bundle bytes and JSON in; a new handle out.
     BundleCreate,
+    /// Bundle bytes and JSON in; a new handle and, for a specifier start, a
+    /// provider handle out.
+    StartCreate,
+    /// A handle and JSON in; a new handle out.
+    HandleCreate,
     /// A worker handle in; a new operation handle out.
     WorkerOperation,
     /// A provider handle in; a new operation handle out.
@@ -79,6 +84,7 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_worker_tor", JsonCreate, CreatesHandles),
         export("anon_rpc_worker_new", SpecifierCreate, CreatesHandles),
         export("anon_rpc_worker_from_bundle", BundleCreate, CreatesHandles),
+        export("anon_rpc_worker_replacing", StartCreate, CreatesHandles),
         export("anon_rpc_worker_ready", WorkerOperation, CreatesHandles),
         export(
             "anon_rpc_worker_accept_log",
@@ -107,6 +113,10 @@ const EXPORTS: &[CAbiExport] = {
             CreatesHandles,
         ),
         export("anon_rpc_http_provider_free", Handle, FreesHandle),
+        export("anon_rpc_pool_new", StartCreate, CreatesHandles),
+        export("anon_rpc_pool_group", HandleCreate, CreatesHandles),
+        export("anon_rpc_pool_close", Handle, Borrows),
+        export("anon_rpc_pool_free", Handle, FreesHandle),
         export("anon_rpc_buffer_free", Buffer, FreesBuffer),
     ]
 };

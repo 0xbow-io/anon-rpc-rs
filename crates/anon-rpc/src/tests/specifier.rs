@@ -320,6 +320,62 @@ async fn refuses_a_chain_id_that_is_not_a_quantity() {
 }
 
 #[tokio::test]
+async fn refuses_a_specifier_that_pins_another_hash_before_fetching() {
+    let (url, hits) = resolver(StatusCode::OK, PASSTHROUGH.as_bytes()).await;
+    let chain = Arc::new(Chain {
+        hash: keccak256(PASSTHROUGH.as_bytes()),
+        resolvers: vec![url],
+    });
+    let start = |expected: [u8; 32]| {
+        let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), chain.clone());
+        init.expected_worker_hash = Some(expected);
+        init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
+        AnonRpcWorker::new(init)
+    };
+
+    let error = promptly(start([0xab; 32]).ready()).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::ProtocolError);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the specifier pins bundle 0x{}, but this host expects 0x{}",
+            to_hex(&keccak256(PASSTHROUGH.as_bytes())),
+            "ab".repeat(32)
+        )
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "no bundle is fetched");
+
+    promptly(start(keccak256(PASSTHROUGH.as_bytes())).ready())
+        .await
+        .unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn parses_a_worker_hash_in_either_case_and_refuses_anything_else() {
+    let hash = [0xab; 32];
+    assert_eq!(
+        specifier::parse_hash(&format!("0x{}", "ab".repeat(32))),
+        Some(hash)
+    );
+    assert_eq!(
+        specifier::parse_hash(&format!("0x{}", "AB".repeat(32))),
+        Some(hash)
+    );
+    for text in [
+        String::new(),
+        "0x".to_owned(),
+        "ab".repeat(32),
+        format!("0x{}", "ab".repeat(31)),
+        format!("0x{}", "ab".repeat(33)),
+        format!("0x{}", "zz".repeat(32)),
+        format!("0X{}", "ab".repeat(32)),
+    ] {
+        assert_eq!(specifier::parse_hash(&text), None, "{text}");
+    }
+}
+
+#[tokio::test]
 async fn caps_the_bundle_size() {
     let (url, _) = resolver(StatusCode::OK, b"0123456789abcdef!").await;
     let specifier = Specifier {

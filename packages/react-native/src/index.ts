@@ -10,7 +10,8 @@ export type {
   TorConfig,
   Value,
   WorkerInit,
+  WorkerStart,
 } from "./AnonRpcWorker";
 export { ErrorCode } from "./error-code.g";
-export { ReplacingWorker } from "./ReplacingWorker";
-export type { ReplaceableWorker, ReplacingWorkerOptions } from "./ReplacingWorker";
+export { ReplacingWorker, WorkerPool } from "./ReplacingWorker";
+export type { ReplacingWorkerOptions, WorkerGroup, WorkerPoolOptions } from "./ReplacingWorker";

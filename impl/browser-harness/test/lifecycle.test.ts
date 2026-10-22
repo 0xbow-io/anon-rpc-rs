@@ -5,10 +5,11 @@
 // small fakes that record what the harness does to them. The browser-level
 // half (real iframes, real workers, real fetch) is test/lifecycle.browser.mjs.
 
-import { test as nodeTest } from "node:test";
+import { beforeEach, test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
+import { clearBootCache } from "../src/host/boot-cache.js";
 import { fetchAndVerifyBundle, toHex } from "../src/host/specifier.js";
 import { fetchBundleOverKps } from "../src/host/kps-http.js";
 import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
@@ -17,6 +18,9 @@ import type { RpcProvider } from "../src/spec-types.js";
 
 // A lifecycle bug usually shows up as a hang, so every case has a deadline.
 const test = (name: string, fn: () => Promise<void>) => nodeTest(name, { timeout: 5000 }, fn);
+
+// Each case fetches its bundle afresh: a page keeps a verified one for good.
+beforeEach(() => clearBootCache());
 
 /* --- specifier fixtures --------------------------------------------------- */
 
@@ -150,7 +154,10 @@ function installDom() {
         posted: [],
         contentWindow: {
           postMessage(data, _origin, transfer = []) {
-            frame.posted.push({ data, transfer });
+            // As postMessage does: the frame gets a clone, and a transferred
+            // buffer is detached on the sender's side.
+            const buffers = transfer.filter((t) => t instanceof ArrayBuffer);
+            frame.posted.push({ data: structuredClone(data, { transfer: buffers }), transfer });
           },
         },
         setAttribute(name, value) {
@@ -597,5 +604,260 @@ test("the KPS bridge closes a connection or stream that arrives after it is disp
   } finally {
     ch.port1.close();
     ch.port2.close();
+  }
+});
+
+/* --- boot work shared between workers -------------------------------------- */
+
+/** Resolves once the fake document holds `n` frames. */
+async function framesReach(dom: ReturnType<typeof installDom>, n: number): Promise<void> {
+  for (let i = 0; i < 50 && dom.frames.length < n; i++) await settle();
+  assert.equal(dom.frames.length, n);
+}
+
+test("workers booting together through one provider read the specifier and fetch the bundle once", async () => {
+  const dom = installDom();
+  const { provider, reads } = specProvider(["https://a.example/w.js"]);
+  const fetched: string[] = [];
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const workers = [1, 2, 3].map(() => new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } }));
+      await framesReach(dom, 3);
+      assert.equal(reads.length, 2, "one workerHash() and one workerResolvers() read");
+      assert.deepEqual(fetched, ["https://a.example/w.js"]);
+      // A worker started later reuses both.
+      const late = new AnonRpcWorker({ address: ADDRESS.toUpperCase().replace("0X", "0x"), preExisting: { rpcProvider: provider } });
+      await framesReach(dom, 4);
+      assert.equal(reads.length, 2);
+      assert.equal(fetched.length, 1);
+      for (const w of [...workers, late]) w.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("each frame gets a transferred copy of the bundle, and the page keeps its own", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      // The second worker boots from the page's kept bundle.
+      const booted = [await bootedWorker(dom), await bootedWorker(dom)];
+      for (const { frame } of booted) {
+        const init = frame.posted[0] as { data: { bundleBytes: Uint8Array }; transfer: unknown[] };
+        assert.deepEqual(init.data.bundleBytes, BUNDLE, "every worker gets the whole bundle");
+        assert.equal(init.transfer.filter((t) => t instanceof ArrayBuffer).length, 1, "the bundle's buffer is transferred");
+      }
+      for (const { worker } of booted) worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("closing one of two booting workers leaves their shared read to the other", async () => {
+  const dom = installDom();
+  const held = deferred();
+  const { provider, reads } = specProvider(["https://a.example/w.js"], (data) =>
+    data === SEL_WORKER_HASH ? held.promise : Promise.resolve(),
+  );
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await settle();
+      a.close();
+      await assert.rejects(a.ready, /worker closed/);
+      held.resolve();
+      await framesReach(dom, 1);
+      assert.equal(reads.length, 2, "the read continued for the worker still booting");
+      b.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("closing every worker waiting on a shared read stops it before the next read", async () => {
+  const dom = installDom();
+  const held = deferred();
+  const { provider, reads } = specProvider(["https://a.example/w.js"], (data) =>
+    data === SEL_WORKER_HASH ? held.promise : Promise.resolve(),
+  );
+  try {
+    const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+    await settle();
+    a.close();
+    b.close();
+    held.resolve();
+    await settle();
+    assert.deepEqual(reads, [SEL_WORKER_HASH], "no workerResolvers() read once every waiter closed");
+    assert.equal(dom.frames.length, 0);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a failed boot read is not kept: the next worker reads again", async () => {
+  const dom = installDom();
+  let fail = true;
+  const { provider, reads } = specProvider(["https://a.example/w.js"], async () => {
+    if (fail) throw new Error("provider unavailable");
+  });
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const first = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await assert.rejects(first.ready, /provider unavailable/);
+      fail = false;
+      const second = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: provider } });
+      await framesReach(dom, 1);
+      assert.equal(reads.length, 3, "the failed read, then both reads again");
+      assert.deepEqual(reads.slice(0, 2), [SEL_WORKER_HASH, SEL_WORKER_HASH]);
+      second.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("another provider reads the specifier itself but reuses the verified bundle", async () => {
+  const dom = installDom();
+  const one = specProvider(["https://a.example/w.js"]);
+  const two = specProvider(["https://b.example/w.js"]);
+  const fetched: string[] = [];
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const a = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: one.provider } });
+      await framesReach(dom, 1);
+      const b = new AnonRpcWorker({ address: ADDRESS, preExisting: { rpcProvider: two.provider } });
+      await framesReach(dom, 2);
+      assert.equal(one.reads.length, 2);
+      assert.equal(two.reads.length, 2);
+      assert.deepEqual(fetched, ["https://a.example/w.js"], "bytes matching the hash are not fetched again");
+      a.close();
+      b.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a cached chain check never stands in for another value's validation", async () => {
+  const methods: string[] = [];
+  const provider: RpcProvider = {
+    async request({ method }) {
+      methods.push(method);
+      if (method === "eth_chainId") return "0x1";
+      throw new Error("stop after the chain check");
+    },
+  };
+  const first = new AnonRpcWorker({ address: ADDRESS, specifierChainId: 1, preExisting: { rpcProvider: provider } });
+  await assert.rejects(first.ready, /stop after the chain check/);
+  const second = new AnonRpcWorker({
+    address: ADDRESS,
+    specifierChainId: "1" as unknown as number,
+    preExisting: { rpcProvider: provider },
+  });
+  await assert.rejects(second.ready, { name: "TypeError", code: "unsupported" });
+  const boxed = new AnonRpcWorker({
+    address: ADDRESS,
+    specifierChainId: new Number(1) as unknown as number,
+    preExisting: { rpcProvider: provider },
+  });
+  await assert.rejects(boxed.ready, { name: "TypeError", code: "unsupported" });
+  assert.deepEqual(methods, ["eth_chainId", "eth_call"], "the first worker's check was not repeated");
+});
+
+/* --- the host's storage boundary -------------------------------------------- */
+
+test("the host refuses storage keys and prefixes that are not strings (§11)", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const value = new Uint8Array([1]);
+      for (const [method, args] of [
+        ["storage.set", { key: 1, value }],
+        ["storage.set", { key: ["a"], value }],
+        ["storage.get", { key: 1 }],
+        ["storage.has", { key: null }],
+        ["storage.delete", { key: 1 }],
+        ["storage.list", { prefix: 1 }],
+        ["storage.clear", { prefix: ["a"] }],
+      ] as const) {
+        await assert.rejects(within(workerSide.call(method, args)), /storage (keys are|prefix is a) string/, method);
+      }
+      await within(workerSide.call("storage.set", { key: "k", value }));
+      assert.deepEqual(await within(workerSide.call("storage.list", {})), ["k"]);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+/* --- the host's pinned bundle hash ------------------------------------------ */
+
+test("a worker boots when the specifier pins the expected hash, in either case", async () => {
+  const dom = installDom();
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({
+        address: ADDRESS,
+        expectedWorkerHash: HASH.toUpperCase().replace("0X", "0x"),
+        preExisting: { rpcProvider: provider },
+      });
+      await framesReach(dom, 1);
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a worker whose specifier pins another hash fails before any bundle is fetched", async () => {
+  const dom = installDom();
+  const { provider } = specProvider(["https://a.example/w.js"]);
+  const fetched: string[] = [];
+  const other = "0x" + "ab".repeat(32);
+  try {
+    await withFetch((async (url: string) => {
+      fetched.push(url);
+      return new Response(BUNDLE);
+    }) as typeof fetch, async () => {
+      const worker = new AnonRpcWorker({ address: ADDRESS, expectedWorkerHash: other, preExisting: { rpcProvider: provider } });
+      await assert.rejects(worker.ready, {
+        name: "WorkerHashMismatchError",
+        code: "protocol-error",
+        expectedWorkerHash: other,
+        actualWorkerHash: HASH,
+      });
+      assert.deepEqual(fetched, []);
+      assert.equal(dom.frames.length, 0);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("an expected hash that is not 0x and 64 hex digits fails before anything is read", async () => {
+  const dom = installDom();
+  try {
+    for (const expectedWorkerHash of ["", "0x1234", HASH.slice(2), "0x" + "zz".repeat(32), 7 as unknown as string]) {
+      const { provider, reads } = specProvider(["https://a.example/w.js"]);
+      const worker = new AnonRpcWorker({ address: ADDRESS, expectedWorkerHash, preExisting: { rpcProvider: provider } });
+      await assert.rejects(worker.ready, { name: "TypeError", code: "unsupported" });
+      assert.deepEqual(reads, [], String(expectedWorkerHash));
+    }
+  } finally {
+    dom.restore();
   }
 });

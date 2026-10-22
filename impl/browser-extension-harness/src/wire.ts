@@ -130,6 +130,8 @@ export type WireRequest = {
   method?: string;
   headers?: [string, string][];
   redirect?: RequestRedirect;
+  /** Worker-defined fields (§9.3), as one encoded plain object. */
+  fields?: WireConfig;
 };
 
 /** service worker → offscreen document */
@@ -141,6 +143,8 @@ export type ToOffscreen =
       iframeUrl: string;
       /** WorkerInit.specifierChainId: checked against the provider, which is on the far side. */
       specifierChainId?: number;
+      /** WorkerInit.expectedWorkerHash: checked against the specifier the far side reads. */
+      expectedWorkerHash?: string;
       /**
        * Reuse an already-booted worker for the same address+config if the
        * offscreen document still has one. False re-boots from scratch, which
@@ -160,9 +164,15 @@ export type ToOffscreen =
 /** offscreen document → service worker */
 export type FromOffscreen =
   | { t: "ready" }
-  // `chain` carries a SpecifierChainError's fields, so the service worker can
-  // rebuild the class the in-page mode would have thrown.
-  | { t: "failed"; error: WireError; chain?: { expected: number; actual: string } }
+  // `chain` and `pin` carry a SpecifierChainError's and a
+  // WorkerHashMismatchError's fields, so the service worker can rebuild the
+  // class the in-page mode would have thrown.
+  | {
+      t: "failed";
+      error: WireError;
+      chain?: { expected: number; actual: string };
+      pin?: { expected: string; actual: string };
+    }
   | {
       t: "response";
       callId: number;

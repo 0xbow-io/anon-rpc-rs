@@ -13,8 +13,8 @@
   "dependencies": {
     "@0xbow/anon-rpc-rs-browser-harness": "*",
     "@noble/hashes": "^2.4.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "vocs": "^2.10.0",
     "waku": "1.0.0-rc.1"
   },

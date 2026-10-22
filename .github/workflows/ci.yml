@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
@@ -85,6 +85,20 @@ jobs:
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
+  # RustSec advisories against Cargo.lock. .cargo/audit.toml records the
+  # exception this repository accepts, and why.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: taiki-e/install-action@v2.87.21
+        with:
+          tool: cargo-audit@0.22.1
+
+      - run: cargo audit
+
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
   # impl/ type and protocol copies, the worker fixtures and their manifest,
@@ -100,7 +114,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: impl/package-lock.json
 

@@ -299,6 +299,38 @@ class WorkerHostTest {
     }
 
     @Test
+    fun deliversWorkerDefinedFields() = runBlocking<Unit> {
+        val echo = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              for (;;) {
+                const call = await anonRpcWorker.acceptCall();
+                const i = call.requestInit;
+                const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+                call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
+              }
+            })();
+        """.trimIndent().toByteArray()
+        val worker = worker(echo)
+        val fields = listOf(
+            "isolationKey" to AnonRpcValue.Text("account-1"),
+            "bytes" to AnonRpcValue.Bytes(byteArrayOf(1, 2)),
+            "method" to AnonRpcValue.Text("PUT"),
+            "mode" to AnonRpcValue.Text("cors"),
+        )
+        val response = worker.fetch(AnonRpcRequest("http://x.invalid/", fields = fields))
+        val json = JSONObject(response.body.bytes().decodeToString())
+        assertEquals("account-1", json.getString("key"))
+        assertEquals("[1,2]", json.getJSONArray("bytes").toString())
+        assertEquals("GET", json.getString("method"))
+        assertEquals(false, json.getBoolean("mode"))
+
+        assertCode(ErrorCode.UNSUPPORTED) {
+            worker.fetch(AnonRpcRequest("http://x.invalid/", fields = listOf("n" to AnonRpcValue.Number(Double.NaN))))
+        }
+    }
+
+    @Test
     fun aRejectedCallKeepsItsWorkerCode() = runBlocking<Unit> {
         val failing = """
             (async () => {
@@ -377,6 +409,14 @@ class WorkerHostTest {
     }
 
     @Test
+    fun aMalformedExpectedWorkerHashIsUnsupported() = runBlocking<Unit> {
+        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
+        assertCode(ErrorCode.UNSUPPORTED) {
+            AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), expectedWorkerHash = "0x1234")
+        }
+    }
+
+    @Test
     fun specifierChainIdRefusesAProviderOnAnotherChain() = runBlocking<Unit> {
         val methods = java.util.Collections.synchronizedList(mutableListOf<String>())
         val mainnet = RpcProvider { method, _ ->
@@ -433,6 +473,111 @@ class WorkerHostTest {
                 withContext(Dispatchers.IO) { RpcProvider.url(server.url()).request("eth_call", "[]") }
             }
         }
+    }
+
+    private fun passthroughStart() =
+        AnonRpcWorker.Start.Bundle(fixture("passthrough-worker.js"), folder.newFolder(), allowPrivateNetworks = true)
+
+    /** A server that answers every request `ok`. */
+    private fun okServer() = LocalServer { socket ->
+        socket.readHead()
+        socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+    }
+
+    private suspend fun AnonRpcWorker.text(url: String) = fetch(AnonRpcRequest(url)).body.bytes().decodeToString()
+
+    @Test
+    fun aReplacingWorkerAnswersAfterAFailedCall() = runBlocking<Unit> {
+        val worker = AnonRpcWorker.replacing(passthroughStart(), callTimeoutMillis = 5_000)
+        // Nothing listens on port 1, so the first call fails; the crate's tests cover replacement.
+        try {
+            worker.text("http://127.0.0.1:1/")
+            fail("expected the call to fail")
+        } catch (_: AnonRpcException) {
+        }
+        okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+        assertCode(ErrorCode.UNSUPPORTED) { worker.acceptLog() }
+        worker.close()
+    }
+
+    @Test
+    fun aReplacingSpecifierWorkerReadsThroughItsProvider() = runBlocking<Unit> {
+        val bundle = fixture("passthrough-worker.js")
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${bundle.size}\r\n\r\n")
+            socket.getOutputStream().write(bundle)
+        }.use { resolver ->
+            val provider = RpcProvider { _, params ->
+                val call = JSONArray(params).getJSONObject(0)
+                val result = if (call.getString("data") == "0x3898587d") PASSTHROUGH_HASH else abiStrings(listOf(resolver.url("/w.js")))
+                "\"$result\""
+            }
+            val start = AnonRpcWorker.Start.Specifier(ADDRESS, provider, folder.newFolder(), allowPrivateNetworks = true)
+            val worker = AnonRpcWorker.replacing(start)
+            worker.ready()
+            okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+            worker.close()
+        }
+    }
+
+    @Test
+    fun aPoolGivesEachKeyOneGroupAndClosesThemAll() = runBlocking<Unit> {
+        val pool = WorkerPool(passthroughStart(), maxWorkers = 1)
+        okServer().use { server ->
+            assertEquals("ok", pool.group("a").text(server.url()))
+            // Another worker for the key serves the same group; with a budget
+            // of one, another group's worker would wait.
+            val again = pool.group("a", idleCloseMillis = 60_000)
+            assertEquals("ok", again.text(server.url()))
+            pool.close()
+            assertCode(ErrorCode.CLOSED) { again.text(server.url()) }
+            assertCode(ErrorCode.CLOSED) { pool.group("b") }
+        }
+    }
+
+    @Test
+    fun aPoolRefusesABudgetItCannotKeep() = runBlocking<Unit> {
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 0) }
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 1, spare = 2) }
+        assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 1, idleCloseMillis = -1) }
+    }
+
+    @Test
+    fun aBundleDocumentStartsAWorker() = runBlocking<Unit> {
+        val settings = WorkerSettings(storageDir = folder.newFolder().path, allowPrivateNetworks = true)
+        val worker = AnonRpcWorker.bundle(settings, fixture("passthrough-worker.js"))
+        worker.ready()
+        okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+        worker.close()
+    }
+
+    @Test
+    fun aSpecifierDocumentStartsAWorker() = runBlocking<Unit> {
+        val bundle = fixture("passthrough-worker.js")
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${bundle.size}\r\n\r\n")
+            socket.getOutputStream().write(bundle)
+        }.use { resolver ->
+            val provider = RpcProvider { _, params ->
+                val call = JSONArray(params).getJSONObject(0)
+                val result = if (call.getString("data") == "0x3898587d") PASSTHROUGH_HASH else abiStrings(listOf(resolver.url("/w.js")))
+                "\"$result\""
+            }
+            val init = SpecifierInit(ADDRESS, storageDir = folder.newFolder().path, allowPrivateNetworks = true)
+            val worker = AnonRpcWorker.specifier(init, provider)
+            worker.ready()
+            okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+            worker.close()
+        }
+    }
+
+    @Test
+    fun aSpecifierDocumentWithChainIdZeroIsUnsupported() = runBlocking<Unit> {
+        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
+        val init = SpecifierInit(ADDRESS, specifierChainId = 0, storageDir = folder.newFolder().path)
+        assertCode(ErrorCode.UNSUPPORTED) { AnonRpcWorker.specifier(init, mainnet) }
     }
 
     companion object {

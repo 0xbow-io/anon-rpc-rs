@@ -80,6 +80,29 @@ impl Body {
         }
     }
 
+    /// This body, keeping `guard` until it has been read to its end, has
+    /// failed, or is dropped. A whole buffer, or a body already at its end,
+    /// drops it at once. Once the end is read, the body reads as ended
+    /// whatever then happens to the connection it came on.
+    pub(crate) fn holding<G: Send + Unpin + 'static>(self, guard: G) -> Self {
+        if matches!(self.kind, Kind::Full(_)) {
+            return self;
+        }
+        if http_body::Body::is_end_stream(&self) {
+            return Self::empty();
+        }
+        Self {
+            kind: Kind::Stream(
+                Holding {
+                    body: self,
+                    guard: Some(guard),
+                    ended: false,
+                }
+                .boxed_unsync(),
+            ),
+        }
+    }
+
     /// A copy of this body for a redirect to resend, or `None` for a stream.
     pub(crate) fn try_clone(&self) -> Option<Self> {
         match &self.kind {
@@ -174,5 +197,41 @@ impl http_body::Body for Body {
             Kind::Stream(body) => body.size_hint(),
             Kind::Incoming { body, .. } => body.size_hint(),
         }
+    }
+}
+
+/// A body that keeps a guard until it ends.
+struct Holding<G> {
+    body: Body,
+    guard: Option<G>,
+    ended: bool,
+}
+
+impl<G: Unpin> http_body::Body for Holding<G> {
+    type Data = Bytes;
+    type Error = Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+        let this = self.get_mut();
+        if this.ended {
+            return Poll::Ready(None);
+        }
+        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
+        if !matches!(frame, Some(Ok(_))) || this.body.is_end_stream() {
+            this.ended = true;
+            this.guard = None;
+        }
+        Poll::Ready(frame)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.ended || self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
     }
 }

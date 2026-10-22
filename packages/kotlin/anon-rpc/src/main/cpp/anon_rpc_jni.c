@@ -100,6 +100,23 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerFromBundle(JNIEnv *en
     return status;
 }
 
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerReplacing(JNIEnv *env, jobject self, jbyteArray bundle, jbyteArray json, jlongArray out, jobjectArray error) {
+    jsize bundle_len = length(env, bundle);
+    uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);
+    jsize json_len = length(env, json);
+    uint8_t *json_bytes = copy(env, json, 0, json_len);
+    uint64_t handle = 0;
+    uint64_t provider = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_worker_replacing(bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &provider, &failure);
+    free(bundle_bytes);
+    free(json_bytes);
+    put_handle(env, out, 0, handle);
+    put_handle(env, out, 1, provider);
+    store(env, error, failure);
+    return status;
+}
+
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerReady(JNIEnv *env, jobject self, jlong worker, jlongArray out) {
     uint64_t operation = 0;
     AnonRpcStatus status = anon_rpc_worker_ready((uint64_t)worker, &operation);
@@ -242,4 +259,41 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_httpProviderRequest(JNIEnv 
 
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_httpProviderFree(JNIEnv *env, jobject self, jlong http_provider) {
     return anon_rpc_http_provider_free((uint64_t)http_provider);
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_poolNew(JNIEnv *env, jobject self, jbyteArray bundle, jbyteArray json, jlongArray out, jobjectArray error) {
+    jsize bundle_len = length(env, bundle);
+    uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);
+    jsize json_len = length(env, json);
+    uint8_t *json_bytes = copy(env, json, 0, json_len);
+    uint64_t handle = 0;
+    uint64_t provider = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_pool_new(bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &provider, &failure);
+    free(bundle_bytes);
+    free(json_bytes);
+    put_handle(env, out, 0, handle);
+    put_handle(env, out, 1, provider);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_poolGroup(JNIEnv *env, jobject self, jlong pool, jbyteArray json, jlongArray out, jobjectArray error) {
+    jsize json_len = length(env, json);
+    uint8_t *json_bytes = copy(env, json, 0, json_len);
+    uint64_t created = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_pool_group((uint64_t)pool, json_bytes, (size_t)json_len, &created, &failure);
+    free(json_bytes);
+    put_handle(env, out, 0, created);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_poolClose(JNIEnv *env, jobject self, jlong pool) {
+    return anon_rpc_pool_close((uint64_t)pool);
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_poolFree(JNIEnv *env, jobject self, jlong pool) {
+    return anon_rpc_pool_free((uint64_t)pool);
 }

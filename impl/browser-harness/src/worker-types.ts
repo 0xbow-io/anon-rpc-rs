@@ -49,6 +49,10 @@ export type AnonRequestInit = {
   body?: ByteBody;
   redirect?: "follow" | "manual" | "error";
   signal?: AbortSignal;
+  // Worker-defined fields (§9.3): further members whose names and meanings
+  // the worker defines. Each holds null, a boolean, a finite number, a
+  // string, a Uint8Array, or an array or plain object of these.
+  [field: string]: unknown;
 };
 
 export type AnonFetchResponse = {

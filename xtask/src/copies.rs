@@ -7,6 +7,7 @@ use anon_rpc_catalog::ERROR_CODES;
 
 const WORKER_TYPES: &str = "impl/browser-harness/src/worker-types.ts";
 const PROTOCOL_WIRE: &str = "impl/browser-harness/src/protocol-wire.ts";
+const WORKER_FIELDS: &str = "impl/browser-harness/src/host/worker-fields.ts";
 
 /// Each copy and the canonical source it copies.
 pub const COPIES: &[(&str, &str)] = &[
@@ -16,6 +17,12 @@ pub const COPIES: &[(&str, &str)] = &[
         "impl/browser-extension-harness/src/protocol-wire.ts",
         PROTOCOL_WIRE,
     ),
+    (
+        "impl/browser-extension-harness/src/worker-fields.ts",
+        WORKER_FIELDS,
+    ),
+    ("packages/node/src/worker-fields.ts", WORKER_FIELDS),
+    ("packages/react-native/src/worker-fields.ts", WORKER_FIELDS),
 ];
 
 /// The repository's licence, which each package below carries unchanged.
@@ -71,6 +78,46 @@ pub fn check_error_codes(root: &Path) -> Result<(), String> {
     } else {
         Err(format!(
             "{WORKER_TYPES}: KpsErrorCode lists {listed:?}, but ERROR_CODES has {codes:?}"
+        ))
+    }
+}
+
+/// The Rust worker host's list of the Fetch standard's `RequestInit` members,
+/// which never cross as worker-defined fields (SPEC §9.3).
+const RUST_FETCH_MEMBERS: &str = "crates/anon-rpc/src/fetch.rs";
+
+/// Check that the browser harness and the Rust worker host withhold the same
+/// `RequestInit` members from worker-defined fields.
+pub fn check_fetch_members(root: &Path) -> Result<(), String> {
+    let quoted = |path: &str, start: &str, end: &str| -> Result<BTreeSet<String>, String> {
+        let source =
+            fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
+        let list = source
+            .split_once(start)
+            .and_then(|(_, rest)| rest.split_once(end))
+            .map(|(list, _)| list)
+            .ok_or_else(|| format!("{path} declares no FETCH_MEMBERS list"))?;
+        Ok(list
+            .split(',')
+            .map(|member| member.trim().trim_matches('"').to_owned())
+            .filter(|member| !member.is_empty())
+            .collect())
+    };
+    let browser = quoted(
+        WORKER_FIELDS,
+        "const FETCH_MEMBERS: ReadonlySet<string> = new Set([",
+        "]);",
+    )?;
+    let rust = quoted(
+        RUST_FETCH_MEMBERS,
+        "const FETCH_MEMBERS: &[&str] = &[",
+        "];",
+    )?;
+    if browser == rust {
+        Ok(())
+    } else {
+        Err(format!(
+            "{WORKER_FIELDS} withholds {browser:?}, but {RUST_FETCH_MEMBERS} withholds {rust:?}"
         ))
     }
 }

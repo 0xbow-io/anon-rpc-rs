@@ -19,7 +19,7 @@ To use the harness, read on.
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz'
 ```
 
 Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
@@ -27,7 +27,7 @@ Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.5.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
   }
 }
 ```
@@ -170,6 +170,16 @@ Practical notes:
   first, failing with a `SpecifierChainError` instead of reading the
   address on the wrong chain. The native packages take the same
   `specifierChainId` and fail `ready` with `protocol-error`.
+- A specifier's owner can change the code it pins. To run only the bundle
+  you have reviewed, set `expectedWorkerHash` to its hash: the harness
+  compares it with `workerHash()` before fetching anything and fails with a
+  `WorkerHashMismatchError` (`protocol-error` in the native packages) when
+  they differ.
+- Workers of one specifier in one page share their boot: the chain check
+  and the specifier reads are made once per `rpcProvider` object, and the
+  verified bundle once per hash, for the life of the page. A failed read is
+  not kept. A worker started later sees a changed specifier only through a
+  new provider object or after a reload.
 
 ## Networks and runtimes
 
@@ -180,15 +190,11 @@ needs are met; the harness does not adapt one to a runtime that lacks them.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
 | tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
-| Nym | Nym mixnet | mainnet | none required; `dnsTimeoutMs` recommended | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
 
-Nym takes no required config, but pass `{ dnsTimeoutMs: 20000 }`. Nym
-resolves each new host with DNS-over-HTTPS through the mixnet, and its 8 s
-default per resolver, which also has to cover the TLS handshake to that
-resolver, ran out on Android Chrome: the first call to a host failed in 3 of
-5 loads, and in none with 20 s. Two more Nym behaviours need handling in
-your app:
+Nym takes no required config. Two Nym behaviours need handling in your
+app:
 
 - The first call to each new host is slow. It resolves the name, then opens
   TCP and TLS across the mixnet, which took 16 to 35 s per host on Android
@@ -202,6 +208,22 @@ your app:
   (see
   [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
   in the browser harness README).
+- Each worker is a separate client with its own memory, CPU, and route. On
+  an Android Chrome emulator each added 120 to 250 MB, and each Nym worker's
+  cover traffic took about a quarter of the 4-vCPU device even when idle, so
+  four left no headroom for first calls. `WorkerPool` keeps one worker per
+  isolation group within a budget you set; for Nym on phones, start from a
+  `maxWorkers` of half `navigator.hardwareConcurrency` (at least 1) and an
+  `idleCloseMs` of 60 to 120 s (see
+  [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
+- A worker can keep identities apart inside itself when it defines an
+  isolation key: pass `isolationKey` in `fetch`'s `init` (SPEC §9.3), one key
+  per identity, such as an account or an operation with its receipt polls.
+  The native `tor()` worker reads it, and calls with different keys never
+  share a circuit or a connection. The tor-js bundle pinned today (0.4.3)
+  does not read it, so on the web keep each identity in its own group until
+  the pinned bundle does. A worker that does not define the key ignores it,
+  so pass it only to a worker whose bundle hash you require.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the
