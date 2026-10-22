@@ -31,19 +31,25 @@ public final class AnonRpcWorker: Sendable {
     /// Start a worker over a native Tor client and begin bootstrapping in the
     /// background. Returns at once.
     public static func tor(config: TorConfig = .default) -> AnonRpcWorker {
+        do {
+            return try tor(wire: Start.tor(config).wire().0.tor!)
+        } catch {
+            preconditionFailure("anon_rpc_worker_tor: \(error)")
+        }
+    }
+
+    /// `tor(config:)` from its wire document. Directories it leaves out are
+    /// this device's.
+    @_spi(AnonRpcWire) public static func tor(wire document: TorInit) throws -> AnonRpcWorker {
         precondition(
             anon_rpc_abi_version() == UInt32(ANON_RPC_ABI_VERSION),
             "AnonRpcC.xcframework does not match the AnonRpc sources; rebuild it"
         )
+        let json = try WorkerStart(tor: document).withDeviceDefaults().tor!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
-        let json = try! Start.tor(config).wire().0.tor!.wire()
         let status = withBytes(of: json) { anon_rpc_worker_tor($0, $1, &worker, &error) }
-        do {
-            try check(status, error)
-        } catch {
-            preconditionFailure("anon_rpc_worker_tor: \(error)")
-        }
+        try check(status, error)
         return AnonRpcWorker(handle: worker)
     }
 
@@ -78,7 +84,14 @@ public final class AnonRpcWorker: Sendable {
             address: address, config: config, rpcProvider: rpcProvider,
             specifierChainId: specifierChainId, expectedWorkerHash: expectedWorkerHash,
             storageDirectory: storageDirectory, allowPrivateNetworks: allowPrivateNetworks)
-        let json = try start.wire().0.specifier!.wire()
+        try self.init(wire: start.wire().0.specifier!, rpcProvider: rpcProvider)
+    }
+
+    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`
+    /// from its wire document. A storage directory it leaves out is this
+    /// device's.
+    @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
+        let json = try WorkerStart(specifier: document).withDeviceDefaults().specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -102,7 +115,13 @@ public final class AnonRpcWorker: Sendable {
         let start = Start.bundle(
             bundle, config: config, storageDirectory: storageDirectory,
             allowPrivateNetworks: allowPrivateNetworks)
-        let json = try start.wire().0.bundle!.wire()
+        try self.init(wire: start.wire().0.bundle!, bundle: bundle)
+    }
+
+    /// `init(bundle:config:storageDirectory:allowPrivateNetworks:)` from its
+    /// wire document. A storage directory it leaves out is this device's.
+    @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
+        let json = try WorkerStart(bundle: settings).withDeviceDefaults().bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
         let status = withBytes(of: bundle) { bundle, bundleLength in
