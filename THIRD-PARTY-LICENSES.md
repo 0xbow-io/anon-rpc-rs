@@ -364,7 +364,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.45 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
-| rustls-webpki | 0.103.15 | ISC |
+| rustls-webpki | 0.103.16 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | safelog | 0.10.0 | MIT OR Apache-2.0 |
 | same-file | 1.0.6 | Unlicense OR MIT |
@@ -511,7 +511,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | want | 0.3.1 | MIT |
 | weak-table | 0.4.0 | MIT |
 | web-time-compat | 0.3.0 | MIT OR Apache-2.0 |
-| webpki-roots | 1.0.9 | CDLA-Permissive-2.0 |
+| webpki-roots | 1.0.10 | CDLA-Permissive-2.0 |
 | winapi | 0.3.9 | MIT OR Apache-2.0 |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
@@ -1859,7 +1859,7 @@ For these and/or other purposes and motivations, and without any expectation of 
 
 ### Community Data License Agreement Permissive 2.0 (CDLA-Permissive-2.0)
 
-Used by: webpki-roots 1.0.9.
+Used by: webpki-roots 1.0.10.
 
 ```text
 # Community Data License Agreement - Permissive - Version 2.0
@@ -2005,7 +2005,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### ISC License (ISC)
 
-Used by: rustls-webpki 0.103.15.
+Used by: rustls-webpki 0.103.16.
 
 ```text
 Except as otherwise noted, this project is licensed under the following
