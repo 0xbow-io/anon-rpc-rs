@@ -235,7 +235,11 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           // (§9.2) must answer the call too, or the service worker's fetch
           // never settles.
           try {
+            // Fields first, so that a member of §9.1 keeps its meaning; the
+            // in-page harness applies §9.3 to them again.
+            const fields = msg.request.fields === undefined ? {} : (decodeConfig(msg.request.fields) as object);
             const res = await worker.fetch(msg.url, {
+              ...fields,
               method: msg.request.method,
               headers: msg.request.headers,
               ...(body ? { body: body as BodyInit } : {}),

@@ -5,7 +5,7 @@ a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](../../SPEC.md)
-version **0.3.4**. (The package version is kept `>=` the implemented spec
+version **0.3.5**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
@@ -238,6 +238,27 @@ does not keep a group busy. A spare that fails to start frees its place
 without starting another until a group needs one. `pool.close()` closes every
 group and spare, and later calls fail with code `closed`. SPEC §5.2 defines
 its behaviour.
+
+### Pass options a worker defines
+
+A worker can define options of its own for each call. Pass them as further
+members of `fetch`'s `init`, and the worker receives them as members of its
+`requestInit` (SPEC §9.3):
+
+```ts
+await worker.fetch(rpcUrl, { method: "POST", body, isolationKey: account } as RequestInit);
+```
+
+Every member that is not a Fetch standard `RequestInit` member crosses when
+its value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or
+an array or plain object of these; it is copied when `fetch` is called and
+never logged. Other values (functions, class instances, `undefined`) stay
+behind, and the call is still sent. A `Request` passed as the input carries
+none; only `init` does. `ReplacingWorker` and every `WorkerPool` group pass
+them on. A worker that does not define a member ignores it, so pass one only
+to a worker whose bundle hash you require (`expectedWorkerHash`) and whose
+meaning for it you know. The tor-js bundle its specifier pins today (tor-js
+0.4.3) defines none, so its calls share circuits whatever `init` holds.
 
 ### Collect the worker's logs
 

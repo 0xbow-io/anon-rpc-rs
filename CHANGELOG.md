@@ -2,6 +2,10 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## 0.3.5 (2026-10-22)
+
+- §9.3: worker-defined fields. A host may pass `init` members this document does not define, and the harness delivers them to the worker as members of `requestInit`: every own member that is not a Fetch standard `RequestInit` member and whose value is a worker value (JSON or `Uint8Array`), never logged; any other value stays behind and the call is still sent. A host API without `init` takes them as a map beside the request. Harnesses dropped these members, so a worker-specific option such as an isolation key had no way to reach the worker; a header would reach the destination whenever a worker did not know it. Additive: a host that passes no such members, and a worker that defines none, are unaffected.
+
 ## 0.3.4 (2026-10-21)
 
 - §5.1, §5.2: `ReplacingWorker` and `WorkerPool`, an optional host-side API. A worker keeps the route it picks when it starts, and a route can carry nothing while the worker never fails, so a host needs a new worker to recover; `ReplacingWorker` replaces one by a stated route-health rule, and `WorkerPool` runs one per isolation group under a budget of live workers, with spares, idle close and a first-come-first-served wait at the cap. The harnesses offered both outside this document; specifying them holds the JavaScript and native implementations to one behaviour. Additive: a harness need not offer them.

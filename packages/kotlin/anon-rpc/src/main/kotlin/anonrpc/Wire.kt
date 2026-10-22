@@ -588,18 +588,24 @@ data class RequestHead(
     val headers: List<Pair<String, String>>? = null,
     /** The redirect mode; `follow` when absent. */
     val redirect: Redirect? = null,
+    /**
+     * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
+     * `requestInit`; none when absent.
+     */
+    val fields: AnonRpcValue? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun RequestHead.Companion.fromJson(json: Any?): RequestHead {
-    val o = Wire.obj(json, "RequestHead", setOf("method", "url", "headers", "redirect"))
+    val o = Wire.obj(json, "RequestHead", setOf("method", "url", "headers", "redirect", "fields"))
     return RequestHead(
         method = Wire.present(o, "method")?.let { Wire.string(it, "RequestHead") },
         url = Wire.string(Wire.required(o, "url", "RequestHead"), "RequestHead"),
         headers = Wire.present(o, "headers")?.let { Wire.pairs(it, "RequestHead") },
         redirect = Wire.present(o, "redirect")?.let { Redirect.fromJson(it) },
+        fields = Wire.present(o, "fields")?.let { AnonRpcValue.fromJson(it) },
     )
 }
 
@@ -609,6 +615,7 @@ fun RequestHead.toJson(): JSONObject = JSONObject().also { o ->
     o.put("url", url)
     headers?.let { o.put("headers", Wire.pairs(it)) }
     redirect?.let { o.put("redirect", it.toJson()) }
+    fields?.let { o.put("fields", it.toJson()) }
 }
 
 @AnonRpcWireApi

@@ -243,6 +243,7 @@ class AnonRpcWorker {
         url: request.url.toString(),
         headers: request.headers,
         redirect: request.redirect,
+        fields: request.fields.isEmpty ? null : request.fields,
       ).toJson(),
     );
     final out = calloc<Uint64>(2);

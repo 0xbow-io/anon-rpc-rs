@@ -50,6 +50,11 @@ public struct AnonRpcRequest: Sendable {
     /// The header fields in order, with repeats kept apart.
     public var headers: [(name: String, value: String)]
     public var body: Body?
+    /// Worker-defined fields (SPEC §9.3), delivered to a worker bundle as
+    /// members of its `requestInit`. A name the Fetch standard's `RequestInit`
+    /// defines is left out, and a non-finite number fails the request with
+    /// `unsupported`.
+    public var fields: [(name: String, value: AnonRpcValue)]
 
     /// A request body.
     public enum Body: @unchecked Sendable {
@@ -64,12 +69,14 @@ public struct AnonRpcRequest: Sendable {
         url: URL,
         method: String = "GET",
         headers: [(name: String, value: String)] = [],
-        body: Body? = nil
+        body: Body? = nil,
+        fields: [(name: String, value: AnonRpcValue)] = []
     ) {
         self.url = url
         self.method = method
         self.headers = headers
         self.body = body
+        self.fields = fields
     }
 
     /// The method, URL, headers and body of `request`. `URLRequest` holds its

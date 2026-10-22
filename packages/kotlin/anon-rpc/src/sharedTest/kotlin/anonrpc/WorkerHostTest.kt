@@ -299,6 +299,38 @@ class WorkerHostTest {
     }
 
     @Test
+    fun deliversWorkerDefinedFields() = runBlocking<Unit> {
+        val echo = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              for (;;) {
+                const call = await anonRpcWorker.acceptCall();
+                const i = call.requestInit;
+                const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+                call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
+              }
+            })();
+        """.trimIndent().toByteArray()
+        val worker = worker(echo)
+        val fields = listOf(
+            "isolationKey" to AnonRpcValue.Text("account-1"),
+            "bytes" to AnonRpcValue.Bytes(byteArrayOf(1, 2)),
+            "method" to AnonRpcValue.Text("PUT"),
+            "mode" to AnonRpcValue.Text("cors"),
+        )
+        val response = worker.fetch(AnonRpcRequest("http://x.invalid/", fields = fields))
+        val json = JSONObject(response.body.bytes().decodeToString())
+        assertEquals("account-1", json.getString("key"))
+        assertEquals("[1,2]", json.getJSONArray("bytes").toString())
+        assertEquals("GET", json.getString("method"))
+        assertEquals(false, json.getBoolean("mode"))
+
+        assertCode(ErrorCode.UNSUPPORTED) {
+            worker.fetch(AnonRpcRequest("http://x.invalid/", fields = listOf("n" to AnonRpcValue.Number(Double.NaN))))
+        }
+    }
+
+    @Test
     fun aRejectedCallKeepsItsWorkerCode() = runBlocking<Unit> {
         val failing = """
             (async () => {

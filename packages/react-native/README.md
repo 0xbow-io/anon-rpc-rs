@@ -100,7 +100,7 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 ## Fetch
 
-`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves once the whole body has arrived, and request bodies are buffered before they are sent. `response.url` is the final URL after redirects. Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included. Aborting the request's `signal` cancels the native transfer. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves once the whole body has arrived, and request bodies are buffered before they are sent. `response.url` is the final URL after redirects. Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included. Aborting the request's `signal` cancels the native transfer. Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3), which an embedded worker receives as a member of its `requestInit`; other values are left out. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
 ## Embedded workers
 

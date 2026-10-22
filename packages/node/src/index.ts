@@ -23,6 +23,7 @@ import {
   type LogEntry,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g.js";
+import { workerFields } from "./worker-fields.js";
 
 export { ErrorCode } from "./error-code.g.js";
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g.js";
@@ -200,6 +201,9 @@ async function fetchThrough(
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> {
+  // Read before anything is awaited, as fetch reads init; a Request carries
+  // no worker-defined fields (§9.3).
+  const fields = workerFields(init);
   // A stream body, or a `Request` input's body (which is only exposed as a
   // stream), streams; any other body is buffered so a redirect can resend it.
   const streamed =
@@ -215,6 +219,7 @@ async function fetchThrough(
       url: request.url,
       headers: [...request.headers],
       redirect: request.redirect,
+      fields,
     }),
   );
   const call = native(() => worker.fetch(head, bytes, streamed));

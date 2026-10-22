@@ -177,7 +177,7 @@
     "RequestHead": {
       "valid": [
         { "name": "url only", "json": { "url": "https://rpc.example/" } },
-        { "name": "every field", "json": { "method": "POST", "url": "https://rpc.example/v1", "headers": [["x-a", "1"], ["x-b", "2"], ["x-a", "3"]], "redirect": "manual" } },
+        { "name": "every field", "json": { "method": "POST", "url": "https://rpc.example/v1", "headers": [["x-a", "1"], ["x-b", "2"], ["x-a", "3"]], "redirect": "manual", "fields": { "map": [["isolationKey", "account-1"], ["bytes", { "bytes": "AQ==" }]] } } },
         { "name": "empty headers", "json": { "url": "https://rpc.example/", "headers": [] } }
       ],
       "invalid": [
@@ -185,6 +185,7 @@
         { "name": "header without a value", "json": { "url": "https://rpc.example/", "headers": [["x-a"]] } },
         { "name": "header value not a string", "json": { "url": "https://rpc.example/", "headers": [["x-a", 1]] } },
         { "name": "unknown redirect", "json": { "url": "https://rpc.example/", "redirect": "loop" } },
+        { "name": "fields as an untagged object", "json": { "url": "https://rpc.example/", "fields": { "isolationKey": "account-1" } } },
         { "name": "unknown field", "json": { "url": "https://rpc.example/", "body": "" } }
       ]
     },

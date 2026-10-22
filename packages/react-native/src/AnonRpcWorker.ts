@@ -22,6 +22,7 @@ import {
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g";
+import { workerFields } from "./worker-fields";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
 
@@ -227,6 +228,9 @@ export async function fetchThrough(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
+  // Read before anything is awaited, as fetch reads init; a Request carries
+  // no worker-defined fields (§9.3).
+  const fields = workerFields(init);
   const request = new Request(input as RequestInfo, init);
   const signal = init?.signal ?? request.signal;
   if (signal?.aborted) throw abortReason(signal);
@@ -237,6 +241,7 @@ export async function fetchThrough(
       url: request.url,
       headers: [...(request.headers as unknown as Iterable<[string, string]>)],
       redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
+      fields,
     }),
   );
   const callId = nextId++;

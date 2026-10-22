@@ -213,7 +213,13 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "Redirect" => serde_round_trip::<Redirect>(json),
         "LogLevel" => serde_round_trip::<LogLevel>(json),
         "TorInit" => serde_round_trip::<TorInit>(json),
-        "RequestHead" => serde_round_trip::<RequestHead>(json),
+        "RequestHead" => {
+            let head: RequestHead = crate::parse(json.to_string().as_bytes(), "case")?;
+            if let Some(fields) = &head.fields {
+                value(fields)?;
+            }
+            Ok(serde_json::to_value(&head).unwrap())
+        }
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
         "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
@@ -296,4 +302,39 @@ fn a_malformed_document_names_the_position_and_not_the_content() {
             .starts_with("invalid request head JSON at line 1")
     );
     assert!(!error.message().contains("secret"));
+}
+
+#[test]
+fn request_fields_become_a_request_extension_and_must_be_a_map() {
+    let head: RequestHead = serde_json::from_value(serde_json::json!({
+        "url": "https://rpc.example/",
+        "fields": {"map": [["isolationKey", "account-1"], ["bytes", {"bytes": "AQ=="}]]},
+    }))
+    .unwrap();
+    let request = head.request(anon_rpc::Body::empty()).unwrap();
+    assert_eq!(
+        request.extensions().get::<anon_rpc::RequestFields>(),
+        Some(&anon_rpc::RequestFields(vec![
+            (
+                "isolationKey".into(),
+                anon_rpc::Value::String("account-1".into())
+            ),
+            ("bytes".into(), anon_rpc::Value::Bytes(vec![1])),
+        ]))
+    );
+    let none: RequestHead =
+        serde_json::from_value(serde_json::json!({"url": "https://rpc.example/"})).unwrap();
+    let request = none.request(anon_rpc::Body::empty()).unwrap();
+    assert!(
+        request
+            .extensions()
+            .get::<anon_rpc::RequestFields>()
+            .is_none()
+    );
+    let list: RequestHead = serde_json::from_value(
+        serde_json::json!({"url": "https://rpc.example/", "fields": ["isolationKey"]}),
+    )
+    .unwrap();
+    let error = list.request(anon_rpc::Body::empty()).unwrap_err();
+    assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
 }

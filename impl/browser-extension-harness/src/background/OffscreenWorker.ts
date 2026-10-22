@@ -35,6 +35,7 @@ import {
 import { ASSET_PATH, assertAssetPresent } from "./assets.js";
 import { resolveIframeUrl } from "../iframe-url.js";
 import { LogQueue } from "./log-queue.js";
+import { workerFields } from "../worker-fields.js";
 
 /** §13.1 retention bound; see the browser harness for the sizing note. */
 const LOG_RETENTION = 1000;
@@ -257,22 +258,33 @@ export class OffscreenWorker {
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (this.#failed) throw this.#failure;
 
+    // Read `init` once: a member may be a getter, and the worker must get the
+    // same value the Request was built from. `headers` is read as the Request
+    // constructor reads it, so an inherited one still counts.
+    let opts: RequestInit | undefined;
+    if (init) {
+      const { headers, ...rest } = init;
+      opts = headers === undefined ? rest : { ...rest, headers };
+    }
     // A stream body needs `duplex` to construct; it is buffered below anyway.
-    const duplex = init?.body instanceof ReadableStream ? { duplex: "half" } : {};
+    const duplex = opts?.body instanceof ReadableStream ? { duplex: "half" } : {};
     const req =
-      input instanceof Request && !init ? input : new Request(input as RequestInfo, { ...duplex, ...init } as RequestInit);
+      input instanceof Request && !opts ? input : new Request(input as RequestInfo, { ...duplex, ...opts } as RequestInit);
     const headers: [string, string][] = [];
     req.headers.forEach((v, k) => headers.push([k, v]));
     // The Request constructor drops headers a page may not set (Cookie,
     // Origin, Referer…). The worker is not a page and the in-page mode passes
     // them, so carry the caller's own over too.
-    for (const [k, v] of headerEntries(init?.headers)) {
+    for (const [k, v] of headerEntries(opts?.headers)) {
       if (!req.headers.has(k)) headers.push([k.toLowerCase(), v]);
     }
     const request: WireRequest = { method: req.method };
     if (headers.length) request.headers = headers;
     // From the Request, which takes them from `init` or from a Request input.
     if (req.redirect !== "follow") request.redirect = req.redirect;
+    // From `init` alone: a Request carries no worker-defined fields (§9.3).
+    const fields = workerFields(opts);
+    if (fields) request.fields = encodeConfig(fields);
 
     // Buffered to bytes: a streaming body cannot cross extension messaging, and
     // §9 permits a buffered one.

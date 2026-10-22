@@ -249,11 +249,11 @@ class AnonRpcWorker internal constructor(
     suspend fun fetch(request: AnonRpcRequest, redirect: Redirect = Redirect.FOLLOW): AnonRpcResponse {
         val body = request.body
         val started = when (body) {
-            null -> start(request.method, request.url, request.headers, redirect, Native.BODY_NONE, null)
+            null -> start(request.method, request.url, request.headers, redirect, Native.BODY_NONE, null, request.fields)
             is AnonRpcRequest.Body.Bytes ->
-                start(request.method, request.url, request.headers, redirect, Native.BODY_BYTES, body.bytes)
+                start(request.method, request.url, request.headers, redirect, Native.BODY_BYTES, body.bytes, request.fields)
             is AnonRpcRequest.Body.Stream ->
-                start(request.method, request.url, request.headers, redirect, Native.BODY_STREAM, null)
+                start(request.method, request.url, request.headers, redirect, Native.BODY_STREAM, null, request.fields)
         }
         val upload = (body as? AnonRpcRequest.Body.Stream)?.let { upload(it.chunks, started.requestBody) }
         try {
@@ -308,8 +308,10 @@ class AnonRpcWorker internal constructor(
         redirect: Redirect,
         kind: Int,
         bytes: ByteArray?,
+        fields: List<Pair<String, AnonRpcValue>> = emptyList(),
     ): Started {
-        val head = RequestHead(method, url, headers, redirect).toWire()
+        val head = RequestHead(method, url, headers, redirect, fields.takeIf { it.isNotEmpty() }?.let(AnonRpcValue::Map))
+            .toWire()
         val out = LongArray(2)
         val error = arrayOfNulls<ByteArray>(1)
         checkStatus(Native.workerFetch(handle, head, kind, bytes, out, error), error)

@@ -154,6 +154,37 @@ import Testing
         }
     }
 
+    @Test func deliversWorkerDefinedFields() async throws {
+        let echo = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              const call = await anonRpcWorker.acceptCall();
+              const i = call.requestInit;
+              const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+              call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
+            })();
+            """
+        let worker = try bundleWorker(echo)
+        let request = AnonRpcRequest(
+            url: URL(string: "http://x.invalid/")!,
+            fields: [
+                (name: "isolationKey", value: "account-1"), (name: "bytes", value: .bytes(Data([1, 2]))),
+                (name: "method", value: "PUT"), (name: "mode", value: "cors"),
+            ]
+        )
+        let (data, _) = try await worker.data(for: request)
+        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        #expect(json["key"] as? String == "account-1")
+        #expect(json["bytes"] as? [Int] == [1, 2])
+        #expect(json["method"] as? String == "GET")
+        #expect(json["mode"] as? Bool == false)
+
+        let infinite = AnonRpcRequest(
+            url: URL(string: "http://x.invalid/")!, fields: [(name: "n", value: .number(.infinity))]
+        )
+        await #expect { try await worker.data(for: infinite) } throws: { code(of: $0) == .unsupported }
+    }
+
     @Test func aRejectedCallKeepsItsWorkerCode() async throws {
         let failing = """
             (async () => {

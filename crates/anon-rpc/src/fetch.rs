@@ -18,7 +18,7 @@ use tokio_rustls::TlsConnector;
 use url::{Position, Url};
 
 use crate::{
-    Body, Error, ErrorCode, LogEntry,
+    Body, Error, ErrorCode, LogEntry, Value,
     tor::{Io, Tor, install_crypto_provider},
     worker::{Route, Shared},
 };
@@ -34,6 +34,60 @@ pub enum Redirect {
     Manual,
     /// Fail on a redirect with [`ErrorCode::NetworkError`].
     Error,
+}
+
+/// A request's worker-defined fields (SPEC §9.3), set as a request
+/// extension: members whose names and meanings the worker defines, delivered
+/// to a worker bundle as members of its `requestInit`.
+///
+/// A name the Fetch standard's `RequestInit` defines is left out, and a
+/// repeated name takes its last value. A value holding a non-finite number
+/// fails the request with [`ErrorCode::Unsupported`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RequestFields(pub Vec<(String, Value)>);
+
+/// The Fetch standard's `RequestInit` members, which never cross as fields
+/// (§9.3). `cargo xtask generate --check` holds this list to the browser
+/// harness's.
+const FETCH_MEMBERS: &[&str] = &[
+    "body",
+    "cache",
+    "credentials",
+    "duplex",
+    "headers",
+    "integrity",
+    "keepalive",
+    "method",
+    "mode",
+    "priority",
+    "redirect",
+    "referrer",
+    "referrerPolicy",
+    "signal",
+    "window",
+];
+
+impl RequestFields {
+    /// The fields a worker receives, each name once, in first-seen order.
+    pub(crate) fn delivered(&self) -> Result<Vec<(String, Value)>, Error> {
+        let mut fields: Vec<(String, Value)> = Vec::new();
+        for (name, value) in &self.0 {
+            if FETCH_MEMBERS.contains(&name.as_str()) {
+                continue;
+            }
+            if !value.is_finite() {
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    "a worker-defined field holds a number that is not finite",
+                ));
+            }
+            match fields.iter_mut().find(|(seen, _)| seen == name) {
+                Some((_, slot)) => *slot = value.clone(),
+                None => fields.push((name.clone(), value.clone())),
+            }
+        }
+        Ok(fields)
+    }
 }
 
 /// The URL a response came from, after any followed redirects. Every

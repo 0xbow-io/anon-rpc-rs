@@ -38,12 +38,20 @@ data class TorConfig(
     }
 }
 
-/** A request for [AnonRpcWorker.fetch]. Header order and duplicates are kept. */
+/**
+ * A request for [AnonRpcWorker.fetch]. Header order and duplicates are kept.
+ *
+ * [fields] are worker-defined fields (SPEC §9.3), delivered to a worker bundle
+ * as members of its `requestInit`. A name the Fetch standard's `RequestInit`
+ * defines is left out, and a non-finite number fails the request with
+ * `unsupported`.
+ */
 class AnonRpcRequest(
     val url: String,
     val method: String = "GET",
     val headers: List<Pair<String, String>> = emptyList(),
     val body: Body? = null,
+    val fields: List<Pair<String, AnonRpcValue>> = emptyList(),
 ) {
     /** A request body. */
     sealed interface Body {

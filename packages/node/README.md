@@ -116,7 +116,9 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 - A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It cannot be sent twice, so a redirect other than 303 fails with `unsupported`. Other bodies are buffered and can be resent.
 - Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
-- Only the method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
+- The method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
+
+- Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3): an embedded worker receives it as a member of its `requestInit`. Other values are left out, and the call is still sent.
 
 ## Embedded workers
 

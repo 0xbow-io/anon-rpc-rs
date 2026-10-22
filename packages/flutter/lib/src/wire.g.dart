@@ -392,7 +392,7 @@ class PoolGroup {
 
 /// A request without its body.
 class RequestHead {
-  const RequestHead({this.method, required this.url, this.headers, this.redirect});
+  const RequestHead({this.method, required this.url, this.headers, this.redirect, this.fields});
 
   /// The request method; `GET` when absent.
   final String? method;
@@ -406,13 +406,18 @@ class RequestHead {
   /// The redirect mode; `follow` when absent.
   final Redirect? redirect;
 
+  /// The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its `requestInit`; none
+  /// when absent.
+  final Object? fields;
+
   factory RequestHead.fromJson(Object? json) {
-    final o = _object(json, 'RequestHead', const {'method', 'url', 'headers', 'redirect'});
+    final o = _object(json, 'RequestHead', const {'method', 'url', 'headers', 'redirect', 'fields'});
     return RequestHead(
       method: o['method'] == null ? null : _string(o['method'], 'RequestHead'),
       url: _string(_required(o, 'url', 'RequestHead'), 'RequestHead'),
       headers: o['headers'] == null ? null : _pairs(o['headers'], 'RequestHead'),
       redirect: o['redirect'] == null ? null : Redirect.fromJson(o['redirect']),
+      fields: o['fields'] == null ? null : decodeAnonRpcValue(o['fields']),
     );
   }
 
@@ -421,6 +426,7 @@ class RequestHead {
     'url': url,
     if (headers case final headers?) 'headers': [for (final (name, value) in headers) [name, value]],
     if (redirect case final redirect?) 'redirect': redirect.toJson(),
+    if (fields case final fields?) 'fields': encodeAnonRpcValue(fields),
   };
 }
 

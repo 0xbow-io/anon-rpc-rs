@@ -11,7 +11,7 @@ use super::{
     Call, Host, InFlight, Message, Reply, aborted, header_list, id_of, read_body, unknown,
     unsupported,
 };
-use crate::{Body, Error, ErrorCode, Redirect, ResponseUrl, host::pipe};
+use crate::{Body, Error, ErrorCode, Redirect, ResponseUrl, Value, host::pipe};
 
 impl Host {
     /// Hand `call` to the first waiting `acceptCall`, or queue it.
@@ -40,6 +40,14 @@ impl Host {
         }
         let mut value =
             json!({"id": call.id, "kind": "fetch", "url": call.url, "requestInit": init});
+        if !call.fields.is_empty() {
+            value["fields"] = Json::Array(
+                call.fields
+                    .iter()
+                    .map(|(name, field)| json!([name, guest_value(field)]))
+                    .collect(),
+            );
+        }
         let (bytes, request_body) = match call.body.map(Body::into_full) {
             None => (None, None),
             Some(Ok(bytes)) => (Some(bytes), None),
@@ -229,4 +237,24 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
         response.extensions_mut().insert(ResponseUrl(url));
     }
     Ok(response)
+}
+
+/// A worker-defined field's value as the guest decodes it: JSON scalars and
+/// arrays stand for themselves, and every object is a tag, `{"bytes": [...]}`
+/// or `{"map": [[key, value], ...]}`, so that no key of a map is read as one.
+fn guest_value(value: &Value) -> Json {
+    match value {
+        Value::Null => Json::Null,
+        Value::Bool(b) => json!(b),
+        Value::Number(n) => json!(n),
+        Value::String(s) => json!(s),
+        Value::Bytes(bytes) => json!({ "bytes": bytes }),
+        Value::Array(items) => Json::Array(items.iter().map(guest_value).collect()),
+        Value::Map(entries) => json!({
+            "map": entries
+                .iter()
+                .map(|(key, item)| json!([key, guest_value(item)]))
+                .collect::<Vec<_>>(),
+        }),
+    }
 }

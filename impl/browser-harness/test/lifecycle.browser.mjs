@@ -48,13 +48,19 @@ const pinger = (id) => `
   setInterval(() => fetch(PING + "?w=${id}").catch(() => {}), 25);
 `;
 const BUNDLES = {
-  // Answers calls; the positive control.
+  // Answers calls; the positive control. A call to /fields is answered with
+  // the worker-defined fields (§9.3) it arrived with, bytes as arrays.
   serve: `${pinger("serve")}
     anonRpcWorker.signalReady();
+    const named = ["method", "headers", "body", "redirect", "signal"];
+    const fields = (init) => JSON.stringify(Object.fromEntries(Object.entries(init || {})
+      .filter(([k]) => !named.includes(k))
+      .map(([k, v]) => [k, v instanceof Uint8Array ? Array.from(v) : v])));
     (async () => {
       for (;;) {
         const call = await anonRpcWorker.acceptCall();
-        call.respond({ status: 200, headers: [["content-type", "text/plain"]], body: new TextEncoder().encode("pong") });
+        const text = new URL(call.url).pathname === "/fields" ? fields(call.requestInit) : "pong";
+        call.respond({ status: 200, headers: [["content-type", "text/plain"]], body: new TextEncoder().encode(text) });
       }
     })();`,
   // Streams one chunk of each response body and never ends it, pinging when
@@ -296,6 +302,24 @@ for (const name of BROWSERS) {
       await until(async () => (await outcome(page, "serve")) === "ready", "the serve worker to be ready");
       const body = await page.evaluate(async () => (await window.workers.serve.fetch("https://rpc.example/")).text());
       check(body === "pong", "a booted worker answers a call (positive control)");
+      const fields = await page.evaluate(async () =>
+        (
+          await window.workers.serve.fetch("https://rpc.example/fields", {
+            method: "POST",
+            body: "x",
+            mode: "cors",
+            credentials: "include",
+            isolationKey: "account-1",
+            bytes: new Uint8Array([1, 2]),
+            nested: { a: [null, true, 3] },
+            fn: () => 1,
+          })
+        ).text(),
+      );
+      check(
+        fields === JSON.stringify({ isolationKey: "account-1", bytes: [1, 2], nested: { a: [null, true, 3] } }),
+        `worker-defined fields reach the worker, and Fetch members and functions do not (got ${fields})`,
+      );
       await until(() => pings("serve") > 0, "the serve worker to ping");
       await close(page, "serve");
       check((await frames(page)) === 0, "close() removes the iframe");

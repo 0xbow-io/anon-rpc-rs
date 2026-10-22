@@ -130,6 +130,8 @@ export type WireRequest = {
   method?: string;
   headers?: [string, string][];
   redirect?: RequestRedirect;
+  /** Worker-defined fields (§9.3), as one encoded plain object. */
+  fields?: WireConfig;
 };
 
 /** service worker → offscreen document */

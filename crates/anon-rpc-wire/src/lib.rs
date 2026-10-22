@@ -15,8 +15,8 @@ mod tests;
 use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
 
 use anon_rpc::{
-    Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, ResponseUrl,
-    RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions,
+    Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, RequestFields,
+    ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions,
 };
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
@@ -376,6 +376,8 @@ pub struct RequestHead {
     pub headers: Option<Vec<(String, String)>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect: Option<Redirect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Value>,
 }
 
 impl RequestHead {
@@ -385,6 +387,11 @@ impl RequestHead {
             Some(method) => Method::from_bytes(method.as_bytes())
                 .map_err(|_| WireError::unsupported("invalid request method"))?,
             None => Method::GET,
+        };
+        let fields = match self.fields.as_ref().map(value).transpose()? {
+            None => None,
+            Some(anon_rpc::Value::Map(entries)) => Some(RequestFields(entries)),
+            Some(_) => return Err(WireError::unsupported("request fields are a map")),
         };
         let mut request = Request::builder()
             .method(method)
@@ -401,6 +408,9 @@ impl RequestHead {
         request
             .extensions_mut()
             .insert(anon_rpc::Redirect::from(self.redirect.unwrap_or_default()));
+        if let Some(fields) = fields {
+            request.extensions_mut().insert(fields);
+        }
         Ok(request)
     }
 }

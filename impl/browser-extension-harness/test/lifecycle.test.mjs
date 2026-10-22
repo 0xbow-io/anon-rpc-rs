@@ -255,6 +255,59 @@ test("offscreen mode: a Request input's signal, redirect and headers reach the o
   }
 });
 
+test("offscreen mode: worker-defined fields reach the offscreen document encoded, from init alone (§9.3)", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    void worker
+      .fetch("https://rpc.example/a", { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 })
+      .catch(() => {});
+    void worker.fetch(new Request("https://rpc.example/b")).catch(() => {});
+    await settle();
+    const fetches = env.record.sent.filter((m) => m.t === "fetch");
+    assert.deepEqual(fetches[0].request.fields, {
+      object: [
+        ["isolationKey", "account-1"],
+        ["bytes", { bytes: "AQ==" }],
+      ],
+    });
+    assert.equal(fetches[1].request.fields, undefined);
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a worker-defined getter is read once", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    let reads = 0;
+    const init = {
+      get isolationKey() {
+        reads += 1;
+        return `account-${reads}`;
+      },
+    };
+    void worker.fetch("https://rpc.example/a", init).catch(() => {});
+    void worker
+      .fetch("https://rpc.example/b", Object.create({ headers: { "x-auth": "token" } }))
+      .catch(() => {});
+    await settle();
+    const [fetch, inherited] = env.record.sent.filter((m) => m.t === "fetch");
+    assert.deepEqual(fetch.request.fields, { object: [["isolationKey", "account-1"]] });
+    assert.equal(reads, 1);
+    assert.deepEqual(inherited.request.headers, [["x-auth", "token"]], "an inherited headers member still counts");
+    worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
 test("offscreen mode: a chain refusal arrives as a SpecifierChainError, and the port is released", async () => {
   const env = installChrome({ offscreen: true });
   try {

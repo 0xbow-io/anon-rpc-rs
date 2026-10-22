@@ -486,6 +486,12 @@ pub const CATALOG: &[Def] = &[
                 ty: Ty::Named("Redirect"),
                 presence: Presence::Optional,
             },
+            Field {
+                name: "fields",
+                doc: "The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its `requestInit`; none when absent.",
+                ty: Ty::Named("AnonRpcValue"),
+                presence: Presence::Optional,
+            },
         ],
     }),
     Def::Record(Record {

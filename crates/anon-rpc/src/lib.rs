@@ -22,7 +22,7 @@ mod tests;
 pub use alloy::AnonRpcTransport;
 pub use body::Body;
 pub use error::{Error, ErrorCode};
-pub use fetch::{Redirect, ResponseUrl};
+pub use fetch::{Redirect, RequestFields, ResponseUrl};
 pub use host::{Address, BundleInit, HttpRpcProvider, RpcProvider, Value, WorkerInit};
 pub use log::{LogArg, LogEntry, LogLevel};
 pub use pool::{WorkerPool, WorkerPoolOptions};

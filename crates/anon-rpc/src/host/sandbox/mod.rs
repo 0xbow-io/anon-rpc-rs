@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use self::thread::start;
 use super::{pipe::Writer, storage::Storage};
 use crate::{
-    AnonRpcWorker, Body, Error, ErrorCode, LogArg, LogEntry, LogLevel, Redirect,
+    AnonRpcWorker, Body, Error, ErrorCode, LogArg, LogEntry, LogLevel, Redirect, Value,
     kps::{Connection, Stream},
     worker::Shared,
 };
@@ -62,6 +62,8 @@ pub(crate) struct Call {
     pub(crate) method: String,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) redirect: Option<Redirect>,
+    /// Worker-defined fields (§9.3), delivered beneath the §9.1 members.
+    pub(crate) fields: Vec<(String, Value)>,
     pub(crate) body: Option<Body>,
     pub(crate) respond: oneshot::Sender<Result<Response<Body>, Error>>,
 }

@@ -268,6 +268,37 @@ void main() {
     expect((await worker.client.post(server.url('/echo'), body: 'ping')).body, 'pong');
   });
 
+  test('a worker receives worker-defined fields beneath the request members', () async {
+    const echo = '''
+      (async () => {
+        anonRpcWorker.signalReady();
+        for (;;) {
+          const call = await anonRpcWorker.acceptCall();
+          const i = call.requestInit;
+          const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+          call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
+        }
+      })();''';
+    final worker = bundleWorker(echo);
+    addTearDown(worker.close);
+    final response = await worker.fetch(
+      AnonRpcRequest(
+        Uri.parse('http://x.invalid/'),
+        fields: {'isolationKey': 'account-1', 'bytes': Uint8List.fromList([1, 2]), 'method': 'PUT', 'mode': 'cors'},
+      ),
+    );
+    expect(jsonDecode(utf8.decode(await http.ByteStream(response.body).toBytes())), {
+      'key': 'account-1',
+      'bytes': [1, 2],
+      'method': 'GET',
+      'mode': false,
+    });
+    await expectLater(
+      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'), fields: {'n': double.nan})),
+      throwsCode(ErrorCode.unsupported),
+    );
+  });
+
   test('a worker receives its typed config', () async {
     const echo = '''
       (async () => {

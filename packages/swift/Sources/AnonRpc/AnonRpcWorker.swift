@@ -184,7 +184,9 @@ public final class AnonRpcWorker: Sendable {
     ) async throws -> (Body, HTTPResponse) {
         let head = try RequestHead(
             method: request.method, url: request.url.absoluteString, headers: request.headers,
-            redirect: redirect
+            redirect: redirect,
+            fields: request.fields.isEmpty
+                ? nil : .map(request.fields.map { (key: $0.name, value: $0.value) })
         ).wire()
         nonisolated(unsafe) var stream: InputStream?
         var bytes = Data()

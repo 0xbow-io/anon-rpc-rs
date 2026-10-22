@@ -1,8 +1,8 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.4
-- **Date:** 2026-10-21
+- **Version:** 0.3.5
+- **Date:** 2026-10-22
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -387,6 +387,7 @@ export type AnonRequestInit = {
 - `HeaderList` preserves header order and duplicates.
 - A `ByteBody` that is a `ReadableStream<Uint8Array>` is single-consumption, applies normal stream backpressure, and MUST error if the underlying transfer fails or `signal` aborts.
 - `signal`, when supplied, aborts the in-flight call (as in `fetch(url, { signal })`).
+- `AnonRequestInit` also carries the worker-defined fields of §9.3 as further members.
 
 ### 9.2 Responses
 
@@ -400,6 +401,17 @@ export type AnonFetchResponse = {
 ```
 
 - When `body` is a streaming `ByteBody`, the call is **not complete** until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is fully drained or aborted.
+
+### 9.3 Worker-defined fields
+
+A host MAY pass members of `init` that this specification does not define; these are **worker-defined fields**. A worker defines their names and meanings, as it defines its config (§7.1). A harness MUST treat them as opaque and MUST NOT log their values.
+
+- **Which members.** The worker-defined fields of a call are the own enumerable string-keyed members of the host's `init` argument whose value is not `undefined`, other than the members of the Fetch standard's `RequestInit` dictionary: `body`, `cache`, `credentials`, `duplex`, `headers`, `integrity`, `keepalive`, `method`, `mode`, `priority`, `redirect`, `referrer`, `referrerPolicy`, `signal` and `window`. Those either have a meaning in §9.1 or describe the host's own fetch, which the worker does not perform; `referrer` and `window` would also hand the worker state of the host page. A `Request` passed as `input` carries no worker-defined fields; only `init` does.
+- **Values.** A field crosses when its value is a *worker value*: `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of worker values. A harness MUST NOT forward a field whose value is anything else, and MUST still send the call: hosts often pass `init` objects that libraries have extended with members of their own.
+- **Delivery.** The harness MUST deliver each field to the worker as a member of the call's `requestInit`, with the same name and an equivalent value, as by the structured clone algorithm; the worker receives a copy. A call with worker-defined fields and no members of §9.1 still has a `requestInit`.
+- **Hosts without `init`.** A harness whose host API has no `RequestInit`, such as a C ABI, MUST take worker-defined fields as a map from name to worker value beside the request, and apply the same rules to it, except that it MAY refuse a call whose map holds a value that is not a worker value, with `unsupported`: a host names such fields deliberately.
+- **Replacing and pools.** `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's worker-defined fields to the worker in use unchanged.
+- **Workers.** A worker MUST ignore a worker-defined field it does not define. A name this specification later gives to a member of `AnonRequestInit` takes that meaning, so a worker SHOULD choose names a fetch option is unlikely to take.
 
 ## 10. KPS transport
 
@@ -555,6 +567,7 @@ Where a harness routes entries no host ever collects is not specified.
 - Hash pinning (§4) is the supply-chain control. A host that executes bytes without verifying `workerHash()` voids the security model.
 - Because KPS pins peers by certificate hash (§10), trust derives from the pinned hash, not from CA/DNS; the source distributing an address is untrusted.
 - Log arguments may carry sensitive bytes; §13 permits redaction precisely so harnesses can avoid leaking secrets into host logs.
+- A worker-defined field (§9.3) can carry a linking handle, such as a key that keeps calls on separate routes. A worker that does not define the field ignores it, and the calls it was meant to separate may then be linked. A host should pass such a field only to a worker whose bundle hash it requires (§5) and whose meaning for the field it knows.
 
 ## 15. References
 
@@ -593,3 +606,7 @@ while (true) {
 ### Why KPS is a built-in capability
 
 Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
+
+### Fields a worker defines
+
+Worker-defined fields (§9.3) cross as members of `init` rather than as request headers because a worker that does not know a header forwards it to the destination, while an unknown member of `init` never leaves the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.

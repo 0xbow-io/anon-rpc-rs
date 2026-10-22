@@ -693,9 +693,11 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
 }
 
 /// Start a fetch. `head` is `head_len` bytes of JSON: `{"method": "GET",
-/// "url": ..., "headers": [[name, value], ...], "redirect": "follow"}`,
-/// where only `url` is required and `redirect` is `follow`, `manual` or
-/// `error`.
+/// "url": ..., "headers": [[name, value], ...], "redirect": "follow",
+/// "fields": {"map": [[name, value], ...]}}`, where only `url` is required
+/// and `redirect` is `follow`, `manual` or `error`. `fields` are the
+/// worker-defined fields of the specification's §9.3, each value written as
+/// a worker config value is.
 ///
 /// `body_kind` is one of the `ANON_RPC_BODY_*` constants. For
 /// `ANON_RPC_BODY_BYTES` the library copies `body_len` bytes from `body`.

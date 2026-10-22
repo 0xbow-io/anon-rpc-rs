@@ -440,16 +440,22 @@ export type RequestHead = {
   headers?: [string, string][];
   /** The redirect mode; `follow` when absent. */
   redirect?: Redirect;
+  /**
+   * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
+   * `requestInit`; none when absent.
+   */
+  fields?: AnonRpcValue;
 };
 
 export function decodeRequestHead(json: unknown): RequestHead {
-  const o = object(json, "RequestHead", ["method", "url", "headers", "redirect"]);
+  const o = object(json, "RequestHead", ["method", "url", "headers", "redirect", "fields"]);
   const value: RequestHead = {
     url: string(required(o, "url", "RequestHead"), "RequestHead"),
   };
   if (o.method != null) value.method = string(o.method, "RequestHead");
   if (o.headers != null) value.headers = pairs(o.headers, "RequestHead");
   if (o.redirect != null) value.redirect = decodeRedirect(o.redirect);
+  if (o.fields != null) value.fields = decodeAnonRpcValue(o.fields);
   return value;
 }
 
@@ -459,6 +465,7 @@ export function encodeRequestHead(value: RequestHead): unknown {
   o.url = string(value.url, "RequestHead");
   if (value.headers !== undefined) o.headers = pairs(value.headers, "RequestHead");
   if (value.redirect !== undefined) o.redirect = encodeRedirect(value.redirect);
+  if (value.fields !== undefined) o.fields = encodeAnonRpcValue(value.fields);
   return o;
 }
 

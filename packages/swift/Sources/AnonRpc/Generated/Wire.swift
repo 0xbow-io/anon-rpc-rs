@@ -679,26 +679,31 @@ extension PoolGroup {
     public var headers: [(name: String, value: String)]?
     /// The redirect mode; `follow` when absent.
     public var redirect: Redirect?
+    /// The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
+    /// `requestInit`; none when absent.
+    public var fields: AnonRpcValue?
 
-    public init(method: String? = nil, url: String, headers: [(name: String, value: String)]? = nil, redirect: Redirect? = nil) {
+    public init(method: String? = nil, url: String, headers: [(name: String, value: String)]? = nil, redirect: Redirect? = nil, fields: AnonRpcValue? = nil) {
         self.method = method
         self.url = url
         self.headers = headers
         self.redirect = redirect
+        self.fields = fields
     }
 }
 
 extension RequestHead {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "RequestHead", fields: ["method", "url", "headers", "redirect"])
+        let object = try Wire.object(json, "RequestHead", fields: ["method", "url", "headers", "redirect", "fields"])
         self.method = try Wire.present(object["method"]).map { try Wire.string($0, "RequestHead") }
         guard let url = Wire.present(object["url"]) else { throw Wire.invalid("RequestHead") }
         self.url = try Wire.string(url, "RequestHead")
         self.headers = try Wire.present(object["headers"]).map { try Wire.pairs($0, "RequestHead") }
         self.redirect = try Wire.present(object["redirect"]).map { try Redirect(json: $0) }
+        self.fields = try Wire.present(object["fields"]).map { try AnonRpcValue(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         if let method {
             object["method"] = method
@@ -709,6 +714,9 @@ extension RequestHead {
         }
         if let redirect {
             object["redirect"] = redirect.json()
+        }
+        if let fields {
+            object["fields"] = try fields.json()
         }
         return object
     }

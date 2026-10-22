@@ -27,7 +27,7 @@ pub use rpc::{HttpRpcProvider, RpcProvider};
 pub use value::Value;
 
 use crate::{
-    AnonRpcWorker, Body, Error, ErrorCode, Redirect,
+    AnonRpcWorker, Body, Error, ErrorCode, Redirect, RequestFields,
     fetch::{TLS, worker_tls},
     specifier::{self, keccak256},
     worker::Shared,
@@ -357,6 +357,10 @@ impl Guest {
                 )
             })
             .collect();
+        let fields = match parts.extensions.get::<RequestFields>() {
+            Some(fields) => fields.delivered()?,
+            None => Vec::new(),
+        };
         let id = self.next_call.fetch_add(1, Ordering::Relaxed);
         let (respond, response) = oneshot::channel();
         let call = sandbox::Call {
@@ -365,6 +369,7 @@ impl Guest {
             method: parts.method.as_str().to_owned(),
             headers,
             redirect: parts.extensions.get::<Redirect>().copied(),
+            fields,
             body: (!body.is_end_stream()).then_some(body),
             respond,
         };

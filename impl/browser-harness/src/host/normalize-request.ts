@@ -5,6 +5,7 @@
 // takes the call.
 
 import type { AnonRequestInit, HeaderList } from "../spec-types.js";
+import { workerFields, type WorkerValue } from "./worker-fields.js";
 
 export type WireRequestInit = {
   method?: string;
@@ -14,6 +15,10 @@ export type WireRequestInit = {
   // The signal itself cannot cross the port; the worker reconstructs one and
   // the host drives it via "call-abort" events.
   hasSignal?: boolean;
+  // Worker-defined fields (§9.3), kept apart from the members above so that
+  // none can take a wire member's place; the worker spreads them into its
+  // requestInit.
+  fields?: Record<string, WorkerValue>;
 };
 
 export type NormalizedRequest = {
@@ -27,6 +32,9 @@ export async function normalizeRequest(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<NormalizedRequest> {
+  // Read before anything is awaited, as fetch reads init (§9.3). A Request
+  // carries no worker-defined fields; only init does.
+  const fields = workerFields(init);
   // A Request input carries method/headers/body/redirect/signal itself;
   // materialize it with any init overrides rather than reading init alone.
   if (input instanceof Request) {
@@ -48,6 +56,7 @@ export async function normalizeRequest(
       redirect: req.redirect,
       hasSignal: true, // a Request always has a signal
     };
+    if (fields) requestInit.fields = fields;
     const transfer: Transferable[] = [];
     if (req.body) {
       requestInit.body = req.body;
@@ -104,6 +113,7 @@ export async function normalizeRequest(
   if (body !== undefined) requestInit.body = body;
   if (src.redirect) requestInit.redirect = src.redirect;
   if (src.signal) requestInit.hasSignal = true;
+  if (fields) requestInit.fields = fields;
 
   return { url, requestInit, transfer, signal: src.signal ?? undefined };
 }

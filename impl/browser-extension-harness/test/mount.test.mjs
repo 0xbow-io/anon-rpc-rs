@@ -125,6 +125,21 @@ test("a call whose body fails partway is answered with the failure", async () =>
   assert.match(answer.error.message, /circuit dropped/);
 });
 
+test("worker-defined fields are decoded and passed to the worker beneath the request members", async () => {
+  const host = mount();
+  const sw = host.connect();
+  sw.send(BOOT);
+  const [worker] = host.workers;
+  worker.readyResolve();
+  const fields = { object: [["isolationKey", "account-1"], ["bytes", { bytes: "AQ==" }], ["method", "PUT"]] };
+  sw.send({ t: "fetch", callId: 1, url: "https://rpc.example/", request: { method: "GET", fields } });
+  await settle();
+  const init = worker.fetches[0].init;
+  assert.equal(init.isolationKey, "account-1");
+  assert.deepEqual(init.bytes, new Uint8Array([1]));
+  assert.equal(init.method, "GET");
+});
+
 test("a worker that fails after ready is evicted and reported", async () => {
   const host = mount();
   const sw = host.connect();

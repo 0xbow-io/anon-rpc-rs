@@ -37,8 +37,11 @@ class FakeWorker implements ReplaceableWorker {
     this.#failReady(e);
   }
 
+  inits: (RequestInit | undefined)[] = [];
+
   fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     this.calls++;
+    this.inits.push(init);
     const host = new URL(String(input)).host;
     if (this.closed) return Promise.reject(new Error("worker closed"));
     return new Promise((resolve, reject) => {
@@ -490,6 +493,79 @@ test("a group closed before its start ran frees the spare's place", async () => 
 test("a pool refuses a group's negative idleCloseMs", () => {
   const p = new WorkerPool({ start: () => new FakeWorker(0, ok), maxWorkers: 1 });
   assert.throws(() => p.group("a", { idleCloseMs: -1 }), { code: "unsupported" });
+  p.close();
+});
+
+test("worker-defined fields reach the worker through a replacing worker and a pool group (§9.3)", async () => {
+  const { replacing, workers } = harness([ok]);
+  const init = { method: "POST", isolationKey: "account-1" } as RequestInit;
+  await (await replacing.fetch("https://a.example/", init)).text();
+  assert.equal((workers[0].inits[0] as Record<string, unknown>).isolationKey, "account-1");
+  replacing.close();
+
+  const { pool: p, workers: pooled, text } = pool([ok], { maxWorkers: 2 });
+  await text("a", { isolationKey: "account-2" } as RequestInit);
+  assert.equal((pooled[0].inits[0] as Record<string, unknown>).isolationKey, "account-2");
+  p.close();
+});
+
+test("a replacing worker and a pool group take init as it is when called, not when their worker is ready", async () => {
+  const late = new FakeWorker(0, ok, false);
+  const replacing = new ReplacingWorker<FakeWorker>({ start: () => late });
+  const init = { isolationKey: "a", nested: { k: "a" }, bytes: new Uint8Array([1]) };
+  const call = replacing.fetch("https://a.example/", init as RequestInit);
+  init.isolationKey = "b";
+  init.nested.k = "b";
+  init.bytes[0] = 2;
+  late.becomeReady();
+  await (await call).text();
+  const sent = late.inits[0] as Record<string, unknown>;
+  assert.deepEqual([sent.isolationKey, sent.nested, sent.bytes], ["a", { k: "a" }, new Uint8Array([1])]);
+  replacing.close();
+
+  // A field left out when the call is made stays out, and each member is
+  // read once.
+  const later = new FakeWorker(2, ok, false);
+  const wrapped = new ReplacingWorker<FakeWorker>({ start: () => later });
+  let reads = 0;
+  const odd = {
+    rejected: { a: undefined as string | undefined },
+    get key() {
+      return reads++ === 0 ? "a" : "b";
+    },
+  };
+  const oddCall = wrapped.fetch("https://a.example/", odd as unknown as RequestInit);
+  odd.rejected.a = "later";
+  later.becomeReady();
+  await (await oddCall).text();
+  const oddSent = later.inits[0] as Record<string, unknown>;
+  assert.deepEqual([oddSent.key, "rejected" in oddSent, reads], ["a", false, 1]);
+  wrapped.close();
+
+  const queued = new FakeWorker(1, ok, false);
+  const p = new WorkerPool<FakeWorker>({ start: () => queued, maxWorkers: 1 });
+  const grouped = { isolationKey: "a" } as RequestInit & { isolationKey: string };
+  const groupCall = p.group("g").fetch("https://g.example/", grouped);
+  grouped.isolationKey = "b";
+  queued.becomeReady();
+  await (await groupCall).text();
+  assert.equal((queued.inits[0] as Record<string, unknown>).isolationKey, "a");
+  p.close();
+});
+
+test("a replacing worker and a pool group follow a signal init inherits", async () => {
+  const replacing = new ReplacingWorker<FakeWorker>({ start: () => new FakeWorker(0, () => "hang") });
+  const ac = new AbortController();
+  const call = replacing.fetch("https://a.example/", Object.create({ signal: ac.signal }) as RequestInit);
+  ac.abort();
+  await assert.rejects(call, { name: "AbortError" });
+  replacing.close();
+
+  const p = new WorkerPool<FakeWorker>({ start: () => new FakeWorker(1, () => "hang"), maxWorkers: 1 });
+  const pooled = new AbortController();
+  const groupCall = p.group("g").fetch("https://g.example/", Object.create({ signal: pooled.signal }) as RequestInit);
+  pooled.abort();
+  await assert.rejects(groupCall, { name: "AbortError" });
   p.close();
 });
 

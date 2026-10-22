@@ -48,6 +48,27 @@
     });
   };
 
+  /* --- worker-defined fields -------------------------------------------- */
+
+  // A call's worker-defined fields (§9.3) arrive as [[name, value], ...],
+  // each value in the host's tagged form: JSON scalars and arrays stand for
+  // themselves, and an object is {bytes: [...]} or {map: [[key, value], ...]}.
+  // Members are defined rather than assigned, so a name like "__proto__"
+  // stays a member.
+  function fieldMembers(entries) {
+    const out = {};
+    for (const [name, value] of entries || []) {
+      Object.defineProperty(out, name, { value: fieldValue(value), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  function fieldValue(value) {
+    if (value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(fieldValue);
+    if (value.bytes) return new Uint8Array(value.bytes);
+    return fieldMembers(value.map);
+  }
+
   /* --- errors ------------------------------------------------------------ */
 
   // §12 error shape. The host sends `{name, message, code}`; rebuild a real
@@ -1075,7 +1096,9 @@
       const ac = new AbortController();
       inFlight.set(accepted.id, ac);
 
-      const requestInit = Object.assign({}, accepted.requestInit || {}, { signal: ac.signal });
+      // Worker-defined fields (§9.3) first, so that a §9.1 member keeps its
+      // meaning.
+      const requestInit = Object.assign(fieldMembers(accepted.fields), accepted.requestInit || {}, { signal: ac.signal });
       if (accepted.body === "stream") requestInit.body = hostStream("call.read", { id: accepted.id });
       else if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
 

@@ -267,6 +267,36 @@ test("a worker receives its typed config", async () => {
   assert.throws(() => bundleWorker(echo, { at: new Date() } as never), isCode(ErrorCode.unsupported));
 });
 
+test("worker-defined fields reach the worker, and Fetch members and functions do not (§9.3)", async () => {
+  const echo = `(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    const init = call.requestInit;
+    const named = ["method", "headers", "redirect", "signal", "body"];
+    const own = Object.fromEntries(Object.entries(init).filter(([k]) => !named.includes(k))
+      .map(([k, v]) => [k, v instanceof Uint8Array ? [...v] : v]));
+    call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(own)) });
+  })();`;
+  const worker = bundleWorker(echo);
+  try {
+    const init = {
+      mode: "cors",
+      isolationKey: "account-1",
+      bytes: Buffer.from([1, 2]),
+      nested: { a: [null, true, 3] },
+      fn: () => 1,
+    } as RequestInit;
+    const response = await worker.fetch("http://x.invalid/", init);
+    assert.deepEqual(await response.json(), {
+      isolationKey: "account-1",
+      bytes: [1, 2],
+      nested: { a: [null, true, 3] },
+    });
+  } finally {
+    worker.close();
+  }
+});
+
 test("a guest-defined failure code reaches RpcError.code unchanged", async () => {
   const worker = bundleWorker(`(async () => {
     anonRpcWorker.signalReady();

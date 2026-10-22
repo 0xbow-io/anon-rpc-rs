@@ -97,6 +97,17 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
   expect(await result.text()).toBe("ok");
 });
 
+test("worker-defined fields cross in the head, tagged, and Fetch members and functions do not", async () => {
+  const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
+  const init = { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 } as RequestInit;
+  worker.fetch("https://rpc.example/", init);
+  worker.fetch(new Request("https://rpc.example/"));
+  await tick();
+  const heads = mockNative.callsOf("fetch").map(([, , head]) => JSON.parse(head as string));
+  expect(heads[0].fields).toEqual({ map: [["isolationKey", "account-1"], ["bytes", { bytes: "AQ==" }]] });
+  expect(heads[1].fields).toBeUndefined();
+});
+
 test("string and byte bodies cross without reading the Request", async () => {
   // React Native's Request reads its body through a native Blob.
   const read = jest.spyOn(Request.prototype, "arrayBuffer");

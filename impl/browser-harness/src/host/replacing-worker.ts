@@ -16,6 +16,7 @@
 // implements.
 
 import { RpcError } from "../protocol-wire.js";
+import { initNow } from "./worker-fields.js";
 
 /** The class of this module's own `timeout` and `closed` failures. */
 export { RpcError };
@@ -147,6 +148,9 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
   async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (this.#closed) throw closedError();
     const signal = init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : undefined);
+    // The worker takes the call only once it is ready, and a host may reuse
+    // init meanwhile.
+    init = init && initNow(init);
     const slot = (this.#current ??= this.#startSlot());
     const worker = await untilAborted(slot.worker, signal);
     // The deadline runs from here: waiting for a worker to start is not the
@@ -335,7 +339,11 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       }
     };
     const group: WorkerGroup = {
-      fetch: (input, init) => using((worker) => worker.fetch(input, init)),
+      fetch: (input, init) => {
+        // As ReplacingWorker takes it, keeping a signal init inherits.
+        const now = init && { ...initNow(init), signal: init.signal };
+        return using((worker) => worker.fetch(input, now));
+      },
       ready: () => using((worker) => worker.ready()),
       close: () => {
         if (closed) return;
