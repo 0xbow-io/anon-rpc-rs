@@ -141,7 +141,7 @@ Failures are `RpcError`s whose `code` is one of the specification's error codes,
 
 ## Replacing workers and worker budgets
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, since a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group and counts every worker alive against `maxWorkers`; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served. Both run in the anon-rpc crate, by the rule of the specification's §5.1 and §5.2.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, since a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group and counts every worker alive against `maxWorkers`; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. Both run in the anon-rpc crate, by the rule of the specification's §5.1 and §5.2.
 
 Each takes `start`, which names how every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `spare` and `idleCloseMs`. Which traffic shares a group is yours to decide.
 

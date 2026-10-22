@@ -430,9 +430,11 @@ class AnonRpcWorkerStart {
 /// worker alive, spares included, against `maxWorkers`. A group whose worker
 /// would pass the budget waits, first come first served, until a group
 /// closes, idles out or retires a worker; the wait counts towards
-/// `readyTimeout`. The pool keeps up to `spare` workers started for groups
-/// that have none, and closes a group's worker after `idleClose` with no
-/// call pending. Which traffic shares a group is yours to decide.
+/// `readyTimeout`. While it waits, the least recently used group gives up its
+/// worker once that worker's calls and response bodies are done, or at the
+/// call deadline. The pool keeps up to `spare` workers started for groups
+/// that have none, and closes a group's worker after `idleClose` with no call
+/// pending. Which traffic shares a group is yours to decide.
 ///
 /// The constructor returns at once. An invalid budget (`maxWorkers` below
 /// 1, or `spare` above it) fails every group's [AnonRpcWorker.ready] and

@@ -7,17 +7,19 @@ import java.io.Closeable
  * Workers for isolation groups under one budget, as the anon-rpc
  * specification's `WorkerPool` (§5.2).
  *
- * Each group is a replacing worker of its own ([AnonRpcWorker.replacing]),
- * so calls in two groups never share a worker, and the pool counts every
- * worker alive, spares included, against [maxWorkers]. A group whose worker
- * would pass the budget waits, first come first served, until a group
- * closes, idles out or retires a worker; the wait counts towards
- * [readyTimeoutMillis]. The pool keeps up to [spare] workers started for
- * groups that have none, and closes a group's worker after
- * [idleCloseMillis] with no call pending. Which traffic shares a group is
- * yours to decide. The pool closes once it and every worker from its groups
- * are collected. Throws `unsupported` when [maxWorkers] is below 1,
- * [spare] is negative or exceeds it, or a deadline is negative.
+ * Each group is a replacing worker of its own ([AnonRpcWorker.replacing]), so
+ * calls in two groups never share a worker, and the pool counts every worker
+ * alive, spares included, against [maxWorkers]. A group whose worker would
+ * pass the budget waits, first come first served, until a group closes, idles
+ * out or retires a worker; the wait counts towards [readyTimeoutMillis].
+ * While it waits, the least recently used group gives up its worker once that
+ * worker's calls and response bodies are done, or at the call deadline. The
+ * pool keeps up to [spare] workers started for groups that have none, and
+ * closes a group's worker after [idleCloseMillis] with no call pending. Which
+ * traffic shares a group is yours to decide. The pool closes once it and
+ * every worker from its groups are collected. Throws `unsupported` when
+ * [maxWorkers] is below 1, [spare] is negative or exceeds it, or a deadline
+ * is negative.
  */
 class WorkerPool private constructor(
     private val handle: Long,

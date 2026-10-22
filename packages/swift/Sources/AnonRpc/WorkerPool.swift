@@ -89,11 +89,13 @@ extension AnonRpcWorker {
 /// Each group is a replacing worker of its own
 /// (`AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)`), so calls in two
 /// groups never share a worker, and the pool counts every worker alive,
-/// spares included, against `maxWorkers`. A group whose worker would pass
-/// the budget waits, first come first served, until a group closes, idles
-/// out or retires a worker; the wait counts towards `readyTimeout`. Which
-/// traffic shares a group is yours to decide. The pool closes once it and
-/// every worker from its groups are released.
+/// spares included, against `maxWorkers`. A group whose worker would pass the
+/// budget waits, first come first served, until a group closes, idles out or
+/// retires a worker; the wait counts towards `readyTimeout`. While it waits,
+/// the least recently used group gives up its worker once that worker's calls
+/// and response bodies are done, or at the call deadline. Which traffic
+/// shares a group is yours to decide. The pool closes once it and every
+/// worker from its groups are released.
 public final class WorkerPool: Sendable {
     let handle: UInt64
     /// The RPC provider of a specifier start, or 0.

@@ -3,7 +3,10 @@
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -60,9 +63,12 @@ impl WorkerPoolOptions {
 /// [`max_workers`](WorkerPoolOptions::max_workers). A group whose worker
 /// would pass the budget waits, first come first served, until a group
 /// closes, idles out or retires a worker; the wait counts towards
-/// [`ready_timeout`](WorkerPoolOptions::ready_timeout). Which traffic shares
-/// a group is the host's policy. Clones share one pool; dropping the last
-/// clone closes it.
+/// [`ready_timeout`](WorkerPoolOptions::ready_timeout). While groups wait,
+/// the least recently used groups holding a worker are drained: their later
+/// calls start a new worker, which waits like any other, and their worker
+/// closes once no call or response body is pending on it, or at the call
+/// deadline. Which traffic shares a group is the host's policy. Clones share
+/// one pool; dropping the last clone closes it.
 #[derive(Clone)]
 pub struct WorkerPool {
     handle: Arc<PoolHandle>,
@@ -89,6 +95,8 @@ struct Pool {
     options: WorkerPoolOptions,
     runtime: tokio::runtime::Handle,
     state: Mutex<PoolState>,
+    /// Advances at each call or `ready` on any group, to rank groups by use.
+    clock: AtomicU64,
 }
 
 #[derive(Default)]
@@ -100,6 +108,9 @@ struct PoolState {
     waiting: VecDeque<oneshot::Sender<()>>,
     live: usize,
     next_spare: u64,
+    /// The use each worker holding a place serves, until the worker closes.
+    holders: HashMap<u64, Weak<Use>>,
+    next_holder: u64,
     closed: bool,
 }
 
@@ -150,6 +161,7 @@ impl WorkerPool {
                     options,
                     runtime,
                     state: Mutex::default(),
+                    clock: AtomicU64::new(0),
                 }),
             }),
         })
@@ -239,14 +251,16 @@ impl Pool {
         }
     }
 
-    /// A replacing worker for a group, which starts each worker here.
-    fn replacing(self: &Arc<Self>) -> Replacing {
+    /// A replacing worker for a group's `held` use, which starts each worker
+    /// here.
+    fn replacing(self: &Arc<Self>, held: Weak<Use>) -> Replacing {
         let pool = Arc::downgrade(self);
         let start: Start = Arc::new(move |lifetime| {
             let pool = pool.clone();
+            let held = held.clone();
             Box::pin(async move {
                 match pool.upgrade() {
-                    Some(pool) => pool.start(lifetime).await,
+                    Some(pool) => pool.start(lifetime, held).await,
                     None => Err(Error::closed()),
                 }
             })
@@ -260,7 +274,11 @@ impl Pool {
 
     // A group's worker holds its place in the budget until `lifetime`, its
     // lifetime, is cancelled.
-    async fn start(self: Arc<Self>, lifetime: CancellationToken) -> Result<AnonRpcWorker, Error> {
+    async fn start(
+        self: Arc<Self>,
+        lifetime: CancellationToken,
+        held: Weak<Use>,
+    ) -> Result<AnonRpcWorker, Error> {
         let (worker, place) = match self.acquire().await? {
             Acquired::Spare(Spare { worker, place, .. }) => {
                 self.refill();
@@ -274,13 +292,61 @@ impl Pool {
                 ((self.start)(), place)
             }
         };
-        let held = worker.clone();
+        let holder = {
+            let mut state = self.lock();
+            let id = state.next_holder;
+            state.next_holder += 1;
+            state.holders.insert(id, held);
+            id
+        };
+        let pool = self.clone();
+        let closing = worker.clone();
         self.runtime.spawn(async move {
             lifetime.cancelled().await;
-            held.close();
+            closing.close();
+            pool.lock().holders.remove(&holder);
             drop(place);
         });
+        // A group that took a place while others still wait may itself be
+        // drained.
+        self.turnover();
         Ok(worker)
+    }
+
+    /// Drain as many holders as there are waiting groups no drained holder
+    /// will free a place for, least recently used first. The pool lock covers
+    /// choosing and marking them, so turnovers running at once never drain
+    /// more than the waiting groups need.
+    fn turnover(&self) {
+        let drained = {
+            let mut state = self.lock();
+            state.waiting.retain(|waiter| !waiter.is_closed());
+            let waiting = state.waiting.len();
+            let holders: Vec<Arc<Use>> = state.holders.values().filter_map(Weak::upgrade).collect();
+            let draining = holders.iter().filter(|held| held.lock().draining).count();
+            let mut candidates: Vec<(u64, Arc<Use>)> = holders
+                .into_iter()
+                .filter_map(|held| {
+                    let state = held.lock();
+                    let last_use = (!state.draining).then_some(state.last_use);
+                    drop(state);
+                    last_use.map(|last_use| (last_use, held))
+                })
+                .collect();
+            candidates.sort_by_key(|(last_use, _)| *last_use);
+            let drained: Vec<Arc<Use>> = candidates
+                .into_iter()
+                .take(waiting.saturating_sub(draining))
+                .map(|(_, held)| held)
+                .collect();
+            for held in &drained {
+                held.lock().draining = true;
+            }
+            drained
+        };
+        for held in drained {
+            held.detach();
+        }
     }
 
     /// A spare, or else a place in the budget, waiting first come first
@@ -303,6 +369,7 @@ impl Pool {
             state.waiting.push_back(grant);
             granted
         };
+        self.turnover();
         let mut wait = Waiting {
             granted: Some(granted),
             pool: self.clone(),
@@ -452,7 +519,8 @@ impl Drop for Waiting {
 }
 
 /// One isolation group of a pool: a replacing worker of its own, made when
-/// the group first needs a worker and dropped when it idles out.
+/// the group first needs a worker and dropped when it idles out or is
+/// drained.
 pub(crate) struct Group {
     key: String,
     pool: Arc<Pool>,
@@ -462,13 +530,126 @@ pub(crate) struct Group {
 
 #[derive(Default)]
 struct GroupState {
-    replacing: Option<Replacing>,
+    current: Option<Arc<Use>>,
     closed: bool,
-    busy: usize,
     /// Advances at each use, so an idle timer knows it is stale.
     uses: u64,
     /// The idle timer, aborted when the group is used or closed.
     idle: Option<tokio::task::AbortHandle>,
+}
+
+/// One replacing worker's use by a group: the calls pending on it, the
+/// response bodies still being read from it, and when the last call began. A
+/// drained use takes no new calls, and closes once nothing is pending or
+/// `call_timeout` after it was drained.
+pub(crate) struct Use {
+    replacing: Replacing,
+    group: Weak<Group>,
+    call_timeout: Option<Duration>,
+    runtime: tokio::runtime::Handle,
+    state: Mutex<UseState>,
+}
+
+#[derive(Default)]
+struct UseState {
+    busy: usize,
+    reading: usize,
+    last_use: u64,
+    draining: bool,
+    closed: bool,
+    /// The drain deadline, aborted when the use closes first.
+    deadline: Option<tokio::task::AbortHandle>,
+}
+
+impl Use {
+    fn lock(&self) -> std::sync::MutexGuard<'_, UseState> {
+        self.state.lock().expect("use lock")
+    }
+
+    /// Take a drained use from its group, so that it takes no new calls, and
+    /// close it once nothing is pending or at its deadline.
+    fn detach(self: &Arc<Self>) {
+        let idle = {
+            let group = self.group.upgrade();
+            let mut group = group
+                .as_ref()
+                .map(|group| group.state.lock().expect("group lock"));
+            let state = self.lock();
+            let idle = state.busy == 0 && state.reading == 0;
+            drop(state);
+            if let Some(group) = group.as_mut()
+                && group
+                    .current
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, self))
+            {
+                group.current = None;
+                group.uses += 1;
+                if let Some(timer) = group.idle.take() {
+                    timer.abort();
+                }
+            }
+            idle
+        };
+        if idle {
+            self.close();
+        } else if let Some(deadline) = self.call_timeout {
+            let held = Arc::downgrade(self);
+            let timer = self.runtime.spawn(async move {
+                tokio::time::sleep(deadline).await;
+                if let Some(held) = held.upgrade() {
+                    held.close();
+                }
+            });
+            let mut state = self.lock();
+            if state.closed {
+                timer.abort();
+            } else {
+                state.deadline = Some(timer.abort_handle());
+            }
+        }
+    }
+
+    /// Close a drained use once nothing is pending on it.
+    fn settle(&self, state: std::sync::MutexGuard<'_, UseState>) {
+        let done = state.draining && state.busy == 0 && state.reading == 0;
+        drop(state);
+        if done {
+            self.close();
+        }
+    }
+
+    fn close(&self) {
+        let deadline = {
+            let mut state = self.lock();
+            state.closed = true;
+            state.deadline.take()
+        };
+        if let Some(deadline) = deadline {
+            deadline.abort();
+        }
+        self.replacing.close();
+    }
+}
+
+/// A response body still being read from a use.
+struct Reading {
+    held: Arc<Use>,
+}
+
+impl Reading {
+    fn new(held: Arc<Use>) -> Reading {
+        held.lock().reading += 1;
+        Reading { held }
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut state = self.held.lock();
+        state.reading -= 1;
+        self.held.settle(state);
+    }
 }
 
 impl Group {
@@ -484,15 +665,20 @@ impl Group {
         request: Request<Body>,
     ) -> BoxFuture<'_, Result<Response<Body>, Error>> {
         Box::pin(async move {
-            let (replacing, _busy) = self.begin()?;
-            replacing.fetch(request).await
+            let (replacing, busy) = self.begin()?;
+            let response = replacing.fetch(request).await?;
+            // Counted before the call stops being pending, so a drained use
+            // never closes between the two.
+            let reading = Reading::new(busy.held.clone());
+            drop(busy);
+            Ok(response.map(|body| body.holding(reading)))
         })
     }
 
     /// Close the group's worker and free its place; later calls fail with
     /// `closed`.
     pub(crate) fn close(self: &Arc<Self>) {
-        let replacing = {
+        let current = {
             let mut state = self.state.lock().expect("group lock");
             if state.closed {
                 return;
@@ -502,18 +688,31 @@ impl Group {
             if let Some(idle) = state.idle.take() {
                 idle.abort();
             }
-            state.replacing.take()
+            state.current.take()
         };
-        if let Some(replacing) = replacing {
-            replacing.close();
+        if let Some(current) = current {
+            current.close();
         }
-        let mut pool = self.pool.lock();
-        if pool
-            .groups
-            .get(&self.key)
-            .is_some_and(|group| Arc::ptr_eq(group, self))
-        {
-            pool.groups.remove(&self.key);
+        let drained: Vec<Arc<Use>> = {
+            let mut pool = self.pool.lock();
+            if pool
+                .groups
+                .get(&self.key)
+                .is_some_and(|group| Arc::ptr_eq(group, self))
+            {
+                pool.groups.remove(&self.key);
+            }
+            pool.holders.values().filter_map(Weak::upgrade).collect()
+        };
+        // A drained worker of the group closes with it.
+        for held in drained {
+            if held
+                .group
+                .upgrade()
+                .is_some_and(|group| Arc::ptr_eq(&group, self))
+            {
+                held.close();
+            }
         }
     }
 
@@ -523,37 +722,72 @@ impl Group {
         if state.closed {
             return Err(Error::closed());
         }
-        state.busy += 1;
         state.uses += 1;
         if let Some(idle) = state.idle.take() {
             idle.abort();
         }
-        let replacing = state
-            .replacing
-            .get_or_insert_with(|| self.pool.replacing())
-            .clone();
+        // A use marked for draining takes no new call, even before it is
+        // detached: the call starts the group's next worker. The mark is read
+        // under the same lock that counts the call, so a use cannot be marked
+        // and closed in between.
+        let held = loop {
+            let held = state
+                .current
+                .get_or_insert_with(|| {
+                    Arc::new_cyclic(|weak| Use {
+                        replacing: self.pool.replacing(weak.clone()),
+                        group: Arc::downgrade(self),
+                        call_timeout: self.pool.options.call_timeout,
+                        runtime: self.pool.runtime.clone(),
+                        state: Mutex::default(),
+                    })
+                })
+                .clone();
+            let mut used = held.lock();
+            if used.draining {
+                drop(used);
+                state.current = None;
+                continue;
+            }
+            used.busy += 1;
+            used.last_use = self.pool.clock.fetch_add(1, Ordering::Relaxed) + 1;
+            drop(used);
+            break held;
+        };
         Ok((
-            replacing,
+            held.replacing.clone(),
             Busy {
                 group: self.clone(),
+                held,
             },
         ))
     }
 }
 
-/// A call or `ready` pending on a group.
+/// A call or `ready` pending on a group's use.
 struct Busy {
     group: Arc<Group>,
+    held: Arc<Use>,
 }
 
 impl Drop for Busy {
     fn drop(&mut self) {
         let mut state = self.group.state.lock().expect("group lock");
-        state.busy -= 1;
+        let mut used = self.held.lock();
+        used.busy -= 1;
+        if used.busy > 0 {
+            return;
+        }
+        if used.draining {
+            drop(state);
+            self.held.settle(used);
+            return;
+        }
+        drop(used);
         let Some(idle_close) = self.group.idle_close else {
             return;
         };
-        if state.busy > 0 || state.closed {
+        if state.closed {
             return;
         }
         let uses = state.uses;
@@ -561,15 +795,20 @@ impl Drop for Busy {
         let timer = self.group.pool.runtime.spawn(async move {
             tokio::time::sleep(idle_close).await;
             let Some(group) = group.upgrade() else { return };
-            let replacing = {
+            let current = {
                 let mut state = group.state.lock().expect("group lock");
-                if state.uses != uses || state.busy > 0 {
+                if state.uses != uses
+                    || state
+                        .current
+                        .as_ref()
+                        .is_some_and(|held| held.lock().busy > 0)
+                {
                     return;
                 }
-                state.replacing.take()
+                state.current.take()
             };
-            if let Some(replacing) = replacing {
-                replacing.close();
+            if let Some(current) = current {
+                current.close();
             }
         });
         state.idle = Some(timer.abort_handle());

@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use bytes::Bytes;
 use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream};
 use http::StatusCode;
 use serde_json::Value;
@@ -14,7 +15,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{Server, get, read_text, serve, text};
+use super::{Server, get, read_text, serve, streaming, text};
 use crate::{
     AnonRpcWorker, Error, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions,
     replacing::{Outcome, RouteHealth, host_of},
@@ -402,26 +403,158 @@ fn budget(max_workers: usize, spare: usize) -> WorkerPoolOptions {
     options
 }
 
+/// Calls to `held`'s port wait until their caller gives up; others answer.
+fn holding(held: &Server) -> Route {
+    let port = held.port;
+    route(move |to| if to == port { Answer::Hang } else { Answer::Ok })
+}
+
+/// A call to `server` on `worker`, running until it settles or is aborted.
+fn spawn_fetch(
+    worker: AnonRpcWorker,
+    server: &Server,
+) -> tokio::task::JoinHandle<Result<String, Error>> {
+    let request = get(&server.url("/"));
+    tokio::spawn(async move { Ok(read_text(worker.fetch(request).await?).await) })
+}
+
 #[tokio::test]
 async fn a_pool_counts_every_live_worker_and_a_new_group_waits_for_a_place() {
     let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let held = ok_server().await;
+    let workers = Workers::new(vec![holding(&held)]);
     let pool = pool(&workers, budget(2, 0));
-    let a = pool.group("a").unwrap();
-    fetch(&a, &server).await.unwrap();
-    fetch(&pool.group("b").unwrap(), &server).await.unwrap();
-    let c = tokio::spawn({
-        let c = pool.group("c").unwrap();
-        let request = get(&server.url("/"));
-        async move { c.fetch(request).await }
-    });
+    let a = spawn_fetch(pool.group("a").unwrap(), &held);
+    sleep(Duration::from_millis(50)).await;
+    let b = spawn_fetch(pool.group("b").unwrap(), &held);
+    sleep(Duration::from_millis(50)).await;
+    let c = spawn_fetch(pool.group("c").unwrap(), &server);
     sleep(Duration::from_millis(50)).await;
     assert_eq!(workers.count(), 2, "the third group waits");
-    a.close();
-    assert!(workers.closed(0, &server).await);
-    timeout(PROMPTLY, c).await.unwrap().unwrap().unwrap();
+    a.abort();
+    assert_eq!(timeout(PROMPTLY, c).await.unwrap().unwrap().unwrap(), "ok");
     assert_eq!(workers.count(), 3);
-    assert_eq!(workers.live(&server).await, 2);
+    assert!(
+        workers.closed(0, &server).await,
+        "the least recently used group gave up its place"
+    );
+    assert!(!workers.closed(1, &server).await);
+    b.abort();
+    pool.close();
+}
+
+#[tokio::test]
+async fn a_group_drained_for_a_waiting_group_takes_no_new_calls_and_the_groups_take_turns() {
+    let server = ok_server().await;
+    let held = ok_server().await;
+    let workers = Workers::new(vec![holding(&held)]);
+    let pool = pool(&workers, budget(1, 0));
+    let a1 = spawn_fetch(pool.group("a").unwrap(), &held);
+    sleep(Duration::from_millis(50)).await;
+    let b = spawn_fetch(pool.group("b").unwrap(), &server);
+    sleep(Duration::from_millis(50)).await;
+    let a2 = spawn_fetch(pool.group("a").unwrap(), &server);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        workers.count(),
+        1,
+        "a's next call waits for a place instead of joining the drained worker"
+    );
+    assert_eq!(server.connections(), 0);
+    a1.abort();
+    assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
+    assert_eq!(timeout(PROMPTLY, a2).await.unwrap().unwrap().unwrap(), "ok");
+    assert_eq!(workers.count(), 3);
+    assert!(
+        workers.closed(1, &server).await,
+        "b in turn gave up its place to a"
+    );
+    pool.close();
+}
+
+/// A server whose first response streams what the sender sends, ending when
+/// it drops; later responses answer "ok".
+async fn streaming_server() -> (Server, tokio::sync::mpsc::Sender<Bytes>) {
+    let (chunks, receiver) = tokio::sync::mpsc::channel(4);
+    let receiver = Arc::new(Mutex::new(Some(receiver)));
+    let server = serve(move |_| {
+        let receiver = receiver.lock().unwrap().take();
+        async move {
+            match receiver {
+                Some(receiver) => streaming(receiver),
+                None => text(StatusCode::OK, "ok"),
+            }
+        }
+    })
+    .await;
+    (server, chunks)
+}
+
+#[tokio::test]
+async fn a_drained_worker_stays_open_while_a_response_body_is_still_being_read() {
+    let server = ok_server().await;
+    let (slow, chunks) = streaming_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let pool = pool(&workers, budget(1, 0));
+    let a = pool.group("a").unwrap();
+    let response = timeout(PROMPTLY, a.fetch(get(&slow.url("/"))))
+        .await
+        .unwrap()
+        .unwrap();
+    chunks.send(Bytes::from_static(b"part ")).await.unwrap();
+    let b = spawn_fetch(pool.group("b").unwrap(), &server);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(workers.count(), 1, "b waits while a's body arrives");
+    chunks.send(Bytes::from_static(b"of a")).await.unwrap();
+    drop(chunks);
+    assert_eq!(read_text(response).await, "part of a");
+    assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
+    assert!(workers.closed(0, &server).await);
+    pool.close();
+}
+
+#[tokio::test]
+async fn a_drained_worker_closes_call_timeout_after_it_was_drained_read_or_not() {
+    let server = ok_server().await;
+    let (slow, _chunks) = streaming_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let mut options = budget(1, 0);
+    options.call_timeout = millis(500);
+    let pool = pool(&workers, options);
+    let a = pool.group("a").unwrap();
+    let _unread = timeout(PROMPTLY, a.fetch(get(&slow.url("/"))))
+        .await
+        .unwrap()
+        .unwrap();
+    let b = spawn_fetch(pool.group("b").unwrap(), &server);
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(workers.count(), 1, "open until the deadline");
+    assert!(!workers.closed(0, &server).await);
+    assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
+    assert!(workers.closed(0, &server).await);
+    pool.close();
+}
+
+#[tokio::test]
+async fn a_drained_worker_waits_for_no_body_an_ended_response_holds() {
+    let server = serve(|request| async move {
+        let status = if request.uri().path() == "/empty" {
+            StatusCode::NO_CONTENT
+        } else {
+            StatusCode::OK
+        };
+        text(status, if status == StatusCode::OK { "ok" } else { "" })
+    })
+    .await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let pool = pool(&workers, budget(1, 0));
+    let a = pool.group("a").unwrap();
+    let _unread = timeout(PROMPTLY, a.fetch(get(&server.url("/empty"))))
+        .await
+        .unwrap()
+        .unwrap();
+    let b = spawn_fetch(pool.group("b").unwrap(), &server);
+    assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
     pool.close();
 }
 
@@ -563,20 +696,24 @@ async fn a_spare_that_fails_to_start_frees_its_place_and_starts_no_other_until_a
 #[tokio::test]
 async fn close_closes_every_group_and_spare_and_fails_waiting_and_later_calls() {
     let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let held = ok_server().await;
+    let workers = Workers::new(vec![holding(&held)]);
     let pool = pool(&workers, budget(2, 1));
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    fetch(&pool.group("b").unwrap(), &server).await.unwrap();
-    let c = tokio::spawn({
-        let c = pool.group("c").unwrap();
-        let request = get(&server.url("/"));
-        async move { c.fetch(request).await }
-    });
+    let a = spawn_fetch(pool.group("a").unwrap(), &held);
+    let b = spawn_fetch(pool.group("b").unwrap(), &held);
+    sleep(Duration::from_millis(50)).await;
+    let c = spawn_fetch(pool.group("c").unwrap(), &server);
     sleep(Duration::from_millis(50)).await;
     pool.close();
     let error = timeout(PROMPTLY, c).await.unwrap().unwrap().unwrap_err();
     assert_eq!(error.code(), ErrorCode::Closed);
-    assert_eq!(workers.live(&server).await, 0);
+    assert_eq!(
+        workers.live(&server).await,
+        0,
+        "a drained worker closes with its pool"
+    );
+    a.abort();
+    b.abort();
     assert_eq!(pool.group("a").unwrap_err().code(), ErrorCode::Closed);
 }
 

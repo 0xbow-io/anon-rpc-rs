@@ -164,7 +164,7 @@ async fn main() -> Result<(), anon_rpc::Error> {
 # fn main() {}
 ```
 
-Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. A group that needs a worker when the budget is spent waits, first come first served, until another group closes, idles out or retires a worker. Which traffic shares a group is yours to decide.
+Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. A group that needs a worker when the budget is spent waits, first come first served, and the least recently used group gives up its worker for it once that worker's calls and response bodies are done, or `call_timeout` after it gave up its place; that group's later calls wait for a place in turn. Which traffic shares a group is yours to decide.
 
 ## Directories and runtime
 
