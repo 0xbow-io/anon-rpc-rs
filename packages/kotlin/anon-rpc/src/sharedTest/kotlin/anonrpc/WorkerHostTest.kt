@@ -511,6 +511,43 @@ class WorkerHostTest {
         assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(passthroughStart(), maxWorkers = 1, idleCloseMillis = -1) }
     }
 
+    @Test
+    fun aBundleDocumentStartsAWorker() = runBlocking<Unit> {
+        val settings = WorkerSettings(storageDir = folder.newFolder().path, allowPrivateNetworks = true)
+        val worker = AnonRpcWorker.bundle(settings, fixture("passthrough-worker.js"))
+        worker.ready()
+        okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+        worker.close()
+    }
+
+    @Test
+    fun aSpecifierDocumentStartsAWorker() = runBlocking<Unit> {
+        val bundle = fixture("passthrough-worker.js")
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${bundle.size}\r\n\r\n")
+            socket.getOutputStream().write(bundle)
+        }.use { resolver ->
+            val provider = RpcProvider { _, params ->
+                val call = JSONArray(params).getJSONObject(0)
+                val result = if (call.getString("data") == "0x3898587d") PASSTHROUGH_HASH else abiStrings(listOf(resolver.url("/w.js")))
+                "\"$result\""
+            }
+            val init = SpecifierInit(ADDRESS, storageDir = folder.newFolder().path, allowPrivateNetworks = true)
+            val worker = AnonRpcWorker.specifier(init, provider)
+            worker.ready()
+            okServer().use { server -> assertEquals("ok", worker.text(server.url())) }
+            worker.close()
+        }
+    }
+
+    @Test
+    fun aSpecifierDocumentWithChainIdZeroIsUnsupported() = runBlocking<Unit> {
+        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
+        val init = SpecifierInit(ADDRESS, specifierChainId = 0, storageDir = folder.newFolder().path)
+        assertCode(ErrorCode.UNSUPPORTED) { AnonRpcWorker.specifier(init, mainnet) }
+    }
+
     companion object {
         const val ADDRESS = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
 

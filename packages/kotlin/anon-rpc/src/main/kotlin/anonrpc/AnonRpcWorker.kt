@@ -111,7 +111,13 @@ class AnonRpcWorker internal constructor(
         allowPrivateNetworks: Boolean = false,
         specifierChainId: Long? = null,
         expectedWorkerHash: String? = null,
-    ) : this(createFromAddress(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash))
+    ) : this(
+        createSpecifier(
+            Start.Specifier(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash)
+                .wire().first.specifier!!,
+            rpcProvider,
+        ),
+    )
 
     /** The address constructor, with storage in the app's no-backup directory. */
     @JvmOverloads
@@ -135,7 +141,7 @@ class AnonRpcWorker internal constructor(
         storageDir: File,
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
-    ) : this(createFromBundle(bundle, storageDir, config, allowPrivateNetworks))
+    ) : this(createBundle(Start.Bundle(bundle, storageDir, config, allowPrivateNetworks).wire().first.bundle!!, bundle))
 
     /** The bundle constructor, with storage in the app's no-backup directory. */
     @JvmOverloads
@@ -149,16 +155,31 @@ class AnonRpcWorker internal constructor(
     companion object {
         /** Start a worker over a native Tor client and begin bootstrapping in the background. Returns at once. */
         @JvmStatic
-        fun tor(config: TorConfig): AnonRpcWorker {
+        fun tor(config: TorConfig): AnonRpcWorker = tor(Start.Tor(config).wire().first.tor!!)
+
+        /** [tor] from its wire document. */
+        @AnonRpcWireApi
+        @JvmStatic
+        fun tor(init: TorInit): AnonRpcWorker {
             check(Native.abiVersion() == Native.ABI_VERSION) {
                 "the anon-rpc native library does not match this package; rebuild it"
             }
-            val json = Start.Tor(config).wire().first.tor!!.toWire()
             val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.workerTor(json, out, error), error)
+            checkStatus(Native.workerTor(init.toWire(), out, error), error)
             return AnonRpcWorker(out[0])
         }
+
+        /** The address constructor from its wire document, reading the specifier through [rpcProvider]. */
+        @AnonRpcWireApi
+        @JvmStatic
+        fun specifier(init: SpecifierInit, rpcProvider: RpcProvider): AnonRpcWorker =
+            AnonRpcWorker(createSpecifier(init, rpcProvider))
+
+        /** The bundle constructor from its wire document and the bundle bytes. */
+        @AnonRpcWireApi
+        @JvmStatic
+        fun bundle(init: WorkerSettings, bundle: ByteArray): AnonRpcWorker = AnonRpcWorker(createBundle(init, bundle))
 
         /**
          * A worker that starts a worker as [start] says at its first call, and
@@ -200,34 +221,18 @@ class AnonRpcWorker internal constructor(
 
         private fun defaultStorage(context: Context) = File(context.noBackupFilesDir, "anon-rpc/worker-storage")
 
-        private fun createFromAddress(
-            address: String,
-            rpcProvider: RpcProvider,
-            storageDir: File,
-            config: AnonRpcValue?,
-            allowPrivateNetworks: Boolean,
-            specifierChainId: Long?,
-            expectedWorkerHash: String?,
-        ): LongArray {
-            val start = Start.Specifier(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash)
-            val init = start.wire().first.specifier!!.toWire()
+        private fun createSpecifier(init: SpecifierInit, rpcProvider: RpcProvider): LongArray {
             val out = LongArray(2)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.workerNew(init, out, error), error)
+            checkStatus(Native.workerNew(init.toWire(), out, error), error)
             serve(rpcProvider, out[1])
             return out
         }
 
-        private fun createFromBundle(
-            bundle: ByteArray,
-            storageDir: File,
-            config: AnonRpcValue?,
-            allowPrivateNetworks: Boolean,
-        ): LongArray {
-            val init = Start.Bundle(bundle, storageDir, config, allowPrivateNetworks).wire().first.bundle!!.toWire()
+        private fun createBundle(init: WorkerSettings, bundle: ByteArray): LongArray {
             val out = LongArray(2)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.workerFromBundle(bundle, init, out, error), error)
+            checkStatus(Native.workerFromBundle(bundle, init.toWire(), out, error), error)
             return out
         }
     }
