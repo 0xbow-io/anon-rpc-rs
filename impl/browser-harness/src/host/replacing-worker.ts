@@ -263,21 +263,43 @@ export type WorkerGroup = {
 
 type Spare<W> = { worker: Promise<W>; lifetime: AbortController; claim(signal: AbortSignal): void };
 type Waiter = { grant(): void };
+// One worker's use by a group: the calls pending on it, the response bodies
+// still being read from it, and when the last call began. A drained use takes
+// no new calls, and closes once nothing is pending or callTimeoutMs after it
+// was drained.
+type Use<W extends ReplaceableWorker> = {
+  group: WorkerGroup;
+  replacing: ReplacingWorker<W>;
+  busy: number;
+  reading: number;
+  lastUse: number;
+  draining: boolean;
+  drain(): void;
+  settle(): void;
+  close(): void;
+};
 
 /**
  * Workers for isolation groups under one budget. Each group is a
  * ReplacingWorker of its own, so calls in two groups never share a worker,
  * and the pool counts every worker alive, spares included, against
  * `maxWorkers`. A group whose worker would pass the budget waits, first come
- * first served, until a group closes, idles out or retires a worker; the
- * wait counts towards `readyTimeoutMs`, and a caller's signal ends it for
- * that call. Which traffic shares a group is the host's policy.
+ * first served, until a group closes, idles out or retires a worker; the wait
+ * counts towards `readyTimeoutMs`, and a caller's signal ends it for that
+ * call. While groups wait, the least recently used groups holding a worker
+ * are drained: their later calls start a new worker, which waits like any
+ * other, and their worker closes once no call or response body is pending on
+ * it, or at the call deadline. Which traffic shares a group is the host's
+ * policy.
  */
 export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
   #options: WorkerPoolOptions<W>;
   #groups = new Map<string, WorkerGroup>();
   #spares: Spare<W>[] = [];
   #waiting: Waiter[] = [];
+  // The use each worker holding a place serves, by the worker's lifetime.
+  #holders = new Map<AbortSignal, Use<W>>();
+  #uses = 0;
   #live = 0;
   #closed = false;
 
@@ -318,23 +340,55 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
 
   #makeGroup(key: string, idleCloseMs: number | undefined): WorkerGroup {
     const { callTimeoutMs, readyTimeoutMs } = this.#options;
-    let replacing: ReplacingWorker<W> | undefined;
+    let use: Use<W> | undefined;
     let closed = false;
-    let busy = 0;
     let idle: ReturnType<typeof setTimeout> | undefined;
-    const current = () => (replacing ??= new ReplacingWorker<W>({ start: (signal) => this.#start(signal), callTimeoutMs, readyTimeoutMs }));
-    const using = async <T>(use: (worker: ReplacingWorker<W>) => Promise<T>): Promise<T> => {
-      if (closed) throw closedError();
-      busy++;
+    const current = (): Use<W> => {
+      if (use) return use;
+      let bound: ReturnType<typeof setTimeout> | undefined;
+      const made: Use<W> = {
+        group,
+        replacing: new ReplacingWorker<W>({ start: (signal) => this.#start(signal, made), callTimeoutMs, readyTimeoutMs }),
+        busy: 0,
+        reading: 0,
+        lastUse: 0,
+        draining: false,
+        drain: () => {
+          if (made.draining) return;
+          made.draining = true;
+          if (use === made) {
+            use = undefined;
+            clearTimeout(idle);
+          }
+          if (made.busy === 0 && made.reading === 0) made.close();
+          else if (callTimeoutMs !== undefined) bound = setTimeout(made.close, callTimeoutMs);
+        },
+        settle: () => {
+          if (made.draining && made.busy === 0 && made.reading === 0) made.close();
+        },
+        close: () => {
+          clearTimeout(bound);
+          made.replacing.close();
+        },
+      };
+      return (use = made);
+    };
+    const using = async <T>(run: (worker: ReplacingWorker<W>) => Promise<T>, held = current()): Promise<T> => {
+      held.busy++;
+      held.lastUse = ++this.#uses;
       clearTimeout(idle);
       try {
-        return await use(current());
+        return await run(held.replacing);
       } finally {
-        if (--busy === 0 && idleCloseMs !== undefined && !closed) {
-          idle = setTimeout(() => {
-            replacing?.close();
-            replacing = undefined;
-          }, idleCloseMs);
+        if (--held.busy === 0) {
+          if (held.draining) held.settle();
+          else if (idleCloseMs !== undefined && !closed) {
+            idle = setTimeout(() => {
+              if (use !== held) return;
+              use = undefined;
+              held.close();
+            }, idleCloseMs);
+          }
         }
       }
     };
@@ -342,15 +396,28 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       fetch: (input, init) => {
         // As ReplacingWorker takes it, keeping a signal init inherits.
         const now = init && { ...initNow(init), signal: init.signal };
-        return using((worker) => worker.fetch(input, now));
+        if (closed) return Promise.reject(closedError());
+        const held = current();
+        return using(async (worker) => {
+          const response = await worker.fetch(input, now);
+          // Counted before the call stops being pending, so a drained worker
+          // never closes between the two.
+          held.reading++;
+          return readTracked(response, () => {
+            held.reading--;
+            held.settle();
+          });
+        }, held);
       },
-      ready: () => using((worker) => worker.ready()),
+      ready: () => (closed ? Promise.reject(closedError()) : using((worker) => worker.ready())),
       close: () => {
         if (closed) return;
         closed = true;
         clearTimeout(idle);
-        replacing?.close();
-        replacing = undefined;
+        use?.close();
+        use = undefined;
+        // A drained worker of the group closes with it.
+        for (const held of this.#holders.values()) if (held.group === group) held.close();
         if (this.#groups.get(key) === group) this.#groups.delete(key);
       },
     };
@@ -359,13 +426,14 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
 
   // A group's ReplacingWorker starts each worker here. The worker holds its
   // place in the budget until `signal`, its lifetime, aborts.
-  async #start(signal: AbortSignal): Promise<W> {
+  async #start(signal: AbortSignal, use: Use<W>): Promise<W> {
     // A group closed before its start ran takes nothing: a spare claimed
     // with a signal already aborted would never free its place.
     if (this.#closed || signal.aborted) throw closedError();
     const spare = this.#spares.shift();
     if (spare) {
       spare.claim(signal);
+      this.#hold(signal, use);
       this.#refill();
       return spare.worker;
     }
@@ -375,7 +443,30 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       throw closedError();
     }
     signal.addEventListener("abort", () => this.#release(), { once: true });
+    this.#hold(signal, use);
+    // Drained at once, with nothing pending: start no worker for it.
+    if (signal.aborted) throw closedError();
     return this.#options.start(signal);
+  }
+
+  // The worker of `signal` holds a place for `use` until it closes. A group
+  // that took a place while others still wait may itself be drained, so the
+  // place is released on `signal` before this runs.
+  #hold(signal: AbortSignal, use: Use<W>): void {
+    this.#holders.set(signal, use);
+    signal.addEventListener("abort", () => this.#holders.delete(signal), { once: true });
+    this.#turnover();
+  }
+
+  // Drain as many holders as there are waiting groups no drained holder will
+  // free a place for, least recently used first.
+  #turnover(): void {
+    const holders = [...this.#holders.values()];
+    let needed = this.#waiting.length - holders.filter((use) => use.draining).length;
+    for (const use of holders.filter((use) => !use.draining).sort((a, b) => a.lastUse - b.lastUse)) {
+      if (needed-- <= 0) return;
+      use.drain();
+    }
   }
 
   #acquire(signal: AbortSignal): Promise<void> {
@@ -397,6 +488,7 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.#waiting.push(waiter);
+      this.#turnover();
     });
   }
 
@@ -440,6 +532,46 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       this.#spares.push(spare);
     }
   }
+}
+
+// `response`, calling `done` once its body has been read, has failed, or was
+// cancelled, or at once when it has none: closing a worker would end a body
+// still arriving (§9.2).
+function readTracked(response: Response, done: () => void): Response {
+  const source = response.body;
+  if (!source) {
+    done();
+    return response;
+  }
+  const reader = source.getReader();
+  let open = true;
+  const finish = () => {
+    if (open) {
+      open = false;
+      done();
+    }
+  };
+  const body = new ReadableStream<Uint8Array>({
+    pull: async (controller) => {
+      try {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          finish();
+          controller.close();
+        } else controller.enqueue(chunk.value);
+      } catch (e) {
+        finish();
+        controller.error(e);
+      }
+    },
+    cancel: (reason) => {
+      finish();
+      return reader.cancel(reason);
+    },
+  });
+  const tracked = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  if (response.url) Object.defineProperty(tracked, "url", { value: response.url });
+  return tracked;
 }
 
 function closeSpare<W extends ReplaceableWorker>(spare: Spare<W>, after?: () => void): void {

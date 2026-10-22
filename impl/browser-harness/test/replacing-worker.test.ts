@@ -384,17 +384,145 @@ function pool(routes: ((host: string) => Answer)[], options: Omit<WorkerPoolOpti
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const closedCode = (e: Error & { code?: string }) => e.code === "closed";
 
-test("a pool counts every live worker, and a new group waits for a place rather than share a worker", async () => {
-  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2 });
-  assert.equal(await text("a"), "worker 0");
-  assert.equal(await text("b"), "worker 1");
+// Calls to a host in `held` wait until the host is let go.
+function holding() {
+  const held = new Set<string>();
+  return { held, route: (host: string): Answer => (held.has(host) ? "hang" : "ok") };
+}
+
+test("a pool counts every live worker, and a new group waits for a place rather than share a worker", { timeout: 5_000 }, async () => {
+  const { held, route } = holding();
+  const { pool: p, workers, text } = pool([route], { maxWorkers: 2 });
+  held.add("a.example").add("b.example");
+  const ac = new AbortController();
+  const a = text("a", { signal: ac.signal });
+  const b = text("b", { signal: ac.signal });
   const c = text("c");
   await tick(10);
   assert.equal(workers.length, 2, "the third group waits");
-  p.group("a").close();
-  assert.equal(workers[0].closed, true);
+  ac.abort(new Error("done"));
+  await assert.rejects(a, /done/);
+  await assert.rejects(b, /done/);
   assert.equal(await c, "worker 2");
-  assert.equal(await text("b"), "worker 1");
+  assert.equal(workers[0].closed, true, "the least recently used group gave up its place");
+  assert.equal(workers[1].closed, false);
+  p.close();
+});
+
+test("a group drained for a waiting group takes no new calls, and the groups take turns", { timeout: 5_000 }, async () => {
+  const { held, route } = holding();
+  const { pool: p, workers, text } = pool([route], { maxWorkers: 1 });
+  held.add("a.example");
+  const ac = new AbortController();
+  const a1 = text("a", { signal: ac.signal });
+  await tick();
+  const b = text("b");
+  await tick();
+  held.delete("a.example");
+  const a2 = text("a");
+  await tick(10);
+  assert.equal(workers.length, 1, "a's next call waits for a place instead of joining the drained worker");
+  assert.equal(workers[0].calls, 1);
+  ac.abort(new Error("done"));
+  await assert.rejects(a1, /done/);
+  assert.equal(await b, "worker 1");
+  assert.equal(await a2, "worker 2", "b in turn gives up its place to a");
+  assert.equal(workers[1].closed, true);
+  p.close();
+});
+
+// A pool whose workers answer group "a" with a body that streams until
+// `finish` runs, and every other group at once. With `headsLater`, a's
+// response itself waits for `answer`.
+function streaming(options: Omit<WorkerPoolOptions<FakeWorker>, "start">, headsLater = false) {
+  const workers: FakeWorker[] = [];
+  let finish = () => {};
+  let answer = () => {};
+  const p = new WorkerPool<FakeWorker>({
+    ...options,
+    start: () => {
+      const w = new FakeWorker(workers.length, () => "ok");
+      const answerAtOnce = w.fetch;
+      w.fetch = (input, init) => {
+        if (!String(input).startsWith("https://a.")) return answerAtOnce(input, init);
+        w.calls++;
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(new TextEncoder().encode("part "));
+            finish = () => {
+              if (w.closed) controller.error(new Error("worker closed"));
+              else {
+                controller.enqueue(new TextEncoder().encode(`of worker ${w.id}`));
+                controller.close();
+              }
+            };
+          },
+        });
+        if (!headsLater) return Promise.resolve(new Response(body));
+        return new Promise<Response>((resolve) => (answer = () => resolve(new Response(body))));
+      };
+      workers.push(w);
+      return w;
+    },
+  });
+  return { pool: p, workers, finish: () => finish(), answer: () => answer() };
+}
+
+test("a drained worker stays open while a response body is still being read", { timeout: 5_000 }, async () => {
+  const { pool: p, workers, finish } = streaming({ maxWorkers: 1 });
+  const a = await p.group("a").fetch("https://a.example/");
+  const b = p.group("b").fetch("https://b.example/");
+  await tick(10);
+  assert.equal(workers[0].closed, false, "the body is still arriving");
+  finish();
+  assert.equal(await a.text(), "part of worker 0");
+  assert.equal(await (await b).text(), "worker 1");
+  assert.equal(workers[0].closed, true);
+  p.close();
+});
+
+test("a worker drained before its response arrives stays open while the body is read", { timeout: 5_000 }, async () => {
+  const { pool: p, workers, finish, answer } = streaming({ maxWorkers: 1 }, true);
+  const a = p.group("a").fetch("https://a.example/");
+  await tick();
+  const b = p.group("b").fetch("https://b.example/");
+  await tick();
+  answer();
+  const response = await a;
+  await tick(10);
+  assert.equal(workers[0].closed, false, "the body is still arriving");
+  finish();
+  assert.equal(await response.text(), "part of worker 0");
+  assert.equal(await (await b).text(), "worker 1");
+  p.close();
+});
+
+test("a group drained as it takes its place, with nothing pending, frees the place for the next", { timeout: 5_000 }, async () => {
+  const { pool: p, workers, finish } = streaming({ maxWorkers: 1 });
+  const a = await p.group("a").fetch("https://a.example/");
+  const ac = new AbortController();
+  const b = p.group("b").fetch("https://b.example/", { signal: ac.signal });
+  await tick();
+  ac.abort(new Error("gave up"));
+  await assert.rejects(b, /gave up/);
+  const c = p.group("c").fetch("https://c.example/");
+  await tick();
+  finish();
+  await a.text();
+  assert.match(await (await c).text(), /^worker \d$/);
+  assert.equal(workers[0].closed, true);
+  p.close();
+});
+
+test("a drained worker closes callTimeoutMs after it was drained, read or not", { timeout: 5_000 }, async () => {
+  const { pool: p, workers } = streaming({ maxWorkers: 1, callTimeoutMs: 100 });
+  const a = await p.group("a").fetch("https://a.example/");
+  const b = p.group("b").fetch("https://b.example/");
+  await tick(30);
+  assert.equal(workers[0].closed, false, "open until the deadline");
+  assert.equal(await (await b).text(), "worker 1");
+  assert.equal(workers[0].closed, true);
+  void a.body?.cancel().catch(() => {});
   p.close();
 });
 
@@ -470,14 +598,18 @@ test("a spare that fails to start frees its place and starts no other until a gr
 });
 
 test("close() closes every group and spare, and fails waiting and later calls with code closed", async () => {
-  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2, spare: 1 });
-  assert.equal(await text("a"), "worker 0");
-  assert.equal(await text("b"), "worker 1");
+  const { held, route } = holding();
+  const { pool: p, workers, text } = pool([route], { maxWorkers: 2, spare: 1 });
+  held.add("a.example").add("b.example");
+  const ac = new AbortController();
+  void text("a", { signal: ac.signal }).catch(() => {});
+  void text("b", { signal: ac.signal }).catch(() => {});
   const c = text("c");
   await tick();
   p.close();
   await assert.rejects(c, closedCode);
-  assert.ok(workers.every((w) => w.closed));
+  assert.ok(workers.every((w) => w.closed), "a drained worker closes with its pool");
+  ac.abort();
   assert.throws(() => p.group("a"), closedCode);
 });
 

@@ -225,7 +225,11 @@ operation.close(); // frees its place; the pool starts a new spare
 Calls in two groups never share a worker. A group that needs a worker when
 the budget is spent waits, first come first served, until a group closes, an
 idle worker closes, or a worker is retired; the wait counts towards
-`readyTimeoutMs`, and a caller's signal ends it for that call. Which traffic
+`readyTimeoutMs`, and a caller's signal ends it for that call. While a group
+waits, the least recently used group gives up its worker: its later calls
+wait for a place in turn, and its worker closes once the calls already on it
+and their response bodies are done, or `callTimeoutMs` after it gave up its
+place. With `callTimeoutMs` set, a busy group cannot starve another. Which traffic
 shares a group is yours to decide: put fewer groups to the pool when the
 budget is tight. A group's `idleCloseMs` can differ from the pool's
 (`pool.group(key, { idleCloseMs })`), and a response body still being read
