@@ -1,0 +1,8 @@
+[advisories]
+# RUSTSEC-2023-0071 (rsa, Marvin): no rsa release fixes it, and Arti's
+# tor-llcrypto, tor-key-forge and ssh-key fork require rsa 0.9, in their
+# latest release and on Arti's main. The attack times RSA private-key
+# decryption or signing; a Tor client holds no RSA private key and only
+# verifies RSA signatures. Remove once Arti takes an rsa release that fixes
+# it.
+ignore = ["RUSTSEC-2023-0071"]
