@@ -59,7 +59,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
@@ -124,7 +124,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: packages/node/package-lock.json
 
@@ -222,7 +222,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
@@ -253,7 +253,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
@@ -333,7 +333,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
 
       - run: npm --prefix packages/react-native run build:native -- android
         env:
@@ -375,7 +375,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version: 24.22.1
           cache: npm
           cache-dependency-path: |
             impl/package-lock.json
