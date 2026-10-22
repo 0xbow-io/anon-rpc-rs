@@ -17,11 +17,11 @@ Cargo ignores a dependency's `[patch]` section, so apply this repository's patch
 ```toml
 # Cargo.toml
 [dependencies]
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.5" }
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.6" }
 
 [patch.crates-io]
-arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.5" }
-saturating-time = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.5" }
+arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.6" }
+saturating-time = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.6" }
 ```
 
 ## Quick start

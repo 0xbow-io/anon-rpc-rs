@@ -25,7 +25,7 @@ The native packages run the worker in an embedded sandbox, or send every request
 Each GitHub Release carries a package for everything above except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
 
 ```sh
-gh release download v0.4.0-alpha.5 --repo 0xbow-io/anon-rpc-rs --pattern '<asset>'
+gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --pattern '<asset>'
 ```
 
 Each package's README lists the assets it needs and how to depend on them.
@@ -33,6 +33,7 @@ Each package's README lists the assets it needs and how to depend on them.
 ## Documentation
 
 - [Specification](SPEC.md) and its [changelog](CHANGELOG.md)
+- [Releases](RELEASES.md): changes to the native packages by release
 - [Integrate a wallet or app](docs/integrate-wallet.md)
 - [Integrate an anonymizing network](docs/integrate-network.md)
 - [Worker isolation outside the browser](docs/worker-isolation.md)

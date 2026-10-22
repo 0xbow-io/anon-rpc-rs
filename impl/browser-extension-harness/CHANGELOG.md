@@ -6,6 +6,29 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-alpha.6 (2026-10-22)
+
+Implements spec 0.3.5 (was 0.3.2).
+
+- **Added: worker-defined fields** (spec 0.3.5, §9.3) in both modes, as
+  browser harness 0.4.0-alpha.6 delivers them. A member of `fetch`'s `init`
+  that the Fetch standard's `RequestInit` does not define reaches the worker
+  as a member of its `requestInit` when its value is JSON or a `Uint8Array`.
+  The background reads them when `fetch` is called, and any other value
+  stays behind while the call is still sent.
+- **Added: `WorkerInit.expectedWorkerHash`** in both modes, checked as
+  browser harness 0.4.0-alpha.6 checks it. `ready` rejects with
+  `WorkerHashMismatchError`, which this package re-exports and rebuilds in
+  the service worker. A worker the background shares between callers is
+  keyed by the expected hash too, so a caller never receives one booted
+  without its check.
+- **Changed: workers in one page share their boot reads, and the bundle is
+  transferred into the sandbox instead of cloned,** by way of browser
+  harness 0.4.0-alpha.6. The packaged `sandbox.js` is that release's
+  `iframe-boot.js`.
+- This package does not offer `ReplacingWorker` or `WorkerPool`, which the
+  spec makes optional (§5.1, §5.2).
+
 ## 0.4.0-alpha.5 (2026-10-21)
 
 Implements spec 0.3.2 (unchanged).
