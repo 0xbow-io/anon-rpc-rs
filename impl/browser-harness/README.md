@@ -103,11 +103,8 @@ turns a name into a `WorkerInit`:
 ```ts
 import { AnonRpcWorker, knownWorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
 
-// Nym is published on mainnet, Nox on Sepolia. Neither requires config; Nym
-// takes a longer DNS budget than its default (see below).
-const nym = new AnonRpcWorker(
-  knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } }),
-);
+// Nym is published on mainnet, Nox on Sepolia. Neither requires config.
+const nym = new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider }));
 const nox = new AnonRpcWorker(knownWorkerInit("nox", { rpcProvider: sepoliaProvider }));
 
 // Either one carries calls to any chain: the specifier's chain is only where
@@ -119,9 +116,8 @@ The list is data, not behavior: the harness boots every worker the same way.
 `kind` is `"reference"` for passthrough, which does not anonymize. A required
 config key has no default (tor-js needs `gateways`), and `knownWorkerInit`
 throws a `TypeError` without it. Nym's bundle is about 18 MB and its mixnet
-takes several seconds to join; Nox's is about 2 MB. Nym's default DNS budget
-is too short on Android Chrome, and its first call to each host can take half
-a minute; see
+takes several seconds to join; Nox's is about 2 MB. Nym's first call to each
+host can take half a minute; see
 [Networks and runtimes](../../docs/integrate-wallet.md#networks-and-runtimes)
 in the integration guide. A Nym worker can also boot onto a route that carries
 nothing (see [Replace a worker whose route fails](#replace-a-worker-whose-route-fails)).
@@ -170,7 +166,7 @@ import { AnonRpcWorker, ReplacingWorker, knownWorkerInit } from "@0xbow/anon-rpc
 
 const nym = new ReplacingWorker({
   start: () =>
-    new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider, config: { dnsTimeoutMs: 20000 } })),
+    new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
   // A cold route took up to 35 s; a call still waiting at 90 s counts as failed.
   callTimeoutMs: 90_000,
   readyTimeoutMs: 180_000,

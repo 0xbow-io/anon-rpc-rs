@@ -190,15 +190,11 @@ needs are met; the harness does not adapt one to a runtime that lacks them.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
 | tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
-| Nym | Nym mixnet | mainnet | none required; `dnsTimeoutMs` recommended | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
 
-Nym takes no required config, but pass `{ dnsTimeoutMs: 20000 }`. Nym
-resolves each new host with DNS-over-HTTPS through the mixnet, and its 8 s
-default per resolver, which also has to cover the TLS handshake to that
-resolver, ran out on Android Chrome: the first call to a host failed in 3 of
-5 loads, and in none with 20 s. Two more Nym behaviours need handling in
-your app:
+Nym takes no required config. Two Nym behaviours need handling in your
+app:
 
 - The first call to each new host is slow. It resolves the name, then opens
   TCP and TLS across the mixnet, which took 16 to 35 s per host on Android
