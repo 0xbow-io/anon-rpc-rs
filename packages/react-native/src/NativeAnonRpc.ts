@@ -19,23 +19,12 @@ export type ProviderRequest = {
  * returns `null`, or its failure as `Failure` JSON.
  */
 export interface Spec extends TurboModule {
-  createTor(workerId: number, stateDir: string | null, cacheDir: string | null): string | null;
-  createFromAddress(
-    workerId: number,
-    address: string,
-    configJson: string | null,
-    storageDir: string | null,
-    allowPrivateNetworks: boolean,
-    specifierChainId: number | null,
-    expectedWorkerHash: string | null,
-  ): string | null;
-  createFromBundle(
-    workerId: number,
-    bundleBase64: string,
-    configJson: string | null,
-    storageDir: string | null,
-    allowPrivateNetworks: boolean,
-  ): string | null;
+  /** A Tor worker from `TorInit` JSON. */
+  createTor(workerId: number, initJson: string): string | null;
+  /** A worker from `SpecifierInit` JSON, which reads through the worker's provider requests. */
+  createFromAddress(workerId: number, initJson: string): string | null;
+  /** A worker from bundle bytes as base64 and `WorkerSettings` JSON. */
+  createFromBundle(workerId: number, bundleBase64: string, settingsJson: string): string | null;
   /**
    * A replacing worker (SPEC §5.1) from `ReplacingInit` JSON, with a bundle
    * start's bytes as base64. A specifier start reads through the worker's

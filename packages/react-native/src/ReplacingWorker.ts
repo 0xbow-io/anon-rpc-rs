@@ -9,24 +9,11 @@ import {
   nextNativeId,
   rpcError,
   serveProvider,
-  type BundleInit,
+  startParts,
   type RpcProvider,
-  type TorConfig,
-  type WorkerInit,
+  type WorkerStart,
 } from "./AnonRpcWorker";
-import {
-  encodeBase64,
-  encodePoolGroup,
-  encodePoolInit,
-  encodeReplacingInit,
-  type WorkerStart as WireWorkerStart,
-} from "./wire.g";
-
-/**
- * How a replacing worker or a pool starts each worker: the options of one of
- * `AnonRpcWorker`'s constructors.
- */
-export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g";
 
 export type ReplacingWorkerOptions = {
   /** How each worker starts. */
@@ -59,37 +46,6 @@ export type WorkerGroup = {
   /** Close the group's worker and free its place; later calls fail with code `closed`. */
   close(): void;
 };
-
-/**
- * The wire form of `start`, its bundle as base64, and the provider a
- * specifier start reads through. Every form `start` names crosses, so the
- * crate refuses a start that names more than one.
- */
-function startParts(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
-  const wire: WireWorkerStart = {};
-  let bundle: string | null = null;
-  let provider: RpcProvider | undefined;
-  if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
-  if ("bundle" in start) {
-    const init = start.init ?? {};
-    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
-    bundle = encodeBase64(start.bundle);
-  }
-  if ("specifier" in start) {
-    const init = start.specifier;
-    provider = init.preExisting?.rpcProvider;
-    if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-    wire.specifier = {
-      address: init.address,
-      config: init.config,
-      specifier_chain_id: init.specifierChainId,
-      expected_worker_hash: init.expectedWorkerHash,
-      storage_dir: init.storageDir,
-      allow_private_networks: init.allowPrivateNetworks,
-    };
-  }
-  return [wire, bundle, provider];
-}
 
 /** Create native worker or pool `id`, serving `provider` to it; the creation's failure is thrown. */
 function create(id: number, provider: RpcProvider | undefined, make: () => string | null): void {

@@ -69,41 +69,21 @@ static void (^Rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *)
 
 // The creates, poolGroup, close and closePool are synchronous, so they run
 // in JavaScript's order: each returns nil, or its failure as Failure JSON.
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createTor:(double)workerId
-                                    stateDir:(NSString *)stateDir
-                                    cacheDir:(NSString *)cacheDir)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createTor:(double)workerId initJson:(NSString *)initJson)
 {
-  return [_bridge createTor:(NSInteger)workerId stateDir:stateDir cacheDir:cacheDir];
+  return [_bridge createTor:(NSInteger)workerId initJson:initJson];
 }
 
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromAddress:(double)workerId
-                                    address:(NSString *)address
-                                    configJson:(NSString *)configJson
-                                    storageDir:(NSString *)storageDir
-                                    allowPrivateNetworks:(BOOL)allowPrivateNetworks
-                                    specifierChainId:(NSNumber *)specifierChainId
-                                    expectedWorkerHash:(NSString *)expectedWorkerHash)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromAddress:(double)workerId initJson:(NSString *)initJson)
 {
-  return [_bridge createFromAddress:(NSInteger)workerId
-                            address:address
-                         configJson:configJson
-                         storageDir:storageDir
-               allowPrivateNetworks:allowPrivateNetworks
-                   specifierChainId:specifierChainId
-                 expectedWorkerHash:expectedWorkerHash];
+  return [_bridge createFromAddress:(NSInteger)workerId initJson:initJson];
 }
 
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromBundle:(double)workerId
                                     bundleBase64:(NSString *)bundleBase64
-                                    configJson:(NSString *)configJson
-                                    storageDir:(NSString *)storageDir
-                                    allowPrivateNetworks:(BOOL)allowPrivateNetworks)
+                                    settingsJson:(NSString *)settingsJson)
 {
-  return [_bridge createFromBundle:(NSInteger)workerId
-                      bundleBase64:bundleBase64
-                        configJson:configJson
-                        storageDir:storageDir
-              allowPrivateNetworks:allowPrivateNetworks];
+  return [_bridge createFromBundle:(NSInteger)workerId bundleBase64:bundleBase64 settingsJson:settingsJson];
 }
 
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createReplacing:(double)workerId

@@ -10,15 +10,17 @@ import {
   decodeBufferedResponse,
   decodeFailure,
   decodeLogEntry,
-  encodeAnonRpcValue,
   encodeBase64,
   encodeProviderResponse,
   encodeRequestHead,
+  encodeSpecifierInit,
+  encodeTorInit,
+  encodeWorkerSettings,
   failureError,
-  unsupported,
   type AnonRpcValue,
   type LogEntry,
   type ProviderResponse,
+  type WorkerStart as WireWorkerStart,
 } from "./wire.g";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
@@ -79,6 +81,43 @@ export type TorConfig = {
   cacheDir?: string;
 };
 
+/**
+ * How a replacing worker or a pool starts each worker: the options of one of
+ * `AnonRpcWorker`'s constructors.
+ */
+export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+
+/**
+ * The wire form of `start`, its bundle as base64, and the provider a
+ * specifier start reads through. Every form `start` names crosses, so the
+ * crate refuses a start that names more than one.
+ */
+export function startParts(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
+  const wire: WireWorkerStart = {};
+  let bundle: string | null = null;
+  let provider: RpcProvider | undefined;
+  if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
+  if ("bundle" in start) {
+    const init = start.init ?? {};
+    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
+    bundle = encodeBase64(start.bundle);
+  }
+  if ("specifier" in start) {
+    const init = start.specifier;
+    provider = init.preExisting?.rpcProvider;
+    if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
+    wire.specifier = {
+      address: init.address,
+      config: init.config,
+      specifier_chain_id: init.specifierChainId,
+      expected_worker_hash: init.expectedWorkerHash,
+      storage_dir: init.storageDir,
+      allow_private_networks: init.allowPrivateNetworks,
+    };
+  }
+  return [wire, bundle, provider];
+}
+
 /** Throw the failure a synchronous native call returned, if it returned one. */
 export function created(failure: string | null): void {
   if (failure !== null) throw failureError(decodeFailure(JSON.parse(failure)));
@@ -92,10 +131,6 @@ export function rpcError(error: unknown): unknown {
 
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason === undefined ? Object.assign(new Error("aborted"), { name: "AbortError" }) : signal.reason;
-}
-
-function configJson(config: Value | undefined): string | null {
-  return config === undefined ? null : JSON.stringify(encodeAnonRpcValue(config));
 }
 
 let nextId = 1;
@@ -243,43 +278,26 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    return adopt((id) => native.createTor(id, config.stateDir ?? null, config.cacheDir ?? null));
+    const [start] = startParts({ tor: config });
+    const json = JSON.stringify(encodeTorInit(start.tor!));
+    return adopt((id) => native.createTor(id, json));
   }
 
   /** A worker from bundle bytes already in hand. */
   static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const config = configJson(init.config);
-    return adopt((id) =>
-      native.createFromBundle(id, encodeBase64(bundle), config, init.storageDir ?? null, init.allowPrivateNetworks ?? false),
-    );
+    const [start, bytes] = startParts({ bundle, init });
+    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
+    return adopt((id) => native.createFromBundle(id, bytes!, json));
   }
 
   constructor(init: WorkerInit) {
     let create = adopting;
     let provider: RpcProvider | undefined;
     if (!create) {
-      provider = init.preExisting?.rpcProvider;
-      if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-      const chainId = init.specifierChainId;
-      // As for a config the wire cannot carry: unsupported, before anything starts.
-      if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) {
-        throw unsupported(`specifierChainId must be a positive integer, got ${String(chainId)}`);
-      }
-      const expectedHash = init.expectedWorkerHash;
-      if (expectedHash !== undefined && !(typeof expectedHash === "string" && /^0x[0-9a-fA-F]{64}$/.test(expectedHash))) {
-        throw unsupported(`expectedWorkerHash must be 0x and 64 hex digits, got ${String(expectedHash)}`);
-      }
-      const config = configJson(init.config);
-      create = (id) =>
-        native.createFromAddress(
-          id,
-          init.address,
-          config,
-          init.storageDir ?? null,
-          init.allowPrivateNetworks ?? false,
-          chainId ?? null,
-          expectedHash ?? null,
-        );
+      const [start, , rpcProvider] = startParts({ specifier: init });
+      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
+      provider = rpcProvider;
+      create = (id) => native.createFromAddress(id, json);
     }
     if (provider) serveProvider(this.#id, provider);
     try {

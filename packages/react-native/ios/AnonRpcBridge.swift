@@ -79,35 +79,22 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         locked { calls[callId] = task }
     }
 
-    @objc public func createTor(_ id: Int, stateDir: String?, cacheDir: String?) -> String? {
+    @objc public func createTor(_ id: Int, initJson: String) -> String? {
+        create(id) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
+    }
+
+    @objc public func createFromAddress(_ id: Int, initJson: String) -> String? {
         create(id) {
-            .tor(config: TorConfig(
-                stateDirectory: stateDir.map { URL(fileURLWithPath: $0) },
-                cacheDirectory: cacheDir.map { URL(fileURLWithPath: $0) }))
+            try AnonRpcWorker(
+                wire: SpecifierInit(wire: Data(initJson.utf8)),
+                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
         }
     }
 
-    @objc public func createFromAddress(_ id: Int, address: String, configJson: String?, storageDir: String?,
-                                        allowPrivateNetworks: Bool, specifierChainId: NSNumber?,
-                                        expectedWorkerHash: String?) -> String? {
+    @objc public func createFromBundle(_ id: Int, bundleBase64: String, settingsJson: String) -> String? {
         create(id) {
             try AnonRpcWorker(
-                address: address, config: try configJson.map(Self.value),
-                rpcProvider: JavaScriptProvider(bridge: self, workerId: id),
-                specifierChainId: specifierChainId?.uint64Value,
-                expectedWorkerHash: expectedWorkerHash,
-                storageDirectory: storageDir.map { URL(fileURLWithPath: $0) },
-                allowPrivateNetworks: allowPrivateNetworks)
-        }
-    }
-
-    @objc public func createFromBundle(_ id: Int, bundleBase64: String, configJson: String?, storageDir: String?,
-                                       allowPrivateNetworks: Bool) -> String? {
-        create(id) {
-            try AnonRpcWorker(
-                bundle: try Self.bundle(bundleBase64), config: try configJson.map(Self.value),
-                storageDirectory: storageDir.map { URL(fileURLWithPath: $0) },
-                allowPrivateNetworks: allowPrivateNetworks)
+                wire: WorkerSettings(wire: Data(settingsJson.utf8)), bundle: try Self.bundle(bundleBase64))
         }
     }
 
@@ -255,11 +242,6 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
             throw AnonRpcError(code: .unsupported, message: "the bundle is not base64")
         }
         return bundle
-    }
-
-    /// A config from the wire JSON the JavaScript side sends.
-    private static func value(_ json: String) throws -> AnonRpcValue {
-        try AnonRpcValue(wire: Data(json.utf8))
     }
 }
 

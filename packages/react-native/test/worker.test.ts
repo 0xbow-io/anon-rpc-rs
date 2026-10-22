@@ -86,7 +86,7 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     redirect: "follow",
   });
   expect(body).toBe("aGk=");
-  expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", null, null, true]);
+  expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", '{"allow_private_networks":true}']);
   mockNative.pending.get(callId as number)!.resolve(
     JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
   );
@@ -188,9 +188,11 @@ test("the address constructor answers provider requests with its provider", asyn
     },
   });
   await worker.ready;
-  const [workerId, address, config] = mockNative.callsOf("createFromAddress")[0]!;
-  expect(address).toBe("0x4fd77be300f31c5fe6ab266d35d27750a3478d27");
-  expect(JSON.parse(config as string)).toEqual({ map: [["gateways", ["a"]], ["bytes", { bytes: "/w==" }]] });
+  const [workerId, init] = mockNative.callsOf("createFromAddress")[0]!;
+  expect(JSON.parse(init as string)).toEqual({
+    address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+    config: { map: [["gateways", ["a"]], ["bytes", { bytes: "/w==" }]] },
+  });
 
   mockNative.listener!({ workerId: workerId as number, requestId: 7, method: "eth_call", params: '[{"to":"0x"}]' });
   mockNative.listener!({ workerId: workerId as number, requestId: 8, method: "fail", params: "[]" });
@@ -209,37 +211,40 @@ test("the address constructor answers provider requests with its provider", asyn
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
 });
 
-test("the address constructor passes expectedWorkerHash to the native module", async () => {
+test("each plain create passes its wire document to the native module", async () => {
   const rpcProvider = { request: async () => null };
   const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
   const expectedWorkerHash = `0x${"ab".repeat(32)}`;
-  const worker = new AnonRpcWorker({ address, expectedWorkerHash, preExisting: { rpcProvider } });
-  await worker.ready;
-  expect(mockNative.callsOf("createFromAddress")[0]!.slice(6)).toEqual([expectedWorkerHash]);
-  worker.close();
-  for (const malformed of [null, "", "0x1234", expectedWorkerHash.slice(2)]) {
-    expect(
-      () => new AnonRpcWorker({ address, expectedWorkerHash: malformed as string, preExisting: { rpcProvider } }),
-    ).toThrow(expect.objectContaining({ code: ErrorCode.unsupported }));
-  }
+  const workers = [
+    AnonRpcWorker.tor({ stateDir: "/state" }),
+    AnonRpcWorker.bundle(new Uint8Array([1]), { storageDir: "/storage" }),
+    new AnonRpcWorker({ address, specifierChainId: 11155111, expectedWorkerHash, preExisting: { rpcProvider } }),
+    new AnonRpcWorker({ address, preExisting: { rpcProvider } }),
+  ];
+  await Promise.all(workers.map((worker) => worker.ready));
+  const documents = (name: string) => mockNative.callsOf(name).map((args) => args.slice(1));
+  expect(documents("createTor")).toEqual([['{"state_dir":"/state"}']]);
+  expect(documents("createFromBundle")).toEqual([["AQ==", '{"storage_dir":"/storage"}']]);
+  expect(documents("createFromAddress").map(([init]) => JSON.parse(init as string))).toEqual([
+    { address, specifier_chain_id: 11155111, expected_worker_hash: expectedWorkerHash },
+    { address },
+  ]);
+  for (const worker of workers) worker.close();
 });
 
-test("the address constructor passes specifierChainId to the native module", async () => {
+test("the address constructor refuses what its document cannot carry before any native call", () => {
   const rpcProvider = { request: async () => null };
   const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
-  const checked = new AnonRpcWorker({ address, specifierChainId: 11155111, preExisting: { rpcProvider } });
-  const unchecked = new AnonRpcWorker({ address, preExisting: { rpcProvider } });
-  await Promise.all([checked.ready, unchecked.ready]);
-  const [first, second] = mockNative.callsOf("createFromAddress");
-  expect(first!.slice(4)).toEqual([false, 11155111, null]);
-  expect(second!.slice(4)).toEqual([false, null, null]);
-  checked.close();
-  unchecked.close();
-  for (const specifierChainId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-    expect(() => new AnonRpcWorker({ address, specifierChainId, preExisting: { rpcProvider } })).toThrow(
-      expect.objectContaining({ code: ErrorCode.unsupported }),
+  const inits = [
+    ...[1.5, -1, NaN, Number.MAX_SAFE_INTEGER + 1].map((specifierChainId) => ({ specifierChainId })),
+    ...[null, 5].map((expectedWorkerHash) => ({ expectedWorkerHash: expectedWorkerHash as never })),
+  ];
+  for (const init of inits) {
+    expect(() => new AnonRpcWorker({ address, ...init, preExisting: { rpcProvider } })).toThrow(
+      expect.objectContaining({ code: ErrorCode.unsupported, message: "invalid SpecifierInit JSON" }),
     );
   }
+  expect(mockNative.callsOf("createFromAddress")).toEqual([]);
 });
 
 test("an unsupported config throws RpcError", () => {

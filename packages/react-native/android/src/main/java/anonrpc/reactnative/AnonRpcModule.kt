@@ -8,7 +8,6 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import anonrpc.AnonRpcException
 import anonrpc.AnonRpcRequest
-import anonrpc.AnonRpcValue
 import anonrpc.AnonRpcWireApi
 import anonrpc.AnonRpcWorker
 import anonrpc.BufferedResponse
@@ -20,8 +19,11 @@ import anonrpc.Redirect
 import anonrpc.ReplacingInit
 import anonrpc.RequestHead
 import anonrpc.RpcProvider
+import anonrpc.SpecifierInit
 import anonrpc.TorConfig
+import anonrpc.TorInit
 import anonrpc.WorkerPool
+import anonrpc.WorkerSettings
 import anonrpc.WorkerStart
 import anonrpc.fromWire
 import anonrpc.generated.ErrorCode
@@ -132,48 +134,23 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     private fun bundle(base64: String?) = base64?.let { Base64.decode(it, Base64.DEFAULT) }
 
-    override fun createTor(workerId: Double, stateDir: String?, cacheDir: String?): String? =
+    override fun createTor(workerId: Double, initJson: String): String? =
         create(workerId) {
-            val default = TorConfig.default(context)
-            AnonRpcWorker.tor(
-                TorConfig(stateDir?.let(::File) ?: default.stateDir, cacheDir?.let(::File) ?: default.cacheDir),
-            )
+            val init = TorInit.fromWire(initJson.toByteArray())
+            AnonRpcWorker.tor(withDefaults(WorkerStart(tor = init)).tor!!)
         }
 
-    override fun createFromAddress(
-        workerId: Double,
-        address: String,
-        configJson: String?,
-        storageDir: String?,
-        allowPrivateNetworks: Boolean,
-        specifierChainId: Double?,
-        expectedWorkerHash: String?,
-    ): String? = create(workerId) {
-        AnonRpcWorker(
-            address,
-            JavaScriptProvider(workerId.toInt()),
-            storage(storageDir),
-            configJson?.let { AnonRpcValue.fromWire(it.toByteArray()) },
-            allowPrivateNetworks,
-            specifierChainId?.toLong(),
-            expectedWorkerHash,
-        )
-    }
+    override fun createFromAddress(workerId: Double, initJson: String): String? =
+        create(workerId) {
+            val init = SpecifierInit.fromWire(initJson.toByteArray())
+            AnonRpcWorker.specifier(withDefaults(WorkerStart(specifier = init)).specifier!!, JavaScriptProvider(workerId.toInt()))
+        }
 
-    override fun createFromBundle(
-        workerId: Double,
-        bundleBase64: String,
-        configJson: String?,
-        storageDir: String?,
-        allowPrivateNetworks: Boolean,
-    ): String? = create(workerId) {
-        AnonRpcWorker(
-            bundle(bundleBase64)!!,
-            storage(storageDir),
-            configJson?.let { AnonRpcValue.fromWire(it.toByteArray()) },
-            allowPrivateNetworks,
-        )
-    }
+    override fun createFromBundle(workerId: Double, bundleBase64: String, settingsJson: String): String? =
+        create(workerId) {
+            val init = WorkerSettings.fromWire(settingsJson.toByteArray())
+            AnonRpcWorker.bundle(withDefaults(WorkerStart(bundle = init)).bundle!!, bundle(bundleBase64)!!)
+        }
 
     override fun createReplacing(workerId: Double, initJson: String, bundleBase64: String?): String? =
         create(workerId) {
