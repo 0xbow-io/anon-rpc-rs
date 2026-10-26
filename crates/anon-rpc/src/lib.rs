@@ -9,6 +9,7 @@ mod fetch;
 mod host;
 mod kps;
 mod log;
+pub mod paths;
 mod pool;
 mod replacing;
 pub mod specifier;

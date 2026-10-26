@@ -166,18 +166,14 @@ public final class WorkerPool: Sendable {
 }
 
 extension WorkerStart {
-    /// This start with this device's directories where it names none.
+    /// This start under this device's data root, where the library places
+    /// each directory the start names none for.
     func withDeviceDefaults() -> WorkerStart {
         var start = self
-        if start.tor?.stateDir == nil {
-            start.tor?.stateDir = deviceDirectory("tor-state")
-        }
-        if start.specifier?.storageDir == nil {
-            start.specifier?.storageDir = deviceDirectory("worker-storage")
-        }
-        if start.bundle?.storageDir == nil {
-            start.bundle?.storageDir = deviceDirectory("worker-storage")
-        }
+        let root = deviceDataRoot()
+        if let dataRoot = start.tor?.dataRoot ?? root { start.tor?.dataRoot = dataRoot }
+        if let dataRoot = start.specifier?.dataRoot ?? root { start.specifier?.dataRoot = dataRoot }
+        if let dataRoot = start.bundle?.dataRoot ?? root { start.bundle?.dataRoot = dataRoot }
         return start
     }
 }

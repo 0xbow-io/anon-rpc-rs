@@ -120,7 +120,7 @@ impl WorkerInit {
             rpc_provider,
             specifier_chain_id: None,
             expected_worker_hash: None,
-            storage_dir: default_storage_dir(),
+            storage_dir: crate::paths::worker_storage_dir(None),
             allow_private_networks: false,
         }
     }
@@ -164,16 +164,10 @@ impl Default for BundleInit {
     fn default() -> Self {
         Self {
             config: None,
-            storage_dir: default_storage_dir(),
+            storage_dir: crate::paths::worker_storage_dir(None),
             allow_private_networks: false,
         }
     }
-}
-
-fn default_storage_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_default()
-        .join("anon-rpc/worker-storage")
 }
 
 /// Where a worker's bundle comes from.

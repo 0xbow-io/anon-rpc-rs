@@ -352,13 +352,20 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "state_dir",
-                doc: "Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform data directory.",
+                doc: "Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
             Field {
                 name: "cache_dir",
-                doc: "Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the platform cache directory.",
+                doc: "Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under `cache_root`.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            DATA_ROOT,
+            Field {
+                name: "cache_root",
+                doc: "The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
@@ -368,7 +375,7 @@ pub const CATALOG: &[Def] = &[
         name: "WorkerSettings",
         doc: "The configuration of `anon_rpc_worker_from_bundle`.",
         visibility: Visibility::Binding,
-        fields: &[CONFIG, STORAGE_DIR, ALLOW_PRIVATE_NETWORKS],
+        fields: &[CONFIG, STORAGE_DIR, DATA_ROOT, ALLOW_PRIVATE_NETWORKS],
     }),
     Def::Record(Record {
         name: "SpecifierInit",
@@ -395,6 +402,7 @@ pub const CATALOG: &[Def] = &[
                 presence: Presence::Optional,
             },
             STORAGE_DIR,
+            DATA_ROOT,
             ALLOW_PRIVATE_NETWORKS,
         ],
     }),
@@ -644,7 +652,14 @@ const CONFIG: Field = Field {
 
 const STORAGE_DIR: Field = Field {
     name: "storage_dir",
-    doc: "The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage` in the platform data directory.",
+    doc: "The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage` under `data_root`.",
+    ty: Ty::String,
+    presence: Presence::Optional,
+};
+
+const DATA_ROOT: Field = Field {
+    name: "data_root",
+    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.",
     ty: Ty::String,
     presence: Presence::Optional,
 };

@@ -15,16 +15,15 @@ import anonrpc.PoolInit
 import anonrpc.ProviderResponse
 import anonrpc.ReplacingInit
 import anonrpc.SpecifierInit
-import anonrpc.TorConfig
 import anonrpc.TorInit
 import anonrpc.WorkerPool
 import anonrpc.WorkerSettings
 import anonrpc.WireRpcProvider
 import anonrpc.WorkerStart
+import anonrpc.withAppRoots
 import anonrpc.fromWire
 import anonrpc.generated.ErrorCode
 import anonrpc.toWire
-import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -125,17 +124,6 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         calls[callId] = job
     }
 
-    private fun storage(dir: String?) = dir?.let(::File) ?: File(context.noBackupFilesDir, "anon-rpc/worker-storage")
-
-    /** [start] with this app's directories where it names none. */
-    private fun withDefaults(start: WorkerStart): WorkerStart {
-        val tor = TorConfig.default(context)
-        return start.copy(
-            tor = start.tor?.let { it.copy(stateDir = it.stateDir ?: tor.stateDir.path, cacheDir = it.cacheDir ?: tor.cacheDir.path) },
-            specifier = start.specifier?.let { it.copy(storageDir = storage(it.storageDir).path) },
-            bundle = start.bundle?.let { it.copy(storageDir = storage(it.storageDir).path) },
-        )
-    }
 
     /** Bundle bytes from base64, refused as the iOS module refuses them. */
     private fun bundle(base64: String?) = base64?.let {
@@ -149,32 +137,32 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun createTor(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = TorInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.tor(withDefaults(WorkerStart(tor = init)).tor!!)
+            AnonRpcWorker.tor(WorkerStart(tor = init).withAppRoots(context).tor!!)
         }
 
     override fun createFromAddress(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = SpecifierInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.specifier(withDefaults(WorkerStart(specifier = init)).specifier!!, JavaScriptProvider(workerId.toInt()))
+            AnonRpcWorker.specifier(WorkerStart(specifier = init).withAppRoots(context).specifier!!, JavaScriptProvider(workerId.toInt()))
         }
 
     override fun createFromBundle(workerId: Double, bundleBase64: String, settingsJson: String): String? =
         create(workerId) {
             val init = WorkerSettings.fromWire(settingsJson.toByteArray())
-            AnonRpcWorker.bundle(withDefaults(WorkerStart(bundle = init)).bundle!!, bundle(bundleBase64)!!)
+            AnonRpcWorker.bundle(WorkerStart(bundle = init).withAppRoots(context).bundle!!, bundle(bundleBase64)!!)
         }
 
     override fun createReplacing(workerId: Double, initJson: String, bundleBase64: String?): String? =
         create(workerId) {
             val init = ReplacingInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.replacing(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
+            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
         }
 
     override fun createPool(poolId: Double, initJson: String, bundleBase64: String?): String? =
         try {
             val init = PoolInit.fromWire(initJson.toByteArray())
             pools[poolId.toInt()] =
-                WorkerPool.fromWire(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
+                WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
             null
         } catch (error: Throwable) {
             failure(error)

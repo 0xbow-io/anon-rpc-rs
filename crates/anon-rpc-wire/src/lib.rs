@@ -12,11 +12,16 @@ mod tagged;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anon_rpc::{
     Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, RequestFields,
-    ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions,
+    ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions, paths,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
@@ -152,17 +157,36 @@ pub struct TorInit {
     pub state_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_root: Option<String>,
 }
 
 impl TorInit {
-    /// The Tor configuration, an absent directory at its default.
+    /// The Tor configuration: an absent directory in anon-rpc's place under
+    /// its root, or under the platform's directory without one.
     pub fn config(self) -> TorConfig {
-        let default = TorConfig::default();
         TorConfig {
-            state_dir: self.state_dir.map_or(default.state_dir, PathBuf::from),
-            cache_dir: self.cache_dir.map_or(default.cache_dir, PathBuf::from),
+            state_dir: self.state_dir.map_or_else(
+                || paths::tor_state_dir(self.data_root.as_deref().map(Path::new)),
+                PathBuf::from,
+            ),
+            cache_dir: self.cache_dir.map_or_else(
+                || paths::tor_cache_dir(self.cache_root.as_deref().map(Path::new)),
+                PathBuf::from,
+            ),
         }
     }
+}
+
+/// `storage_dir`, or anon-rpc's place under `data_root`, or under the
+/// platform's data directory without one.
+fn storage_dir(storage_dir: Option<String>, data_root: Option<&str>) -> PathBuf {
+    storage_dir.map_or_else(
+        || paths::worker_storage_dir(data_root.map(Path::new)),
+        PathBuf::from,
+    )
 }
 
 /// The configuration of `anon_rpc_worker_from_bundle`.
@@ -178,6 +202,8 @@ pub struct WorkerSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
 }
 
@@ -186,9 +212,7 @@ impl WorkerSettings {
     pub fn bundle_init(self) -> Result<BundleInit, WireError> {
         let mut init = BundleInit::default();
         init.config = self.config.as_ref().map(value).transpose()?;
-        if let Some(dir) = self.storage_dir {
-            init.storage_dir = dir.into();
-        }
+        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
         init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
         Ok(init)
     }
@@ -211,6 +235,8 @@ pub struct SpecifierInit {
     pub expected_worker_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
 }
@@ -237,9 +263,7 @@ impl SpecifierInit {
         init.config = self.config.as_ref().map(value).transpose()?;
         init.specifier_chain_id = self.specifier_chain_id;
         init.expected_worker_hash = expected_worker_hash;
-        if let Some(dir) = self.storage_dir {
-            init.storage_dir = dir.into();
-        }
+        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
         init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
         Ok(init)
     }

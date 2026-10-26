@@ -164,47 +164,61 @@ class LogEntry {
 
 /// The configuration of `anon_rpc_worker_tor`.
 class TorInit {
-  const TorInit({this.stateDir, this.cacheDir});
+  const TorInit({this.stateDir, this.cacheDir, this.dataRoot, this.cacheRoot});
 
-  /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform data directory.
+  /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.
   final String? stateDir;
 
-  /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the platform cache directory.
+  /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under `cache_root`.
   final String? cacheDir;
 
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
+
+  /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.
+  final String? cacheRoot;
+
   factory TorInit.fromJson(Object? json) {
-    final o = _object(json, 'TorInit', const {'state_dir', 'cache_dir'});
+    final o = _object(json, 'TorInit', const {'state_dir', 'cache_dir', 'data_root', 'cache_root'});
     return TorInit(
       stateDir: o['state_dir'] == null ? null : _string(o['state_dir'], 'TorInit'),
       cacheDir: o['cache_dir'] == null ? null : _string(o['cache_dir'], 'TorInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'TorInit'),
+      cacheRoot: o['cache_root'] == null ? null : _string(o['cache_root'], 'TorInit'),
     );
   }
 
   Object? toJson() => {
     'state_dir': ?stateDir,
     'cache_dir': ?cacheDir,
+    'data_root': ?dataRoot,
+    'cache_root': ?cacheRoot,
   };
 }
 
 /// The configuration of `anon_rpc_worker_from_bundle`.
 class WorkerSettings {
-  const WorkerSettings({this.config = absent, this.storageDir, this.allowPrivateNetworks});
+  const WorkerSettings({this.config = absent, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
   /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
   final Object? config;
 
   /// The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage`
-  /// in the platform data directory.
+  /// under `data_root`.
   final String? storageDir;
+
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
 
   /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory WorkerSettings.fromJson(Object? json) {
-    final o = _object(json, 'WorkerSettings', const {'config', 'storage_dir', 'allow_private_networks'});
+    final o = _object(json, 'WorkerSettings', const {'config', 'storage_dir', 'data_root', 'allow_private_networks'});
     return WorkerSettings(
       config: o.containsKey('config') ? decodeAnonRpcValue(o['config']) : absent,
       storageDir: o['storage_dir'] == null ? null : _string(o['storage_dir'], 'WorkerSettings'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'WorkerSettings'),
       allowPrivateNetworks: o['allow_private_networks'] == null ? null : _bool(o['allow_private_networks'], 'WorkerSettings'),
     );
   }
@@ -212,13 +226,14 @@ class WorkerSettings {
   Object? toJson() => {
     if (!identical(config, absent)) 'config': encodeAnonRpcValue(config),
     'storage_dir': ?storageDir,
+    'data_root': ?dataRoot,
     'allow_private_networks': ?allowPrivateNetworks,
   };
 }
 
 /// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
 class SpecifierInit {
-  const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.allowPrivateNetworks});
+  const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
   /// The specifier contract's address.
   final String address;
@@ -235,20 +250,24 @@ class SpecifierInit {
   final String? expectedWorkerHash;
 
   /// The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage`
-  /// in the platform data directory.
+  /// under `data_root`.
   final String? storageDir;
+
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
 
   /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory SpecifierInit.fromJson(Object? json) {
-    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'specifier_chain_id', 'expected_worker_hash', 'storage_dir', 'allow_private_networks'});
+    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'specifier_chain_id', 'expected_worker_hash', 'storage_dir', 'data_root', 'allow_private_networks'});
     return SpecifierInit(
       address: _string(_required(o, 'address', 'SpecifierInit'), 'SpecifierInit'),
       config: o.containsKey('config') ? decodeAnonRpcValue(o['config']) : absent,
       specifierChainId: o['specifier_chain_id'] == null ? null : _integer(o['specifier_chain_id'], 'SpecifierInit', _maxSafeInteger),
       expectedWorkerHash: o['expected_worker_hash'] == null ? null : _string(o['expected_worker_hash'], 'SpecifierInit'),
       storageDir: o['storage_dir'] == null ? null : _string(o['storage_dir'], 'SpecifierInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'SpecifierInit'),
       allowPrivateNetworks: o['allow_private_networks'] == null ? null : _bool(o['allow_private_networks'], 'SpecifierInit'),
     );
   }
@@ -259,6 +278,7 @@ class SpecifierInit {
     'specifier_chain_id': ?specifierChainId,
     'expected_worker_hash': ?expectedWorkerHash,
     'storage_dir': ?storageDir,
+    'data_root': ?dataRoot,
     'allow_private_networks': ?allowPrivateNetworks,
   };
 }

@@ -318,24 +318,34 @@ extension LogEntry {
 
 /// The configuration of `anon_rpc_worker_tor`.
 @_spi(AnonRpcWire) public struct TorInit: Sendable {
-    /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-    /// data directory.
+    /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under
+    /// `data_root`.
     public var stateDir: String?
-    /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-    /// platform cache directory.
+    /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+    /// `cache_root`.
     public var cacheDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+    /// directory when absent.
+    public var cacheRoot: String?
 
-    public init(stateDir: String? = nil, cacheDir: String? = nil) {
+    public init(stateDir: String? = nil, cacheDir: String? = nil, dataRoot: String? = nil, cacheRoot: String? = nil) {
         self.stateDir = stateDir
         self.cacheDir = cacheDir
+        self.dataRoot = dataRoot
+        self.cacheRoot = cacheRoot
     }
 }
 
 extension TorInit {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "TorInit", fields: ["state_dir", "cache_dir"])
+        let object = try Wire.object(json, "TorInit", fields: ["state_dir", "cache_dir", "data_root", "cache_root"])
         self.stateDir = try Wire.present(object["state_dir"]).map { try Wire.string($0, "TorInit") }
         self.cacheDir = try Wire.present(object["cache_dir"]).map { try Wire.string($0, "TorInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "TorInit") }
+        self.cacheRoot = try Wire.present(object["cache_root"]).map { try Wire.string($0, "TorInit") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -345,6 +355,12 @@ extension TorInit {
         }
         if let cacheDir {
             object["cache_dir"] = cacheDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
+        }
+        if let cacheRoot {
+            object["cache_root"] = cacheRoot
         }
         return object
     }
@@ -363,23 +379,28 @@ extension TorInit {
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
     public var config: AnonRpcValue?
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
-    /// `anon-rpc/worker-storage` in the platform data directory.
+    /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
     /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
     public var allowPrivateNetworks: Bool?
 
-    public init(config: AnonRpcValue? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
+    public init(config: AnonRpcValue? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
         self.config = config
         self.storageDir = storageDir
+        self.dataRoot = dataRoot
         self.allowPrivateNetworks = allowPrivateNetworks
     }
 }
 
 extension WorkerSettings {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "WorkerSettings", fields: ["config", "storage_dir", "allow_private_networks"])
+        let object = try Wire.object(json, "WorkerSettings", fields: ["config", "storage_dir", "data_root", "allow_private_networks"])
         self.config = try object["config"].map { try AnonRpcValue(json: $0) }
         self.storageDir = try Wire.present(object["storage_dir"]).map { try Wire.string($0, "WorkerSettings") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "WorkerSettings") }
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "WorkerSettings") }
     }
 
@@ -390,6 +411,9 @@ extension WorkerSettings {
         }
         if let storageDir {
             object["storage_dir"] = storageDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
         }
         if let allowPrivateNetworks {
             object["allow_private_networks"] = allowPrivateNetworks
@@ -421,30 +445,35 @@ extension WorkerSettings {
     /// `protocol-error` when they differ.
     public var expectedWorkerHash: String?
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
-    /// `anon-rpc/worker-storage` in the platform data directory.
+    /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
     /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
     public var allowPrivateNetworks: Bool?
 
-    public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
+    public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
         self.address = address
         self.config = config
         self.specifierChainId = specifierChainId
         self.expectedWorkerHash = expectedWorkerHash
         self.storageDir = storageDir
+        self.dataRoot = dataRoot
         self.allowPrivateNetworks = allowPrivateNetworks
     }
 }
 
 extension SpecifierInit {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"])
+        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"])
         guard let address = Wire.present(object["address"]) else { throw Wire.invalid("SpecifierInit") }
         self.address = try Wire.string(address, "SpecifierInit")
         self.config = try object["config"].map { try AnonRpcValue(json: $0) }
         self.specifierChainId = try Wire.present(object["specifier_chain_id"]).map { try Wire.integer($0, "SpecifierInit") }
         self.expectedWorkerHash = try Wire.present(object["expected_worker_hash"]).map { try Wire.string($0, "SpecifierInit") }
         self.storageDir = try Wire.present(object["storage_dir"]).map { try Wire.string($0, "SpecifierInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "SpecifierInit") }
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "SpecifierInit") }
     }
 
@@ -462,6 +491,9 @@ extension SpecifierInit {
         }
         if let storageDir {
             object["storage_dir"] = storageDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
         }
         if let allowPrivateNetworks {
             object["allow_private_networks"] = allowPrivateNetworks

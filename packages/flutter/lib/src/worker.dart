@@ -204,23 +204,21 @@ class AnonRpcWorker {
     _handle.ignore();
   }
 
-  static Future<String> _storage(String? storageDirectory) async =>
-      storageDirectory ?? '${await _dataDirectory()}/worker-storage';
-
-  /// The `anon-rpc` directory for state that stays on this device, as in the
-  /// Kotlin and Swift SDKs. On Android it is in the no-backup directory
-  /// (`Context.getNoBackupFilesDir()`, the `no_backup` sibling of the files
-  /// directory); elsewhere in the application-support directory, which on
-  /// iOS this excludes from backup.
-  static Future<String> _dataDirectory() async {
+  /// The app's data root on this device, under which the library keeps its
+  /// own `anon-rpc` directory, as the Kotlin and Swift SDKs do: on Android
+  /// the no-backup directory (`Context.getNoBackupFilesDir()`, the
+  /// `no_backup` sibling of the files directory); elsewhere the
+  /// application-support directory, whose `anon-rpc` directory this
+  /// excludes from backup on iOS.
+  static Future<String> _dataRoot() async {
     final support = await getApplicationSupportDirectory();
-    if (Platform.isAndroid) return '${support.parent.path}/no_backup/anon-rpc';
-    final root = Directory('${support.path}/anon-rpc');
+    if (Platform.isAndroid) return '${support.parent.path}/no_backup';
     if (Platform.isIOS) {
-      await root.create(recursive: true);
-      excludeFromBackup(root.path);
+      final own = Directory('${support.path}/anon-rpc');
+      await own.create(recursive: true);
+      excludeFromBackup(own.path);
     }
-    return root.path;
+    return support.path;
   }
 
   /// Completes when the worker is ready, or fails with the error that stops
@@ -375,8 +373,11 @@ class AnonRpcWorkerStart {
     () async => (
       WorkerStart(
         tor: TorInit(
-          stateDir: stateDirectory ?? '${await AnonRpcWorker._dataDirectory()}/tor-state',
-          cacheDir: cacheDirectory ?? '${(await getApplicationCacheDirectory()).path}/anon-rpc/tor-cache',
+          stateDir: stateDirectory,
+          cacheDir: cacheDirectory,
+          // Asked of the platform only for a directory the caller leaves out.
+          dataRoot: stateDirectory == null ? await AnonRpcWorker._dataRoot() : null,
+          cacheRoot: cacheDirectory == null ? (await getApplicationCacheDirectory()).path : null,
         ),
       ),
       const <int>[],
@@ -400,7 +401,8 @@ class AnonRpcWorkerStart {
       config: config,
       specifierChainId: specifierChainId,
       expectedWorkerHash: expectedWorkerHash,
-      storageDir: await AnonRpcWorker._storage(storageDirectory),
+      storageDir: storageDirectory,
+      dataRoot: storageDirectory == null ? await AnonRpcWorker._dataRoot() : null,
       allowPrivateNetworks: allowPrivateNetworks,
     );
     return (WorkerStart(specifier: init), const <int>[], rpcProvider);
@@ -415,7 +417,8 @@ class AnonRpcWorkerStart {
   }) => AnonRpcWorkerStart._(() async {
     final settings = WorkerSettings(
       config: config,
-      storageDir: await AnonRpcWorker._storage(storageDirectory),
+      storageDir: storageDirectory,
+      dataRoot: storageDirectory == null ? await AnonRpcWorker._dataRoot() : null,
       allowPrivateNetworks: allowPrivateNetworks,
     );
     return (WorkerStart(bundle: settings), bundle, null);

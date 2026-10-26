@@ -319,24 +319,26 @@ extension AnonRpcWorker {
 }
 
 #if os(iOS)
-/// `name` in `Library/Application Support/anon-rpc`, which this excludes from
-/// iCloud and device backups: Tor guards and worker storage belong to this
-/// device, as the Kotlin SDK's no-backup directory keeps them on Android.
-/// `nil`, so the library's default applies, if the directory cannot be made.
-func deviceDirectory(_ name: String) -> String? {
+/// The data root on this device: `Library/Application Support`, whose
+/// `anon-rpc` directory, where the library keeps Tor guards and worker
+/// storage, this excludes from iCloud and device backups, as the Kotlin SDK's
+/// no-backup directory keeps them on Android. `nil`, so the library's default
+/// applies, if the directory cannot be made.
+func deviceDataRoot() -> String? {
     let manager = FileManager.default
     guard
-        var root = try? manager.url(
+        let support = try? manager.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        ).appendingPathComponent("anon-rpc", isDirectory: true),
-        (try? manager.createDirectory(at: root, withIntermediateDirectories: true)) != nil
+        )
     else { return nil }
+    var own = support.appendingPathComponent("anon-rpc", isDirectory: true)
+    guard (try? manager.createDirectory(at: own, withIntermediateDirectories: true)) != nil else { return nil }
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
-    try? root.setResourceValues(values)
-    return root.appendingPathComponent(name, isDirectory: true).path
+    try? own.setResourceValues(values)
+    return support.path
 }
 #else
 /// `nil`: the library's default directory applies.
-func deviceDirectory(_ name: String) -> String? { nil }
+func deviceDataRoot() -> String? { nil }
 #endif

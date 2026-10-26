@@ -446,3 +446,23 @@ fn deadlines_and_counts_are_checked_once_here() {
         anon_rpc::ErrorCode::Unsupported
     );
 }
+
+#[test]
+fn directories_left_out_go_under_their_roots() {
+    let tor: TorInit = serde_json::from_value(
+        serde_json::json!({"data_root": "/data", "cache_root": "/cache", "state_dir": "/own"}),
+    )
+    .unwrap();
+    let config = tor.config();
+    assert_eq!(config.state_dir, std::path::Path::new("/own"));
+    assert_eq!(
+        config.cache_dir,
+        std::path::Path::new("/cache/anon-rpc/tor-cache")
+    );
+    let settings: WorkerSettings =
+        serde_json::from_value(serde_json::json!({"data_root": "/data"})).unwrap();
+    assert_eq!(
+        settings.bundle_init().unwrap().storage_dir,
+        std::path::Path::new("/data/anon-rpc/worker-storage")
+    );
+}

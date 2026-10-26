@@ -189,8 +189,9 @@ pub extern "C" fn anon_rpc_abi_version() -> u32 {
 /// background. Returns at once.
 ///
 /// `config` is `config_len` bytes of JSON, `{"state_dir": ..., "cache_dir":
-/// ...}`, where each directory is optional and defaults to the platform
-/// directory `anon-rpc` uses. On success `*out_worker` receives a worker
+/// ..., "data_root": ..., "cache_root": ...}`, every field optional. A
+/// directory left out is `anon-rpc`'s under the app's data or cache root,
+/// or under the platform's directory without one. On success `*out_worker` receives a worker
 /// handle, which the caller frees with `anon_rpc_worker_free`. Safe from
 /// any thread.
 ///
@@ -226,7 +227,9 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
 ///
 /// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
 /// ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
-/// ..., "allow_private_networks": false}`, where only `address` is required.
+/// ..., "data_root": ..., "allow_private_networks": false}`, where only
+/// `address` is required, and storage left out is `anon-rpc`'s under
+/// `data_root`, or under the platform's data directory without one.
 /// With `specifier_chain_id`, the worker first asks the provider for
 /// `eth_chainId` and fails with `protocol-error` on any other chain. With
 /// `expected_worker_hash` (`0x` and 64 hex digits), it fails with
@@ -279,7 +282,7 @@ pub unsafe extern "C" fn anon_rpc_worker_new(
 /// keccak256 hash is its identity, and return at once.
 ///
 /// `init` is `init_len` bytes of JSON: `{"config": ..., "storage_dir": ...,
-/// "allow_private_networks": false}`, as for `anon_rpc_worker_new` and with
+/// "data_root": ..., "allow_private_networks": false}`, as for `anon_rpc_worker_new` and with
 /// every field optional. On success `*out_worker` receives a worker handle,
 /// freed with `anon_rpc_worker_free`. Safe from any thread.
 ///

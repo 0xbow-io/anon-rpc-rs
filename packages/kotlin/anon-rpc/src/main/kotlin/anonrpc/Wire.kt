@@ -279,25 +279,37 @@ fun LogEntry.toWire(): ByteArray = Wire.render(toJson())
 @AnonRpcWireApi
 data class TorInit(
     /**
-     * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-     * data directory.
+     * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under
+     * `data_root`.
      */
     val stateDir: String? = null,
     /**
-     * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-     * platform cache directory.
+     * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+     * `cache_root`.
      */
     val cacheDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+     * directory when absent.
+     */
+    val cacheRoot: String? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun TorInit.Companion.fromJson(json: Any?): TorInit {
-    val o = Wire.obj(json, "TorInit", setOf("state_dir", "cache_dir"))
+    val o = Wire.obj(json, "TorInit", setOf("state_dir", "cache_dir", "data_root", "cache_root"))
     return TorInit(
         stateDir = Wire.present(o, "state_dir")?.let { Wire.string(it, "TorInit") },
         cacheDir = Wire.present(o, "cache_dir")?.let { Wire.string(it, "TorInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "TorInit") },
+        cacheRoot = Wire.present(o, "cache_root")?.let { Wire.string(it, "TorInit") },
     )
 }
 
@@ -305,6 +317,8 @@ fun TorInit.Companion.fromJson(json: Any?): TorInit {
 fun TorInit.toJson(): JSONObject = JSONObject().also { o ->
     stateDir?.let { o.put("state_dir", it) }
     cacheDir?.let { o.put("cache_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
+    cacheRoot?.let { o.put("cache_root", it) }
 }
 
 @AnonRpcWireApi
@@ -320,9 +334,14 @@ data class WorkerSettings(
     val config: AnonRpcValue? = null,
     /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
-     * `anon-rpc/worker-storage` in the platform data directory.
+     * `anon-rpc/worker-storage` under `data_root`.
      */
     val storageDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
     /**
      * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
      */
@@ -333,10 +352,11 @@ data class WorkerSettings(
 
 @AnonRpcWireApi
 fun WorkerSettings.Companion.fromJson(json: Any?): WorkerSettings {
-    val o = Wire.obj(json, "WorkerSettings", setOf("config", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "WorkerSettings", setOf("config", "storage_dir", "data_root", "allow_private_networks"))
     return WorkerSettings(
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "WorkerSettings") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "WorkerSettings") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "WorkerSettings") },
     )
 }
@@ -345,6 +365,7 @@ fun WorkerSettings.Companion.fromJson(json: Any?): WorkerSettings {
 fun WorkerSettings.toJson(): JSONObject = JSONObject().also { o ->
     config?.let { o.put("config", it.toJson()) }
     storageDir?.let { o.put("storage_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }
 
@@ -375,9 +396,14 @@ data class SpecifierInit(
     val expectedWorkerHash: String? = null,
     /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
-     * `anon-rpc/worker-storage` in the platform data directory.
+     * `anon-rpc/worker-storage` under `data_root`.
      */
     val storageDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
     /**
      * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
      */
@@ -388,13 +414,14 @@ data class SpecifierInit(
 
 @AnonRpcWireApi
 fun SpecifierInit.Companion.fromJson(json: Any?): SpecifierInit {
-    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"))
     return SpecifierInit(
         address = Wire.string(Wire.required(o, "address", "SpecifierInit"), "SpecifierInit"),
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
         specifierChainId = Wire.present(o, "specifier_chain_id")?.let { Wire.integer(it, "SpecifierInit", Wire.MAX_SAFE_INTEGER) },
         expectedWorkerHash = Wire.present(o, "expected_worker_hash")?.let { Wire.string(it, "SpecifierInit") },
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "SpecifierInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "SpecifierInit") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "SpecifierInit") },
     )
 }
@@ -406,6 +433,7 @@ fun SpecifierInit.toJson(): JSONObject = JSONObject().also { o ->
     specifierChainId?.let { o.put("specifier_chain_id", it) }
     expectedWorkerHash?.let { o.put("expected_worker_hash", it) }
     storageDir?.let { o.put("storage_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }
 

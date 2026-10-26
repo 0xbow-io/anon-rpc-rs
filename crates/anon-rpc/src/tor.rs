@@ -33,12 +33,8 @@ impl Default for TorConfig {
     /// `<platform cache dir>/anon-rpc/tor-cache`.
     fn default() -> Self {
         Self {
-            state_dir: dirs::data_dir()
-                .unwrap_or_default()
-                .join("anon-rpc/tor-state"),
-            cache_dir: dirs::cache_dir()
-                .unwrap_or_default()
-                .join("anon-rpc/tor-cache"),
+            state_dir: crate::paths::tor_state_dir(None),
+            cache_dir: crate::paths::tor_cache_dir(None),
         }
     }
 }

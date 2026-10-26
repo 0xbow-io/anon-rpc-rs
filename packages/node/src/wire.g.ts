@@ -184,23 +184,34 @@ export function encodeLogEntry(value: LogEntry): unknown {
 /** The configuration of `anon_rpc_worker_tor`. */
 export type TorInit = {
   /**
-   * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-   * data directory.
+   * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.
    */
   state_dir?: string;
   /**
-   * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-   * platform cache directory.
+   * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+   * `cache_root`.
    */
   cache_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
+  /**
+   * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory
+   * when absent.
+   */
+  cache_root?: string;
 };
 
 export function decodeTorInit(json: unknown): TorInit {
-  const o = object(json, "TorInit", ["state_dir", "cache_dir"]);
+  const o = object(json, "TorInit", ["state_dir", "cache_dir", "data_root", "cache_root"]);
   const value: TorInit = {
   };
   if (o.state_dir != null) value.state_dir = string(o.state_dir, "TorInit");
   if (o.cache_dir != null) value.cache_dir = string(o.cache_dir, "TorInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "TorInit");
+  if (o.cache_root != null) value.cache_root = string(o.cache_root, "TorInit");
   return value;
 }
 
@@ -208,6 +219,8 @@ export function encodeTorInit(value: TorInit): unknown {
   const o: Record<string, unknown> = {};
   if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "TorInit");
   if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "TorInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "TorInit");
+  if (value.cache_root !== undefined) o.cache_root = string(value.cache_root, "TorInit");
   return o;
 }
 
@@ -217,9 +230,14 @@ export type WorkerSettings = {
   config?: AnonRpcValue;
   /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
-   * `anon-rpc/worker-storage` in the platform data directory.
+   * `anon-rpc/worker-storage` under `data_root`.
    */
   storage_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
   /**
    * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
    */
@@ -227,11 +245,12 @@ export type WorkerSettings = {
 };
 
 export function decodeWorkerSettings(json: unknown): WorkerSettings {
-  const o = object(json, "WorkerSettings", ["config", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "WorkerSettings", ["config", "storage_dir", "data_root", "allow_private_networks"]);
   const value: WorkerSettings = {
   };
   if ("config" in o) value.config = decodeAnonRpcValue(o.config);
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "WorkerSettings");
+  if (o.data_root != null) value.data_root = string(o.data_root, "WorkerSettings");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "WorkerSettings");
   return value;
 }
@@ -240,6 +259,7 @@ export function encodeWorkerSettings(value: WorkerSettings): unknown {
   const o: Record<string, unknown> = {};
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
   if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "WorkerSettings");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "WorkerSettings");
   if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "WorkerSettings");
   return o;
 }
@@ -263,9 +283,14 @@ export type SpecifierInit = {
   expected_worker_hash?: string;
   /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
-   * `anon-rpc/worker-storage` in the platform data directory.
+   * `anon-rpc/worker-storage` under `data_root`.
    */
   storage_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
   /**
    * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
    */
@@ -273,7 +298,7 @@ export type SpecifierInit = {
 };
 
 export function decodeSpecifierInit(json: unknown): SpecifierInit {
-  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"]);
   const value: SpecifierInit = {
     address: string(required(o, "address", "SpecifierInit"), "SpecifierInit"),
   };
@@ -281,6 +306,7 @@ export function decodeSpecifierInit(json: unknown): SpecifierInit {
   if (o.specifier_chain_id != null) value.specifier_chain_id = integer(o.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
   if (o.expected_worker_hash != null) value.expected_worker_hash = string(o.expected_worker_hash, "SpecifierInit");
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "SpecifierInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "SpecifierInit");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "SpecifierInit");
   return value;
 }
@@ -292,6 +318,7 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
   if (value.specifier_chain_id !== undefined) o.specifier_chain_id = integer(value.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
   if (value.expected_worker_hash !== undefined) o.expected_worker_hash = string(value.expected_worker_hash, "SpecifierInit");
   if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "SpecifierInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "SpecifierInit");
   if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "SpecifierInit");
   return o;
 }
