@@ -29,16 +29,19 @@ Uint8List take(AnonRpcBuffer buffer) {
   return bytes;
 }
 
-/// Throws the failure [status] reports, with the error JSON in [error].
+/// Throws the failure [status] reports, with the error JSON in [error]; by
+/// the status alone when there is none, or it does not parse.
 void check(int status, [Uint8List? error]) {
   if (status == ANON_RPC_STATUS_OK) return;
   if (status == ANON_RPC_STATUS_INVALID_HANDLE) {
     throw AnonRpcException(ErrorCode.internalError, 'invalid anon-rpc handle');
   }
-  if (error == null || error.isEmpty) {
+  final Failure failure;
+  try {
+    failure = Failure.fromJson(parseWire(error ?? const [], 'failure'));
+  } on AnonRpcException {
     throw AnonRpcException(errorCodeOfStatus(status), 'anon-rpc status $status');
   }
-  final failure = Failure.fromJson(parseWire(error, 'failure'));
   throw AnonRpcException(
     ErrorCode.fromCode(failure.code) ?? ErrorCode.internalError,
     failure.message,

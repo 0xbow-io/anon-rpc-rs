@@ -10,13 +10,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resumeWithException
 
-/** Throws the failure [status] reports, with the error JSON in [error]. */
+/**
+ * Throws the failure [status] reports, with the error JSON in [error]; by
+ * the status alone when there is none, or it does not parse.
+ */
 internal fun checkStatus(status: Int, error: Array<ByteArray?> = arrayOfNulls(1)) {
     if (status == Native.STATUS_OK) return
     if (status == Native.STATUS_INVALID_HANDLE) {
         throw AnonRpcException(ErrorCode.INTERNAL_ERROR, "invalid anon-rpc handle")
     }
-    val failure = error[0]?.let(Failure::fromWire)
+    val failure = error[0]?.let { json -> runCatching { Failure.fromWire(json) }.getOrNull() }
         ?: throw AnonRpcException(ErrorCode.fromStatus(status), "anon-rpc status $status")
     throw AnonRpcException(
         ErrorCode.fromCode(failure.code) ?: ErrorCode.INTERNAL_ERROR,

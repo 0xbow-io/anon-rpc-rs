@@ -60,6 +60,20 @@ class AnonRpcWorkerTest {
     }
 
     @Test
+    fun aFailureThatDoesNotParseIsReportedByItsStatus() {
+        // Status 4 is timeout.
+        for (json in listOf(null, ByteArray(0), "{\"code\":".toByteArray())) {
+            try {
+                checkStatus(4, arrayOf(json))
+                fail("expected a failure")
+            } catch (error: AnonRpcException) {
+                assertEquals(ErrorCode.TIMEOUT, error.code)
+                assertEquals("anon-rpc status 4", error.message)
+            }
+        }
+    }
+
+    @Test
     fun theReadmeQuickStartIsTheCompiledOne() {
         val readme = File("../README.md").readText()
         val fence = readme.substringAfter("## Quick start").substringAfter("```kotlin\n").substringBefore("```\n")
