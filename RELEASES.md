@@ -74,7 +74,14 @@ options in place of 0.3.5's worker-defined fields.
   `WorkerPool::new` makes, for a host that checks options before it
   constructs.
 - **Fixed: dependency advisories.** ctutils 0.4.6 and tokio 1.54.1 fix
-  RUSTSEC-2026-0385 and RUSTSEC-2026-0386.
+  RUSTSEC-2026-0385 and RUSTSEC-2026-0386, and zstd 0.14.3, zstd-safe
+  8.2.0 and zstd-sys 2.1.2, which Tor's directory client decompresses
+  with, fix RUSTSEC-2026-0391, RUSTSEC-2026-0398, RUSTSEC-2026-0403 and
+  RUSTSEC-2026-0410.
+- **Known issue: an iOS build with the `tor` feature needs libc 0.2.189.**
+  libc 0.2.190 and later dropped iOS declarations that sysinfo 0.38, which
+  Arti requires, uses. Pin libc in your lockfile as the
+  [crate README](crates/anon-rpc/README.md#ios) shows.
 - **Changed (breaking): `anon-rpc-wire` budgets and deadlines are `f64`,**
   `ReplacingInit::options` and `PoolInit::options` return a `Result`, and
   `ResponseHead::url` and `BufferedResponse::url` are a `String`. Start

@@ -202,3 +202,11 @@ That guarantee comes from a patched arti-client that this repository builds agai
 ## Windows
 
 Windows counts `SystemTime` in 100 ns intervals, and saturating-time 0.5.0, which Arti uses to parse the Tor consensus, loops forever on a clock that coarse, so a Tor worker never becomes ready. This repository builds against a patched copy, which a dependent that runs on Windows needs through the `[patch.crates-io]` entry for `saturating-time` that [Install](#install) shows.
+
+## iOS
+
+With the `tor` feature, a build for iOS fails on libc 0.2.190 and later, which dropped iOS declarations that sysinfo 0.38 uses. Arti's memory quota requires sysinfo 0.38. Pin libc in your lockfile:
+
+```sh
+cargo update -p libc --precise 0.2.189
+```
