@@ -261,7 +261,11 @@ void main() {
     Timer(const Duration(milliseconds: 100), abort.complete);
     await expectLater(sent, throwsA(isA<http.RequestAbortedException>()));
 
-    await expectLater(client.get(Uri.parse('http://x.invalid/')), throwsA(isA<http.ClientException>()));
+    // A failure keeps its code, as an AnonRpcException does.
+    await expectLater(
+      client.get(Uri.parse('ftp://x.invalid/')),
+      throwsA(isA<AnonRpcClientException>().having((e) => e.code, 'code', ErrorCode.unsupported)),
+    );
 
     // Closing the client leaves the worker open.
     client.close();

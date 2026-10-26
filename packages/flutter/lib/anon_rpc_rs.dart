@@ -3,6 +3,7 @@
 /// client, through the anon-rpc native library.
 library;
 
+export 'src/client.dart' show AnonRpcClientException;
 export 'src/error.dart';
 export 'src/error_code.g.dart' show ErrorCode;
 export 'src/provider.dart' show RpcProvider;

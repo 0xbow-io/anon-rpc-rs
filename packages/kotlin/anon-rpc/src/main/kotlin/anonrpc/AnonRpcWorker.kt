@@ -320,9 +320,9 @@ class AnonRpcWorker internal constructor(
     }
 
     /**
-     * An OkHttp client that sends every call through this worker. The worker's
-     * redirect mode applies; OkHttp's redirect, retry, cookie, cache and
-     * connection settings do not.
+     * An OkHttp client that sends every call through this worker. Redirects
+     * are followed unless a request's [Redirect] tag says otherwise; OkHttp's
+     * redirect, retry, cookie, cache and connection settings do not apply.
      */
     fun okHttpClient(): OkHttpClient = workerClient(this)
 
