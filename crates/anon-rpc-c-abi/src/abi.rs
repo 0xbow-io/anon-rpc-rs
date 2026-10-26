@@ -516,9 +516,11 @@ pub unsafe extern "C" fn anon_rpc_provider_next(
 
 /// Answer request `id` with `response_len` bytes of JSON at `response`:
 /// `{"result": ...}`, the JSON-RPC result, or `{"error": message}`, which
-/// fails the worker's read with `network-error`. Answering a request the
-/// worker has stopped waiting for succeeds; answering an id never issued,
-/// or twice, fails with `unsupported`. Safe from any thread.
+/// fails the worker's read with `network-error`. A response that is neither
+/// fails the read with `network-error` too, and the call with
+/// `unsupported`. Answering a request the worker has stopped waiting for
+/// succeeds; answering an id never issued, or twice, fails with
+/// `unsupported`. Safe from any thread.
 ///
 /// # Safety
 ///
@@ -536,11 +538,21 @@ pub unsafe extern "C" fn anon_rpc_provider_respond(
     unsafe {
         export(out_error, || {
             let provider = handles::get(provider, handles::provider)?;
-            let response = json::provider_response(input(response, response_len)?)?;
-            provider.respond(id, response)?;
+            match json::provider_response(input(response, response_len)?) {
+                Ok(response) => provider.respond(id, response)?,
+                // The read must not wait for an answer that will never parse.
+                Err(error) => {
+                    provider.respond(id, Err(invalid_provider_response()))?;
+                    return Err(error.into());
+                }
+            }
             Ok(())
         })
     }
+}
+
+fn invalid_provider_response() -> anon_rpc::Error {
+    anon_rpc::Error::provider("invalid provider response")
 }
 
 /// Free the provider handle. Requests outstanding and later fail with

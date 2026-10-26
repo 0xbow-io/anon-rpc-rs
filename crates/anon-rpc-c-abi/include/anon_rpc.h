@@ -288,9 +288,11 @@ AnonRpcStatus anon_rpc_provider_next(uint64_t provider, uint64_t *out_operation)
 
 // Answer request `id` with `response_len` bytes of JSON at `response`:
 // `{"result": ...}`, the JSON-RPC result, or `{"error": message}`, which
-// fails the worker's read with `network-error`. Answering a request the
-// worker has stopped waiting for succeeds; answering an id never issued,
-// or twice, fails with `unsupported`. Safe from any thread.
+// fails the worker's read with `network-error`. A response that is neither
+// fails the read with `network-error` too, and the call with
+// `unsupported`. Answering a request the worker has stopped waiting for
+// succeeds; answering an id never issued, or twice, fails with
+// `unsupported`. Safe from any thread.
 //
 // # Safety
 //

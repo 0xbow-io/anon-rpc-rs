@@ -741,6 +741,25 @@ fn close_during_an_outstanding_provider_request() {
     anon_rpc_worker_free(worker);
 }
 
+#[test]
+fn a_provider_answer_that_does_not_parse_fails_the_read() {
+    let init = format!(
+        r#"{{"address":"{ADDRESS}","storage_dir":{:?}}}"#,
+        storage_dir()
+    );
+    let (status, worker, provider, error) = new_worker(&init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (status, request) = next_request(provider);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{request}");
+    let id = request["id"].as_u64().unwrap();
+    let (status, error) = respond(provider, id, r#"{"answer": 1}"#);
+    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
+    let (status, error) = promptly(move || wait_ready(worker));
+    assert_eq!(status, ANON_RPC_STATUS_NETWORK_ERROR, "{error}");
+    anon_rpc_provider_free(provider);
+    anon_rpc_worker_free(worker);
+}
+
 /// A JSON-RPC endpoint for one request: reads the request's body, then
 /// answers 200 with `reply`.
 fn json_rpc(reply: &'static [u8]) -> u16 {
