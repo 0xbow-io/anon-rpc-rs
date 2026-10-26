@@ -46,9 +46,9 @@ dependencies {
 In a checkout of this repository, Gradle builds the native libraries from this repository with [`cargo ndk`](https://github.com/bbqsrc/cargo-ndk). A build needs the following:
 
 - The Rust toolchain that `rust-toolchain.toml` pins, with the Android targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`.
-- `cargo-ndk`, from `cargo install cargo-ndk`.
+- `cargo-ndk` at commit `ee7329a` or later, because NDK r30 rejects the target triple that cargo-ndk 4.1.2 passes to bindgen: `cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk`.
 - JDK 17 or later.
-- The Android SDK with NDK 29.0.14206865 and CMake 4.1.2.
+- The Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 - Gradle 9.8, to build the Gradle project in `packages/kotlin`.
 - A C compiler, for unit tests on the host JVM, which build the host library instead.
 

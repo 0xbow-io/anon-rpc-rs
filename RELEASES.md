@@ -151,6 +151,10 @@ options in place of 0.3.5's worker-defined fields.
 - **Fixed (Kotlin): the OkHttp client honors a request's `Redirect` tag**
   (`Request.Builder.tag(Redirect::class.java, ...)`); it followed every
   redirect before.
+- **Changed (Kotlin): the Android libraries build with NDK r30**
+  (30.0.16248370). A build from source needs it, and cargo-ndk at commit
+  `ee7329a` or later, as the [Kotlin README](packages/kotlin/README.md)
+  shows.
 - **Changed (Flutter): the `package:http` client throws
   `AnonRpcClientException`,** a `ClientException` that carries the error
   code and the worker's code.

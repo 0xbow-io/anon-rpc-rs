@@ -29,11 +29,11 @@ dependencies:
 
 The package's build hook bundles the C ABI library for each target as a native asset. A release's package carries the libraries prebuilt in its `native` directory, one subdirectory per Rust target, so you can build an app that depends on it without a Rust toolchain.
 
-In a checkout of this repository, the hook compiles the C ABI crate instead. A Flutter build then needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for, and `cargo-ndk` for Android:
+In a checkout of this repository, the hook compiles the C ABI crate instead. A Flutter build then needs the Rust toolchain that `rust-toolchain.toml` pins, with the targets you build for. For Android, it also needs `cargo-ndk` at commit `ee7329a` or later, the first commit that builds with NDK r30. To add the targets and install `cargo-ndk`, run the following commands:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo install cargo-ndk
+cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 ```
 
 Android builds also need the NDK that Flutter's Android toolchain uses. To use the checkout, depend on `packages/flutter` as a path dependency.

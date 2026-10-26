@@ -55,7 +55,7 @@ jobs:
       # userdata do not fit on the disk.
       - run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost
-          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 29.0.14206865 -exec sudo rm -rf {} +
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 30.0.16248370 -exec sudo rm -rf {} +
           df -h /
 
       - uses: actions/setup-java@v6.1.0
@@ -65,7 +65,7 @@ jobs:
 
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
 
       - uses: Swatinem/rust-cache@v2.9.3
         with:
@@ -73,9 +73,9 @@ jobs:
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: taiki-e/install-action@v2.87.31
-        with:
-          tool: cargo-ndk@4.1.2
+      # NDK r30's headers reject the unversioned target triple that
+      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
+      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 
       - uses: gradle/actions/setup-gradle@v6.4.0
         with:
