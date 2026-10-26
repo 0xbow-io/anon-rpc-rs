@@ -41,8 +41,7 @@ pub enum Redirect {
 /// to a worker bundle as members of its `requestInit`.
 ///
 /// A name the Fetch standard's `RequestInit` defines is left out, and a
-/// repeated name takes its last value. A value holding a non-finite number
-/// fails the request with [`ErrorCode::Unsupported`].
+/// repeated name takes its last value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RequestFields(pub Vec<(String, Value)>);
 
@@ -74,12 +73,6 @@ impl RequestFields {
         for (name, value) in &self.0 {
             if FETCH_MEMBERS.contains(&name.as_str()) {
                 continue;
-            }
-            if !value.is_finite() {
-                return Err(Error::new(
-                    ErrorCode::Unsupported,
-                    "a worker-defined field holds a number that is not finite",
-                ));
             }
             match fields.iter_mut().find(|(seen, _)| seen == name) {
                 Some((_, slot)) => *slot = value.clone(),

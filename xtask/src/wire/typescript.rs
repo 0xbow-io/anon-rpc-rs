@@ -95,11 +95,12 @@ fn value_union(out: &mut String, union: &Union) {
         .map(|variant| match variant.form {
             Form::Null => "null".into(),
             Form::Bool => "boolean".into(),
-            Form::Number { .. } => "number".into(),
+            Form::Number(_) => "number".into(),
             Form::String | Form::Text(_) => "string".into(),
             Form::List => format!("{name}[]"),
             Form::Unit(_) => "undefined".into(),
             Form::Bytes(_) => "Uint8Array".into(),
+            Form::Buffer(_) => "ArrayBuffer".into(),
             Form::Entries(_) => format!("{{ [key: string]: {name} }}"),
             Form::Json(_) => "unknown".into(),
         })
@@ -120,14 +121,9 @@ fn value_union(out: &mut String, union: &Union) {
             Form::Null => "  if (value === null) return null;".to_owned(),
             Form::Bool => "  if (typeof value === \"boolean\") return value;".to_owned(),
             Form::String => "  if (typeof value === \"string\") return value;".to_owned(),
-            Form::Number { non_finite: None } => "  if (typeof value === \"number\") {\n    \
-                 if (!Number.isFinite(value)) throw unsupported(\"a number is not finite\");\n    \
-                 return value;\n  }"
-                .to_owned(),
-            Form::Number {
-                non_finite: Some(tag),
-            } => format!(
-                "  if (typeof value === \"number\") return Number.isFinite(value) ? value : {{ {tag}: String(value) }};"
+            Form::Number(tag) => format!(
+                "  if (typeof value === \"number\") {{\n    \
+                 return Number.isFinite(value) && !Object.is(value, -0) ? value : {{ {tag}: nonFiniteName(value) }};\n  }}"
             ),
             Form::List => format!("  if (Array.isArray(value)) return value.map(encode{name});"),
             Form::Unit(tag) => format!("  if (value === undefined) return {{ {tag}: true }};"),
@@ -136,6 +132,9 @@ fn value_union(out: &mut String, union: &Union) {
                     "  if (value instanceof Uint8Array) return {{ {tag}: encodeBase64(value) }};"
                 )
             }
+            Form::Buffer(tag) => format!(
+                "  if (value instanceof ArrayBuffer) return {{ {tag}: encodeBase64(new Uint8Array(value)) }};"
+            ),
             Form::Entries(tag) => format!(
                 "  if (isPlainObject(value)) {{\n    \
                  return {{ {tag}: Object.entries(value).map(([key, item]) => [key, encode{name}(item)]) }};\n  }}"
@@ -160,11 +159,9 @@ fn value_union(out: &mut String, union: &Union) {
         match variant.form {
             Form::Null => out.push_str("  if (json === null) return null;\n"),
             Form::Bool => out.push_str("  if (typeof json === \"boolean\") return json;\n"),
-            Form::Number { non_finite } => {
+            Form::Number(tag) => {
                 out.push_str("  if (typeof json === \"number\") return json;\n");
-                if let Some(tag) = non_finite {
-                    tagged.push((tag, format!("return nonFinite(content, \"{name}\");")));
-                }
+                tagged.push((tag, format!("return nonFinite(content, \"{name}\");")));
             }
             Form::String => out.push_str("  if (typeof json === \"string\") return json;\n"),
             Form::List => {
@@ -180,6 +177,9 @@ fn value_union(out: &mut String, union: &Union) {
                 ),
             )),
             Form::Bytes(tag) => tagged.push((tag, format!("return bytes(content, \"{name}\");"))),
+            Form::Buffer(tag) => {
+                tagged.push((tag, format!("return bytes(content, \"{name}\").buffer;")))
+            }
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!("return Object.fromEntries(entries(content, \"{name}\", decode{name}));"),
@@ -210,7 +210,7 @@ fn tag_union(out: &mut String, union: &Union) {
         .map(|variant| {
             let (tag, ty) = match variant.form {
                 Form::Unit(tag) => (tag, "true"),
-                Form::Bytes(tag) | Form::Text(tag) => (tag, "string"),
+                Form::Bytes(tag) | Form::Buffer(tag) | Form::Text(tag) => (tag, "string"),
                 Form::Json(tag) => (tag, "unknown"),
                 Form::Entries(tag) => (tag, "[string, unknown][]"),
                 _ => unreachable!("a bare form in a tag union"),
@@ -475,7 +475,13 @@ function nonFinite(json: unknown, what: string): number {
   if (json === "NaN") return NaN;
   if (json === "Infinity") return Infinity;
   if (json === "-Infinity") return -Infinity;
+  if (json === "-0") return -0;
   throw invalid(what);
+}
+
+/** The tag content of a number JSON cannot carry: NaN, an infinity or -0. */
+function nonFiniteName(number: number): string {
+  return Object.is(number, -0) ? "-0" : String(number);
 }
 
 function bytes(json: unknown, what: string): Uint8Array<ArrayBuffer> {

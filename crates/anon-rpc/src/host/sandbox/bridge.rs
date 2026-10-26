@@ -154,11 +154,13 @@ fn parse_url(input: &str, base: Option<&str>) -> Option<String> {
 fn to_js<'js>(ctx: &Ctx<'js>, value: &Value) -> rquickjs::Result<rquickjs::Value<'js>> {
     use rquickjs::IntoJs as _;
     match value {
+        Value::Undefined => Ok(rquickjs::Value::new_undefined(ctx.clone())),
         Value::Null => Ok(rquickjs::Value::new_null(ctx.clone())),
         Value::Bool(b) => b.into_js(ctx),
         Value::Number(n) => n.into_js(ctx),
         Value::String(s) => s.as_str().into_js(ctx),
         Value::Bytes(bytes) => Ok(TypedArray::<u8>::new(ctx.clone(), bytes.clone())?.into_value()),
+        Value::ArrayBuffer(bytes) => Ok(ArrayBuffer::new(ctx.clone(), bytes.clone())?.into_value()),
         Value::Array(items) => {
             let array = Array::new(ctx.clone())?;
             for (i, item) in items.iter().enumerate() {
@@ -168,8 +170,8 @@ fn to_js<'js>(ctx: &Ctx<'js>, value: &Value) -> rquickjs::Result<rquickjs::Value
         }
         Value::Map(entries) => {
             let object = Object::new(ctx.clone())?;
-            // Defined, not assigned, as structured clone does, so a
-            // `__proto__` entry is an own property and not the prototype.
+            // Defined, not assigned (§9.4), so a `__proto__` entry is an own
+            // property and not the prototype.
             for (key, item) in entries {
                 let item = rquickjs::object::Property::from(to_js(ctx, item)?)
                     .writable()

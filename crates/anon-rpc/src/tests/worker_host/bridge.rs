@@ -1,7 +1,7 @@
 //! Values that cross the bridge: config into the guest, logs out of it.
 
 use super::{ask, guest, guest_with, promptly, serving};
-use crate::{ErrorCode, LogArg, LogLevel, Value};
+use crate::{LogArg, LogLevel, Value};
 
 #[tokio::test]
 async fn delivers_config_values_intact() {
@@ -65,12 +65,28 @@ async fn delivers_config_values_intact() {
         serde_json::from_str(&ask(&bare.worker, "http://x.invalid/").await).unwrap();
     assert_eq!(report["type"], "undefined");
 
-    let infinite = guest_with(&probe, |init| {
-        init.config = Some(Value::Number(f64::INFINITY))
-    });
-    let error = promptly(infinite.worker.ready()).await.unwrap_err();
-    assert_eq!(error.code(), ErrorCode::Unsupported);
-    assert!(error.to_string().contains("non-finite"), "{error}");
+    // §9.4: what JSON cannot carry arrives exactly.
+    let exact = guest_with(
+        &serving(
+            r#"() => {
+  const c = anonRpcWorker.config;
+  return JSON.stringify([Object.hasOwn(c, "u") && c.u === undefined, Number.isNaN(c.nan), c.inf === Infinity, Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer && [...new Uint8Array(c.buffer)]]);
+}"#,
+        ),
+        |init| {
+            init.config = Some(Value::Map(vec![
+                ("u".into(), Value::Undefined),
+                ("nan".into(), Value::Number(f64::NAN)),
+                ("inf".into(), Value::Number(f64::INFINITY)),
+                ("zero".into(), Value::Number(-0.0)),
+                ("buffer".into(), Value::ArrayBuffer(vec![7, 8])),
+            ]))
+        },
+    );
+    assert_eq!(
+        ask(&exact.worker, "http://x.invalid/").await,
+        "[true,true,true,true,[7,8]]"
+    );
 }
 
 #[tokio::test]

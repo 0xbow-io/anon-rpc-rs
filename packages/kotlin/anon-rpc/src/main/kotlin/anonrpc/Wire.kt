@@ -82,17 +82,20 @@ fun LogLevel.Companion.fromWire(bytes: ByteArray): LogLevel = fromJson(Wire.pars
 fun LogLevel.toWire(): ByteArray = Wire.render(toJson())
 
 /**
- * A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
- * worker host supports.
+ * A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+ * fetch-init entry.
  */
 sealed interface AnonRpcValue {
+    /** `undefined`. */
+    data object Undefined : AnonRpcValue
+
     /** `null`. */
     data object Null : AnonRpcValue
 
     /** A boolean. */
     data class Bool(val value: Boolean) : AnonRpcValue
 
-    /** A finite number; a non-finite one is `unsupported`. */
+    /** A number, delivered exactly: `NaN`, the infinities and `-0` included. */
     data class Number(val value: Double) : AnonRpcValue
 
     /** A string. */
@@ -105,6 +108,15 @@ sealed interface AnonRpcValue {
         override fun hashCode() = value.contentHashCode()
 
         override fun toString() = "Bytes(${value.size} bytes)"
+    }
+
+    /** Bytes, delivered as an `ArrayBuffer`. */
+    class ArrayBuffer(val value: ByteArray) : AnonRpcValue {
+        override fun equals(other: Any?) = other is ArrayBuffer && value.contentEquals(other.value)
+
+        override fun hashCode() = value.contentHashCode()
+
+        override fun toString() = "ArrayBuffer(${value.size} bytes)"
     }
 
     /** An array. */
@@ -126,7 +138,10 @@ fun AnonRpcValue.Companion.fromJson(json: Any?): AnonRpcValue = when (json) {
     is JSONObject -> {
         val (tag, content) = Wire.tag(json, "AnonRpcValue")
         when (tag) {
+            "undefined" -> AnonRpcValue.Undefined.also { Wire.unit(content, "AnonRpcValue") }
+            "number" -> AnonRpcValue.Number(Wire.nonFinite(content, "AnonRpcValue"))
             "bytes" -> AnonRpcValue.Bytes(Wire.bytes(content, "AnonRpcValue"))
+            "arrayBuffer" -> AnonRpcValue.ArrayBuffer(Wire.bytes(content, "AnonRpcValue"))
             "map" -> AnonRpcValue.Map(Wire.entries(content, "AnonRpcValue") { fromJson(it) })
             else -> throw Wire.invalid("AnonRpcValue")
         }
@@ -136,11 +151,13 @@ fun AnonRpcValue.Companion.fromJson(json: Any?): AnonRpcValue = when (json) {
 
 @AnonRpcWireApi
 fun AnonRpcValue.toJson(): Any = when (this) {
+    AnonRpcValue.Undefined -> JSONObject().put("undefined", true)
     AnonRpcValue.Null -> JSONObject.NULL
     is AnonRpcValue.Bool -> value
-    is AnonRpcValue.Number -> if (value.isFinite()) value else throw Wire.notFinite()
+    is AnonRpcValue.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is AnonRpcValue.Text -> value
     is AnonRpcValue.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
+    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", value.toByteString().base64())
     is AnonRpcValue.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is AnonRpcValue.Map -> JSONObject().put("map", Wire.entries(entries) { it.toJson() })
 }
@@ -212,7 +229,7 @@ fun LogArg.Companion.fromJson(json: Any?): LogArg = when (json) {
 @AnonRpcWireApi
 fun LogArg.toJson(): Any = when (this) {
     is LogArg.Text -> value
-    is LogArg.Number -> if (value.isFinite()) value else JSONObject().put("number", Wire.nonFinite(value))
+    is LogArg.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is LogArg.Bool -> value
     LogArg.Null -> JSONObject.NULL
     LogArg.Undefined -> JSONObject().put("undefined", true)
@@ -966,11 +983,16 @@ internal object Wire {
         "NaN" -> Double.NaN
         "Infinity" -> Double.POSITIVE_INFINITY
         "-Infinity" -> Double.NEGATIVE_INFINITY
+        "-0" -> -0.0
         else -> throw invalid(what)
     }
 
+    /** Whether JSON carries [number] as a number: it is finite and not -0. */
+    fun isPlain(number: Double) = number.isFinite() && !(number == 0.0 && 1.0 / number < 0)
+
     fun nonFinite(number: Double): String = when {
         number.isNaN() -> "NaN"
+        number == 0.0 -> "-0"
         number > 0 -> "Infinity"
         else -> "-Infinity"
     }

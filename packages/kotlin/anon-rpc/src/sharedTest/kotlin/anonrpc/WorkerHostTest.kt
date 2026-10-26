@@ -276,7 +276,10 @@ class WorkerHostTest {
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const c = anonRpcWorker.config;
-              const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+              const out = {
+                bytes: [...c.bytes], list: c.list, map: c.map,
+                exact: [Object.hasOwn(c, "u") && c.u === undefined, Number.isNaN(c.nan), Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer],
+              };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
         """.trimIndent().toByteArray()
@@ -287,6 +290,10 @@ class WorkerHostTest {
                     listOf(AnonRpcValue.Number(1.5), AnonRpcValue.Text("two"), AnonRpcValue.Null, AnonRpcValue.Bool(true)),
                 ),
                 "map" to AnonRpcValue.Map(listOf("\$bytes" to AnonRpcValue.Text("x"))),
+                "u" to AnonRpcValue.Undefined,
+                "nan" to AnonRpcValue.Number(Double.NaN),
+                "zero" to AnonRpcValue.Number(-0.0),
+                "buffer" to AnonRpcValue.ArrayBuffer(byteArrayOf(7)),
             ),
         )
         val response = worker(echo, config).fetch(AnonRpcRequest("http://x.invalid/"))
@@ -294,8 +301,7 @@ class WorkerHostTest {
         assertEquals("[1,2,255]", json.getJSONArray("bytes").toString())
         assertEquals("[1.5,\"two\",null,true]", json.getJSONArray("list").toString())
         assertEquals("x", json.getJSONObject("map").getString("\$bytes"))
-
-        assertCode(ErrorCode.UNSUPPORTED) { worker(echo, AnonRpcValue.Number(Double.NaN)) }
+        assertEquals("[true,true,true,true]", json.getJSONArray("exact").toString())
     }
 
     @Test
@@ -324,10 +330,6 @@ class WorkerHostTest {
         assertEquals("[1,2]", json.getJSONArray("bytes").toString())
         assertEquals("GET", json.getString("method"))
         assertEquals(false, json.getBoolean("mode"))
-
-        assertCode(ErrorCode.UNSUPPORTED) {
-            worker.fetch(AnonRpcRequest("http://x.invalid/", fields = listOf("n" to AnonRpcValue.Number(Double.NaN))))
-        }
     }
 
     @Test

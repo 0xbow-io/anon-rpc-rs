@@ -256,17 +256,6 @@ impl AnonRpcWorker {
         );
         let worker = AnonRpcWorker::with_shared(shared.clone());
         runtime.clone().spawn(async move {
-            if settings
-                .config
-                .as_ref()
-                .is_some_and(|config| !config.is_finite())
-            {
-                shared.fail(Error::new(
-                    ErrorCode::Unsupported,
-                    "config holds a non-finite number, which anon-rpc does not deliver",
-                ));
-                return;
-            }
             let terminated = shared.terminated().clone();
             let bundle = tokio::select! {
                 () = terminated.cancelled() => return,

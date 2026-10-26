@@ -135,12 +135,16 @@ import Testing
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const c = anonRpcWorker.config;
-              const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+              const out = {
+                bytes: [...c.bytes], list: c.list, map: c.map,
+                exact: [Object.hasOwn(c, "u") && c.u === undefined, c.inf === Infinity, Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer],
+              };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
             """
         let config: AnonRpcValue = [
             "bytes": .bytes(Data([1, 2, 255])), "list": [1.5, "two", nil, true], "map": ["$bytes": "x"],
+            "u": .undefined, "inf": .number(.infinity), "zero": .number(-0.0), "buffer": .arrayBuffer(Data([7])),
         ]
         let worker = try bundleWorker(echo, config: config)
         let (data, _) = try await worker.data(for: URLRequest(url: URL(string: "http://x.invalid/")!))
@@ -148,10 +152,7 @@ import Testing
         #expect(json["bytes"] as? [Int] == [1, 2, 255])
         #expect((json["list"] as? [Any])?.count == 4)
         #expect(json["map"] as? [String: String] == ["$bytes": "x"])
-
-        #expect { try bundleWorker(echo, config: .number(.infinity)) } throws: {
-            code(of: $0) == .unsupported
-        }
+        #expect(json["exact"] as? [Bool] == [true, true, true, true])
     }
 
     @Test func deliversWorkerDefinedFields() async throws {
@@ -178,11 +179,6 @@ import Testing
         #expect(json["bytes"] as? [Int] == [1, 2])
         #expect(json["method"] as? String == "GET")
         #expect(json["mode"] as? Bool == false)
-
-        let infinite = AnonRpcRequest(
-            url: URL(string: "http://x.invalid/")!, fields: [(name: "n", value: .number(.infinity))]
-        )
-        await #expect { try await worker.data(for: infinite) } throws: { code(of: $0) == .unsupported }
     }
 
     @Test func aRejectedCallKeepsItsWorkerCode() async throws {

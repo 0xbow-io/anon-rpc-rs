@@ -131,13 +131,13 @@ fn union_type(out: &mut String, union: &Union) {
             Form::String | Form::Text(_) => {
                 format!("    data class {class}(val value: String) : {name}")
             }
-            Form::Number { .. } => format!("    data class {class}(val value: Double) : {name}"),
+            Form::Number(_) => format!("    data class {class}(val value: Double) : {name}"),
             Form::List => format!("    data class {class}(val items: List<{name}>) : {name}"),
             Form::Entries(_) => {
                 format!("    data class {class}(val entries: List<Pair<String, {name}>>) : {name}")
             }
             Form::Json(_) => format!("    data class {class}(val value: Any?) : {name}"),
-            Form::Bytes(_) => format!(
+            Form::Bytes(_) | Form::Buffer(_) => format!(
                 "    class {class}(val value: ByteArray) : {name} {{\n        \
                  override fun equals(other: Any?) = other is {class} && value.contentEquals(other.value)\n\n        \
                  override fun hashCode() = value.contentHashCode()\n\n        \
@@ -164,11 +164,9 @@ fn union_type(out: &mut String, union: &Union) {
             Form::Bool => {
                 let _ = writeln!(out, "    is Boolean -> {class}(json)");
             }
-            Form::Number { non_finite } => {
+            Form::Number(tag) => {
                 let _ = writeln!(out, "    is Number -> {class}(json.toDouble())");
-                if let Some(tag) = non_finite {
-                    tagged.push((tag, format!("{class}(Wire.nonFinite(content, \"{name}\"))")));
-                }
+                tagged.push((tag, format!("{class}(Wire.nonFinite(content, \"{name}\"))")));
             }
             Form::String => {
                 let _ = writeln!(out, "    is String -> {class}(json)");
@@ -183,7 +181,7 @@ fn union_type(out: &mut String, union: &Union) {
                 tag,
                 format!("{class}.also {{ Wire.unit(content, \"{name}\") }}"),
             )),
-            Form::Bytes(tag) => {
+            Form::Bytes(tag) | Form::Buffer(tag) => {
                 tagged.push((tag, format!("{class}(Wire.bytes(content, \"{name}\"))")))
             }
             Form::Entries(tag) => tagged.push((
@@ -221,19 +219,14 @@ fn union_type(out: &mut String, union: &Union) {
         let line = match variant.form {
             Form::Null => format!("    {class} -> JSONObject.NULL"),
             Form::Bool | Form::String => format!("    is {class} -> value"),
-            Form::Number { non_finite: None } => {
-                format!("    is {class} -> if (value.isFinite()) value else throw Wire.notFinite()")
-            }
-            Form::Number {
-                non_finite: Some(tag),
-            } => format!(
-                "    is {class} -> if (value.isFinite()) value else JSONObject().put(\"{tag}\", Wire.nonFinite(value))"
+            Form::Number(tag) => format!(
+                "    is {class} -> if (Wire.isPlain(value)) value else JSONObject().put(\"{tag}\", Wire.nonFinite(value))"
             ),
             Form::List => format!(
                 "    is {class} -> JSONArray().also {{ array -> items.forEach {{ array.put(it.toJson()) }} }}"
             ),
             Form::Unit(tag) => format!("    {class} -> JSONObject().put(\"{tag}\", true)"),
-            Form::Bytes(tag) => format!(
+            Form::Bytes(tag) | Form::Buffer(tag) => format!(
                 "    is {class} -> JSONObject().put(\"{tag}\", value.toByteString().base64())"
             ),
             Form::Entries(tag) => format!(
@@ -477,11 +470,16 @@ internal object Wire {
         "NaN" -> Double.NaN
         "Infinity" -> Double.POSITIVE_INFINITY
         "-Infinity" -> Double.NEGATIVE_INFINITY
+        "-0" -> -0.0
         else -> throw invalid(what)
     }
 
+    /** Whether JSON carries [number] as a number: it is finite and not -0. */
+    fun isPlain(number: Double) = number.isFinite() && !(number == 0.0 && 1.0 / number < 0)
+
     fun nonFinite(number: Double): String = when {
         number.isNaN() -> "NaN"
+        number == 0.0 -> "-0"
         number > 0 -> "Infinity"
         else -> "-Infinity"
     }

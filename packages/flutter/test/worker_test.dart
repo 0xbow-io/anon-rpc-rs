@@ -293,10 +293,6 @@ void main() {
       'method': 'GET',
       'mode': false,
     });
-    await expectLater(
-      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'), fields: {'n': double.nan})),
-      throwsCode(ErrorCode.unsupported),
-    );
   });
 
   test('a worker receives its typed config', () async {
@@ -325,7 +321,6 @@ void main() {
       'keys': ['bytes', 'list', 'map'],
     });
 
-    await expectLater(bundleWorker(echo, config: double.infinity).ready, throwsCode(ErrorCode.unsupported));
     await expectLater(bundleWorker(echo, config: DateTime(2026)).ready, throwsCode(ErrorCode.unsupported));
   });
 

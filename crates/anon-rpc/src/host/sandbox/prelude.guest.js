@@ -48,25 +48,46 @@
     });
   };
 
-  /* --- worker-defined fields -------------------------------------------- */
+  /* --- §9.4 plain values ------------------------------------------------- */
 
-  // A call's worker-defined fields (§9.3) arrive as [[name, value], ...],
-  // each value in the host's tagged form: JSON scalars and arrays stand for
-  // themselves, and an object is {bytes: [...]} or {map: [[key, value], ...]}.
-  // Members are defined rather than assigned, so a name like "__proto__"
-  // stays a member.
-  function fieldMembers(entries) {
-    const out = {};
-    for (const [name, value] of entries || []) {
-      Object.defineProperty(out, name, { value: fieldValue(value), writable: true, enumerable: true, configurable: true });
+  // The inverse of harness-core's encodePlain (its plain-value.ts defines the
+  // format; a change there is a change here, and in calls.rs `plain_json`):
+  // forwarded fetch-init entries arrive tagged, because JSON alone would lose
+  // undefined, NaN, ±Infinity, -0 and bytes. Keys are defined, not assigned,
+  // so a "__proto__" key stays an own property.
+  function decodePlain(w) {
+    if (!Array.isArray(w)) return w;
+    switch (w[0]) {
+      case "u":
+        return undefined;
+      case "n":
+        return Number(w[1]); // "-0" parses to -0
+      case "b":
+        return fromHex(w[1]);
+      case "ab":
+        return fromHex(w[1]).buffer;
+      case "a":
+        return w.slice(1).map(decodePlain);
+      case "o": {
+        const out = {};
+        for (let i = 1; i < w.length; i += 2) {
+          Object.defineProperty(out, w[i], {
+            value: decodePlain(w[i + 1]),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        return out;
+      }
     }
-    return out;
+    throw new TypeError("malformed plain value from host");
   }
-  function fieldValue(value) {
-    if (value === null || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map(fieldValue);
-    if (value.bytes) return new Uint8Array(value.bytes);
-    return fieldMembers(value.map);
+
+  function fromHex(hex) {
+    const out = new Uint8Array(hex.length >> 1);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
   }
 
   /* --- errors ------------------------------------------------------------ */
@@ -1096,9 +1117,11 @@
       const ac = new AbortController();
       inFlight.set(accepted.id, ac);
 
-      // Worker-defined fields (§9.3) first, so that a §9.1 member keeps its
-      // meaning.
-      const requestInit = Object.assign(fieldMembers(accepted.fields), accepted.requestInit || {}, { signal: ac.signal });
+      // §9.1: forwarded entries sit beside the modeled fields, under their own
+      // keys (the host never forwards a modeled one). Spread defines rather
+      // than assigns, so a forwarded "__proto__" stays an own key.
+      const { forwarded, ...modeled } = accepted.requestInit || {};
+      const requestInit = { ...(forwarded ? decodePlain(forwarded) : {}), ...modeled, signal: ac.signal };
       if (accepted.body === "stream") requestInit.body = hostStream("call.read", { id: accepted.id });
       else if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
 

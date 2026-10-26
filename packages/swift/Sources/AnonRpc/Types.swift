@@ -52,8 +52,7 @@ public struct AnonRpcRequest: Sendable {
     public var body: Body?
     /// Worker-defined fields (SPEC §9.3), delivered to a worker bundle as
     /// members of its `requestInit`. A name the Fetch standard's `RequestInit`
-    /// defines is left out, and a non-finite number fails the request with
-    /// `unsupported`.
+    /// defines is left out.
     public var fields: [(name: String, value: AnonRpcValue)]
 
     /// A request body.

@@ -144,16 +144,18 @@ pub enum Form {
     Bool,
     /// A JSON string.
     String,
-    /// A finite number is a JSON number. With `non_finite`, NaN and the
-    /// infinities are `{non_finite: "NaN"}`, `"Infinity"` or `"-Infinity"`;
-    /// without, an encoder refuses them as `unsupported`.
-    Number { non_finite: Option<&'static str> },
+    /// A finite number is a JSON number; NaN, the infinities and negative
+    /// zero are `{tag: "NaN"}`, `"Infinity"`, `"-Infinity"` or `"-0"`.
+    Number(&'static str),
     /// A JSON array of the union.
     List,
     /// `{tag: true}`, which carries nothing.
     Unit(&'static str),
     /// `{tag: base64}`.
     Bytes(&'static str),
+    /// `{tag: base64}`, bytes that stand for a buffer rather than a view of
+    /// one: an `ArrayBuffer` in JavaScript.
+    Buffer(&'static str),
     /// `{tag: [[key, value], ...]}`, values of the union in order.
     Entries(&'static str),
     /// `{tag: string}`.
@@ -168,10 +170,11 @@ impl Form {
         match self {
             Form::Unit(tag)
             | Form::Bytes(tag)
+            | Form::Buffer(tag)
             | Form::Entries(tag)
             | Form::Text(tag)
-            | Form::Json(tag) => Some(tag),
-            Form::Number { non_finite } => non_finite,
+            | Form::Json(tag)
+            | Form::Number(tag) => Some(tag),
             Form::Null | Form::Bool | Form::String | Form::List => None,
         }
     }
@@ -223,9 +226,14 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Union(Union {
         name: "AnonRpcValue",
-        doc: "A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the worker host supports.",
+        doc: "A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded fetch-init entry.",
         visibility: Visibility::Public,
         variants: &[
+            Variant {
+                name: "undefined",
+                doc: "`undefined`.",
+                form: Form::Unit("undefined"),
+            },
             Variant {
                 name: "null",
                 doc: "`null`.",
@@ -238,8 +246,8 @@ pub const CATALOG: &[Def] = &[
             },
             Variant {
                 name: "number",
-                doc: "A finite number; a non-finite one is `unsupported`.",
-                form: Form::Number { non_finite: None },
+                doc: "A number, delivered exactly: `NaN`, the infinities and `-0` included.",
+                form: Form::Number("number"),
             },
             Variant {
                 name: "string",
@@ -250,6 +258,11 @@ pub const CATALOG: &[Def] = &[
                 name: "bytes",
                 doc: "Bytes, delivered as a `Uint8Array`.",
                 form: Form::Bytes("bytes"),
+            },
+            Variant {
+                name: "arrayBuffer",
+                doc: "Bytes, delivered as an `ArrayBuffer`.",
+                form: Form::Buffer("arrayBuffer"),
             },
             Variant {
                 name: "array",
@@ -276,9 +289,7 @@ pub const CATALOG: &[Def] = &[
             Variant {
                 name: "number",
                 doc: "A number.",
-                form: Form::Number {
-                    non_finite: Some("number"),
-                },
+                form: Form::Number("number"),
             },
             Variant {
                 name: "bool",

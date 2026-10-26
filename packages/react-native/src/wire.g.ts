@@ -52,27 +52,30 @@ export function encodeLogLevel(value: LogLevel): unknown {
 }
 
 /**
- * A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
- * worker host supports.
+ * A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+ * fetch-init entry.
  */
 export type AnonRpcValue =
+  | undefined
   | null
   | boolean
   | number
   | string
   | Uint8Array
+  | ArrayBuffer
   | AnonRpcValue[]
   | { [key: string]: AnonRpcValue };
 
 export function encodeAnonRpcValue(value: unknown): unknown {
+  if (value === undefined) return { undefined: true };
   if (value === null) return null;
   if (typeof value === "boolean") return value;
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw unsupported("a number is not finite");
-    return value;
+    return Number.isFinite(value) && !Object.is(value, -0) ? value : { number: nonFiniteName(value) };
   }
   if (typeof value === "string") return value;
   if (value instanceof Uint8Array) return { bytes: encodeBase64(value) };
+  if (value instanceof ArrayBuffer) return { arrayBuffer: encodeBase64(new Uint8Array(value)) };
   if (Array.isArray(value)) return value.map(encodeAnonRpcValue);
   if (isPlainObject(value)) {
     return { map: Object.entries(value).map(([key, item]) => [key, encodeAnonRpcValue(item)]) };
@@ -88,8 +91,15 @@ export function decodeAnonRpcValue(json: unknown): AnonRpcValue {
   if (Array.isArray(json)) return json.map(decodeAnonRpcValue);
   const [tag, content] = tagOf(json, "AnonRpcValue");
   switch (tag) {
+    case "undefined":
+      if (content !== true) throw invalid("AnonRpcValue");
+      return undefined;
+    case "number":
+      return nonFinite(content, "AnonRpcValue");
     case "bytes":
       return bytes(content, "AnonRpcValue");
+    case "arrayBuffer":
+      return bytes(content, "AnonRpcValue").buffer;
     case "map":
       return Object.fromEntries(entries(content, "AnonRpcValue", decodeAnonRpcValue));
   }
@@ -112,7 +122,9 @@ export type LogArg =
 
 export function encodeLogArg(value: unknown): unknown {
   if (typeof value === "string") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : { number: String(value) };
+  if (typeof value === "number") {
+    return Number.isFinite(value) && !Object.is(value, -0) ? value : { number: nonFiniteName(value) };
+  }
   if (typeof value === "boolean") return value;
   if (value === null) return null;
   if (value === undefined) return { undefined: true };
@@ -731,7 +743,13 @@ function nonFinite(json: unknown, what: string): number {
   if (json === "NaN") return NaN;
   if (json === "Infinity") return Infinity;
   if (json === "-Infinity") return -Infinity;
+  if (json === "-0") return -0;
   throw invalid(what);
+}
+
+/** The tag content of a number JSON cannot carry: NaN, an infinity or -0. */
+function nonFiniteName(number: number): string {
+  return Object.is(number, -0) ? "-0" : String(number);
 }
 
 function bytes(json: unknown, what: string): Uint8Array<ArrayBuffer> {

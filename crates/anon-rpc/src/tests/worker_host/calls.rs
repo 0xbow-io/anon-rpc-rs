@@ -227,16 +227,26 @@ async fn delivers_worker_defined_fields_beneath_the_request_members() {
 }
 
 #[tokio::test]
-async fn refuses_a_worker_defined_field_that_is_not_finite() {
-    let guest = guest(&super::serving("() => 'served'"));
+async fn delivers_field_values_json_cannot_carry_exactly() {
+    let guest = guest(&super::serving(
+        r#"(call) => {
+  const { n } = call.requestInit;
+  return JSON.stringify([Object.hasOwn(n, "u") && n.u === undefined, Number.isNaN(n.nan), n.inf, Object.is(n.zero, -0), n.buffer instanceof ArrayBuffer && [...new Uint8Array(n.buffer)]]);
+}"#,
+    ));
     let mut request = get("http://a.invalid/");
     request.extensions_mut().insert(RequestFields(vec![(
         "n".into(),
-        Value::Array(vec![Value::Number(f64::NAN)]),
+        Value::Map(vec![
+            ("u".into(), Value::Undefined),
+            ("nan".into(), Value::Number(f64::NAN)),
+            ("inf".into(), Value::Number(f64::NEG_INFINITY)),
+            ("zero".into(), Value::Number(-0.0)),
+            ("buffer".into(), Value::ArrayBuffer(vec![3])),
+        ]),
     )]));
-    let error = promptly(guest.worker.fetch(request)).await.unwrap_err();
-    assert_eq!(error.code(), ErrorCode::Unsupported);
-    assert_eq!(ask(&guest.worker, "http://a.invalid/").await, "served");
+    let text = read_text(promptly(guest.worker.fetch(request)).await.unwrap()).await;
+    assert_eq!(text, "[true,true,null,true,[3]]");
 }
 
 #[tokio::test]

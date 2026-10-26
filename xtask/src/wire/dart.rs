@@ -88,13 +88,13 @@ fn value_union(out: &mut String, union: &Union) {
             Form::Unit(tag) => format!("  _Absent() => {{'{tag}': true}},"),
             Form::Bool => "  bool() => value,".to_owned(),
             Form::String => "  String() => value,".to_owned(),
-            Form::Number { non_finite: None } => "  num() when value.isFinite => value,\n  \
-                 num() => throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite'),"
-                .to_owned(),
-            Form::Number {
-                non_finite: Some(tag),
-            } => format!("  num() => value.isFinite ? value : {{'{tag}': _nonFiniteName(value)}},"),
+            Form::Number(tag) => {
+                format!("  num() => _isPlain(value) ? value : {{'{tag}': _nonFiniteName(value)}},")
+            }
             Form::Bytes(tag) => format!("  Uint8List() => {{'{tag}': base64.encode(value)}},"),
+            Form::Buffer(tag) => {
+                format!("  ByteBuffer() => {{'{tag}': base64.encode(value.asUint8List())}},")
+            }
             Form::List => format!("  List() => [for (final item in value) encode{name}(item)],"),
             Form::Entries(tag) => format!(
                 "  Map<String, Object?>() => {{\n    \
@@ -122,11 +122,9 @@ fn value_union(out: &mut String, union: &Union) {
         match variant.form {
             Form::Null => out.push_str("  null => null,\n"),
             Form::Bool => out.push_str("  bool() => json,\n"),
-            Form::Number { non_finite } => {
+            Form::Number(tag) => {
                 out.push_str("  num() => json.toDouble(),\n");
-                if let Some(tag) = non_finite {
-                    tagged.push((tag, format!("_nonFinite(content, '{name}')")));
-                }
+                tagged.push((tag, format!("_nonFinite(content, '{name}')")));
             }
             Form::String => out.push_str("  String() => json,\n"),
             Form::List => {
@@ -134,6 +132,7 @@ fn value_union(out: &mut String, union: &Union) {
             }
             Form::Unit(tag) => tagged.push((tag, format!("content == true ? absent : throw _invalid('{name}')"))),
             Form::Bytes(tag) => tagged.push((tag, format!("_bytes(content, '{name}')"))),
+            Form::Buffer(tag) => tagged.push((tag, format!("_bytes(content, '{name}').buffer"))),
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!(
@@ -446,11 +445,17 @@ double _nonFinite(Object? json, String what) => switch (json) {
   'NaN' => double.nan,
   'Infinity' => double.infinity,
   '-Infinity' => double.negativeInfinity,
+  '-0' => -0.0,
   _ => throw _invalid(what),
 };
 
+/// Whether JSON carries [number] as a number: it is finite and not -0.
+bool _isPlain(num number) => number.isFinite && !(number == 0 && number.isNegative);
+
 String _nonFiniteName(num number) => number.isNaN
     ? 'NaN'
+    : number == 0
+    ? '-0'
     : number > 0
     ? 'Infinity'
     : '-Infinity';

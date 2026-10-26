@@ -263,7 +263,6 @@ test("a worker receives its typed config", async () => {
   } finally {
     worker.close();
   }
-  assert.throws(() => bundleWorker(echo, Infinity), isCode(ErrorCode.unsupported));
   assert.throws(() => bundleWorker(echo, { at: new Date() } as never), isCode(ErrorCode.unsupported));
 });
 

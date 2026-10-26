@@ -66,19 +66,23 @@ extension LogLevel {
     }
 }
 
-/// A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
-/// worker host supports.
+/// A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+/// fetch-init entry.
 public enum AnonRpcValue: Sendable {
+    /// `undefined`.
+    case undefined
     /// `null`.
     case null
     /// A boolean.
     case bool(Bool)
-    /// A finite number; a non-finite one is `unsupported`.
+    /// A number, delivered exactly: `NaN`, the infinities and `-0` included.
     case number(Double)
     /// A string.
     case string(String)
     /// Bytes, delivered as a `Uint8Array`.
     case bytes(Data)
+    /// Bytes, delivered as an `ArrayBuffer`.
+    case arrayBuffer(Data)
     /// An array.
     case array([AnonRpcValue])
     /// Entries in insertion order, delivered as a plain object.
@@ -88,11 +92,13 @@ public enum AnonRpcValue: Sendable {
 extension AnonRpcValue: Equatable {
     public static func == (lhs: AnonRpcValue, rhs: AnonRpcValue) -> Bool {
         switch (lhs, rhs) {
+        case (.undefined, .undefined): return true
         case (.null, .null): return true
         case let (.bool(a), .bool(b)): return a == b
         case let (.number(a), .number(b)): return a == b
         case let (.string(a), .string(b)): return a == b
         case let (.bytes(a), .bytes(b)): return a == b
+        case let (.arrayBuffer(a), .arrayBuffer(b)): return a == b
         case let (.array(a), .array(b)): return a == b
         case let (.map(a), .map(b)):
             return a.count == b.count && zip(a, b).allSatisfy { $0.key == $1.key && $0.value == $1.value }
@@ -127,8 +133,17 @@ extension AnonRpcValue {
             throw Wire.invalid("AnonRpcValue")
         }
         switch tag {
+        case "undefined":
+            guard let flag = content as? NSNumber, Wire.isBool(flag), flag.boolValue else {
+                throw Wire.invalid("AnonRpcValue")
+            }
+            self = .undefined
+        case "number":
+            self = .number(try Wire.nonFinite(content, "AnonRpcValue"))
         case "bytes":
             self = .bytes(try Wire.bytes(content, "AnonRpcValue"))
+        case "arrayBuffer":
+            self = .arrayBuffer(try Wire.bytes(content, "AnonRpcValue"))
         case "map":
             self = .map(try Wire.entries(content, "AnonRpcValue") { try AnonRpcValue(json: $0) })
         default:
@@ -136,17 +151,18 @@ extension AnonRpcValue {
         }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         switch self {
+        case .undefined: return ["undefined": true]
         case .null: return NSNull()
         case .bool(let value): return value
         case .number(let number):
-            guard number.isFinite else { throw Wire.notFinite() }
-            return number
+            return Wire.isPlain(number) ? number : ["number": Wire.nonFinite(number)]
         case .string(let value): return value
         case .bytes(let data): return ["bytes": data.base64EncodedString()]
-        case .array(let items): return try items.map { try $0.json() }
-        case .map(let entries): return ["map": try entries.map { [$0.key, try $0.value.json()] }]
+        case .arrayBuffer(let data): return ["arrayBuffer": data.base64EncodedString()]
+        case .array(let items): return items.map { $0.json() }
+        case .map(let entries): return ["map": entries.map { [$0.key, $0.value.json()] }]
         }
     }
 
@@ -243,7 +259,7 @@ extension LogArg {
         switch self {
         case .string(let value): return value
         case .number(let number):
-            return number.isFinite ? number : ["number": Wire.nonFinite(number)]
+            return Wire.isPlain(number) ? number : ["number": Wire.nonFinite(number)]
         case .bool(let value): return value
         case .null: return NSNull()
         case .undefined: return ["undefined": true]
@@ -367,10 +383,10 @@ extension WorkerSettings {
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "WorkerSettings") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let config {
-            object["config"] = try config.json()
+            object["config"] = config.json()
         }
         if let storageDir {
             object["storage_dir"] = storageDir
@@ -432,11 +448,11 @@ extension SpecifierInit {
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "SpecifierInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         object["address"] = address
         if let config {
-            object["config"] = try config.json()
+            object["config"] = config.json()
         }
         if let specifierChainId {
             object["specifier_chain_id"] = specifierChainId
@@ -489,16 +505,16 @@ extension WorkerStart {
         self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let tor {
             object["tor"] = tor.json()
         }
         if let specifier {
-            object["specifier"] = try specifier.json()
+            object["specifier"] = specifier.json()
         }
         if let bundle {
-            object["bundle"] = try bundle.json()
+            object["bundle"] = bundle.json()
         }
         return object
     }
@@ -539,9 +555,9 @@ extension ReplacingInit {
         self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
-        object["start"] = try start.json()
+        object["start"] = start.json()
         if let callTimeoutMs {
             object["call_timeout_ms"] = callTimeoutMs
         }
@@ -602,9 +618,9 @@ extension PoolInit {
         self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
-        object["start"] = try start.json()
+        object["start"] = start.json()
         object["max_workers"] = maxWorkers
         if let spare {
             object["spare"] = spare
@@ -703,7 +719,7 @@ extension RequestHead {
         self.fields = try Wire.present(object["fields"]).map { try AnonRpcValue(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let method {
             object["method"] = method
@@ -716,7 +732,7 @@ extension RequestHead {
             object["redirect"] = redirect.json()
         }
         if let fields {
-            object["fields"] = try fields.json()
+            object["fields"] = fields.json()
         }
         return object
     }
@@ -1126,12 +1142,18 @@ enum Wire {
         case "NaN": return .nan
         case "Infinity": return .infinity
         case "-Infinity": return -.infinity
+        case "-0": return -0.0
         default: throw invalid(what)
         }
     }
 
+    /// Whether JSON carries `number` as a number: it is finite and not -0.
+    static func isPlain(_ number: Double) -> Bool {
+        number.isFinite && !(number == 0 && number.sign == .minus)
+    }
+
     static func nonFinite(_ number: Double) -> String {
-        number.isNaN ? "NaN" : number > 0 ? "Infinity" : "-Infinity"
+        number.isNaN ? "NaN" : number == 0 ? "-0" : number > 0 ? "Infinity" : "-Infinity"
     }
 }
 

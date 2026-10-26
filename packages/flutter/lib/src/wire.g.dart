@@ -66,15 +66,16 @@ enum LogLevel {
   Object? toJson() => wire;
 }
 
-/// A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the worker host supports.
+/// A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded fetch-init entry.
 /// Encodes the Dart value it stands for.
 Object? encodeAnonRpcValue(Object? value) => switch (value) {
+  _Absent() => {'undefined': true},
   null => null,
   bool() => value,
-  num() when value.isFinite => value,
-  num() => throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite'),
+  num() => _isPlain(value) ? value : {'number': _nonFiniteName(value)},
   String() => value,
   Uint8List() => {'bytes': base64.encode(value)},
+  ByteBuffer() => {'arrayBuffer': base64.encode(value.asUint8List())},
   List() => [for (final item in value) encodeAnonRpcValue(item)],
   Map<String, Object?>() => {
     'map': [
@@ -92,7 +93,10 @@ Object? decodeAnonRpcValue(Object? json) => switch (json) {
   String() => json,
   List() => [for (final item in json) decodeAnonRpcValue(item)],
   Map<String, Object?>() => switch (_tag(json, 'AnonRpcValue')) {
+    ('undefined', final content) => content == true ? absent : throw _invalid('AnonRpcValue'),
+    ('number', final content) => _nonFinite(content, 'AnonRpcValue'),
     ('bytes', final content) => _bytes(content, 'AnonRpcValue'),
+    ('arrayBuffer', final content) => _bytes(content, 'AnonRpcValue').buffer,
     ('map', final content) => <String, Object?>{for (final (key, item) in _entries(content, 'AnonRpcValue')) key: decodeAnonRpcValue(item)},
     _ => throw _invalid('AnonRpcValue'),
   },
@@ -103,7 +107,7 @@ Object? decodeAnonRpcValue(Object? json) => switch (json) {
 /// request content. Encodes the Dart value it stands for.
 Object? encodeLogArg(Object? value) => switch (value) {
   String() => value,
-  num() => value.isFinite ? value : {'number': _nonFiniteName(value)},
+  num() => _isPlain(value) ? value : {'number': _nonFiniteName(value)},
   bool() => value,
   null => null,
   _Absent() => {'undefined': true},
@@ -709,11 +713,17 @@ double _nonFinite(Object? json, String what) => switch (json) {
   'NaN' => double.nan,
   'Infinity' => double.infinity,
   '-Infinity' => double.negativeInfinity,
+  '-0' => -0.0,
   _ => throw _invalid(what),
 };
 
+/// Whether JSON carries [number] as a number: it is finite and not -0.
+bool _isPlain(num number) => number.isFinite && !(number == 0 && number.isNegative);
+
 String _nonFiniteName(num number) => number.isNaN
     ? 'NaN'
+    : number == 0
+    ? '-0'
     : number > 0
     ? 'Infinity'
     : '-Infinity';

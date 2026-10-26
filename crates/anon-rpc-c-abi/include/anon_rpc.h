@@ -145,10 +145,12 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
 // `expected_worker_hash` (`0x` and 64 hex digits), it fails with
 // `protocol-error`, before fetching any bundle, when the specifier pins
 // another hash. An absent `config` delivers
-// `undefined`. A config value is JSON whose strings, numbers, booleans,
-// `null` and arrays stand for themselves, and whose objects are tags:
-// `{"bytes": base64}` for bytes and `{"map": [[key, value], ...]}` for a
-// map.
+// `undefined`. A config value is a plain value (the specification's §9.4)
+// as JSON: strings, numbers, booleans, `null` and arrays stand for
+// themselves, and objects are tags: `{"undefined": true}`, `{"number":
+// "NaN"}` (or `"Infinity"`, `"-Infinity"`, `"-0"`), `{"bytes": base64}`
+// for a `Uint8Array`, `{"arrayBuffer": base64}` for an `ArrayBuffer`, and
+// `{"map": [[key, value], ...]}` for a plain object.
 //
 // On success `*out_worker` receives a worker handle, freed with
 // `anon_rpc_worker_free`, and `*out_provider` a provider handle, freed with
