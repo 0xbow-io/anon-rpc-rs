@@ -16,6 +16,7 @@ internal object Native {
 
     init {
         System.loadLibrary("anon_rpc_jni")
+        check(abiVersion() == ABI_VERSION) { "the anon-rpc native library does not match this package; rebuild it" }
     }
 
     external fun abiVersion(): Int

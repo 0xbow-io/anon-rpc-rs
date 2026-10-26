@@ -174,9 +174,6 @@ class AnonRpcWorker internal constructor(
         @AnonRpcWireApi
         @JvmStatic
         fun tor(init: TorInit): AnonRpcWorker {
-            check(Native.abiVersion() == Native.ABI_VERSION) {
-                "the anon-rpc native library does not match this package; rebuild it"
-            }
             val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
             checkStatus(Native.workerTor(init.toWire(), out, error), error)

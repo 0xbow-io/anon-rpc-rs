@@ -10,6 +10,17 @@ import 'error.dart';
 import 'error_code.g.dart';
 import 'wire.g.dart';
 
+/// Throws when the linked library is not the one these bindings were
+/// generated for, before any handle is made: every call would otherwise
+/// cross a mismatched ABI.
+void requireMatchingLibrary() {
+  if (!_libraryMatches) {
+    throw StateError('the anon-rpc native library does not match this package; rebuild it');
+  }
+}
+
+final bool _libraryMatches = anon_rpc_abi_version() == ANON_RPC_ABI_VERSION;
+
 /// The bytes of a buffer the library returned, which this frees.
 Uint8List take(AnonRpcBuffer buffer) {
   if (buffer.ptr == nullptr) return Uint8List(0);

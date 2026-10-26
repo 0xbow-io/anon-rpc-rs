@@ -40,6 +40,7 @@ public final class URLRpcProvider: RpcProvider {
     let handle: UInt64
 
     init(url: URL) {
+        requireMatchingLibrary()
         self.url = url
         var handle: UInt64 = 0
         var error = AnonRpcBuffer()

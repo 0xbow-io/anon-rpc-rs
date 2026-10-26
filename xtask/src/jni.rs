@@ -296,7 +296,9 @@ pub fn kotlin_native(header: &str) -> Result<String, String> {
          const val BODY_NONE = {body_none}\n    \
          const val BODY_BYTES = {body_bytes}\n    \
          const val BODY_STREAM = {body_stream}\n\n    \
-         init {{\n        System.loadLibrary(\"anon_rpc_jni\")\n    }}\n\n"
+         init {{\n        System.loadLibrary(\"anon_rpc_jni\")\n        \
+         check(abiVersion() == ABI_VERSION) {{ \"the anon-rpc native library does not match this package; rebuild it\" }}\n    \
+         }}\n\n"
     );
     for export in c_abi_exports() {
         let Some((kotlin, _)) = shape(export) else {

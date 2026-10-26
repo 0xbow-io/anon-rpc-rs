@@ -16,14 +16,14 @@ func code(of error: any Error) -> ErrorCode? {
     (error as? AnonRpcError)?.code
 }
 
-@Test func constructsAndClosesTwice() {
-    let worker = AnonRpcWorker.tor(config: temporaryConfig())
+@Test func constructsAndClosesTwice() throws {
+    let worker = try AnonRpcWorker.tor(config: temporaryConfig())
     worker.close()
     worker.close()
 }
 
-@Test func failsWithClosedAfterClose() async {
-    let worker = AnonRpcWorker.tor(config: temporaryConfig())
+@Test func failsWithClosedAfterClose() async throws {
+    let worker = try AnonRpcWorker.tor(config: temporaryConfig())
     worker.close()
 
     await #expect { try await worker.ready() } throws: { code(of: $0) == .closed }
@@ -31,8 +31,8 @@ func code(of error: any Error) -> ErrorCode? {
     await #expect { try await worker.data(for: request) } throws: { code(of: $0) == .closed }
 }
 
-@Test func rejectsAnFtpURL() async {
-    let worker = AnonRpcWorker.tor(config: temporaryConfig())
+@Test func rejectsAnFtpURL() async throws {
+    let worker = try AnonRpcWorker.tor(config: temporaryConfig())
     defer { worker.close() }
 
     let request = URLRequest(url: URL(string: "ftp://example.com/")!)

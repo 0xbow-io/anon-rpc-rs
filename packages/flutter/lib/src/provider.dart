@@ -21,6 +21,7 @@ final class RpcProvider {
   /// HTTP error status or an unreachable endpoint fails a request with
   /// `ErrorCode.networkError`.
   factory RpcProvider.url(Uri url) {
+    requireMatchingLibrary();
     final out = calloc<Uint64>();
     final int handle;
     try {

@@ -196,6 +196,7 @@ class AnonRpcWorker {
   }
 
   void _start(Future<int> Function() create) {
+    requireMatchingLibrary();
     _handle = create().then((handle) {
       _workers.attach(this, handle);
       if (_closed) anon_rpc_worker_close(handle);
@@ -504,6 +505,7 @@ class WorkerPool {
   int Function(Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint64>, Pointer<Uint64>, Pointer<AnonRpcBuffer>)
   create,
 ) {
+  requireMatchingLibrary();
   final out = calloc<Uint64>(2);
   try {
     withBytes(bundle, (bundle, bundleLength) {

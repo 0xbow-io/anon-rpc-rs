@@ -29,22 +29,16 @@ public final class AnonRpcWorker: Sendable {
     }
 
     /// Start a worker over a native Tor client and begin bootstrapping in the
-    /// background. Returns at once.
-    public static func tor(config: TorConfig = .default) -> AnonRpcWorker {
-        do {
-            return try tor(wire: Start.tor(config).wire().0.tor!)
-        } catch {
-            preconditionFailure("anon_rpc_worker_tor: \(error)")
-        }
+    /// background. Returns at once; throws if the client cannot be made, as
+    /// the Kotlin package does.
+    public static func tor(config: TorConfig = .default) throws -> AnonRpcWorker {
+        try tor(wire: Start.tor(config).wire().0.tor!)
     }
 
     /// `tor(config:)` from its wire document. Directories it leaves out are
     /// this device's.
     @_spi(AnonRpcWire) public static func tor(wire document: TorInit) throws -> AnonRpcWorker {
-        precondition(
-            anon_rpc_abi_version() == UInt32(ANON_RPC_ABI_VERSION),
-            "AnonRpcC.xcframework does not match the AnonRpc sources; rebuild it"
-        )
+        requireMatchingLibrary()
         let json = try WorkerStart(tor: document).withDeviceDefaults().tor!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -91,6 +85,7 @@ public final class AnonRpcWorker: Sendable {
     /// from its wire document. A storage directory it leaves out is this
     /// device's.
     @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
+        requireMatchingLibrary()
         let json = try WorkerStart(specifier: document).withDeviceDefaults().specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
@@ -121,6 +116,7 @@ public final class AnonRpcWorker: Sendable {
     /// `init(bundle:config:storageDirectory:allowPrivateNetworks:)` from its
     /// wire document. A storage directory it leaves out is this device's.
     @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
+        requireMatchingLibrary()
         let json = try WorkerStart(bundle: settings).withDeviceDefaults().bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()

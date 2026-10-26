@@ -187,6 +187,7 @@ private func create(
         UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
     ) -> AnonRpcStatus
 ) throws -> (UInt64, UInt64) {
+    requireMatchingLibrary()
     var handle: UInt64 = 0
     var provider: UInt64 = 0
     var error = AnonRpcBuffer()
