@@ -3,35 +3,23 @@
 
 import native from "./NativeAnonRpc";
 import {
+  create,
   created,
   fetchThrough,
   forgetProvider,
+  nativeStart,
   nextNativeId,
   rpcError,
-  nativeStart,
-  serveProvider,
 } from "./AnonRpcWorker";
 import type { AnonFetch } from "./plain-values";
 import {
   poolInit,
   replacingInit,
   type ReplacingWorkerOptions,
-  type RpcProvider,
   type WorkerGroup,
   type WorkerPoolOptions,
 } from "./start";
 import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g";
-
-/** Create native worker or pool `id`, serving `provider` to it; the creation's failure is thrown. */
-function create(id: number, provider: RpcProvider | undefined, make: () => string | null): void {
-  if (provider) serveProvider(id, provider);
-  try {
-    created(make());
-  } catch (error) {
-    forgetProvider(id);
-    throw error;
-  }
-}
 
 /** Wait for native worker `id` to be ready. */
 async function ready(id: number): Promise<void> {
@@ -50,7 +38,7 @@ export class ReplacingWorker {
   constructor(options: ReplacingWorkerOptions) {
     const [start, bundle, provider] = nativeStart(options.start);
     const init = JSON.stringify(encodeReplacingInit(replacingInit(start, options)));
-    create(this.#id, provider, () => native.createReplacing(this.#id, init, bundle));
+    create(this.#id, provider, (id) => native.createReplacing(id, init, bundle));
     this.fetch = (input, init) => fetchThrough(this.#id, input, init);
   }
 
@@ -79,7 +67,7 @@ export class WorkerPool {
   constructor(options: WorkerPoolOptions) {
     const [start, bundle, provider] = nativeStart(options.start);
     const init = JSON.stringify(encodePoolInit(poolInit(start, options)));
-    create(this.#id, provider, () => native.createPool(this.#id, init, bundle));
+    create(this.#id, provider, (id) => native.createPool(id, init, bundle));
   }
 
   /**

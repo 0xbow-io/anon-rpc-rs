@@ -58,10 +58,21 @@ export function nextNativeId(): number {
   return nextId++;
 }
 
-/** Answer the provider requests of native worker or pool `id` with `provider`. */
-export function serveProvider(id: number, provider: RpcProvider): void {
-  providers.set(id, provider);
-  serveProviders();
+/**
+ * Create native worker or pool `id` with `make`, serving `provider` to it;
+ * the creation's failure is thrown.
+ */
+export function create(id: number, provider: RpcProvider | undefined, make: (id: number) => string | null): void {
+  if (provider) {
+    providers.set(id, provider);
+    serveProviders();
+  }
+  try {
+    created(make(id));
+  } catch (error) {
+    forgetProvider(id);
+    throw error;
+  }
 }
 
 /** Stop answering the provider requests of native worker or pool `id`. */
@@ -209,20 +220,12 @@ export class AnonRpcWorker {
   }
 
   constructor(init: WorkerInit) {
-    let create = adopting;
-    let provider: RpcProvider | undefined;
-    if (!create) {
-      const [start, , rpcProvider] = nativeStart({ specifier: init });
+    if (adopting) {
+      create(this.#id, undefined, adopting);
+    } else {
+      const [start, , provider] = nativeStart({ specifier: init });
       const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
-      provider = rpcProvider;
-      create = (id) => native.createFromAddress(id, json);
-    }
-    if (provider) serveProvider(this.#id, provider);
-    try {
-      created(create(this.#id));
-    } catch (error) {
-      forgetProvider(this.#id);
-      throw error;
+      create(this.#id, provider, (id) => native.createFromAddress(id, json));
     }
     this.ready = native.ready(this.#id).catch((error) => {
       throw rpcError(error);
