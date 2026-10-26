@@ -49,21 +49,24 @@ void main(List<String> args) async {
       OS.macOS => {'SDKROOT': await _sdk('macosx'), 'MACOSX_DEPLOYMENT_TARGET': '${code.macOS.targetVersion}.0'},
       _ => <String, String>{},
     };
-    final result = await Process.run(
-      'cargo',
-      command,
-      workingDirectory: root.toFilePath(),
-      environment: environment,
-    );
+    final result = await Process.run('cargo', command, workingDirectory: root.toFilePath(), environment: environment);
     if (result.exitCode != 0) {
       throw Exception('cargo ${command.join(' ')} failed:\n${result.stderr}');
     }
 
     bundle(root.resolve('target/$rustTarget/release/$file'));
+    // Every file and directory of the workspace crates the library is built
+    // from, so that a change to any of them rebuilds it: a directory
+    // dependency covers only the names of its direct children.
     output.dependencies.addAll([
       root.resolve('Cargo.lock'),
-      root.resolve('crates/anon-rpc/'),
-      root.resolve('crates/anon-rpc-c-abi/'),
+      root.resolve('Cargo.toml'),
+      for (final crate in ['anon-rpc', 'anon-rpc-c-abi', 'anon-rpc-catalog', 'anon-rpc-wire'])
+        for (final entry in [
+          Directory.fromUri(root.resolve('crates/$crate/')),
+          ...Directory.fromUri(root.resolve('crates/$crate/')).listSync(recursive: true),
+        ])
+          if (entry is File || entry is Directory) entry.uri,
     ]);
   });
 }
