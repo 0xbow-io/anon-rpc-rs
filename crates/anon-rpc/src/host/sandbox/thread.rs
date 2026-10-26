@@ -21,7 +21,18 @@ use crate::{
 };
 
 /// The guest platform.
-const PRELUDE: &str = include_str!("prelude.guest.js");
+/// The guest's platform: one script, kept in parts by concern under
+/// `prelude/` and evaluated as the parts joined in order.
+const PRELUDE: &str = concat!(
+    include_str!("prelude/00-bridge.js"),
+    include_str!("prelude/10-text.js"),
+    include_str!("prelude/20-abort-timers.js"),
+    include_str!("prelude/30-streams.js"),
+    include_str!("prelude/40-fetch-types.js"),
+    include_str!("prelude/50-crypto-console.js"),
+    include_str!("prelude/60-capabilities.js"),
+    include_str!("prelude/70-install.js"),
+);
 
 /// The guest's heap.
 const HEAP_BYTES: usize = 64 * 1024 * 1024;

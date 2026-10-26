@@ -103,7 +103,7 @@ function notPlain(path: string, what: string): TypeError {
  * JSON keys, so a "__proto__" key cannot reach a prototype on either side.
  *
  * The node harness's QuickJS prelude decodes this same format in guest JS
- * (prelude.guest.js `decodePlain`); a change here is a change there.
+ * (the anon-rpc crate's sandbox prelude, `decodePlain`); a change here is a change there.
  */
 export type WirePlain =
   | null

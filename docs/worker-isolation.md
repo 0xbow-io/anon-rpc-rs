@@ -21,7 +21,7 @@ The kernel strategy worked, with costs that turned out to be structural:
 
 An interpreter makes the boundary the language runtime instead of the operating system:
 
-- A bare QuickJS context has the ECMAScript intrinsics and nothing else: no `console`, timers, `fetch`, streams, `WebAssembly`, `require`, or `process`. `prelude.guest.js` defines the pure-computation platform (encoders, URL parsing, streams, `Headers`, `Response`) and then deletes the raw host bridge from the global object, so the guest's global names are either authority-free or a capability the host chose to install.
+- A bare QuickJS context has the ECMAScript intrinsics and nothing else: no `console`, timers, `fetch`, streams, `WebAssembly`, `require`, or `process`. The guest prelude (`crates/anon-rpc/src/host/sandbox/prelude/`) defines the pure-computation platform (encoders, URL parsing, streams, `Headers`, `Response`) and then deletes the raw host bridge from the global object, so the guest's global names are either authority-free or a capability the host chose to install.
 - The realm escape is closed structurally. A host function is a QuickJS function backed by a C callback, so `fn.constructor` is the guest's own `Function`. Values cross as copies (strings, numbers, byte buffers), never as shared objects.
 - `fetch` is a grant, not a platform fact. The host performs every request, resolves the name, and applies its address policy to the resolved address, so the policy is a boundary rather than a filter.
 - Runaway loops, recursion, and allocation fail the worker alone: an interrupt handler enforces a deadline, and the runtime caps the heap and the stack.

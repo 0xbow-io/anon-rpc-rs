@@ -1,9 +1,9 @@
 //! The QuickJS sandbox a worker bundle runs in, on a thread of its own, and
 //! the bridge that serves its capability API (§7 to §13).
 //!
-//! The guest's platform is `prelude.guest.js`. It reaches the host through
-//! four functions, which it captures and deletes from the global object:
-//! `__host_send(method, json, bytes)` for events,
+//! The guest's platform is the prelude, the parts under `prelude/`. It
+//! reaches the host through four functions, which it captures and deletes
+//! from the global object: `__host_send(method, json, bytes)` for events,
 //! `__host_request(method, json, bytes)` for requests answered with a
 //! promise of `[json, bytes]`, and the synchronous `__host_random` and
 //! `__host_url`. Every capability is a request or an event; the guest has no
