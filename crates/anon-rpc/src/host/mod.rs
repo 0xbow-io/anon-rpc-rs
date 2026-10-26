@@ -1,5 +1,5 @@
-//! The embedded worker host: a hash-pinned worker bundle, read from its
-//! specifier or supplied whole, running in a QuickJS sandbox that serves this
+//! The embedded worker host. A hash-pinned worker bundle, read from its
+//! specifier or supplied whole, runs in a QuickJS sandbox, which serves the
 //! worker's fetches through the capability API (§7).
 
 mod pipe;
@@ -120,7 +120,7 @@ impl WorkerInit {
             rpc_provider,
             specifier_chain_id: None,
             expected_worker_hash: None,
-            storage_dir: default_storage_dir(),
+            storage_dir: crate::paths::worker_storage_dir(None),
             allow_private_networks: false,
         }
     }
@@ -164,16 +164,10 @@ impl Default for BundleInit {
     fn default() -> Self {
         Self {
             config: None,
-            storage_dir: default_storage_dir(),
+            storage_dir: crate::paths::worker_storage_dir(None),
             allow_private_networks: false,
         }
     }
-}
-
-fn default_storage_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_default()
-        .join("anon-rpc/worker-storage")
 }
 
 /// Where a worker's bundle comes from.
@@ -199,8 +193,8 @@ impl AnonRpcWorker {
     /// `new AnonRpcWorker(init)` does, and return at once.
     ///
     /// The worker checks the provider's chain when
-    /// `init.specifier_chain_id` is set, reads `workerHash()` and
-    /// `workerResolvers()` through `init.rpc_provider`, checks the hash
+    /// `init.specifier_chain_id` is set, then reads `workerHash()` and
+    /// `workerResolvers()` through `init.rpc_provider`. It checks the hash
     /// against `init.expected_worker_hash` when that is set, fetches the
     /// bundle from the first resolver that serves bytes with that hash, and
     /// runs it in a sandbox. `ready` fails if no resolver does, if the hash
@@ -256,17 +250,6 @@ impl AnonRpcWorker {
         );
         let worker = AnonRpcWorker::with_shared(shared.clone());
         runtime.clone().spawn(async move {
-            if settings
-                .config
-                .as_ref()
-                .is_some_and(|config| !config.is_finite())
-            {
-                shared.fail(Error::new(
-                    ErrorCode::Unsupported,
-                    "config holds a non-finite number, which anon-rpc does not deliver",
-                ));
-                return;
-            }
             let terminated = shared.terminated().clone();
             let bundle = tokio::select! {
                 () = terminated.cancelled() => return,
@@ -323,8 +306,8 @@ pub(crate) fn hex(digits: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// The host's side of a sandboxed worker: the channel its fetches reach the
-/// guest through.
+/// The host's side of a sandboxed worker: the channel through which its
+/// fetches reach the guest.
 pub(crate) struct Guest {
     sender: mpsc::UnboundedSender<sandbox::Message>,
     next_call: Arc<AtomicU64>,

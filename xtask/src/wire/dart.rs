@@ -88,13 +88,13 @@ fn value_union(out: &mut String, union: &Union) {
             Form::Unit(tag) => format!("  _Absent() => {{'{tag}': true}},"),
             Form::Bool => "  bool() => value,".to_owned(),
             Form::String => "  String() => value,".to_owned(),
-            Form::Number { non_finite: None } => "  num() when value.isFinite => value,\n  \
-                 num() => throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite'),"
-                .to_owned(),
-            Form::Number {
-                non_finite: Some(tag),
-            } => format!("  num() => value.isFinite ? value : {{'{tag}': _nonFiniteName(value)}},"),
+            Form::Number(tag) => {
+                format!("  num() => _isPlain(value) ? value : {{'{tag}': _nonFiniteName(value)}},")
+            }
             Form::Bytes(tag) => format!("  Uint8List() => {{'{tag}': base64.encode(value)}},"),
+            Form::Buffer(tag) => {
+                format!("  ByteBuffer() => {{'{tag}': base64.encode(value.asUint8List())}},")
+            }
             Form::List => format!("  List() => [for (final item in value) encode{name}(item)],"),
             Form::Entries(tag) => format!(
                 "  Map<String, Object?>() => {{\n    \
@@ -122,11 +122,9 @@ fn value_union(out: &mut String, union: &Union) {
         match variant.form {
             Form::Null => out.push_str("  null => null,\n"),
             Form::Bool => out.push_str("  bool() => json,\n"),
-            Form::Number { non_finite } => {
+            Form::Number(tag) => {
                 out.push_str("  num() => json.toDouble(),\n");
-                if let Some(tag) = non_finite {
-                    tagged.push((tag, format!("_nonFinite(content, '{name}')")));
-                }
+                tagged.push((tag, format!("_nonFinite(content, '{name}')")));
             }
             Form::String => out.push_str("  String() => json,\n"),
             Form::List => {
@@ -134,6 +132,7 @@ fn value_union(out: &mut String, union: &Union) {
             }
             Form::Unit(tag) => tagged.push((tag, format!("content == true ? absent : throw _invalid('{name}')"))),
             Form::Bytes(tag) => tagged.push((tag, format!("_bytes(content, '{name}')"))),
+            Form::Buffer(tag) => tagged.push((tag, format!("_bytes(content, '{name}').buffer"))),
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!(
@@ -214,6 +213,7 @@ fn field_type(ty: Ty) -> String {
         Ty::String => "String".into(),
         Ty::Bool => "bool".into(),
         Ty::U16 | Ty::U64 => "int".into(),
+        Ty::F64 => "double".into(),
         Ty::Json => "Object?".into(),
         Ty::Pairs => "List<(String, String)>".into(),
         Ty::List(name) if is_value(name) => "List<Object?>".into(),
@@ -230,6 +230,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::Bool => format!("_bool({value}, '{what}')"),
         Ty::U16 => format!("_integer({value}, '{what}', 0xffff)"),
         Ty::U64 => format!("_integer({value}, '{what}', _maxSafeInteger)"),
+        Ty::F64 => format!("_number({value}, '{what}')"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("_pairs({value}, '{what}')"),
         Ty::List(name) if is_value(name) => {
@@ -247,6 +248,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 fn encode(ty: Ty, value: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
+        Ty::F64 => format!("_finite({value})"),
         Ty::Pairs => format!("[for (final (name, value) in {value}) [name, value]]"),
         Ty::List(name) if is_value(name) => {
             format!("[for (final item in {value}) encode{name}(item)]")
@@ -409,6 +411,11 @@ int _integer(Object? json, String what, int max) => switch (json) {
   _ => throw _invalid(what),
 };
 
+double _number(Object? json, String what) => json is num ? json.toDouble() : throw _invalid(what);
+
+double _finite(double number) =>
+    number.isFinite ? number : throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite');
+
 List<Object?> _list(Object? json, String what) => json is List ? json.cast<Object?>() : throw _invalid(what);
 
 List<(String, String)> _pairs(Object? json, String what) => [
@@ -446,11 +453,17 @@ double _nonFinite(Object? json, String what) => switch (json) {
   'NaN' => double.nan,
   'Infinity' => double.infinity,
   '-Infinity' => double.negativeInfinity,
+  '-0' => -0.0,
   _ => throw _invalid(what),
 };
 
+/// Whether JSON carries [number] as a number: it is finite and not -0.
+bool _isPlain(num number) => number.isFinite && !(number == 0 && number.isNegative);
+
 String _nonFiniteName(num number) => number.isNaN
     ? 'NaN'
+    : number == 0
+    ? '-0'
     : number > 0
     ? 'Infinity'
     : '-Infinity';

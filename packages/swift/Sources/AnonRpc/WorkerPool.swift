@@ -62,8 +62,7 @@ extension AnonRpcWorker {
     ) throws -> AnonRpcWorker {
         let (wire, bundle, rpcProvider) = start.wire()
         let document = ReplacingInit(
-            start: wire, callTimeoutMs: try milliseconds(callTimeout, "callTimeout"),
-            readyTimeoutMs: try milliseconds(readyTimeout, "readyTimeout"))
+            start: wire, callTimeoutMs: milliseconds(callTimeout), readyTimeoutMs: milliseconds(readyTimeout))
         return try replacing(wire: document, bundle: bundle, rpcProvider: rpcProvider)
     }
 
@@ -111,15 +110,11 @@ public final class WorkerPool: Sendable {
         idleClose: TimeInterval? = nil, callTimeout: TimeInterval? = nil,
         readyTimeout: TimeInterval? = nil
     ) throws {
-        guard let max = UInt64(exactly: maxWorkers), let spares = UInt64(exactly: spare) else {
-            throw AnonRpcError(code: .unsupported, message: "maxWorkers and spare must not be negative")
-        }
         let (wire, bundle, rpcProvider) = start.wire()
         let document = PoolInit(
-            start: wire, maxWorkers: max, spare: spares,
-            idleCloseMs: try milliseconds(idleClose, "idleClose"),
-            callTimeoutMs: try milliseconds(callTimeout, "callTimeout"),
-            readyTimeoutMs: try milliseconds(readyTimeout, "readyTimeout"))
+            start: wire, maxWorkers: Double(maxWorkers), spare: Double(spare),
+            idleCloseMs: milliseconds(idleClose), callTimeoutMs: milliseconds(callTimeout),
+            readyTimeoutMs: milliseconds(readyTimeout))
         try self.init(wire: document, bundle: bundle, rpcProvider: rpcProvider)
     }
 
@@ -150,7 +145,7 @@ public final class WorkerPool: Sendable {
     /// `idleClose` replaces the pool's for a group this call makes. Throws
     /// `closed` once the pool is closed.
     public func group(_ key: String, idleClose: TimeInterval? = nil) throws -> AnonRpcWorker {
-        try group(wire: PoolGroup(key: key, idleCloseMs: milliseconds(idleClose, "idleClose")))
+        try group(wire: PoolGroup(key: key, idleCloseMs: milliseconds(idleClose)))
     }
 
     /// `group(_:idleClose:)` from its wire document.
@@ -171,18 +166,14 @@ public final class WorkerPool: Sendable {
 }
 
 extension WorkerStart {
-    /// This start with this device's directories where it names none.
+    /// This start under this device's data root, where the library places
+    /// each directory the start names none for.
     func withDeviceDefaults() -> WorkerStart {
         var start = self
-        if start.tor?.stateDir == nil {
-            start.tor?.stateDir = deviceDirectory("tor-state")
-        }
-        if start.specifier?.storageDir == nil {
-            start.specifier?.storageDir = deviceDirectory("worker-storage")
-        }
-        if start.bundle?.storageDir == nil {
-            start.bundle?.storageDir = deviceDirectory("worker-storage")
-        }
+        let root = deviceDataRoot()
+        if let dataRoot = start.tor?.dataRoot ?? root { start.tor?.dataRoot = dataRoot }
+        if let dataRoot = start.specifier?.dataRoot ?? root { start.specifier?.dataRoot = dataRoot }
+        if let dataRoot = start.bundle?.dataRoot ?? root { start.bundle?.dataRoot = dataRoot }
         return start
     }
 }
@@ -196,6 +187,7 @@ private func create(
         UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
     ) -> AnonRpcStatus
 ) throws -> (UInt64, UInt64) {
+    requireMatchingLibrary()
     var handle: UInt64 = 0
     var provider: UInt64 = 0
     var error = AnonRpcBuffer()
@@ -208,15 +200,7 @@ private func create(
     return (handle, provider)
 }
 
-/// `seconds` as whole milliseconds, refusing a negative or non-finite
-/// deadline named `name`.
-private func milliseconds(_ seconds: TimeInterval?, _ name: String) throws -> UInt64? {
-    guard let seconds else { return nil }
-    guard seconds.isFinite, seconds >= 0 else {
-        throw AnonRpcError(code: .unsupported, message: "\(name) must be a finite number of seconds, not negative")
-    }
-    guard let milliseconds = UInt64(exactly: (seconds * 1000).rounded()) else {
-        throw AnonRpcError(code: .unsupported, message: "\(name) is too long")
-    }
-    return milliseconds
+/// `seconds` in the wire's milliseconds; the library checks the deadline.
+private func milliseconds(_ seconds: TimeInterval?) -> Double? {
+    seconds.map { $0 * 1000 }
 }

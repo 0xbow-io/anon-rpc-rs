@@ -16,6 +16,7 @@ internal object Native {
 
     init {
         System.loadLibrary("anon_rpc_jni")
+        check(abiVersion() == ABI_VERSION) { "the anon-rpc native library does not match this package; rebuild it" }
     }
 
     external fun abiVersion(): Int
@@ -26,6 +27,7 @@ internal object Native {
     external fun workerReady(worker: Long, out: LongArray): Int
     external fun workerAcceptLog(worker: Long, out: LongArray): Int
     external fun workerFetch(worker: Long, head: ByteArray, bodyKind: Int, body: ByteArray?, out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerFetchBuffered(worker: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerClose(worker: Long): Int
     external fun workerFree(worker: Long): Int
     external fun operationWait(operation: Long, json: Array<ByteArray?>): Int

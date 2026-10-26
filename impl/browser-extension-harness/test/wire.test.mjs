@@ -29,7 +29,7 @@ const out = await build({
 });
 const tmp = resolve(HERE, ".wire.built.mjs");
 await writeFile(tmp, out.outputFiles[0].text);
-const { toB64, fromB64, toWireError, encodeConfig, decodeConfig } = await import(tmp);
+const { toB64, fromB64, toWireError, encodePlain, plainKey } = await import(tmp);
 // rmSync, not the promise version: an `exit` handler runs to completion
 // synchronously and nothing async in it ever finishes, so the async form
 // leaves the artifact behind — and then someone commits it.
@@ -91,52 +91,12 @@ test("error codes cross intact so a host can branch on them (§12)", () => {
   });
 });
 
-test("a config crosses JSON as structured clone would deliver it (§7.1)", () => {
-  const config = {
-    gateways: ["a", "b"],
-    key: new Uint8Array([0, 1, 255]),
-    empty: new Uint8Array(0),
-    missing: undefined,
-    nan: NaN,
-    inf: -Infinity,
-    zero: -0,
-    // A key named like a tag is still a plain object's key.
-    nested: [{ bytes: "not bytes", object: 1 }, null, true, 2.5],
-  };
-  const back = decodeConfig(JSON.parse(JSON.stringify(encodeConfig(config))));
-  assert.deepEqual(Object.keys(back), Object.keys(config), "keys, in order, undefined ones included");
-  assert.deepEqual(back.key, config.key);
-  assert.ok(back.key instanceof Uint8Array && back.empty instanceof Uint8Array && back.empty.length === 0);
-  assert.equal(back.missing, undefined);
-  assert.ok(Number.isNaN(back.nan));
-  assert.equal(back.inf, -Infinity);
-  assert.ok(Object.is(back.zero, -0));
-  assert.deepEqual(back.nested, config.nested);
-  assert.equal(decodeConfig(encodeConfig("plain")), "plain");
+// The plain-value codec itself is tested in harness-core; what is this hop's
+// own is the cache key built from it.
+test("plainKey ignores key order but keeps distinctions JSON would erase", () => {
+  assert.equal(plainKey(encodePlain({ a: 1, b: 2 })), plainKey(encodePlain({ b: 2, a: 1 })));
+  assert.notEqual(plainKey(encodePlain({ a: NaN })), plainKey(encodePlain({ a: null })));
+  assert.notEqual(plainKey(encodePlain({ a: undefined })), plainKey(encodePlain({})));
+  assert.notEqual(plainKey(encodePlain(new Uint8Array([1]))), plainKey(encodePlain({ 0: 1 })));
 });
 
-test("a config JSON cannot carry intact is refused, naming where", () => {
-  const cyclic = { a: {} };
-  cyclic.a.self = cyclic;
-  for (const [config, where] of [
-    [{ when: new Date(0) }, /config\.when is a Date/],
-    [{ m: new Map() }, /config\.m is a Map/],
-    [[1, () => {}], /config\[1\] is a function/],
-    [{ n: 1n }, /config\.n is a bigint/],
-    [new (class Settings {})(), /config is a Settings/],
-    [cyclic, /config\.a\.self refers back to itself/],
-  ]) {
-    assert.throws(() => encodeConfig(config), (e) => e instanceof TypeError && where.test(e.message));
-  }
-  // The same object twice, not inside itself, is no cycle; it arrives as two
-  // copies.
-  const shared = { x: 1 };
-  const [a, b] = decodeConfig(JSON.parse(JSON.stringify(encodeConfig([shared, shared]))));
-  assert.deepEqual([a, b], [{ x: 1 }, { x: 1 }]);
-  assert.notEqual(a, b);
-  // A hole arrives as undefined, not as JSON's null.
-  const holey = decodeConfig(JSON.parse(JSON.stringify(encodeConfig([1, , 3]))));
-  assert.equal(holey.length, 3);
-  assert.equal(holey[1], undefined);
-  assert.ok(1 in holey);
-});

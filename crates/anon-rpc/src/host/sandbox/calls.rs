@@ -11,7 +11,10 @@ use super::{
     Call, Host, InFlight, Message, Reply, aborted, header_list, id_of, read_body, unknown,
     unsupported,
 };
-use crate::{Body, Error, ErrorCode, Redirect, ResponseUrl, Value, host::pipe};
+use crate::{
+    Body, Error, ErrorCode, Redirect, ResponseUrl, Value,
+    host::{pipe, to_hex},
+};
 
 impl Host {
     /// Hand `call` to the first waiting `acceptCall`, or queue it.
@@ -38,16 +41,13 @@ impl Host {
                 Redirect::Error => "error",
             });
         }
+        // §9.1 forwarded entries, apart from the modeled members so that none
+        // can take one's place; the guest spreads them into requestInit.
+        if !call.fields.is_empty() {
+            init["forwarded"] = plain_json(&Value::Map(call.fields));
+        }
         let mut value =
             json!({"id": call.id, "kind": "fetch", "url": call.url, "requestInit": init});
-        if !call.fields.is_empty() {
-            value["fields"] = Json::Array(
-                call.fields
-                    .iter()
-                    .map(|(name, field)| json!([name, guest_value(field)]))
-                    .collect(),
-            );
-        }
         let (bytes, request_body) = match call.body.map(Body::into_full) {
             None => (None, None),
             Some(Ok(bytes)) => (Some(bytes), None),
@@ -228,33 +228,51 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
         let value = HeaderValue::try_from(value).map_err(|_| invalid("header"))?;
         response.headers_mut().append(name, value);
     }
+    // The worker's final URL, or the request's when it gives none or one that
+    // does not parse: every response carries one.
     let url = args
         .get("url")
         .and_then(Json::as_str)
-        .filter(|url| !url.is_empty())
-        .unwrap_or(request_url);
-    if let Ok(url) = url.parse::<Uri>() {
+        .and_then(|url| url.parse::<Uri>().ok())
+        .or_else(|| request_url.parse().ok());
+    if let Some(url) = url {
         response.extensions_mut().insert(ResponseUrl(url));
     }
     Ok(response)
 }
 
-/// A worker-defined field's value as the guest decodes it: JSON scalars and
-/// arrays stand for themselves, and every object is a tag, `{"bytes": [...]}`
-/// or `{"map": [[key, value], ...]}`, so that no key of a map is read as one.
-fn guest_value(value: &Value) -> Json {
+/// A plain value (§9.4) in the JSON encoding of harness-core's
+/// `encodePlain`, which the guest's `decodePlain` reads. Every array is
+/// tagged, and the tag says what it stands for. Anything untagged is a JSON
+/// primitive that means itself. Object keys travel as array elements, so a
+/// `__proto__` key never reaches a prototype.
+fn plain_json(value: &Value) -> Json {
     match value {
+        Value::Undefined => json!(["u"]),
         Value::Null => Json::Null,
         Value::Bool(b) => json!(b),
+        Value::Number(n) if n.is_nan() => json!(["n", "NaN"]),
+        Value::Number(n) if *n == 0.0 && n.is_sign_negative() => json!(["n", "-0"]),
+        Value::Number(n) if n.is_infinite() => {
+            json!(["n", if *n > 0.0 { "Infinity" } else { "-Infinity" }])
+        }
         Value::Number(n) => json!(n),
         Value::String(s) => json!(s),
-        Value::Bytes(bytes) => json!({ "bytes": bytes }),
-        Value::Array(items) => Json::Array(items.iter().map(guest_value).collect()),
-        Value::Map(entries) => json!({
-            "map": entries
-                .iter()
-                .map(|(key, item)| json!([key, guest_value(item)]))
-                .collect::<Vec<_>>(),
-        }),
+        Value::Bytes(bytes) => json!(["b", to_hex(bytes)]),
+        Value::ArrayBuffer(bytes) => json!(["ab", to_hex(bytes)]),
+        Value::Array(items) => Json::Array(
+            std::iter::once(json!("a"))
+                .chain(items.iter().map(plain_json))
+                .collect(),
+        ),
+        Value::Map(entries) => Json::Array(
+            std::iter::once(json!("o"))
+                .chain(
+                    entries
+                        .iter()
+                        .flat_map(|(key, item)| [json!(key), plain_json(item)]),
+                )
+                .collect(),
+        ),
     }
 }

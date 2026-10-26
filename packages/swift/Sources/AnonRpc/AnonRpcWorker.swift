@@ -29,22 +29,16 @@ public final class AnonRpcWorker: Sendable {
     }
 
     /// Start a worker over a native Tor client and begin bootstrapping in the
-    /// background. Returns at once.
-    public static func tor(config: TorConfig = .default) -> AnonRpcWorker {
-        do {
-            return try tor(wire: Start.tor(config).wire().0.tor!)
-        } catch {
-            preconditionFailure("anon_rpc_worker_tor: \(error)")
-        }
+    /// background. Returns at once; throws if the client cannot be made, as
+    /// the Kotlin package does.
+    public static func tor(config: TorConfig = .default) throws -> AnonRpcWorker {
+        try tor(wire: Start.tor(config).wire().0.tor!)
     }
 
     /// `tor(config:)` from its wire document. Directories it leaves out are
     /// this device's.
     @_spi(AnonRpcWire) public static func tor(wire document: TorInit) throws -> AnonRpcWorker {
-        precondition(
-            anon_rpc_abi_version() == UInt32(ANON_RPC_ABI_VERSION),
-            "AnonRpcC.xcframework does not match the AnonRpc sources; rebuild it"
-        )
+        requireMatchingLibrary()
         let json = try WorkerStart(tor: document).withDeviceDefaults().tor!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -91,6 +85,7 @@ public final class AnonRpcWorker: Sendable {
     /// from its wire document. A storage directory it leaves out is this
     /// device's.
     @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
+        requireMatchingLibrary()
         let json = try WorkerStart(specifier: document).withDeviceDefaults().specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
@@ -121,6 +116,7 @@ public final class AnonRpcWorker: Sendable {
     /// `init(bundle:config:storageDirectory:allowPrivateNetworks:)` from its
     /// wire document. A storage directory it leaves out is this device's.
     @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
+        requireMatchingLibrary()
         let json = try WorkerStart(bundle: settings).withDeviceDefaults().bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -222,7 +218,7 @@ public final class AnonRpcWorker: Sendable {
         let body = Body(handle: decoded.body)
         guard
             let response = HTTPResponse(
-                url: decoded.url.flatMap(URL.init(string:)) ?? request.url,
+                url: URL(string: decoded.url) ?? request.url,
                 statusCode: Int(decoded.status),
                 headerFieldList: decoded.headers
             )
@@ -230,6 +226,20 @@ public final class AnonRpcWorker: Sendable {
             throw AnonRpcError(code: .protocolError, message: "invalid response head")
         }
         return (body, response)
+    }
+
+    /// A fetch whose request and response cross whole, as wire JSON:
+    /// `request` is a `BufferedRequest`, and the result a `BufferedResponse`
+    /// with its body in base64. For a host that cannot stream, such as the
+    /// React Native module; the library validates and decodes the request.
+    @_spi(AnonRpcWire) public func fetchBuffered(wire request: Data) async throws -> Data {
+        try await run { operation in
+            var error = AnonRpcBuffer()
+            let status = withBytes(of: request) {
+                anon_rpc_worker_fetch_buffered(handle, $0, $1, operation, &error)
+            }
+            try check(status, error)
+        }
     }
 
     /// The next log entry, waiting for one if none is retained. Cancelling the
@@ -305,24 +315,26 @@ extension AnonRpcWorker {
 }
 
 #if os(iOS)
-/// `name` in `Library/Application Support/anon-rpc`, which this excludes from
-/// iCloud and device backups: Tor guards and worker storage belong to this
-/// device, as the Kotlin SDK's no-backup directory keeps them on Android.
-/// `nil`, so the library's default applies, if the directory cannot be made.
-func deviceDirectory(_ name: String) -> String? {
+/// The data root on this device: `Library/Application Support`, whose
+/// `anon-rpc` directory, where the library keeps Tor guards and worker
+/// storage, this excludes from iCloud and device backups, as the Kotlin SDK's
+/// no-backup directory keeps them on Android. `nil`, so the library's default
+/// applies, if the directory cannot be made.
+func deviceDataRoot() -> String? {
     let manager = FileManager.default
     guard
-        var root = try? manager.url(
+        let support = try? manager.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        ).appendingPathComponent("anon-rpc", isDirectory: true),
-        (try? manager.createDirectory(at: root, withIntermediateDirectories: true)) != nil
+        )
     else { return nil }
+    var own = support.appendingPathComponent("anon-rpc", isDirectory: true)
+    guard (try? manager.createDirectory(at: own, withIntermediateDirectories: true)) != nil else { return nil }
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
-    try? root.setResourceValues(values)
-    return root.appendingPathComponent(name, isDirectory: true).path
+    try? own.setResourceValues(values)
+    return support.path
 }
 #else
 /// `nil`: the library's default directory applies.
-func deviceDirectory(_ name: String) -> String? { nil }
+func deviceDataRoot() -> String? { nil }
 #endif

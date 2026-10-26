@@ -66,15 +66,16 @@ enum LogLevel {
   Object? toJson() => wire;
 }
 
-/// A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the worker host supports.
+/// A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded fetch-init entry.
 /// Encodes the Dart value it stands for.
 Object? encodeAnonRpcValue(Object? value) => switch (value) {
+  _Absent() => {'undefined': true},
   null => null,
   bool() => value,
-  num() when value.isFinite => value,
-  num() => throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite'),
+  num() => _isPlain(value) ? value : {'number': _nonFiniteName(value)},
   String() => value,
   Uint8List() => {'bytes': base64.encode(value)},
+  ByteBuffer() => {'arrayBuffer': base64.encode(value.asUint8List())},
   List() => [for (final item in value) encodeAnonRpcValue(item)],
   Map<String, Object?>() => {
     'map': [
@@ -92,18 +93,21 @@ Object? decodeAnonRpcValue(Object? json) => switch (json) {
   String() => json,
   List() => [for (final item in json) decodeAnonRpcValue(item)],
   Map<String, Object?>() => switch (_tag(json, 'AnonRpcValue')) {
+    ('undefined', final content) => content == true ? absent : throw _invalid('AnonRpcValue'),
+    ('number', final content) => _nonFinite(content, 'AnonRpcValue'),
     ('bytes', final content) => _bytes(content, 'AnonRpcValue'),
+    ('arrayBuffer', final content) => _bytes(content, 'AnonRpcValue').buffer,
     ('map', final content) => <String, Object?>{for (final (key, item) in _entries(content, 'AnonRpcValue')) key: decodeAnonRpcValue(item)},
     _ => throw _invalid('AnonRpcValue'),
   },
   _ => throw _invalid('AnonRpcValue'),
 };
 
-/// One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its own, and may contain
+/// One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments, so they can contain
 /// request content. Encodes the Dart value it stands for.
 Object? encodeLogArg(Object? value) => switch (value) {
   String() => value,
-  num() => value.isFinite ? value : {'number': _nonFiniteName(value)},
+  num() => _isPlain(value) ? value : {'number': _nonFiniteName(value)},
   bool() => value,
   null => null,
   _Absent() => {'undefined': true},
@@ -160,47 +164,61 @@ class LogEntry {
 
 /// The configuration of `anon_rpc_worker_tor`.
 class TorInit {
-  const TorInit({this.stateDir, this.cacheDir});
+  const TorInit({this.stateDir, this.cacheDir, this.dataRoot, this.cacheRoot});
 
-  /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform data directory.
+  /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.
   final String? stateDir;
 
-  /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the platform cache directory.
+  /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under `cache_root`.
   final String? cacheDir;
 
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
+
+  /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.
+  final String? cacheRoot;
+
   factory TorInit.fromJson(Object? json) {
-    final o = _object(json, 'TorInit', const {'state_dir', 'cache_dir'});
+    final o = _object(json, 'TorInit', const {'state_dir', 'cache_dir', 'data_root', 'cache_root'});
     return TorInit(
       stateDir: o['state_dir'] == null ? null : _string(o['state_dir'], 'TorInit'),
       cacheDir: o['cache_dir'] == null ? null : _string(o['cache_dir'], 'TorInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'TorInit'),
+      cacheRoot: o['cache_root'] == null ? null : _string(o['cache_root'], 'TorInit'),
     );
   }
 
   Object? toJson() => {
     'state_dir': ?stateDir,
     'cache_dir': ?cacheDir,
+    'data_root': ?dataRoot,
+    'cache_root': ?cacheRoot,
   };
 }
 
 /// The configuration of `anon_rpc_worker_from_bundle`.
 class WorkerSettings {
-  const WorkerSettings({this.config = absent, this.storageDir, this.allowPrivateNetworks});
+  const WorkerSettings({this.config = absent, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
   /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
   final Object? config;
 
   /// The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage`
-  /// in the platform data directory.
+  /// under `data_root`.
   final String? storageDir;
 
-  /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
+
+  /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory WorkerSettings.fromJson(Object? json) {
-    final o = _object(json, 'WorkerSettings', const {'config', 'storage_dir', 'allow_private_networks'});
+    final o = _object(json, 'WorkerSettings', const {'config', 'storage_dir', 'data_root', 'allow_private_networks'});
     return WorkerSettings(
       config: o.containsKey('config') ? decodeAnonRpcValue(o['config']) : absent,
       storageDir: o['storage_dir'] == null ? null : _string(o['storage_dir'], 'WorkerSettings'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'WorkerSettings'),
       allowPrivateNetworks: o['allow_private_networks'] == null ? null : _bool(o['allow_private_networks'], 'WorkerSettings'),
     );
   }
@@ -208,13 +226,14 @@ class WorkerSettings {
   Object? toJson() => {
     if (!identical(config, absent)) 'config': encodeAnonRpcValue(config),
     'storage_dir': ?storageDir,
+    'data_root': ?dataRoot,
     'allow_private_networks': ?allowPrivateNetworks,
   };
 }
 
 /// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
 class SpecifierInit {
-  const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.allowPrivateNetworks});
+  const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
   /// The specifier contract's address.
   final String address;
@@ -231,20 +250,24 @@ class SpecifierInit {
   final String? expectedWorkerHash;
 
   /// The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage`
-  /// in the platform data directory.
+  /// under `data_root`.
   final String? storageDir;
 
-  /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  final String? dataRoot;
+
+  /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory SpecifierInit.fromJson(Object? json) {
-    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'specifier_chain_id', 'expected_worker_hash', 'storage_dir', 'allow_private_networks'});
+    final o = _object(json, 'SpecifierInit', const {'address', 'config', 'specifier_chain_id', 'expected_worker_hash', 'storage_dir', 'data_root', 'allow_private_networks'});
     return SpecifierInit(
       address: _string(_required(o, 'address', 'SpecifierInit'), 'SpecifierInit'),
       config: o.containsKey('config') ? decodeAnonRpcValue(o['config']) : absent,
       specifierChainId: o['specifier_chain_id'] == null ? null : _integer(o['specifier_chain_id'], 'SpecifierInit', _maxSafeInteger),
       expectedWorkerHash: o['expected_worker_hash'] == null ? null : _string(o['expected_worker_hash'], 'SpecifierInit'),
       storageDir: o['storage_dir'] == null ? null : _string(o['storage_dir'], 'SpecifierInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'SpecifierInit'),
       allowPrivateNetworks: o['allow_private_networks'] == null ? null : _bool(o['allow_private_networks'], 'SpecifierInit'),
     );
   }
@@ -255,6 +278,7 @@ class SpecifierInit {
     'specifier_chain_id': ?specifierChainId,
     'expected_worker_hash': ?expectedWorkerHash,
     'storage_dir': ?storageDir,
+    'data_root': ?dataRoot,
     'allow_private_networks': ?allowPrivateNetworks,
   };
 }
@@ -296,27 +320,29 @@ class ReplacingInit {
   /// How each worker starts.
   final WorkerStart start;
 
-  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
-  /// `timeout` and counts against the route. No deadline when absent.
-  final int? callTimeoutMs;
+  /// Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still
+  /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
+  /// with `unsupported`.
+  final double? callTimeoutMs;
 
-  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
-  /// on it fail with `timeout`. No deadline when absent.
-  final int? readyTimeoutMs;
+  /// Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed
+  /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
+  /// `unsupported`.
+  final double? readyTimeoutMs;
 
   factory ReplacingInit.fromJson(Object? json) {
     final o = _object(json, 'ReplacingInit', const {'start', 'call_timeout_ms', 'ready_timeout_ms'});
     return ReplacingInit(
       start: WorkerStart.fromJson(_required(o, 'start', 'ReplacingInit')),
-      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
-      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _number(o['call_timeout_ms'], 'ReplacingInit'),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _number(o['ready_timeout_ms'], 'ReplacingInit'),
     );
   }
 
   Object? toJson() => {
     'start': start.toJson(),
-    'call_timeout_ms': ?callTimeoutMs,
-    'ready_timeout_ms': ?readyTimeoutMs,
+    if (callTimeoutMs case final callTimeoutMs?) 'call_timeout_ms': _finite(callTimeoutMs),
+    if (readyTimeoutMs case final readyTimeoutMs?) 'ready_timeout_ms': _finite(readyTimeoutMs),
   };
 }
 
@@ -327,42 +353,47 @@ class PoolInit {
   /// How each worker starts.
   final WorkerStart start;
 
-  /// The most workers alive at once, over every group and every spare; at least 1.
-  final int maxWorkers;
+  /// The most workers alive at once, over every group and every spare: a whole number, at least 1, or the call fails
+  /// with `unsupported`.
+  final double maxWorkers;
 
-  /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.
-  final int? spare;
+  /// How many workers to keep started for groups that have none: a whole number from 0 to `max_workers`, or the call
+  /// fails with `unsupported`; 0 when absent.
+  final double? spare;
 
-  /// Milliseconds a group's worker may go with no call pending before it closes; never when absent.
-  final int? idleCloseMs;
+  /// Milliseconds, fractions included, a group's worker can go with no call pending before it closes; no deadline when
+  /// absent. A negative value fails with `unsupported`.
+  final double? idleCloseMs;
 
-  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
-  /// `timeout` and counts against the route. No deadline when absent.
-  final int? callTimeoutMs;
+  /// Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still
+  /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
+  /// with `unsupported`.
+  final double? callTimeoutMs;
 
-  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
-  /// on it fail with `timeout`. No deadline when absent.
-  final int? readyTimeoutMs;
+  /// Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed
+  /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
+  /// `unsupported`.
+  final double? readyTimeoutMs;
 
   factory PoolInit.fromJson(Object? json) {
     final o = _object(json, 'PoolInit', const {'start', 'max_workers', 'spare', 'idle_close_ms', 'call_timeout_ms', 'ready_timeout_ms'});
     return PoolInit(
       start: WorkerStart.fromJson(_required(o, 'start', 'PoolInit')),
-      maxWorkers: _integer(_required(o, 'max_workers', 'PoolInit'), 'PoolInit', _maxSafeInteger),
-      spare: o['spare'] == null ? null : _integer(o['spare'], 'PoolInit', _maxSafeInteger),
-      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolInit', _maxSafeInteger),
-      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'PoolInit', _maxSafeInteger),
-      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'PoolInit', _maxSafeInteger),
+      maxWorkers: _number(_required(o, 'max_workers', 'PoolInit'), 'PoolInit'),
+      spare: o['spare'] == null ? null : _number(o['spare'], 'PoolInit'),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _number(o['idle_close_ms'], 'PoolInit'),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _number(o['call_timeout_ms'], 'PoolInit'),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _number(o['ready_timeout_ms'], 'PoolInit'),
     );
   }
 
   Object? toJson() => {
     'start': start.toJson(),
-    'max_workers': maxWorkers,
-    'spare': ?spare,
-    'idle_close_ms': ?idleCloseMs,
-    'call_timeout_ms': ?callTimeoutMs,
-    'ready_timeout_ms': ?readyTimeoutMs,
+    'max_workers': _finite(maxWorkers),
+    if (spare case final spare?) 'spare': _finite(spare),
+    if (idleCloseMs case final idleCloseMs?) 'idle_close_ms': _finite(idleCloseMs),
+    if (callTimeoutMs case final callTimeoutMs?) 'call_timeout_ms': _finite(callTimeoutMs),
+    if (readyTimeoutMs case final readyTimeoutMs?) 'ready_timeout_ms': _finite(readyTimeoutMs),
   };
 }
 
@@ -370,23 +401,23 @@ class PoolInit {
 class PoolGroup {
   const PoolGroup({required this.key, this.idleCloseMs});
 
-  /// The group's name; one key names one group until it closes.
+  /// The group's name; one key identifies one group until it closes.
   final String key;
 
-  /// The pool's `idle_close_ms` in its place, for a group this call makes.
-  final int? idleCloseMs;
+  /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
+  final double? idleCloseMs;
 
   factory PoolGroup.fromJson(Object? json) {
     final o = _object(json, 'PoolGroup', const {'key', 'idle_close_ms'});
     return PoolGroup(
       key: _string(_required(o, 'key', 'PoolGroup'), 'PoolGroup'),
-      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolGroup', _maxSafeInteger),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _number(o['idle_close_ms'], 'PoolGroup'),
     );
   }
 
   Object? toJson() => {
     'key': key,
-    'idle_close_ms': ?idleCloseMs,
+    if (idleCloseMs case final idleCloseMs?) 'idle_close_ms': _finite(idleCloseMs),
   };
 }
 
@@ -394,7 +425,8 @@ class PoolGroup {
 class RequestHead {
   const RequestHead({this.method, required this.url, this.headers, this.redirect, this.fields});
 
-  /// The request method; `GET` when absent.
+  /// The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase from any letter
+  /// case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.
   final String? method;
 
   /// The request URL.
@@ -406,8 +438,8 @@ class RequestHead {
   /// The redirect mode; `follow` when absent.
   final Redirect? redirect;
 
-  /// The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its `requestInit`; none
-  /// when absent.
+  /// The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered to a worker bundle
+  /// as members of its `requestInit`; none when absent.
   final Object? fields;
 
   factory RequestHead.fromJson(Object? json) {
@@ -432,7 +464,7 @@ class RequestHead {
 
 /// A response once its headers arrive, with a handle to its body.
 class ResponseHead {
-  const ResponseHead({required this.status, required this.headers, this.url, required this.body});
+  const ResponseHead({required this.status, required this.headers, required this.url, required this.body});
 
   /// The response status.
   final int status;
@@ -440,8 +472,8 @@ class ResponseHead {
   /// The header fields in the order the server sent them, with repeats kept apart.
   final List<(String, String)> headers;
 
-  /// The URL the response came from, after any followed redirects.
-  final String? url;
+  /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
+  final String url;
 
   /// The response body's handle, which the caller frees.
   final int body;
@@ -451,7 +483,7 @@ class ResponseHead {
     return ResponseHead(
       status: _integer(_required(o, 'status', 'ResponseHead'), 'ResponseHead', 0xffff),
       headers: _pairs(_required(o, 'headers', 'ResponseHead'), 'ResponseHead'),
-      url: o['url'] == null ? null : _string(o['url'], 'ResponseHead'),
+      url: _string(_required(o, 'url', 'ResponseHead'), 'ResponseHead'),
       body: _integer(_required(o, 'body', 'ResponseHead'), 'ResponseHead', _maxSafeInteger),
     );
   }
@@ -464,9 +496,33 @@ class ResponseHead {
   };
 }
 
+/// A whole request, as the React Native module hands it over from JavaScript.
+class BufferedRequest {
+  const BufferedRequest({required this.head, this.body});
+
+  /// The request without its body.
+  final RequestHead head;
+
+  /// The whole body, in base64; none when absent.
+  final String? body;
+
+  factory BufferedRequest.fromJson(Object? json) {
+    final o = _object(json, 'BufferedRequest', const {'head', 'body'});
+    return BufferedRequest(
+      head: RequestHead.fromJson(_required(o, 'head', 'BufferedRequest')),
+      body: o['body'] == null ? null : _string(o['body'], 'BufferedRequest'),
+    );
+  }
+
+  Object? toJson() => {
+    'head': head.toJson(),
+    'body': ?body,
+  };
+}
+
 /// A whole response, as the React Native module hands it to JavaScript.
 class BufferedResponse {
-  const BufferedResponse({required this.status, required this.headers, this.url, required this.body});
+  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body});
 
   /// The response status.
   final int status;
@@ -474,8 +530,8 @@ class BufferedResponse {
   /// The header fields in the order the server sent them, with repeats kept apart.
   final List<(String, String)> headers;
 
-  /// The URL the response came from, after any followed redirects.
-  final String? url;
+  /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
+  final String url;
 
   /// The whole body, in base64.
   final String body;
@@ -485,7 +541,7 @@ class BufferedResponse {
     return BufferedResponse(
       status: _integer(_required(o, 'status', 'BufferedResponse'), 'BufferedResponse', 0xffff),
       headers: _pairs(_required(o, 'headers', 'BufferedResponse'), 'BufferedResponse'),
-      url: o['url'] == null ? null : _string(o['url'], 'BufferedResponse'),
+      url: _string(_required(o, 'url', 'BufferedResponse'), 'BufferedResponse'),
       body: _string(_required(o, 'body', 'BufferedResponse'), 'BufferedResponse'),
     );
   }
@@ -672,6 +728,11 @@ int _integer(Object? json, String what, int max) => switch (json) {
   _ => throw _invalid(what),
 };
 
+double _number(Object? json, String what) => json is num ? json.toDouble() : throw _invalid(what);
+
+double _finite(double number) =>
+    number.isFinite ? number : throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite');
+
 List<Object?> _list(Object? json, String what) => json is List ? json.cast<Object?>() : throw _invalid(what);
 
 List<(String, String)> _pairs(Object? json, String what) => [
@@ -709,11 +770,17 @@ double _nonFinite(Object? json, String what) => switch (json) {
   'NaN' => double.nan,
   'Infinity' => double.infinity,
   '-Infinity' => double.negativeInfinity,
+  '-0' => -0.0,
   _ => throw _invalid(what),
 };
 
+/// Whether JSON carries [number] as a number: it is finite and not -0.
+bool _isPlain(num number) => number.isFinite && !(number == 0 && number.isNegative);
+
 String _nonFiniteName(num number) => number.isNaN
     ? 'NaN'
+    : number == 0
+    ? '-0'
     : number > 0
     ? 'Infinity'
     : '-Infinity';
@@ -734,6 +801,7 @@ Object? roundTrip(String name, Object? json) => switch (name) {
   'PoolGroup' => PoolGroup.fromJson(json).toJson(),
   'RequestHead' => RequestHead.fromJson(json).toJson(),
   'ResponseHead' => ResponseHead.fromJson(json).toJson(),
+  'BufferedRequest' => BufferedRequest.fromJson(json).toJson(),
   'BufferedResponse' => BufferedResponse.fromJson(json).toJson(),
   'ProviderRequest' => ProviderRequest.fromJson(json).toJson(),
   'ProviderResponse' => ProviderResponse.fromJson(json).toJson(),

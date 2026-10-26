@@ -52,27 +52,30 @@ export function encodeLogLevel(value: LogLevel): unknown {
 }
 
 /**
- * A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
- * worker host supports.
+ * A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+ * fetch-init entry.
  */
 export type AnonRpcValue =
+  | undefined
   | null
   | boolean
   | number
   | string
   | Uint8Array
+  | ArrayBuffer
   | AnonRpcValue[]
   | { [key: string]: AnonRpcValue };
 
 export function encodeAnonRpcValue(value: unknown): unknown {
+  if (value === undefined) return { undefined: true };
   if (value === null) return null;
   if (typeof value === "boolean") return value;
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw unsupported("a number is not finite");
-    return value;
+    return Number.isFinite(value) && !Object.is(value, -0) ? value : { number: nonFiniteName(value) };
   }
   if (typeof value === "string") return value;
   if (value instanceof Uint8Array) return { bytes: encodeBase64(value) };
+  if (value instanceof ArrayBuffer) return { arrayBuffer: encodeBase64(new Uint8Array(value)) };
   if (Array.isArray(value)) return value.map(encodeAnonRpcValue);
   if (isPlainObject(value)) {
     return { map: Object.entries(value).map(([key, item]) => [key, encodeAnonRpcValue(item)]) };
@@ -88,8 +91,15 @@ export function decodeAnonRpcValue(json: unknown): AnonRpcValue {
   if (Array.isArray(json)) return json.map(decodeAnonRpcValue);
   const [tag, content] = tagOf(json, "AnonRpcValue");
   switch (tag) {
+    case "undefined":
+      if (content !== true) throw invalid("AnonRpcValue");
+      return undefined;
+    case "number":
+      return nonFinite(content, "AnonRpcValue");
     case "bytes":
       return bytes(content, "AnonRpcValue");
+    case "arrayBuffer":
+      return bytes(content, "AnonRpcValue").buffer;
     case "map":
       return Object.fromEntries(entries(content, "AnonRpcValue", decodeAnonRpcValue));
   }
@@ -97,8 +107,8 @@ export function decodeAnonRpcValue(json: unknown): AnonRpcValue {
 }
 
 /**
- * One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
- * own, and may contain request content.
+ * One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+ * so they can contain request content.
  */
 export type LogArg =
   | string
@@ -112,7 +122,9 @@ export type LogArg =
 
 export function encodeLogArg(value: unknown): unknown {
   if (typeof value === "string") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : { number: String(value) };
+  if (typeof value === "number") {
+    return Number.isFinite(value) && !Object.is(value, -0) ? value : { number: nonFiniteName(value) };
+  }
   if (typeof value === "boolean") return value;
   if (value === null) return null;
   if (value === undefined) return { undefined: true };
@@ -172,23 +184,34 @@ export function encodeLogEntry(value: LogEntry): unknown {
 /** The configuration of `anon_rpc_worker_tor`. */
 export type TorInit = {
   /**
-   * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-   * data directory.
+   * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.
    */
   state_dir?: string;
   /**
-   * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-   * platform cache directory.
+   * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+   * `cache_root`.
    */
   cache_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
+  /**
+   * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory
+   * when absent.
+   */
+  cache_root?: string;
 };
 
 export function decodeTorInit(json: unknown): TorInit {
-  const o = object(json, "TorInit", ["state_dir", "cache_dir"]);
+  const o = object(json, "TorInit", ["state_dir", "cache_dir", "data_root", "cache_root"]);
   const value: TorInit = {
   };
   if (o.state_dir != null) value.state_dir = string(o.state_dir, "TorInit");
   if (o.cache_dir != null) value.cache_dir = string(o.cache_dir, "TorInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "TorInit");
+  if (o.cache_root != null) value.cache_root = string(o.cache_root, "TorInit");
   return value;
 }
 
@@ -196,6 +219,8 @@ export function encodeTorInit(value: TorInit): unknown {
   const o: Record<string, unknown> = {};
   if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "TorInit");
   if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "TorInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "TorInit");
+  if (value.cache_root !== undefined) o.cache_root = string(value.cache_root, "TorInit");
   return o;
 }
 
@@ -205,21 +230,28 @@ export type WorkerSettings = {
   config?: AnonRpcValue;
   /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
-   * `anon-rpc/worker-storage` in the platform data directory.
+   * `anon-rpc/worker-storage` under `data_root`.
    */
   storage_dir?: string;
   /**
-   * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
+  /**
+   * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+   * absent.
    */
   allow_private_networks?: boolean;
 };
 
 export function decodeWorkerSettings(json: unknown): WorkerSettings {
-  const o = object(json, "WorkerSettings", ["config", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "WorkerSettings", ["config", "storage_dir", "data_root", "allow_private_networks"]);
   const value: WorkerSettings = {
   };
   if ("config" in o) value.config = decodeAnonRpcValue(o.config);
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "WorkerSettings");
+  if (o.data_root != null) value.data_root = string(o.data_root, "WorkerSettings");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "WorkerSettings");
   return value;
 }
@@ -228,6 +260,7 @@ export function encodeWorkerSettings(value: WorkerSettings): unknown {
   const o: Record<string, unknown> = {};
   if (value.config !== undefined) o.config = encodeAnonRpcValue(value.config);
   if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "WorkerSettings");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "WorkerSettings");
   if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "WorkerSettings");
   return o;
 }
@@ -251,17 +284,23 @@ export type SpecifierInit = {
   expected_worker_hash?: string;
   /**
    * The directory the worker's storage lives in, scoped within it to the worker; by default
-   * `anon-rpc/worker-storage` in the platform data directory.
+   * `anon-rpc/worker-storage` under `data_root`.
    */
   storage_dir?: string;
   /**
-   * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+   * when absent.
+   */
+  data_root?: string;
+  /**
+   * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+   * absent.
    */
   allow_private_networks?: boolean;
 };
 
 export function decodeSpecifierInit(json: unknown): SpecifierInit {
-  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"]);
+  const o = object(json, "SpecifierInit", ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"]);
   const value: SpecifierInit = {
     address: string(required(o, "address", "SpecifierInit"), "SpecifierInit"),
   };
@@ -269,6 +308,7 @@ export function decodeSpecifierInit(json: unknown): SpecifierInit {
   if (o.specifier_chain_id != null) value.specifier_chain_id = integer(o.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
   if (o.expected_worker_hash != null) value.expected_worker_hash = string(o.expected_worker_hash, "SpecifierInit");
   if (o.storage_dir != null) value.storage_dir = string(o.storage_dir, "SpecifierInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "SpecifierInit");
   if (o.allow_private_networks != null) value.allow_private_networks = boolean(o.allow_private_networks, "SpecifierInit");
   return value;
 }
@@ -280,6 +320,7 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
   if (value.specifier_chain_id !== undefined) o.specifier_chain_id = integer(value.specifier_chain_id, "SpecifierInit", Number.MAX_SAFE_INTEGER);
   if (value.expected_worker_hash !== undefined) o.expected_worker_hash = string(value.expected_worker_hash, "SpecifierInit");
   if (value.storage_dir !== undefined) o.storage_dir = string(value.storage_dir, "SpecifierInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "SpecifierInit");
   if (value.allow_private_networks !== undefined) o.allow_private_networks = boolean(value.allow_private_networks, "SpecifierInit");
   return o;
 }
@@ -326,13 +367,15 @@ export type ReplacingInit = {
   /** How each worker starts. */
   start: WorkerStart;
   /**
-   * Milliseconds a call may wait for its response head once the worker is ready; a call still
-   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   * Milliseconds, fractions included, a call can wait for its response head once the worker is
+   * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
+   * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   * Milliseconds, fractions included, starting a worker and its `ready` together can take before
+   * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
+   * a negative value fails with `unsupported`.
    */
   ready_timeout_ms?: number;
 };
@@ -342,16 +385,16 @@ export function decodeReplacingInit(json: unknown): ReplacingInit {
   const value: ReplacingInit = {
     start: decodeWorkerStart(required(o, "start", "ReplacingInit")),
   };
-  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
-  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (o.call_timeout_ms != null) value.call_timeout_ms = finite(o.call_timeout_ms, "ReplacingInit");
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = finite(o.ready_timeout_ms, "ReplacingInit");
   return value;
 }
 
 export function encodeReplacingInit(value: ReplacingInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = finite(value.call_timeout_ms, "ReplacingInit");
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = finite(value.ready_timeout_ms, "ReplacingInit");
   return o;
 }
 
@@ -359,25 +402,31 @@ export function encodeReplacingInit(value: ReplacingInit): unknown {
 export type PoolInit = {
   /** How each worker starts. */
   start: WorkerStart;
-  /** The most workers alive at once, over every group and every spare; at least 1. */
+  /**
+   * The most workers alive at once, over every group and every spare: a whole number, at least 1,
+   * or the call fails with `unsupported`.
+   */
   max_workers: number;
   /**
-   * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-   * absent.
+   * How many workers to keep started for groups that have none: a whole number from 0 to
+   * `max_workers`, or the call fails with `unsupported`; 0 when absent.
    */
   spare?: number;
   /**
-   * Milliseconds a group's worker may go with no call pending before it closes; never when absent.
+   * Milliseconds, fractions included, a group's worker can go with no call pending before it
+   * closes; no deadline when absent. A negative value fails with `unsupported`.
    */
   idle_close_ms?: number;
   /**
-   * Milliseconds a call may wait for its response head once the worker is ready; a call still
-   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   * Milliseconds, fractions included, a call can wait for its response head once the worker is
+   * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
+   * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   * Milliseconds, fractions included, starting a worker and its `ready` together can take before
+   * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
+   * a negative value fails with `unsupported`.
    */
   ready_timeout_ms?: number;
 };
@@ -386,31 +435,33 @@ export function decodePoolInit(json: unknown): PoolInit {
   const o = object(json, "PoolInit", ["start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"]);
   const value: PoolInit = {
     start: decodeWorkerStart(required(o, "start", "PoolInit")),
-    max_workers: integer(required(o, "max_workers", "PoolInit"), "PoolInit", Number.MAX_SAFE_INTEGER),
+    max_workers: finite(required(o, "max_workers", "PoolInit"), "PoolInit"),
   };
-  if (o.spare != null) value.spare = integer(o.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.spare != null) value.spare = finite(o.spare, "PoolInit");
+  if (o.idle_close_ms != null) value.idle_close_ms = finite(o.idle_close_ms, "PoolInit");
+  if (o.call_timeout_ms != null) value.call_timeout_ms = finite(o.call_timeout_ms, "PoolInit");
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = finite(o.ready_timeout_ms, "PoolInit");
   return value;
 }
 
 export function encodePoolInit(value: PoolInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  o.max_workers = integer(value.max_workers, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.spare !== undefined) o.spare = integer(value.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  o.max_workers = finite(value.max_workers, "PoolInit");
+  if (value.spare !== undefined) o.spare = finite(value.spare, "PoolInit");
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = finite(value.idle_close_ms, "PoolInit");
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = finite(value.call_timeout_ms, "PoolInit");
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = finite(value.ready_timeout_ms, "PoolInit");
   return o;
 }
 
 /** The isolation group `anon_rpc_pool_group` returns. */
 export type PoolGroup = {
-  /** The group's name; one key names one group until it closes. */
+  /** The group's name; one key identifies one group until it closes. */
   key: string;
-  /** The pool's `idle_close_ms` in its place, for a group this call makes. */
+  /**
+   * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
+   */
   idle_close_ms?: number;
 };
 
@@ -419,20 +470,23 @@ export function decodePoolGroup(json: unknown): PoolGroup {
   const value: PoolGroup = {
     key: string(required(o, "key", "PoolGroup"), "PoolGroup"),
   };
-  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  if (o.idle_close_ms != null) value.idle_close_ms = finite(o.idle_close_ms, "PoolGroup");
   return value;
 }
 
 export function encodePoolGroup(value: PoolGroup): unknown {
   const o: Record<string, unknown> = {};
   o.key = string(value.key, "PoolGroup");
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = finite(value.idle_close_ms, "PoolGroup");
   return o;
 }
 
 /** A request without its body. */
 export type RequestHead = {
-  /** The request method; `GET` when absent. */
+  /**
+   * The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase
+   * from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.
+   */
   method?: string;
   /** The request URL. */
   url: string;
@@ -441,8 +495,8 @@ export type RequestHead = {
   /** The redirect mode; `follow` when absent. */
   redirect?: Redirect;
   /**
-   * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
-   * `requestInit`; none when absent.
+   * The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered
+   * to a worker bundle as members of its `requestInit`; none when absent.
    */
   fields?: AnonRpcValue;
 };
@@ -475,8 +529,11 @@ export type ResponseHead = {
   status: number;
   /** The header fields in the order the server sent them, with repeats kept apart. */
   headers: [string, string][];
-  /** The URL the response came from, after any followed redirects. */
-  url: string | null;
+  /**
+   * The URL the response came from, after any followed redirects; the request's URL when none was
+   * followed.
+   */
+  url: string;
   /** The response body's handle, which the caller frees. */
   body: number;
 };
@@ -486,7 +543,7 @@ export function decodeResponseHead(json: unknown): ResponseHead {
   const value: ResponseHead = {
     status: integer(required(o, "status", "ResponseHead"), "ResponseHead", 0xffff),
     headers: pairs(required(o, "headers", "ResponseHead"), "ResponseHead"),
-    url: o.url == null ? null : string(o.url, "ResponseHead"),
+    url: string(required(o, "url", "ResponseHead"), "ResponseHead"),
     body: integer(required(o, "body", "ResponseHead"), "ResponseHead", Number.MAX_SAFE_INTEGER),
   };
   return value;
@@ -496,8 +553,32 @@ export function encodeResponseHead(value: ResponseHead): unknown {
   const o: Record<string, unknown> = {};
   o.status = integer(value.status, "ResponseHead", 0xffff);
   o.headers = pairs(value.headers, "ResponseHead");
-  o.url = value.url === null ? null : string(value.url, "ResponseHead");
+  o.url = string(value.url, "ResponseHead");
   o.body = integer(value.body, "ResponseHead", Number.MAX_SAFE_INTEGER);
+  return o;
+}
+
+/** A whole request, as the React Native module hands it over from JavaScript. */
+export type BufferedRequest = {
+  /** The request without its body. */
+  head: RequestHead;
+  /** The whole body, in base64; none when absent. */
+  body?: string;
+};
+
+export function decodeBufferedRequest(json: unknown): BufferedRequest {
+  const o = object(json, "BufferedRequest", ["head", "body"]);
+  const value: BufferedRequest = {
+    head: decodeRequestHead(required(o, "head", "BufferedRequest")),
+  };
+  if (o.body != null) value.body = string(o.body, "BufferedRequest");
+  return value;
+}
+
+export function encodeBufferedRequest(value: BufferedRequest): unknown {
+  const o: Record<string, unknown> = {};
+  o.head = encodeRequestHead(value.head);
+  if (value.body !== undefined) o.body = string(value.body, "BufferedRequest");
   return o;
 }
 
@@ -507,8 +588,11 @@ export type BufferedResponse = {
   status: number;
   /** The header fields in the order the server sent them, with repeats kept apart. */
   headers: [string, string][];
-  /** The URL the response came from, after any followed redirects. */
-  url: string | null;
+  /**
+   * The URL the response came from, after any followed redirects; the request's URL when none was
+   * followed.
+   */
+  url: string;
   /** The whole body, in base64. */
   body: string;
 };
@@ -518,7 +602,7 @@ export function decodeBufferedResponse(json: unknown): BufferedResponse {
   const value: BufferedResponse = {
     status: integer(required(o, "status", "BufferedResponse"), "BufferedResponse", 0xffff),
     headers: pairs(required(o, "headers", "BufferedResponse"), "BufferedResponse"),
-    url: o.url == null ? null : string(o.url, "BufferedResponse"),
+    url: string(required(o, "url", "BufferedResponse"), "BufferedResponse"),
     body: string(required(o, "body", "BufferedResponse"), "BufferedResponse"),
   };
   return value;
@@ -528,7 +612,7 @@ export function encodeBufferedResponse(value: BufferedResponse): unknown {
   const o: Record<string, unknown> = {};
   o.status = integer(value.status, "BufferedResponse", 0xffff);
   o.headers = pairs(value.headers, "BufferedResponse");
-  o.url = value.url === null ? null : string(value.url, "BufferedResponse");
+  o.url = string(value.url, "BufferedResponse");
   o.body = string(value.body, "BufferedResponse");
   return o;
 }
@@ -697,6 +781,11 @@ function integer(json: unknown, what: string, max: number): number {
   return json;
 }
 
+function finite(json: unknown, what: string): number {
+  if (typeof json !== "number" || !Number.isFinite(json)) throw invalid(what);
+  return json;
+}
+
 function list(json: unknown, what: string): unknown[] {
   if (!Array.isArray(json)) throw invalid(what);
   return json;
@@ -731,7 +820,13 @@ function nonFinite(json: unknown, what: string): number {
   if (json === "NaN") return NaN;
   if (json === "Infinity") return Infinity;
   if (json === "-Infinity") return -Infinity;
+  if (json === "-0") return -0;
   throw invalid(what);
+}
+
+/** The tag content of a number JSON cannot carry: NaN, an infinity or -0. */
+function nonFiniteName(number: number): string {
+  return Object.is(number, -0) ? "-0" : String(number);
 }
 
 function bytes(json: unknown, what: string): Uint8Array<ArrayBuffer> {
@@ -805,6 +900,8 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeRequestHead(decodeRequestHead(json));
     case "ResponseHead":
       return encodeResponseHead(decodeResponseHead(json));
+    case "BufferedRequest":
+      return encodeBufferedRequest(decodeBufferedRequest(json));
     case "BufferedResponse":
       return encodeBufferedResponse(decodeBufferedResponse(json));
     case "ProviderRequest":

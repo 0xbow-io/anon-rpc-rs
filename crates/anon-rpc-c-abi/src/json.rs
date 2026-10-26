@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
 use anon_rpc_wire::{
-    HttpProviderInit, LogEntry, PoolGroup, PoolInit, ProviderRequest, ProviderResponse,
-    ReplacingInit, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, WorkerSettings,
-    parse,
+    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, PoolGroup, PoolInit,
+    ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    SpecifierInit, TorInit, WorkerSettings, parse,
 };
 use http::Request;
 use serde_json::Value;
@@ -52,6 +52,10 @@ pub(crate) fn request(head: &[u8], body: Body) -> Result<Request<Body>, AbiError
     Ok(parse::<RequestHead>(head, "request head")?.request(body)?)
 }
 
+pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request<Body>, AbiError> {
+    Ok(parse::<BufferedRequest>(bytes, "buffered request")?.request()?)
+}
+
 pub(crate) fn http_provider_url(bytes: &[u8]) -> Result<String, AbiError> {
     Ok(parse::<HttpProviderInit>(bytes, "HTTP provider init")?.url)
 }
@@ -70,6 +74,7 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
             let body = insert(Object::Body(Arc::new(ResponseBody::new(body))));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
         }
+        Done::Buffered(parts, body) => anon_rpc_wire::render(&BufferedResponse::new(&parts, &body)),
         Done::ProviderRequest { id, method, params } => {
             anon_rpc_wire::render(&ProviderRequest { id, method, params })
         }

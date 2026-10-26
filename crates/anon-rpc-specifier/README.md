@@ -1,6 +1,6 @@
 # anon-rpc-specifier
 
-Publish and manage the onchain half of [SPEC.md §4](../../SPEC.md): `WorkerSpecifier`, a contract that pins a worker bundle by keccak256 hash and lists resolvers that serve it. One binary hashes bundles, checks resolvers, uploads bundles to GitHub, deploys and updates specifiers, and verifies their source. It doesn't need Node, Foundry, or a Tor client.
+`anon-rpc-specifier` publishes and manages the onchain half of [SPEC.md §4](../../SPEC.md): `WorkerSpecifier`, a contract that pins a worker bundle by keccak256 hash and lists resolvers that serve it. One binary hashes bundles, checks resolvers, uploads bundles to GitHub, deploys and updates specifiers, and verifies their source. It doesn't need Node, Foundry, or a Tor client.
 
 Every command runs unattended: nothing reads stdin or waits on a prompt. With `--json`, stdout carries exactly one JSON object.
 
@@ -9,14 +9,14 @@ Every command runs unattended: nothing reads stdin or waits on a prompt. With `-
 With the Rust toolchain:
 
 ```sh
-cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-alpha.7 anon-rpc-specifier
 ```
 
-Or download the archive for your target from the repository's `v<version>` release, which needs an account with read access to the private repository, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`:
+To install a prebuilt binary, download the archive for your target from the repository's `v<version>` release, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`. The repository is private, so the download needs an account with read access to it:
 
 ```sh
-gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-alpha.6-aarch64-apple-darwin.tar.gz'
-gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
+gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-alpha.7-aarch64-apple-darwin.tar.gz'
+gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
 (cd vendor && shasum -a 256 --check --ignore-missing SHA256SUMS)
 ```
 
@@ -24,7 +24,7 @@ Release archives, `anon-rpc-rs-specifier-<version>-<target>.tar.gz` (`.zip` on W
 
 ## Trust model
 
-The contract is fully owner-updatable, so one stable address can track worker versions. The owner key is therefore the supply chain of every host pinned to that address. Guard it accordingly, and `renounce` to freeze the current worker forever.
+The owner can update the contract at any time, so one stable address can track worker versions. Whoever holds the owner key therefore decides the code that every host pinned to that address runs: keep it as secure as a release signing key. To freeze the current worker permanently, run `renounce`.
 
 ## Settings
 
@@ -49,14 +49,14 @@ Addresses print checksummed, hashes as `0x`-prefixed hex, and wei amounts as dec
 - `transfer-ownership <address> <new-owner>`: refuses the zero address. Result: `address`, `transaction`, `owner`.
 - `renounce <address> --irreversible`: freezes the specifier; refused without `--irreversible`. Result: `address`, `transaction`, `owner` (the zero address).
 - `verify <address> --tx <deploy-tx> --verifier <sourcify|etherscan> [--verifier-url <url>]`: submits the committed standard-JSON input of [`contract/`](contract/) to Sourcify or to Etherscan's v2 API (`ETHERSCAN_API_KEY`), with the constructor arguments taken from the deploy transaction, and waits up to 5 minutes for the verdict. Result: `address`, `transaction`, `chainId`, `verifier`, `status` (`verified` or `already-verified`).
-- `upload-github <bundle> [--remote origin] [--branch keccak] [--dry-run]`: commits the bundle to the orphan branch at `<hash[0:2]>/<hash[2:]>` and pushes it, without touching the working tree, the index, or the checked-out branch. The remote must be a GitHub remote, and the raw URL of that path can never serve other bytes. Result: `url`, `hash`, `alreadyPresent`, `remote`, `branch`, `commit`.
+- `upload-github <bundle> [--remote origin] [--branch keccak] [--dry-run]`: commits the bundle to the orphan branch at `<hash[0:2]>/<hash[2:]>` and pushes it, without touching the working tree, the index, or the checked-out branch. The remote must be a GitHub remote, and the raw URL of that path contains the bundle's hash, so a host rejects any other bytes it serves. Result: `url`, `hash`, `alreadyPresent`, `remote`, `branch`, `commit`.
 - `publish --bundle <path> [--resolver <r>...] [--github [--remote <r>] [--branch <b>]] [--skip-resolver-check] [--verify <sourcify|etherscan> [--verifier-url <url>]]`: `upload-github` when asked, adding its URL to the resolvers; `deploy`; then `verify` when asked. Result: `upload` (with `--github`), `deployment` (the `deploy` result), `verification` (with `--verify`). A failed verification exits 5 with `upload` and `deployment` in the error's `result`.
 
-Every command that sends a transaction requires `--chain-id` and fails when the endpoint serves another chain, checks that the sender's balance covers the estimated cost, waits up to 5 minutes for the receipt, and reads the contract back afterwards.
+Every command that sends a transaction requires `--chain-id` and fails when the endpoint serves another chain. It also checks that the sender's balance covers the estimated cost, waits up to 5 minutes for the receipt, and reads the contract back afterward.
 
-Every state-changing command takes `--dry-run`, which runs every check that does not depend on a withheld step and sends nothing. Its result has `dryRun: true`, `chainId`, `sender`, `transaction` (the plan: `from`, `to`, `gas`, `feePerGas`, `estimatedCost`, `balance`) and `deferred`, the checks that need the withheld step: a resolver not yet uploaded, the read-back, the verification. `upload-github --dry-run` reports `planned.push` instead. The sender is `PRIVATE_KEY`'s address, or `--from <address>` in a dry run without a key.
+Every state-changing command takes `--dry-run`, which runs every check that does not depend on a withheld step and sends nothing. Its result has `dryRun: true`, `chainId`, `sender`, and `transaction` (the plan: `from`, `to`, `gas`, `feePerGas`, `estimatedCost`, `balance`). It also has `deferred`, the checks that need the withheld step: a resolver that the dry run did not upload, the read-back, and the verification. `upload-github --dry-run` sends no transaction: it returns the `upload-github` result without `commit`, plus `planned.push`, the `git push` command it withholds. The sender is the address of `PRIVATE_KEY`, or `--from <address>` in a dry run without a key.
 
-`git` runs without a terminal: a missing credential or an unknown SSH host key fails the command instead of prompting.
+`git` runs without a terminal: a missing credential or an unknown SSH host key fails the command, and nothing prompts.
 
 ## Errors and exit codes
 

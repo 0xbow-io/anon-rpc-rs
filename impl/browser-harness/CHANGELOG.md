@@ -5,6 +5,46 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-alpha.7 (2026-10-26)
+
+Implements spec 0.4.0 (was 0.3.5). Requires
+`@0xbow/anon-rpc-rs-harness-core` at the same version (pinned exactly).
+
+- **Changed (breaking): per-call options replace worker-defined fields**
+  (spec §9.1, §9.3). Every key of a `fetch` init that §9.1 does not model
+  reaches the worker in `requestInit`: `anonOptions`, standard fields such
+  as `cache`, and anything else. Values are copied when `fetch` is called,
+  and a value that is not a §9.4 plain value rejects the `fetch` with a
+  `TypeError` instead of being left out. An isolation key moves from
+  `init.isolationKey` to `init.anonOptions.isolationKey`.
+- **Added: `anonOptions.isolationKey`** (§9.3), typed on `AnonOptions`.
+- **Changed (breaking): `config` must be a §9.4 plain value**: JSON, plus
+  `undefined`, `Uint8Array` and `ArrayBuffer`. Anything else (`Date`, `Map`,
+  class instances), or a cyclic value, makes the constructor throw a
+  `TypeError`, where earlier versions structured-cloned it.
+- `fetch` is typed `AnonFetch`, which accepts `anonOptions` and is still
+  assignable to `typeof fetch`. New exported types: `AnonFetch`,
+  `AnonOptions`, `PlainValue`.
+- `ReplacingWorker` and every `WorkerPool` group copy forwarded entries
+  when called, and a value that is not plain rejects the call.
+- **Changed (breaking): `ReplacingWorker` and `WorkerPool` check their
+  deadlines** as the native packages' pools do. A `callTimeoutMs`,
+  `readyTimeoutMs` or `idleCloseMs` that is negative, `NaN` or infinite
+  throws `unsupported` at construction (or when a group is first used);
+  previously a negative call or ready deadline fired at once, and an
+  infinite `idleCloseMs` was accepted.
+- **Fixed: abandoned calls and isolation hosts match the native pools.**
+  A call counts as abandoned only when its caller leaves before it settles; it
+  used to count whenever the caller's signal had aborted by the time the
+  worker failed it. A URL with no authority is grouped by the whole URL
+  instead of losing what follows an `@`.
+- **Internal: platform-neutral code moved to
+  `@0xbow/anon-rpc-rs-harness-core`**: the spec types, the §4 specifier
+  read and hash check, the call and log queues, §9.4 plain-value copying,
+  and the §12 error helpers, so the two harnesses share one copy.
+  `RpcError`, `SpecifierChainError`, `WorkerHashMismatchError`,
+  `normalizeWorkerHash` and every type are still exported here.
+
 ## 0.4.0-alpha.6 (2026-10-22)
 
 Implements spec 0.3.5 (was 0.3.2).

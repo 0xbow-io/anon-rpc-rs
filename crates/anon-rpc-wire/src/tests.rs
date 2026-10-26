@@ -9,10 +9,10 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup, PoolInit,
-    ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg, log_arg_json, value,
-    value_json,
+    BufferedRequest, BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup,
+    PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
+    ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg,
+    log_arg_json, value, value_json,
 };
 
 /// Captures the field or variant names a derived `Deserialize` declares.
@@ -73,6 +73,7 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "PoolGroup" => names::<PoolGroup>(),
         "RequestHead" => names::<RequestHead>(),
         "ResponseHead" => names::<ResponseHead>(),
+        "BufferedRequest" => names::<BufferedRequest>(),
         "BufferedResponse" => names::<BufferedResponse>(),
         "ProviderRequest" => names::<ProviderRequest>(),
         "ProviderResponse" => names::<ProviderResponse>(),
@@ -175,7 +176,7 @@ where
 /// encode the result.
 fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
     match name {
-        "AnonRpcValue" => value_json(&value(json)?),
+        "AnonRpcValue" => Ok(value_json(&value(json)?)),
         "LogArg" => Ok(log_arg_json(&log_arg(json)?)),
         "LogEntry" => {
             let entry: LogEntry = crate::parse(json.to_string().as_bytes(), "case")?;
@@ -221,6 +222,7 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
             Ok(serde_json::to_value(&head).unwrap())
         }
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
+        "BufferedRequest" => serde_round_trip::<BufferedRequest>(json),
         "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
         "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
@@ -285,12 +287,6 @@ fn the_reference_codec_passes_the_conformance_cases() {
 }
 
 #[test]
-fn a_non_finite_config_number_is_unsupported() {
-    let error = value_json(&anon_rpc::Value::Number(f64::NAN)).unwrap_err();
-    assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
-}
-
-#[test]
 fn a_malformed_document_names_the_position_and_not_the_content() {
     let error =
         crate::parse::<RequestHead>(br#"{"url": "https://secret.example/""#, "request head")
@@ -337,4 +333,136 @@ fn request_fields_become_a_request_extension_and_must_be_a_map() {
     .unwrap();
     let error = list.request(anon_rpc::Body::empty()).unwrap_err();
     assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
+}
+
+#[test]
+fn fetch_methods_are_normalized_and_forbidden_ones_refused() {
+    let request = |method: &str| {
+        let head: RequestHead = serde_json::from_value(
+            serde_json::json!({"url": "https://rpc.example/", "method": method}),
+        )
+        .unwrap();
+        head.request(anon_rpc::Body::empty())
+    };
+    for (sent, delivered) in [
+        ("post", "POST"),
+        ("Get", "GET"),
+        ("patch", "patch"),
+        ("PATCH", "PATCH"),
+    ] {
+        assert_eq!(
+            request(sent).unwrap().method().as_str(),
+            delivered,
+            "{sent}"
+        );
+    }
+    for forbidden in ["CONNECT", "trace", "Track"] {
+        let error = request(forbidden).unwrap_err();
+        assert_eq!(
+            error.code(),
+            anon_rpc::ErrorCode::Unsupported,
+            "{forbidden}"
+        );
+    }
+}
+
+#[test]
+fn a_buffered_request_decodes_its_body_and_keeps_its_fields() {
+    let buffered: BufferedRequest = serde_json::from_value(serde_json::json!({
+        "head": {"method": "post", "url": "https://rpc.example/", "fields": {"map": [["k", "v"]]}},
+        "body": "e30=",
+    }))
+    .unwrap();
+    let request = buffered.request().unwrap();
+    assert_eq!(request.method(), http::Method::POST);
+    assert!(
+        request
+            .extensions()
+            .get::<anon_rpc::RequestFields>()
+            .is_some()
+    );
+    let bad: BufferedRequest = serde_json::from_value(
+        serde_json::json!({"head": {"url": "https://rpc.example/"}, "body": "***"}),
+    )
+    .unwrap();
+    assert_eq!(
+        bad.request().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
+}
+
+#[test]
+fn deadlines_and_counts_are_checked_once_here() {
+    let pool = |json: serde_json::Value| {
+        let mut init = serde_json::json!({"start": {"tor": {}}, "max_workers": 2});
+        init.as_object_mut()
+            .unwrap()
+            .extend(json.as_object().unwrap().clone());
+        serde_json::from_value::<PoolInit>(init).unwrap().options()
+    };
+    let options = pool(serde_json::json!({"call_timeout_ms": 1.5, "spare": 2})).unwrap();
+    assert_eq!(
+        options.call_timeout,
+        Some(std::time::Duration::from_micros(1500))
+    );
+    assert_eq!(options.spare, 2);
+    for (json, message) in [
+        (
+            serde_json::json!({"max_workers": 0}),
+            "max_workers must be a whole number of at least 1",
+        ),
+        (
+            serde_json::json!({"max_workers": 1.5}),
+            "max_workers must be a whole number of at least 1",
+        ),
+        (
+            serde_json::json!({"spare": -1}),
+            "spare must be a whole number of at least 0",
+        ),
+        (
+            serde_json::json!({"idle_close_ms": -1}),
+            "idle_close_ms must be a number of milliseconds, not negative",
+        ),
+        (
+            serde_json::json!({"ready_timeout_ms": -0.5}),
+            "ready_timeout_ms must be a number of milliseconds, not negative",
+        ),
+    ] {
+        let error = pool(json.clone()).unwrap_err();
+        assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported, "{json}");
+        assert_eq!(error.message(), message, "{json}");
+    }
+    let replacing: ReplacingInit =
+        serde_json::from_value(serde_json::json!({"start": {"tor": {}}, "call_timeout_ms": -1}))
+            .unwrap();
+    assert_eq!(
+        replacing.options().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
+    let group: PoolGroup =
+        serde_json::from_value(serde_json::json!({"key": "a", "idle_close_ms": -1})).unwrap();
+    assert_eq!(
+        group.idle_close().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
+}
+
+#[test]
+fn directories_left_out_go_under_their_roots() {
+    let tor: TorInit = serde_json::from_value(
+        serde_json::json!({"data_root": "/data", "cache_root": "/cache", "state_dir": "/own"}),
+    )
+    .unwrap();
+    let config = tor.config();
+    assert_eq!(config.state_dir, std::path::Path::new("/own"));
+    assert_eq!(
+        config.cache_dir,
+        std::path::Path::new("/cache/anon-rpc/tor-cache")
+    );
+    let settings: WorkerSettings =
+        serde_json::from_value(serde_json::json!({"data_root": "/data"})).unwrap();
+    assert_eq!(
+        settings.bundle_init().unwrap().storage_dir,
+        std::path::Path::new("/data/anon-rpc/worker-storage")
+    );
 }

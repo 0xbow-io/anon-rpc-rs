@@ -1,10 +1,10 @@
 //! Which addresses a worker's `fetch` may reach: everything globally
-//! routable, and nothing on the host's own networks, unless the integrator
+//! routable, and nothing on the host's local networks, unless the integrator
 //! allows private networks.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// IPv4 ranges that are not globally routable or that name the host itself.
+/// IPv4 ranges that are not globally routable or that refer to this host.
 const V4: [([u8; 4], u8); 11] = [
     ([0, 0, 0, 0], 8),      // "this host"
     ([10, 0, 0, 0], 8),     // RFC 1918

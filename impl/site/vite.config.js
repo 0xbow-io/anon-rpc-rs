@@ -10,7 +10,7 @@
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import JSON5 from "json5";
 import { vocs } from "vocs/vite";
@@ -83,11 +83,14 @@ function skipLinkBasePath() {
 }
 
 /**
- * Vocs 2.10 writes the pages' Markdown copies (llms.txt, llms-full.txt and
+ * Vocs writes the pages' Markdown copies (llms.txt, llms-full.txt and
  * assets/md/) with root-relative links that leave out the base path, so on a
  * project site they resolve outside it. This adds the base path once every
- * build step has written them, and points the landing page's "/index" entry
- * at the page itself.
+ * build step has written them. llms.txt links each page's copy at the page's
+ * path plus ".md", which a server maps to assets/md/; GitHub Pages serves
+ * files only, so each copy is also written there. The rewrite invalidates the
+ * hashes in markdown-manifest.json, which only a deploy adapter reads, so the
+ * manifest is removed.
  */
 function markdownBasePath() {
   return {
@@ -106,8 +109,10 @@ function markdownBasePath() {
         ];
         for (const file of files) {
           const md = readFileSync(join(out, file), "utf8");
-          writeFileSync(join(out, file), md.replaceAll("](/index)", "](/)").replace(/\]\(\/(?!\/)/g, `](${base}`));
+          writeFileSync(join(out, file), md.replace(/\]\(\/(?!\/)/g, `](${base}`));
+          if (file.startsWith("assets/md/")) cpSync(join(out, file), join(out, file.slice("assets/md/".length)));
         }
+        rmSync(join(out, "markdown-manifest.json"), { force: true });
       },
     },
   };

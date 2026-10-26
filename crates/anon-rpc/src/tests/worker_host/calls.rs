@@ -188,51 +188,60 @@ async fn header_fields_keep_their_order_and_repeats_in_both_directions() {
 }
 
 #[tokio::test]
-async fn delivers_worker_defined_fields_beneath_the_request_members() {
+async fn delivers_forwarded_entries_beside_the_request_members() {
     let guest = guest(&super::serving(
         r#"(call) => {
   const init = call.requestInit;
   const own = Object.keys(init).filter((k) => !["method", "headers", "redirect", "signal", "body"].includes(k));
+  const { nested } = init;
   return JSON.stringify({
     method: init.method,
     own,
-    key: init.isolationKey,
+    key: init.anonOptions.isolationKey,
     bytes: Array.from(init.bytes),
     isBytes: init.bytes instanceof Uint8Array,
-    nested: init.nested,
+    buffer: init.buffer instanceof ArrayBuffer && Array.from(new Uint8Array(init.buffer)),
+    nested: [Object.hasOwn(nested, "u") && nested.u === undefined, Number.isNaN(nested.nan), nested.inf, Object.is(nested.zero, -0), nested.list],
     proto: Object.getPrototypeOf(init) === Object.prototype && Object.hasOwn(init, "__proto__"),
   });
 }"#,
     ));
     let mut request = get("http://a.invalid/");
+    let options = |key: &str| Value::Map(vec![("isolationKey".into(), Value::String(key.into()))]);
     request.extensions_mut().insert(RequestFields(vec![
-        ("isolationKey".into(), Value::String("old".into())),
-        ("method".into(), Value::String("PUT".into())),
+        ("anonOptions".into(), options("old")),
         ("bytes".into(), Value::Bytes(vec![1, 2])),
+        ("buffer".into(), Value::ArrayBuffer(vec![3])),
         (
             "nested".into(),
-            Value::Map(vec![(
-                "a".into(),
-                Value::Array(vec![Value::Null, Value::Bool(true), Value::Number(3.0)]),
-            )]),
+            Value::Map(vec![
+                ("u".into(), Value::Undefined),
+                ("nan".into(), Value::Number(f64::NAN)),
+                ("inf".into(), Value::Number(f64::NEG_INFINITY)),
+                ("zero".into(), Value::Number(-0.0)),
+                (
+                    "list".into(),
+                    Value::Array(vec![Value::Null, Value::Bool(true), Value::Number(3.0)]),
+                ),
+            ]),
         ),
         ("__proto__".into(), Value::Map(vec![])),
-        ("isolationKey".into(), Value::String("account-1".into())),
+        ("anonOptions".into(), options("account-1")),
     ]));
     let text = read_text(promptly(guest.worker.fetch(request)).await.unwrap()).await;
     assert_eq!(
         text,
-        r#"{"method":"GET","own":["isolationKey","bytes","nested","__proto__"],"key":"account-1","bytes":[1,2],"isBytes":true,"nested":{"a":[null,true,3]},"proto":true}"#
+        r#"{"method":"GET","own":["anonOptions","bytes","buffer","nested","__proto__"],"key":"account-1","bytes":[1,2],"isBytes":true,"buffer":[3],"nested":[true,true,null,true,[null,true,3]],"proto":true}"#
     );
 }
 
 #[tokio::test]
-async fn refuses_a_worker_defined_field_that_is_not_finite() {
+async fn refuses_a_forwarded_entry_named_like_a_request_member() {
     let guest = guest(&super::serving("() => 'served'"));
     let mut request = get("http://a.invalid/");
     request.extensions_mut().insert(RequestFields(vec![(
-        "n".into(),
-        Value::Array(vec![Value::Number(f64::NAN)]),
+        "method".into(),
+        Value::String("PUT".into()),
     )]));
     let error = promptly(guest.worker.fetch(request)).await.unwrap_err();
     assert_eq!(error.code(), ErrorCode::Unsupported);
@@ -240,10 +249,10 @@ async fn refuses_a_worker_defined_field_that_is_not_finite() {
 }
 
 #[tokio::test]
-async fn a_pool_group_passes_worker_defined_fields_to_its_worker() {
+async fn a_pool_group_passes_forwarded_entries_to_its_worker() {
     let storage = tempfile::tempdir().unwrap();
     let dir = storage.path().to_owned();
-    let source = super::serving("(call) => call.requestInit.isolationKey");
+    let source = super::serving("(call) => call.requestInit.anonOptions.isolationKey");
     let pool = WorkerPool::new(
         move || {
             AnonRpcWorker::from_bundle(
@@ -259,8 +268,11 @@ async fn a_pool_group_passes_worker_defined_fields_to_its_worker() {
     .unwrap();
     let mut request = get("http://a.invalid/");
     request.extensions_mut().insert(RequestFields(vec![(
-        "isolationKey".into(),
-        Value::String("account-1".into()),
+        "anonOptions".into(),
+        Value::Map(vec![(
+            "isolationKey".into(),
+            Value::String("account-1".into()),
+        )]),
     )]));
     let group = pool.group("a").unwrap();
     let text = read_text(promptly(group.fetch(request)).await.unwrap()).await;

@@ -10,7 +10,7 @@
   "dependencies": {
     "@0xbow/anon-rpc-rs-browser-harness": "file:../../../impl/browser-harness",
     "@0xbow/anon-rpc-rs-react-native": "file:..",
-    "expo": "54.0.37",
+    "expo": "54.0.38",
     "react": "19.1.0",
     "react-native": "0.81.5"
   },

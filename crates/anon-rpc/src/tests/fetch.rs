@@ -217,10 +217,7 @@ async fn resumes_tls_sessions_within_a_worker_and_key_and_never_across_them() {
     ] {
         let mut request = get(&url);
         if let Some(key) = key {
-            request.extensions_mut().insert(crate::RequestFields(vec![(
-                "isolationKey".into(),
-                crate::Value::String(key.into()),
-            )]));
+            request.extensions_mut().insert(anon_options(key));
         }
         let response = worker.fetch(request).await.unwrap();
         assert_eq!(read_text(response).await, "ok");
@@ -378,10 +375,7 @@ async fn an_isolation_key_takes_circuits_and_connections_of_its_own() {
     let isolations = fake.isolations();
     let keyed = |key: &str| {
         let mut request = get(&server.url("/"));
-        request.extensions_mut().insert(crate::RequestFields(vec![(
-            "isolationKey".into(),
-            crate::Value::String(key.into()),
-        )]));
+        request.extensions_mut().insert(anon_options(key));
         request
     };
     let call = |request| async {
@@ -403,19 +397,38 @@ async fn an_isolation_key_takes_circuits_and_connections_of_its_own() {
     assert_eq!(fake.isolations(), isolations + 2);
 }
 
+/// Forwarded entries holding `anonOptions.isolationKey` (§9.3).
+fn anon_options(key: &str) -> crate::RequestFields {
+    crate::RequestFields(vec![(
+        "anonOptions".into(),
+        crate::Value::Map(vec![(
+            "isolationKey".into(),
+            crate::Value::String(key.into()),
+        )]),
+    )])
+}
+
 #[tokio::test]
 async fn refuses_an_isolation_key_that_is_not_a_short_string() {
+    use crate::Value;
     let fake = Fake::ready();
     let worker = fake.worker();
-    for key in [
-        crate::Value::String(String::new()),
-        crate::Value::String("k".repeat(257)),
-        crate::Value::Number(1.0),
+    let options = |key| Value::Map(vec![("isolationKey".into(), key)]);
+    for fields in [
+        vec![("anonOptions".into(), options(Value::String(String::new())))],
+        vec![(
+            "anonOptions".into(),
+            options(Value::String("k".repeat(257))),
+        )],
+        vec![("anonOptions".into(), options(Value::Number(1.0)))],
+        vec![("anonOptions".into(), Value::String("account-1".into()))],
+        // Where spec 0.3.5 placed it: refused rather than left unread.
+        vec![("isolationKey".into(), Value::String("account-1".into()))],
     ] {
         let mut request = get("http://a.invalid/");
         request
             .extensions_mut()
-            .insert(crate::RequestFields(vec![("isolationKey".into(), key)]));
+            .insert(crate::RequestFields(fields));
         let error = worker.fetch(request).await.unwrap_err();
         assert_eq!(error.code(), ErrorCode::Unsupported);
     }

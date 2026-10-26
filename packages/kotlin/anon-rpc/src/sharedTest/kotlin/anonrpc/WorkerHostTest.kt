@@ -276,7 +276,10 @@ class WorkerHostTest {
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const c = anonRpcWorker.config;
-              const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+              const out = {
+                bytes: [...c.bytes], list: c.list, map: c.map,
+                exact: [Object.hasOwn(c, "u") && c.u === undefined, Number.isNaN(c.nan), Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer],
+              };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
         """.trimIndent().toByteArray()
@@ -287,6 +290,10 @@ class WorkerHostTest {
                     listOf(AnonRpcValue.Number(1.5), AnonRpcValue.Text("two"), AnonRpcValue.Null, AnonRpcValue.Bool(true)),
                 ),
                 "map" to AnonRpcValue.Map(listOf("\$bytes" to AnonRpcValue.Text("x"))),
+                "u" to AnonRpcValue.Undefined,
+                "nan" to AnonRpcValue.Number(Double.NaN),
+                "zero" to AnonRpcValue.Number(-0.0),
+                "buffer" to AnonRpcValue.ArrayBuffer(byteArrayOf(7)),
             ),
         )
         val response = worker(echo, config).fetch(AnonRpcRequest("http://x.invalid/"))
@@ -294,39 +301,39 @@ class WorkerHostTest {
         assertEquals("[1,2,255]", json.getJSONArray("bytes").toString())
         assertEquals("[1.5,\"two\",null,true]", json.getJSONArray("list").toString())
         assertEquals("x", json.getJSONObject("map").getString("\$bytes"))
-
-        assertCode(ErrorCode.UNSUPPORTED) { worker(echo, AnonRpcValue.Number(Double.NaN)) }
+        assertEquals("[true,true,true,true]", json.getJSONArray("exact").toString())
     }
 
     @Test
-    fun deliversWorkerDefinedFields() = runBlocking<Unit> {
+    fun deliversForwardedEntries() = runBlocking<Unit> {
         val echo = """
             (async () => {
               anonRpcWorker.signalReady();
               for (;;) {
                 const call = await anonRpcWorker.acceptCall();
                 const i = call.requestInit;
-                const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+                const out = { key: i.anonOptions.isolationKey, bytes: [...i.bytes], method: i.method, mode: i.mode, nan: Number.isNaN(i.n) };
                 call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
               }
             })();
         """.trimIndent().toByteArray()
         val worker = worker(echo)
         val fields = listOf(
-            "isolationKey" to AnonRpcValue.Text("account-1"),
+            "anonOptions" to AnonRpcValue.Map(listOf("isolationKey" to AnonRpcValue.Text("account-1"))),
             "bytes" to AnonRpcValue.Bytes(byteArrayOf(1, 2)),
-            "method" to AnonRpcValue.Text("PUT"),
             "mode" to AnonRpcValue.Text("cors"),
+            "n" to AnonRpcValue.Number(Double.NaN),
         )
         val response = worker.fetch(AnonRpcRequest("http://x.invalid/", fields = fields))
         val json = JSONObject(response.body.bytes().decodeToString())
         assertEquals("account-1", json.getString("key"))
         assertEquals("[1,2]", json.getJSONArray("bytes").toString())
         assertEquals("GET", json.getString("method"))
-        assertEquals(false, json.getBoolean("mode"))
+        assertEquals("cors", json.getString("mode"))
+        assertEquals(true, json.getBoolean("nan"))
 
         assertCode(ErrorCode.UNSUPPORTED) {
-            worker.fetch(AnonRpcRequest("http://x.invalid/", fields = listOf("n" to AnonRpcValue.Number(Double.NaN))))
+            worker.fetch(AnonRpcRequest("http://x.invalid/", fields = listOf("method" to AnonRpcValue.Text("PUT"))))
         }
     }
 

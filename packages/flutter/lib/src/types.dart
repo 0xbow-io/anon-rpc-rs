@@ -28,10 +28,11 @@ class AnonRpcRequest {
   final Object? body;
   final Redirect redirect;
 
-  /// Worker-defined fields (SPEC §9.3), delivered to a worker bundle as
-  /// members of its `requestInit`; each value is an `AnonRpcValue`. A name the
-  /// Fetch standard's `RequestInit` defines is left out, and a non-finite
-  /// number fails the request with `unsupported`.
+  /// Forwarded entries (SPEC §9.1), delivered to a worker bundle as members of
+  /// its `requestInit`; each value is an `AnonRpcValue`. `anonOptions` (§9.3)
+  /// holds the options the specification defines, such as `isolationKey`. A
+  /// name §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`)
+  /// fails the request with `unsupported`.
   final Map<String, Object?> fields;
 }
 

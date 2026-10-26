@@ -1,9 +1,9 @@
-//! The `tracing` echo of a worker's log, in a test binary of its own.
+//! The `tracing` echo of a worker's log, in a separate test binary.
 //!
 //! `tracing` caches each callsite's interest process-wide. A test running
 //! on another thread can register the echo's callsite while the
-//! thread-local subscriber below is invisible to it, and so cache it as
-//! never enabled.
+//! thread-local subscriber this test installs is invisible to it, and so
+//! cache it as never enabled.
 
 #![cfg(feature = "tor")]
 

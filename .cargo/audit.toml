@@ -5,4 +5,12 @@
 # decryption or signing; a Tor client holds no RSA private key and only
 # verifies RSA signatures. Remove once Arti takes an rsa release that fixes
 # it.
-ignore = ["RUSTSEC-2023-0071"]
+#
+# RUSTSEC-2026-0387 (crypto-bigint 0.5, timing): the fix is crypto-bigint
+# 0.7, which only elliptic-curve 0.14 and k256 0.14 take, and alloy's
+# latest release and main still require k256 0.13. Only the specifier CLI
+# compiles it, to sign its own deployment transactions on the operator's
+# machine, where no remote party times the signing. Arti's ssh-key fork
+# lists it as well, behind a feature the library does not enable. Remove
+# once alloy moves to k256 0.14.
+ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0387"]

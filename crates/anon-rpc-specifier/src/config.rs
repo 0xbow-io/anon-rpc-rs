@@ -44,7 +44,7 @@ impl Env {
 
 /// Parse dotenv text: `KEY=value` lines with uppercase keys, full-line
 /// comments and unquoted inline comments (`#` after whitespace), and single-
-/// or double-quoted values, which may contain `#`.
+/// or double-quoted values, which can contain `#`.
 pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in text.split('\n') {

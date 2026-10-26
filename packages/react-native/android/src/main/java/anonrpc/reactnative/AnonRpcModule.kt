@@ -7,31 +7,25 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import anonrpc.AnonRpcException
-import anonrpc.AnonRpcRequest
 import anonrpc.AnonRpcWireApi
 import anonrpc.AnonRpcWorker
-import anonrpc.BufferedResponse
 import anonrpc.Failure
 import anonrpc.PoolGroup
 import anonrpc.PoolInit
 import anonrpc.ProviderResponse
-import anonrpc.Redirect
 import anonrpc.ReplacingInit
-import anonrpc.RequestHead
-import anonrpc.RpcProvider
 import anonrpc.SpecifierInit
-import anonrpc.TorConfig
 import anonrpc.TorInit
 import anonrpc.WorkerPool
 import anonrpc.WorkerSettings
+import anonrpc.WireRpcProvider
 import anonrpc.WorkerStart
+import anonrpc.withAppRoots
 import anonrpc.fromWire
 import anonrpc.generated.ErrorCode
 import anonrpc.toWire
-import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 
 /**
  * The React Native module's calls, over the anon-rpc Kotlin SDK and its wire
@@ -50,18 +43,29 @@ import org.json.JSONArray
 class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRpcSpec(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workers = ConcurrentHashMap<Int, AnonRpcWorker>()
+    /** Workers JavaScript has closed, kept until their retained log entries have been read. */
+    private val closedWorkers = ConcurrentHashMap.newKeySet<Int>()
     private val pools = ConcurrentHashMap<Int, WorkerPool>()
     private val calls = ConcurrentHashMap<Int, Job>()
     /** Provider requests awaiting JavaScript, with the worker each belongs to. */
     private val providerRequests = ConcurrentHashMap<Int, Pair<Int, CompletableFuture<String>>>()
     private val nextRequest = AtomicInteger(1)
 
+    /** Whether JavaScript has gone, after which no provider request waits for it. */
+    @Volatile private var invalidated = false
+
     override fun getName() = NAME
 
+    /** Close every worker and pool, as when JavaScript reloads. */
     override fun invalidate() {
+        invalidated = true
         scope.cancel()
         workers.values.forEach { it.close() }
+        workers.clear()
+        closedWorkers.clear()
         pools.values.forEach { it.close() }
+        pools.clear()
+        answerProviderRequests()
         super.invalidate()
     }
 
@@ -120,49 +124,45 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         calls[callId] = job
     }
 
-    private fun storage(dir: String?) = dir?.let(::File) ?: File(context.noBackupFilesDir, "anon-rpc/worker-storage")
 
-    /** [start] with this app's directories where it names none. */
-    private fun withDefaults(start: WorkerStart): WorkerStart {
-        val tor = TorConfig.default(context)
-        return start.copy(
-            tor = start.tor?.let { it.copy(stateDir = it.stateDir ?: tor.stateDir.path, cacheDir = it.cacheDir ?: tor.cacheDir.path) },
-            specifier = start.specifier?.let { it.copy(storageDir = storage(it.storageDir).path) },
-            bundle = start.bundle?.let { it.copy(storageDir = storage(it.storageDir).path) },
-        )
+    /** Bundle bytes from base64, refused as the iOS module refuses them. */
+    private fun bundle(base64: String?) = base64?.let {
+        try {
+            Base64.decode(it, Base64.DEFAULT)
+        } catch (_: IllegalArgumentException) {
+            throw AnonRpcException(ErrorCode.UNSUPPORTED, "the bundle is not base64")
+        }
     }
-
-    private fun bundle(base64: String?) = base64?.let { Base64.decode(it, Base64.DEFAULT) }
 
     override fun createTor(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = TorInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.tor(withDefaults(WorkerStart(tor = init)).tor!!)
+            AnonRpcWorker.tor(WorkerStart(tor = init).withAppRoots(context).tor!!)
         }
 
     override fun createFromAddress(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = SpecifierInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.specifier(withDefaults(WorkerStart(specifier = init)).specifier!!, JavaScriptProvider(workerId.toInt()))
+            AnonRpcWorker.specifier(WorkerStart(specifier = init).withAppRoots(context).specifier!!, JavaScriptProvider(workerId.toInt()))
         }
 
     override fun createFromBundle(workerId: Double, bundleBase64: String, settingsJson: String): String? =
         create(workerId) {
             val init = WorkerSettings.fromWire(settingsJson.toByteArray())
-            AnonRpcWorker.bundle(withDefaults(WorkerStart(bundle = init)).bundle!!, bundle(bundleBase64)!!)
+            AnonRpcWorker.bundle(WorkerStart(bundle = init).withAppRoots(context).bundle!!, bundle(bundleBase64)!!)
         }
 
     override fun createReplacing(workerId: Double, initJson: String, bundleBase64: String?): String? =
         create(workerId) {
             val init = ReplacingInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.replacing(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
+            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
         }
 
     override fun createPool(poolId: Double, initJson: String, bundleBase64: String?): String? =
         try {
             val init = PoolInit.fromWire(initJson.toByteArray())
             pools[poolId.toInt()] =
-                WorkerPool.fromWire(init.copy(start = withDefaults(init.start)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
+                WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
             null
         } catch (error: Throwable) {
             failure(error)
@@ -176,7 +176,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     override fun closePool(poolId: Double): String? {
         pools.remove(poolId.toInt())?.close()
-        failProviderRequests(poolId.toInt())
+        answerProviderRequests(poolId.toInt())
         return null
     }
 
@@ -189,26 +189,11 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         }
     }
 
-    override fun fetch(workerId: Double, callId: Double, headJson: String, bodyBase64: String?, promise: Promise) {
+    /** The library decodes and validates [requestJson], a `BufferedRequest`, and resolves with a `BufferedResponse`. */
+    override fun fetch(workerId: Double, callId: Double, requestJson: String, promise: Promise) {
         try {
             val worker = worker(workerId)
-            val head = RequestHead.fromWire(headJson.toByteArray())
-            val request = AnonRpcRequest(
-                url = head.url,
-                method = head.method ?: "GET",
-                headers = head.headers.orEmpty(),
-                body = bodyBase64?.let { AnonRpcRequest.Body.Bytes(Base64.decode(it, Base64.DEFAULT)) },
-            )
-            call(callId.toInt(), promise) {
-                worker.fetch(request, head.redirect ?: Redirect.FOLLOW).use { response ->
-                    BufferedResponse(
-                        status = response.status,
-                        headers = response.headers,
-                        url = response.url,
-                        body = Base64.encodeToString(response.body.bytes(), Base64.NO_WRAP),
-                    ).toWire().decodeToString()
-                }
-            }
+            call(callId.toInt(), promise) { worker.fetchBuffered(requestJson) }
         } catch (error: Throwable) {
             promise.fail(error)
         }
@@ -217,7 +202,16 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun acceptLog(workerId: Double, callId: Double, promise: Promise) {
         try {
             val worker = worker(workerId)
-            call(callId.toInt(), promise) { worker.acceptLog().toWire().decodeToString() }
+            call(callId.toInt(), promise) {
+                try {
+                    worker.acceptLog().toWire().decodeToString()
+                } catch (error: AnonRpcException) {
+                    // A closed worker's log is drained: forget the worker.
+                    val id = workerId.toInt()
+                    if (error.code == ErrorCode.CLOSED && closedWorkers.remove(id)) workers.remove(id)
+                    throw error
+                }
+            }
         } catch (error: Throwable) {
             promise.fail(error)
         }
@@ -228,17 +222,24 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     }
 
     override fun close(workerId: Double): String? {
-        workers[workerId.toInt()]?.close()
-        failProviderRequests(workerId.toInt())
+        val id = workerId.toInt()
+        workers[id]?.let {
+            closedWorkers.add(id)
+            it.close()
+        }
+        answerProviderRequests(id)
         return null
     }
 
-    /** Fail the provider requests of the worker or pool [id]. */
-    private fun failProviderRequests(id: Int) {
+    /**
+     * End the provider requests of the worker or pool [id], or of every one,
+     * whose relay would otherwise wait for JavaScript forever; the library
+     * has stopped waiting.
+     */
+    private fun answerProviderRequests(id: Int? = null) {
         providerRequests.entries.removeIf { (_, request) ->
             val (owner, response) = request
-            if (owner == id) response.complete(ProviderResponse.Error("worker closed").toWire().decodeToString())
-            owner == id
+            (id == null || owner == id).also { if (it) response.complete(CLOSED_RESPONSE) }
         }
     }
 
@@ -246,12 +247,16 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         providerRequests.remove(requestId.toInt())?.second?.complete(responseJson)
     }
 
-    /** Reads the specifier through the JavaScript provider of a worker, blocking a native thread. */
-    private inner class JavaScriptProvider(private val workerId: Int) : RpcProvider {
-        override fun request(method: String, params: String): String {
+    /**
+     * Reads the specifier through the JavaScript provider of a worker, relaying
+     * JavaScript's answer as it is, and blocking a native thread.
+     */
+    private inner class JavaScriptProvider(private val workerId: Int) : WireRpcProvider {
+        override fun respond(method: String, params: String): String {
             val requestId = nextRequest.getAndIncrement()
             val response = CompletableFuture<String>()
             providerRequests[requestId] = workerId to response
+            if (invalidated) providerRequests.remove(requestId)?.second?.complete(CLOSED_RESPONSE)
             emitProviderRequest(
                 Arguments.createMap().apply {
                     putInt("workerId", workerId)
@@ -260,21 +265,14 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
                     putString("params", params)
                 },
             )
-            val answer = try {
-                ProviderResponse.fromWire(response.get().toByteArray())
-            } catch (error: ExecutionException) {
-                throw AnonRpcException(ErrorCode.NETWORK_ERROR, error.cause?.message ?: "no result")
-            } catch (_: AnonRpcException) {
-                throw AnonRpcException(ErrorCode.NETWORK_ERROR, "invalid provider response")
-            }
-            return when (answer) {
-                is ProviderResponse.Result -> JSONArray().put(answer.value).toString().removePrefix("[").removeSuffix("]")
-                is ProviderResponse.Error -> throw AnonRpcException(ErrorCode.NETWORK_ERROR, answer.value)
-            }
+            return response.get()
         }
     }
 
     companion object {
         const val NAME = "AnonRpc"
+
+        /** The answer to a provider request whose worker has closed. */
+        private val CLOSED_RESPONSE = ProviderResponse.Error("worker closed").toWire().decodeToString()
     }
 }

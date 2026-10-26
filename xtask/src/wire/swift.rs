@@ -90,9 +90,9 @@ fn payload(union: &Union, form: Form) -> Option<String> {
         Form::Null | Form::Unit(_) => return None,
         Form::Bool => "Bool".into(),
         Form::String | Form::Text(_) => "String".into(),
-        Form::Number { .. } => "Double".into(),
+        Form::Number(_) => "Double".into(),
         Form::List => format!("[{name}]"),
-        Form::Bytes(_) => "Data".into(),
+        Form::Bytes(_) | Form::Buffer(_) => "Data".into(),
         Form::Entries(_) => format!("[(key: String, value: {name})]"),
         Form::Json(_) => "Any".into(),
     })
@@ -167,7 +167,7 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
                  self = .{}(number.boolValue)\n            return\n        }}\n",
                 variant.name
             )),
-            Form::Number { .. } => bare.push(format!(
+            Form::Number(_) => bare.push(format!(
                 "        if let number = json as? NSNumber, !Wire.isBool(number) {{\n            \
                  self = .{}(number.doubleValue)\n            return\n        }}\n",
                 variant.name
@@ -192,7 +192,7 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
                      throw Wire.invalid(\"{name}\")\n            }}\n            self = .{case}\n"
                 ),
             )),
-            Form::Bytes(tag) => Some((
+            Form::Bytes(tag) | Form::Buffer(tag) => Some((
                 tag,
                 format!("            self = .{case}(try Wire.bytes(content, \"{name}\"))\n"),
             )),
@@ -207,9 +207,7 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
                 format!("            self = .{case}(try Wire.string(content, \"{name}\"))\n"),
             )),
             Form::Json(tag) => Some((tag, format!("            self = .{case}(content)\n"))),
-            Form::Number {
-                non_finite: Some(tag),
-            } => Some((
+            Form::Number(tag) => Some((
                 tag,
                 format!("            self = .{case}(try Wire.nonFinite(content, \"{name}\"))\n"),
             )),
@@ -256,21 +254,15 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
         let line = match variant.form {
             Form::Null => format!("        case .{case}: return NSNull()"),
             Form::Bool | Form::String => format!("        case .{case}(let value): return value"),
-            Form::Number { non_finite: None } => format!(
+            Form::Number(tag) => format!(
                 "        case .{case}(let number):\n            \
-                 guard number.isFinite else {{ throw Wire.notFinite() }}\n            return number"
-            ),
-            Form::Number {
-                non_finite: Some(tag),
-            } => format!(
-                "        case .{case}(let number):\n            \
-                 return number.isFinite ? number : [\"{tag}\": Wire.nonFinite(number)]"
+                 return Wire.isPlain(number) ? number : [\"{tag}\": Wire.nonFinite(number)]"
             ),
             Form::List => format!(
                 "        case .{case}(let items): return {try_}items.map {{ {try_}$0.json() }}"
             ),
             Form::Unit(tag) => format!("        case .{case}: return [\"{tag}\": true]"),
-            Form::Bytes(tag) => format!(
+            Form::Bytes(tag) | Form::Buffer(tag) => format!(
                 "        case .{case}(let data): return [\"{tag}\": data.base64EncodedString()]"
             ),
             Form::Entries(tag) => format!(
@@ -295,6 +287,7 @@ fn field_type(ty: Ty) -> String {
         Ty::Bool => "Bool".into(),
         Ty::U16 => "UInt16".into(),
         Ty::U64 => "UInt64".into(),
+        Ty::F64 => "Double".into(),
         Ty::Json => "Any".into(),
         Ty::Pairs => "[(name: String, value: String)]".into(),
         Ty::List(name) => format!("[{name}]"),
@@ -308,6 +301,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::String => format!("try Wire.string({value}, \"{what}\")"),
         Ty::Bool => format!("try Wire.bool({value}, \"{what}\")"),
         Ty::U16 | Ty::U64 => format!("try Wire.integer({value}, \"{what}\")"),
+        Ty::F64 => format!("try Wire.number({value}, \"{what}\")"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("try Wire.pairs({value}, \"{what}\")"),
         Ty::List(name) => {
@@ -321,6 +315,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 fn encode(ty: Ty, value: &str, fallible: &HashSet<&str>) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
+        Ty::F64 => format!("try Wire.finite({value})"),
         Ty::Pairs => format!("Wire.pairs({value})"),
         Ty::List(name) => {
             let try_ = try_encode(fallible, name);
@@ -544,6 +539,16 @@ enum Wire {
         return value
     }
 
+    static func number(_ json: Any?, _ what: String) throws -> Double {
+        guard let number = json as? NSNumber, !isBool(number) else { throw invalid(what) }
+        return number.doubleValue
+    }
+
+    static func finite(_ number: Double) throws -> Double {
+        guard number.isFinite else { throw notFinite() }
+        return number
+    }
+
     static func list(_ json: Any?, _ what: String) throws -> [Any] {
         guard let items = json as? [Any] else { throw invalid(what) }
         return items
@@ -589,12 +594,18 @@ enum Wire {
         case "NaN": return .nan
         case "Infinity": return .infinity
         case "-Infinity": return -.infinity
+        case "-0": return -0.0
         default: throw invalid(what)
         }
     }
 
+    /// Whether JSON carries `number` as a number: it is finite and not -0.
+    static func isPlain(_ number: Double) -> Bool {
+        number.isFinite && !(number == 0 && number.sign == .minus)
+    }
+
     static func nonFinite(_ number: Double) -> String {
-        number.isNaN ? "NaN" : number > 0 ? "Infinity" : "-Infinity"
+        number.isNaN ? "NaN" : number == 0 ? "-0" : number > 0 ? "Infinity" : "-Infinity"
     }
 }
 "#;

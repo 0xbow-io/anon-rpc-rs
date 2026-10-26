@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
 import { clearBootCache } from "../src/host/boot-cache.js";
-import { fetchAndVerifyBundle, toHex } from "../src/host/specifier.js";
+import { fetchAndVerifyBundle, toHex } from "@0xbow/anon-rpc-rs-harness-core";
 import { fetchBundleOverKps } from "../src/host/kps-http.js";
 import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
 import { PortRpc } from "../src/protocol.js";
@@ -330,6 +330,7 @@ test("a resolver failure caused by close is not retried on the next resolver", a
     const run = fetchAndVerifyBundle(
       { workerHash: HASH, resolvers: ["https://a.example/w.js", "https://b.example/w.js"] },
       undefined,
+      [],
       ac.signal,
     );
     await settle();

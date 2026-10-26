@@ -20,7 +20,7 @@ pub const STALE: &str = "If `cargo xtask generate` on another host leaves it unc
      directory order: pin the crate's files in about.toml.";
 
 /// The cargo-about release the notices are rendered with.
-const CARGO_ABOUT: &str = "0.9.0";
+const CARGO_ABOUT: &str = "0.9.3";
 
 /// The crates whose builds the release packages.
 const CRATES: &[&str] = &["anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-specifier"];

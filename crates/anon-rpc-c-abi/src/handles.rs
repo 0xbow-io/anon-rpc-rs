@@ -11,7 +11,7 @@ use crate::{
     provider::Provider,
 };
 
-/// What a handle names.
+/// What a handle refers to.
 pub(crate) enum Object {
     Worker(AnonRpcWorker),
     /// A pool's group, which freeing its handle leaves open.
@@ -42,7 +42,7 @@ pub(crate) fn insert(object: Object) -> u64 {
     handle
 }
 
-/// What `handle` names, if `pick` accepts its kind.
+/// What `handle` refers to, if `pick` accepts its kind.
 pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
     lock(&TABLE)
         .objects
@@ -51,7 +51,8 @@ pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, F
         .ok_or(Failure::InvalidHandle)
 }
 
-/// Unregister `handle`, if `pick` accepts its kind, and return what it named.
+/// Unregister `handle`, if `pick` accepts its kind, and return what it
+/// referred to.
 pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
     let mut table = lock(&TABLE);
     let value = table

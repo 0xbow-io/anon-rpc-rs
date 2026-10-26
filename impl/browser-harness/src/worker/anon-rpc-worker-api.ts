@@ -20,8 +20,9 @@ import type {
   StorageKey,
   LogApi,
   LogArg,
+  PlainValue,
 } from "../spec-types.js";
-import { CallQueue } from "../host/call-queue.js";
+import { CallQueue } from "@0xbow/anon-rpc-rs-harness-core";
 import { PortRpc, abortError, serializeError } from "../protocol.js";
 import { isStreamRef, streamRelay, type StreamRef } from "../stream-relay.js";
 
@@ -42,11 +43,11 @@ type AcceptedCall = {
     body?: Uint8Array | StreamRef;
     redirect?: AnonRequestInit["redirect"];
     hasSignal?: boolean;
-    fields?: Record<string, unknown>;
+    forwarded?: { [key: string]: PlainValue };
   };
 };
 
-export function makeWorkerApi(rpc: PortRpc, config?: unknown): AnonRpcWorkerApi {
+export function makeWorkerApi(rpc: PortRpc, config?: PlainValue): AnonRpcWorkerApi {
   // AbortControllers for delivered calls; host emits "call-abort" when its
   // fetch caller aborts (the call's signal originates host-side). An abort can
   // race the acceptCall response across the port, so aborts for calls not yet
@@ -175,16 +176,17 @@ function makeFetchCall(
 ): FetchCall {
   let requestInit: AnonRequestInit | undefined;
   if (wireInit) {
-    // Worker-defined fields first (§9.3): a §9.1 member always keeps its
-    // own meaning.
-    const { hasSignal, body, fields, ...wire } = wireInit;
-    const rest: AnonRequestInit = { ...fields, ...wire };
+    // §9.1: forwarded entries sit beside the modeled fields, under their own
+    // keys (never a modeled one — the host excluded those). Spread defines
+    // properties, so a forwarded "__proto__" stays an own key.
+    const { hasSignal, body, forwarded, ...wire } = wireInit;
+    const rest: AnonRequestInit = { ...forwarded, ...wire };
     if (body !== undefined) rest.body = isStreamRef(body) ? streamRelay(rpc).readable(body) : body;
     requestInit = rest;
     if (hasSignal) {
       const ac = new AbortController();
       callAborts.set(callId, ac);
-      requestInit = { ...rest, signal: ac.signal };
+      requestInit = { ...requestInit, signal: ac.signal };
       // The host's abort may have crossed the port before this call arrived.
       if (preAborted.delete(callId)) ac.abort(new DOMException("aborted", "AbortError"));
     }

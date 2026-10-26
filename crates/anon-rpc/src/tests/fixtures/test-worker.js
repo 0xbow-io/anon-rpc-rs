@@ -25,6 +25,14 @@
     if (anonRpcWorker.config !== void 0) {
       resp.headers.push(["x-anon-rpc-config", JSON.stringify(anonRpcWorker.config)]);
     }
+    if (init?.anonOptions !== void 0) {
+      resp.headers.push(["x-anon-rpc-anon-options", JSON.stringify(init.anonOptions)]);
+    }
+    if (init?.custom !== void 0) {
+      const { bytes, ...rest } = init.custom;
+      const described = { ...rest, bytes: bytes instanceof Uint8Array ? `u8:${[...bytes].join(",")}` : typeof bytes };
+      resp.headers.push(["x-anon-rpc-custom", JSON.stringify(described)]);
+    }
     return resp;
   }
   async function bumpCallCount() {

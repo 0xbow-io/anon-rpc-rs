@@ -3,31 +3,33 @@
 anon-rpc makes your RPC requests anonymous by giving you an anonymized
 `fetch` function.
 
-The specific machinery needed for any particular anonymizing network runs
-inside a sandbox to reduce the risk for your users and make it easier to
+The client code for an anonymizing network, the worker, runs inside a
+sandbox. The sandbox reduces the risk to your users and makes it easier to
 switch networks.
 
 Your app sets up that sandbox and communicates with the worker inside it.
-You can implement that yourself, or use
-`@0xbow/anon-rpc-rs-browser-harness`, a library that runs inside your app.
-
-To implement the sandbox yourself, follow the [specification](../SPEC.md).
-To use the harness, read on.
+`@0xbow/anon-rpc-rs-browser-harness` is a library that does both inside your
+app, and this guide shows how to use it. To build the sandbox yourself,
+follow the [specification](../SPEC.md).
 
 ## Install
 
-The package is an asset of this repository's GitHub releases. The repository is private, so downloading it with [`gh`](https://cli.github.com/) needs an account with read access to it. Download it into `vendor/`:
+The package and the harness core it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.6 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz'
+gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.7.tgz'
+gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.7.tgz'
 ```
 
-Then depend on the tarball. npm, pnpm, Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`) and Bun all read the same entry:
+In your `package.json` file, depend on the package's tar file. Then resolve its harness core dependency to its tar file with the override field your package manager reads: `overrides` for npm and Bun (shown in the following example), `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`):
 
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.6.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.7.tgz"
+  },
+  "overrides": {
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.7.tgz"
   }
 }
 ```
@@ -65,7 +67,7 @@ const worker = new AnonRpcWorker({
   },
 });
 
-// Optional: fetch calls made before readiness are buffered, not dropped.
+// Optional: fetch calls made before readiness are buffered.
 // await worker.ready;
 
 // A standard fetch, routed through the sandboxed worker.
@@ -79,62 +81,77 @@ const { result } = await res.json();
 worker.close(); // tears down the sandbox
 ```
 
-The address above is the passthrough worker, which fulfills calls with an
-ordinary `fetch`. It exercises the sandbox and hash pinning without
-anonymizing anything. Every deployment we know of, and the config each one
-expects, is listed in
-[adopters.json5](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5);
-the [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) runs any of
-them.
+The sample's address is the passthrough worker, which fulfills calls with
+an ordinary `fetch`. It exercises the sandbox and hash pinning without
+anonymizing anything.
+[adopters.json5](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
+lists every known deployment and the config each one expects, and the
+[live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) runs any of them.
 
 <!--WORKER_PICKER:END-->
 
 `worker.fetch` is this-bound: pass it as a free function to anything that
 accepts a custom `fetch` or transport (a viem `custom` transport, an ethers
-`FetchRequest` `getUrlFunc`, or your own JSON-RPC wrapper).
+`FetchRequest` `getUrlFunc`, or a JSON-RPC wrapper you write).
+
+## Per-call options
+
+`anonOptions` carries options for the worker and is not part of the request
+to the destination:
+
+```ts
+await worker.fetch(url, { method: "POST", body, anonOptions: { isolationKey: accountId } });
+```
+
+`isolationKey` asks that calls under different keys not be linkable to one
+another, such as one key per account. Support varies by network, so check
+what yours does with the key before you rely on it. Any other key of the
+`init` argument of `fetch` also reaches the worker, as a plain value
+(SPEC §9.1, §9.4). If a value isn't plain, the `fetch` call rejects with a
+`TypeError`.
 
 ## What happens when you construct the worker
 
 1. The harness calls `workerHash()` and `workerResolvers()` on the specifier
    contract through your bootstrap provider.
 2. It fetches the worker bundle from the resolvers (`https:` URLs, or `kps:`
-   entries served over KPS itself) and **only executes bytes whose
-   `keccak256` equals the pinned hash**. Resolvers, CDNs, and mirrors are
-   untrusted; the hash is the identity.
+   entries served over KPS) and runs only bytes whose `keccak256` equals the
+   pinned hash. Resolvers, CDNs, and mirrors are untrusted; the hash is the
+   identity.
 3. The bundle runs in a Web Worker inside a sandboxed null-origin iframe. Its
    entire platform is a small capability API: inbound `fetch` calls, the KPS
    transport, storage scoped to this specifier address, and logging. It has no
    ambient access to your page.
 
-## The trust model, honestly
+## Trust model
 
 - **You are trusting the onchain hash**, that is, whoever controls the
-  specifier contract. The code itself is auditable: anyone can rebuild the
+  specifier contract. The code is auditable: anyone can rebuild the
   network's published bundle and check the hash.
 - **Your bootstrap provider is trusted for one read.** The `workerHash()`
   value arrives through it, and a lying bootstrap RPC could point you at
-  different code. Use the provider you already rely on. Note that this one
-  read is *not* anonymized (it happens before the worker exists); it
+  different code. Use the provider you already rely on. This one read is
+  *not* anonymized (it happens before the worker exists); it
   reveals only that you're reading a specifier contract.
-- **The sandbox reduces the worker's reach; it doesn't eliminate trust.**
-  The worker can't touch keys, cookies, or the DOM, and the pinned hash
-  rules out silent substitution. But it holds the same position as any RPC
-  endpoint: it sees every request routed through it (including signed
-  transactions before broadcast), and it produces the responses your
-  application acts on, so a malicious worker can observe, censor, or lie.
-  Choosing a network is still a trust decision; the sandbox narrows the
-  blast radius, and the hash makes what you're trusting auditable.
+- **The worker sees all traffic routed through it.** The sandbox stops it
+  from touching keys, cookies, or the DOM, and the pinned hash rules out
+  silent substitution. But the worker holds the same position as any RPC
+  endpoint. It sees every request, including signed transactions before
+  broadcast, and produces the responses your application acts on, so a
+  malicious worker can observe, censor, or lie. Choosing a network remains a
+  trust decision: the sandbox limits what the worker can reach, and the hash
+  makes the code you trust auditable.
 
 ## Errors and lifecycle
 
 `worker.ready` rejects, and all pending and future `fetch` calls fail, when
 the worker can't be started or has failed:
 
-- no resolver yielded bytes matching the pinned hash;
-- the worker crashed (uncaught errors are unrecoverable by design);
-- the worker **declined**: a worker can call `signalFailed({ code, message })`
-  (bad config, unreachable network, unsupported platform). The error reaching
-  you carries the network-defined `code`:
+- No resolver yielded bytes matching the pinned hash.
+- The worker crashed (uncaught errors are unrecoverable by design).
+- The worker *declined*: a worker can call `signalFailed({ code, message })`
+  (bad config, unreachable network, unsupported platform). The error that
+  reaches you carries the network-defined `code`:
 
 ```ts
 import { RpcError } from "@0xbow/anon-rpc-rs-browser-harness";
@@ -148,114 +165,117 @@ try {
 }
 ```
 
-Individual `fetch` calls reject with `RpcError` (carrying the worker's error
-`name` and `code`) or with standard `AbortError` when you abort through
-`init.signal`, the same contract as native `fetch`.
+Individual `fetch` calls reject with `RpcError`, which carries the worker's
+error `name` and `code`. A call you cancel through `init.signal` rejects
+with a standard `AbortError`, the same contract as the built-in `fetch`.
 
 Practical notes:
 
-- One `AnonRpcWorker` per network, long-lived; don't construct per request.
-- Calls made before `ready` resolves are buffered in order, so you can fire
-  immediately after construction.
-- `close()` fails anything in flight and releases the iframe and the worker. Create a
-  fresh instance to reconnect.
+- Keep one long-lived `AnonRpcWorker` per network and reuse it across
+  requests.
+- Calls made before `ready` resolves are buffered in order, so you can call
+  `fetch` right after construction.
+- `close()` fails anything in flight and releases the iframe and the worker.
+  To reconnect, create another instance.
 - The worker gets IndexedDB-backed storage namespaced to the specifier
   address (it persists across reloads); it can't read any other namespace.
 - To collect the worker's log entries, call `worker.acceptLog()` in a loop.
   From the first call, the harness stops echoing them to the console.
-- A specifier is read on the chain it is published on, which need not be
-  the chain your calls go to: Nox is published on Sepolia and carries
-  mainnet calls. Set `specifierChainId` (or build the init with
-  `knownWorkerInit`) and the harness checks `rpcProvider`'s `eth_chainId`
-  first, failing with a `SpecifierChainError` instead of reading the
-  address on the wrong chain. The native packages take the same
-  `specifierChainId` and fail `ready` with `protocol-error`.
+- The harness reads a specifier on the chain it's published on, which can
+  differ from the chain your calls go to. Nox, for example, is published on
+  Sepolia and carries mainnet calls. When you set `specifierChainId` (or
+  build the init with `knownWorkerInit`), the harness checks the
+  `eth_chainId` of `rpcProvider` before reading the address, and fails with
+  a `SpecifierChainError` on any other chain. The native packages take the
+  same `specifierChainId` and fail `ready` with `protocol-error`.
 - A specifier's owner can change the code it pins. To run only the bundle
-  you have reviewed, set `expectedWorkerHash` to its hash: the harness
-  compares it with `workerHash()` before fetching anything and fails with a
-  `WorkerHashMismatchError` (`protocol-error` in the native packages) when
-  they differ.
-- Workers of one specifier in one page share their boot: the chain check
-  and the specifier reads are made once per `rpcProvider` object, and the
-  verified bundle once per hash, for the life of the page. A failed read is
-  not kept. A worker started later sees a changed specifier only through a
-  new provider object or after a reload.
+  you have reviewed, set `expectedWorkerHash` to its hash. The harness
+  compares it with `workerHash()` before fetching anything, and when they
+  differ it fails with a `WorkerHashMismatchError` (`protocol-error` in the
+  native packages).
+- Workers of one specifier in one page share their boot. For the life of the
+  page, the harness runs the chain check and the specifier reads once per
+  `rpcProvider` object, and fetches and verifies the bundle once per hash. A
+  failed read is not kept. A worker started later sees a changed specifier
+  only through another provider object or after a reload.
 
 ## Networks and runtimes
 
-Each published worker, and where it runs. A worker runs where its bundle's
-needs are met; the harness does not adapt one to a runtime that lacks them.
+A worker runs only in a runtime that provides what its bundle needs; the
+harness doesn't adapt a bundle to a runtime. The published workers run as
+follows:
 
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti instead |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti |
 | Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
 
-Nym takes no required config. Two Nym behaviours need handling in your
-app:
+Nym runs with `config` left undefined. Your app must handle the following
+behaviors, some specific to Nym and some shared by every worker:
 
-- The first call to each new host is slow. It resolves the name, then opens
-  TCP and TLS across the mixnet, which took 16 to 35 s per host on Android
-  Chrome; a warm route answers in about a second. Timeouts of 5 or 10 s
-  aborted each of those cold calls, so allow for route setup in your
+- The first call to each host is slow. It resolves the name, then opens TCP
+  and TLS across the mixnet, which took 16 to 35 s per host on Android
+  Chrome. A warm route answers in about a second. Timeouts of 5 or 10 s
+  canceled each of those first calls, so allow for route setup in your
   timeouts while Nym is selected.
 - A worker keeps the gateway and exit it picks at boot, and it does not fail
   when that route stops carrying traffic. In 79 fresh boots on desktop
-  Chromium and Android Chrome, 7 drew a route that failed every call. A new
-  worker selects its route again, and `ReplacingWorker` starts one for you
-  (see
+  Chromium and Android Chrome, 7 drew a route that failed every call.
+  Another worker selects a route again, and `ReplacingWorker` starts one for
+  you (see
   [Replace a worker whose route fails](../impl/browser-harness/README.md#replace-a-worker-whose-route-fails)
   in the browser harness README).
-- Each worker is a separate client with its own memory, CPU, and route. On
-  an Android Chrome emulator each added 120 to 250 MB, and each Nym worker's
+- Each worker is a separate client with separate memory, CPU, and route. On
+  an Android Chrome emulator, each added 120 to 250 MB. Each Nym worker's
   cover traffic took about a quarter of the 4-vCPU device even when idle, so
-  four left no headroom for first calls. `WorkerPool` keeps one worker per
-  isolation group within a budget you set; for Nym on phones, start from a
-  `maxWorkers` of half `navigator.hardwareConcurrency` (at least 1) and an
-  `idleCloseMs` of 60 to 120 s (see
+  four workers left no headroom for first calls. `WorkerPool` keeps one
+  worker per isolation group within a budget you set. For Nym on phones,
+  start from a `maxWorkers` of half `navigator.hardwareConcurrency` (at
+  least 1) and an `idleCloseMs` of 60 to 120 s (see
   [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
-- A worker can keep identities apart inside itself when it defines an
-  isolation key: pass `isolationKey` in `fetch`'s `init` (SPEC §9.3), one key
-  per identity, such as an account or an operation with its receipt polls.
-  The native `tor()` worker reads it, and calls with different keys never
-  share a circuit or a connection. The tor-js bundle pinned today (0.4.3)
-  does not read it, so on the web keep each identity in its own group until
-  the pinned bundle does. A worker that does not define the key ignores it,
-  so pass it only to a worker whose bundle hash you require.
+- A worker that acts on an isolation key can keep identities apart inside
+  itself. Pass `anonOptions.isolationKey` in the `init` argument of `fetch`
+  (SPEC §9.3), one key per identity, such as an account or an operation with
+  its receipt polls. The native `tor()` worker reads it, and calls with
+  different keys never share a circuit or a connection. The tor-js bundle
+  that its specifier pins (0.4.3) does not read it, so on the web, keep each
+  identity in a separate worker or pool group. A worker that does not define
+  the key ignores it, so pass it only to a worker whose bundle hash you
+  require.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the
-page loaded while a worker boots and while a call waits for its response; a
-response body still streaming after that, and an idle worker, go with the
-page, and the worker boots again on next use (see
-[Firefox](../impl/browser-extension-harness/README.md#firefox) in the
-extension harness README).
+page loaded while a worker boots and while a call waits for its response.
+When Firefox suspends the page after that, it ends any response body still
+streaming and any idle worker, and the worker boots again on next use. For
+details, see [Firefox](../impl/browser-extension-harness/README.md#firefox)
+in the extension harness README.
 
-Native packages run bundles in a QuickJS sandbox with no `WebAssembly` and
-no `Worker`, so these workers fail `ready` there rather than running
-partially. `AnonRpcWorker.tor()` on a native platform is Arti, a separate
-native Tor client: it is not the tor-js worker, and no package substitutes
-it for a worker you selected by address.
+Native packages run bundles in a QuickJS sandbox that lacks `WebAssembly`
+and `Worker`, so these workers fail `ready` there and don't run. On
+a native platform, `AnonRpcWorker.tor()` runs Arti, a separate Tor client
+that is not the tor-js worker. No package substitutes it for a worker you
+selected by address.
 
 ## Native platforms
 
-Native apps get the same `AnonRpcWorker` from packages over the Rust crate
-[`anon-rpc`](../crates/anon-rpc/), which runs the hash-pinned worker bundle
-in an embedded sandbox, or sends requests over a native Tor client with
-`AnonRpcWorker.tor()`:
+The Rust crate [`anon-rpc`](../crates/anon-rpc/) runs the hash-pinned worker
+bundle in an embedded sandbox, or sends requests over a native Tor client
+with `AnonRpcWorker.tor()`. Native apps get the same `AnonRpcWorker` from
+packages over the crate:
 
 - [Swift](../packages/swift/) for iOS and macOS, and
   [Kotlin](../packages/kotlin/) for Android.
-- [React Native](../packages/react-native/), with the API above name for
-  name on iOS and Android and this harness itself on web.
+- [React Native](../packages/react-native/), with the same API, name for
+  name, on iOS and Android, and this harness on web.
 - [Flutter](../packages/flutter/), with a `package:http` client.
-- [Node](../packages/node/), with the API above name for name and streaming
+- [Node](../packages/node/), with matching API names and streaming
   bodies.
 
 Each package's README starts from the same passthrough specifier as the
-quick start above.
+[quick start](#quick-start).
 
 ## Try it
 
@@ -263,21 +283,19 @@ The [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) is this
 exact integration: paste a bootstrap RPC URL and a specifier address, and
 watch an ETH balance stream through the sandboxed worker.
 
-Shipped it? Add yourself to
+To list your wallet or app, add it to
 [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5)
-(open a pull request) and you'll appear on the
-[adopters page](../adopters.json5), alongside the
-networks you can reach.
+in a pull request. It then appears on the
+[adopters page](../adopters.json5), alongside the networks it can reach.
 
 ## Reference
 
-- [Specification](../SPEC.md):
-  normative behavior for everything above (§5 host API, §6 isolation, §12
-  errors).
-- [Adopters](../adopters.json5): the anonymizing
-  networks and reference workers live today, with the specifier address for
-  each and the chain it is published on.
-- [`@0xbow/anon-rpc-rs-browser-harness`](../impl/browser-harness/):
-  the harness package (README documents the full `WorkerInit`).
-- Networks: see [the network integration guide](integrate-network.md) for the
-  other side of this contract.
+- [Specification](../SPEC.md): normative behavior for everything in this
+  guide (§5 host API, §6 isolation, §12 errors).
+- [Adopters](../adopters.json5): the anonymizing networks and reference
+  workers, with the specifier address for each and the chain it is
+  published on.
+- [`@0xbow/anon-rpc-rs-browser-harness`](../impl/browser-harness/): the
+  harness package, whose README documents the full `WorkerInit`.
+- [Network integration guide](integrate-network.md): the other side of this
+  contract.

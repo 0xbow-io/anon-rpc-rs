@@ -42,7 +42,8 @@ fn kind(export: &CAbiExport) -> &'static str {
         | CallShape::SpecifierCreate
         | CallShape::BundleCreate
         | CallShape::StartCreate
-        | CallShape::Buffer => "",
+        | CallShape::Buffer
+        | CallShape::Check => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
         CallShape::ProviderOperation | CallShape::ProviderRespond => "provider",
         CallShape::Wait => "operation",
@@ -202,7 +203,7 @@ fn shape(export: &CAbiExport) -> Option<(String, String)> {
             format!("{handle}: Long"),
             format!("    return {symbol}((uint64_t){kind});\n"),
         ),
-        CallShape::Buffer => return None,
+        CallShape::Buffer | CallShape::Check => return None,
     })
 }
 
@@ -296,7 +297,9 @@ pub fn kotlin_native(header: &str) -> Result<String, String> {
          const val BODY_NONE = {body_none}\n    \
          const val BODY_BYTES = {body_bytes}\n    \
          const val BODY_STREAM = {body_stream}\n\n    \
-         init {{\n        System.loadLibrary(\"anon_rpc_jni\")\n    }}\n\n"
+         init {{\n        System.loadLibrary(\"anon_rpc_jni\")\n        \
+         check(abiVersion() == ABI_VERSION) {{ \"the anon-rpc native library does not match this package; rebuild it\" }}\n    \
+         }}\n\n"
     );
     for export in c_abi_exports() {
         let Some((kotlin, _)) = shape(export) else {

@@ -1,11 +1,11 @@
-//! The C ABI of `anon-rpc`: `AnonRpcWorker` and `WorkerPool` for Swift, Kotlin and any other
-//! caller that can link a C library.
+//! The C ABI of `anon-rpc`: `AnonRpcWorker` and `WorkerPool` for Swift,
+//! Kotlin and any other caller that can link a C library.
 //!
 //! The header `include/anon_rpc.h` is generated from this crate by
 //! `cargo xtask generate`; [`c_abi_exports`] lists every export it declares.
-//! Metadata crosses the boundary as JSON and bodies as bytes, every handle
-//! is an opaque `u64`, and nothing calls back into the caller: a caller
-//! waits for an operation with a blocking call, on a thread of its own.
+//! Metadata crosses the boundary as JSON and bodies as bytes, and every
+//! handle is an opaque `u64`. Nothing calls back into the caller: a caller
+//! waits for an operation with a blocking call on a dedicated thread.
 
 mod abi;
 mod error;

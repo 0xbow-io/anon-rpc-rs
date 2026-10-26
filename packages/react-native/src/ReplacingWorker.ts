@@ -3,60 +3,23 @@
 
 import native from "./NativeAnonRpc";
 import {
+  create,
   created,
   fetchThrough,
   forgetProvider,
+  nativeStart,
   nextNativeId,
   rpcError,
-  serveProvider,
-  startParts,
-  type RpcProvider,
-  type WorkerStart,
 } from "./AnonRpcWorker";
+import type { AnonFetch } from "./plain-values";
+import {
+  poolInit,
+  replacingInit,
+  type ReplacingWorkerOptions,
+  type WorkerGroup,
+  type WorkerPoolOptions,
+} from "./start";
 import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g";
-
-export type ReplacingWorkerOptions = {
-  /** How each worker starts. */
-  start: WorkerStart;
-  /**
-   * How long a call may wait for its response head once the worker is ready.
-   * A call still waiting then fails with code `timeout` and counts against
-   * the route. Without it, a route that hangs is never replaced.
-   */
-  callTimeoutMs?: number;
-  /** How long starting a worker and its `ready` together may take. */
-  readyTimeoutMs?: number;
-};
-
-export type WorkerPoolOptions = ReplacingWorkerOptions & {
-  /** The most workers alive at once, over every group and every spare. */
-  maxWorkers: number;
-  /** How many workers to keep started for groups that have none. Defaults to 0. */
-  spare?: number;
-  /** How long a group's worker may go with no call pending before it closes. */
-  idleCloseMs?: number;
-};
-
-/** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
-export type WorkerGroup = {
-  /** A standard `fetch`, bound so that it works as a free function. */
-  readonly fetch: typeof fetch;
-  /** Start the group's worker without a call, and settle when it is ready. */
-  ready(): Promise<void>;
-  /** Close the group's worker and free its place; later calls fail with code `closed`. */
-  close(): void;
-};
-
-/** Create native worker or pool `id`, serving `provider` to it; the creation's failure is thrown. */
-function create(id: number, provider: RpcProvider | undefined, make: () => string | null): void {
-  if (provider) serveProvider(id, provider);
-  try {
-    created(make());
-  } catch (error) {
-    forgetProvider(id);
-    throw error;
-  }
-}
 
 /** Wait for native worker `id` to be ready. */
 async function ready(id: number): Promise<void> {
@@ -68,16 +31,14 @@ async function ready(id: number): Promise<void> {
 /** A `fetch` over a worker it starts on first use and replaces when the worker's route stops carrying calls. */
 export class ReplacingWorker {
   /** A standard `fetch`, bound so that it works as a free function. */
-  readonly fetch: typeof fetch;
+  readonly fetch: AnonFetch;
 
   #id = nextNativeId();
 
   constructor(options: ReplacingWorkerOptions) {
-    const [start, bundle, provider] = startParts(options.start);
-    const init = JSON.stringify(
-      encodeReplacingInit({ start, call_timeout_ms: options.callTimeoutMs, ready_timeout_ms: options.readyTimeoutMs }),
-    );
-    create(this.#id, provider, () => native.createReplacing(this.#id, init, bundle));
+    const [start, bundle, provider] = nativeStart(options.start);
+    const init = JSON.stringify(encodeReplacingInit(replacingInit(start, options)));
+    create(this.#id, provider, (id) => native.createReplacing(id, init, bundle));
     this.fetch = (input, init) => fetchThrough(this.#id, input, init);
   }
 
@@ -104,18 +65,9 @@ export class WorkerPool {
   #groups = new Map<string, WorkerGroup>();
 
   constructor(options: WorkerPoolOptions) {
-    const [start, bundle, provider] = startParts(options.start);
-    const init = JSON.stringify(
-      encodePoolInit({
-        start,
-        max_workers: options.maxWorkers,
-        spare: options.spare,
-        idle_close_ms: options.idleCloseMs,
-        call_timeout_ms: options.callTimeoutMs,
-        ready_timeout_ms: options.readyTimeoutMs,
-      }),
-    );
-    create(this.#id, provider, () => native.createPool(this.#id, init, bundle));
+    const [start, bundle, provider] = nativeStart(options.start);
+    const init = JSON.stringify(encodePoolInit(poolInit(start, options)));
+    create(this.#id, provider, (id) => native.createPool(id, init, bundle));
   }
 
   /**

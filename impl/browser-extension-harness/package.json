@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
-  "version": "0.4.0-alpha.6",
+  "version": "0.4.0-alpha.7",
   "description": "anon-rpc harness for MV3 browser extensions (Chromium and Firefox): runs a hash-pinned anon-client worker in a null-origin sandboxed page, hosted by an offscreen document on Chromium and by the background page on Firefox, and exposes an anonymized fetch to the extension's background.",
   "license": "MIT",
   "type": "module",
@@ -56,17 +56,18 @@
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node check-spec-version.mjs && node test/run.mjs",
+    "test": "node ../test/check-spec-version.mjs . && node test/run.mjs",
     "test:live": "node test/live-firefox.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "0.4.0-alpha.6"
+    "@0xbow/anon-rpc-rs-harness-core": "0.4.0-alpha.7",
+    "@0xbow/anon-rpc-rs-browser-harness": "0.4.0-alpha.7"
   },
   "devDependencies": {
     "@noble/hashes": "^2.4.0",
     "esbuild": "^0.28.0",
-    "playwright": "^1.48.0",
+    "playwright": "^1.64.1",
     "typescript": "^7.0.2"
   }
 }

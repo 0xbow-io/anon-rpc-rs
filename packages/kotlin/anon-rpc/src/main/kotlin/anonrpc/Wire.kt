@@ -82,17 +82,20 @@ fun LogLevel.Companion.fromWire(bytes: ByteArray): LogLevel = fromJson(Wire.pars
 fun LogLevel.toWire(): ByteArray = Wire.render(toJson())
 
 /**
- * A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
- * worker host supports.
+ * A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+ * fetch-init entry.
  */
 sealed interface AnonRpcValue {
+    /** `undefined`. */
+    data object Undefined : AnonRpcValue
+
     /** `null`. */
     data object Null : AnonRpcValue
 
     /** A boolean. */
     data class Bool(val value: Boolean) : AnonRpcValue
 
-    /** A finite number; a non-finite one is `unsupported`. */
+    /** A number, delivered exactly: `NaN`, the infinities and `-0` included. */
     data class Number(val value: Double) : AnonRpcValue
 
     /** A string. */
@@ -105,6 +108,15 @@ sealed interface AnonRpcValue {
         override fun hashCode() = value.contentHashCode()
 
         override fun toString() = "Bytes(${value.size} bytes)"
+    }
+
+    /** Bytes, delivered as an `ArrayBuffer`. */
+    class ArrayBuffer(val value: ByteArray) : AnonRpcValue {
+        override fun equals(other: Any?) = other is ArrayBuffer && value.contentEquals(other.value)
+
+        override fun hashCode() = value.contentHashCode()
+
+        override fun toString() = "ArrayBuffer(${value.size} bytes)"
     }
 
     /** An array. */
@@ -126,7 +138,10 @@ fun AnonRpcValue.Companion.fromJson(json: Any?): AnonRpcValue = when (json) {
     is JSONObject -> {
         val (tag, content) = Wire.tag(json, "AnonRpcValue")
         when (tag) {
+            "undefined" -> AnonRpcValue.Undefined.also { Wire.unit(content, "AnonRpcValue") }
+            "number" -> AnonRpcValue.Number(Wire.nonFinite(content, "AnonRpcValue"))
             "bytes" -> AnonRpcValue.Bytes(Wire.bytes(content, "AnonRpcValue"))
+            "arrayBuffer" -> AnonRpcValue.ArrayBuffer(Wire.bytes(content, "AnonRpcValue"))
             "map" -> AnonRpcValue.Map(Wire.entries(content, "AnonRpcValue") { fromJson(it) })
             else -> throw Wire.invalid("AnonRpcValue")
         }
@@ -136,11 +151,13 @@ fun AnonRpcValue.Companion.fromJson(json: Any?): AnonRpcValue = when (json) {
 
 @AnonRpcWireApi
 fun AnonRpcValue.toJson(): Any = when (this) {
+    AnonRpcValue.Undefined -> JSONObject().put("undefined", true)
     AnonRpcValue.Null -> JSONObject.NULL
     is AnonRpcValue.Bool -> value
-    is AnonRpcValue.Number -> if (value.isFinite()) value else throw Wire.notFinite()
+    is AnonRpcValue.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is AnonRpcValue.Text -> value
     is AnonRpcValue.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
+    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", value.toByteString().base64())
     is AnonRpcValue.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is AnonRpcValue.Map -> JSONObject().put("map", Wire.entries(entries) { it.toJson() })
 }
@@ -152,8 +169,8 @@ fun AnonRpcValue.Companion.fromWire(bytes: ByteArray): AnonRpcValue = fromJson(W
 fun AnonRpcValue.toWire(): ByteArray = Wire.render(toJson())
 
 /**
- * One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
- * own, and may contain request content.
+ * One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+ * so they can contain request content.
  */
 sealed interface LogArg {
     /** A string. */
@@ -212,7 +229,7 @@ fun LogArg.Companion.fromJson(json: Any?): LogArg = when (json) {
 @AnonRpcWireApi
 fun LogArg.toJson(): Any = when (this) {
     is LogArg.Text -> value
-    is LogArg.Number -> if (value.isFinite()) value else JSONObject().put("number", Wire.nonFinite(value))
+    is LogArg.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is LogArg.Bool -> value
     LogArg.Null -> JSONObject.NULL
     LogArg.Undefined -> JSONObject().put("undefined", true)
@@ -262,25 +279,37 @@ fun LogEntry.toWire(): ByteArray = Wire.render(toJson())
 @AnonRpcWireApi
 data class TorInit(
     /**
-     * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-     * data directory.
+     * Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under
+     * `data_root`.
      */
     val stateDir: String? = null,
     /**
-     * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-     * platform cache directory.
+     * Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+     * `cache_root`.
      */
     val cacheDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+     * directory when absent.
+     */
+    val cacheRoot: String? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun TorInit.Companion.fromJson(json: Any?): TorInit {
-    val o = Wire.obj(json, "TorInit", setOf("state_dir", "cache_dir"))
+    val o = Wire.obj(json, "TorInit", setOf("state_dir", "cache_dir", "data_root", "cache_root"))
     return TorInit(
         stateDir = Wire.present(o, "state_dir")?.let { Wire.string(it, "TorInit") },
         cacheDir = Wire.present(o, "cache_dir")?.let { Wire.string(it, "TorInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "TorInit") },
+        cacheRoot = Wire.present(o, "cache_root")?.let { Wire.string(it, "TorInit") },
     )
 }
 
@@ -288,6 +317,8 @@ fun TorInit.Companion.fromJson(json: Any?): TorInit {
 fun TorInit.toJson(): JSONObject = JSONObject().also { o ->
     stateDir?.let { o.put("state_dir", it) }
     cacheDir?.let { o.put("cache_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
+    cacheRoot?.let { o.put("cache_root", it) }
 }
 
 @AnonRpcWireApi
@@ -303,11 +334,17 @@ data class WorkerSettings(
     val config: AnonRpcValue? = null,
     /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
-     * `anon-rpc/worker-storage` in the platform data directory.
+     * `anon-rpc/worker-storage` under `data_root`.
      */
     val storageDir: String? = null,
     /**
-     * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+     * absent.
      */
     val allowPrivateNetworks: Boolean? = null,
 ) {
@@ -316,10 +353,11 @@ data class WorkerSettings(
 
 @AnonRpcWireApi
 fun WorkerSettings.Companion.fromJson(json: Any?): WorkerSettings {
-    val o = Wire.obj(json, "WorkerSettings", setOf("config", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "WorkerSettings", setOf("config", "storage_dir", "data_root", "allow_private_networks"))
     return WorkerSettings(
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "WorkerSettings") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "WorkerSettings") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "WorkerSettings") },
     )
 }
@@ -328,6 +366,7 @@ fun WorkerSettings.Companion.fromJson(json: Any?): WorkerSettings {
 fun WorkerSettings.toJson(): JSONObject = JSONObject().also { o ->
     config?.let { o.put("config", it.toJson()) }
     storageDir?.let { o.put("storage_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }
 
@@ -358,11 +397,17 @@ data class SpecifierInit(
     val expectedWorkerHash: String? = null,
     /**
      * The directory the worker's storage lives in, scoped within it to the worker; by default
-     * `anon-rpc/worker-storage` in the platform data directory.
+     * `anon-rpc/worker-storage` under `data_root`.
      */
     val storageDir: String? = null,
     /**
-     * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
+     * when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+     * absent.
      */
     val allowPrivateNetworks: Boolean? = null,
 ) {
@@ -371,13 +416,14 @@ data class SpecifierInit(
 
 @AnonRpcWireApi
 fun SpecifierInit.Companion.fromJson(json: Any?): SpecifierInit {
-    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"))
+    val o = Wire.obj(json, "SpecifierInit", setOf("address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"))
     return SpecifierInit(
         address = Wire.string(Wire.required(o, "address", "SpecifierInit"), "SpecifierInit"),
         config = if (o.has("config")) AnonRpcValue.fromJson(o.get("config")) else null,
         specifierChainId = Wire.present(o, "specifier_chain_id")?.let { Wire.integer(it, "SpecifierInit", Wire.MAX_SAFE_INTEGER) },
         expectedWorkerHash = Wire.present(o, "expected_worker_hash")?.let { Wire.string(it, "SpecifierInit") },
         storageDir = Wire.present(o, "storage_dir")?.let { Wire.string(it, "SpecifierInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "SpecifierInit") },
         allowPrivateNetworks = Wire.present(o, "allow_private_networks")?.let { Wire.bool(it, "SpecifierInit") },
     )
 }
@@ -389,6 +435,7 @@ fun SpecifierInit.toJson(): JSONObject = JSONObject().also { o ->
     specifierChainId?.let { o.put("specifier_chain_id", it) }
     expectedWorkerHash?.let { o.put("expected_worker_hash", it) }
     storageDir?.let { o.put("storage_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
     allowPrivateNetworks?.let { o.put("allow_private_networks", it) }
 }
 
@@ -449,15 +496,17 @@ data class ReplacingInit(
     /** How each worker starts. */
     val start: WorkerStart,
     /**
-     * Milliseconds a call may wait for its response head once the worker is ready; a call still
-     * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+     * Milliseconds, fractions included, a call can wait for its response head once the worker is
+     * ready; a call still waiting then fails with `timeout` and counts against the route. No
+     * deadline when absent; a negative value fails with `unsupported`.
      */
-    val callTimeoutMs: Long? = null,
+    val callTimeoutMs: Double? = null,
     /**
-     * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-     * and the calls waiting on it fail with `timeout`. No deadline when absent.
+     * Milliseconds, fractions included, starting a worker and its `ready` together can take before
+     * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+     * absent; a negative value fails with `unsupported`.
      */
-    val readyTimeoutMs: Long? = null,
+    val readyTimeoutMs: Double? = null,
 ) {
     companion object
 }
@@ -467,16 +516,16 @@ fun ReplacingInit.Companion.fromJson(json: Any?): ReplacingInit {
     val o = Wire.obj(json, "ReplacingInit", setOf("start", "call_timeout_ms", "ready_timeout_ms"))
     return ReplacingInit(
         start = WorkerStart.fromJson(Wire.required(o, "start", "ReplacingInit")),
-        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.integer(it, "ReplacingInit", Wire.MAX_SAFE_INTEGER) },
-        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.integer(it, "ReplacingInit", Wire.MAX_SAFE_INTEGER) },
+        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.number(it, "ReplacingInit") },
+        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.number(it, "ReplacingInit") },
     )
 }
 
 @AnonRpcWireApi
 fun ReplacingInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("start", start.toJson())
-    callTimeoutMs?.let { o.put("call_timeout_ms", it) }
-    readyTimeoutMs?.let { o.put("ready_timeout_ms", it) }
+    callTimeoutMs?.let { o.put("call_timeout_ms", Wire.finite(it)) }
+    readyTimeoutMs?.let { o.put("ready_timeout_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -490,28 +539,33 @@ fun ReplacingInit.toWire(): ByteArray = Wire.render(toJson())
 data class PoolInit(
     /** How each worker starts. */
     val start: WorkerStart,
-    /** The most workers alive at once, over every group and every spare; at least 1. */
-    val maxWorkers: Long,
     /**
-     * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-     * absent.
+     * The most workers alive at once, over every group and every spare: a whole number, at least 1,
+     * or the call fails with `unsupported`.
      */
-    val spare: Long? = null,
+    val maxWorkers: Double,
     /**
-     * Milliseconds a group's worker may go with no call pending before it closes; never when
-     * absent.
+     * How many workers to keep started for groups that have none: a whole number from 0 to
+     * `max_workers`, or the call fails with `unsupported`; 0 when absent.
      */
-    val idleCloseMs: Long? = null,
+    val spare: Double? = null,
     /**
-     * Milliseconds a call may wait for its response head once the worker is ready; a call still
-     * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+     * Milliseconds, fractions included, a group's worker can go with no call pending before it
+     * closes; no deadline when absent. A negative value fails with `unsupported`.
      */
-    val callTimeoutMs: Long? = null,
+    val idleCloseMs: Double? = null,
     /**
-     * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-     * and the calls waiting on it fail with `timeout`. No deadline when absent.
+     * Milliseconds, fractions included, a call can wait for its response head once the worker is
+     * ready; a call still waiting then fails with `timeout` and counts against the route. No
+     * deadline when absent; a negative value fails with `unsupported`.
      */
-    val readyTimeoutMs: Long? = null,
+    val callTimeoutMs: Double? = null,
+    /**
+     * Milliseconds, fractions included, starting a worker and its `ready` together can take before
+     * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+     * absent; a negative value fails with `unsupported`.
+     */
+    val readyTimeoutMs: Double? = null,
 ) {
     companion object
 }
@@ -521,22 +575,22 @@ fun PoolInit.Companion.fromJson(json: Any?): PoolInit {
     val o = Wire.obj(json, "PoolInit", setOf("start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"))
     return PoolInit(
         start = WorkerStart.fromJson(Wire.required(o, "start", "PoolInit")),
-        maxWorkers = Wire.integer(Wire.required(o, "max_workers", "PoolInit"), "PoolInit", Wire.MAX_SAFE_INTEGER),
-        spare = Wire.present(o, "spare")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
+        maxWorkers = Wire.number(Wire.required(o, "max_workers", "PoolInit"), "PoolInit"),
+        spare = Wire.present(o, "spare")?.let { Wire.number(it, "PoolInit") },
+        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.number(it, "PoolInit") },
+        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.number(it, "PoolInit") },
+        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.number(it, "PoolInit") },
     )
 }
 
 @AnonRpcWireApi
 fun PoolInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("start", start.toJson())
-    o.put("max_workers", maxWorkers)
-    spare?.let { o.put("spare", it) }
-    idleCloseMs?.let { o.put("idle_close_ms", it) }
-    callTimeoutMs?.let { o.put("call_timeout_ms", it) }
-    readyTimeoutMs?.let { o.put("ready_timeout_ms", it) }
+    o.put("max_workers", Wire.finite(maxWorkers))
+    spare?.let { o.put("spare", Wire.finite(it)) }
+    idleCloseMs?.let { o.put("idle_close_ms", Wire.finite(it)) }
+    callTimeoutMs?.let { o.put("call_timeout_ms", Wire.finite(it)) }
+    readyTimeoutMs?.let { o.put("ready_timeout_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -548,10 +602,13 @@ fun PoolInit.toWire(): ByteArray = Wire.render(toJson())
 /** The isolation group `anon_rpc_pool_group` returns. */
 @AnonRpcWireApi
 data class PoolGroup(
-    /** The group's name; one key names one group until it closes. */
+    /** The group's name; one key identifies one group until it closes. */
     val key: String,
-    /** The pool's `idle_close_ms` in its place, for a group this call makes. */
-    val idleCloseMs: Long? = null,
+    /**
+     * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
+     * is.
+     */
+    val idleCloseMs: Double? = null,
 ) {
     companion object
 }
@@ -561,14 +618,14 @@ fun PoolGroup.Companion.fromJson(json: Any?): PoolGroup {
     val o = Wire.obj(json, "PoolGroup", setOf("key", "idle_close_ms"))
     return PoolGroup(
         key = Wire.string(Wire.required(o, "key", "PoolGroup"), "PoolGroup"),
-        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.integer(it, "PoolGroup", Wire.MAX_SAFE_INTEGER) },
+        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.number(it, "PoolGroup") },
     )
 }
 
 @AnonRpcWireApi
 fun PoolGroup.toJson(): JSONObject = JSONObject().also { o ->
     o.put("key", key)
-    idleCloseMs?.let { o.put("idle_close_ms", it) }
+    idleCloseMs?.let { o.put("idle_close_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -580,7 +637,11 @@ fun PoolGroup.toWire(): ByteArray = Wire.render(toJson())
 /** A request without its body. */
 @AnonRpcWireApi
 data class RequestHead(
-    /** The request method; `GET` when absent. */
+    /**
+     * The request method; `GET` when absent. A method the Fetch standard normalizes becomes
+     * uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter
+     * case.
+     */
     val method: String? = null,
     /** The request URL. */
     val url: String,
@@ -589,8 +650,8 @@ data class RequestHead(
     /** The redirect mode; `follow` when absent. */
     val redirect: Redirect? = null,
     /**
-     * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
-     * `requestInit`; none when absent.
+     * The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered
+     * to a worker bundle as members of its `requestInit`; none when absent.
      */
     val fields: AnonRpcValue? = null,
 ) {
@@ -631,8 +692,11 @@ data class ResponseHead(
     val status: Int,
     /** The header fields in the order the server sent them, with repeats kept apart. */
     val headers: List<Pair<String, String>>,
-    /** The URL the response came from, after any followed redirects. */
-    val url: String? = null,
+    /**
+     * The URL the response came from, after any followed redirects; the request's URL when none was
+     * followed.
+     */
+    val url: String,
     /** The response body's handle, which the caller frees. */
     val body: Long,
 ) {
@@ -645,7 +709,7 @@ fun ResponseHead.Companion.fromJson(json: Any?): ResponseHead {
     return ResponseHead(
         status = Wire.integer(Wire.required(o, "status", "ResponseHead"), "ResponseHead", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "ResponseHead"), "ResponseHead"),
-        url = Wire.present(o, "url")?.let { Wire.string(it, "ResponseHead") },
+        url = Wire.string(Wire.required(o, "url", "ResponseHead"), "ResponseHead"),
         body = Wire.integer(Wire.required(o, "body", "ResponseHead"), "ResponseHead", Wire.MAX_SAFE_INTEGER),
     )
 }
@@ -654,7 +718,7 @@ fun ResponseHead.Companion.fromJson(json: Any?): ResponseHead {
 fun ResponseHead.toJson(): JSONObject = JSONObject().also { o ->
     o.put("status", status)
     o.put("headers", Wire.pairs(headers))
-    o.put("url", url ?: JSONObject.NULL)
+    o.put("url", url)
     o.put("body", body)
 }
 
@@ -664,6 +728,38 @@ fun ResponseHead.Companion.fromWire(bytes: ByteArray): ResponseHead = fromJson(W
 @AnonRpcWireApi
 fun ResponseHead.toWire(): ByteArray = Wire.render(toJson())
 
+/** A whole request, as the React Native module hands it over from JavaScript. */
+@AnonRpcWireApi
+data class BufferedRequest(
+    /** The request without its body. */
+    val head: RequestHead,
+    /** The whole body, in base64; none when absent. */
+    val body: String? = null,
+) {
+    companion object
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
+    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body"))
+    return BufferedRequest(
+        head = RequestHead.fromJson(Wire.required(o, "head", "BufferedRequest")),
+        body = Wire.present(o, "body")?.let { Wire.string(it, "BufferedRequest") },
+    )
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.toJson(): JSONObject = JSONObject().also { o ->
+    o.put("head", head.toJson())
+    body?.let { o.put("body", it) }
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.Companion.fromWire(bytes: ByteArray): BufferedRequest = fromJson(Wire.parse(bytes, "BufferedRequest"))
+
+@AnonRpcWireApi
+fun BufferedRequest.toWire(): ByteArray = Wire.render(toJson())
+
 /** A whole response, as the React Native module hands it to JavaScript. */
 @AnonRpcWireApi
 data class BufferedResponse(
@@ -671,8 +767,11 @@ data class BufferedResponse(
     val status: Int,
     /** The header fields in the order the server sent them, with repeats kept apart. */
     val headers: List<Pair<String, String>>,
-    /** The URL the response came from, after any followed redirects. */
-    val url: String? = null,
+    /**
+     * The URL the response came from, after any followed redirects; the request's URL when none was
+     * followed.
+     */
+    val url: String,
     /** The whole body, in base64. */
     val body: String,
 ) {
@@ -685,7 +784,7 @@ fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
     return BufferedResponse(
         status = Wire.integer(Wire.required(o, "status", "BufferedResponse"), "BufferedResponse", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "BufferedResponse"), "BufferedResponse"),
-        url = Wire.present(o, "url")?.let { Wire.string(it, "BufferedResponse") },
+        url = Wire.string(Wire.required(o, "url", "BufferedResponse"), "BufferedResponse"),
         body = Wire.string(Wire.required(o, "body", "BufferedResponse"), "BufferedResponse"),
     )
 }
@@ -694,7 +793,7 @@ fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
 fun BufferedResponse.toJson(): JSONObject = JSONObject().also { o ->
     o.put("status", status)
     o.put("headers", Wire.pairs(headers))
-    o.put("url", url ?: JSONObject.NULL)
+    o.put("url", url)
     o.put("body", body)
 }
 
@@ -922,6 +1021,10 @@ internal object Wire {
         return number.toLong()
     }
 
+    fun number(json: Any?, what: String): Double = (json as? Number)?.toDouble() ?: throw invalid(what)
+
+    fun finite(number: Double): Double = if (number.isFinite()) number else throw notFinite()
+
     fun list(json: Any?, what: String): List<Any?> {
         val array = json as? JSONArray ?: throw invalid(what)
         return List(array.length()) { array.get(it) }
@@ -966,11 +1069,16 @@ internal object Wire {
         "NaN" -> Double.NaN
         "Infinity" -> Double.POSITIVE_INFINITY
         "-Infinity" -> Double.NEGATIVE_INFINITY
+        "-0" -> -0.0
         else -> throw invalid(what)
     }
 
+    /** Whether JSON carries [number] as a number: it is finite and not -0. */
+    fun isPlain(number: Double) = number.isFinite() && !(number == 0.0 && 1.0 / number < 0)
+
     fun nonFinite(number: Double): String = when {
         number.isNaN() -> "NaN"
+        number == 0.0 -> "-0"
         number > 0 -> "Infinity"
         else -> "-Infinity"
     }
@@ -995,6 +1103,7 @@ internal fun Wire.roundTrip(name: String, json: Any?): Any = when (name) {
     "PoolGroup" -> PoolGroup.fromJson(json).toJson()
     "RequestHead" -> RequestHead.fromJson(json).toJson()
     "ResponseHead" -> ResponseHead.fromJson(json).toJson()
+    "BufferedRequest" -> BufferedRequest.fromJson(json).toJson()
     "BufferedResponse" -> BufferedResponse.fromJson(json).toJson()
     "ProviderRequest" -> ProviderRequest.fromJson(json).toJson()
     "ProviderResponse" -> ProviderResponse.fromJson(json).toJson()

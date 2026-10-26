@@ -3,8 +3,11 @@
 // provider against a local JSON-RPC server.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:anon_rpc_rs/anon_rpc_rs.dart';
+import 'package:anon_rpc_rs/src/bindings.g.dart';
+import 'package:anon_rpc_rs/src/native.dart';
 import 'package:anon_rpc_rs/src/wire.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +26,19 @@ bool same(Object? a, Object? b) => switch ((a, b)) {
 List<(String, String)> pairs(Object? json) => [for (final pair in json as List) (pair[0] as String, pair[1] as String)];
 
 void main() {
+  test('a failure that does not parse is reported by its status', () {
+    for (final json in [null, Uint8List(0), utf8.encode('{"code":')]) {
+      expect(
+        () => check(ANON_RPC_STATUS_TIMEOUT, json),
+        throwsA(
+          isA<AnonRpcException>()
+              .having((error) => error.code, 'code', ErrorCode.timeout)
+              .having((error) => error.message, 'message', 'anon-rpc status 4'),
+        ),
+      );
+    }
+  });
+
   test('the codecs pass the conformance cases', () {
     final types = (jsonDecode(utf8.decode(conformance())) as Map)['types'] as Map<String, Object?>;
     for (final MapEntry(key: name, value: cases) in types.entries) {

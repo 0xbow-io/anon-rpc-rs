@@ -33,8 +33,8 @@ jest.mock("../src/NativeAnonRpc", () => ({
     poolGroup: (...args: unknown[]) => mockNative.record("poolGroup", ...args),
     closePool: (...args: unknown[]) => mockNative.record("closePool", ...args),
     ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
-    fetch: (workerId: number, callId: number, head: string, body: string | null) => {
-      mockNative.record("fetch", workerId, callId, head, body);
+    fetch: (workerId: number, callId: number, request: string) => {
+      mockNative.record("fetch", workerId, callId, request);
       return mockNative.hold(callId);
     },
     acceptLog: (workerId: number, callId: number) => {
@@ -78,14 +78,15 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     body: "hi",
   });
   await tick();
-  const [workerId, callId, head, body] = mockNative.callsOf("fetch")[0]!;
-  expect(JSON.parse(head as string)).toEqual({
-    method: "POST",
-    url: "https://rpc.example/",
-    headers: [["content-type", "application/json"]],
-    redirect: "follow",
+  const [workerId, callId, request] = mockNative.callsOf("fetch")[0]!;
+  expect(JSON.parse(request as string)).toEqual({
+    head: {
+      method: "POST",
+      url: "https://rpc.example/",
+      headers: [["content-type", "application/json"]],
+    },
+    body: "aGk=",
   });
-  expect(body).toBe("aGk=");
   expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", '{"allow_private_networks":true}']);
   mockNative.pending.get(callId as number)!.resolve(
     JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
@@ -97,14 +98,30 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
   expect(await result.text()).toBe("ok");
 });
 
-test("worker-defined fields cross in the head, tagged, and Fetch members and functions do not", async () => {
+test("forwarded entries cross in the head, tagged, and one that is not plain rejects the fetch", async () => {
   const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
-  const init = { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 } as RequestInit;
+  const init = {
+    mode: "cors",
+    anonOptions: { isolationKey: "account-1" },
+    bytes: new Uint8Array([1]),
+    missing: undefined,
+    zero: -0,
+  } as RequestInit;
   worker.fetch("https://rpc.example/", init);
   worker.fetch(new Request("https://rpc.example/"));
+  await expect(worker.fetch("https://rpc.example/", { fn: () => 1 } as RequestInit)).rejects.toBeInstanceOf(TypeError);
   await tick();
-  const heads = mockNative.callsOf("fetch").map(([, , head]) => JSON.parse(head as string));
-  expect(heads[0].fields).toEqual({ map: [["isolationKey", "account-1"], ["bytes", { bytes: "AQ==" }]] });
+  const heads = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).head);
+  expect(heads).toHaveLength(2);
+  expect(heads[0].fields).toEqual({
+    map: [
+      ["mode", "cors"],
+      ["anonOptions", { map: [["isolationKey", "account-1"]] }],
+      ["bytes", { bytes: "AQ==" }],
+      ["missing", { undefined: true }],
+      ["zero", { number: "-0" }],
+    ],
+  });
   expect(heads[1].fields).toBeUndefined();
 });
 
@@ -121,7 +138,8 @@ test("string and byte bodies cross without reading the Request", async () => {
   bytes.fill(120);
   worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }));
   await tick();
-  expect(mockNative.callsOf("fetch").map(([, , , body]) => body)).toEqual([null, "aGk=", "aGk=", "AGhp", "aGk="]);
+  const bodies = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).body);
+  expect(bodies).toEqual([undefined, "aGk=", "aGk=", "AGhp", "aGk="]);
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
 });
@@ -258,11 +276,9 @@ test("the address constructor refuses what its document cannot carry before any 
   expect(mockNative.callsOf("createFromAddress")).toEqual([]);
 });
 
-test("an unsupported config throws RpcError", () => {
-  for (const config of [Infinity, { at: new Date() }]) {
-    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(
-      expect.objectContaining({ code: ErrorCode.unsupported }),
-    );
+test("a config that is not a plain value throws a TypeError", () => {
+  for (const config of [{ at: new Date() }, [() => 1]]) {
+    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(TypeError);
   }
 });
 

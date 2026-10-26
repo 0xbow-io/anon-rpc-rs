@@ -1,8 +1,8 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.5
-- **Date:** 2026-10-22
+- **Version:** 0.4.0
+- **Date:** 2026-10-26
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -32,7 +32,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Specifier Contract**: an onchain definition (an `IWorkerSpecifier`, §4) that specifies a worker bundle by hash and where to obtain it.
 - **Capability API**: the object exposed to worker code as its entire platform interface (`AnonRpcWorkerApi`, §7).
 - **KPS**: Key Pinned Streams: secure multiplexed byte streams to a peer identified by a certificate hash rather than a CA-signed domain (§10).
-- **Call**: a request made by the host *into* the worker (e.g. a `fetch` call), as opposed to a capability the worker invokes.
+- **Call**: a request made by the host *into* the worker (for example, a `fetch` call), as opposed to a capability the worker invokes.
 
 ## 3. Conformance classes
 
@@ -133,7 +133,7 @@ Response (the harness reads a status line, header fields, an empty line, then bo
 - The body is delimited by EOF (the server's `closeWrite()`), not by framing. `Content-Length`, when present, is advisory (e.g. progress reporting).
 - Any status other than `200` fails that resolver. Redirects (3xx) MUST NOT be followed; alternative locations are expressed as additional resolver entries.
 - `Transfer-Encoding` in either direction is forbidden; a message carrying it MUST abandon the exchange. (With EOF-delimited bodies, no chunked encoding, and one exchange per stream, the HTTP/1.1 request-smuggling/desync bug class structurally cannot occur.)
-- The response MAY carry `Content-Encoding` naming exactly one coding the request advertised; the harness MUST then decode the body before the hash check. `identity`, or no `Content-Encoding`, means the body is the bundle bytes as-is. Anything else (a coding the request did not advertise, or a list of codings) fails that resolver.
+- The response MAY carry `Content-Encoding` with exactly one coding the request advertised; the harness MUST then decode the body before the hash check. `identity`, or no `Content-Encoding`, means the body is the bundle bytes as-is. Anything else (a coding the request did not advertise, or a list of codings) fails that resolver.
 - A harness SHOULD cap the accepted body size. With a content coding the cap MUST be enforced on the **decoded** bytes (a small compressed body must not expand past the cap), and SHOULD also be enforced on the wire bytes.
 
 The stream carries exactly one exchange: after the response body, both sides close. Connection reuse happens at the KPS layer: one connection, many streams.
@@ -152,11 +152,12 @@ export class AnonRpcWorker {
   // Rejects when the worker cannot be started or has failed (see below).
   ready: Promise<void>;
 
-  // Implements the web fetch API. This field MUST be this-bound; it MUST work
-  // normally when used as a free function. This means a function accepting
-  // fetch as a parameter can accept it as `useFetch(worker.fetch)` and not
-  // require `useFetch(worker.fetch.bind(worker))`.
-  fetch: typeof fetch;
+  // Implements the web fetch API, with the init extensions of §9.1. This
+  // field MUST be this-bound; it MUST work normally when used as a free
+  // function. This means a function accepting fetch as a parameter can accept
+  // it as `useFetch(worker.fetch)` and not require
+  // `useFetch(worker.fetch.bind(worker))`.
+  fetch: AnonFetch;
 
   // Resolves with the next log entry the worker has produced (§13), waiting
   // for one if none is retained. The host pulls; the harness never pushes.
@@ -179,7 +180,7 @@ export type WorkerInit = {
 
   // Delivered to the worker as `anonRpcWorker.config` (§7.1). Opaque to the
   // harness; its meaning is defined by the worker.
-  config?: unknown;
+  config?: PlainValue;
 
   // Where a browser harness loads its null-origin document from, for an
   // embedder whose Content Security Policy will not let the harness construct
@@ -199,7 +200,7 @@ export type WorkerInit = {
 };
 ```
 
-`WorkerInit.expectedWorkerHash` lets a host accept only the code it has reviewed. When it is present, the harness MUST compare it with the specifier's `workerHash()` (§4) after reading the specifier and before obtaining any bundle, and MUST NOT obtain a bundle when they differ. A value that is not `0x` followed by 64 hex digits MUST be refused before the specifier is read: by failing `ready`, or where a harness refuses a malformed `WorkerInit` at construction, there. When it is absent, the harness runs whatever bundle the specifier pins.
+`WorkerInit.expectedWorkerHash` lets a host accept only the code it has reviewed. When it is present, the harness MUST compare it with the specifier's `workerHash()` (§4) after reading the specifier and before obtaining any bundle, and MUST NOT obtain a bundle when they differ. A value that is not `0x` followed by 64 hex digits MUST be refused before the specifier is read: at construction by a harness that refuses a malformed `WorkerInit` there, and otherwise by failing `ready`. When it is absent, the harness runs whatever bundle the specifier pins.
 
 `ready` MUST reject when the worker cannot be started or has failed:
 
@@ -212,7 +213,7 @@ After such a failure the harness MUST also fail all pending and future `fetch` c
 
 ### 5.1 Replacing a worker
 
-A worker keeps the network route it picks when it starts. A route can carry nothing while the worker never fails, so `ready` resolves and every call then fails or hangs; and a worker that has failed stays failed. Either way the only recovery is a new worker. A harness MAY offer `ReplacingWorker`, a `fetch` over a worker that it starts on first use and replaces when the worker's route stops carrying calls. A harness that offers it MUST implement it as this section specifies.
+A worker keeps the network route it picks when it starts. A route can carry nothing while the worker never fails, so `ready` resolves and every call then fails or never settles; and a worker that has failed stays failed. Either way the only recovery is a new worker. A harness MAY offer `ReplacingWorker`, a `fetch` over a worker that it starts on first use and replaces when the worker's route stops carrying calls. A harness that offers it MUST implement it as this section specifies.
 
 ```ts
 export class ReplacingWorker {
@@ -237,16 +238,16 @@ export class ReplacingWorker {
 }
 ```
 
-A harness whose host API cannot take a function, such as a C ABI, MAY take `start` as a description of the worker instead: what its own constructors take. Each worker is then constructed from that description. A worker started from a specifier reads it again, through the same host-served provider.
+A harness whose host API cannot take a function, such as a C ABI, MAY take `start` as a description of the worker instead, in the form its worker constructors take. Each worker is then constructed from that description. A worker started from a specifier reads it again, through the same host-served provider.
 
 - **Starting.** The first `fetch` or `ready()`, and the first after the worker in use was retired, starts a worker, which concurrent calls share. If `start` fails, the worker's `ready` rejects, or the two together take longer than `readyTimeoutMs`, the harness MUST retire the worker and fail the calls waiting for it with that error (code `timeout` for the deadline). The next call starts another worker.
 - **Call deadline.** `callTimeoutMs` runs from when the worker is ready to when the response head arrives; waiting for a worker does not count. A call still waiting then MUST fail with code `timeout`. Without `callTimeoutMs`, no call times out.
-- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* as above; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. An abandoned call rejects with its caller's abort reason.
+- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* as the preceding items describe; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. An abandoned call rejects with its caller's abort reason.
 - **Route health.** A call's *host* is the authority of its URL without any userinfo, in lowercase. For each worker the harness counts the calls waiting per host, the answered calls, and the failed and timed-out calls since the last answer, and keeps the set of hosts that failed or timed out since then. An answered call clears the count and the set. When a call fails or times out, the harness MUST retire the worker if both of these hold, and MUST NOT retire it for a call otherwise:
   1. the count since the last answer is at least 1 for a worker that has never answered, or at least 2 for one that has;
   2. either the call timed out and no call to any host was answered between its sending and its timeout, or every host with a call still waiting is in the set.
 
-  An abandoned call counts for nothing. One host failing while another may still answer is that endpoint's problem, not the route's, and replacing the worker would cut off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers.
+  Route health ignores abandoned calls. When one host fails while another might still answer, the fault lies with that endpoint, and replacing the worker cuts off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers.
 - **Retiring** closes the worker, which ends the calls still on it as §5 specifies for a closed worker; their outcomes count for nothing.
 - **Logs.** `ReplacingWorker` offers no `acceptLog`. A harness that presents it as an `AnonRpcWorker`, such as through a C ABI worker handle, MUST fail `acceptLog` with `unsupported`.
 
@@ -284,12 +285,12 @@ export type WorkerGroup = {
 };
 ```
 
-- **Options.** The harness MUST refuse, with `unsupported`, a `maxWorkers` that is not a positive integer, a `spare` that is not an integer from 0 to `maxWorkers`, and a negative `idleCloseMs`, the pool's or a group's. It refuses them at construction; a harness whose construction cannot finish synchronously, because its host API must first await something such as a platform directory, MAY instead fail the pool's first `group()`, `fetch` or `ready()` with that error.
-- **Groups.** Each group MUST behave as a `ReplacingWorker` (§5.1) with the pool's `start`, `callTimeoutMs` and `readyTimeoutMs`, and two groups MUST NOT share a worker. Once a group closes, its key names a new group. Which calls share a group is the host's policy.
-- **Budget.** A worker is alive from when the pool starts it until it is closed, whether a group or a spare holds it. A start still pending when its worker is retired frees its place at once, so that a start that never settles cannot hold one; a worker such a start returns later is closed when it arrives. The pool MUST NOT have more than `maxWorkers` alive.
-- **Waiting.** A group that needs a worker while none is spare and the budget is spent MUST wait, first come first served, until a place frees: a group closes, a worker idles out, a worker is retired, or a drained worker closes. A freed place goes to the longest-waiting group before any spare. The wait counts towards that group's `readyTimeoutMs`. A caller's abort ends the wait for that call only.
-- **Turnover.** While groups wait, the pool MUST drain groups that hold a worker, least recently used first (the group whose latest `fetch` or `ready()` began longest ago), until each waiting group has a drained worker to take the place of. A drained group's later calls start its next worker, which waits for a place like any other. The drained worker closes, freeing its place, once it has no `fetch` or `ready()` pending and no response body still arriving from it, or `callTimeoutMs` after it was drained, whichever comes first. With `callTimeoutMs` set, a group that keeps its worker busy therefore cannot starve a group that waits.
-- **Spares.** From the first `group()` call on, the pool keeps up to `spare` workers started while the budget allows and no group waits. A group that needs a worker MUST take a spare when there is one, ready or not, and the pool then starts another. A spare that fails, or is not ready within `readyTimeoutMs`, before a group takes it is closed, and its place frees without a new spare starting in its stead, so that a start that keeps failing does not loop.
+- **Options.** The harness MUST refuse, with `unsupported`, a `maxWorkers` that is not a positive integer, a `spare` that is not an integer from 0 to `maxWorkers`, and a negative `idleCloseMs`, the pool's or a group's. It refuses them at construction. A harness whose construction cannot finish synchronously, because its host API must first await something such as a platform directory, MAY instead fail the pool's first `group()`, `fetch` or `ready()` with that error.
+- **Groups.** Each group MUST behave as a `ReplacingWorker` (§5.1) with the pool's `start`, `callTimeoutMs` and `readyTimeoutMs`, and two groups MUST NOT share a worker. After a group closes, its key refers to a new group. Which calls share a group is the host's policy.
+- **Budget.** A worker is alive from when the pool starts it until it is closed, whether a group or a spare holds it. A start still pending when its worker is retired frees its place at once, so that a start that never settles cannot hold one. A worker that such a start returns later is closed when it arrives. The pool MUST NOT have more than `maxWorkers` alive.
+- **Waiting.** A group that needs a worker while none is spare and the budget is spent MUST wait, first come first served, until a place frees: a group closes, a worker idles out, a worker is retired, or a drained worker closes. A freed place goes to the longest-waiting group before any spare. The wait counts toward that group's `readyTimeoutMs`. A caller's abort ends the wait for that call only.
+- **Turnover.** While groups wait, the pool MUST drain groups that hold a worker, least recently used first (the group whose most recent `fetch` or `ready()` began longest ago), until each waiting group has a drained worker to take the place of. A drained group's later calls start its next worker, which waits for a place like any other. The drained worker closes, freeing its place, after every `fetch` and `ready()` on it has settled and every response body from it has ended, or `callTimeoutMs` after it was drained, whichever comes first. With `callTimeoutMs` set, a group that keeps its worker busy therefore cannot starve a group that waits.
+- **Spares.** From the first `group()` call on, the pool keeps up to `spare` workers started while the budget allows and no group waits. A group that needs a worker MUST take a spare when there is one, ready or not, and the pool then starts another. The pool closes a spare that fails, or is not ready within `readyTimeoutMs`, before a group takes it. Its place frees without a new spare starting in its stead, so that a start that keeps failing does not loop.
 - **Idling.** With `idleCloseMs`, a group's worker that has had no `fetch` or `ready()` pending for that long MUST be closed, freeing its place; the group's next call starts another. A response body still being read does not count as pending.
 - **Closing.** `WorkerGroup.close()` closes the group's worker and frees its place. `WorkerPool.close()` closes every group and spare; groups waiting for a place and every later call, including `group()`, fail with `closed`.
 
@@ -303,7 +304,7 @@ A conforming harness MUST run the worker such that it has no ambient access to:
 
 A browser harness MUST run the worker in a Web Worker whose owning context is a null-origin (sandboxed, `allow-scripts` only) iframe, and MUST mediate all capability traffic across the `postMessage` boundary.
 
-How that iframe is constructed is the harness's choice. Building it inline (`srcdoc` carrying a bootstrap script) asks nothing of the host and is the usual way. It is not always available: a `srcdoc` document is loaded from a local scheme and therefore inherits the embedder's Content Security Policy, and a policy can only be tightened from within a document, never relaxed. An embedder whose policy omits `'unsafe-inline'` (an MV3 browser extension, or any site with a strict `script-src`) cannot run such a bootstrap at all.
+How that iframe is constructed is the harness's choice. Building it inline (`srcdoc` carrying a bootstrap script) asks nothing of the host and is the usual way. It is not always available: a `srcdoc` document is loaded from a local scheme and therefore inherits the embedder's Content Security Policy, and a document can tighten that policy from within but cannot relax it. An embedder whose policy omits `'unsafe-inline'` (an MV3 browser extension, or any site with a strict `script-src`) cannot run such a bootstrap at all.
 
 `WorkerInit.iframeUrl` (§5) serves those embedders. When it is present, a browser harness MUST load the null-origin document from that URL instead of constructing one, and:
 
@@ -322,7 +323,7 @@ export type AnonRpcWorkerApi = {
   signalReady(): void;
   signalFailed(reason?: { code?: string; message?: string }): void;
   acceptCall(opts?: { signal?: AbortSignal }): Promise<IncomingCall>;
-  config: unknown;
+  config: PlainValue;
   kps: KpsApi;
   storage: StorageApi;
   log: LogApi;
@@ -335,13 +336,13 @@ The worker MUST call `signalReady()` when it is ready to fulfil fetch calls.
 
 The worker MAY accept calls to fetch before it calls `signalReady()`. The harness MUST buffer incoming calls so that this is not necessary.
 
-The worker MAY call `signalFailed(reason?)`: before `signalReady()`, to report that it cannot become ready (bad config, unreachable network, unsupported platform, …); or after it, to report an unrecoverable failure. The harness MUST then fail the worker: `ready` (if pending) MUST reject, and pending and future calls MUST fail, with an error carrying `reason`'s `code` and `message` (§12 discipline: host logic may branch on `code`, never on `message`). Failure is final: `signalReady()` after `signalFailed()`, and repeated `signalFailed()` calls, MUST be ignored.
+The worker MAY call `signalFailed(reason?)`: before `signalReady()`, to report that it cannot become ready (such as a bad configuration, an unreachable network, or an unsupported platform); or after it, to report an unrecoverable failure. The harness MUST then fail the worker: `ready` (if pending) MUST reject, and pending and future calls MUST fail, with an error carrying the `code` and `message` of `reason` (§12 discipline: host logic may branch on `code` but not on `message`). Failure is final: `signalReady()` after `signalFailed()`, and repeated `signalFailed()` calls, MUST be ignored.
 
 ### 7.1 Config
 
 `config` carries the host's `WorkerInit.config` (§5) to the worker:
 
-- The value MUST be structured-cloneable; the harness MUST deliver an equivalent value (as by the structured clone algorithm) to the worker.
+- The value MUST be a plain value (§9.4), copied as §9.4 describes. If it is not, the `AnonRpcWorker` constructor MUST throw a `TypeError`.
 - The harness MUST treat config as opaque: it MUST NOT interpret it or alter its behaviour based on it. Its schema is defined by the worker.
 - `config` MUST be available from the worker's first instruction (before `signalReady()`), and MUST NOT change for the lifetime of the worker. The worker receives a copy: mutating it MUST NOT affect the host's value.
 - When the host supplies no config, `config` MUST be `undefined`.
@@ -382,13 +383,30 @@ export type AnonRequestInit = {
   body?: ByteBody;
   redirect?: "follow" | "manual" | "error";  // defaults to "follow"
   signal?: AbortSignal;
+  anonOptions?: AnonOptions;            // §9.3
+  [key: string]: unknown;               // forwarded entries, below
 };
+
+// The host-side fetch (§5). Assignable to `typeof fetch`.
+export type AnonFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit & { anonOptions?: AnonOptions },
+) => Promise<Response>;
 ```
 
 - `HeaderList` preserves header order and duplicates.
 - A `ByteBody` that is a `ReadableStream<Uint8Array>` is single-consumption, applies normal stream backpressure, and MUST error if the underlying transfer fails or `signal` aborts.
 - `signal`, when supplied, aborts the in-flight call (as in `fetch(url, { signal })`).
-- `AnonRequestInit` also carries the worker-defined fields of §9.3 as further members.
+
+The harness builds `method`, `headers`, `body`, `redirect` and `signal` from the host's `input` and `init` as specified earlier in this section. Every other own enumerable string-keyed entry of the host's `init` is a **forwarded entry**: `anonOptions`, standard fetch fields this section does not model (such as `cache`, `credentials`, and `priority`), and keys the harness does not recognize.
+
+- The harness MUST deliver each forwarded entry in `requestInit` under the same key, its value copied as a plain value (§9.4).
+- If any forwarded entry's value is not a plain value, the host's `fetch` MUST reject with a `TypeError` and the call MUST NOT be delivered. The harness MUST NOT drop the entry and deliver the rest: an option lost without an error is worse than a failed call.
+- Values are copied when `fetch` is called; a later mutation by the host MUST NOT affect the delivered call.
+- When `input` is a `Request`, only `init` contributes forwarded entries.
+- The harness MUST treat forwarded entries as opaque and MUST NOT log their values.
+- A harness whose host API has no `init`, such as a C ABI, MUST take forwarded entries as a map from name to plain value beside the request, and apply the same rules to it. Where such an API has no `TypeError`, a map that holds a value that is not plain, or a name this section models, MUST fail the call with `unsupported` (§12).
+- `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's forwarded entries to the worker in use unchanged.
 
 ### 9.2 Responses
 
@@ -403,16 +421,43 @@ export type AnonFetchResponse = {
 
 - When `body` is a streaming `ByteBody`, the call is **not complete** until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is fully drained or aborted.
 
-### 9.3 Worker-defined fields
+### 9.3 Anon options
 
-A host MAY pass members of `init` that this specification does not define; these are **worker-defined fields**. A worker defines their names and meanings, as it defines its config (§7.1). A harness MUST treat them as opaque and MUST NOT log their values.
+`anonOptions` is addressed to the worker, not the destination: it says how a call should be carried. The harness forwards it as a whole (§9.1), including keys it does not recognize, so a harness written against an earlier version of this specification still delivers options defined later.
 
-- **Which members.** The worker-defined fields of a call are the own enumerable string-keyed members of the host's `init` argument whose value is not `undefined`, other than the members of the Fetch standard's `RequestInit` dictionary: `body`, `cache`, `credentials`, `duplex`, `headers`, `integrity`, `keepalive`, `method`, `mode`, `priority`, `redirect`, `referrer`, `referrerPolicy`, `signal` and `window`. Those either have a meaning in §9.1 or describe the host's own fetch, which the worker does not perform; `referrer` and `window` would also hand the worker state of the host page. A `Request` passed as `input` carries no worker-defined fields; only `init` does.
-- **Values.** A field crosses when its value is a *worker value*: `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of worker values. A harness MUST NOT forward a field whose value is anything else, and MUST still send the call: hosts often pass `init` objects that libraries have extended with members of their own.
-- **Delivery.** The harness MUST deliver each field to the worker as a member of the call's `requestInit`, with the same name and an equivalent value, as by the structured clone algorithm; the worker receives a copy. A call with worker-defined fields and no members of §9.1 still has a `requestInit`.
-- **Hosts without `init`.** A harness whose host API has no `RequestInit`, such as a C ABI, MUST take worker-defined fields as a map from name to worker value beside the request, and apply the same rules to it, except that it MAY refuse a call whose map holds a value that is not a worker value, with `unsupported`: a host names such fields deliberately.
-- **Replacing and pools.** `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's worker-defined fields to the worker in use unchanged.
-- **Workers.** A worker MUST ignore a worker-defined field it does not define. A name this specification later gives to a member of `AnonRequestInit` takes that meaning, so a worker SHOULD choose names a fetch option is unlikely to take.
+```ts
+export type AnonOptions = {
+  isolationKey?: string;
+  [key: string]: PlainValue;  // reserved for future versions of this specification
+};
+```
+
+`isolationKey` expresses the host's intent that calls made under different keys not be linkable to one another: that they appear as if made by unrelated clients. Calls without an `isolationKey` are treated as sharing one further key, distinct from every other. Calls under the same key carry no such intent.
+
+Whether and how a worker acts on this intent, and how much separation it achieves, is up to the worker.
+
+### 9.4 Plain values
+
+A **plain value** is one that crosses any harness boundary (`postMessage`, an interpreter such as QuickJS, a process boundary) with the same result. It is one of:
+
+```ts
+export type PlainValue =
+  | undefined | null | boolean | number | string
+  | Uint8Array | ArrayBuffer
+  | PlainValue[]
+  | { [key: string]: PlainValue };
+```
+
+with these rules, which a harness MUST apply when copying:
+
+- **Numbers** are delivered exactly, including `NaN`, `±Infinity` and `-0`.
+- **`Uint8Array`**, including subclasses (e.g. Node's `Buffer`), is delivered as a plain `Uint8Array` holding only the bytes of the view. **`ArrayBuffer`** is delivered as a new, non-resizable `ArrayBuffer` holding its bytes. `SharedArrayBuffer`, detached buffers, other typed arrays and `DataView` are not plain values.
+- **Arrays** are delivered with the same length; holes and `undefined` elements are delivered as `undefined`. Non-index properties are not copied.
+- **Objects** MUST have `Object.prototype` or `null` as their prototype. Only own enumerable string-keyed properties are copied, each delivered as an own data property of an ordinary object (so a `"__proto__"` key never sets a prototype). A property whose value is `undefined` is delivered as a property whose value is `undefined`.
+- Plain values are not recursive: a value that contains itself is not a plain value, and a harness MUST detect it and reject it rather than loop or exhaust its stack. A value reachable more than once without a cycle is delivered as independent copies.
+- Anything else (functions, symbols, `BigInt`, `Date`, `Map`, `Blob`, class instances) is not a plain value.
+
+Wherever this specification requires a plain value, a value that is not one MUST be rejected with a `TypeError`. A harness MAY likewise reject plain values that exceed implementation-defined bounds on size or nesting depth.
 
 ## 10. KPS transport
 
@@ -568,7 +613,7 @@ Where a harness routes entries no host ever collects is not specified.
 - Hash pinning (§4) is the supply-chain control. A host that executes bytes without verifying `workerHash()` voids the security model.
 - Because KPS pins peers by certificate hash (§10), trust derives from the pinned hash, not from CA/DNS; the source distributing an address is untrusted.
 - Log arguments may carry sensitive bytes; §13 permits redaction precisely so harnesses can avoid leaking secrets into host logs.
-- A worker-defined field (§9.3) can carry a linking handle, such as a key that keeps calls on separate routes. A worker that does not define the field ignores it, and the calls it was meant to separate may then be linked. A host should pass such a field only to a worker whose bundle hash it requires (§5) and whose meaning for the field it knows.
+- `anonOptions.isolationKey` (§9.3) states an intent, not a guarantee: a worker that does not act on it might carry calls under different keys on one route, where they can be linked. A host that relies on the separation should require a bundle hash (§5) whose handling of the key it knows.
 
 ## 15. References
 
@@ -606,8 +651,10 @@ while (true) {
 
 ### Why KPS is a built-in capability
 
-Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
+Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to the web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness uses QUIC, and the worker neither knows nor cares which transport carries its streams.
 
-### Fields a worker defines
+### Per-call options
 
-Worker-defined fields (§9.3) cross as members of `init` rather than as request headers because a worker that does not know a header forwards it to the destination, while an unknown member of `init` never leaves the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.
+Per-call options (§9.1, §9.3) cross as entries of `init` rather than as request headers. A worker that does not know a header forwards it to the destination, which then learns that the caller uses anon-rpc; an entry of `init` stays within the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.
+
+Options this specification defines sit in one namespace, `anonOptions`, which a harness forwards whole, so a harness built against an earlier version still carries options defined later. A value that is not plain fails the call rather than being dropped, because a host that asked for separation and silently did not get it is worse off than one whose call failed.

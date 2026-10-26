@@ -147,11 +147,11 @@ async fn the_passthrough_specifier_serves_by_address() {
     worker.close();
 }
 
-/// Nym's and Nox's bundles need what the sandbox does not provide (Nym spawns
-/// a nested `Worker`, Nox instantiates `WebAssembly`), so each passes the
+/// The Nym and Nox bundles need what the sandbox does not provide: Nym spawns
+/// a nested `Worker`, and Nox instantiates `WebAssembly`. Each passes the
 /// chain check, verifies against its specifier, and then fails at its first
-/// instruction. Failing `ready` is
-/// the supported outcome; a bundle that starts here needs these docs updated.
+/// instruction. Failing `ready` is the supported outcome; a bundle that starts
+/// here needs these docs updated.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses mainnet, Sepolia, and the Nym and Nox resolvers"]
 async fn the_mixnet_workers_fail_closed_in_the_sandbox() {

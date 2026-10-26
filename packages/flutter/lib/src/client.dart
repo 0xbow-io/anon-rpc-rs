@@ -53,10 +53,27 @@ class WorkerClient extends http.BaseClient {
     if (abortable && error is AnonRpcException && error.code == ErrorCode.cancelled) {
       return http.RequestAbortedException(request.url);
     }
+    if (error is AnonRpcException) return AnonRpcClientException(error, request.url);
     return http.ClientException('$error', request.url);
   }
 
   /// Leaves the worker open.
   @override
   void close() {}
+}
+
+/// A request [WorkerClient] could not complete, with the code the library
+/// or the worker failed it with, which a `package:http` caller can branch
+/// on as an [AnonRpcException] caller does.
+class AnonRpcClientException extends http.ClientException {
+  AnonRpcClientException(AnonRpcException error, Uri? url)
+    : code = error.code,
+      workerCode = error.workerCode,
+      super(error.message, url);
+
+  /// Why the request failed.
+  final ErrorCode code;
+
+  /// The code a worker gave its own failure, such as `unsupported-chain`.
+  final String? workerCode;
 }

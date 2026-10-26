@@ -8,6 +8,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Each manifest that carries the version.
 pub const MANIFESTS: &[&str] = &[
+    "impl/harness-core/package.json",
     "impl/browser-harness/package.json",
     "impl/browser-extension-harness/package.json",
     "impl/package-lock.json",
@@ -32,6 +33,7 @@ pub const DOCS: &[&str] = &[
     "README.md",
     "crates/anon-rpc/README.md",
     "crates/anon-rpc-specifier/README.md",
+    "docs/integrate-network.md",
     "docs/integrate-wallet.md",
     "impl/browser-harness/README.md",
     "impl/browser-extension-harness/README.md",
@@ -44,6 +46,7 @@ pub const DOCS: &[&str] = &[
 
 /// The npm packages the workspace versions, besides the platform packages.
 const NPM_PACKAGES: &[&str] = &[
+    "@0xbow/anon-rpc-rs-harness-core",
     "@0xbow/anon-rpc-rs-browser-harness",
     "@0xbow/anon-rpc-rs-browser-extension-harness",
     "@0xbow/anon-rpc-rs-node",

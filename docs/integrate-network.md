@@ -2,108 +2,128 @@
 
 anon-rpc lets an anonymizing network (a mixnet, onion router, or RPC privacy
 relay) offer its transport to every anon-rpc wallet at once, with no
-per-wallet SDK integrations. The mechanism: the network ships its client as a
-**worker bundle**, a single file identified by the `keccak256` hash of its
-bytes; that hash is published onchain in a specifier contract the network
-owns; and wallets run the bundle in a sandbox, granting it a small capability
-API. The trust a wallet extends is narrow, bounded to the RPC path by the
-sandbox, and pinned to bytes anyone can audit.
+per-wallet SDK integration. The network publishes its client as a *worker
+bundle*, a single file identified by the `keccak256` hash of its bytes. A
+specifier contract that the network owns publishes that hash onchain, and
+wallets run the bundle in a sandbox that grants it a small capability API.
+The sandbox limits a wallet's trust to the RPC path, and the hash pins that
+trust to bytes anyone can audit.
 
-This guide walks through providing that: authoring a conforming worker,
-publishing its specifier, and hosting the bytes. Three deliverables:
+This guide is for network developers. It covers three deliverables:
 
-1. a conforming **worker bundle** (your network client, one file);
-2. a **specifier contract** pinning its hash and suggesting where to fetch it;
-3. hosting for the bundle bytes (any static host; or over KPS itself).
+1. A conforming worker bundle: your network client, in one file.
+2. A specifier contract that pins the bundle's hash and suggests where to
+   fetch it.
+3. Hosting for the bundle bytes, on any static host or over KPS.
 
-## 1. Author the worker
+## Author the worker
 
-Start by copying [`impl/passthrough-worker`](../impl/passthrough-worker/),
-a complete, minimal, conforming worker. It deliberately **copies** the
-worker-facing types (`spec-types.ts`) rather than importing them: your worker
-is a standalone artifact, buildable with no dependency on any harness.
+Start from a copy of
+[`impl/passthrough-worker`](../impl/passthrough-worker/), a minimal
+conforming worker. It carries a copy of the worker-facing types
+(`spec-types.ts`), so your worker builds as a standalone file with no
+dependency on any harness.
 
-The shape of every worker is an accept loop:
+Every worker is an accept loop:
 
 ```ts
 declare const anonRpcWorker: AnonRpcWorkerApi; // your entire platform
 
 (async () => {
-  // Set up your network client here (dial entry nodes via anonRpcWorker.kps,
+  // Set up your network client here (dial entry nodes through anonRpcWorker.kps,
   // read anonRpcWorker.config, load state from anonRpcWorker.storage…).
 
-  anonRpcWorker.signalReady(); // or signalFailed({ code, message }); see below
+  anonRpcWorker.signalReady(); // or signalFailed({ code, message }) if you can't serve
 
   for (;;) {
     const call = await anonRpcWorker.acceptCall();
-    if (call.kind !== "fetch") continue; // future call kinds: ignore unknown
+    if (call.kind !== "fetch") continue; // ignore call kinds you don't recognize
     call.respond(handle(call.url, call.requestInit));
   }
 })();
 ```
 
-The harness queues inbound calls in order, with backpressure, buffering them
-until the worker accepts, so a slow startup loses nothing. A call leaves the
-queue only by being delivered, aborted by the host, or failed back to the
-host if the worker dies; none are silently discarded.
+The harness queues inbound calls in order, with backpressure, until the
+worker accepts them, so calls that arrive during a slow startup wait in the
+queue. A call leaves the queue only when the harness delivers it, when the
+host cancels it, or when the worker dies and the harness fails the call back
+to the host.
 
 ### Your platform: the capability API
 
-Everything your code gets is on the global `anonRpcWorker` (SPEC §7):
+The global `anonRpcWorker` holds everything your code gets (SPEC §7):
 
-- **`kps`**: [KPS](https://ethereum.github.io/kps/) key-pinned
-  streams: `dial("<ip>:<port>:<certhash>")` opens secure, multiplexed byte
-  streams to a peer identified by a certificate hash. The worker-side API is
-  ready-made (the harness bridges the transport, no WebRTC or socket access
-  required), but *using* it is a real adoption decision on the network side:
-  your nodes must run KPS listeners to be dialed this way. It's optional; a
-  worker can instead reach its network over WebSocket or any other ambient
-  API, at a portability cost, because a worker that relies on APIs outside
-  the capability set only works on platforms that supply them, while the
-  capability API (KPS included) is guaranteed on every harness platform.
-  What KPS buys is direct connections to nodes without the blessing of
-  certificate authorities or domain registrars: a substantial gain in
-  censorship resistance.
-- **`config`**: whatever the wallet passed at construction, structured-clone
-  intact, schema entirely yours. Typical use: entry node addresses, chain
-  selection, tuning. **Document your schema for wallets.**
-- **`storage`**: async binary key-value store, namespaced to your specifier address,
-  persistent across restarts and page reloads. Directory descriptors, cached
-  circuits, counters.
-- **`log`**: console-like. The host collects entries with `acceptLog()`
-  (SPEC §13.1), and a harness may echo uncollected entries to its console.
-- **`signalReady()` / `signalFailed(reason?)`**: call `signalReady()` once
-  you can serve. If you *can't* (bad config, entry nodes unreachable),
-  call `signalFailed({ code: "your-code", message: "…" })` instead of hanging:
-  the wallet's `ready` rejects with your `code` to branch on. Failure is
-  final: after it, the harness delivers no more calls.
+- **`kps`**: [KPS](https://ethereum.github.io/kps/) key-pinned streams.
+  `dial("<ip>:<port>:<certhash>")` opens secure, multiplexed byte streams to
+  a peer identified by a certificate hash. The harness bridges the
+  transport, so the worker reaches peers without WebRTC or socket access.
+  KPS is optional, and adopting it is a decision for your network: your
+  nodes must run KPS listeners to be dialed this way. A worker can reach its
+  network over WebSocket or any other ambient API, but it then works only on
+  platforms that supply that API. The capability API, KPS included, is
+  guaranteed on every harness platform. KPS connects to nodes directly by
+  certificate hash and bypasses certificate authorities and domain
+  registrars, which makes the network harder to censor.
+- **`config`**: whatever the wallet passed at construction, delivered
+  exactly as a plain value (JSON plus `undefined`, `Uint8Array`, and
+  `ArrayBuffer`; SPEC §9.4). You define the schema; typical uses are entry
+  node addresses, chain selection, and tuning. Document your schema for
+  wallets.
+- **`storage`**: an async binary key-value store, namespaced to your
+  specifier address and persistent across restarts and page reloads, for
+  data such as directory descriptors, cached circuits, and counters.
+- **`log`**: console-like logging. The host collects entries with
+  `acceptLog()` (SPEC §13.1), and a harness can echo uncollected entries to
+  its console.
+- **`signalReady()` / `signalFailed(reason?)`**: call `signalReady()` when
+  you can serve. If you *can't* (bad config, entry nodes unreachable), call
+  `signalFailed({ code: "your-code", message: "…" })`: the wallet's `ready`
+  rejects with your `code` to branch on. Failure is final: after it, the
+  harness delivers no more calls.
+
+### Per-call options
+
+Any key of the wallet's `fetch` init that the spec doesn't model also
+arrives in `call.requestInit`, as a plain value (SPEC §9.1). The spec
+defines one such key, `anonOptions.isolationKey` (§9.3): the wallet's
+request that calls under different keys not be linkable to one another, as
+if made by unrelated clients. Your worker decides whether and how to act on
+it (separate circuits, routes, or connections). If it acts on the key, say
+so in the docs you write for wallets.
 
 ### Conformance (SPEC §3.2)
 
-- Respond to `fetch` calls with `acceptCall`; enable Ethereum RPC either as
-  general web request access or at a nominated URL like `/ethereum-rpc`.
-- **Minimize ambient APIs.** Anything you use beyond `anonRpcWorker` (even
-  `fetch`) must exist on every platform a harness runs you on. The capability
-  API is guaranteed; the rest is not.
+- Respond to `fetch` calls through `acceptCall`, and serve Ethereum RPC
+  either through general web request access or at a nominated URL such as
+  `/ethereum-rpc`.
+- Minimize ambient APIs. Anything you use beyond `anonRpcWorker`, `fetch`
+  included, must exist on every platform a harness runs you on. Only the
+  capability API is guaranteed.
 - Don't depend on how the messaging under the capability API works; it's
-  harness-internal and varies.
+  internal to each harness and varies.
 
 ### Build: your bytes are your identity
 
-Bundle to a **single standalone file** (the template uses esbuild, IIFE,
-no external imports). The exact bytes are what `workerHash()` pins, so build
-deterministically, commit the toolchain, and publish the source so anyone can
-rebuild and verify the hash. That reproducibility is your users' audit trail.
+Bundle the worker into a single standalone file; the template uses esbuild
+with IIFE output and no external imports. `workerHash()` pins the
+exact bytes, so build deterministically, commit the toolchain, and publish
+the source so anyone can rebuild the bundle and verify the hash. That
+reproducibility is how your users audit the code they run.
 
-Test against the reference harness before publishing. Drop the built bundle
-onto the [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) to run it
-without a specifier, point the demo at your specifier (next step) on a local
-chain, or adapt the repository's end-to-end test (`impl/test/run-e2e.mjs`),
-which boots workers against mock specifiers.
+Before publishing, test the bundle against the reference harness in one of
+these ways:
 
-## 2. Publish the specifier
+- Drop the built bundle onto the
+  [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) to run it
+  without a specifier.
+- Point the demo at your specifier
+  ([Publish the specifier](#publish-the-specifier)) on a local chain.
+- Adapt the repository's end-to-end test, `impl/test/run-e2e.mjs`, which
+  boots workers against mock specifiers.
 
-The onchain surface anon-rpc requires is deliberately tiny (SPEC §4):
+## Publish the specifier
+
+anon-rpc requires two view functions onchain (SPEC §4):
 
 ```solidity
 interface IWorkerSpecifier {
@@ -114,69 +134,77 @@ interface IWorkerSpecifier {
 }
 ```
 
-Any contract exposing those two views is a specifier, and implementing your
-own is squarely in your wheelhouse. The hash is what wallets pin; **how it
-changes is your governance design space**: a multisig or timelock behind the
-setter, DAO-voted upgrades, integration with onchain machinery your network
-already has. Whatever update policy your users already trust in you can
-govern which code they run.
+Any contract that exposes those two views is a specifier, so you can write
+one that fits your network. Wallets pin the hash, and you design how it
+changes: a multisig or timelock behind the setter, DAO-voted upgrades, or
+onchain governance your network already has. Any update policy your users
+trust can govern which code they run.
 
-For a ready-made starting point,
+For a ready-made contract,
 [`anon-rpc-specifier`](../crates/anon-rpc-specifier/)
-deploys `WorkerSpecifier.sol`, a deliberately simple single-owner model:
+deploys `WorkerSpecifier.sol`, which has a single owner:
 
-- `setWorker(newHash, newResolvers)`: the owner ships a new version; wallets
-  pick it up on their next boot, keccak-verified as ever;
-- `renounceOwnership()`: freeze the current hash **forever**, converting
-  "trust the owner" into "trust these exact bytes". Say which model you run.
+- `setWorker(newHash, newResolvers)`: the owner publishes a version, and
+  wallets load it on their next boot and verify it against the hash.
+- `renounceOwnership()`: freezes the current hash permanently, so
+  wallets trust these exact bytes in place of the owner.
 
-`anon-rpc-specifier` is one Rust binary that doesn't need Node, Foundry, or
-a Tor client:
+Tell wallets which model you run.
+
+`anon-rpc-specifier` is one Rust binary with no dependency on Node, Foundry,
+or a Tor client. To install it and publish a bundle, run:
 
 ```sh
-cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs anon-rpc-specifier
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked \
+  --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-alpha.7 anon-rpc-specifier
 # RPC_URL and PRIVATE_KEY from the environment or ./.env
 anon-rpc-specifier publish --bundle dist/worker.js \
   --resolver https://example.org/worker.js --github --chain-id 1 --verify sourcify
 ```
 
-`publish` hashes the bundle, checks that each resolver (`http:` and `https:` URLs and
-`kps:` resolver strings) serves the pinned bytes *before* spending gas, checks
-that the balance covers the estimated cost, deploys, reads the contract back,
-and verifies the source. Deployment costs about 1.1M gas. `--github` also publishes
-the bundle to a content-addressed branch of your repository and adds its raw URL as
-a resolver; `--dry-run` runs every check and sends nothing. `set-worker`,
-`transfer-ownership`, and `renounce --irreversible` manage the specifier
-afterward; with `--json`, each prints one JSON object.
+`publish` hashes the bundle and runs two checks before spending gas. Each
+resolver (`http:` and `https:` URLs and `kps:` resolver strings) must serve
+the pinned bytes, and the balance must cover the estimated cost. `publish`
+then deploys, reads the contract back, and, with `--verify`, verifies the
+source. Deployment costs about 1.1 million gas. `--github` also commits the
+bundle to a content-addressed branch of your repository and adds its raw URL
+as a resolver. `--dry-run` runs every check and sends nothing. After
+deployment, `set-worker`, `transfer-ownership`, and
+`renounce --irreversible` manage the specifier; with `--json`, each command
+prints one JSON object.
 
-## 3. Host the bundle
+## Host the bundle
 
-Resolvers are advisory (any bytes matching the hash are accepted, from
-anywhere), so hosting is low-stakes and you should list several:
+Resolvers are advisory: a wallet accepts bytes that match the hash from any
+source, so a host cannot change the code wallets run. List several
+resolvers so that one host's outage doesn't block a wallet's boot:
 
-- **Any static host.** Serve the exact bytes; mark them immutable
-  (`Cache-Control: public, max-age=31536000, immutable`; the content is
-  hash-addressed, so changed bytes would only fail verification). The
-  `--github` resolver above is a zero-infrastructure version of this.
-- **Over KPS itself** (SPEC §4.1–4.2), the no-CA ideal: a `kps:` resolver
-  entry serves the bundle from your own KPS endpoint, pinned by certificate
-  hash, with no domain, certificate authority, or hosting provider anywhere
-  in the chain. It's one `GET` per stream in plain HTTP/1.1 syntax (§4.2 is
-  self-contained, about a page; harnesses advertise `Accept-Encoding` and
-  decode the codings they advertise, such as gzip and deflate). Optional, but if your network already runs KPS
-  endpoints, it makes wallet bootstrap exactly as decentralized as the
-  network itself. A reference responder over `@kpstreams/server` is about 40
-  lines; see the bundle server in `impl/test/run-e2e.mjs`. Check your KPS
-  server with Firefox as well as Chromium. `@kpstreams/server` 0.2.1's
-  `listen` serves WebRTC through a single-port relay that reports its own
-  loopback socket to each client as the client's address, so Firefox cannot
-  connect through it (Chromium can), and it loads a QUIC library with Linux
-  builds only. This repository's patched copy,
-  [`impl/third_party/kpstreams-server`](../impl/third_party/kpstreams-server/),
-  fixes both, as [`third_party/PATCHES.md`](../third_party/PATCHES.md)
-  describes; the end-to-end test runs on it in both browsers. A wallet whose
-  `kps:` fetch fails falls through to your other resolvers, so list an
-  `https:` resolver beside a `kps:` one.
+- **Any static host.** Serve the exact bytes and mark them immutable with
+  `Cache-Control: public, max-age=31536000, immutable`; the hash identifies
+  the content, so changed bytes fail verification. The `--github` resolver
+  from [Publish the specifier](#publish-the-specifier) is a static host with
+  nothing for you to run.
+- **Over KPS** (SPEC §4.1 and §4.2). A `kps:` resolver entry serves the
+  bundle from your KPS endpoint, pinned by certificate hash, with no domain,
+  certificate authority, or hosting provider involved. Each stream carries
+  one `GET` in plain HTTP/1.1 syntax; §4.2 is self-contained and about a
+  page long. Harnesses advertise `Accept-Encoding` and decode the codings
+  they advertise, such as gzip and deflate. KPS hosting is optional, but if
+  your network already runs KPS endpoints, it makes wallet bootstrap as
+  decentralized as the network. A reference responder over
+  `@kpstreams/server` is about 40 lines; see the bundle server in
+  `impl/test/run-e2e.mjs`.
+
+Test a KPS server with Firefox as well as Chromium. The `listen` function of
+`@kpstreams/server` 0.2.1 serves WebRTC through a single-port relay. The
+relay reports its loopback socket to each client as the client's address, so
+Firefox can't connect through it (Chromium can). The function also loads a
+QUIC library that has Linux builds only. This repository's patched copy,
+[`impl/third_party/kpstreams-server`](../impl/third_party/kpstreams-server/),
+fixes both, as [`third_party/PATCHES.md`](../third_party/PATCHES.md)
+describes, and the end-to-end test runs on it in both browsers. A wallet
+whose `kps:` fetch fails falls through to your other resolvers, so list an
+`https:` resolver beside a `kps:` one.
 
 ## Checklist
 
@@ -184,18 +212,18 @@ anywhere), so hosting is low-stakes and you should list several:
 - [ ] `signalReady()` on success, `signalFailed({ code })` with documented codes on refusal
 - [ ] `config` schema documented for wallets (if you need it)
 - [ ] Deterministic single-file bundle; source published for hash verification
-- [ ] Specifier deployed; its update governance (who can change the hash, or frozen forever) stated publicly
+- [ ] Specifier deployed; its update governance (who can change the hash, or frozen permanently) stated publicly
 - [ ] Two or more resolvers listed, serving byte-identical content
 - [ ] Booted end-to-end on the live demo against your specifier
 - [ ] Listed in [`adopters.json5`](https://github.com/0xbow-io/anon-rpc-rs/blob/main/adopters.json5) (open a pull request)
 
-That file drives the demo's worker picker, the sample in the wallet guide, and
-the [adopters directory](../adopters.json5), so a listing is how wallet
-authors find you. Include an `exampleConfigNote` for anything shared or
-provisional, like a demo endpoint.
+The `adopters.json5` file drives the demo's worker picker, the sample in the
+wallet guide, and the [adopters directory](../adopters.json5), so a listing
+is how wallet authors find you. Include an `exampleConfigNote` for anything
+shared or provisional, such as a demo endpoint.
 
 ## Reference
 
-- [Specification](../SPEC.md): §3.2
-  worker conformance, §4 identity, §7–§13 the capability API in full.
+- [Specification](../SPEC.md): §3.2 worker conformance, §4 identity, and §7
+  to §13, the full capability API.
 - [Wallet integration guide](integrate-wallet.md): what the other side sees.

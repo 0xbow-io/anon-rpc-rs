@@ -10,6 +10,17 @@ import 'error.dart';
 import 'error_code.g.dart';
 import 'wire.g.dart';
 
+/// Throws when the linked library is not the one these bindings were
+/// generated for, before any handle is made: every call would otherwise
+/// cross a mismatched ABI.
+void requireMatchingLibrary() {
+  if (!_libraryMatches) {
+    throw StateError('the anon-rpc native library does not match this package; rebuild it');
+  }
+}
+
+final bool _libraryMatches = anon_rpc_abi_version() == ANON_RPC_ABI_VERSION;
+
 /// The bytes of a buffer the library returned, which this frees.
 Uint8List take(AnonRpcBuffer buffer) {
   if (buffer.ptr == nullptr) return Uint8List(0);
@@ -18,16 +29,19 @@ Uint8List take(AnonRpcBuffer buffer) {
   return bytes;
 }
 
-/// Throws the failure [status] reports, with the error JSON in [error].
+/// Throws the failure [status] reports, with the error JSON in [error]; by
+/// the status alone when there is none, or it does not parse.
 void check(int status, [Uint8List? error]) {
   if (status == ANON_RPC_STATUS_OK) return;
   if (status == ANON_RPC_STATUS_INVALID_HANDLE) {
     throw AnonRpcException(ErrorCode.internalError, 'invalid anon-rpc handle');
   }
-  if (error == null || error.isEmpty) {
+  final Failure failure;
+  try {
+    failure = Failure.fromJson(parseWire(error ?? const [], 'failure'));
+  } on AnonRpcException {
     throw AnonRpcException(errorCodeOfStatus(status), 'anon-rpc status $status');
   }
-  final failure = Failure.fromJson(parseWire(error, 'failure'));
   throw AnonRpcException(
     ErrorCode.fromCode(failure.code) ?? ErrorCode.internalError,
     failure.message,

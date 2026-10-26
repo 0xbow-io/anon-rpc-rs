@@ -40,8 +40,8 @@ impl Body {
         }
     }
 
-    /// A body read from `stream`. A redirect that would resend it fails with
-    /// [`ErrorCode::Unsupported`].
+    /// A body read from `stream`. A redirect that needs to resend it fails
+    /// with [`ErrorCode::Unsupported`].
     pub fn from_stream<S, B, E>(stream: S) -> Self
     where
         S: Stream<Item = Result<B, E>> + Send + 'static,

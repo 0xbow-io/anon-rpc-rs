@@ -24,6 +24,9 @@ import okio.buffer
 /**
  * An OkHttp client whose only interceptor sends each call through [worker],
  * so no OkHttp networking, redirect, retry, cookie or cache logic runs.
+ * The library follows redirects unless a request's [Redirect] tag, set with
+ * `Request.Builder.tag(Redirect::class.java, ...)`, says otherwise: an
+ * interceptor cannot read the client's `followRedirects`.
  * `Call.cancel()` cancels the call's fetch, or its response body's transfer.
  */
 internal fun workerClient(worker: AnonRpcWorker): OkHttpClient {
@@ -58,7 +61,7 @@ private fun intercept(
         request.method,
         request.url.toString(),
         headers,
-        Redirect.FOLLOW,
+        request.tag(Redirect::class.java) ?: Redirect.FOLLOW,
         when {
             body == null -> Native.BODY_NONE
             streamed -> Native.BODY_STREAM
@@ -70,7 +73,7 @@ private fun intercept(
     try {
         if (call.isCanceled()) Native.operationCancel(started.operation)
         if (streamed) upload(body!!, started.requestBody)
-        val response = AnonRpcResponse.parse(waitFor(started.operation), request.url.toString(), worker)
+        val response = AnonRpcResponse.parse(waitFor(started.operation), worker)
         cancels[call] = { Native.bodyCancel(response.body.handle) }
         return response(request, response) { cancels.remove(call) }
     } catch (error: Throwable) {

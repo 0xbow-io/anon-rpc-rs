@@ -148,6 +148,18 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerFetch(JNIEnv *env, jo
     return status;
 }
 
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerFetchBuffered(JNIEnv *env, jobject self, jlong worker, jbyteArray json, jlongArray out, jobjectArray error) {
+    jsize json_len = length(env, json);
+    uint8_t *json_bytes = copy(env, json, 0, json_len);
+    uint64_t operation = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_worker_fetch_buffered((uint64_t)worker, json_bytes, (size_t)json_len, &operation, &failure);
+    free(json_bytes);
+    put_handle(env, out, 0, operation);
+    store(env, error, failure);
+    return status;
+}
+
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerClose(JNIEnv *env, jobject self, jlong worker) {
     return anon_rpc_worker_close((uint64_t)worker);
 }

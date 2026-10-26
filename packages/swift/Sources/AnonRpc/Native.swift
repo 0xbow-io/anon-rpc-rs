@@ -1,6 +1,18 @@
 import AnonRpcC
 import Foundation
 
+/// Stops the process when the linked library is not the one these sources
+/// were generated for, before any handle is made: every call would
+/// otherwise cross a mismatched ABI.
+func requireMatchingLibrary() {
+    _ = libraryMatches
+}
+
+private let libraryMatches: Void = precondition(
+    anon_rpc_abi_version() == UInt32(ANON_RPC_ABI_VERSION),
+    "AnonRpcC.xcframework does not match the AnonRpc sources; rebuild it"
+)
+
 /// Takes the bytes of a buffer the library returned, and frees it.
 func take(_ buffer: AnonRpcBuffer) -> Data {
     guard let pointer = buffer.ptr else { return Data() }

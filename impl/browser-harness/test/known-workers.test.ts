@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import JSON5 from "json5";
 import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
 import { KNOWN_WORKERS, knownWorker, knownWorkerInit } from "../src/host/known-workers.js";
-import { checkSpecifierChain, SpecifierChainError } from "../src/host/specifier.js";
+import { checkSpecifierChain, SpecifierChainError } from "@0xbow/anon-rpc-rs-harness-core";
 import type { RpcProvider } from "../src/spec-types.js";
 
 type Adopter = {

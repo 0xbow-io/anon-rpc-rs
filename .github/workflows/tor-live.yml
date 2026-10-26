@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: apple
 
@@ -55,31 +55,31 @@ jobs:
       # userdata do not fit on the disk.
       - run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost
-          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 29.0.14206865 -exec sudo rm -rf {} +
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 30.0.16248370 -exec sudo rm -rf {} +
           df -h /
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: android-x86_64
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: taiki-e/install-action@v2.87.21
-        with:
-          tool: cargo-ndk@4.1.2
+      # NDK r30's headers reject the unversioned target triple that
+      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
+      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.4.0
         with:
-          gradle-version: "9.8.0"
+          gradle-version: "9.8.2"
 
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |

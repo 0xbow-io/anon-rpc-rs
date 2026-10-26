@@ -4,6 +4,7 @@
 // methods the bridge finds through RCT_EXPORT_METHOD.
 
 #import <React/RCTBridgeModule.h>
+#import <React/RCTInvalidating.h>
 #ifdef RCT_NEW_ARCH_ENABLED
 #import <AnonRpcSpec/AnonRpcSpec.h>
 #else
@@ -17,9 +18,9 @@
 #endif
 
 #ifdef RCT_NEW_ARCH_ENABLED
-@interface AnonRpc : NativeAnonRpcSpecBase <NativeAnonRpcSpec>
+@interface AnonRpc : NativeAnonRpcSpecBase <NativeAnonRpcSpec, RCTInvalidating>
 #else
-@interface AnonRpc : RCTEventEmitter <RCTBridgeModule>
+@interface AnonRpc : RCTEventEmitter <RCTBridgeModule, RCTInvalidating>
 #endif
 @end
 
@@ -48,6 +49,13 @@ RCT_EXPORT_MODULE(AnonRpc)
 + (BOOL)requiresMainQueueSetup
 {
   return NO;
+}
+
+// Close every worker and pool when JavaScript reloads, as the Android module
+// does.
+- (void)invalidate
+{
+  [_bridge invalidate];
 }
 
 #ifndef RCT_NEW_ARCH_ENABLED
@@ -119,15 +127,13 @@ RCT_EXPORT_METHOD(ready:(double)workerId resolve:(RCTPromiseResolveBlock)resolve
 
 RCT_EXPORT_METHOD(fetch:(double)workerId
         callId:(double)callId
-      headJson:(NSString *)headJson
-    bodyBase64:(NSString *)bodyBase64
+   requestJson:(NSString *)requestJson
        resolve:(RCTPromiseResolveBlock)resolve
         reject:(RCTPromiseRejectBlock)reject)
 {
   [_bridge fetch:(NSInteger)workerId
           callId:(NSInteger)callId
-        headJson:headJson
-      bodyBase64:bodyBase64
+     requestJson:requestJson
          resolve:Resolver(resolve)
           reject:Rejecter(reject)];
 }

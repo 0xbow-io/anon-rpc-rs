@@ -507,5 +507,4 @@ async fn the_tor_js_bundle_from_its_kps_resolver_matches_its_hash() {
         .await
         .unwrap();
     assert_eq!(keccak256(&bytes), pinned.hash);
-    assert_eq!(bytes.len(), 6_773_228);
 }

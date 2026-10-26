@@ -1,5 +1,5 @@
 //! The RPC provider of a worker started from its specifier, which the caller
-//! fulfils: it waits for each request and supplies its result or error.
+//! fulfills: it waits for each request and supplies its result or error.
 
 use std::{
     collections::HashMap,
@@ -83,8 +83,8 @@ impl RpcProvider for Bridge {
 }
 
 impl Provider {
-    /// Wait for the worker's next request. Fails with `closed` once the
-    /// worker no longer reads through this provider.
+    /// Wait for the worker's next request. Fails with `closed` after the
+    /// worker stops reading through this provider.
     pub(crate) async fn next(&self) -> Result<Done, AbiError> {
         let request = tokio::select! {
             () = self.freed.cancelled() => None,

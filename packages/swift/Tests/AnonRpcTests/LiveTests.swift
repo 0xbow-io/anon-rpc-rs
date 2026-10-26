@@ -8,7 +8,7 @@ import Testing
     .enabled(if: ProcessInfo.processInfo.environment["ANON_RPC_LIVE"] == "1"), .serialized,
     .timeLimit(.minutes(5)))
 struct LiveTests {
-    static let worker = AnonRpcWorker.tor(config: temporaryConfig())
+    static let worker = try! AnonRpcWorker.tor(config: temporaryConfig())
     static let check = URLRequest(url: URL(string: "https://check.torproject.org/api/ip")!)
     static let onion = URL(
         string: "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")!

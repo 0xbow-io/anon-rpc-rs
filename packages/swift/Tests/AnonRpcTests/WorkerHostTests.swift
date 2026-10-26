@@ -135,12 +135,16 @@ import Testing
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const c = anonRpcWorker.config;
-              const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+              const out = {
+                bytes: [...c.bytes], list: c.list, map: c.map,
+                exact: [Object.hasOwn(c, "u") && c.u === undefined, c.inf === Infinity, Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer],
+              };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
             """
         let config: AnonRpcValue = [
             "bytes": .bytes(Data([1, 2, 255])), "list": [1.5, "two", nil, true], "map": ["$bytes": "x"],
+            "u": .undefined, "inf": .number(.infinity), "zero": .number(-0.0), "buffer": .arrayBuffer(Data([7])),
         ]
         let worker = try bundleWorker(echo, config: config)
         let (data, _) = try await worker.data(for: URLRequest(url: URL(string: "http://x.invalid/")!))
@@ -148,19 +152,16 @@ import Testing
         #expect(json["bytes"] as? [Int] == [1, 2, 255])
         #expect((json["list"] as? [Any])?.count == 4)
         #expect(json["map"] as? [String: String] == ["$bytes": "x"])
-
-        #expect { try bundleWorker(echo, config: .number(.infinity)) } throws: {
-            code(of: $0) == .unsupported
-        }
+        #expect(json["exact"] as? [Bool] == [true, true, true, true])
     }
 
-    @Test func deliversWorkerDefinedFields() async throws {
+    @Test func deliversForwardedEntries() async throws {
         let echo = """
             (async () => {
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const i = call.requestInit;
-              const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+              const out = { key: i.anonOptions.isolationKey, bytes: [...i.bytes], method: i.method, mode: i.mode, inf: i.n === Infinity };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
             """
@@ -168,8 +169,9 @@ import Testing
         let request = AnonRpcRequest(
             url: URL(string: "http://x.invalid/")!,
             fields: [
-                (name: "isolationKey", value: "account-1"), (name: "bytes", value: .bytes(Data([1, 2]))),
-                (name: "method", value: "PUT"), (name: "mode", value: "cors"),
+                (name: "anonOptions", value: .map([(key: "isolationKey", value: "account-1")])),
+                (name: "bytes", value: .bytes(Data([1, 2]))),
+                (name: "mode", value: "cors"), (name: "n", value: .number(.infinity)),
             ]
         )
         let (data, _) = try await worker.data(for: request)
@@ -177,12 +179,13 @@ import Testing
         #expect(json["key"] as? String == "account-1")
         #expect(json["bytes"] as? [Int] == [1, 2])
         #expect(json["method"] as? String == "GET")
-        #expect(json["mode"] as? Bool == false)
+        #expect(json["mode"] as? String == "cors")
+        #expect(json["inf"] as? Bool == true)
 
-        let infinite = AnonRpcRequest(
-            url: URL(string: "http://x.invalid/")!, fields: [(name: "n", value: .number(.infinity))]
+        let modeled = AnonRpcRequest(
+            url: URL(string: "http://x.invalid/")!, fields: [(name: "method", value: "PUT")]
         )
-        await #expect { try await worker.data(for: infinite) } throws: { code(of: $0) == .unsupported }
+        await #expect { try await worker.data(for: modeled) } throws: { code(of: $0) == .unsupported }
     }
 
     @Test func aRejectedCallKeepsItsWorkerCode() async throws {

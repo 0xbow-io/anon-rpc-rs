@@ -66,19 +66,23 @@ extension LogLevel {
     }
 }
 
-/// A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the
-/// worker host supports.
+/// A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded
+/// fetch-init entry.
 public enum AnonRpcValue: Sendable {
+    /// `undefined`.
+    case undefined
     /// `null`.
     case null
     /// A boolean.
     case bool(Bool)
-    /// A finite number; a non-finite one is `unsupported`.
+    /// A number, delivered exactly: `NaN`, the infinities and `-0` included.
     case number(Double)
     /// A string.
     case string(String)
     /// Bytes, delivered as a `Uint8Array`.
     case bytes(Data)
+    /// Bytes, delivered as an `ArrayBuffer`.
+    case arrayBuffer(Data)
     /// An array.
     case array([AnonRpcValue])
     /// Entries in insertion order, delivered as a plain object.
@@ -88,11 +92,13 @@ public enum AnonRpcValue: Sendable {
 extension AnonRpcValue: Equatable {
     public static func == (lhs: AnonRpcValue, rhs: AnonRpcValue) -> Bool {
         switch (lhs, rhs) {
+        case (.undefined, .undefined): return true
         case (.null, .null): return true
         case let (.bool(a), .bool(b)): return a == b
         case let (.number(a), .number(b)): return a == b
         case let (.string(a), .string(b)): return a == b
         case let (.bytes(a), .bytes(b)): return a == b
+        case let (.arrayBuffer(a), .arrayBuffer(b)): return a == b
         case let (.array(a), .array(b)): return a == b
         case let (.map(a), .map(b)):
             return a.count == b.count && zip(a, b).allSatisfy { $0.key == $1.key && $0.value == $1.value }
@@ -127,8 +133,17 @@ extension AnonRpcValue {
             throw Wire.invalid("AnonRpcValue")
         }
         switch tag {
+        case "undefined":
+            guard let flag = content as? NSNumber, Wire.isBool(flag), flag.boolValue else {
+                throw Wire.invalid("AnonRpcValue")
+            }
+            self = .undefined
+        case "number":
+            self = .number(try Wire.nonFinite(content, "AnonRpcValue"))
         case "bytes":
             self = .bytes(try Wire.bytes(content, "AnonRpcValue"))
+        case "arrayBuffer":
+            self = .arrayBuffer(try Wire.bytes(content, "AnonRpcValue"))
         case "map":
             self = .map(try Wire.entries(content, "AnonRpcValue") { try AnonRpcValue(json: $0) })
         default:
@@ -136,17 +151,18 @@ extension AnonRpcValue {
         }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         switch self {
+        case .undefined: return ["undefined": true]
         case .null: return NSNull()
         case .bool(let value): return value
         case .number(let number):
-            guard number.isFinite else { throw Wire.notFinite() }
-            return number
+            return Wire.isPlain(number) ? number : ["number": Wire.nonFinite(number)]
         case .string(let value): return value
         case .bytes(let data): return ["bytes": data.base64EncodedString()]
-        case .array(let items): return try items.map { try $0.json() }
-        case .map(let entries): return ["map": try entries.map { [$0.key, try $0.value.json()] }]
+        case .arrayBuffer(let data): return ["arrayBuffer": data.base64EncodedString()]
+        case .array(let items): return items.map { $0.json() }
+        case .map(let entries): return ["map": entries.map { [$0.key, $0.value.json()] }]
         }
     }
 
@@ -159,8 +175,8 @@ extension AnonRpcValue {
     }
 }
 
-/// One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
-/// own, and may contain request content.
+/// One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+/// so they can contain request content.
 public enum LogArg: Sendable {
     /// A string.
     case string(String)
@@ -243,7 +259,7 @@ extension LogArg {
         switch self {
         case .string(let value): return value
         case .number(let number):
-            return number.isFinite ? number : ["number": Wire.nonFinite(number)]
+            return Wire.isPlain(number) ? number : ["number": Wire.nonFinite(number)]
         case .bool(let value): return value
         case .null: return NSNull()
         case .undefined: return ["undefined": true]
@@ -302,24 +318,34 @@ extension LogEntry {
 
 /// The configuration of `anon_rpc_worker_tor`.
 @_spi(AnonRpcWire) public struct TorInit: Sendable {
-    /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform
-    /// data directory.
+    /// Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under
+    /// `data_root`.
     public var stateDir: String?
-    /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the
-    /// platform cache directory.
+    /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
+    /// `cache_root`.
     public var cacheDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+    /// directory when absent.
+    public var cacheRoot: String?
 
-    public init(stateDir: String? = nil, cacheDir: String? = nil) {
+    public init(stateDir: String? = nil, cacheDir: String? = nil, dataRoot: String? = nil, cacheRoot: String? = nil) {
         self.stateDir = stateDir
         self.cacheDir = cacheDir
+        self.dataRoot = dataRoot
+        self.cacheRoot = cacheRoot
     }
 }
 
 extension TorInit {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "TorInit", fields: ["state_dir", "cache_dir"])
+        let object = try Wire.object(json, "TorInit", fields: ["state_dir", "cache_dir", "data_root", "cache_root"])
         self.stateDir = try Wire.present(object["state_dir"]).map { try Wire.string($0, "TorInit") }
         self.cacheDir = try Wire.present(object["cache_dir"]).map { try Wire.string($0, "TorInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "TorInit") }
+        self.cacheRoot = try Wire.present(object["cache_root"]).map { try Wire.string($0, "TorInit") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -329,6 +355,12 @@ extension TorInit {
         }
         if let cacheDir {
             object["cache_dir"] = cacheDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
+        }
+        if let cacheRoot {
+            object["cache_root"] = cacheRoot
         }
         return object
     }
@@ -347,33 +379,42 @@ extension TorInit {
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
     public var config: AnonRpcValue?
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
-    /// `anon-rpc/worker-storage` in the platform data directory.
+    /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
-    /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// Whether the `fetch` that the worker calls can reach loopback and private networks; false
+    /// when absent.
     public var allowPrivateNetworks: Bool?
 
-    public init(config: AnonRpcValue? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
+    public init(config: AnonRpcValue? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
         self.config = config
         self.storageDir = storageDir
+        self.dataRoot = dataRoot
         self.allowPrivateNetworks = allowPrivateNetworks
     }
 }
 
 extension WorkerSettings {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "WorkerSettings", fields: ["config", "storage_dir", "allow_private_networks"])
+        let object = try Wire.object(json, "WorkerSettings", fields: ["config", "storage_dir", "data_root", "allow_private_networks"])
         self.config = try object["config"].map { try AnonRpcValue(json: $0) }
         self.storageDir = try Wire.present(object["storage_dir"]).map { try Wire.string($0, "WorkerSettings") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "WorkerSettings") }
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "WorkerSettings") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let config {
-            object["config"] = try config.json()
+            object["config"] = config.json()
         }
         if let storageDir {
             object["storage_dir"] = storageDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
         }
         if let allowPrivateNetworks {
             object["allow_private_networks"] = allowPrivateNetworks
@@ -405,38 +446,44 @@ extension WorkerSettings {
     /// `protocol-error` when they differ.
     public var expectedWorkerHash: String?
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
-    /// `anon-rpc/worker-storage` in the platform data directory.
+    /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
-    /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// Whether the `fetch` that the worker calls can reach loopback and private networks; false
+    /// when absent.
     public var allowPrivateNetworks: Bool?
 
-    public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil, storageDir: String? = nil, allowPrivateNetworks: Bool? = nil) {
+    public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
         self.address = address
         self.config = config
         self.specifierChainId = specifierChainId
         self.expectedWorkerHash = expectedWorkerHash
         self.storageDir = storageDir
+        self.dataRoot = dataRoot
         self.allowPrivateNetworks = allowPrivateNetworks
     }
 }
 
 extension SpecifierInit {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "allow_private_networks"])
+        let object = try Wire.object(json, "SpecifierInit", fields: ["address", "config", "specifier_chain_id", "expected_worker_hash", "storage_dir", "data_root", "allow_private_networks"])
         guard let address = Wire.present(object["address"]) else { throw Wire.invalid("SpecifierInit") }
         self.address = try Wire.string(address, "SpecifierInit")
         self.config = try object["config"].map { try AnonRpcValue(json: $0) }
         self.specifierChainId = try Wire.present(object["specifier_chain_id"]).map { try Wire.integer($0, "SpecifierInit") }
         self.expectedWorkerHash = try Wire.present(object["expected_worker_hash"]).map { try Wire.string($0, "SpecifierInit") }
         self.storageDir = try Wire.present(object["storage_dir"]).map { try Wire.string($0, "SpecifierInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "SpecifierInit") }
         self.allowPrivateNetworks = try Wire.present(object["allow_private_networks"]).map { try Wire.bool($0, "SpecifierInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         object["address"] = address
         if let config {
-            object["config"] = try config.json()
+            object["config"] = config.json()
         }
         if let specifierChainId {
             object["specifier_chain_id"] = specifierChainId
@@ -446,6 +493,9 @@ extension SpecifierInit {
         }
         if let storageDir {
             object["storage_dir"] = storageDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
         }
         if let allowPrivateNetworks {
             object["allow_private_networks"] = allowPrivateNetworks
@@ -489,16 +539,16 @@ extension WorkerStart {
         self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let tor {
             object["tor"] = tor.json()
         }
         if let specifier {
-            object["specifier"] = try specifier.json()
+            object["specifier"] = specifier.json()
         }
         if let bundle {
-            object["bundle"] = try bundle.json()
+            object["bundle"] = bundle.json()
         }
         return object
     }
@@ -516,14 +566,16 @@ extension WorkerStart {
 @_spi(AnonRpcWire) public struct ReplacingInit: Sendable {
     /// How each worker starts.
     public var start: WorkerStart
-    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
-    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
-    public var callTimeoutMs: UInt64?
-    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
-    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
-    public var readyTimeoutMs: UInt64?
+    /// Milliseconds, fractions included, a call can wait for its response head once the worker is
+    /// ready; a call still waiting then fails with `timeout` and counts against the route. No
+    /// deadline when absent; a negative value fails with `unsupported`.
+    public var callTimeoutMs: Double?
+    /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
+    /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+    /// absent; a negative value fails with `unsupported`.
+    public var readyTimeoutMs: Double?
 
-    public init(start: WorkerStart, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+    public init(start: WorkerStart, callTimeoutMs: Double? = nil, readyTimeoutMs: Double? = nil) {
         self.start = start
         self.callTimeoutMs = callTimeoutMs
         self.readyTimeoutMs = readyTimeoutMs
@@ -535,18 +587,18 @@ extension ReplacingInit {
         let object = try Wire.object(json, "ReplacingInit", fields: ["start", "call_timeout_ms", "ready_timeout_ms"])
         guard let start = Wire.present(object["start"]) else { throw Wire.invalid("ReplacingInit") }
         self.start = try WorkerStart(json: start)
-        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
-        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.number($0, "ReplacingInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.number($0, "ReplacingInit") }
     }
 
     @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
-        object["start"] = try start.json()
+        object["start"] = start.json()
         if let callTimeoutMs {
-            object["call_timeout_ms"] = callTimeoutMs
+            object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
         if let readyTimeoutMs {
-            object["ready_timeout_ms"] = readyTimeoutMs
+            object["ready_timeout_ms"] = try Wire.finite(readyTimeoutMs)
         }
         return object
     }
@@ -564,22 +616,25 @@ extension ReplacingInit {
 @_spi(AnonRpcWire) public struct PoolInit: Sendable {
     /// How each worker starts.
     public var start: WorkerStart
-    /// The most workers alive at once, over every group and every spare; at least 1.
-    public var maxWorkers: UInt64
-    /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-    /// absent.
-    public var spare: UInt64?
-    /// Milliseconds a group's worker may go with no call pending before it closes; never when
-    /// absent.
-    public var idleCloseMs: UInt64?
-    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
-    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
-    public var callTimeoutMs: UInt64?
-    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
-    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
-    public var readyTimeoutMs: UInt64?
+    /// The most workers alive at once, over every group and every spare: a whole number, at least
+    /// 1, or the call fails with `unsupported`.
+    public var maxWorkers: Double
+    /// How many workers to keep started for groups that have none: a whole number from 0 to
+    /// `max_workers`, or the call fails with `unsupported`; 0 when absent.
+    public var spare: Double?
+    /// Milliseconds, fractions included, a group's worker can go with no call pending before it
+    /// closes; no deadline when absent. A negative value fails with `unsupported`.
+    public var idleCloseMs: Double?
+    /// Milliseconds, fractions included, a call can wait for its response head once the worker is
+    /// ready; a call still waiting then fails with `timeout` and counts against the route. No
+    /// deadline when absent; a negative value fails with `unsupported`.
+    public var callTimeoutMs: Double?
+    /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
+    /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+    /// absent; a negative value fails with `unsupported`.
+    public var readyTimeoutMs: Double?
 
-    public init(start: WorkerStart, maxWorkers: UInt64, spare: UInt64? = nil, idleCloseMs: UInt64? = nil, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+    public init(start: WorkerStart, maxWorkers: Double, spare: Double? = nil, idleCloseMs: Double? = nil, callTimeoutMs: Double? = nil, readyTimeoutMs: Double? = nil) {
         self.start = start
         self.maxWorkers = maxWorkers
         self.spare = spare
@@ -595,28 +650,28 @@ extension PoolInit {
         guard let start = Wire.present(object["start"]) else { throw Wire.invalid("PoolInit") }
         self.start = try WorkerStart(json: start)
         guard let maxWorkers = Wire.present(object["max_workers"]) else { throw Wire.invalid("PoolInit") }
-        self.maxWorkers = try Wire.integer(maxWorkers, "PoolInit")
-        self.spare = try Wire.present(object["spare"]).map { try Wire.integer($0, "PoolInit") }
-        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolInit") }
-        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
-        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
+        self.maxWorkers = try Wire.number(maxWorkers, "PoolInit")
+        self.spare = try Wire.present(object["spare"]).map { try Wire.number($0, "PoolInit") }
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.number($0, "PoolInit") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.number($0, "PoolInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.number($0, "PoolInit") }
     }
 
     @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
-        object["start"] = try start.json()
-        object["max_workers"] = maxWorkers
+        object["start"] = start.json()
+        object["max_workers"] = try Wire.finite(maxWorkers)
         if let spare {
-            object["spare"] = spare
+            object["spare"] = try Wire.finite(spare)
         }
         if let idleCloseMs {
-            object["idle_close_ms"] = idleCloseMs
+            object["idle_close_ms"] = try Wire.finite(idleCloseMs)
         }
         if let callTimeoutMs {
-            object["call_timeout_ms"] = callTimeoutMs
+            object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
         if let readyTimeoutMs {
-            object["ready_timeout_ms"] = readyTimeoutMs
+            object["ready_timeout_ms"] = try Wire.finite(readyTimeoutMs)
         }
         return object
     }
@@ -632,12 +687,13 @@ extension PoolInit {
 
 /// The isolation group `anon_rpc_pool_group` returns.
 @_spi(AnonRpcWire) public struct PoolGroup: Sendable {
-    /// The group's name; one key names one group until it closes.
+    /// The group's name; one key identifies one group until it closes.
     public var key: String
-    /// The pool's `idle_close_ms` in its place, for a group this call makes.
-    public var idleCloseMs: UInt64?
+    /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
+    /// is.
+    public var idleCloseMs: Double?
 
-    public init(key: String, idleCloseMs: UInt64? = nil) {
+    public init(key: String, idleCloseMs: Double? = nil) {
         self.key = key
         self.idleCloseMs = idleCloseMs
     }
@@ -648,14 +704,14 @@ extension PoolGroup {
         let object = try Wire.object(json, "PoolGroup", fields: ["key", "idle_close_ms"])
         guard let key = Wire.present(object["key"]) else { throw Wire.invalid("PoolGroup") }
         self.key = try Wire.string(key, "PoolGroup")
-        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolGroup") }
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.number($0, "PoolGroup") }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         object["key"] = key
         if let idleCloseMs {
-            object["idle_close_ms"] = idleCloseMs
+            object["idle_close_ms"] = try Wire.finite(idleCloseMs)
         }
         return object
     }
@@ -671,7 +727,9 @@ extension PoolGroup {
 
 /// A request without its body.
 @_spi(AnonRpcWire) public struct RequestHead: Sendable {
-    /// The request method; `GET` when absent.
+    /// The request method; `GET` when absent. A method the Fetch standard normalizes becomes
+    /// uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any
+    /// letter case.
     public var method: String?
     /// The request URL.
     public var url: String
@@ -679,8 +737,8 @@ extension PoolGroup {
     public var headers: [(name: String, value: String)]?
     /// The redirect mode; `follow` when absent.
     public var redirect: Redirect?
-    /// The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
-    /// `requestInit`; none when absent.
+    /// The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map
+    /// delivered to a worker bundle as members of its `requestInit`; none when absent.
     public var fields: AnonRpcValue?
 
     public init(method: String? = nil, url: String, headers: [(name: String, value: String)]? = nil, redirect: Redirect? = nil, fields: AnonRpcValue? = nil) {
@@ -703,7 +761,7 @@ extension RequestHead {
         self.fields = try Wire.present(object["fields"]).map { try AnonRpcValue(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() throws -> Any {
+    @_spi(AnonRpcWire) public func json() -> Any {
         var object: [String: Any] = [:]
         if let method {
             object["method"] = method
@@ -716,7 +774,7 @@ extension RequestHead {
             object["redirect"] = redirect.json()
         }
         if let fields {
-            object["fields"] = try fields.json()
+            object["fields"] = fields.json()
         }
         return object
     }
@@ -736,12 +794,13 @@ extension RequestHead {
     public var status: UInt16
     /// The header fields in the order the server sent them, with repeats kept apart.
     public var headers: [(name: String, value: String)]
-    /// The URL the response came from, after any followed redirects.
-    public var url: String?
+    /// The URL the response came from, after any followed redirects; the request's URL when none
+    /// was followed.
+    public var url: String
     /// The response body's handle, which the caller frees.
     public var body: UInt64
 
-    public init(status: UInt16, headers: [(name: String, value: String)], url: String? = nil, body: UInt64) {
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: UInt64) {
         self.status = status
         self.headers = headers
         self.url = url
@@ -756,7 +815,8 @@ extension ResponseHead {
         self.status = try Wire.integer(status, "ResponseHead")
         guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("ResponseHead") }
         self.headers = try Wire.pairs(headers, "ResponseHead")
-        self.url = try Wire.present(object["url"]).map { try Wire.string($0, "ResponseHead") }
+        guard let url = Wire.present(object["url"]) else { throw Wire.invalid("ResponseHead") }
+        self.url = try Wire.string(url, "ResponseHead")
         guard let body = Wire.present(object["body"]) else { throw Wire.invalid("ResponseHead") }
         self.body = try Wire.integer(body, "ResponseHead")
     }
@@ -765,7 +825,7 @@ extension ResponseHead {
         var object: [String: Any] = [:]
         object["status"] = status
         object["headers"] = Wire.pairs(headers)
-        object["url"] = url.map { $0 } ?? NSNull()
+        object["url"] = url
         object["body"] = body
         return object
     }
@@ -779,18 +839,58 @@ extension ResponseHead {
     }
 }
 
+/// A whole request, as the React Native module hands it over from JavaScript.
+@_spi(AnonRpcWire) public struct BufferedRequest: Sendable {
+    /// The request without its body.
+    public var head: RequestHead
+    /// The whole body, in base64; none when absent.
+    public var body: String?
+
+    public init(head: RequestHead, body: String? = nil) {
+        self.head = head
+        self.body = body
+    }
+}
+
+extension BufferedRequest {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "BufferedRequest", fields: ["head", "body"])
+        guard let head = Wire.present(object["head"]) else { throw Wire.invalid("BufferedRequest") }
+        self.head = try RequestHead(json: head)
+        self.body = try Wire.present(object["body"]).map { try Wire.string($0, "BufferedRequest") }
+    }
+
+    @_spi(AnonRpcWire) public func json() -> Any {
+        var object: [String: Any] = [:]
+        object["head"] = head.json()
+        if let body {
+            object["body"] = body
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "BufferedRequest"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
 /// A whole response, as the React Native module hands it to JavaScript.
 @_spi(AnonRpcWire) public struct BufferedResponse: Sendable {
     /// The response status.
     public var status: UInt16
     /// The header fields in the order the server sent them, with repeats kept apart.
     public var headers: [(name: String, value: String)]
-    /// The URL the response came from, after any followed redirects.
-    public var url: String?
+    /// The URL the response came from, after any followed redirects; the request's URL when none
+    /// was followed.
+    public var url: String
     /// The whole body, in base64.
     public var body: String
 
-    public init(status: UInt16, headers: [(name: String, value: String)], url: String? = nil, body: String) {
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: String) {
         self.status = status
         self.headers = headers
         self.url = url
@@ -805,7 +905,8 @@ extension BufferedResponse {
         self.status = try Wire.integer(status, "BufferedResponse")
         guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("BufferedResponse") }
         self.headers = try Wire.pairs(headers, "BufferedResponse")
-        self.url = try Wire.present(object["url"]).map { try Wire.string($0, "BufferedResponse") }
+        guard let url = Wire.present(object["url"]) else { throw Wire.invalid("BufferedResponse") }
+        self.url = try Wire.string(url, "BufferedResponse")
         guard let body = Wire.present(object["body"]) else { throw Wire.invalid("BufferedResponse") }
         self.body = try Wire.string(body, "BufferedResponse")
     }
@@ -814,7 +915,7 @@ extension BufferedResponse {
         var object: [String: Any] = [:]
         object["status"] = status
         object["headers"] = Wire.pairs(headers)
-        object["url"] = url.map { $0 } ?? NSNull()
+        object["url"] = url
         object["body"] = body
         return object
     }
@@ -1081,6 +1182,16 @@ enum Wire {
         return value
     }
 
+    static func number(_ json: Any?, _ what: String) throws -> Double {
+        guard let number = json as? NSNumber, !isBool(number) else { throw invalid(what) }
+        return number.doubleValue
+    }
+
+    static func finite(_ number: Double) throws -> Double {
+        guard number.isFinite else { throw notFinite() }
+        return number
+    }
+
     static func list(_ json: Any?, _ what: String) throws -> [Any] {
         guard let items = json as? [Any] else { throw invalid(what) }
         return items
@@ -1126,12 +1237,18 @@ enum Wire {
         case "NaN": return .nan
         case "Infinity": return .infinity
         case "-Infinity": return -.infinity
+        case "-0": return -0.0
         default: throw invalid(what)
         }
     }
 
+    /// Whether JSON carries `number` as a number: it is finite and not -0.
+    static func isPlain(_ number: Double) -> Bool {
+        number.isFinite && !(number == 0 && number.sign == .minus)
+    }
+
     static func nonFinite(_ number: Double) -> String {
-        number.isNaN ? "NaN" : number > 0 ? "Infinity" : "-Infinity"
+        number.isNaN ? "NaN" : number == 0 ? "-0" : number > 0 ? "Infinity" : "-Infinity"
     }
 }
 
@@ -1154,6 +1271,7 @@ extension Wire {
         case "PoolGroup": return try PoolGroup(json: json).json()
         case "RequestHead": return try RequestHead(json: json).json()
         case "ResponseHead": return try ResponseHead(json: json).json()
+        case "BufferedRequest": return try BufferedRequest(json: json).json()
         case "BufferedResponse": return try BufferedResponse(json: json).json()
         case "ProviderRequest": return try ProviderRequest(json: json).json()
         case "ProviderResponse": return try ProviderResponse(json: json).json()

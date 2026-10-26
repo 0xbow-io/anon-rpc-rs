@@ -22,18 +22,27 @@ class AnonRpcException @JvmOverloads constructor(
  * Where the Tor client keeps its state and cache. Workers with equal
  * directories share one Tor client: one directory download, one set of guards.
  */
-data class TorConfig(
-    /** Persistent state, such as the chosen guards. */
-    val stateDir: File,
-    /** Directory material that can be downloaded again. */
-    val cacheDir: File,
-) {
+class TorConfig private constructor(internal val init: TorInit) {
+    /**
+     * Persistent state, such as the chosen guards, in [stateDir]; directory
+     * material that can be downloaded again in [cacheDir].
+     */
+    constructor(stateDir: File, cacheDir: File) : this(TorInit(stateDir = stateDir.path, cacheDir = cacheDir.path))
+
+    override fun equals(other: Any?): Boolean = other is TorConfig && other.init == init
+
+    override fun hashCode(): Int = init.hashCode()
+
+    override fun toString(): String = "TorConfig($init)"
+
     companion object {
-        /** State in the app's no-backup directory, cache in its cache directory. */
+        /**
+         * State where the library keeps it under the app's no-backup
+         * directory, cache under its cache directory.
+         */
         @JvmStatic
         fun default(context: Context): TorConfig = TorConfig(
-            stateDir = File(context.noBackupFilesDir, "anon-rpc/tor-state"),
-            cacheDir = File(context.cacheDir, "anon-rpc/tor-cache"),
+            TorInit(dataRoot = AnonRpcWorker.dataRoot(context), cacheRoot = AnonRpcWorker.cacheRoot(context)),
         )
     }
 }
@@ -41,10 +50,11 @@ data class TorConfig(
 /**
  * A request for [AnonRpcWorker.fetch]. Header order and duplicates are kept.
  *
- * [fields] are worker-defined fields (SPEC §9.3), delivered to a worker bundle
- * as members of its `requestInit`. A name the Fetch standard's `RequestInit`
- * defines is left out, and a non-finite number fails the request with
- * `unsupported`.
+ * [fields] are forwarded entries (SPEC §9.1), delivered to a worker bundle as
+ * members of its `requestInit`, such as `anonOptions` (§9.3), whose
+ * `isolationKey` asks that calls under different keys not be linkable. A name
+ * §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`) fails the
+ * request with `unsupported`.
  */
 class AnonRpcRequest(
     val url: String,

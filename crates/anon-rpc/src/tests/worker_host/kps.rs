@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Rewrites a call to `http://kps-echo.invalid/` into test-worker's
-/// `kps+echo://<x-kps-addr>`, a URL `http::Uri` cannot hold, since a KPS
+/// `kps+echo://<x-kps-addr>`, a URL `http::Uri` cannot hold, because a KPS
 /// address carries two colons.
 const KPS_ECHO_URL: &str = r#"
 const acceptCall = anonRpcWorker.acceptCall.bind(anonRpcWorker);

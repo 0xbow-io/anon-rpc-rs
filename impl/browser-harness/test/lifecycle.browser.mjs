@@ -49,7 +49,7 @@ const pinger = (id) => `
 `;
 const BUNDLES = {
   // Answers calls; the positive control. A call to /fields is answered with
-  // the worker-defined fields (§9.3) it arrived with, bytes as arrays.
+  // the forwarded entries (§9.1) it arrived with, bytes as arrays.
   serve: `${pinger("serve")}
     anonRpcWorker.signalReady();
     const named = ["method", "headers", "body", "redirect", "signal"];
@@ -309,17 +309,30 @@ for (const name of BROWSERS) {
             body: "x",
             mode: "cors",
             credentials: "include",
-            isolationKey: "account-1",
+            anonOptions: { isolationKey: "account-1" },
             bytes: new Uint8Array([1, 2]),
             nested: { a: [null, true, 3] },
-            fn: () => 1,
           })
         ).text(),
       );
       check(
-        fields === JSON.stringify({ isolationKey: "account-1", bytes: [1, 2], nested: { a: [null, true, 3] } }),
-        `worker-defined fields reach the worker, and Fetch members and functions do not (got ${fields})`,
+        fields ===
+          JSON.stringify({
+            mode: "cors",
+            credentials: "include",
+            anonOptions: { isolationKey: "account-1" },
+            bytes: [1, 2],
+            nested: { a: [null, true, 3] },
+          }),
+        `every entry §9.1 does not model reaches the worker (got ${fields})`,
       );
+      const refused = await page.evaluate(async () =>
+        window.workers.serve.fetch("https://rpc.example/fields", { fn: () => 1 }).then(
+          () => "resolved",
+          (e) => e.name,
+        ),
+      );
+      check(refused === "TypeError", `an entry that is not a plain value rejects the fetch (got ${refused})`);
       await until(() => pings("serve") > 0, "the serve worker to ping");
       await close(page, "serve");
       check((await frames(page)) === 0, "close() removes the iframe");

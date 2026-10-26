@@ -1,5 +1,5 @@
-//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers for the
-//! package's JavaScript facade, which owns the public API.
+//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers
+//! for the package's JavaScript facade, which owns the public API.
 //!
 //! A failure rejects with an `Error` whose message is a wire `Failure`, which
 //! the facade turns into an `RpcError`. Config values, request heads and log
@@ -58,7 +58,7 @@ fn lost() -> napi::Error {
 
 /// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
 /// request is `{"method", "params"}`.
-/// Weak, so a worker alone keeps no Node process alive.
+/// Weak, so a worker alone doesn't keep the Node process alive.
 type ProviderFn = ThreadsafeFunction<String, Promise<String>, String, napi::Status, false, true>;
 
 struct JsProvider(ProviderFn);
@@ -169,7 +169,7 @@ impl NativeWorker {
     ) -> napi::Result<Self> {
         let init: ReplacingInit =
             parse(init_json.as_bytes(), "replacing worker init").map_err(wire)?;
-        let options = init.options();
+        let options = init.options().map_err(wire)?;
         let start = starter(init.start, bundle, provider)?;
         Ok(Self {
             worker: within_runtime_if_available(|| {
@@ -283,11 +283,11 @@ impl NativePool {
         Ok(Self { pool })
     }
 
-    /// The group a `PoolGroup` document names.
+    /// The group a `PoolGroup` document selects.
     #[napi]
     pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
         let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
-        let idle_close = group.idle_close_ms.map(std::time::Duration::from_millis);
+        let idle_close = group.idle_close().map_err(wire)?;
         let worker = within_runtime_if_available(|| match idle_close {
             Some(idle_close) => self.pool.group_with_idle_close(&group.key, idle_close),
             None => self.pool.group(&group.key),
@@ -369,7 +369,7 @@ impl FetchCall {
         }
     }
 
-    /// The response, once its headers arrive.
+    /// The response, after its headers arrive.
     #[napi]
     pub async fn response(&self) -> napi::Result<NativeResponse> {
         join(&self.task).await
@@ -388,7 +388,7 @@ impl FetchCall {
 pub struct NativeResponse {
     status: u16,
     headers: Vec<Vec<String>>,
-    url: Option<String>,
+    url: String,
     token: CancellationToken,
     body: tokio::sync::Mutex<Option<Body>>,
     // Dropping a worker's last clone closes it, which fails its unread
@@ -428,7 +428,7 @@ impl NativeResponse {
     }
 
     #[napi(getter)]
-    pub fn url(&self) -> Option<String> {
+    pub fn url(&self) -> String {
         self.url.clone()
     }
 

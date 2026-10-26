@@ -1,17 +1,17 @@
 export { AnonRpcWorker, RpcError } from "./AnonRpcWorker";
+export type { AnonRpcValue, LogArg, LogEntry, LogLevel } from "./AnonRpcWorker";
+export { ErrorCode } from "./error-code.g";
+export type { AnonFetch, AnonOptions, PlainValue } from "./plain-values";
+export { ReplacingWorker, WorkerPool } from "./ReplacingWorker";
 export type {
-  AnonRpcValue,
   BundleInit,
   HostOptions,
-  LogArg,
-  LogEntry,
-  LogLevel,
+  ReplacingWorkerOptions,
   RpcProvider,
   TorConfig,
   Value,
+  WorkerGroup,
   WorkerInit,
+  WorkerPoolOptions,
   WorkerStart,
-} from "./AnonRpcWorker";
-export { ErrorCode } from "./error-code.g";
-export { ReplacingWorker, WorkerPool } from "./ReplacingWorker";
-export type { ReplacingWorkerOptions, WorkerGroup, WorkerPoolOptions } from "./ReplacingWorker";
+} from "./start";

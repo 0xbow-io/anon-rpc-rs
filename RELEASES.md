@@ -8,6 +8,179 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-alpha.7 (2026-10-26)
+
+Implements spec 0.4.0, which adopts upstream anon-rpc 0.4.0's per-call
+options in place of 0.3.5's worker-defined fields.
+
+### Every native package
+
+- **Changed (breaking): forwarded entries replace worker-defined fields**
+  (spec §9.1). Every entry of a request's fields reaches an embedded worker
+  bundle as a member of its `requestInit`, standard fetch fields such as
+  `mode` included. A name §9.1 models (`method`, `headers`, `body`,
+  `redirect`, `signal`) fails the request with `unsupported` instead of
+  being left out. Replacing workers and pool groups pass them on.
+- **Changed (breaking): the Tor worker reads `anonOptions.isolationKey`**
+  (spec §9.3), a string of 1 to 256 bytes, for per-key circuits,
+  connections, and TLS session caches. A top-level `isolationKey`, where
+  0.4.0-alpha.6 read it, fails the request with `unsupported` rather than
+  sending it without a key. The specification defines this option for every
+  worker. The tor-js 0.4.3 bundle that the tor-js specifier pins ignores it,
+  so on the web, keep each identity in a separate worker or pool group.
+- **Added: every plain value crosses** (spec §9.4). A config value or a
+  forwarded entry can hold `undefined`, an `ArrayBuffer`, and any number,
+  `NaN`, the infinities and `-0` included, and arrives in the worker as it
+  was sent. A non-finite config number no longer fails `ready`.
+- **Changed: a response always reports its URL,** the request's when no
+  redirect was followed and when an embedded worker gives none it can parse.
+  Node returned an empty string there and the other packages the request
+  URL; every package now returns the library's.
+- **Fixed: methods are normalized for every package.** A request method is
+  uppercased as the Fetch standard does (`post` becomes `POST`, so a 301 or
+  302 rewrites it to `GET`), and `CONNECT`, `TRACE` and `TRACK` fail with
+  `unsupported`. Only the JavaScript packages did this before.
+- **Changed: budgets and deadlines follow one rule.** A replacing worker's
+  or pool's deadline can be zero or more milliseconds, fractions included,
+  and a worker budget or spare count must be a whole number. Anything else,
+  `NaN` and the infinities included, fails with `unsupported` and the same
+  message in every package. Swift rounded and Flutter truncated deadlines,
+  and Kotlin, Node and React Native passed a negative one on.
+- **Changed: the library places every default directory.** A start holds the
+  app's data and cache roots, and the library puts Tor's state and cache and
+  a worker's storage under them. The paths are where they were. A Kotlin
+  start made at the wire level with no directories now lands in the app's
+  directories through `WorkerStart.withAppRoots(context)` instead of the
+  library's platform default.
+- **Fixed: every package checks the library's ABI version** before making
+  any handle, for every kind of worker and pool. Only the Swift and Kotlin
+  Tor constructors checked it before, and Flutter never did.
+- **Fixed: provider requests are answered concurrently** in the Swift,
+  Kotlin and Flutter packages, as Node already did, so one slow read no
+  longer delays every worker of a pool started from a specifier.
+- **Fixed: a pool whose lifetime has ended no longer takes a spare** for a
+  start, which closed the spare at once and wasted it.
+- **Fixed (Kotlin, Flutter): failure JSON that does not parse is reported
+  by its status,** as Swift reported it, instead of as `unsupported`.
+
+### Rust (`anon-rpc`)
+
+- **Changed (breaking): `Value` gains `Undefined` and `ArrayBuffer`,** and
+  a `Number` can hold any `f64`.
+- **Changed: `RequestFields` holds forwarded entries.** A name §9.1 models
+  fails the request with `ErrorCode::Unsupported`.
+- **Added: `WorkerPoolOptions::check`,** the budget check
+  `WorkerPool::new` makes, for a host that checks options before it
+  constructs.
+- **Fixed: dependency advisories.** ctutils 0.4.6 and tokio 1.54.1 fix
+  RUSTSEC-2026-0385 and RUSTSEC-2026-0386. The zstd 0.14.3, zstd-safe 8.2.0
+  and zstd-sys 2.1.2 crates, which Tor's directory client uses for
+  decompression, fix RUSTSEC-2026-0391, RUSTSEC-2026-0398, RUSTSEC-2026-0403
+  and RUSTSEC-2026-0410.
+- **Known issue: an iOS build with the `tor` feature needs libc 0.2.189.**
+  libc 0.2.190 and later dropped iOS declarations that sysinfo 0.38 uses,
+  and Arti requires sysinfo 0.38. Pin libc in your lockfile as the
+  [crate README](crates/anon-rpc/README.md#ios) shows.
+- **Changed (breaking): `anon-rpc-wire` budgets and deadlines are `f64`,**
+  `ReplacingInit::options` and `PoolInit::options` return a `Result`, and
+  `ResponseHead::url` and `BufferedResponse::url` are a `String`. Start
+  documents gain `data_root` and `cache_root`.
+
+### C ABI
+
+- **Changed: a value's JSON gains tags** `{"undefined": true}`,
+  `{"number": "NaN" | "Infinity" | "-Infinity" | "-0"}` and
+  `{"arrayBuffer": base64}`, in config and in the `anon_rpc_worker_fetch`
+  head's `fields`. The ABI version is unchanged.
+- **Added: `anon_rpc_worker_fetch_buffered`,** which takes a whole request
+  as `BufferedRequest` JSON (a request head and its body in base64) and
+  answers with the whole response. A body that is not base64 fails with
+  `unsupported`.
+- **Fixed: a provider answer that does not parse fails the read** that
+  asked for it, which used to wait forever.
+- **Changed: start JSON gains `data_root` and `cache_root`,** and budgets
+  and deadlines can be fractional numbers. The ABI version is unchanged.
+- **Added: `anon_rpc_init_check`,** which checks a constructor's JSON as
+  that constructor does, selected by an `ANON_RPC_INIT_*` kind, and starts
+  nothing.
+
+### Node (`@0xbow/anon-rpc-rs-node`) and React Native (`@0xbow/anon-rpc-rs-react-native`)
+
+- **Changed (breaking): `fetch` forwards every key of its `init` that §9.1
+  does not model,** copied when `fetch` is called. A value that is not a
+  plain value rejects the `fetch` with a `TypeError` instead of being left
+  out.
+- **Changed (breaking): a `config` that is not a plain value throws a
+  `TypeError`** from the constructor, instead of an `RpcError` with code
+  `unsupported`. A `Uint8Array` over a detached buffer, or a detached
+  `ArrayBuffer`, is not a plain value, as in the browser harnesses.
+- **Fixed (React Native): forwarded entries reach the worker on iOS and
+  Android.** Both native modules rebuilt each request from its head and
+  left out its fields, so `anonOptions.isolationKey` never arrived. They
+  now hand the request to the library whole. A body that is not base64
+  fails with `unsupported` on both, where Android said `internal-error`.
+- **Fixed (React Native): the iOS module closes every worker and pool when
+  JavaScript reloads.** Both modules forget a closed worker after its
+  retained log has been read. An iOS provider request with no listener is
+  answered at once instead of waiting forever, as is an Android one made
+  while JavaScript reloads. Provider answers pass to the library as they
+  are, so both platforms refuse the same malformed answers.
+- **Changed (Node): the package runs on Node 22.13 or later;** it
+  required Node 24.
+- **Fixed (React Native): the package type-checks against React Native
+  0.88,** whose `NativeEventEmitter` types its listeners.
+- **Fixed (React Native): the Android library sets its namespace by
+  assignment,** so an app's build no longer warns about Groovy syntax that
+  Gradle 10 removes.
+
+### Swift (`AnonRpc`), Kotlin (`io.0xbow:anon-rpc-rs`) and Flutter (`anon_rpc_rs`)
+
+- **Added: `AnonRpcValue` cases for `undefined` and `ArrayBuffer`**
+  (`.undefined` and `.arrayBuffer` in Swift, `Undefined` and `ArrayBuffer`
+  in Kotlin, `absent` and `ByteBuffer` in Dart), and numbers cross exactly.
+  An exhaustive `switch` or `when` over `AnonRpcValue` needs the new cases.
+- **Changed (breaking, Swift): `AnonRpcWorker.tor(config:)` throws** when
+  the client cannot be made, as Kotlin's does, instead of stopping the
+  process.
+- **Changed (breaking, Kotlin): `TorConfig` is no longer a data class.**
+  `TorConfig.default(context)` sets only the app's roots, and the library
+  places Tor's directories under them, where they were. A config has no
+  `stateDir` or `cacheDir` to read back, and no `copy`.
+- **Changed (breaking): the generated wire types carry budgets and
+  deadlines as `Double`** (`double` in Dart). The `WorkerPool` and
+  replacing-worker constructors are unchanged.
+- **Fixed (Kotlin): an operation cancelled as it finished keeps its
+  result,** including the last log entry, instead of losing it.
+- **Fixed (Kotlin): the OkHttp client honors a request's `Redirect` tag**
+  (`Request.Builder.tag(Redirect::class.java, ...)`); it followed every
+  redirect before.
+- **Changed (Kotlin): the Android libraries build with NDK r30**
+  (30.0.16248370). A build from source needs it, and cargo-ndk at commit
+  `ee7329a` or later, as the [Kotlin README](packages/kotlin/README.md)
+  shows.
+- **Changed (Flutter): the `package:http` client throws
+  `AnonRpcClientException`,** a `ClientException` that carries the error
+  code and the worker's code.
+- **Changed (breaking, Flutter): a malformed init throws from the
+  constructor,** as in Swift and Kotlin: an invalid address, hash,
+  config, chain ID, budget or deadline throws `unsupported` from the
+  worker, replacing worker or pool constructor instead of failing `ready`
+  and every call.
+- **Changed (breaking, Kotlin): `AnonRpcWorker.Start.Specifier` and
+  `Start.Bundle` also take a `Context`** in place of a storage directory,
+  as the worker constructors do, and no longer expose their options as
+  properties.
+- **Fixed (Flutter): the build hook rebuilds the library** when any source
+  file of the crates it is built from changes; it saw only files added or
+  removed at the top of a crate.
+
+### Browser packages
+
+- **Added: `@0xbow/anon-rpc-rs-harness-core`,** the harness code that does
+  not depend on where a harness runs, released with the two harnesses, which
+  pin it exactly. Its tar file is a release asset, and installing a harness
+  from release tar files now overrides it too, as the install steps show.
+
 ## 0.4.0-alpha.6 (2026-10-22)
 
 Implements spec 0.3.5.

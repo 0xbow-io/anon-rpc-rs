@@ -15,6 +15,8 @@ import 'provider.dart';
 import 'types.dart';
 import 'wire.g.dart';
 
+part 'pool.dart';
+
 /// Frees the native handles of objects that are no longer referenced.
 final _workers = Finalizer<int>((handle) => anon_rpc_worker_free(handle));
 final _providers = Finalizer<int>((handle) => anon_rpc_provider_free(handle));
@@ -33,10 +35,11 @@ final _bodyWorkers = Expando<AnonRpcWorker>();
 /// An anon-rpc worker: a `fetch` served by a hash-pinned worker bundle in an
 /// embedded sandbox, or by a native Tor client.
 ///
-/// The constructors return at once. A failure to start, such as an invalid
-/// address, fails [ready] and every call. Calls made before readiness wait
-/// for it. Blocking native calls run on isolates of their own, never on the
-/// calling one.
+/// The constructors return at once. A malformed init, such as an invalid
+/// address, throws [ErrorCode.unsupported] from the constructor, as in the
+/// Swift and Kotlin packages; a failure to start fails [ready] and every
+/// call. Calls made before readiness wait for it. Blocking native calls run
+/// on isolates of their own, never on the calling one.
 class AnonRpcWorker {
   late final Future<int> _handle;
   bool _closed = false;
@@ -71,11 +74,12 @@ class AnonRpcWorker {
       storageDirectory: storageDirectory,
       allowPrivateNetworks: allowPrivateNetworks,
     );
+    _check(ANON_RPC_INIT_SPECIFIER, start._document().specifier!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final init = (await start._rooted()).specifier!;
       final out = calloc<Uint64>(2);
       try {
-        withBytes(renderWire(init.specifier!.toJson()), (pointer, length) {
+        withBytes(renderWire(init.toJson()), (pointer, length) {
           checked((error) => anon_rpc_worker_new(pointer, length, out, out + 1, error));
         });
         final provider = out[1];
@@ -111,12 +115,13 @@ class AnonRpcWorker {
       storageDirectory: storageDirectory,
       allowPrivateNetworks: allowPrivateNetworks,
     );
+    _check(ANON_RPC_INIT_BUNDLE, start._document().bundle!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final settings = (await start._rooted()).bundle!;
       final out = calloc<Uint64>();
       try {
         withBytes(bundle, (bundle, bundleLength) {
-          withBytes(renderWire(init.bundle!.toJson()), (init, initLength) {
+          withBytes(renderWire(settings.toJson()), (init, initLength) {
             checked((error) => anon_rpc_worker_from_bundle(bundle, bundleLength, init, initLength, out, error));
           });
         });
@@ -134,11 +139,12 @@ class AnonRpcWorker {
   /// directory.
   AnonRpcWorker.tor({String? stateDirectory, String? cacheDirectory}) {
     final start = AnonRpcWorkerStart.tor(stateDirectory: stateDirectory, cacheDirectory: cacheDirectory);
+    _check(ANON_RPC_INIT_TOR, start._document().tor!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final init = (await start._rooted()).tor!;
       final out = calloc<Uint64>();
       try {
-        withBytes(renderWire(init.tor!.toJson()), (pointer, length) {
+        withBytes(renderWire(init.toJson()), (pointer, length) {
           checked((error) => anon_rpc_worker_tor(pointer, length, out, error));
         });
         return out.value;
@@ -162,17 +168,18 @@ class AnonRpcWorker {
   /// [readyTimeout] is closed, and the next call starts another.
   /// [acceptLog] fails with [ErrorCode.unsupported].
   AnonRpcWorker.replacing(AnonRpcWorkerStart start, {Duration? callTimeout, Duration? readyTimeout}) {
+    ReplacingInit init(WorkerStart wire) => ReplacingInit(
+      start: wire,
+      callTimeoutMs: _milliseconds(callTimeout),
+      readyTimeoutMs: _milliseconds(readyTimeout),
+    );
+    _check(ANON_RPC_INIT_REPLACING, init(start._document()).toJson());
     _start(() async {
-      final (wire, bundle, rpcProvider) = await start._wire();
-      final init = ReplacingInit(
-        start: wire,
-        callTimeoutMs: _milliseconds(callTimeout),
-        readyTimeoutMs: _milliseconds(readyTimeout),
-      );
-      final (handle, provider) = _create(bundle, init.toJson(), anon_rpc_worker_replacing);
+      final wire = init(await start._rooted()).toJson();
+      final (handle, provider) = _create(start._bundle, wire, anon_rpc_worker_replacing);
       if (provider != 0) {
         _providers.attach(this, provider);
-        if (rpcProvider != null) unawaited(serve(rpcProvider, provider));
+        if (start._rpcProvider case final rpcProvider?) unawaited(serve(rpcProvider, provider));
       }
       return handle;
     });
@@ -204,23 +211,21 @@ class AnonRpcWorker {
     _handle.ignore();
   }
 
-  static Future<String> _storage(String? storageDirectory) async =>
-      storageDirectory ?? '${await _dataDirectory()}/worker-storage';
-
-  /// The `anon-rpc` directory for state that stays on this device, as in the
-  /// Kotlin and Swift SDKs. On Android it is in the no-backup directory
-  /// (`Context.getNoBackupFilesDir()`, the `no_backup` sibling of the files
-  /// directory); elsewhere in the application-support directory, which on
-  /// iOS this excludes from backup.
-  static Future<String> _dataDirectory() async {
+  /// The app's data root on this device, under which the library keeps its
+  /// own `anon-rpc` directory, as the Kotlin and Swift SDKs do: on Android
+  /// the no-backup directory (`Context.getNoBackupFilesDir()`, the
+  /// `no_backup` sibling of the files directory); elsewhere the
+  /// application-support directory, whose `anon-rpc` directory this
+  /// excludes from backup on iOS.
+  static Future<String> _dataRoot() async {
     final support = await getApplicationSupportDirectory();
-    if (Platform.isAndroid) return '${support.parent.path}/no_backup/anon-rpc';
-    final root = Directory('${support.path}/anon-rpc');
+    if (Platform.isAndroid) return '${support.parent.path}/no_backup';
     if (Platform.isIOS) {
-      await root.create(recursive: true);
-      excludeFromBackup(root.path);
+      final own = Directory('${support.path}/anon-rpc');
+      await own.create(recursive: true);
+      excludeFromBackup(own.path);
     }
-    return root.path;
+    return support.path;
   }
 
   /// Completes when the worker is ready, or fails with the error that stops
@@ -284,7 +289,7 @@ class AnonRpcWorker {
     return AnonRpcResponse.internal(
       status: response.status,
       headers: response.headers,
-      url: Uri.parse(response.url ?? request.url.toString()),
+      url: Uri.parse(response.url),
       body: _body(response.body, this),
     );
   }
@@ -364,24 +369,37 @@ class AnonRpcWorker {
 /// How a replacing worker or a [WorkerPool] starts each worker: the options
 /// of one of [AnonRpcWorker]'s constructors.
 class AnonRpcWorkerStart {
-  AnonRpcWorkerStart._(this._wire);
+  AnonRpcWorkerStart._(this._document, this._bundle, this._rpcProvider, this._dataRoot, this._cacheRoot);
 
-  /// The start document, the bundle bytes, and the provider a specifier
-  /// start reads through.
-  final Future<(WorkerStart, List<int>, RpcProvider?)> Function() _wire;
+  /// The start document, naming the app's roots once they are known.
+  final WorkerStart Function({String? dataRoot, String? cacheRoot}) _document;
+
+  /// The bundle bytes of a bundle start; empty for any other.
+  final List<int> _bundle;
+
+  /// The provider a specifier start reads through.
+  final RpcProvider? _rpcProvider;
+
+  /// Whether the start leaves a directory to the library under the app's
+  /// data root, and under its cache root.
+  final bool _dataRoot, _cacheRoot;
+
+  /// The start document under this device's roots, asked of the platform
+  /// only for a directory the caller leaves out.
+  Future<WorkerStart> _rooted() async => _document(
+    dataRoot: _dataRoot ? await AnonRpcWorker._dataRoot() : null,
+    cacheRoot: _cacheRoot ? (await getApplicationCacheDirectory()).path : null,
+  );
 
   /// As [AnonRpcWorker.tor].
   factory AnonRpcWorkerStart.tor({String? stateDirectory, String? cacheDirectory}) => AnonRpcWorkerStart._(
-    () async => (
-      WorkerStart(
-        tor: TorInit(
-          stateDir: stateDirectory ?? '${await AnonRpcWorker._dataDirectory()}/tor-state',
-          cacheDir: cacheDirectory ?? '${(await getApplicationCacheDirectory()).path}/anon-rpc/tor-cache',
-        ),
-      ),
-      const <int>[],
-      null,
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      tor: TorInit(stateDir: stateDirectory, cacheDir: cacheDirectory, dataRoot: dataRoot, cacheRoot: cacheRoot),
     ),
+    const [],
+    null,
+    stateDirectory == null,
+    cacheDirectory == null,
   );
 
   /// As [AnonRpcWorker.new]; every worker reads its specifier through
@@ -394,17 +412,23 @@ class AnonRpcWorkerStart {
     String? expectedWorkerHash,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(() async {
-    final init = SpecifierInit(
-      address: address,
-      config: config,
-      specifierChainId: specifierChainId,
-      expectedWorkerHash: expectedWorkerHash,
-      storageDir: await AnonRpcWorker._storage(storageDirectory),
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    return (WorkerStart(specifier: init), const <int>[], rpcProvider);
-  });
+  }) => AnonRpcWorkerStart._(
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      specifier: SpecifierInit(
+        address: address,
+        config: config,
+        specifierChainId: specifierChainId,
+        expectedWorkerHash: expectedWorkerHash,
+        storageDir: storageDirectory,
+        dataRoot: dataRoot,
+        allowPrivateNetworks: allowPrivateNetworks,
+      ),
+    ),
+    const [],
+    rpcProvider,
+    storageDirectory == null,
+    false,
+  );
 
   /// As [AnonRpcWorker.bundle].
   factory AnonRpcWorkerStart.bundle(
@@ -412,89 +436,32 @@ class AnonRpcWorkerStart {
     Object? config = absent,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(() async {
-    final settings = WorkerSettings(
-      config: config,
-      storageDir: await AnonRpcWorker._storage(storageDirectory),
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    return (WorkerStart(bundle: settings), bundle, null);
+  }) => AnonRpcWorkerStart._(
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      bundle: WorkerSettings(
+        config: config,
+        storageDir: storageDirectory,
+        dataRoot: dataRoot,
+        allowPrivateNetworks: allowPrivateNetworks,
+      ),
+    ),
+    bundle,
+    null,
+    storageDirectory == null,
+    false,
+  );
+}
+
+/// Throws what the constructor [kind] names would throw for [init], before
+/// any directory is looked up, so that a malformed init fails the call that
+/// made it.
+void _check(int kind, Object? init) {
+  requireMatchingLibrary();
+  withBytes(renderWire(init), (pointer, length) {
+    checked((error) => anon_rpc_init_check(kind, pointer, length, error));
   });
 }
 
-/// Workers for isolation groups under one budget, as the anon-rpc
-/// specification's `WorkerPool` (§5.2).
-///
-/// Each group is a replacing worker of its own ([AnonRpcWorker.replacing]),
-/// so calls in two groups never share a worker, and the pool counts every
-/// worker alive, spares included, against `maxWorkers`. A group whose worker
-/// would pass the budget waits, first come first served, until a group
-/// closes, idles out or retires a worker; the wait counts towards
-/// `readyTimeout`. While it waits, the least recently used group gives up its
-/// worker once that worker's calls and response bodies are done, or at the
-/// call deadline. The pool keeps up to `spare` workers started for groups
-/// that have none, and closes a group's worker after `idleClose` with no call
-/// pending. Which traffic shares a group is yours to decide.
-///
-/// The constructor returns at once. An invalid budget (`maxWorkers` below
-/// 1, or `spare` above it) fails every group's [AnonRpcWorker.ready] and
-/// calls with [ErrorCode.unsupported]. The pool closes once it and every
-/// worker from its groups are unreachable.
-class WorkerPool {
-  WorkerPool(
-    AnonRpcWorkerStart start, {
-    required int maxWorkers,
-    int spare = 0,
-    Duration? idleClose,
-    Duration? callTimeout,
-    Duration? readyTimeout,
-  }) {
-    _handle = () async {
-      final (wire, bundle, rpcProvider) = await start._wire();
-      final init = PoolInit(
-        start: wire,
-        maxWorkers: maxWorkers,
-        spare: spare,
-        idleCloseMs: _milliseconds(idleClose),
-        callTimeoutMs: _milliseconds(callTimeout),
-        readyTimeoutMs: _milliseconds(readyTimeout),
-      );
-      final (handle, provider) = _create(bundle, init.toJson(), anon_rpc_pool_new);
-      _pools.attach(this, handle);
-      if (provider != 0) {
-        _providers.attach(this, provider);
-        if (rpcProvider != null) unawaited(serve(rpcProvider, provider));
-      }
-      if (_closed) anon_rpc_pool_close(handle);
-      return handle;
-    }();
-    _handle.ignore();
-  }
-
-  late final Future<int> _handle;
-  bool _closed = false;
-
-  /// The group named [key], made on first use. Every worker returned for one
-  /// key serves one group until it is closed; [AnonRpcWorker.close] on any
-  /// of them closes it and frees its place. [idleClose] replaces the pool's
-  /// for a group this call makes. Once the pool is closed, this throws
-  /// [ErrorCode.closed], and the calls of every worker it returned fail with
-  /// it.
-  AnonRpcWorker group(String key, {Duration? idleClose}) {
-    if (_closed) throw AnonRpcException(ErrorCode.closed, 'worker pool closed');
-    return AnonRpcWorker._group(this, key, idleClose);
-  }
-
-  /// Close every group and spare; calls waiting for a place and later calls
-  /// fail with [ErrorCode.closed].
-  void close() {
-    _closed = true;
-    _handle.then(anon_rpc_pool_close, onError: (_) => 0);
-  }
-}
-
-/// Create a replacing worker or a pool from [bundle] and [init] with
-/// [create], returning its handle and its provider handle or 0.
 (int, int) _create(
   List<int> bundle,
   Object? init,
@@ -514,12 +481,6 @@ class WorkerPool {
   }
 }
 
-/// [duration] in whole milliseconds, refusing a negative one before
-/// truncation could make it zero.
-int? _milliseconds(Duration? duration) {
-  if (duration == null) return null;
-  if (duration.isNegative) {
-    throw AnonRpcException(ErrorCode.unsupported, 'a duration must not be negative');
-  }
-  return duration.inMilliseconds;
-}
+/// [duration] in the wire's milliseconds, fractions included; the library
+/// checks the deadline.
+double? _milliseconds(Duration? duration) => duration == null ? null : duration.inMicroseconds / 1000;

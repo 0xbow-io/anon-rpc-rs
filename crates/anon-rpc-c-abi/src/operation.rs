@@ -19,6 +19,8 @@ pub(crate) enum Done {
     Ready,
     Log(LogEntry),
     Response(Response<Body>),
+    /// A response with the whole of its body.
+    Buffered(http::response::Parts, Bytes),
     ProviderRequest {
         id: u64,
         method: String,
@@ -119,7 +121,7 @@ impl Drop for Completion {
     }
 }
 
-/// A response body that a caller reads into its own buffers.
+/// A response body that a caller reads into buffers it supplies.
 pub(crate) struct ResponseBody {
     cancel: CancellationToken,
     state: Mutex<BodyState>,

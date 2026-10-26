@@ -48,6 +48,8 @@ pub enum CallShape {
     Handle,
     /// A buffer the library returned, in.
     Buffer,
+    /// A constructor's kind and JSON in; nothing out.
+    Check,
 }
 
 /// The ownership rule of an export. Any export with an error buffer also
@@ -92,6 +94,11 @@ const EXPORTS: &[CAbiExport] = {
             CreatesHandles,
         ),
         export("anon_rpc_worker_fetch", FetchStart, CreatesHandles),
+        export(
+            "anon_rpc_worker_fetch_buffered",
+            JsonOperation,
+            CreatesHandles,
+        ),
         export("anon_rpc_worker_close", Handle, Borrows),
         export("anon_rpc_worker_free", Handle, FreesHandle),
         export("anon_rpc_operation_wait", Wait, ReturnsBuffer),
@@ -117,6 +124,7 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_pool_group", HandleCreate, CreatesHandles),
         export("anon_rpc_pool_close", Handle, Borrows),
         export("anon_rpc_pool_free", Handle, FreesHandle),
+        export("anon_rpc_init_check", Check, Borrows),
         export("anon_rpc_buffer_free", Buffer, FreesBuffer),
     ]
 };

@@ -48,7 +48,7 @@ pub(super) fn guest_with(source: &str, configure: impl FnOnce(&mut BundleInit)) 
     }
 }
 
-/// Bound a step that must not hang.
+/// Await `step`, failing the test after 10 seconds.
 pub(super) async fn promptly<T>(step: impl std::future::Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), step)
         .await

@@ -57,19 +57,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
           cache: npm
           cache-dependency-path: impl/package-lock.json
 
       # Foundry: anvil for the site smoke test's local chain.
-      - uses: foundry-rs/foundry-toolchain@v1.9.1
+      - uses: foundry-rs/foundry-toolchain@v1.9.2
         with:
-          version: v1.8.3
+          version: v1.8.6
 
       # The site smoke test deploys its specifier with anon-rpc-specifier.
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - run: npm ci
 
@@ -119,16 +119,21 @@ jobs:
     if: inputs.node
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The package's floor, and the current LTS.
+        node: ["22.13.0", "24.22.1"]
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: packages/node/package-lock.json
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - run: npm --prefix packages/node ci
 
@@ -142,27 +147,30 @@ jobs:
       fail-fast: false
       matrix:
         # The repository's AGP, and the oldest an app may build the module
-        # with, on the Gradle version each needs.
+        # with, on the Gradle version each needs and the newest Java that
+        # Gradle runs on.
         include:
           - agp: "9.4.1"
-            gradle: "9.8.0"
+            gradle: "9.8.2"
+            java: "25"
           - agp: "8.11.0"
-            gradle: "8.14.4"
+            gradle: "8.14.6"
+            java: "21"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: ${{ matrix.java }}
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.4.0
         with:
           gradle-version: ${{ matrix.gradle }}
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
@@ -175,7 +183,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: apple
 
@@ -195,9 +203,9 @@ jobs:
 
       - uses: subosito/flutter-action@v2.23.0
         with:
-          flutter-version: 3.47.5
+          flutter-version: 3.47.8
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
@@ -216,11 +224,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: apple
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
 
@@ -228,7 +236,7 @@ jobs:
 
       - run: npm --prefix packages/react-native run build:native -- ios
 
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: react-native-ios-sdk
           path: packages/react-native/native/ios
@@ -251,7 +259,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
           cache: npm
@@ -260,14 +268,14 @@ jobs:
             packages/react-native/package-lock.json
             packages/react-native/${{ matrix.app }}/package-lock.json
 
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: react-native-ios-sdk
           path: packages/react-native/native/ios
 
       - run: npm --prefix impl ci
 
-      - run: npm --prefix impl/browser-harness run build
+      - run: npm --prefix impl run build -w harness-core -w browser-harness
 
       - run: npm --prefix packages/react-native ci
 
@@ -308,30 +316,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: android-x86_64
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: taiki-e/install-action@v2.87.21
-        with:
-          tool: cargo-ndk@4.1.2
+      # NDK r30's headers reject the unversioned target triple that
+      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
+      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.4.0
         with:
-          gradle-version: "9.8.0"
+          gradle-version: "9.8.2"
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
 
@@ -339,7 +347,7 @@ jobs:
         env:
           ANON_RPC_ABIS: x86_64
 
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: react-native-android-sdk
           path: packages/react-native/native/android
@@ -353,8 +361,13 @@ jobs:
       fail-fast: false
       matrix:
         # example runs the conformance cases on the New Architecture;
-        # example-legacy, on the legacy architecture.
-        app: [example, example-legacy]
+        # example-legacy, on the legacy architecture, whose Gradle 8.14
+        # runs on Java 21 at most.
+        include:
+          - app: example
+            java: "25"
+          - app: example-legacy
+            java: "21"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -368,12 +381,12 @@ jobs:
           find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 ! -name 27.1.12297006 -exec sudo rm -rf {} +
           df -h /
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: ${{ matrix.java }}
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
           cache: npm
@@ -388,16 +401,16 @@ jobs:
 
       # Caches the app's Gradle dependencies; the app builds with its own
       # Gradle wrapper.
-      - uses: gradle/actions/setup-gradle@v6.3.0
+      - uses: gradle/actions/setup-gradle@v6.4.0
 
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: react-native-android-sdk
           path: packages/react-native/native/android
 
       - run: npm --prefix impl ci
 
-      - run: npm --prefix impl/browser-harness run build
+      - run: npm --prefix impl run build -w harness-core -w browser-harness
 
       - run: npm --prefix packages/react-native ci
 
@@ -434,7 +447,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked

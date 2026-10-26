@@ -1,83 +1,81 @@
 # anon-rpc demo extension
 
-The site's balance-watcher demo, packaged as an MV3 browser extension. It is
-the worked example for
-[`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness),
-the install step that package's README describes, actually carried out. It is
-also the archive the [demo page](https://0xbow-io.github.io/anon-rpc-rs/demo/)
-offers for download.
+The site's balance-watcher demo, packaged as a Manifest V3 (MV3) browser
+extension. It is the worked example for
+[`@0xbow/anon-rpc-rs-browser-extension-harness`](../browser-extension-harness):
+it carries out the install step that the package's README describes. The
+[demo page](https://0xbow-io.github.io/anon-rpc-rs/demo/) offers it for
+download as an archive.
 
-Not published to npm and not in any store. It is a demo of the standard.
+The extension is a demo of the standard, so it isn't published to npm or to
+any extension store.
+
+To build and test the extension, run the following:
 
 ```sh
 npm run build   # dist/unpacked/ and dist/anon-rpc-demo-extension.zip
 npm test        # builds, loads dist/unpacked/ into Chromium, drives the popup, checks the .zip
 ```
 
-To try it:
+To try it in Chrome, do the following:
 
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode**.
 3. Click **Load unpacked** and select `dist/unpacked`.
 
-A `.zip` cannot be loaded directly; the archive exists for the download link,
-and whoever downloads it unzips first.
+Chrome can't load a `.zip` file directly. The archive exists for the download
+link; extract it before you load it.
 
-## Where the code lives, and why
+## Extension contexts
 
-An MV3 extension has three contexts and this demo uses all three, because the
-harness's design forces it to:
+An MV3 extension has three contexts, and the harness design needs all three:
 
 | Context | Holds | Why it has to be there |
 |---|---|---|
-| `src/background.ts` | the `AnonRpcWorker`, the bootstrap RPC provider, every anonymized call | a service worker is the only context that survives the popup closing |
-| `src/popup.ts` | the UI, the poll timer, nothing else | a popup is destroyed the moment it loses focus |
-| the offscreen document | the harness, the null-origin sandbox, the worker | a service worker has no DOM to put an iframe in |
+| `src/background.ts` | The `AnonRpcWorker`, the bootstrap RPC provider, and every anonymized call | A service worker is the only context that survives the popup closing |
+| `src/popup.ts` | Only the UI and the poll timer | Chrome destroys a popup when it loses focus |
+| The offscreen document | The harness, the null-origin sandbox, and the worker | A service worker has no DOM to put an iframe in |
 
-That is not an arbitrary split. A watcher living in the popup would die with
-it; a worker tied to the service worker's lifetime would be re-verified every
-time Chrome woke the extension up. The offscreen document outlives both, so the
-booted worker does too.
+A watcher in the popup ends when the popup closes. A worker tied to the
+service worker's lifetime is re-verified each time Chrome wakes the extension.
+The offscreen document outlives both, so the booted worker does too.
 
-### Cold and warm boots, honestly reported
+### Cold and warm boots
 
-The popup's footer says which kind of boot it just did, and it is not guessed
-from a timing threshold. §4's specifier read goes through the RPC provider in
-`background.ts`, so that provider being called *is* the observation:
+The popup's footer reports which kind of boot happened. The §4 specifier read
+goes through the RPC provider in `background.ts`, so a call to that provider
+marks a cold boot. The footer shows one of the following lines:
 
 ```text
 cold boot in 88 ms: specifier read, bundle fetched, keccak256 verified
 warm boot in 1 ms: reattached to the worker already running offscreen
 ```
 
-The test asserts both, and asserts that reopening the popup performs no
-specifier read and no bundle fetch at all.
+The test checks both lines. It also checks that reopening the popup skips the
+specifier read and the bundle fetch.
 
-## The manifest
+## Manifest
 
-`manifest.json` here carries `//`-prefixed keys explaining each entry; the build
-strips them, because Chrome warns about unrecognized keys and the explanations
-are for readers of this repository. See the
-[browser extension harness's manifest notes](../browser-extension-harness/README.md#manifest)
-for what each one is for
-and which of them fail silently when wrong.
+The `manifest.json` file carries `//`-prefixed keys that explain each entry.
+The build strips them, because Chrome warns about unrecognized keys. For what
+each entry does and which entries fail silently when wrong, see the
+[browser extension harness's manifest notes](../browser-extension-harness/README.md#manifest).
 
-Two entries are wider than a real wallet's would be:
+Two entries are broader than a wallet needs:
 
-- **`host_permissions: ["http://*/*", "https://*/*"]`**: the demo lets you
-  point it at any RPC endpoint and any specifier, so the offscreen document may
-  need to fetch a bundle from anywhere. A wallet would list its own endpoints.
-  These cover the offscreen document's *bundle* fetch and the service worker's
-  bootstrap RPC call; the worker's own requests run at a null
-  origin and are subject to CORS like any web page's.
-- **`connect-src *`** in the sandbox CSP, for the same reason.
+- **`host_permissions: ["http://*/*", "https://*/*"]`**: the demo accepts any
+  RPC endpoint and any specifier, so the offscreen document might need to
+  fetch a bundle from any host. A wallet lists only the endpoints it uses.
+  These permissions cover the offscreen document's *bundle* fetch and the
+  service worker's bootstrap RPC call. Requests from the worker run at a null
+  origin and are subject to CORS like a web page's.
+- **`connect-src *`** in the sandbox CSP: the same reason applies.
 
-## The archive
+## Archive
 
-`zip.mjs` is a ZIP writer of under 100 lines over `node:zlib` rather than a dependency:
-the only non-bookkeeping parts of the format are `crc32` and `deflateRaw`, both
-of which Node already has. It writes a fixed timestamp and no extra fields, so
-the same inputs produce byte-identical output; the site serves this file, and an
-archive whose bytes churned on every build would be a spurious diff in every
-deploy. The test asserts that stability, and validates the archive by parsing
-its central directory rather than shelling out to `unzip`.
+The `zip.mjs` file is a ZIP writer of under 100 lines on `node:zlib`. Apart
+from bookkeeping, the format needs only `crc32` and `deflateRaw`, and Node
+provides both. The writer uses a fixed timestamp and no extra fields, so the
+same inputs produce byte-identical output. The site serves the archive, so a
+stable archive keeps each deploy free of spurious diffs. The test asserts that
+stability and validates the archive by parsing its central directory.

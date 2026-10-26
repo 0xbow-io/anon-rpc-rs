@@ -69,15 +69,12 @@ pub fn fallible() -> HashSet<&'static str> {
         let before = fallible.len();
         for def in CATALOG {
             let fails = match def {
-                Def::Union(union) => union
-                    .variants
-                    .iter()
-                    .any(|v| v.form == Form::Number { non_finite: None }),
+                Def::Union(_) | Def::Enum(_) => false,
                 Def::Record(record) => record.fields.iter().any(|field| match field.ty {
                     Ty::Named(name) | Ty::List(name) => fallible.contains(name),
+                    Ty::F64 => true,
                     _ => false,
                 }),
-                Def::Enum(_) => false,
             };
             if fails {
                 fallible.insert(def.name());
@@ -108,7 +105,12 @@ pub fn tags_only(union: &Union) -> bool {
     union.variants.iter().all(|variant| {
         matches!(
             variant.form,
-            Form::Unit(_) | Form::Bytes(_) | Form::Entries(_) | Form::Text(_) | Form::Json(_)
+            Form::Unit(_)
+                | Form::Bytes(_)
+                | Form::Buffer(_)
+                | Form::Entries(_)
+                | Form::Text(_)
+                | Form::Json(_)
         )
     })
 }

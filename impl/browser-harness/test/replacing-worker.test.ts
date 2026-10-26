@@ -644,44 +644,46 @@ test("worker-defined fields reach the worker through a replacing worker and a po
 test("a replacing worker and a pool group take init as it is when called, not when their worker is ready", async () => {
   const late = new FakeWorker(0, ok, false);
   const replacing = new ReplacingWorker<FakeWorker>({ start: () => late });
-  const init = { isolationKey: "a", nested: { k: "a" }, bytes: new Uint8Array([1]) };
+  const init = { anonOptions: { isolationKey: "a" }, bytes: new Uint8Array([1]) };
   const call = replacing.fetch("https://a.example/", init as RequestInit);
-  init.isolationKey = "b";
-  init.nested.k = "b";
+  init.anonOptions.isolationKey = "b";
   init.bytes[0] = 2;
   late.becomeReady();
   await (await call).text();
   const sent = late.inits[0] as Record<string, unknown>;
-  assert.deepEqual([sent.isolationKey, sent.nested, sent.bytes], ["a", { k: "a" }, new Uint8Array([1])]);
+  assert.deepEqual([sent.anonOptions, sent.bytes], [{ isolationKey: "a" }, new Uint8Array([1])]);
   replacing.close();
 
-  // A field left out when the call is made stays out, and each member is
-  // read once.
+  // Each member is read once, and an undefined one is copied as undefined
+  // (§9.4).
   const later = new FakeWorker(2, ok, false);
   const wrapped = new ReplacingWorker<FakeWorker>({ start: () => later });
   let reads = 0;
   const odd = {
-    rejected: { a: undefined as string | undefined },
+    options: { a: undefined as string | undefined },
     get key() {
       return reads++ === 0 ? "a" : "b";
     },
   };
   const oddCall = wrapped.fetch("https://a.example/", odd as unknown as RequestInit);
-  odd.rejected.a = "later";
+  odd.options.a = "later";
   later.becomeReady();
   await (await oddCall).text();
   const oddSent = later.inits[0] as Record<string, unknown>;
-  assert.deepEqual([oddSent.key, "rejected" in oddSent, reads], ["a", false, 1]);
+  assert.deepEqual([oddSent.key, oddSent.options, reads], ["a", { a: undefined }, 1]);
+  // A forwarded value that is not plain rejects the call (§9.1).
+  await assert.rejects(wrapped.fetch("https://a.example/", { when: new Date() } as unknown as RequestInit), TypeError);
   wrapped.close();
 
   const queued = new FakeWorker(1, ok, false);
   const p = new WorkerPool<FakeWorker>({ start: () => queued, maxWorkers: 1 });
-  const grouped = { isolationKey: "a" } as RequestInit & { isolationKey: string };
+  const grouped = { anonOptions: { isolationKey: "a" } } as RequestInit & { anonOptions: { isolationKey: string } };
   const groupCall = p.group("g").fetch("https://g.example/", grouped);
-  grouped.isolationKey = "b";
+  grouped.anonOptions.isolationKey = "b";
   queued.becomeReady();
   await (await groupCall).text();
-  assert.equal((queued.inits[0] as Record<string, unknown>).isolationKey, "a");
+  assert.deepEqual((queued.inits[0] as Record<string, unknown>).anonOptions, { isolationKey: "a" });
+  await assert.rejects(p.group("g").fetch("https://g.example/", { when: new Date() } as unknown as RequestInit), TypeError);
   p.close();
 });
 
@@ -706,4 +708,13 @@ test("a pool refuses a budget it cannot keep", () => {
   assert.throws(() => new WorkerPool({ start, maxWorkers: 0 }), { code: "unsupported" });
   assert.throws(() => new WorkerPool({ start, maxWorkers: 1, spare: 2 }), { code: "unsupported" });
   assert.throws(() => new WorkerPool({ start, maxWorkers: 1, idleCloseMs: -1 }), { code: "unsupported" });
+  // The deadlines the native lanes' pools refuse, refused here too.
+  for (const deadline of [-1, Number.NaN, Infinity]) {
+    assert.throws(() => new WorkerPool({ start, maxWorkers: 1, callTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new WorkerPool({ start, maxWorkers: 1, readyTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new ReplacingWorker({ start, callTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new ReplacingWorker({ start, readyTimeoutMs: deadline }), { code: "unsupported" });
+  }
+  assert.throws(() => new WorkerPool({ start, maxWorkers: 1.5 }), { code: "unsupported" });
+  new WorkerPool({ start, maxWorkers: 1, callTimeoutMs: 1.5 }).close();
 });

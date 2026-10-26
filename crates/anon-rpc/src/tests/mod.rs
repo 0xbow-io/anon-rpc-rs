@@ -1,5 +1,5 @@
 //! Worker tests over local servers. A fake Tor client dials `127.0.0.1` on
-//! the requested port, so URLs name `localhost` and each port is an origin.
+//! the requested port, so URLs use `localhost` and each port is an origin.
 
 #[cfg(feature = "alloy")]
 mod alloy;
@@ -46,7 +46,7 @@ struct FakeState {
     refuse: Mutex<Option<TorError>>,
     /// Streams still to fail, as an exit ending a stream does.
     resets: AtomicUsize,
-    /// Isolated clients made, each of which builds its own circuits.
+    /// Isolated clients made, each of which builds separate circuits.
     isolations: AtomicUsize,
 }
 
@@ -76,7 +76,7 @@ impl Fake {
         self.worker_with_tls(&crate::fetch::TLS)
     }
 
-    /// A worker whose TLS configuration is its own copy of `base`.
+    /// A worker whose TLS configuration copies `base`.
     pub(super) fn worker_with_tls(&self, base: &rustls::ClientConfig) -> AnonRpcWorker {
         let client = self.client.clone();
         AnonRpcWorker::start(async move { Ok(client) }, crate::fetch::worker_tls(base))
@@ -130,6 +130,9 @@ impl Tor for FakeTor {
             if let Some(error) = self.0.refuse.lock().unwrap().clone() {
                 return Err(error);
             }
+            // `try_update` replaces it from Rust 1.99, above the crate's
+            // rust-version.
+            #[allow(deprecated)]
             let reset = self
                 .0
                 .resets

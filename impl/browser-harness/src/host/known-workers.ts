@@ -4,7 +4,7 @@
 // facts a host gets wrong by hand: which address, and which chain to read it
 // on. test/known-workers.test.ts holds the list to adopters.json5.
 
-import type { RpcProvider, WorkerInit } from "../host-types.js";
+import type { PlainValue, RpcProvider, WorkerInit } from "../spec-types.js";
 
 export type KnownWorkerId = "passthrough" | "tor-js" | "nym" | "nox";
 
@@ -80,8 +80,8 @@ export function knownWorker(id: KnownWorkerId): KnownWorker {
 export type KnownWorkerOptions = {
   /** Reads the specifier, as `preExisting.rpcProvider`; it must answer for the specifier's chain. */
   rpcProvider: RpcProvider;
-  /** The worker's own config (§7.1), including any key it requires. */
-  config?: unknown;
+  /** The worker's own config (§7.1, a §9.4 plain value), including any key it requires. */
+  config?: PlainValue;
   iframeUrl?: string;
 };
 

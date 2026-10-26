@@ -73,8 +73,8 @@ impl ErrorCode {
 /// human-readable message.
 ///
 /// Messages the host generates never contain request or response content. A
-/// failure a worker reports carries the worker's own message, which is
-/// untrusted application data.
+/// failure a worker reports carries the worker's message, which is untrusted
+/// application data.
 #[derive(Clone, Debug)]
 pub struct Error {
     code: ErrorCode,

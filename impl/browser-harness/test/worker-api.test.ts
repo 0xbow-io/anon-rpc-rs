@@ -55,33 +55,6 @@ test("signalFailed reaches the host with the structured reason (§7)", async () 
   }
 });
 
-test("worker-defined fields arrive as members of requestInit, beneath the §9.1 members (§9.3)", async () => {
-  const { host, api, close } = setup();
-  try {
-    host.on("acceptCall", () => ({
-      value: {
-        callId: 1,
-        url: "https://t.test/",
-        requestInit: {
-          method: "POST",
-          fields: { isolationKey: "account-1", hasSignal: true, fields: [1], bytes: new Uint8Array([5]) },
-        },
-      },
-    }));
-    const call = await api.acceptCall();
-    const init = call.requestInit!;
-    assert.equal(init.method, "POST");
-    assert.equal(init.isolationKey, "account-1");
-    // Named like wire members, they are still the worker's fields.
-    assert.equal(init.hasSignal, true);
-    assert.deepEqual(init.fields, [1]);
-    assert.deepEqual(init.bytes, new Uint8Array([5]));
-    assert.equal(init.signal, undefined);
-  } finally {
-    close();
-  }
-});
-
 test("acceptCall delivers a fetch call; respond round-trips the response", async () => {
   const { host, api, close } = setup();
   try {
@@ -104,6 +77,33 @@ test("acceptCall delivers a fetch call; respond round-trips the response", async
     const msg = await responded;
     assert.equal(msg.ok, true);
     assert.equal(msg.response.status, 200);
+  } finally {
+    close();
+  }
+});
+
+test("forwarded entries sit beside the modeled fields in requestInit (§9.1)", async () => {
+  const { host, api, close } = setup();
+  try {
+    host.on("acceptCall", () => ({
+      value: {
+        callId: 1,
+        url: "https://t.test/",
+        requestInit: {
+          method: "POST",
+          // With a signal: that path rebuilds requestInit, and must keep these.
+          hasSignal: true,
+          forwarded: JSON.parse('{"anonOptions": {"isolationKey": "k"}, "__proto__": 1}'),
+        },
+      },
+    }));
+    const call = await api.acceptCall();
+    assert.equal(call.requestInit?.method, "POST");
+    assert.deepEqual(call.requestInit?.anonOptions, { isolationKey: "k" });
+    assert.ok(Object.hasOwn(call.requestInit!, "__proto__"), "forwarded __proto__ stays an own key");
+    assert.equal(Object.getPrototypeOf(call.requestInit), Object.prototype);
+    assert.ok(!("forwarded" in call.requestInit!), "the wire envelope does not leak through");
+    assert.ok(call.requestInit?.signal instanceof AbortSignal);
   } finally {
     close();
   }

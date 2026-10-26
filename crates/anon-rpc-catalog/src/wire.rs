@@ -1,6 +1,7 @@
 //! Every JSON document that crosses a native binding, described once.
 //! `cargo xtask generate` renders each lane's types and codecs from
-//! [`CATALOG`], and `anon-rpc-wire`'s tests hold its serde types to it.
+//! [`CATALOG`], and the tests of the `anon-rpc-wire` crate hold its serde
+//! types to it.
 
 /// A named type of the wire.
 #[derive(Clone, Copy, Debug)]
@@ -38,8 +39,8 @@ impl Def {
 pub enum Visibility {
     /// Applications, as part of each lane's public API.
     Public,
-    /// The bindings themselves, including the React Native module that sits
-    /// on the Swift and Kotlin packages, and no application.
+    /// The bindings only, including the React Native module built on the
+    /// Swift and Kotlin packages.
     Binding,
 }
 
@@ -65,7 +66,7 @@ pub struct Field {
 /// Whether a field may be absent or null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
-    /// Always present, never null.
+    /// Present, and not null.
     Required,
     /// May be absent. An encoder omits it; a decoder reads `null` as
     /// absent.
@@ -87,6 +88,9 @@ pub enum Ty {
     /// A handle or an id: an integer below 2^53, which every lane's JSON
     /// numbers hold exactly.
     U64,
+    /// A finite number, fractions included. NaN and the infinities, which
+    /// JSON cannot carry, are refused when encoded.
+    F64,
     /// Any JSON value, carried as it is.
     Json,
     /// `[[name, value], ...]` of strings: header fields in order, with
@@ -144,16 +148,18 @@ pub enum Form {
     Bool,
     /// A JSON string.
     String,
-    /// A finite number is a JSON number. With `non_finite`, NaN and the
-    /// infinities are `{non_finite: "NaN"}`, `"Infinity"` or `"-Infinity"`;
-    /// without, an encoder refuses them as `unsupported`.
-    Number { non_finite: Option<&'static str> },
+    /// A finite number is a JSON number; NaN, the infinities and negative
+    /// zero are `{tag: "NaN"}`, `"Infinity"`, `"-Infinity"` or `"-0"`.
+    Number(&'static str),
     /// A JSON array of the union.
     List,
     /// `{tag: true}`, which carries nothing.
     Unit(&'static str),
     /// `{tag: base64}`.
     Bytes(&'static str),
+    /// `{tag: base64}`, bytes that stand for a buffer rather than a view of
+    /// one: an `ArrayBuffer` in JavaScript.
+    Buffer(&'static str),
     /// `{tag: [[key, value], ...]}`, values of the union in order.
     Entries(&'static str),
     /// `{tag: string}`.
@@ -168,10 +174,11 @@ impl Form {
         match self {
             Form::Unit(tag)
             | Form::Bytes(tag)
+            | Form::Buffer(tag)
             | Form::Entries(tag)
             | Form::Text(tag)
-            | Form::Json(tag) => Some(tag),
-            Form::Number { non_finite } => non_finite,
+            | Form::Json(tag)
+            | Form::Number(tag) => Some(tag),
             Form::Null | Form::Bool | Form::String | Form::List => None,
         }
     }
@@ -223,9 +230,14 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Union(Union {
         name: "AnonRpcValue",
-        doc: "A value delivered to a worker as `anonRpcWorker.config`: the subset of structured clone the worker host supports.",
+        doc: "A plain value (SPEC §9.4), delivered to a worker as `anonRpcWorker.config` or as a forwarded fetch-init entry.",
         visibility: Visibility::Public,
         variants: &[
+            Variant {
+                name: "undefined",
+                doc: "`undefined`.",
+                form: Form::Unit("undefined"),
+            },
             Variant {
                 name: "null",
                 doc: "`null`.",
@@ -238,8 +250,8 @@ pub const CATALOG: &[Def] = &[
             },
             Variant {
                 name: "number",
-                doc: "A finite number; a non-finite one is `unsupported`.",
-                form: Form::Number { non_finite: None },
+                doc: "A number, delivered exactly: `NaN`, the infinities and `-0` included.",
+                form: Form::Number("number"),
             },
             Variant {
                 name: "string",
@@ -250,6 +262,11 @@ pub const CATALOG: &[Def] = &[
                 name: "bytes",
                 doc: "Bytes, delivered as a `Uint8Array`.",
                 form: Form::Bytes("bytes"),
+            },
+            Variant {
+                name: "arrayBuffer",
+                doc: "Bytes, delivered as an `ArrayBuffer`.",
+                form: Form::Buffer("arrayBuffer"),
             },
             Variant {
                 name: "array",
@@ -265,7 +282,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Union(Union {
         name: "LogArg",
-        doc: "One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its own, and may contain request content.",
+        doc: "One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments, so they can contain request content.",
         visibility: Visibility::Public,
         variants: &[
             Variant {
@@ -276,9 +293,7 @@ pub const CATALOG: &[Def] = &[
             Variant {
                 name: "number",
                 doc: "A number.",
-                form: Form::Number {
-                    non_finite: Some("number"),
-                },
+                form: Form::Number("number"),
             },
             Variant {
                 name: "bool",
@@ -338,13 +353,20 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "state_dir",
-                doc: "Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` in the platform data directory.",
+                doc: "Persistent state, such as the chosen guards; by default `anon-rpc/tor-state` under `data_root`.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
             Field {
                 name: "cache_dir",
-                doc: "Directory material that can be downloaded again; by default `anon-rpc/tor-cache` in the platform cache directory.",
+                doc: "Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under `cache_root`.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            DATA_ROOT,
+            Field {
+                name: "cache_root",
+                doc: "The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
@@ -354,7 +376,7 @@ pub const CATALOG: &[Def] = &[
         name: "WorkerSettings",
         doc: "The configuration of `anon_rpc_worker_from_bundle`.",
         visibility: Visibility::Binding,
-        fields: &[CONFIG, STORAGE_DIR, ALLOW_PRIVATE_NETWORKS],
+        fields: &[CONFIG, STORAGE_DIR, DATA_ROOT, ALLOW_PRIVATE_NETWORKS],
     }),
     Def::Record(Record {
         name: "SpecifierInit",
@@ -381,6 +403,7 @@ pub const CATALOG: &[Def] = &[
                 presence: Presence::Optional,
             },
             STORAGE_DIR,
+            DATA_ROOT,
             ALLOW_PRIVATE_NETWORKS,
         ],
     }),
@@ -423,14 +446,14 @@ pub const CATALOG: &[Def] = &[
             START,
             Field {
                 name: "max_workers",
-                doc: "The most workers alive at once, over every group and every spare; at least 1.",
-                ty: Ty::U64,
+                doc: "The most workers alive at once, over every group and every spare: a whole number, at least 1, or the call fails with `unsupported`.",
+                ty: Ty::F64,
                 presence: Presence::Required,
             },
             Field {
                 name: "spare",
-                doc: "How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.",
-                ty: Ty::U64,
+                doc: "How many workers to keep started for groups that have none: a whole number from 0 to `max_workers`, or the call fails with `unsupported`; 0 when absent.",
+                ty: Ty::F64,
                 presence: Presence::Optional,
             },
             IDLE_CLOSE_MS,
@@ -445,14 +468,14 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "key",
-                doc: "The group's name; one key names one group until it closes.",
+                doc: "The group's name; one key identifies one group until it closes.",
                 ty: Ty::String,
                 presence: Presence::Required,
             },
             Field {
                 name: "idle_close_ms",
-                doc: "The pool's `idle_close_ms` in its place, for a group this call makes.",
-                ty: Ty::U64,
+                doc: "The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.",
+                ty: Ty::F64,
                 presence: Presence::Optional,
             },
         ],
@@ -464,7 +487,7 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "method",
-                doc: "The request method; `GET` when absent.",
+                doc: "The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
@@ -488,7 +511,7 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "fields",
-                doc: "The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its `requestInit`; none when absent.",
+                doc: "The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered to a worker bundle as members of its `requestInit`; none when absent.",
                 ty: Ty::Named("AnonRpcValue"),
                 presence: Presence::Optional,
             },
@@ -507,6 +530,25 @@ pub const CATALOG: &[Def] = &[
                 doc: "The response body's handle, which the caller frees.",
                 ty: Ty::U64,
                 presence: Presence::Required,
+            },
+        ],
+    }),
+    Def::Record(Record {
+        name: "BufferedRequest",
+        doc: "A whole request, as the React Native module hands it over from JavaScript.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "head",
+                doc: "The request without its body.",
+                ty: Ty::Named("RequestHead"),
+                presence: Presence::Required,
+            },
+            Field {
+                name: "body",
+                doc: "The whole body, in base64; none when absent.",
+                ty: Ty::String,
+                presence: Presence::Optional,
             },
         ],
     }),
@@ -611,14 +653,21 @@ const CONFIG: Field = Field {
 
 const STORAGE_DIR: Field = Field {
     name: "storage_dir",
-    doc: "The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage` in the platform data directory.",
+    doc: "The directory the worker's storage lives in, scoped within it to the worker; by default `anon-rpc/worker-storage` under `data_root`.",
+    ty: Ty::String,
+    presence: Presence::Optional,
+};
+
+const DATA_ROOT: Field = Field {
+    name: "data_root",
+    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.",
     ty: Ty::String,
     presence: Presence::Optional,
 };
 
 const ALLOW_PRIVATE_NETWORKS: Field = Field {
     name: "allow_private_networks",
-    doc: "Whether the worker's own `fetch` may reach loopback and private networks; false when absent.",
+    doc: "Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.",
     ty: Ty::Bool,
     presence: Presence::Optional,
 };
@@ -632,22 +681,22 @@ const START: Field = Field {
 
 const CALL_TIMEOUT_MS: Field = Field {
     name: "call_timeout_ms",
-    doc: "Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const READY_TIMEOUT_MS: Field = Field {
     name: "ready_timeout_ms",
-    doc: "Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const IDLE_CLOSE_MS: Field = Field {
     name: "idle_close_ms",
-    doc: "Milliseconds a group's worker may go with no call pending before it closes; never when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, a group's worker can go with no call pending before it closes; no deadline when absent. A negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 
@@ -667,9 +716,9 @@ const RESPONSE_HEADERS: Field = Field {
 
 const RESPONSE_URL: Field = Field {
     name: "url",
-    doc: "The URL the response came from, after any followed redirects.",
+    doc: "The URL the response came from, after any followed redirects; the request's URL when none was followed.",
     ty: Ty::String,
-    presence: Presence::Nullable,
+    presence: Presence::Required,
 };
 
 const METHOD: Field = Field {

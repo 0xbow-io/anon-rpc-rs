@@ -109,7 +109,7 @@ function mount() {
 
 const BOOT = { t: "boot", address: "0x" + "11".repeat(20), iframeUrl: "chrome-extension://x/sandbox.html", reuse: true };
 
-test("a call whose body fails partway is answered with the failure", async () => {
+test("a response whose body fails partway ends its stream with the failure", async () => {
   const host = mount();
   const sw = host.connect();
   sw.send(BOOT);
@@ -121,22 +121,26 @@ test("a call whose body fails partway is answered with the failure", async () =>
   worker.fetches[0].resolve(failing);
   await settle();
   const answer = sw.received.find((m) => m.t === "response");
-  assert.equal(answer?.ok, false);
-  assert.match(answer.error.message, /circuit dropped/);
+  assert.equal(answer?.ok, true, "headers are answered before the body");
+  sw.send({ t: "body.pull", ch: "response", callId: 1 });
+  await settle();
+  const ended = sw.received.find((m) => m.t === "body.error");
+  assert.match(ended?.error.message, /circuit dropped/);
 });
 
-test("worker-defined fields are decoded and passed to the worker beneath the request members", async () => {
+test("forwarded entries are decoded and passed to the worker beside the request members (§9.1)", async () => {
   const host = mount();
   const sw = host.connect();
   sw.send(BOOT);
   const [worker] = host.workers;
   worker.readyResolve();
-  const fields = { object: [["isolationKey", "account-1"], ["bytes", { bytes: "AQ==" }], ["method", "PUT"]] };
-  sw.send({ t: "fetch", callId: 1, url: "https://rpc.example/", request: { method: "GET", fields } });
+  const forwarded = ["o", "anonOptions", ["o", "isolationKey", "account-1"], "bytes", ["b", "01"], "missing", ["u"]];
+  sw.send({ t: "fetch", callId: 1, url: "https://rpc.example/", request: { method: "GET" }, forwarded });
   await settle();
   const init = worker.fetches[0].init;
-  assert.equal(init.isolationKey, "account-1");
+  assert.deepEqual(init.anonOptions, { isolationKey: "account-1" });
   assert.deepEqual(init.bytes, new Uint8Array([1]));
+  assert.ok(Object.hasOwn(init, "missing") && init.missing === undefined);
   assert.equal(init.method, "GET");
 });
 
@@ -191,11 +195,10 @@ test("log bytes are described at any depth", async () => {
 
 test("a config arrives decoded, and key order does not split the cache", async () => {
   const host = mount();
-  const config = (pairs) => ({ object: pairs });
-  host.connect().send({ ...BOOT, config: config([["a", 1], ["key", { bytes: "AQI=" }]]) });
+  host.connect().send({ ...BOOT, config: ["o", "a", 1, "key", ["b", "0102"]] });
   const [worker] = host.workers;
   assert.deepEqual(worker.init.config, { a: 1, key: new Uint8Array([1, 2]) });
-  host.connect().send({ ...BOOT, config: config([["key", { bytes: "AQI=" }], ["a", 1]]) });
+  host.connect().send({ ...BOOT, config: ["o", "key", ["b", "0102"], "a", 1] });
   assert.equal(host.workers.length, 1, "the same config in another key order reuses the worker");
 });
 

@@ -33,12 +33,8 @@ impl Default for TorConfig {
     /// `<platform cache dir>/anon-rpc/tor-cache`.
     fn default() -> Self {
         Self {
-            state_dir: dirs::data_dir()
-                .unwrap_or_default()
-                .join("anon-rpc/tor-state"),
-            cache_dir: dirs::cache_dir()
-                .unwrap_or_default()
-                .join("anon-rpc/tor-cache"),
+            state_dir: crate::paths::tor_state_dir(None),
+            cache_dir: crate::paths::tor_cache_dir(None),
         }
     }
 }
@@ -208,8 +204,8 @@ impl SharedClient {
         })
     }
 
-    /// The client for `config`'s directories, created on first use on the
-    /// current Tokio runtime.
+    /// The client for the directories in `config`, created on first use on
+    /// the current Tokio runtime.
     #[cfg(feature = "tor")]
     pub(crate) fn for_config(config: TorConfig) -> Result<Arc<Self>, Error> {
         let mut clients = CLIENTS.lock().expect("client registry lock");

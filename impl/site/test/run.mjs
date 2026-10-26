@@ -91,7 +91,7 @@ const build = (cwd, env = {}) =>
     if (!text.includes(field)) fail(`/adopters/ omits ${JSON.stringify(field)} for a listed wallet`);
   }
   if (!html.includes(`href="${wallet.url}"`)) fail(`/adopters/ does not link the wallet to ${wallet.url}`);
-  if (text.includes("No shipping integrations listed yet")) fail("/adopters/ shows its empty state beside a wallet");
+  if (text.includes("No wallets or apps are listed")) fail("/adopters/ shows its empty state beside a wallet");
   // The wallet names the worker it ships, linked to that worker's entry.
   const name = target.label.split(/:\s+/)[0];
   const page = new URL(`${BASE}adopters/`, "http://localhost");
@@ -231,7 +231,7 @@ ok(`${Object.keys(DOCS).length} document pages render their source, first headin
     const badge = w.kind === "reference" ? "Reference worker" : "Anonymizing network";
     if (!text.includes(badge)) fail(`/adopters/ is missing the "${badge}" badge for ${w.id}`);
   }
-  if (adoptersFile.walletsAndApps.length === 0 && !text.includes("No shipping integrations listed yet")) {
+  if (adoptersFile.walletsAndApps.length === 0 && !text.includes("No wallets or apps are listed")) {
     fail("/adopters/ has no adopters and no empty state saying so");
   }
   const listed = [...html.matchAll(/id="adopter-([\w-]+)"/g)].map(([, id]) => id);

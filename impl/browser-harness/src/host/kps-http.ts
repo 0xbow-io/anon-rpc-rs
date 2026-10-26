@@ -8,6 +8,7 @@
 // module stays loadable outside a browser.
 
 import { combineSignals, untilAborted } from "./abort.js";
+import type { ResolverKind } from "@0xbow/anon-rpc-rs-harness-core";
 
 const enc = new TextEncoder();
 const CRLF = "\r\n";
@@ -259,3 +260,12 @@ export async function fetchBundleOverKps(
     if (!signal?.aborted) await closing;
   }
 }
+
+/** `kps:` entries, for harness-core's §4 fetch: this harness has the transport. */
+export const kpsResolverKind: ResolverKind = {
+  matches: (url) => url.startsWith("kps:"),
+  fetch: (url, maxBytes, signal) => {
+    const { addr, path } = parseKpsResolver(url)!;
+    return fetchBundleOverKps(addr, path, maxBytes, signal);
+  },
+};
