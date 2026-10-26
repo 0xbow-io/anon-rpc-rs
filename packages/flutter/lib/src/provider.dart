@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
@@ -54,7 +55,7 @@ final class RpcProvider {
 }
 
 /// Answers the worker's provider requests with [provider] until the worker
-/// stops reading.
+/// stops reading, each as it arrives, so that a slow one holds up no other.
 Future<void> serve(RpcProvider provider, int handle) async {
   for (;;) {
     final ProviderRequest next;
@@ -65,16 +66,20 @@ Future<void> serve(RpcProvider provider, int handle) async {
     } on AnonRpcException {
       return;
     }
-    ProviderResponse response;
-    try {
-      final params = (next.params as List).cast<Object?>();
-      response = ProviderResponseResult(await provider.request(next.method, params));
-    } catch (error) {
-      response = ProviderResponseError(error is AnonRpcException ? error.message : '$error');
-    }
-    // A late answer, after the worker closed, is dropped.
-    withBytes(renderWire(response.toJson()), (pointer, length) {
-      unchecked((error) => anon_rpc_provider_respond(handle, next.id, pointer, length, error));
-    });
+    unawaited(_answer(provider, handle, next));
   }
+}
+
+Future<void> _answer(RpcProvider provider, int handle, ProviderRequest request) async {
+  ProviderResponse response;
+  try {
+    final params = (request.params as List?)?.cast<Object?>() ?? const <Object?>[];
+    response = ProviderResponseResult(await provider.request(request.method, params));
+  } catch (error) {
+    response = ProviderResponseError(error is AnonRpcException ? error.message : '$error');
+  }
+  // A late answer, after the worker closed, is dropped.
+  withBytes(renderWire(response.toJson()), (pointer, length) {
+    unchecked((error) => anon_rpc_provider_respond(handle, request.id, pointer, length, error));
+  });
 }

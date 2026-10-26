@@ -27,6 +27,20 @@ fun interface RpcProvider {
     }
 }
 
+/**
+ * A provider that answers in the wire's own JSON, for a host that relays
+ * requests to another runtime, such as the React Native module: [respond]
+ * returns `ProviderResponse` JSON, which the library validates. [request] is
+ * never called on it.
+ */
+@AnonRpcWireApi
+interface WireRpcProvider : RpcProvider {
+    fun respond(method: String, params: String): String
+
+    override fun request(method: String, params: String): String =
+        throw AnonRpcException(anonrpc.generated.ErrorCode.UNSUPPORTED, "a wire provider answers through respond")
+}
+
 private class UrlRpcProvider(url: String) : RpcProvider {
     private val handle: Long
 
@@ -54,7 +68,11 @@ private class UrlRpcProvider(url: String) : RpcProvider {
     }
 }
 
-/** Answer the worker's requests through [provider] until it no longer reads through it. */
+/**
+ * Answer the worker's requests through [provider] until it no longer reads
+ * through it, each on a thread of its own, so that a slow one holds up no
+ * other. A late answer, after the worker closed, is dropped.
+ */
 internal fun serve(provider: RpcProvider, handle: Long) = onNativeThread {
     while (true) {
         val request = try {
@@ -68,12 +86,21 @@ internal fun serve(provider: RpcProvider, handle: Long) = onNativeThread {
         } catch (_: AnonRpcException) {
             return@onNativeThread
         }
-        val response = try {
-            val result = provider.request(request.method, Wire.render(request.params).decodeToString())
-            ProviderResponse.Result(Wire.parse(result.toByteArray(), "RPC result"))
-        } catch (error: Exception) {
-            ProviderResponse.Error(error.message ?: error.toString())
+        onNativeThread {
+            Native.providerRespond(handle, request.id, answer(request, provider), arrayOfNulls(1))
         }
-        Native.providerRespond(handle, request.id, response.toWire(), arrayOfNulls(1))
     }
+}
+
+/** `ProviderResponse` JSON answering [request] through [provider]. */
+@OptIn(AnonRpcWireApi::class)
+private fun answer(request: ProviderRequest, provider: RpcProvider): ByteArray {
+    val params = Wire.render(request.params).decodeToString()
+    if (provider is WireRpcProvider) return provider.respond(request.method, params).toByteArray()
+    val response = try {
+        ProviderResponse.Result(Wire.parse(provider.request(request.method, params).toByteArray(), "RPC result"))
+    } catch (error: Exception) {
+        ProviderResponse.Error(error.message ?: error.toString())
+    }
+    return response.toWire()
 }
