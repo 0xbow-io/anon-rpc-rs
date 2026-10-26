@@ -15,8 +15,7 @@
 // AbortSignal.timeout, and URL, which React Native lacks or only partly
 // implements.
 
-import { RpcError } from "../protocol-wire.js";
-import { initNow } from "./worker-fields.js";
+import { MODELED_INIT_KEYS, RpcError, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
 
 /** The class of this module's own `timeout` and `closed` failures. */
 export { RpcError };
@@ -395,7 +394,12 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
     const group: WorkerGroup = {
       fetch: (input, init) => {
         // As ReplacingWorker takes it, keeping a signal init inherits.
-        const now = init && { ...initNow(init), signal: init.signal };
+        let now: RequestInit | undefined;
+        try {
+          now = init && { ...initNow(init), signal: init.signal };
+        } catch (e) {
+          return Promise.reject(e);
+        }
         if (closed) return Promise.reject(closedError());
         const held = current();
         return using(async (worker) => {
@@ -622,4 +626,18 @@ function hostOf(input: RequestInfo | URL): string {
   const url = typeof input === "string" ? input : "href" in input ? input.href : input.url;
   const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url)?.[1] ?? url;
   return authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
+}
+
+/**
+ * `init` as it is now: the members §9.1 models as they are, and §9.4 copies of
+ * its forwarded entries, so a call held until its worker is ready is the call
+ * the host made. A forwarded entry that is not plain throws a TypeError.
+ */
+function initNow(init: RequestInit): RequestInit {
+  const now: Record<string, unknown> = { ...copyForwardedEntries(init) };
+  for (const key of MODELED_INIT_KEYS) {
+    const value = (init as Record<string, unknown>)[key];
+    if (value !== undefined) now[key] = value;
+  }
+  return now as RequestInit;
 }

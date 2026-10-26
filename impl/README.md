@@ -1,8 +1,12 @@
 # anon-rpc reference implementation
 
 A working prototype of the [anon-rpc](../SPEC.md) harness and a conforming
-worker, as six npm workspaces:
+worker, as seven npm workspaces:
 
+- [harness-core/](harness-core/): the harness code that does not depend on
+  where a harness runs (spec types, §4 verification, the call and log
+  queues, §9.4 plain values), released as
+  `@0xbow/anon-rpc-rs-harness-core` and pinned exactly by both harnesses.
 - [browser-harness/](browser-harness/): the wallet-side runtime (the §3.1
   conformance target), released as
   `@0xbow/anon-rpc-rs-browser-harness`.
@@ -68,12 +72,14 @@ itself: the harness owns the transport.
 
 | File | Role |
 | --- | --- |
-| [`browser-harness/src/spec-types.ts`](browser-harness/src/spec-types.ts) | Spec type surface (§5, §7–§13): re-exports [`host-types.ts`](browser-harness/src/host-types.ts) and [`worker-types.ts`](browser-harness/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
+| [`harness-core/src/spec-types.ts`](harness-core/src/spec-types.ts) | Spec type surface (§5, §7–§13), shared by every harness: re-exports [`host-types.ts`](harness-core/src/host-types.ts) and [`worker-types.ts`](harness-core/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
+| [`harness-core/src/specifier.ts`](harness-core/src/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify; `kps:` entries injected by a harness that has KPS |
+| [`harness-core/src/call-queue.ts`](harness-core/src/call-queue.ts), [`log-queue.ts`](harness-core/src/log-queue.ts) | §8 inbound-call queue, §13.1 log retention |
+| [`harness-core/src/plain-value.ts`](harness-core/src/plain-value.ts), [`forwarded.ts`](harness-core/src/forwarded.ts) | §9.4 plain values: copying, and a JSON encoding for JSON-only hops; §9.1 forwarded init entries |
+| [`harness-core/src/errors.ts`](harness-core/src/errors.ts) | §12 error marshalling across every harness boundary |
 | [`browser-harness/src/protocol.ts`](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
 | [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, read ahead within a bounded window, with backpressure |
-| [`browser-harness/src/protocol-wire.ts`](browser-harness/src/protocol-wire.ts) | The RPC frames and error marshalling, which `cargo xtask generate` copies into the extension harness |
 | [`browser-harness/src/host/AnonRpcWorker.ts`](browser-harness/src/host/AnonRpcWorker.ts) | Host class (§5): boot, iframe, fetch/acceptCall queue, storage, log |
-| [`browser-harness/src/host/specifier.ts`](browser-harness/src/host/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify |
 | [`browser-harness/src/host/kps-bridge-host.ts`](browser-harness/src/host/kps-bridge-host.ts) | Host side of KPS, using real `@kpstreams/webrtc-client` (patched copy in `kps-client/`) |
 | [`browser-harness/src/host/idb-storage.ts`](browser-harness/src/host/idb-storage.ts) | §11 storage backend: IndexedDB, namespaced per specifier address (memory fallback) |
 | [`browser-harness/src/iframe/iframe-boot.ts`](browser-harness/src/iframe/iframe-boot.ts) | Null-origin iframe: spawns worker, relays port |

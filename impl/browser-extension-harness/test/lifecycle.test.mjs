@@ -255,32 +255,37 @@ test("offscreen mode: a Request input's signal, redirect and headers reach the o
   }
 });
 
-test("offscreen mode: worker-defined fields reach the offscreen document encoded, from init alone (§9.3)", async () => {
+test("offscreen mode: forwarded entries reach the offscreen document encoded, from init alone (§9.1)", async () => {
   const env = installChrome({ offscreen: true });
   try {
     const { rpcProvider } = countingProvider();
     const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
     await settle();
     void worker
-      .fetch("https://rpc.example/a", { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 })
+      .fetch("https://rpc.example/a", { mode: "cors", anonOptions: { isolationKey: "account-1" }, bytes: new Uint8Array([1]) })
       .catch(() => {});
     void worker.fetch(new Request("https://rpc.example/b")).catch(() => {});
+    await assert.rejects(worker.fetch("https://rpc.example/c", { fn: () => 1 }), TypeError);
     await settle();
     const fetches = env.record.sent.filter((m) => m.t === "fetch");
-    assert.deepEqual(fetches[0].request.fields, {
-      object: [
-        ["isolationKey", "account-1"],
-        ["bytes", { bytes: "AQ==" }],
-      ],
-    });
-    assert.equal(fetches[1].request.fields, undefined);
+    assert.equal(fetches.length, 2, "a call whose entry is not plain is never sent");
+    assert.deepEqual(fetches[0].forwarded, [
+      "o",
+      "mode",
+      "cors",
+      "anonOptions",
+      ["o", "isolationKey", "account-1"],
+      "bytes",
+      ["b", "01"],
+    ]);
+    assert.equal(fetches[1].forwarded, undefined);
     worker.close();
   } finally {
     env.restore();
   }
 });
 
-test("offscreen mode: a worker-defined getter is read once", async () => {
+test("offscreen mode: a forwarded getter is read once", async () => {
   const env = installChrome({ offscreen: true });
   try {
     const { rpcProvider } = countingProvider();
@@ -288,9 +293,9 @@ test("offscreen mode: a worker-defined getter is read once", async () => {
     await settle();
     let reads = 0;
     const init = {
-      get isolationKey() {
+      get anonOptions() {
         reads += 1;
-        return `account-${reads}`;
+        return { isolationKey: `account-${reads}` };
       },
     };
     void worker.fetch("https://rpc.example/a", init).catch(() => {});
@@ -299,7 +304,7 @@ test("offscreen mode: a worker-defined getter is read once", async () => {
       .catch(() => {});
     await settle();
     const [fetch, inherited] = env.record.sent.filter((m) => m.t === "fetch");
-    assert.deepEqual(fetch.request.fields, { object: [["isolationKey", "account-1"]] });
+    assert.deepEqual(fetch.forwarded, ["o", "anonOptions", ["o", "isolationKey", "account-1"]]);
     assert.equal(reads, 1);
     assert.deepEqual(inherited.request.headers, [["x-auth", "token"]], "an inherited headers member still counts");
     worker.close();
@@ -371,7 +376,7 @@ test("offscreen mode: close() fails calls with code closed", async () => {
   }
 });
 
-test("offscreen mode: config crosses tagged, and one that cannot is refused before anything is created", async () => {
+test("offscreen mode: config crosses tagged, and one that is not plain is refused before anything is created", async () => {
   const env = installChrome({ offscreen: true });
   try {
     const { rpcProvider } = countingProvider();
@@ -382,7 +387,7 @@ test("offscreen mode: config crosses tagged, and one that cannot is refused befo
     });
     await settle();
     const boot = env.record.sent.find((m) => m.t === "boot");
-    assert.deepEqual(boot.config, { object: [["key", { bytes: "AQI=" }]] });
+    assert.deepEqual(boot.config, ["o", "key", ["b", "0102"]]);
     worker.close();
   } finally {
     env.restore();
@@ -390,12 +395,15 @@ test("offscreen mode: config crosses tagged, and one that cannot is refused befo
   const refusing = installChrome({ offscreen: true });
   try {
     const { rpcProvider } = countingProvider();
-    const worker = new AnonRpcWorker({
-      address: "0x" + "11".repeat(20),
-      config: { when: new Date(0) },
-      preExisting: { rpcProvider },
-    });
-    await assert.rejects(worker.ready, TypeError);
+    assert.throws(
+      () =>
+        new AnonRpcWorker({
+          address: "0x" + "11".repeat(20),
+          config: { when: new Date(0) },
+          preExisting: { rpcProvider },
+        }),
+      TypeError,
+    );
     assert.equal(refusing.record.created, 0);
     assert.equal(refusing.record.connects, 0);
   } finally {

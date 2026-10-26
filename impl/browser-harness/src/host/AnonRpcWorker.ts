@@ -4,19 +4,9 @@
 // §6 isolation (Web Worker inside a null-origin sandboxed iframe), implement the
 // capability API for the worker, and expose `fetch` to the host.
 
-import type { WorkerInit, AnonFetchResponse, LogEntry, RpcProvider } from "../spec-types.js";
+import type { WorkerInit, AnonFetch, AnonFetchResponse, LogEntry, PlainValue, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
-import {
-  readSpecifier,
-  fetchAndVerifyBundle,
-  checkChainId,
-  checkSpecifierChain,
-  normalizeWorkerHash,
-  WorkerHashMismatchError,
-} from "./specifier.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
-import { CallQueue } from "./call-queue.js";
-import { LogQueue } from "./log-queue.js";
 import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
@@ -25,6 +15,19 @@ import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
 import { isStreamRef, streamRelay } from "../stream-relay.js";
+import {
+  CallQueue,
+  LogQueue,
+  checkChainId,
+  checkSpecifierChain,
+  copyPlainValue,
+  fetchAndVerifyBundle,
+  normalizeWorkerHash,
+  readSpecifier,
+  MAX_BUNDLE_BYTES,
+  WorkerHashMismatchError,
+} from "@0xbow/anon-rpc-rs-harness-core";
+import { kpsResolverKind } from "./kps-http.js";
 
 // Injected at build time (see build.mjs): source text the null-origin iframe
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
@@ -67,9 +70,10 @@ type CallRecord = {
 
 export class AnonRpcWorker {
   ready: Promise<void>;
-  fetch: typeof fetch;
+  fetch: AnonFetch;
 
   #init: WorkerInit;
+  #config: PlainValue;
   #rpc?: PortRpc;
   #port?: MessagePort;
   #iframe?: HTMLIFrameElement;
@@ -114,6 +118,9 @@ export class AnonRpcWorker {
 
   constructor(init: WorkerInit) {
     this.#init = init;
+    // §7.1: a config that is not a §9.4 plain value fails construction, before
+    // anything boots. Copied now, so later host mutation cannot reach the worker.
+    this.#config = copyPlainValue(init.config, "config");
     this.ready = new Promise<void>((res, rej) => {
       this.#readyResolve = res;
       this.#readyReject = rej;
@@ -189,7 +196,7 @@ export class AnonRpcWorker {
     if (expected !== undefined && spec.workerHash !== expected) {
       throw new WorkerHashMismatchError(expected, spec.workerHash);
     }
-    const bundleBytes = await sharedBundle(spec.workerHash, (s) => fetchAndVerifyBundle(spec, undefined, s), signal);
+    const bundleBytes = await sharedBundle(spec.workerHash, (s) => fetchAndVerifyBundle(spec, MAX_BUNDLE_BYTES, [kpsResolverKind], s), signal);
     signal.throwIfAborted();
     this.#quirks = workerQuirks(spec.workerHash);
 
@@ -248,14 +255,14 @@ export class AnonRpcWorker {
     await untilAborted(ready, signal);
     signal.throwIfAborted();
 
-    // §7.1: config rides the init message — postMessage structured-clones it,
-    // which is exactly the delivery semantic the spec requires. The bundle
+    // §7.1: config rides the init message. It is already a §9.4 copy, and
+    // structured clone carries every plain value unchanged. The bundle
     // goes as a copy of its own, transferred: a clone would keep a second
     // copy alive in the page while the worker boots, and the page keeps the
     // verified bytes for its next worker, so they must never be transferred.
     const bytes = bundleBytes.slice();
     iframe.contentWindow!.postMessage(
-      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes: bytes, config: this.#init.config },
+      { kind: "init", runtimeSource: __WORKER_RUNTIME_SRC__, bundleBytes: bytes, config: this.#config },
       "*",
       [channel.port2, bytes.buffer],
     );
@@ -384,7 +391,7 @@ export class AnonRpcWorker {
     });
   }
 
-  async #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  async #fetch(input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     if (this.#failed) throw this.#failure;
     const { url, requestInit, transfer, signal: hostSignal } = await normalizeRequest(input, init);
     // Normalizing awaits, and the worker may have failed or been closed

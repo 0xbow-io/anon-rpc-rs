@@ -6,6 +6,35 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## Unreleased
+
+Implements spec 0.4.0 (was 0.3.5). Requires
+`@0xbow/anon-rpc-rs-browser-harness` and `@0xbow/anon-rpc-rs-harness-core`
+at the same version (both pinned exactly).
+
+- **Changed (breaking): per-call options replace worker-defined fields**
+  (spec §9.1, §9.3). Every key of a `fetch` init that §9.1 does not model
+  reaches the worker, in both modes: in-page through the browser harness,
+  and over the service worker to offscreen hop in harness-core's tagged
+  encoding, so `undefined`, `NaN`, `-0` and bytes arrive as themselves. A
+  value that is not a §9.4 plain value rejects the `fetch` with a
+  `TypeError`. An isolation key moves to `init.anonOptions.isolationKey`.
+- **Changed (breaking): `config` must be a §9.4 plain value**: JSON, plus
+  `undefined`, `Uint8Array` and `ArrayBuffer`. Anything else, or a cyclic
+  value, makes the constructor throw a `TypeError` rather than fail `ready`.
+  The offscreen worker cache keys on that exact value.
+- `fetch` is typed `AnonFetch` (re-exported from the browser harness).
+- **Added: streamed bodies on Chromium.** §9 bodies crossing the service
+  worker to offscreen hop used to be read whole first; they now cross as
+  chunks the reading side asks for, and are rebuilt as streams. Responses
+  always stream, so the first bytes are readable before the worker has
+  finished and a large response is no longer held twice. A `ReadableStream`
+  request body streams too (pass `duplex: "half"`, as `fetch` requires);
+  other bodies cross whole as before. Cancelling or aborting stops both
+  ends.
+- **Internal:** the log queue, the §9.4 plain-value encoding and the §12
+  error helpers come from `@0xbow/anon-rpc-rs-harness-core`.
+
 ## 0.4.0-alpha.6 (2026-10-22)
 
 Implements spec 0.3.5 (was 0.3.2).

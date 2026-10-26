@@ -29,16 +29,16 @@ import {
 import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
-  decodeConfig,
+  decodePlain,
   fromB64,
-  toB64,
+  plainKey,
   toWireError,
   type FromOffscreen,
   type ToOffscreen,
-  type WireConfig,
 } from "../wire.js";
 
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
+import { BodyStreams } from "../body-stream.js";
 
 type Entry = {
   worker: AnonRpcWorker;
@@ -120,6 +120,8 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
     ...(e instanceof SpecifierChainError ? { chain: { expected: e.expectedChainId, actual: e.actualChainId } } : {}),
     ...(e instanceof WorkerHashMismatchError ? { pin: { expected: e.expectedWorkerHash, actual: e.actualWorkerHash } } : {}),
   });
+  // §9 bodies crossing this connection, both directions (body-stream.ts).
+  const bodies = new BodyStreams(send);
 
   const detach = () => {
     if (closed) return;
@@ -127,6 +129,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
     gone.abort();
     for (const ac of inFlight.values()) ac.abort();
     inFlight.clear();
+    bodies.closeAll(new Error("service worker disconnected"));
     for (const p of providerCalls.values()) p.reject(new Error("service worker disconnected"));
     providerCalls.clear();
     if (!entry || !key) return;
@@ -152,6 +155,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
 
   port.onMessage.addListener((raw) => {
     const msg = raw as ToOffscreen;
+    if (bodies.route(msg)) return;
     switch (msg?.t) {
       case "boot": {
         // A distinct config is a distinct worker: §7.1 fixes config for the
@@ -172,7 +176,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           send(failed(e));
           break;
         }
-        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${pin ?? ""}::${msg.iframeUrl}::${stableStringify(msg.config)}`;
+        const cacheKey = `${msg.address.toLowerCase()}::${msg.specifierChainId ?? ""}::${pin ?? ""}::${msg.iframeUrl}::${plainKey(msg.config)}`;
         key = cacheKey;
         const hit = msg.reuse ? cache.get(cacheKey) : undefined;
         if (hit) {
@@ -184,7 +188,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
           cache.get(cacheKey)?.worker.close(); // a re-boot replaces any existing one
           const worker = new AnonRpcWorker({
             address: msg.address,
-            config: msg.config === undefined ? undefined : decodeConfig(msg.config),
+            config: decodePlain(msg.config),
             preExisting: { rpcProvider: provider },
             iframeUrl: msg.iframeUrl,
             specifierChainId: msg.specifierChainId,
@@ -228,48 +232,54 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         }
         const ac = new AbortController();
         inFlight.set(msg.callId, ac);
-        const body = fromB64(msg.body);
-        const worker = entry.worker;
-        void (async () => {
-          // One try for the call and the body read: a body that fails partway
-          // (§9.2) must answer the call too, or the service worker's fetch
-          // never settles.
-          try {
-            // Fields first, so that a member of §9.1 keeps its meaning; the
-            // in-page harness applies §9.3 to them again.
-            const fields = msg.request.fields === undefined ? {} : (decodeConfig(msg.request.fields) as object);
-            const res = await worker.fetch(msg.url, {
-              ...fields,
-              method: msg.request.method,
-              headers: msg.request.headers,
-              ...(body ? { body: body as BodyInit } : {}),
-              ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
-              signal: ac.signal,
-            });
-            const bytes = new Uint8Array(await res.arrayBuffer());
-            const headers: [string, string][] = [];
-            res.headers.forEach((v, k2) => headers.push([k2, v]));
-            send({
-              t: "response",
-              callId: msg.callId,
-              ok: true,
-              status: res.status,
-              headers,
-              url: res.url || undefined,
-              body: toB64(bytes),
-            });
-          } catch (e) {
-            send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
-          } finally {
-            inFlight.delete(msg.callId);
-          }
-        })();
+        // A stream body is pulled from the service worker as the worker reads
+        // it; anything else arrived whole.
+        const body = msg.bodyStream ? bodies.receive("request", msg.callId).stream : fromB64(msg.body);
+        void entry.worker
+          .fetch(msg.url, {
+            // §9.1 forwarded entries first: none of them is a modeled key.
+            ...(msg.forwarded ? (decodePlain(msg.forwarded) as object) : {}),
+            method: msg.request.method,
+            headers: msg.request.headers,
+            ...(body ? { body: body as BodyInit } : {}),
+            ...(msg.request.redirect ? { redirect: msg.request.redirect } : {}),
+            signal: ac.signal,
+          })
+          .then(
+            (res) => {
+              const headers: [string, string][] = [];
+              res.headers.forEach((v, k2) => headers.push([k2, v]));
+              // Headers now, body as the service worker pulls it. inFlight
+              // keeps the controller until the body is done, so an abort that
+              // arrives mid-body still reaches the worker.
+              send({
+                t: "response",
+                callId: msg.callId,
+                ok: true,
+                status: res.status,
+                headers,
+                url: res.url || undefined,
+                hasBody: res.body !== null,
+              });
+              if (!res.body) {
+                inFlight.delete(msg.callId);
+                return;
+              }
+              bodies.send("response", msg.callId, res.body, () => inFlight.delete(msg.callId));
+            },
+            (e) => {
+              inFlight.delete(msg.callId);
+              bodies.abort(msg.callId, e); // a request body the worker never finished reading
+              send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
+            },
+          );
         return;
       }
 
       case "abort":
         inFlight.get(msg.callId)?.abort();
         inFlight.delete(msg.callId);
+        bodies.abort(msg.callId, new DOMException("aborted", "AbortError"));
         return;
 
       case "provider.result": {
@@ -375,19 +385,3 @@ function describeBytes(a: Uint8Array): string {
   return `<${a.byteLength} bytes>`;
 }
 
-/**
- * Key-order-independent JSON, so `{a:1,b:2}` and `{b:2,a:1}` are one cache
- * entry. Two structurally identical configs producing two workers would be a
- * silent doubling of everything the harness does.
- */
-function stableStringify(v: WireConfig | undefined): string {
-  if (v === undefined) return "\u0000undefined";
-  return JSON.stringify(v, (_k, val) => {
-    // An encoded plain object (wire.ts) lists its entries; sort them by key.
-    if (val && typeof val === "object" && Array.isArray((val as { object?: unknown }).object)) {
-      const entries = [...(val as { object: [string, unknown][] }).object];
-      return { object: entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) };
-    }
-    return val;
-  });
-}

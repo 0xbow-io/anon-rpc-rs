@@ -1,8 +1,8 @@
 # anon-rpc Specification
 
 - **Status:** Draft
-- **Version:** 0.3.5
-- **Date:** 2026-10-22
+- **Version:** 0.4.0
+- **Date:** 2026-10-26
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -152,11 +152,12 @@ export class AnonRpcWorker {
   // Rejects when the worker cannot be started or has failed (see below).
   ready: Promise<void>;
 
-  // Implements the web fetch API. This field MUST be this-bound; it MUST work
-  // normally when used as a free function. This means a function accepting
-  // fetch as a parameter can accept it as `useFetch(worker.fetch)` and not
-  // require `useFetch(worker.fetch.bind(worker))`.
-  fetch: typeof fetch;
+  // Implements the web fetch API, with the init extensions of §9.1. This
+  // field MUST be this-bound; it MUST work normally when used as a free
+  // function. This means a function accepting fetch as a parameter can accept
+  // it as `useFetch(worker.fetch)` and not require
+  // `useFetch(worker.fetch.bind(worker))`.
+  fetch: AnonFetch;
 
   // Resolves with the next log entry the worker has produced (§13), waiting
   // for one if none is retained. The host pulls; the harness never pushes.
@@ -179,7 +180,7 @@ export type WorkerInit = {
 
   // Delivered to the worker as `anonRpcWorker.config` (§7.1). Opaque to the
   // harness; its meaning is defined by the worker.
-  config?: unknown;
+  config?: PlainValue;
 
   // Where a browser harness loads its null-origin document from, for an
   // embedder whose Content Security Policy will not let the harness construct
@@ -322,7 +323,7 @@ export type AnonRpcWorkerApi = {
   signalReady(): void;
   signalFailed(reason?: { code?: string; message?: string }): void;
   acceptCall(opts?: { signal?: AbortSignal }): Promise<IncomingCall>;
-  config: unknown;
+  config: PlainValue;
   kps: KpsApi;
   storage: StorageApi;
   log: LogApi;
@@ -341,7 +342,7 @@ The worker MAY call `signalFailed(reason?)`: before `signalReady()`, to report t
 
 `config` carries the host's `WorkerInit.config` (§5) to the worker:
 
-- The value MUST be structured-cloneable; the harness MUST deliver an equivalent value (as by the structured clone algorithm) to the worker.
+- The value MUST be a plain value (§9.4), copied as §9.4 describes. If it is not, the `AnonRpcWorker` constructor MUST throw a `TypeError`.
 - The harness MUST treat config as opaque: it MUST NOT interpret it or alter its behaviour based on it. Its schema is defined by the worker.
 - `config` MUST be available from the worker's first instruction (before `signalReady()`), and MUST NOT change for the lifetime of the worker. The worker receives a copy: mutating it MUST NOT affect the host's value.
 - When the host supplies no config, `config` MUST be `undefined`.
@@ -382,13 +383,30 @@ export type AnonRequestInit = {
   body?: ByteBody;
   redirect?: "follow" | "manual" | "error";  // defaults to "follow"
   signal?: AbortSignal;
+  anonOptions?: AnonOptions;            // §9.3
+  [key: string]: unknown;               // forwarded entries, below
 };
+
+// The host-side fetch (§5). Assignable to `typeof fetch`.
+export type AnonFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit & { anonOptions?: AnonOptions },
+) => Promise<Response>;
 ```
 
 - `HeaderList` preserves header order and duplicates.
 - A `ByteBody` that is a `ReadableStream<Uint8Array>` is single-consumption, applies normal stream backpressure, and MUST error if the underlying transfer fails or `signal` aborts.
 - `signal`, when supplied, aborts the in-flight call (as in `fetch(url, { signal })`).
-- `AnonRequestInit` also carries the worker-defined fields of §9.3 as further members.
+
+The harness builds `method`, `headers`, `body`, `redirect` and `signal` from the host's `input` and `init` as above. Every other own enumerable string-keyed entry of the host's `init` is a **forwarded entry**: `anonOptions`, standard fetch fields this section does not model (`cache`, `credentials`, `priority`, …), and keys the harness does not recognize.
+
+- The harness MUST deliver each forwarded entry in `requestInit` under the same key, its value copied as a plain value (§9.4).
+- If any forwarded entry's value is not a plain value, the host's `fetch` MUST reject with a `TypeError` and the call MUST NOT be delivered. The harness MUST NOT drop the entry and deliver the rest: an option lost without an error is worse than a failed call.
+- Values are copied when `fetch` is called; a later mutation by the host MUST NOT affect the delivered call.
+- When `input` is a `Request`, only `init` contributes forwarded entries.
+- The harness MUST treat forwarded entries as opaque and MUST NOT log their values.
+- A harness whose host API has no `init`, such as a C ABI, MUST take forwarded entries as a map from name to plain value beside the request, and apply the same rules to it. Where such an API has no `TypeError`, a map that holds a value that is not plain, or a name this section models, MUST fail the call with `unsupported` (§12).
+- `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's forwarded entries to the worker in use unchanged.
 
 ### 9.2 Responses
 
@@ -403,16 +421,43 @@ export type AnonFetchResponse = {
 
 - When `body` is a streaming `ByteBody`, the call is **not complete** until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is fully drained or aborted.
 
-### 9.3 Worker-defined fields
+### 9.3 Anon options
 
-A host MAY pass members of `init` that this specification does not define; these are **worker-defined fields**. A worker defines their names and meanings, as it defines its config (§7.1). A harness MUST treat them as opaque and MUST NOT log their values.
+`anonOptions` is addressed to the worker, not the destination: it says how a call should be carried. The harness forwards it as a whole (§9.1), including keys it does not recognize, so a harness written against an earlier version of this specification still delivers options defined later.
 
-- **Which members.** The worker-defined fields of a call are the own enumerable string-keyed members of the host's `init` argument whose value is not `undefined`, other than the members of the Fetch standard's `RequestInit` dictionary: `body`, `cache`, `credentials`, `duplex`, `headers`, `integrity`, `keepalive`, `method`, `mode`, `priority`, `redirect`, `referrer`, `referrerPolicy`, `signal` and `window`. Those either have a meaning in §9.1 or describe the host's own fetch, which the worker does not perform; `referrer` and `window` would also hand the worker state of the host page. A `Request` passed as `input` carries no worker-defined fields; only `init` does.
-- **Values.** A field crosses when its value is a *worker value*: `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of worker values. A harness MUST NOT forward a field whose value is anything else, and MUST still send the call: hosts often pass `init` objects that libraries have extended with members of their own.
-- **Delivery.** The harness MUST deliver each field to the worker as a member of the call's `requestInit`, with the same name and an equivalent value, as by the structured clone algorithm; the worker receives a copy. A call with worker-defined fields and no members of §9.1 still has a `requestInit`.
-- **Hosts without `init`.** A harness whose host API has no `RequestInit`, such as a C ABI, MUST take worker-defined fields as a map from name to worker value beside the request, and apply the same rules to it, except that it MAY refuse a call whose map holds a value that is not a worker value, with `unsupported`: a host names such fields deliberately.
-- **Replacing and pools.** `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's worker-defined fields to the worker in use unchanged.
-- **Workers.** A worker MUST ignore a worker-defined field it does not define. A name this specification later gives to a member of `AnonRequestInit` takes that meaning, so a worker SHOULD choose names a fetch option is unlikely to take.
+```ts
+export type AnonOptions = {
+  isolationKey?: string;
+  [key: string]: PlainValue;  // reserved for future versions of this specification
+};
+```
+
+`isolationKey` expresses the host's intent that calls made under different keys not be linkable to one another: that they appear as if made by unrelated clients. Calls without an `isolationKey` are treated as sharing one further key, distinct from every other. Calls under the same key carry no such intent.
+
+Whether and how a worker acts on this intent, and how much separation it achieves, is up to the worker.
+
+### 9.4 Plain values
+
+A **plain value** is one that crosses any harness boundary (`postMessage`, an interpreter such as QuickJS, a process boundary) with the same result. It is one of:
+
+```ts
+export type PlainValue =
+  | undefined | null | boolean | number | string
+  | Uint8Array | ArrayBuffer
+  | PlainValue[]
+  | { [key: string]: PlainValue };
+```
+
+with these rules, which a harness MUST apply when copying:
+
+- **Numbers** are delivered exactly, including `NaN`, `±Infinity` and `-0`.
+- **`Uint8Array`**, including subclasses (e.g. Node's `Buffer`), is delivered as a plain `Uint8Array` holding only the bytes of the view. **`ArrayBuffer`** is delivered as a new, non-resizable `ArrayBuffer` holding its bytes. `SharedArrayBuffer`, detached buffers, other typed arrays and `DataView` are not plain values.
+- **Arrays** are delivered with the same length; holes and `undefined` elements are delivered as `undefined`. Non-index properties are not copied.
+- **Objects** MUST have `Object.prototype` or `null` as their prototype. Only own enumerable string-keyed properties are copied, each delivered as an own data property of an ordinary object (so a `"__proto__"` key never sets a prototype). A property whose value is `undefined` is delivered as a property whose value is `undefined`.
+- Plain values are not recursive: a value that contains itself is not a plain value, and a harness MUST detect it and reject it rather than loop or exhaust its stack. A value reachable more than once without a cycle is delivered as independent copies.
+- Anything else (functions, symbols, `BigInt`, `Date`, `Map`, `Blob`, class instances) is not a plain value.
+
+Wherever this specification requires a plain value, a value that is not one MUST be rejected with a `TypeError`. A harness MAY likewise reject plain values that exceed implementation-defined bounds on size or nesting depth.
 
 ## 10. KPS transport
 
@@ -568,7 +613,7 @@ Where a harness routes entries no host ever collects is not specified.
 - Hash pinning (§4) is the supply-chain control. A host that executes bytes without verifying `workerHash()` voids the security model.
 - Because KPS pins peers by certificate hash (§10), trust derives from the pinned hash, not from CA/DNS; the source distributing an address is untrusted.
 - Log arguments may carry sensitive bytes; §13 permits redaction precisely so harnesses can avoid leaking secrets into host logs.
-- A worker-defined field (§9.3) can carry a linking handle, such as a key that keeps calls on separate routes. A worker that does not define the field ignores it, and the calls it was meant to separate may then be linked. A host should pass such a field only to a worker whose bundle hash it requires (§5) and whose meaning for the field it knows.
+- `anonOptions.isolationKey` (§9.3) states an intent, not a guarantee: a worker that does not act on it may carry calls under different keys on one route, where they can be linked. A host that relies on the separation should require a bundle hash (§5) whose handling of the key it knows.
 
 ## 15. References
 
@@ -608,6 +653,8 @@ while (true) {
 
 Granting the worker `kps` (§10) removes the temptation to give the worker code a full-page iframe so it can reach WebRTC directly, which would unnecessarily lock implementations to web. KPS server listeners accept both WebRTC and QUIC clients, so a non-web harness simply uses QUIC, and the worker neither knows nor cares which transport carries its streams.
 
-### Fields a worker defines
+### Per-call options
 
-Worker-defined fields (§9.3) cross as members of `init` rather than as request headers because a worker that does not know a header forwards it to the destination, while an unknown member of `init` never leaves the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.
+Per-call options (§9.1, §9.3) cross as entries of `init` rather than as request headers because a worker that does not know a header forwards it to the destination, which also learns that the caller uses anon-rpc, while an entry of `init` never leaves the harness and the worker. The motivating case is an isolation key: a worker running an onion-routing client can give each key circuits of its own, so that one worker serves several identities whose calls a destination cannot link. Each new key builds circuits, and each build can stall, so a key per identity (an account, or an operation and its receipt polls) serves better than a key per request.
+
+Options this specification defines sit in one namespace, `anonOptions`, which a harness forwards whole, so a harness built against an earlier version still carries options defined later. A value that is not plain fails the call rather than being dropped, since a host that asked for separation and silently did not get it is worse off than one whose call failed.

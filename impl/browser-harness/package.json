@@ -55,6 +55,7 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
+    "@0xbow/anon-rpc-rs-harness-core": "0.4.0-alpha.6",
     "@kpstreams/core": "^0.2.1",
     "@noble/hashes": "^1.8.0 || ^2.0.0"
   },

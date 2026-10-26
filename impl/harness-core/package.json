@@ -1,0 +1,53 @@
+{
+  "name": "@0xbow/anon-rpc-rs-harness-core",
+  "version": "0.4.0-alpha.6",
+  "description": "anon-rpc harness internals that do not depend on the platform: spec types, the call and log queues, the specifier read and hash check, and plain-value copying.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
+    "directory": "impl/harness-core"
+  },
+  "homepage": "https://github.com/0xbow-io/anon-rpc-rs",
+  "keywords": [
+    "anon-rpc",
+    "ethereum",
+    "privacy",
+    "rpc"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./spec-types": {
+      "types": "./dist/types/spec-types.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "CHANGELOG.md",
+    "dist/*.js",
+    "dist/*.js.map",
+    "dist/types",
+    "src"
+  ],
+  "scripts": {
+    "build": "node build.mjs && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit && tsc -p test --noEmit",
+    "test": "node check-spec-version.mjs && node test/run.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0 || ^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -5,9 +5,16 @@
 // and the worker runtime each hold one end of an entangled MessageChannel port
 // (§6: all capability traffic crosses the postMessage boundary).
 
-import { RpcError, serializeError, type Wire } from "./protocol-wire.js";
+import { RpcError, serializeError, type SerializedError } from "@0xbow/anon-rpc-rs-harness-core";
 
-export { RpcError, serializeError, type SerializedError } from "./protocol-wire.js";
+export { RpcError, serializeError, type SerializedError };
+
+type Wire =
+  | { t: "req"; id: number; method: string; args: unknown }
+  | { t: "abort"; id: number }
+  | { t: "res"; id: number; ok: true; value: unknown }
+  | { t: "res"; id: number; ok: false; error: SerializedError }
+  | { t: "evt"; topic: string; data: unknown };
 
 export type RpcResult = { value: unknown; transfer?: Transferable[] };
 

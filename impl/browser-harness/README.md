@@ -5,7 +5,7 @@ a standard that lets a wallet or application make **anonymized RPC requests**
 by running hash-pinned anon-client code inside a sandboxed worker.
 
 Implements the [anon-rpc specification](../../SPEC.md)
-version **0.3.5**. (The package version is kept `>=` the implemented spec
+version **0.4.0**. (The package version is kept `>=` the implemented spec
 version; a package release without a spec change bumps past it.)
 
 The harness:
@@ -48,8 +48,9 @@ import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-harness";
 const worker = new AnonRpcWorker({
   // The IWorkerSpecifier contract identifying the anon-client by hash.
   address: "0x…",
-  // Optional: structured-cloneable value delivered to the worker as
-  // `anonRpcWorker.config`. Opaque to the harness; schema is the worker's.
+  // Optional: a plain value (JSON, plus undefined, Uint8Array, ArrayBuffer)
+  // delivered to the worker exactly as `anonRpcWorker.config`. Opaque to the
+  // harness; schema is the worker's. Anything else throws a TypeError here.
   config: { network: "mainnet" },
   // Bootstrap provider used only to read the specifier (breaks the circular
   // "need the chain to reach the chain" dependency).
@@ -247,26 +248,28 @@ Math.floor(navigator.hardwareConcurrency / 2))`, and give Nym groups an
 `idleCloseMs` of 60 to 120 s, since an idle Nym worker costs as much CPU as a
 busy one.
 
-### Pass options a worker defines
+### Pass per-call options
 
-A worker can define options of its own for each call. Pass them as further
-members of `fetch`'s `init`, and the worker receives them as members of its
-`requestInit` (SPEC §9.3):
+Every key of `fetch`'s `init` that SPEC §9.1 does not model reaches the
+worker in its `requestInit`. Options the specification defines sit in
+`anonOptions`, which is addressed to the worker, not the destination
+(SPEC §9.3):
 
 ```ts
-await worker.fetch(rpcUrl, { method: "POST", body, isolationKey: account } as RequestInit);
+await worker.fetch(rpcUrl, { method: "POST", body, anonOptions: { isolationKey: account } });
 ```
 
-Every member that is not a Fetch standard `RequestInit` member crosses when
-its value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or
-an array or plain object of these; it is copied when `fetch` is called and
-never logged. Other values (functions, class instances, `undefined`) stay
-behind, and the call is still sent. A `Request` passed as the input carries
-none; only `init` does. `ReplacingWorker` and every `WorkerPool` group pass
-them on. A worker that does not define a member ignores it, so pass one only
-to a worker whose bundle hash you require (`expectedWorkerHash`) and whose
-meaning for it you know. The tor-js bundle its specifier pins today (tor-js
-0.4.3) defines none, so its calls share circuits whatever `init` holds.
+`isolationKey` asks that calls under different keys not be linkable to one
+another. Values are §9.4 plain values (JSON, plus `undefined`, `Uint8Array`
+and `ArrayBuffer`), copied when `fetch` is called and never logged; a value
+that is not plain rejects the `fetch` with a `TypeError` rather than being
+left out. A `Request` passed as the input carries none; only `init` does.
+`ReplacingWorker` and every `WorkerPool` group pass them on. Support varies
+by worker: a worker that does not act on a key carries every call alike, so
+pass one only to a worker whose bundle hash you require
+(`expectedWorkerHash`) and whose handling of it you know. The tor-js bundle
+its specifier pins today (tor-js 0.4.3) does not act on `isolationKey`, so
+its calls share circuits whatever `init` holds.
 
 ### Collect the worker's logs
 

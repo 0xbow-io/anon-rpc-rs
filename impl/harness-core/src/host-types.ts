@@ -1,7 +1,7 @@
 // Host-facing type surface from SPEC.md (§5): what an embedder hands a
 // harness, and what it collects from one.
 
-import type { LogArg } from "./worker-types.js";
+import type { AnonOptions, LogArg, PlainValue } from "./worker-types.js";
 
 /* §5 — Host-side harness API */
 
@@ -13,9 +13,9 @@ export type RpcProvider = {
 export type WorkerInit = {
   // The specifier contract address.
   address: string;
-  // Delivered to the worker as `anonRpcWorker.config` (§7.1). Structured-
-  // cloneable; opaque to the harness — its schema is defined by the worker.
-  config?: unknown;
+  // Delivered to the worker as `anonRpcWorker.config` (§7.1). A plain value
+  // (§9.4); opaque to the harness — its schema is defined by the worker.
+  config?: PlainValue;
   // Where a browser harness loads its null-origin document from, for an
   // embedder whose CSP will not let the harness construct one inline (§6).
   // A harness that does not use an iframe MUST ignore it.
@@ -44,3 +44,8 @@ export type LogEntry = {
   args: LogArg[];
 };
 
+/** §5/§9.1: the host-side fetch. Assignable to `typeof fetch`. */
+export type AnonFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit & { anonOptions?: AnonOptions },
+) => Promise<Response>;

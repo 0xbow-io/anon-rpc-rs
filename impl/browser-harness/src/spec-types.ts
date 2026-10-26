@@ -1,6 +1,4 @@
-// Type surface from SPEC.md (§5, §7–§13). These are the conformance-relevant
-// shapes shared by the host harness, the worker runtime, and worker code.
-// Where the draft and SPEC.md disagree, SPEC.md is authoritative.
-
-export type * from "./host-types.js";
-export type * from "./worker-types.js";
+// Type surface from SPEC.md (§5, §7–§13), shared by every harness; see
+// @0xbow/anon-rpc-rs-harness-core. Re-exported here so this package's own
+// imports, and its consumers', keep one path.
+export type * from "@0xbow/anon-rpc-rs-harness-core/spec-types";

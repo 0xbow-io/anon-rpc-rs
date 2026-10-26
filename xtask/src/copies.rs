@@ -5,23 +5,13 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use anon_rpc_catalog::ERROR_CODES;
 
-const WORKER_TYPES: &str = "impl/browser-harness/src/worker-types.ts";
-const PROTOCOL_WIRE: &str = "impl/browser-harness/src/protocol-wire.ts";
-const WORKER_FIELDS: &str = "impl/browser-harness/src/host/worker-fields.ts";
+const WORKER_TYPES: &str = "impl/harness-core/src/worker-types.ts";
+const WORKER_FIELDS: &str = "packages/node/src/worker-fields.ts";
 
 /// Each copy and the canonical source it copies.
 pub const COPIES: &[(&str, &str)] = &[
     ("impl/passthrough-worker/src/spec-types.ts", WORKER_TYPES),
     ("impl/test-worker/src/spec-types.ts", WORKER_TYPES),
-    (
-        "impl/browser-extension-harness/src/protocol-wire.ts",
-        PROTOCOL_WIRE,
-    ),
-    (
-        "impl/browser-extension-harness/src/worker-fields.ts",
-        WORKER_FIELDS,
-    ),
-    ("packages/node/src/worker-fields.ts", WORKER_FIELDS),
     ("packages/react-native/src/worker-fields.ts", WORKER_FIELDS),
 ];
 

@@ -2,6 +2,16 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## 0.4.0 (2026-10-26)
+
+Adopts the per-call options of upstream anon-rpc 0.4.0, which replace the worker-defined fields of 0.3.5.
+
+- §5, §9.1: entries of the host's fetch `init` that §9.1 does not model are forwarded to the worker in `requestInit`, giving workers a way to accept per-call options. Standard fetch fields §9.1 does not model, such as `cache`, are forwarded too. Values must be plain values (§9.4), or the host's `fetch` rejects with `TypeError`: a dropped option would fail silently. `fetch` is typed `AnonFetch`, which accepts these entries and remains assignable to `typeof fetch`. A host API without `init` takes them as a map and fails a call whose map is not plain with `unsupported`; replacing workers and pool groups pass them on; a harness never logs their values.
+- §9.3: `anonOptions`, a namespace of per-call options defined only by this specification, forwarded as a whole so older harnesses carry options defined later. First option: `isolationKey`, the host's intent that calls under different keys not be linkable to one another, as if made by unrelated clients; how a worker acts on it is up to the worker.
+- §9.4: plain values: JSON values plus `undefined`, `Uint8Array` and `ArrayBuffer`, with copying rules precise enough that a `postMessage` harness and an interpreter-based one (QuickJS) deliver the same thing. Numbers cross exactly, `NaN`, `±Infinity` and `-0` included. Cyclic values are rejected with `TypeError`.
+- §5, §7.1: `WorkerInit.config` is a plain value rather than any structured-cloneable value, so every harness can deliver it identically; the constructor throws `TypeError` otherwise. This narrows what a host may pass: `Date`, `Map`, class instances and the like are no longer accepted.
+- Breaking for hosts that pass non-plain config, for hosts that relied on a non-plain `init` member being dropped, and for workers that read 0.3.5's top-level `isolationKey`, which is now `anonOptions.isolationKey`. Harness implementers: request normalization must forward and validate these entries.
+
 ## 0.3.5 (2026-10-22)
 
 - §9.3: worker-defined fields. A host may pass `init` members this document does not define, and the harness delivers them to the worker as members of `requestInit`: every own member that is not a Fetch standard `RequestInit` member and whose value is a worker value (JSON or `Uint8Array`), never logged; any other value stays behind and the call is still sent. A host API without `init` takes them as a map beside the request. Harnesses dropped these members, so a worker-specific option such as an isolation key had no way to reach the worker; a header would reach the destination whenever a worker did not know it. Additive: a host that passes no such members, and a worker that defines none, are unaffected.

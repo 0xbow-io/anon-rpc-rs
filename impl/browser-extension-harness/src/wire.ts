@@ -22,8 +22,10 @@
 // The large payload deliberately does NOT cross this boundary at all: the
 // bundle bytes are fetched and hash-verified inside the offscreen document,
 // and the bootstrap provider call is proxied back to the service worker
-// instead. So what gets base64'd is request and response bodies, which for
-// JSON-RPC are small.
+// instead. So what gets base64'd is request and response bodies, which cross
+// as chunks the receiver asks for (body-stream.ts) rather than whole.
+
+import { serializeError, type SerializedError, type WirePlain } from "@0xbow/anon-rpc-rs-harness-core";
 
 /** Bodies that cross as base64; `undefined` when there is no body. */
 export type B64 = string | undefined;
@@ -49,89 +51,55 @@ export function fromB64(b64: B64): Uint8Array | undefined {
   return out;
 }
 
-/**
- * A §7.1 config as JSON can carry it.
- *
- * §7.1 delivers config by structured clone, and JSON loses the difference
- * without a word: bytes become `{"0":…}`, `undefined` properties vanish, and
- * `NaN` becomes `null`. So the values worker configs use are tagged:
- * `{"bytes": base64}`, `{"undefined": true}`, `{"number": "NaN"}` (or
- * `"Infinity"`, `"-Infinity"`, `"-0"`), and a plain object is
- * `{"object": [[key, value], …]}`, so that no key of its own is read as a tag.
- * `null`, booleans, other numbers, strings and arrays stand for themselves.
- * Anything else (a `Date`, a `Map`, a class instance, a cycle) throws a
- * `TypeError` rather than arrive changed. Two narrower differences from
- * structured clone remain: an array hole arrives as `undefined`, and a value
- * referenced twice arrives as two equal copies.
- */
-export type WireConfig =
-  | null
-  | boolean
-  | number
-  | string
-  | WireConfig[]
-  | { bytes: string }
-  | { undefined: true }
-  | { number: "NaN" | "Infinity" | "-Infinity" | "-0" }
-  | { object: [string, WireConfig][] };
+// §9.4 plain values cross this hop in harness-core's JSON encoding: JSON
+// alone would lose undefined, NaN, -0 and bytes, and do to bytes what it does
+// to bodies (see the header).
+export { encodePlain, decodePlain, type WirePlain } from "@0xbow/anon-rpc-rs-harness-core";
 
-export function encodeConfig(value: unknown, path = "config", seen = new Set<object>()): WireConfig {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return value;
-  if (value === undefined) return { undefined: true };
-  if (typeof value === "number") {
-    if (Number.isNaN(value)) return { number: "NaN" };
-    if (value === Infinity) return { number: "Infinity" };
-    if (value === -Infinity) return { number: "-Infinity" };
-    if (Object.is(value, -0)) return { number: "-0" };
-    return value;
-  }
-  if (value instanceof Uint8Array) return { bytes: toB64(value) ?? "" };
-  const isArray = Array.isArray(value);
-  const proto = typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
-  if (!isArray && proto !== Object.prototype && proto !== null) {
-    const kind = typeof value === "object" ? (value.constructor?.name ?? "object") : typeof value;
-    throw new TypeError(
-      `${path} is a ${kind}, which cannot reach the offscreen document intact; use null, booleans, numbers, strings, Uint8Array, arrays and plain objects`,
-    );
-  }
-  const object = value as object;
-  if (seen.has(object)) throw new TypeError(`${path} refers back to itself, which cannot reach the offscreen document`);
-  seen.add(object);
-  try {
-    // Array.from visits holes too (as undefined), where map would skip them
-    // and JSON would turn them into null.
-    if (isArray) return Array.from(value as unknown[], (v, i) => encodeConfig(v, `${path}[${i}]`, seen));
-    return {
-      object: Object.entries(object).map(([k, v]): [string, WireConfig] => [k, encodeConfig(v, `${path}.${k}`, seen)]),
-    };
-  } finally {
-    seen.delete(object);
-  }
+/**
+ * A string equal for equal plain values, whatever their key order — so two
+ * structurally identical configs share one cached worker. Unlike JSON of the
+ * decoded value, it keeps NaN, undefined and bytes distinct.
+ */
+export function plainKey(w: WirePlain): string {
+  return JSON.stringify(sortKeys(w));
 }
 
-export function decodeConfig(wire: WireConfig): unknown {
-  if (wire === null || typeof wire !== "object") return wire;
-  if (Array.isArray(wire)) return wire.map(decodeConfig);
-  if ("bytes" in wire) return fromB64(wire.bytes) ?? new Uint8Array(0);
-  if ("undefined" in wire) return undefined;
-  if ("number" in wire) return wire.number === "-0" ? -0 : Number(wire.number);
-  return Object.fromEntries(wire.object.map(([k, v]) => [k, decodeConfig(v)]));
+function sortKeys(w: WirePlain): WirePlain {
+  if (!Array.isArray(w)) return w;
+  if (w[0] === "a") return ["a", ...(w.slice(1) as WirePlain[]).map(sortKeys)];
+  if (w[0] !== "o") return w;
+  const pairs: [string, WirePlain][] = [];
+  for (let i = 1; i < w.length; i += 2) pairs.push([w[i] as string, sortKeys(w[i + 1] as WirePlain)]);
+  pairs.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return ["o", ...pairs.flat()];
 }
 
 /** The long-lived port's name. One port per AnonRpcWorker instance. */
 export const PORT_NAME = "anon-rpc.worker";
 
-import type { SerializedError as WireError } from "./protocol-wire.js";
+/** §12 errors cross with name and code intact (harness-core). */
+export type WireError = SerializedError;
+export const toWireError = serializeError;
 
-export { serializeError as toWireError, type SerializedError as WireError } from "./protocol-wire.js";
+/**
+ * A §9 body crossing as chunks (body-stream.ts). The receiver sends pull and
+ * cancel; the sender answers with chunk, end or error. `ch` says whose body it
+ * is, since one call can have both a request and a response body in flight.
+ */
+export type BodyChannel = "request" | "response";
+export type BodyMessage =
+  | { t: "body.pull"; ch: BodyChannel; callId: number }
+  | { t: "body.cancel"; ch: BodyChannel; callId: number; reason?: string }
+  | { t: "body.chunk"; ch: BodyChannel; callId: number; data: string }
+  | { t: "body.end"; ch: BodyChannel; callId: number }
+  | { t: "body.error"; ch: BodyChannel; callId: number; error: WireError };
 
 /** A §9 request, minus the body (which rides alongside as base64). */
 export type WireRequest = {
   method?: string;
   headers?: [string, string][];
   redirect?: RequestRedirect;
-  /** Worker-defined fields (§9.3), as one encoded plain object. */
-  fields?: WireConfig;
 };
 
 /** service worker → offscreen document */
@@ -139,7 +107,7 @@ export type ToOffscreen =
   | {
       t: "boot";
       address: string;
-      config?: WireConfig;
+      config: WirePlain;
       iframeUrl: string;
       /** WorkerInit.specifierChainId: checked against the provider, which is on the far side. */
       specifierChainId?: number;
@@ -152,14 +120,26 @@ export type ToOffscreen =
        */
       reuse: boolean;
     }
-  | { t: "fetch"; callId: number; url: string; request: WireRequest; body: B64 }
+  | {
+      t: "fetch";
+      callId: number;
+      url: string;
+      request: WireRequest;
+      /** A body already in memory, whole. */
+      body: B64;
+      /** The body is a stream, and follows as "request" chunks instead. */
+      bodyStream?: true;
+      /** §9.1 forwarded init entries, as one encoded object. */
+      forwarded?: WirePlain;
+    }
   | { t: "abort"; callId: number }
   | { t: "close" }
   // The offscreen document has no RPC provider of its own — §4 says the
   // specifier is read through one the host already has, and the host is the
   // service worker. So provider calls travel outward and their results back.
   | { t: "provider.result"; id: number; ok: true; value: unknown }
-  | { t: "provider.result"; id: number; ok: false; error: WireError };
+  | { t: "provider.result"; id: number; ok: false; error: WireError }
+  | BodyMessage;
 
 /** offscreen document → service worker */
 export type FromOffscreen =
@@ -180,10 +160,12 @@ export type FromOffscreen =
       status: number;
       headers: [string, string][];
       url?: string;
-      body: B64;
+      /** The body follows as "response" chunks; false for a null body. */
+      hasBody: boolean;
     }
   | { t: "response"; callId: number; ok: false; error: WireError }
   | { t: "provider.request"; id: number; method: string; params?: unknown[] }
+  | BodyMessage
   /**
    * One §13 log entry, on its way from the offscreen document to whoever
    * called acceptLog() in the service worker.

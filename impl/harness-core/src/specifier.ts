@@ -5,9 +5,20 @@
 // verifies keccak256(bytes) == workerHash. The hash is trust; the URL is not.
 
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import type { RpcProvider } from "../spec-types.js";
-import { RpcError } from "../protocol.js";
-import { parseKpsResolver, fetchBundleOverKps } from "./kps-http.js";
+import type { RpcProvider } from "./spec-types.js";
+import { RpcError } from "./errors.js";
+import { toHex } from "./hex.js";
+
+/**
+ * A §4.1 resolver entry kind that needs a transport this module does not have
+ * — `kps:`, which needs KPS (§4.2). A harness that has the transport passes
+ * one; one that does not leaves the kind unrecognized, which §4.1 says to
+ * ignore, so a specifier listing both kinds still boots from the other.
+ */
+export type ResolverKind = {
+  matches(url: string): boolean;
+  fetch(url: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;
+};
 
 const SEL_WORKER_HASH = selector("workerHash()");
 const SEL_WORKER_RESOLVERS = selector("workerResolvers()");
@@ -16,11 +27,7 @@ function selector(sig: string): string {
   return "0x" + toHex(keccak_256(new TextEncoder().encode(sig))).slice(0, 8);
 }
 
-export function toHex(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += b.toString(16).padStart(2, "0");
-  return s;
-}
+export { toHex };
 
 function hexToBytes(hex: string): Uint8Array {
   const h = hex.startsWith("0x") ? hex.slice(2) : hex;
@@ -201,6 +208,7 @@ async function readBodyCapped(resp: Response, cap: number, signal?: AbortSignal)
 export async function fetchAndVerifyBundle(
   spec: Specifier,
   maxBytes = MAX_BUNDLE_BYTES,
+  kinds: ResolverKind[] = [],
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const errors: string[] = [];
@@ -219,14 +227,15 @@ export async function fetchAndVerifyBundle(
         signal?.throwIfAborted();
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         bytes = await readBodyCapped(resp, maxBytes, signal);
-      } else if (url.startsWith("kps:")) {
-        const { addr, path } = parseKpsResolver(url)!;
-        bytes = await fetchBundleOverKps(addr, path, maxBytes, signal);
       } else {
-        // §4.1: unrecognized entry kinds MUST be ignored — they never fail
-        // the boot; recorded only for the all-resolvers-failed diagnostic.
-        errors.push(`${url}: unrecognized resolver kind (ignored)`);
-        continue;
+        const kind = kinds.find((k) => k.matches(url));
+        if (!kind) {
+          // §4.1: unrecognized entry kinds MUST be ignored — they never fail
+          // the boot; recorded only for the all-resolvers-failed diagnostic.
+          errors.push(`${url}: unrecognized resolver kind (ignored)`);
+          continue;
+        }
+        bytes = await kind.fetch(url, maxBytes, signal);
       }
     } catch (e) {
       signal?.throwIfAborted();
