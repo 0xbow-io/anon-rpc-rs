@@ -33,6 +33,11 @@ Implements spec 0.4.0 (was 0.3.5). Requires
   throws `unsupported` at construction (or when a group is first used);
   previously a negative call or ready deadline fired at once, and an
   infinite `idleCloseMs` was accepted.
+- **Fixed: abandoned calls and isolation hosts match the native pools.**
+  A call counts as abandoned only when its caller leaves before it settles,
+  not whenever the caller's signal has aborted by the time the worker fails
+  it. A URL with no authority is grouped by the whole URL instead of losing
+  what follows an `@`.
 - **Internal: platform-neutral code moved to
   `@0xbow/anon-rpc-rs-harness-core`**: the spec types, the §4 specifier
   read and hash check, the call and log queues, §9.4 plain-value copying,

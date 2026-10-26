@@ -159,7 +159,13 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
     // It ends at the response; the caller's signal still ends the body.
     const call = new AbortController();
     let timedOut = false;
-    const onAbort = () => call.abort(signal?.reason);
+    // Abandoned, as the crate counts it: the caller left before the call
+    // settled, not merely a call that failed and was aborted after.
+    let abandoned = false;
+    const onAbort = () => {
+      abandoned = true;
+      call.abort(signal?.reason);
+    };
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
     const timer =
@@ -177,7 +183,7 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
       return response;
     } catch (error) {
       signal?.removeEventListener("abort", onAbort);
-      const outcome = timedOut ? "timeout" : signal?.aborted ? "abandoned" : "failed";
+      const outcome = timedOut ? "timeout" : abandoned ? "abandoned" : "failed";
       if (slot.health.settled(host, outcome, answersAtSend)) this.#retire(slot);
       if (timedOut) {
         throw new RpcError({ name: "TimeoutError", message: "the worker did not answer in time", code: "timeout" });
@@ -631,10 +637,12 @@ function abortError(): Error {
 }
 
 // The authority of an absolute URL, without its userinfo: what calls to one
-// endpoint share. Parsed by hand, since React Native's URL lacks `host`.
+// endpoint share; the whole URL when it has none, as the crate's host_of
+// takes it. Parsed by hand, since React Native's URL lacks `host`.
 function hostOf(input: RequestInfo | URL): string {
   const url = typeof input === "string" ? input : "href" in input ? input.href : input.url;
-  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url)?.[1] ?? url;
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url)?.[1];
+  if (authority === undefined) return url.toLowerCase();
   return authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
 }
 

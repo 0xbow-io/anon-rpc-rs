@@ -279,6 +279,11 @@ impl Pool {
         lifetime: CancellationToken,
         held: Weak<Use>,
     ) -> Result<AnonRpcWorker, Error> {
+        // A start already ended takes no spare, which would be closed as soon
+        // as it was handed over.
+        if lifetime.is_cancelled() {
+            return Err(Error::closed());
+        }
         let (worker, place) = match self.acquire().await? {
             Acquired::Spare(Spare { worker, place, .. }) => {
                 self.refill();
