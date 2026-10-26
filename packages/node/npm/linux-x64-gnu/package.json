@@ -12,7 +12,7 @@
   "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
   "license": "MIT",
   "engines": {
-    "node": ">=24"
+    "node": ">=22.13"
   },
   "repository": {
     "type": "git",

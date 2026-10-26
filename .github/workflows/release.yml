@@ -33,7 +33,7 @@ jobs:
             runner: macos-26-intel
             platform: darwin-x64
           # Linux builds run in manylinux_2_28 images, so that the add-on and
-          # the CLI need at most glibc 2.28, Node 24's own floor.
+          # the CLI need at most glibc 2.28, Node 22's own floor.
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-26.04
             platform: linux-x64-gnu

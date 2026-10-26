@@ -127,6 +127,9 @@ options in place of 0.3.5's worker-defined fields.
   made while JavaScript reloads. Provider answers pass to the library as
   they are, so both platforms refuse the same malformed answers.
 
+- **Changed (Node): the package runs on Node 22.13 or later;** it
+  required Node 24.
+
 ### Swift (`AnonRpc`), Kotlin (`io.0xbow:anon-rpc-rs`) and Flutter (`anon_rpc_rs`)
 
 - **Added: `AnonRpcValue` cases for `undefined` and `ArrayBuffer`**

@@ -10,7 +10,7 @@
     "directory": "packages/node"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=22.13"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -41,7 +41,7 @@
     "build:debug": "napi build --platform --no-js --manifest-path ../../crates/anon-rpc-node/Cargo.toml --output-dir native --dts binding.d.ts && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test --noEmit",
     "test": "npm run build:debug && npm run test:built",
-    "test:built": "tsc -p test --noEmit && node --test --test-concurrency=1 test/*.test.ts"
+    "test:built": "tsc -p test --noEmit && node --experimental-strip-types --test --test-concurrency=1 test/*.test.ts"
   },
   "optionalDependencies": {
     "@0xbow/anon-rpc-rs-node-darwin-arm64": "0.4.0-alpha.7",
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "3.10.9",
-    "@types/node": "^24",
+    "@types/node": "^22",
     "typescript": "^7.0.2",
     "viem": "^2.57.11"
   }
