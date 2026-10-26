@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyForwardedEntries } from "../src/forwarded.js";
+import { copyForwardedEntries } from "../src/plain-values.js";
 
 test("modeled members are not forwarded; everything else is, copied", () => {
   const anonOptions = { isolationKey: "k" };

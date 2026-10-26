@@ -14,6 +14,7 @@ pub const COPIES: &[(&str, &str)] = &[
     ("impl/passthrough-worker/src/spec-types.ts", WORKER_TYPES),
     ("impl/test-worker/src/spec-types.ts", WORKER_TYPES),
     ("packages/react-native/src/plain-values.ts", PLAIN_VALUES),
+    ("impl/harness-core/src/plain-values.ts", PLAIN_VALUES),
     ("packages/react-native/src/start.ts", START),
 ];
 
@@ -89,17 +90,12 @@ pub fn check_error_codes(root: &Path) -> Result<(), String> {
 }
 
 /// The lists of the fetch-init members SPEC §9.1 models, which are never
-/// forwarded entries: harness-core's, the one the Node and React Native
-/// packages copy, and the Rust worker host's.
+/// forwarded entries: the one every JavaScript host copies, and the Rust
+/// worker host's.
 const MODELED_KEYS: &[(&str, &str, &str)] = &[
     (
-        "impl/harness-core/src/forwarded.ts",
-        "export const MODELED_INIT_KEYS: ReadonlySet<string> = new Set([",
-        "]);",
-    ),
-    (
         PLAIN_VALUES,
-        "const MODELED_INIT_KEYS: ReadonlySet<string> = new Set([",
+        "export const MODELED_INIT_KEYS: ReadonlySet<string> = new Set([",
         "]);",
     ),
     (

@@ -75,7 +75,7 @@ itself: the harness owns the transport.
 | [`harness-core/src/spec-types.ts`](harness-core/src/spec-types.ts) | Spec type surface (§5, §7–§13), shared by every harness: re-exports [`host-types.ts`](harness-core/src/host-types.ts) and [`worker-types.ts`](harness-core/src/worker-types.ts); `cargo xtask generate` copies `worker-types.ts` into the workers |
 | [`harness-core/src/specifier.ts`](harness-core/src/specifier.ts) | §4: specifier read (`eth_call` + ABI decode) + keccak verify; `kps:` entries injected by a harness that has KPS |
 | [`harness-core/src/call-queue.ts`](harness-core/src/call-queue.ts), [`log-queue.ts`](harness-core/src/log-queue.ts) | §8 inbound-call queue, §13.1 log retention |
-| [`harness-core/src/plain-value.ts`](harness-core/src/plain-value.ts), [`forwarded.ts`](harness-core/src/forwarded.ts) | §9.4 plain values: copying, and a JSON encoding for JSON-only hops; §9.1 forwarded init entries |
+| [`harness-core/src/plain-values.ts`](harness-core/src/plain-values.ts), [`plain-value.ts`](harness-core/src/plain-value.ts) | §9.4 plain values and §9.1 forwarded init entries, copied from the Node package's; a JSON encoding of plain values for JSON-only hops |
 | [`harness-core/src/errors.ts`](harness-core/src/errors.ts) | §12 error marshalling across every harness boundary |
 | [`browser-harness/src/protocol.ts`](browser-harness/src/protocol.ts) | `PortRpc`: request/response + events + transfer + cross-boundary abort |
 | [`browser-harness/src/stream-relay.ts`](browser-harness/src/stream-relay.ts) | Stream relay: byte streams across the port, a chunk per call, read ahead within a bounded window, with backpressure |

@@ -15,6 +15,6 @@ export {
   type Specifier,
   type ResolverKind,
 } from "./specifier.js";
-export { copyPlainValue, encodePlain, decodePlain, type WirePlain } from "./plain-value.js";
-export { copyForwardedEntries, MODELED_INIT_KEYS } from "./forwarded.js";
+export { encodePlain, decodePlain, type WirePlain } from "./plain-value.js";
+export { copyPlainValue, copyForwardedEntries, MODELED_INIT_KEYS } from "./plain-values.js";
 export { RpcError, serializeError, type SerializedError } from "./errors.js";

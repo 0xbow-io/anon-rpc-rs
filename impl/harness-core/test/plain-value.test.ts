@@ -2,7 +2,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyPlainValue, decodePlain, encodePlain } from "../src/plain-value.js";
+import { decodePlain, encodePlain } from "../src/plain-value.js";
+import { copyPlainValue } from "../src/plain-values.js";
 import type { AnonFetch } from "../src/spec-types.js";
 
 // §9.1: AnonFetch must stay usable wherever a plain fetch is expected.
