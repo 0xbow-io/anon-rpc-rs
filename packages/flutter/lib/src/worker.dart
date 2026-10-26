@@ -35,10 +35,11 @@ final _bodyWorkers = Expando<AnonRpcWorker>();
 /// An anon-rpc worker: a `fetch` served by a hash-pinned worker bundle in an
 /// embedded sandbox, or by a native Tor client.
 ///
-/// The constructors return at once. A failure to start, such as an invalid
-/// address, fails [ready] and every call. Calls made before readiness wait
-/// for it. Blocking native calls run on isolates of their own, never on the
-/// calling one.
+/// The constructors return at once. A malformed init, such as an invalid
+/// address, throws [ErrorCode.unsupported] from the constructor, as in the
+/// Swift and Kotlin packages; a failure to start fails [ready] and every
+/// call. Calls made before readiness wait for it. Blocking native calls run
+/// on isolates of their own, never on the calling one.
 class AnonRpcWorker {
   late final Future<int> _handle;
   bool _closed = false;
@@ -73,11 +74,12 @@ class AnonRpcWorker {
       storageDirectory: storageDirectory,
       allowPrivateNetworks: allowPrivateNetworks,
     );
+    _check(ANON_RPC_INIT_SPECIFIER, start._document().specifier!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final init = (await start._rooted()).specifier!;
       final out = calloc<Uint64>(2);
       try {
-        withBytes(renderWire(init.specifier!.toJson()), (pointer, length) {
+        withBytes(renderWire(init.toJson()), (pointer, length) {
           checked((error) => anon_rpc_worker_new(pointer, length, out, out + 1, error));
         });
         final provider = out[1];
@@ -113,12 +115,13 @@ class AnonRpcWorker {
       storageDirectory: storageDirectory,
       allowPrivateNetworks: allowPrivateNetworks,
     );
+    _check(ANON_RPC_INIT_BUNDLE, start._document().bundle!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final settings = (await start._rooted()).bundle!;
       final out = calloc<Uint64>();
       try {
         withBytes(bundle, (bundle, bundleLength) {
-          withBytes(renderWire(init.bundle!.toJson()), (init, initLength) {
+          withBytes(renderWire(settings.toJson()), (init, initLength) {
             checked((error) => anon_rpc_worker_from_bundle(bundle, bundleLength, init, initLength, out, error));
           });
         });
@@ -136,11 +139,12 @@ class AnonRpcWorker {
   /// directory.
   AnonRpcWorker.tor({String? stateDirectory, String? cacheDirectory}) {
     final start = AnonRpcWorkerStart.tor(stateDirectory: stateDirectory, cacheDirectory: cacheDirectory);
+    _check(ANON_RPC_INIT_TOR, start._document().tor!.toJson());
     _start(() async {
-      final (init, _, _) = await start._wire();
+      final init = (await start._rooted()).tor!;
       final out = calloc<Uint64>();
       try {
-        withBytes(renderWire(init.tor!.toJson()), (pointer, length) {
+        withBytes(renderWire(init.toJson()), (pointer, length) {
           checked((error) => anon_rpc_worker_tor(pointer, length, out, error));
         });
         return out.value;
@@ -164,17 +168,18 @@ class AnonRpcWorker {
   /// [readyTimeout] is closed, and the next call starts another.
   /// [acceptLog] fails with [ErrorCode.unsupported].
   AnonRpcWorker.replacing(AnonRpcWorkerStart start, {Duration? callTimeout, Duration? readyTimeout}) {
+    ReplacingInit init(WorkerStart wire) => ReplacingInit(
+      start: wire,
+      callTimeoutMs: _milliseconds(callTimeout),
+      readyTimeoutMs: _milliseconds(readyTimeout),
+    );
+    _check(ANON_RPC_INIT_REPLACING, init(start._document()).toJson());
     _start(() async {
-      final (wire, bundle, rpcProvider) = await start._wire();
-      final init = ReplacingInit(
-        start: wire,
-        callTimeoutMs: _milliseconds(callTimeout),
-        readyTimeoutMs: _milliseconds(readyTimeout),
-      );
-      final (handle, provider) = _create(bundle, init.toJson(), anon_rpc_worker_replacing);
+      final wire = init(await start._rooted()).toJson();
+      final (handle, provider) = _create(start._bundle, wire, anon_rpc_worker_replacing);
       if (provider != 0) {
         _providers.attach(this, provider);
-        if (rpcProvider != null) unawaited(serve(rpcProvider, provider));
+        if (start._rpcProvider case final rpcProvider?) unawaited(serve(rpcProvider, provider));
       }
       return handle;
     });
@@ -198,7 +203,6 @@ class AnonRpcWorker {
   }
 
   void _start(Future<int> Function() create) {
-    requireMatchingLibrary();
     _handle = create().then((handle) {
       _workers.attach(this, handle);
       if (_closed) anon_rpc_worker_close(handle);
@@ -365,27 +369,37 @@ class AnonRpcWorker {
 /// How a replacing worker or a [WorkerPool] starts each worker: the options
 /// of one of [AnonRpcWorker]'s constructors.
 class AnonRpcWorkerStart {
-  AnonRpcWorkerStart._(this._wire);
+  AnonRpcWorkerStart._(this._document, this._bundle, this._rpcProvider, this._dataRoot, this._cacheRoot);
 
-  /// The start document, the bundle bytes, and the provider a specifier
-  /// start reads through.
-  final Future<(WorkerStart, List<int>, RpcProvider?)> Function() _wire;
+  /// The start document, naming the app's roots once they are known.
+  final WorkerStart Function({String? dataRoot, String? cacheRoot}) _document;
+
+  /// The bundle bytes of a bundle start; empty for any other.
+  final List<int> _bundle;
+
+  /// The provider a specifier start reads through.
+  final RpcProvider? _rpcProvider;
+
+  /// Whether the start leaves a directory to the library under the app's
+  /// data root, and under its cache root.
+  final bool _dataRoot, _cacheRoot;
+
+  /// The start document under this device's roots, asked of the platform
+  /// only for a directory the caller leaves out.
+  Future<WorkerStart> _rooted() async => _document(
+    dataRoot: _dataRoot ? await AnonRpcWorker._dataRoot() : null,
+    cacheRoot: _cacheRoot ? (await getApplicationCacheDirectory()).path : null,
+  );
 
   /// As [AnonRpcWorker.tor].
   factory AnonRpcWorkerStart.tor({String? stateDirectory, String? cacheDirectory}) => AnonRpcWorkerStart._(
-    () async => (
-      WorkerStart(
-        tor: TorInit(
-          stateDir: stateDirectory,
-          cacheDir: cacheDirectory,
-          // Asked of the platform only for a directory the caller leaves out.
-          dataRoot: stateDirectory == null ? await AnonRpcWorker._dataRoot() : null,
-          cacheRoot: cacheDirectory == null ? (await getApplicationCacheDirectory()).path : null,
-        ),
-      ),
-      const <int>[],
-      null,
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      tor: TorInit(stateDir: stateDirectory, cacheDir: cacheDirectory, dataRoot: dataRoot, cacheRoot: cacheRoot),
     ),
+    const [],
+    null,
+    stateDirectory == null,
+    cacheDirectory == null,
   );
 
   /// As [AnonRpcWorker.new]; every worker reads its specifier through
@@ -398,18 +412,23 @@ class AnonRpcWorkerStart {
     String? expectedWorkerHash,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(() async {
-    final init = SpecifierInit(
-      address: address,
-      config: config,
-      specifierChainId: specifierChainId,
-      expectedWorkerHash: expectedWorkerHash,
-      storageDir: storageDirectory,
-      dataRoot: storageDirectory == null ? await AnonRpcWorker._dataRoot() : null,
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    return (WorkerStart(specifier: init), const <int>[], rpcProvider);
-  });
+  }) => AnonRpcWorkerStart._(
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      specifier: SpecifierInit(
+        address: address,
+        config: config,
+        specifierChainId: specifierChainId,
+        expectedWorkerHash: expectedWorkerHash,
+        storageDir: storageDirectory,
+        dataRoot: dataRoot,
+        allowPrivateNetworks: allowPrivateNetworks,
+      ),
+    ),
+    const [],
+    rpcProvider,
+    storageDirectory == null,
+    false,
+  );
 
   /// As [AnonRpcWorker.bundle].
   factory AnonRpcWorkerStart.bundle(
@@ -417,14 +436,29 @@ class AnonRpcWorkerStart {
     Object? config = absent,
     String? storageDirectory,
     bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(() async {
-    final settings = WorkerSettings(
-      config: config,
-      storageDir: storageDirectory,
-      dataRoot: storageDirectory == null ? await AnonRpcWorker._dataRoot() : null,
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    return (WorkerStart(bundle: settings), bundle, null);
+  }) => AnonRpcWorkerStart._(
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      bundle: WorkerSettings(
+        config: config,
+        storageDir: storageDirectory,
+        dataRoot: dataRoot,
+        allowPrivateNetworks: allowPrivateNetworks,
+      ),
+    ),
+    bundle,
+    null,
+    storageDirectory == null,
+    false,
+  );
+}
+
+/// Throws what the constructor [kind] names would throw for [init], before
+/// any directory is looked up, so that a malformed init fails the call that
+/// made it.
+void _check(int kind, Object? init) {
+  requireMatchingLibrary();
+  withBytes(renderWire(init), (pointer, length) {
+    checked((error) => anon_rpc_init_check(kind, pointer, length, error));
   });
 }
 
@@ -434,7 +468,6 @@ class AnonRpcWorkerStart {
   int Function(Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint64>, Pointer<Uint64>, Pointer<AnonRpcBuffer>)
   create,
 ) {
-  requireMatchingLibrary();
   final out = calloc<Uint64>(2);
   try {
     withBytes(bundle, (bundle, bundleLength) {

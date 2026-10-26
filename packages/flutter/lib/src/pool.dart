@@ -14,9 +14,9 @@ part of 'worker.dart';
 /// that have none, and closes a group's worker after `idleClose` with no call
 /// pending. Which traffic shares a group is yours to decide.
 ///
-/// The constructor returns at once. An invalid budget (`maxWorkers` below
-/// 1, or `spare` above it) fails every group's [AnonRpcWorker.ready] and
-/// calls with [ErrorCode.unsupported]. The pool closes once it and every
+/// The constructor returns at once, and throws [ErrorCode.unsupported] for
+/// a malformed start or an invalid budget (`maxWorkers` below 1, `spare`
+/// above it, or a negative deadline). The pool closes once it and every
 /// worker from its groups are unreachable.
 class WorkerPool {
   WorkerPool(
@@ -27,21 +27,22 @@ class WorkerPool {
     Duration? callTimeout,
     Duration? readyTimeout,
   }) {
+    PoolInit init(WorkerStart wire) => PoolInit(
+      start: wire,
+      maxWorkers: maxWorkers.toDouble(),
+      spare: spare.toDouble(),
+      idleCloseMs: _milliseconds(idleClose),
+      callTimeoutMs: _milliseconds(callTimeout),
+      readyTimeoutMs: _milliseconds(readyTimeout),
+    );
+    _check(ANON_RPC_INIT_POOL, init(start._document()).toJson());
     _handle = () async {
-      final (wire, bundle, rpcProvider) = await start._wire();
-      final init = PoolInit(
-        start: wire,
-        maxWorkers: maxWorkers.toDouble(),
-        spare: spare.toDouble(),
-        idleCloseMs: _milliseconds(idleClose),
-        callTimeoutMs: _milliseconds(callTimeout),
-        readyTimeoutMs: _milliseconds(readyTimeout),
-      );
-      final (handle, provider) = _create(bundle, init.toJson(), anon_rpc_pool_new);
+      final wire = init(await start._rooted()).toJson();
+      final (handle, provider) = _create(start._bundle, wire, anon_rpc_pool_new);
       _pools.attach(this, handle);
       if (provider != 0) {
         _providers.attach(this, provider);
-        if (rpcProvider != null) unawaited(serve(rpcProvider, provider));
+        if (start._rpcProvider case final rpcProvider?) unawaited(serve(rpcProvider, provider));
       }
       if (_closed) anon_rpc_pool_close(handle);
       return handle;

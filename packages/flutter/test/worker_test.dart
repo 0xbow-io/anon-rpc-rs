@@ -335,7 +335,7 @@ void main() {
       'keys': ['bytes', 'list', 'map'],
     });
 
-    await expectLater(bundleWorker(echo, config: DateTime(2026)).ready, throwsCode(ErrorCode.unsupported));
+    expect(() => bundleWorker(echo, config: DateTime(2026)), throwsCode(ErrorCode.unsupported));
   });
 
   test('a rejected call keeps its worker code', () async {
@@ -421,25 +421,21 @@ void main() {
             .having((error) => error.message, 'message', 'rate limited'),
       ),
     );
-    final invalid = AnonRpcWorker(
-      address: '0x1234',
-      rpcProvider: specifier(Uri()),
-      storageDirectory: temporaryDirectory(),
+    expect(
+      () => AnonRpcWorker(address: '0x1234', rpcProvider: specifier(Uri()), storageDirectory: temporaryDirectory()),
+      throwsCode(ErrorCode.unsupported),
     );
-    await expectLater(invalid.ready, throwsA(isA<AnonRpcException>()));
   });
 
-  test('a malformed expectedWorkerHash is unsupported', () async {
-    final worker = AnonRpcWorker(
-      address: address,
-      rpcProvider: RpcProvider((_, _) async => '0x1'),
-      expectedWorkerHash: '0x1234',
-      storageDirectory: temporaryDirectory(),
-    );
-    addTearDown(worker.close);
-    await expectLater(
-      worker.ready,
-      throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', ErrorCode.unsupported)),
+  test('a malformed expectedWorkerHash is unsupported', () {
+    expect(
+      () => AnonRpcWorker(
+        address: address,
+        rpcProvider: RpcProvider((_, _) async => '0x1'),
+        expectedWorkerHash: '0x1234',
+        storageDirectory: temporaryDirectory(),
+      ),
+      throwsCode(ErrorCode.unsupported),
     );
   });
 
@@ -469,15 +465,14 @@ void main() {
     );
     expect(methods, ['eth_chainId']);
     for (final id in [0, -1]) {
-      final invalid = AnonRpcWorker(
-        address: address,
-        rpcProvider: RpcProvider((_, _) async => '0x1'),
-        specifierChainId: id,
-        storageDirectory: temporaryDirectory(),
-      );
-      await expectLater(
-        invalid.ready,
-        throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', ErrorCode.unsupported)),
+      expect(
+        () => AnonRpcWorker(
+          address: address,
+          rpcProvider: RpcProvider((_, _) async => '0x1'),
+          specifierChainId: id,
+          storageDirectory: temporaryDirectory(),
+        ),
+        throwsCode(ErrorCode.unsupported),
       );
     }
   });
@@ -564,15 +559,25 @@ void main() {
     await expectLater(group.ready, throwsCode(ErrorCode.closed));
   });
 
-  test('a pool refuses a budget it cannot keep', () async {
-    for (final pool in [
-      WorkerPool(passthroughStart(), maxWorkers: 0),
-      WorkerPool(passthroughStart(), maxWorkers: 1, spare: 2),
-      WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(seconds: -1)),
-      WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(microseconds: -1)),
+  test('a pool refuses a budget it cannot keep when it is constructed', () {
+    for (final pool in <WorkerPool Function()>[
+      () => WorkerPool(passthroughStart(), maxWorkers: 0),
+      () => WorkerPool(passthroughStart(), maxWorkers: 1, spare: 2),
+      () => WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(seconds: -1)),
+      () => WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(microseconds: -1)),
     ]) {
-      await expectLater(pool.group('a').ready, throwsCode(ErrorCode.unsupported));
+      expect(pool, throwsCode(ErrorCode.unsupported));
     }
+  });
+
+  test('a replacing worker and a pool refuse a malformed start when they are constructed', () {
+    final start = AnonRpcWorkerStart.specifier(address: '0x1234', rpcProvider: RpcProvider((_, _) async => '0x1'));
+    expect(() => AnonRpcWorker.replacing(start), throwsCode(ErrorCode.unsupported));
+    expect(() => WorkerPool(start, maxWorkers: 1), throwsCode(ErrorCode.unsupported));
+    expect(
+      () => AnonRpcWorker.replacing(passthroughStart(), callTimeout: const Duration(milliseconds: -1)),
+      throwsCode(ErrorCode.unsupported),
+    );
   });
 }
 
