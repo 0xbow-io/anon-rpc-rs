@@ -129,6 +129,9 @@ options in place of 0.3.5's worker-defined fields.
   required Node 24.
 - **Fixed (React Native): the package type-checks against React Native
   0.88,** whose `NativeEventEmitter` types its listeners.
+- **Fixed (React Native): the Android library sets its namespace by
+  assignment,** so an app's build no longer warns about Groovy syntax that
+  Gradle 10 removes.
 
 ### Swift (`AnonRpc`), Kotlin (`io.0xbow:anon-rpc-rs`) and Flutter (`anon_rpc_rs`)
 
