@@ -287,6 +287,7 @@ fn field_type(ty: Ty) -> String {
         Ty::Bool => "Bool".into(),
         Ty::U16 => "UInt16".into(),
         Ty::U64 => "UInt64".into(),
+        Ty::F64 => "Double".into(),
         Ty::Json => "Any".into(),
         Ty::Pairs => "[(name: String, value: String)]".into(),
         Ty::List(name) => format!("[{name}]"),
@@ -300,6 +301,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::String => format!("try Wire.string({value}, \"{what}\")"),
         Ty::Bool => format!("try Wire.bool({value}, \"{what}\")"),
         Ty::U16 | Ty::U64 => format!("try Wire.integer({value}, \"{what}\")"),
+        Ty::F64 => format!("try Wire.number({value}, \"{what}\")"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("try Wire.pairs({value}, \"{what}\")"),
         Ty::List(name) => {
@@ -313,6 +315,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 fn encode(ty: Ty, value: &str, fallible: &HashSet<&str>) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
+        Ty::F64 => format!("try Wire.finite({value})"),
         Ty::Pairs => format!("Wire.pairs({value})"),
         Ty::List(name) => {
             let try_ = try_encode(fallible, name);
@@ -534,6 +537,16 @@ enum Wire {
         guard let number = json as? NSNumber, !isBool(number), let value = T(exactly: number.doubleValue)
         else { throw invalid(what) }
         return value
+    }
+
+    static func number(_ json: Any?, _ what: String) throws -> Double {
+        guard let number = json as? NSNumber, !isBool(number) else { throw invalid(what) }
+        return number.doubleValue
+    }
+
+    static func finite(_ number: Double) throws -> Double {
+        guard number.isFinite else { throw notFinite() }
+        return number
     }
 
     static func list(_ json: Any?, _ what: String) throws -> [Any] {

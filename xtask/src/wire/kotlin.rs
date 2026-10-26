@@ -251,6 +251,7 @@ fn field_type(ty: Ty) -> String {
         Ty::Bool => "Boolean".into(),
         Ty::U16 => "Int".into(),
         Ty::U64 => "Long".into(),
+        Ty::F64 => "Double".into(),
         Ty::Json => "Any?".into(),
         Ty::Pairs => "List<Pair<String, String>>".into(),
         Ty::List(name) => format!("List<{name}>"),
@@ -265,6 +266,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::Bool => format!("Wire.bool({value}, \"{what}\")"),
         Ty::U16 => format!("Wire.integer({value}, \"{what}\", 0xFFFF).toInt()"),
         Ty::U64 => format!("Wire.integer({value}, \"{what}\", Wire.MAX_SAFE_INTEGER)"),
+        Ty::F64 => format!("Wire.number({value}, \"{what}\")"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("Wire.pairs({value}, \"{what}\")"),
         Ty::List(name) => format!("Wire.list({value}, \"{what}\").map {{ {name}.fromJson(it) }}"),
@@ -276,6 +278,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 fn encode(ty: Ty, value: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 => value.into(),
+        Ty::F64 => format!("Wire.finite({value})"),
         Ty::Json => format!("{value} ?: JSONObject.NULL"),
         Ty::Pairs => format!("Wire.pairs({value})"),
         Ty::List(_) => {
@@ -425,6 +428,10 @@ internal object Wire {
         if (number < 0 || number > max || number != Math.floor(number)) throw invalid(what)
         return number.toLong()
     }
+
+    fun number(json: Any?, what: String): Double = (json as? Number)?.toDouble() ?: throw invalid(what)
+
+    fun finite(number: Double): Double = if (number.isFinite()) number else throw notFinite()
 
     fun list(json: Any?, what: String): List<Any?> {
         val array = json as? JSONArray ?: throw invalid(what)

@@ -202,7 +202,8 @@ class AnonRpcWorker internal constructor(
         @JvmOverloads
         fun replacing(start: Start, callTimeoutMillis: Long? = null, readyTimeoutMillis: Long? = null): AnonRpcWorker {
             val (wire, bundle, rpcProvider) = start.wire()
-            return replacing(ReplacingInit(wire, callTimeoutMillis, readyTimeoutMillis), bundle, rpcProvider)
+            val init = ReplacingInit(wire, callTimeoutMillis?.toDouble(), readyTimeoutMillis?.toDouble())
+            return replacing(init, bundle, rpcProvider)
         }
 
         /**

@@ -532,14 +532,16 @@ extension WorkerStart {
 @_spi(AnonRpcWire) public struct ReplacingInit: Sendable {
     /// How each worker starts.
     public var start: WorkerStart
-    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
-    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
-    public var callTimeoutMs: UInt64?
-    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
-    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
-    public var readyTimeoutMs: UInt64?
+    /// Milliseconds, fractions included, a call may wait for its response head once the worker is
+    /// ready; a call still waiting then fails with `timeout` and counts against the route. No
+    /// deadline when absent; a negative value fails with `unsupported`.
+    public var callTimeoutMs: Double?
+    /// Milliseconds, fractions included, starting a worker and its `ready` together may take before
+    /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+    /// absent; a negative value fails with `unsupported`.
+    public var readyTimeoutMs: Double?
 
-    public init(start: WorkerStart, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+    public init(start: WorkerStart, callTimeoutMs: Double? = nil, readyTimeoutMs: Double? = nil) {
         self.start = start
         self.callTimeoutMs = callTimeoutMs
         self.readyTimeoutMs = readyTimeoutMs
@@ -551,18 +553,18 @@ extension ReplacingInit {
         let object = try Wire.object(json, "ReplacingInit", fields: ["start", "call_timeout_ms", "ready_timeout_ms"])
         guard let start = Wire.present(object["start"]) else { throw Wire.invalid("ReplacingInit") }
         self.start = try WorkerStart(json: start)
-        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
-        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "ReplacingInit") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.number($0, "ReplacingInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.number($0, "ReplacingInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         object["start"] = start.json()
         if let callTimeoutMs {
-            object["call_timeout_ms"] = callTimeoutMs
+            object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
         if let readyTimeoutMs {
-            object["ready_timeout_ms"] = readyTimeoutMs
+            object["ready_timeout_ms"] = try Wire.finite(readyTimeoutMs)
         }
         return object
     }
@@ -580,22 +582,25 @@ extension ReplacingInit {
 @_spi(AnonRpcWire) public struct PoolInit: Sendable {
     /// How each worker starts.
     public var start: WorkerStart
-    /// The most workers alive at once, over every group and every spare; at least 1.
-    public var maxWorkers: UInt64
-    /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-    /// absent.
-    public var spare: UInt64?
-    /// Milliseconds a group's worker may go with no call pending before it closes; never when
-    /// absent.
-    public var idleCloseMs: UInt64?
-    /// Milliseconds a call may wait for its response head once the worker is ready; a call still
-    /// waiting then fails with `timeout` and counts against the route. No deadline when absent.
-    public var callTimeoutMs: UInt64?
-    /// Milliseconds starting a worker and its `ready` together may take before the worker is closed
-    /// and the calls waiting on it fail with `timeout`. No deadline when absent.
-    public var readyTimeoutMs: UInt64?
+    /// The most workers alive at once, over every group and every spare: a whole number, at least
+    /// 1, or the call fails with `unsupported`.
+    public var maxWorkers: Double
+    /// How many workers to keep started for groups that have none: a whole number from 0 to
+    /// `max_workers`, or the call fails with `unsupported`; 0 when absent.
+    public var spare: Double?
+    /// Milliseconds, fractions included, a group's worker may go with no call pending before it
+    /// closes; never when absent. A negative value fails with `unsupported`.
+    public var idleCloseMs: Double?
+    /// Milliseconds, fractions included, a call may wait for its response head once the worker is
+    /// ready; a call still waiting then fails with `timeout` and counts against the route. No
+    /// deadline when absent; a negative value fails with `unsupported`.
+    public var callTimeoutMs: Double?
+    /// Milliseconds, fractions included, starting a worker and its `ready` together may take before
+    /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+    /// absent; a negative value fails with `unsupported`.
+    public var readyTimeoutMs: Double?
 
-    public init(start: WorkerStart, maxWorkers: UInt64, spare: UInt64? = nil, idleCloseMs: UInt64? = nil, callTimeoutMs: UInt64? = nil, readyTimeoutMs: UInt64? = nil) {
+    public init(start: WorkerStart, maxWorkers: Double, spare: Double? = nil, idleCloseMs: Double? = nil, callTimeoutMs: Double? = nil, readyTimeoutMs: Double? = nil) {
         self.start = start
         self.maxWorkers = maxWorkers
         self.spare = spare
@@ -611,28 +616,28 @@ extension PoolInit {
         guard let start = Wire.present(object["start"]) else { throw Wire.invalid("PoolInit") }
         self.start = try WorkerStart(json: start)
         guard let maxWorkers = Wire.present(object["max_workers"]) else { throw Wire.invalid("PoolInit") }
-        self.maxWorkers = try Wire.integer(maxWorkers, "PoolInit")
-        self.spare = try Wire.present(object["spare"]).map { try Wire.integer($0, "PoolInit") }
-        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolInit") }
-        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
-        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.integer($0, "PoolInit") }
+        self.maxWorkers = try Wire.number(maxWorkers, "PoolInit")
+        self.spare = try Wire.present(object["spare"]).map { try Wire.number($0, "PoolInit") }
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.number($0, "PoolInit") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.number($0, "PoolInit") }
+        self.readyTimeoutMs = try Wire.present(object["ready_timeout_ms"]).map { try Wire.number($0, "PoolInit") }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         object["start"] = start.json()
-        object["max_workers"] = maxWorkers
+        object["max_workers"] = try Wire.finite(maxWorkers)
         if let spare {
-            object["spare"] = spare
+            object["spare"] = try Wire.finite(spare)
         }
         if let idleCloseMs {
-            object["idle_close_ms"] = idleCloseMs
+            object["idle_close_ms"] = try Wire.finite(idleCloseMs)
         }
         if let callTimeoutMs {
-            object["call_timeout_ms"] = callTimeoutMs
+            object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
         if let readyTimeoutMs {
-            object["ready_timeout_ms"] = readyTimeoutMs
+            object["ready_timeout_ms"] = try Wire.finite(readyTimeoutMs)
         }
         return object
     }
@@ -650,10 +655,11 @@ extension PoolInit {
 @_spi(AnonRpcWire) public struct PoolGroup: Sendable {
     /// The group's name; one key names one group until it closes.
     public var key: String
-    /// The pool's `idle_close_ms` in its place, for a group this call makes.
-    public var idleCloseMs: UInt64?
+    /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
+    /// is.
+    public var idleCloseMs: Double?
 
-    public init(key: String, idleCloseMs: UInt64? = nil) {
+    public init(key: String, idleCloseMs: Double? = nil) {
         self.key = key
         self.idleCloseMs = idleCloseMs
     }
@@ -664,14 +670,14 @@ extension PoolGroup {
         let object = try Wire.object(json, "PoolGroup", fields: ["key", "idle_close_ms"])
         guard let key = Wire.present(object["key"]) else { throw Wire.invalid("PoolGroup") }
         self.key = try Wire.string(key, "PoolGroup")
-        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.integer($0, "PoolGroup") }
+        self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.number($0, "PoolGroup") }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         object["key"] = key
         if let idleCloseMs {
-            object["idle_close_ms"] = idleCloseMs
+            object["idle_close_ms"] = try Wire.finite(idleCloseMs)
         }
         return object
     }
@@ -1139,6 +1145,16 @@ enum Wire {
         guard let number = json as? NSNumber, !isBool(number), let value = T(exactly: number.doubleValue)
         else { throw invalid(what) }
         return value
+    }
+
+    static func number(_ json: Any?, _ what: String) throws -> Double {
+        guard let number = json as? NSNumber, !isBool(number) else { throw invalid(what) }
+        return number.doubleValue
+    }
+
+    static func finite(_ number: Double) throws -> Double {
+        guard number.isFinite else { throw notFinite() }
+        return number
     }
 
     static func list(_ json: Any?, _ what: String) throws -> [Any] {

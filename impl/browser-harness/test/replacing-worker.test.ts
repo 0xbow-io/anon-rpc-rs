@@ -708,4 +708,13 @@ test("a pool refuses a budget it cannot keep", () => {
   assert.throws(() => new WorkerPool({ start, maxWorkers: 0 }), { code: "unsupported" });
   assert.throws(() => new WorkerPool({ start, maxWorkers: 1, spare: 2 }), { code: "unsupported" });
   assert.throws(() => new WorkerPool({ start, maxWorkers: 1, idleCloseMs: -1 }), { code: "unsupported" });
+  // The deadlines the native lanes' pools refuse, refused here too.
+  for (const deadline of [-1, Number.NaN, Infinity]) {
+    assert.throws(() => new WorkerPool({ start, maxWorkers: 1, callTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new WorkerPool({ start, maxWorkers: 1, readyTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new ReplacingWorker({ start, callTimeoutMs: deadline }), { code: "unsupported" });
+    assert.throws(() => new ReplacingWorker({ start, readyTimeoutMs: deadline }), { code: "unsupported" });
+  }
+  assert.throws(() => new WorkerPool({ start, maxWorkers: 1.5 }), { code: "unsupported" });
+  new WorkerPool({ start, maxWorkers: 1, callTimeoutMs: 1.5 }).close();
 });

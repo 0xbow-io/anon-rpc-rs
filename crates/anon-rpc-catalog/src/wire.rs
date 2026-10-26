@@ -87,6 +87,9 @@ pub enum Ty {
     /// A handle or an id: an integer below 2^53, which every lane's JSON
     /// numbers hold exactly.
     U64,
+    /// A finite number, fractions included. NaN and the infinities, which
+    /// JSON cannot carry, are refused when encoded.
+    F64,
     /// Any JSON value, carried as it is.
     Json,
     /// `[[name, value], ...]` of strings: header fields in order, with
@@ -434,14 +437,14 @@ pub const CATALOG: &[Def] = &[
             START,
             Field {
                 name: "max_workers",
-                doc: "The most workers alive at once, over every group and every spare; at least 1.",
-                ty: Ty::U64,
+                doc: "The most workers alive at once, over every group and every spare: a whole number, at least 1, or the call fails with `unsupported`.",
+                ty: Ty::F64,
                 presence: Presence::Required,
             },
             Field {
                 name: "spare",
-                doc: "How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.",
-                ty: Ty::U64,
+                doc: "How many workers to keep started for groups that have none: a whole number from 0 to `max_workers`, or the call fails with `unsupported`; 0 when absent.",
+                ty: Ty::F64,
                 presence: Presence::Optional,
             },
             IDLE_CLOSE_MS,
@@ -462,8 +465,8 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "idle_close_ms",
-                doc: "The pool's `idle_close_ms` in its place, for a group this call makes.",
-                ty: Ty::U64,
+                doc: "The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.",
+                ty: Ty::F64,
                 presence: Presence::Optional,
             },
         ],
@@ -662,22 +665,22 @@ const START: Field = Field {
 
 const CALL_TIMEOUT_MS: Field = Field {
     name: "call_timeout_ms",
-    doc: "Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const READY_TIMEOUT_MS: Field = Field {
     name: "ready_timeout_ms",
-    doc: "Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const IDLE_CLOSE_MS: Field = Field {
     name: "idle_close_ms",
-    doc: "Milliseconds a group's worker may go with no call pending before it closes; never when absent.",
-    ty: Ty::U64,
+    doc: "Milliseconds, fractions included, a group's worker may go with no call pending before it closes; never when absent. A negative value fails with `unsupported`.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 

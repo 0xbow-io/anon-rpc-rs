@@ -300,27 +300,29 @@ class ReplacingInit {
   /// How each worker starts.
   final WorkerStart start;
 
-  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
-  /// `timeout` and counts against the route. No deadline when absent.
-  final int? callTimeoutMs;
+  /// Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still
+  /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
+  /// with `unsupported`.
+  final double? callTimeoutMs;
 
-  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
-  /// on it fail with `timeout`. No deadline when absent.
-  final int? readyTimeoutMs;
+  /// Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed
+  /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
+  /// `unsupported`.
+  final double? readyTimeoutMs;
 
   factory ReplacingInit.fromJson(Object? json) {
     final o = _object(json, 'ReplacingInit', const {'start', 'call_timeout_ms', 'ready_timeout_ms'});
     return ReplacingInit(
       start: WorkerStart.fromJson(_required(o, 'start', 'ReplacingInit')),
-      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
-      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'ReplacingInit', _maxSafeInteger),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _number(o['call_timeout_ms'], 'ReplacingInit'),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _number(o['ready_timeout_ms'], 'ReplacingInit'),
     );
   }
 
   Object? toJson() => {
     'start': start.toJson(),
-    'call_timeout_ms': ?callTimeoutMs,
-    'ready_timeout_ms': ?readyTimeoutMs,
+    if (callTimeoutMs case final callTimeoutMs?) 'call_timeout_ms': _finite(callTimeoutMs),
+    if (readyTimeoutMs case final readyTimeoutMs?) 'ready_timeout_ms': _finite(readyTimeoutMs),
   };
 }
 
@@ -331,42 +333,47 @@ class PoolInit {
   /// How each worker starts.
   final WorkerStart start;
 
-  /// The most workers alive at once, over every group and every spare; at least 1.
-  final int maxWorkers;
+  /// The most workers alive at once, over every group and every spare: a whole number, at least 1, or the call fails
+  /// with `unsupported`.
+  final double maxWorkers;
 
-  /// How many workers to keep started for groups that have none, at most `max_workers`; 0 when absent.
-  final int? spare;
+  /// How many workers to keep started for groups that have none: a whole number from 0 to `max_workers`, or the call
+  /// fails with `unsupported`; 0 when absent.
+  final double? spare;
 
-  /// Milliseconds a group's worker may go with no call pending before it closes; never when absent.
-  final int? idleCloseMs;
+  /// Milliseconds, fractions included, a group's worker may go with no call pending before it closes; never when
+  /// absent. A negative value fails with `unsupported`.
+  final double? idleCloseMs;
 
-  /// Milliseconds a call may wait for its response head once the worker is ready; a call still waiting then fails with
-  /// `timeout` and counts against the route. No deadline when absent.
-  final int? callTimeoutMs;
+  /// Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still
+  /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
+  /// with `unsupported`.
+  final double? callTimeoutMs;
 
-  /// Milliseconds starting a worker and its `ready` together may take before the worker is closed and the calls waiting
-  /// on it fail with `timeout`. No deadline when absent.
-  final int? readyTimeoutMs;
+  /// Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed
+  /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
+  /// `unsupported`.
+  final double? readyTimeoutMs;
 
   factory PoolInit.fromJson(Object? json) {
     final o = _object(json, 'PoolInit', const {'start', 'max_workers', 'spare', 'idle_close_ms', 'call_timeout_ms', 'ready_timeout_ms'});
     return PoolInit(
       start: WorkerStart.fromJson(_required(o, 'start', 'PoolInit')),
-      maxWorkers: _integer(_required(o, 'max_workers', 'PoolInit'), 'PoolInit', _maxSafeInteger),
-      spare: o['spare'] == null ? null : _integer(o['spare'], 'PoolInit', _maxSafeInteger),
-      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolInit', _maxSafeInteger),
-      callTimeoutMs: o['call_timeout_ms'] == null ? null : _integer(o['call_timeout_ms'], 'PoolInit', _maxSafeInteger),
-      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _integer(o['ready_timeout_ms'], 'PoolInit', _maxSafeInteger),
+      maxWorkers: _number(_required(o, 'max_workers', 'PoolInit'), 'PoolInit'),
+      spare: o['spare'] == null ? null : _number(o['spare'], 'PoolInit'),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _number(o['idle_close_ms'], 'PoolInit'),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _number(o['call_timeout_ms'], 'PoolInit'),
+      readyTimeoutMs: o['ready_timeout_ms'] == null ? null : _number(o['ready_timeout_ms'], 'PoolInit'),
     );
   }
 
   Object? toJson() => {
     'start': start.toJson(),
-    'max_workers': maxWorkers,
-    'spare': ?spare,
-    'idle_close_ms': ?idleCloseMs,
-    'call_timeout_ms': ?callTimeoutMs,
-    'ready_timeout_ms': ?readyTimeoutMs,
+    'max_workers': _finite(maxWorkers),
+    if (spare case final spare?) 'spare': _finite(spare),
+    if (idleCloseMs case final idleCloseMs?) 'idle_close_ms': _finite(idleCloseMs),
+    if (callTimeoutMs case final callTimeoutMs?) 'call_timeout_ms': _finite(callTimeoutMs),
+    if (readyTimeoutMs case final readyTimeoutMs?) 'ready_timeout_ms': _finite(readyTimeoutMs),
   };
 }
 
@@ -377,20 +384,20 @@ class PoolGroup {
   /// The group's name; one key names one group until it closes.
   final String key;
 
-  /// The pool's `idle_close_ms` in its place, for a group this call makes.
-  final int? idleCloseMs;
+  /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
+  final double? idleCloseMs;
 
   factory PoolGroup.fromJson(Object? json) {
     final o = _object(json, 'PoolGroup', const {'key', 'idle_close_ms'});
     return PoolGroup(
       key: _string(_required(o, 'key', 'PoolGroup'), 'PoolGroup'),
-      idleCloseMs: o['idle_close_ms'] == null ? null : _integer(o['idle_close_ms'], 'PoolGroup', _maxSafeInteger),
+      idleCloseMs: o['idle_close_ms'] == null ? null : _number(o['idle_close_ms'], 'PoolGroup'),
     );
   }
 
   Object? toJson() => {
     'key': key,
-    'idle_close_ms': ?idleCloseMs,
+    if (idleCloseMs case final idleCloseMs?) 'idle_close_ms': _finite(idleCloseMs),
   };
 }
 
@@ -700,6 +707,11 @@ int _integer(Object? json, String what, int max) => switch (json) {
   double() when json == json.truncateToDouble() && json >= 0 && json <= max => json.toInt(),
   _ => throw _invalid(what),
 };
+
+double _number(Object? json, String what) => json is num ? json.toDouble() : throw _invalid(what);
+
+double _finite(double number) =>
+    number.isFinite ? number : throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite');
 
 List<Object?> _list(Object? json, String what) => json is List ? json.cast<Object?>() : throw _invalid(what);
 

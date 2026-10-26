@@ -39,7 +39,14 @@ class WorkerPool private constructor(
     ) : this(
         start.wire().let { (wire, bundle, rpcProvider) ->
             create(
-                PoolInit(wire, maxWorkers.toLong(), spare.toLong(), idleCloseMillis, callTimeoutMillis, readyTimeoutMillis),
+                PoolInit(
+                    wire,
+                    maxWorkers.toDouble(),
+                    spare.toDouble(),
+                    idleCloseMillis?.toDouble(),
+                    callTimeoutMillis?.toDouble(),
+                    readyTimeoutMillis?.toDouble(),
+                ),
                 bundle,
                 rpcProvider,
             )
@@ -73,7 +80,8 @@ class WorkerPool private constructor(
      * makes. Throws `closed` once the pool is closed.
      */
     @JvmOverloads
-    fun group(key: String, idleCloseMillis: Long? = null): AnonRpcWorker = group(PoolGroup(key, idleCloseMillis))
+    fun group(key: String, idleCloseMillis: Long? = null): AnonRpcWorker =
+        group(PoolGroup(key, idleCloseMillis?.toDouble()))
 
     /** [group] from its wire document. */
     @AnonRpcWireApi

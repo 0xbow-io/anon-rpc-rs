@@ -169,7 +169,7 @@ impl NativeWorker {
     ) -> napi::Result<Self> {
         let init: ReplacingInit =
             parse(init_json.as_bytes(), "replacing worker init").map_err(wire)?;
-        let options = init.options();
+        let options = init.options().map_err(wire)?;
         let start = starter(init.start, bundle, provider)?;
         Ok(Self {
             worker: within_runtime_if_available(|| {
@@ -287,7 +287,7 @@ impl NativePool {
     #[napi]
     pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
         let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
-        let idle_close = group.idle_close_ms.map(std::time::Duration::from_millis);
+        let idle_close = group.idle_close().map_err(wire)?;
         let worker = within_runtime_if_available(|| match idle_close {
             Some(idle_close) => self.pool.group_with_idle_close(&group.key, idle_close),
             None => self.pool.group(&group.key),

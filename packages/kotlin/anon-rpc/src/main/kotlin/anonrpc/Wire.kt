@@ -466,15 +466,17 @@ data class ReplacingInit(
     /** How each worker starts. */
     val start: WorkerStart,
     /**
-     * Milliseconds a call may wait for its response head once the worker is ready; a call still
-     * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+     * Milliseconds, fractions included, a call may wait for its response head once the worker is
+     * ready; a call still waiting then fails with `timeout` and counts against the route. No
+     * deadline when absent; a negative value fails with `unsupported`.
      */
-    val callTimeoutMs: Long? = null,
+    val callTimeoutMs: Double? = null,
     /**
-     * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-     * and the calls waiting on it fail with `timeout`. No deadline when absent.
+     * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+     * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+     * absent; a negative value fails with `unsupported`.
      */
-    val readyTimeoutMs: Long? = null,
+    val readyTimeoutMs: Double? = null,
 ) {
     companion object
 }
@@ -484,16 +486,16 @@ fun ReplacingInit.Companion.fromJson(json: Any?): ReplacingInit {
     val o = Wire.obj(json, "ReplacingInit", setOf("start", "call_timeout_ms", "ready_timeout_ms"))
     return ReplacingInit(
         start = WorkerStart.fromJson(Wire.required(o, "start", "ReplacingInit")),
-        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.integer(it, "ReplacingInit", Wire.MAX_SAFE_INTEGER) },
-        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.integer(it, "ReplacingInit", Wire.MAX_SAFE_INTEGER) },
+        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.number(it, "ReplacingInit") },
+        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.number(it, "ReplacingInit") },
     )
 }
 
 @AnonRpcWireApi
 fun ReplacingInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("start", start.toJson())
-    callTimeoutMs?.let { o.put("call_timeout_ms", it) }
-    readyTimeoutMs?.let { o.put("ready_timeout_ms", it) }
+    callTimeoutMs?.let { o.put("call_timeout_ms", Wire.finite(it)) }
+    readyTimeoutMs?.let { o.put("ready_timeout_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -507,28 +509,33 @@ fun ReplacingInit.toWire(): ByteArray = Wire.render(toJson())
 data class PoolInit(
     /** How each worker starts. */
     val start: WorkerStart,
-    /** The most workers alive at once, over every group and every spare; at least 1. */
-    val maxWorkers: Long,
     /**
-     * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-     * absent.
+     * The most workers alive at once, over every group and every spare: a whole number, at least 1,
+     * or the call fails with `unsupported`.
      */
-    val spare: Long? = null,
+    val maxWorkers: Double,
     /**
-     * Milliseconds a group's worker may go with no call pending before it closes; never when
-     * absent.
+     * How many workers to keep started for groups that have none: a whole number from 0 to
+     * `max_workers`, or the call fails with `unsupported`; 0 when absent.
      */
-    val idleCloseMs: Long? = null,
+    val spare: Double? = null,
     /**
-     * Milliseconds a call may wait for its response head once the worker is ready; a call still
-     * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+     * Milliseconds, fractions included, a group's worker may go with no call pending before it
+     * closes; never when absent. A negative value fails with `unsupported`.
      */
-    val callTimeoutMs: Long? = null,
+    val idleCloseMs: Double? = null,
     /**
-     * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-     * and the calls waiting on it fail with `timeout`. No deadline when absent.
+     * Milliseconds, fractions included, a call may wait for its response head once the worker is
+     * ready; a call still waiting then fails with `timeout` and counts against the route. No
+     * deadline when absent; a negative value fails with `unsupported`.
      */
-    val readyTimeoutMs: Long? = null,
+    val callTimeoutMs: Double? = null,
+    /**
+     * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+     * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
+     * absent; a negative value fails with `unsupported`.
+     */
+    val readyTimeoutMs: Double? = null,
 ) {
     companion object
 }
@@ -538,22 +545,22 @@ fun PoolInit.Companion.fromJson(json: Any?): PoolInit {
     val o = Wire.obj(json, "PoolInit", setOf("start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"))
     return PoolInit(
         start = WorkerStart.fromJson(Wire.required(o, "start", "PoolInit")),
-        maxWorkers = Wire.integer(Wire.required(o, "max_workers", "PoolInit"), "PoolInit", Wire.MAX_SAFE_INTEGER),
-        spare = Wire.present(o, "spare")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
-        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.integer(it, "PoolInit", Wire.MAX_SAFE_INTEGER) },
+        maxWorkers = Wire.number(Wire.required(o, "max_workers", "PoolInit"), "PoolInit"),
+        spare = Wire.present(o, "spare")?.let { Wire.number(it, "PoolInit") },
+        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.number(it, "PoolInit") },
+        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.number(it, "PoolInit") },
+        readyTimeoutMs = Wire.present(o, "ready_timeout_ms")?.let { Wire.number(it, "PoolInit") },
     )
 }
 
 @AnonRpcWireApi
 fun PoolInit.toJson(): JSONObject = JSONObject().also { o ->
     o.put("start", start.toJson())
-    o.put("max_workers", maxWorkers)
-    spare?.let { o.put("spare", it) }
-    idleCloseMs?.let { o.put("idle_close_ms", it) }
-    callTimeoutMs?.let { o.put("call_timeout_ms", it) }
-    readyTimeoutMs?.let { o.put("ready_timeout_ms", it) }
+    o.put("max_workers", Wire.finite(maxWorkers))
+    spare?.let { o.put("spare", Wire.finite(it)) }
+    idleCloseMs?.let { o.put("idle_close_ms", Wire.finite(it)) }
+    callTimeoutMs?.let { o.put("call_timeout_ms", Wire.finite(it)) }
+    readyTimeoutMs?.let { o.put("ready_timeout_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -567,8 +574,11 @@ fun PoolInit.toWire(): ByteArray = Wire.render(toJson())
 data class PoolGroup(
     /** The group's name; one key names one group until it closes. */
     val key: String,
-    /** The pool's `idle_close_ms` in its place, for a group this call makes. */
-    val idleCloseMs: Long? = null,
+    /**
+     * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
+     * is.
+     */
+    val idleCloseMs: Double? = null,
 ) {
     companion object
 }
@@ -578,14 +588,14 @@ fun PoolGroup.Companion.fromJson(json: Any?): PoolGroup {
     val o = Wire.obj(json, "PoolGroup", setOf("key", "idle_close_ms"))
     return PoolGroup(
         key = Wire.string(Wire.required(o, "key", "PoolGroup"), "PoolGroup"),
-        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.integer(it, "PoolGroup", Wire.MAX_SAFE_INTEGER) },
+        idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.number(it, "PoolGroup") },
     )
 }
 
 @AnonRpcWireApi
 fun PoolGroup.toJson(): JSONObject = JSONObject().also { o ->
     o.put("key", key)
-    idleCloseMs?.let { o.put("idle_close_ms", it) }
+    idleCloseMs?.let { o.put("idle_close_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi
@@ -979,6 +989,10 @@ internal object Wire {
         if (number < 0 || number > max || number != Math.floor(number)) throw invalid(what)
         return number.toLong()
     }
+
+    fun number(json: Any?, what: String): Double = (json as? Number)?.toDouble() ?: throw invalid(what)
+
+    fun finite(number: Double): Double = if (number.isFinite()) number else throw notFinite()
 
     fun list(json: Any?, what: String): List<Any?> {
         val array = json as? JSONArray ?: throw invalid(what)

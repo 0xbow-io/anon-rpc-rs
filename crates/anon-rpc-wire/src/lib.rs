@@ -304,24 +304,53 @@ impl WorkerStart {
     }
 }
 
+/// The deadline a field `name` holds, `ms` milliseconds when present:
+/// finite and not negative, fractions included.
+fn deadline(name: &str, ms: Option<f64>) -> Result<Option<Duration>, WireError> {
+    let Some(ms) = ms else { return Ok(None) };
+    if !(ms.is_finite() && ms >= 0.0) {
+        return Err(WireError::unsupported(format!(
+            "{name} must be a number of milliseconds, not negative"
+        )));
+    }
+    Duration::try_from_secs_f64(ms / 1000.0)
+        .map(Some)
+        .map_err(|_| WireError::unsupported(format!("{name} is too long")))
+}
+
+/// `count`, which a worker count field `name` holds: a whole number of at
+/// least `least`.
+fn count(name: &str, count: f64, least: usize) -> Result<usize, WireError> {
+    // `usize::MAX as f64` rounds up, so a whole number below it converts
+    // exactly.
+    if count.fract() == 0.0 && count >= least as f64 && count < usize::MAX as f64 {
+        Ok(count as usize)
+    } else {
+        Err(WireError::unsupported(format!(
+            "{name} must be a whole number of at least {least}"
+        )))
+    }
+}
+
 /// The configuration of `anon_rpc_worker_replacing`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplacingInit {
     pub start: WorkerStart,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_timeout_ms: Option<u64>,
+    pub call_timeout_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ready_timeout_ms: Option<u64>,
+    pub ready_timeout_ms: Option<f64>,
 }
 
 impl ReplacingInit {
-    /// The replacing worker's deadlines.
-    pub fn options(&self) -> ReplacingOptions {
+    /// The replacing worker's deadlines; `unsupported` for one that is
+    /// negative.
+    pub fn options(&self) -> Result<ReplacingOptions, WireError> {
         let mut options = ReplacingOptions::default();
-        options.call_timeout = self.call_timeout_ms.map(Duration::from_millis);
-        options.ready_timeout = self.ready_timeout_ms.map(Duration::from_millis);
-        options
+        options.call_timeout = deadline("call_timeout_ms", self.call_timeout_ms)?;
+        options.ready_timeout = deadline("ready_timeout_ms", self.ready_timeout_ms)?;
+        Ok(options)
     }
 }
 
@@ -330,29 +359,27 @@ impl ReplacingInit {
 #[serde(deny_unknown_fields)]
 pub struct PoolInit {
     pub start: WorkerStart,
-    pub max_workers: u64,
+    pub max_workers: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spare: Option<u64>,
+    pub spare: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idle_close_ms: Option<u64>,
+    pub idle_close_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_timeout_ms: Option<u64>,
+    pub call_timeout_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ready_timeout_ms: Option<u64>,
+    pub ready_timeout_ms: Option<f64>,
 }
 
 impl PoolInit {
-    /// The pool's budget and deadlines; `unsupported` for a count this
-    /// platform's `usize` cannot hold.
+    /// The pool's budget and deadlines; `unsupported` for a count that is
+    /// not a whole number, or below its least, or a deadline that is
+    /// negative.
     pub fn options(&self) -> Result<WorkerPoolOptions, WireError> {
-        let count = |n: u64| {
-            usize::try_from(n).map_err(|_| WireError::unsupported("a worker count is too large"))
-        };
-        let mut options = WorkerPoolOptions::new(count(self.max_workers)?);
-        options.spare = self.spare.map_or(Ok(0), count)?;
-        options.idle_close = self.idle_close_ms.map(Duration::from_millis);
-        options.call_timeout = self.call_timeout_ms.map(Duration::from_millis);
-        options.ready_timeout = self.ready_timeout_ms.map(Duration::from_millis);
+        let mut options = WorkerPoolOptions::new(count("max_workers", self.max_workers, 1)?);
+        options.spare = self.spare.map_or(Ok(0), |spare| count("spare", spare, 0))?;
+        options.idle_close = deadline("idle_close_ms", self.idle_close_ms)?;
+        options.call_timeout = deadline("call_timeout_ms", self.call_timeout_ms)?;
+        options.ready_timeout = deadline("ready_timeout_ms", self.ready_timeout_ms)?;
         Ok(options)
     }
 }
@@ -363,7 +390,14 @@ impl PoolInit {
 pub struct PoolGroup {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idle_close_ms: Option<u64>,
+    pub idle_close_ms: Option<f64>,
+}
+
+impl PoolGroup {
+    /// The group's own idle close; `unsupported` for one that is negative.
+    pub fn idle_close(&self) -> Result<Option<Duration>, WireError> {
+        deadline("idle_close_ms", self.idle_close_ms)
+    }
 }
 
 /// A request without its body.

@@ -390,3 +390,59 @@ fn a_buffered_request_decodes_its_body_and_keeps_its_fields() {
         anon_rpc::ErrorCode::Unsupported
     );
 }
+
+#[test]
+fn deadlines_and_counts_are_checked_once_here() {
+    let pool = |json: serde_json::Value| {
+        let mut init = serde_json::json!({"start": {"tor": {}}, "max_workers": 2});
+        init.as_object_mut()
+            .unwrap()
+            .extend(json.as_object().unwrap().clone());
+        serde_json::from_value::<PoolInit>(init).unwrap().options()
+    };
+    let options = pool(serde_json::json!({"call_timeout_ms": 1.5, "spare": 2})).unwrap();
+    assert_eq!(
+        options.call_timeout,
+        Some(std::time::Duration::from_micros(1500))
+    );
+    assert_eq!(options.spare, 2);
+    for (json, message) in [
+        (
+            serde_json::json!({"max_workers": 0}),
+            "max_workers must be a whole number of at least 1",
+        ),
+        (
+            serde_json::json!({"max_workers": 1.5}),
+            "max_workers must be a whole number of at least 1",
+        ),
+        (
+            serde_json::json!({"spare": -1}),
+            "spare must be a whole number of at least 0",
+        ),
+        (
+            serde_json::json!({"idle_close_ms": -1}),
+            "idle_close_ms must be a number of milliseconds, not negative",
+        ),
+        (
+            serde_json::json!({"ready_timeout_ms": -0.5}),
+            "ready_timeout_ms must be a number of milliseconds, not negative",
+        ),
+    ] {
+        let error = pool(json.clone()).unwrap_err();
+        assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported, "{json}");
+        assert_eq!(error.message(), message, "{json}");
+    }
+    let replacing: ReplacingInit =
+        serde_json::from_value(serde_json::json!({"start": {"tor": {}}, "call_timeout_ms": -1}))
+            .unwrap();
+    assert_eq!(
+        replacing.options().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
+    let group: PoolGroup =
+        serde_json::from_value(serde_json::json!({"key": "a", "idle_close_ms": -1})).unwrap();
+    assert_eq!(
+        group.idle_close().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
+}

@@ -213,6 +213,7 @@ fn field_type(ty: Ty) -> String {
         Ty::String => "String".into(),
         Ty::Bool => "bool".into(),
         Ty::U16 | Ty::U64 => "int".into(),
+        Ty::F64 => "double".into(),
         Ty::Json => "Object?".into(),
         Ty::Pairs => "List<(String, String)>".into(),
         Ty::List(name) if is_value(name) => "List<Object?>".into(),
@@ -229,6 +230,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::Bool => format!("_bool({value}, '{what}')"),
         Ty::U16 => format!("_integer({value}, '{what}', 0xffff)"),
         Ty::U64 => format!("_integer({value}, '{what}', _maxSafeInteger)"),
+        Ty::F64 => format!("_number({value}, '{what}')"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("_pairs({value}, '{what}')"),
         Ty::List(name) if is_value(name) => {
@@ -246,6 +248,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 fn encode(ty: Ty, value: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
+        Ty::F64 => format!("_finite({value})"),
         Ty::Pairs => format!("[for (final (name, value) in {value}) [name, value]]"),
         Ty::List(name) if is_value(name) => {
             format!("[for (final item in {value}) encode{name}(item)]")
@@ -407,6 +410,11 @@ int _integer(Object? json, String what, int max) => switch (json) {
   double() when json == json.truncateToDouble() && json >= 0 && json <= max => json.toInt(),
   _ => throw _invalid(what),
 };
+
+double _number(Object? json, String what) => json is num ? json.toDouble() : throw _invalid(what);
+
+double _finite(double number) =>
+    number.isFinite ? number : throw AnonRpcException(ErrorCode.unsupported, 'a number is not finite');
 
 List<Object?> _list(Object? json, String what) => json is List ? json.cast<Object?>() : throw _invalid(what);
 

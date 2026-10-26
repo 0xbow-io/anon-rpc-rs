@@ -120,6 +120,8 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
   #closed = false;
 
   constructor(options: ReplacingWorkerOptions<W>) {
+    checkDeadline("callTimeoutMs", options.callTimeoutMs);
+    checkDeadline("readyTimeoutMs", options.readyTimeoutMs);
     this.#options = options;
     this.fetch = this.#fetch.bind(this);
   }
@@ -303,12 +305,17 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
   #closed = false;
 
   constructor(options: WorkerPoolOptions<W>) {
-    const { maxWorkers, spare = 0, idleCloseMs } = options;
-    if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw unsupported("maxWorkers must be a positive integer");
-    if (!Number.isInteger(spare) || spare < 0 || spare > maxWorkers) {
-      throw unsupported("spare must be an integer from 0 to maxWorkers");
+    // The rules the anon-rpc crate applies to the native lanes' pools.
+    const { maxWorkers, spare = 0 } = options;
+    if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
+      throw unsupported("maxWorkers must be a whole number of at least 1");
     }
-    checkIdleClose(idleCloseMs);
+    if (!Number.isInteger(spare) || spare < 0 || spare > maxWorkers) {
+      throw unsupported("spare must be a whole number from 0 to maxWorkers");
+    }
+    checkDeadline("idleCloseMs", options.idleCloseMs);
+    checkDeadline("callTimeoutMs", options.callTimeoutMs);
+    checkDeadline("readyTimeoutMs", options.readyTimeoutMs);
     this.#options = options;
   }
 
@@ -320,7 +327,7 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
     if (this.#closed) throw closedError();
     let group = this.#groups.get(key);
     if (!group) {
-      checkIdleClose(options.idleCloseMs);
+      checkDeadline("idleCloseMs", options.idleCloseMs);
       group = this.#makeGroup(key, options.idleCloseMs ?? this.#options.idleCloseMs);
       this.#groups.set(key, group);
       this.#refill();
@@ -587,8 +594,11 @@ function closeSpare<W extends ReplaceableWorker>(spare: Spare<W>, after?: () => 
   after?.();
 }
 
-function checkIdleClose(idleCloseMs: number | undefined): void {
-  if (idleCloseMs !== undefined && !(idleCloseMs >= 0)) throw unsupported("idleCloseMs must not be negative");
+/** A deadline `name` in milliseconds: absent, or finite and not negative. */
+function checkDeadline(name: string, ms: number | undefined): void {
+  if (ms !== undefined && !(Number.isFinite(ms) && ms >= 0)) {
+    throw unsupported(`${name} must be a number of milliseconds, not negative`);
+  }
 }
 
 function unsupported(message: string): RpcError {

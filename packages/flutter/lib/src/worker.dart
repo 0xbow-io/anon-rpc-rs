@@ -453,8 +453,8 @@ class WorkerPool {
       final (wire, bundle, rpcProvider) = await start._wire();
       final init = PoolInit(
         start: wire,
-        maxWorkers: maxWorkers,
-        spare: spare,
+        maxWorkers: maxWorkers.toDouble(),
+        spare: spare.toDouble(),
         idleCloseMs: _milliseconds(idleClose),
         callTimeoutMs: _milliseconds(callTimeout),
         readyTimeoutMs: _milliseconds(readyTimeout),
@@ -514,12 +514,6 @@ class WorkerPool {
   }
 }
 
-/// [duration] in whole milliseconds, refusing a negative one before
-/// truncation could make it zero.
-int? _milliseconds(Duration? duration) {
-  if (duration == null) return null;
-  if (duration.isNegative) {
-    throw AnonRpcException(ErrorCode.unsupported, 'a duration must not be negative');
-  }
-  return duration.inMilliseconds;
-}
+/// [duration] in the wire's milliseconds, fractions included; the library
+/// checks the deadline.
+double? _milliseconds(Duration? duration) => duration == null ? null : duration.inMicroseconds / 1000;

@@ -248,7 +248,7 @@ fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "string".into(),
         Ty::Bool => "boolean".into(),
-        Ty::U16 | Ty::U64 => "number".into(),
+        Ty::U16 | Ty::U64 | Ty::F64 => "number".into(),
         Ty::Json => "unknown".into(),
         Ty::Pairs => "[string, string][]".into(),
         Ty::List(name) => format!("{name}[]"),
@@ -263,6 +263,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
         Ty::Bool => format!("boolean({value}, \"{what}\")"),
         Ty::U16 => format!("integer({value}, \"{what}\", 0xffff)"),
         Ty::U64 => format!("integer({value}, \"{what}\", Number.MAX_SAFE_INTEGER)"),
+        Ty::F64 => format!("finite({value}, \"{what}\")"),
         Ty::Json => value.into(),
         Ty::Pairs => format!("pairs({value}, \"{what}\")"),
         Ty::List(name) => format!("list({value}, \"{what}\").map(decode{name})"),
@@ -275,7 +276,7 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
 /// `null`, which a decoder reads as absent.
 fn encode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
-        Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Pairs => decode(ty, value, what),
+        Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::F64 | Ty::Pairs => decode(ty, value, what),
         Ty::Json => value.into(),
         Ty::List(name) => format!("{value}.map(encode{name})"),
         Ty::Named(name) => format!("encode{name}({value})"),
@@ -438,6 +439,11 @@ function boolean(json: unknown, what: string): boolean {
 
 function integer(json: unknown, what: string, max: number): number {
   if (typeof json !== "number" || !Number.isInteger(json) || json < 0 || json > max) throw invalid(what);
+  return json;
+}
+
+function finite(json: unknown, what: string): number {
+  if (typeof json !== "number" || !Number.isFinite(json)) throw invalid(what);
   return json;
 }
 

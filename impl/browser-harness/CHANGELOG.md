@@ -27,6 +27,12 @@ Implements spec 0.4.0 (was 0.3.5). Requires
   `AnonOptions`, `PlainValue`.
 - `ReplacingWorker` and every `WorkerPool` group copy forwarded entries
   when called, and a value that is not plain rejects the call.
+- **Changed (breaking): `ReplacingWorker` and `WorkerPool` check their
+  deadlines** as the native packages' pools do. A `callTimeoutMs`,
+  `readyTimeoutMs` or `idleCloseMs` that is negative, `NaN` or infinite
+  throws `unsupported` at construction (or when a group is first used);
+  previously a negative call or ready deadline fired at once, and an
+  infinite `idleCloseMs` was accepted.
 - **Internal: platform-neutral code moved to
   `@0xbow/anon-rpc-rs-harness-core`**: the spec types, the §4 specifier
   read and hash check, the call and log queues, §9.4 plain-value copying,

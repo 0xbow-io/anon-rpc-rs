@@ -156,12 +156,12 @@
     "ReplacingInit": {
       "valid": [
         { "name": "start only", "json": {"start": {"tor": {}}} },
-        { "name": "every field", "json": {"start": {"bundle": {}}, "call_timeout_ms": 90000, "ready_timeout_ms": 180000} }
+        { "name": "every field", "json": {"start": {"bundle": {}}, "call_timeout_ms": 90000, "ready_timeout_ms": 180000} },
+        { "name": "fractional timeout", "json": {"start": {"tor": {}}, "call_timeout_ms": 1.5} }
       ],
       "invalid": [
         { "name": "no start", "json": {"call_timeout_ms": 90000} },
-        { "name": "negative timeout", "json": {"start": {"tor": {}}, "call_timeout_ms": -1} },
-        { "name": "fractional timeout", "json": {"start": {"tor": {}}, "call_timeout_ms": 1.5} },
+        { "name": "timeout as a string", "json": {"start": {"tor": {}}, "call_timeout_ms": "1"} },
         { "name": "unknown field", "json": {"start": {"tor": {}}, "timeout": 5} }
       ]
     },
@@ -173,7 +173,7 @@
       "invalid": [
         { "name": "no budget", "json": {"start": {"tor": {}}} },
         { "name": "budget as a string", "json": {"start": {"tor": {}}, "max_workers": "2"} },
-        { "name": "negative spare", "json": {"start": {"tor": {}}, "max_workers": 2, "spare": -1} }
+        { "name": "spare as a boolean", "json": {"start": {"tor": {}}, "max_workers": 2, "spare": true} }
       ]
     },
     "PoolGroup": {

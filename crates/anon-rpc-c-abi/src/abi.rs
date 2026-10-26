@@ -6,7 +6,6 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice,
     sync::Arc,
-    time::Duration,
 };
 
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _, WorkerPool};
@@ -366,7 +365,7 @@ pub unsafe extern "C" fn anon_rpc_worker_replacing(
     unsafe {
         export(out_error, || {
             let init = json::replacing_init(input(init, init_len)?)?;
-            let options = init.options();
+            let options = init.options().map_err(AbiError::from)?;
             let (start, provider) = starter(init.start, input(bundle, bundle_len)?)?;
             require(out_worker)?;
             require(out_provider)?;
@@ -453,8 +452,8 @@ pub unsafe extern "C" fn anon_rpc_pool_group(
             let pool = handles::get(pool, handles::pool)?;
             let group = json::pool_group(input(group, group_len)?)?;
             require(out_worker)?;
-            let worker = match group.idle_close_ms {
-                Some(ms) => pool.group_with_idle_close(&group.key, Duration::from_millis(ms)),
+            let worker = match group.idle_close().map_err(AbiError::from)? {
+                Some(idle_close) => pool.group_with_idle_close(&group.key, idle_close),
                 None => pool.group(&group.key),
             }
             .map_err(AbiError::from)?;

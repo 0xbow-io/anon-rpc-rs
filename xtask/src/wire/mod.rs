@@ -72,6 +72,7 @@ pub fn fallible() -> HashSet<&'static str> {
                 Def::Union(_) | Def::Enum(_) => false,
                 Def::Record(record) => record.fields.iter().any(|field| match field.ty {
                     Ty::Named(name) | Ty::List(name) => fallible.contains(name),
+                    Ty::F64 => true,
                     _ => false,
                 }),
             };

@@ -338,13 +338,15 @@ export type ReplacingInit = {
   /** How each worker starts. */
   start: WorkerStart;
   /**
-   * Milliseconds a call may wait for its response head once the worker is ready; a call still
-   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   * Milliseconds, fractions included, a call may wait for its response head once the worker is
+   * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
+   * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+   * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
+   * a negative value fails with `unsupported`.
    */
   ready_timeout_ms?: number;
 };
@@ -354,16 +356,16 @@ export function decodeReplacingInit(json: unknown): ReplacingInit {
   const value: ReplacingInit = {
     start: decodeWorkerStart(required(o, "start", "ReplacingInit")),
   };
-  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
-  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (o.call_timeout_ms != null) value.call_timeout_ms = finite(o.call_timeout_ms, "ReplacingInit");
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = finite(o.ready_timeout_ms, "ReplacingInit");
   return value;
 }
 
 export function encodeReplacingInit(value: ReplacingInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "ReplacingInit", Number.MAX_SAFE_INTEGER);
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = finite(value.call_timeout_ms, "ReplacingInit");
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = finite(value.ready_timeout_ms, "ReplacingInit");
   return o;
 }
 
@@ -371,25 +373,31 @@ export function encodeReplacingInit(value: ReplacingInit): unknown {
 export type PoolInit = {
   /** How each worker starts. */
   start: WorkerStart;
-  /** The most workers alive at once, over every group and every spare; at least 1. */
+  /**
+   * The most workers alive at once, over every group and every spare: a whole number, at least 1,
+   * or the call fails with `unsupported`.
+   */
   max_workers: number;
   /**
-   * How many workers to keep started for groups that have none, at most `max_workers`; 0 when
-   * absent.
+   * How many workers to keep started for groups that have none: a whole number from 0 to
+   * `max_workers`, or the call fails with `unsupported`; 0 when absent.
    */
   spare?: number;
   /**
-   * Milliseconds a group's worker may go with no call pending before it closes; never when absent.
+   * Milliseconds, fractions included, a group's worker may go with no call pending before it
+   * closes; never when absent. A negative value fails with `unsupported`.
    */
   idle_close_ms?: number;
   /**
-   * Milliseconds a call may wait for its response head once the worker is ready; a call still
-   * waiting then fails with `timeout` and counts against the route. No deadline when absent.
+   * Milliseconds, fractions included, a call may wait for its response head once the worker is
+   * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
+   * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds starting a worker and its `ready` together may take before the worker is closed
-   * and the calls waiting on it fail with `timeout`. No deadline when absent.
+   * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+   * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
+   * a negative value fails with `unsupported`.
    */
   ready_timeout_ms?: number;
 };
@@ -398,23 +406,23 @@ export function decodePoolInit(json: unknown): PoolInit {
   const o = object(json, "PoolInit", ["start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"]);
   const value: PoolInit = {
     start: decodeWorkerStart(required(o, "start", "PoolInit")),
-    max_workers: integer(required(o, "max_workers", "PoolInit"), "PoolInit", Number.MAX_SAFE_INTEGER),
+    max_workers: finite(required(o, "max_workers", "PoolInit"), "PoolInit"),
   };
-  if (o.spare != null) value.spare = integer(o.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.call_timeout_ms != null) value.call_timeout_ms = integer(o.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (o.ready_timeout_ms != null) value.ready_timeout_ms = integer(o.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  if (o.spare != null) value.spare = finite(o.spare, "PoolInit");
+  if (o.idle_close_ms != null) value.idle_close_ms = finite(o.idle_close_ms, "PoolInit");
+  if (o.call_timeout_ms != null) value.call_timeout_ms = finite(o.call_timeout_ms, "PoolInit");
+  if (o.ready_timeout_ms != null) value.ready_timeout_ms = finite(o.ready_timeout_ms, "PoolInit");
   return value;
 }
 
 export function encodePoolInit(value: PoolInit): unknown {
   const o: Record<string, unknown> = {};
   o.start = encodeWorkerStart(value.start);
-  o.max_workers = integer(value.max_workers, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.spare !== undefined) o.spare = integer(value.spare, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = integer(value.call_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
-  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = integer(value.ready_timeout_ms, "PoolInit", Number.MAX_SAFE_INTEGER);
+  o.max_workers = finite(value.max_workers, "PoolInit");
+  if (value.spare !== undefined) o.spare = finite(value.spare, "PoolInit");
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = finite(value.idle_close_ms, "PoolInit");
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = finite(value.call_timeout_ms, "PoolInit");
+  if (value.ready_timeout_ms !== undefined) o.ready_timeout_ms = finite(value.ready_timeout_ms, "PoolInit");
   return o;
 }
 
@@ -422,7 +430,9 @@ export function encodePoolInit(value: PoolInit): unknown {
 export type PoolGroup = {
   /** The group's name; one key names one group until it closes. */
   key: string;
-  /** The pool's `idle_close_ms` in its place, for a group this call makes. */
+  /**
+   * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
+   */
   idle_close_ms?: number;
 };
 
@@ -431,14 +441,14 @@ export function decodePoolGroup(json: unknown): PoolGroup {
   const value: PoolGroup = {
     key: string(required(o, "key", "PoolGroup"), "PoolGroup"),
   };
-  if (o.idle_close_ms != null) value.idle_close_ms = integer(o.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  if (o.idle_close_ms != null) value.idle_close_ms = finite(o.idle_close_ms, "PoolGroup");
   return value;
 }
 
 export function encodePoolGroup(value: PoolGroup): unknown {
   const o: Record<string, unknown> = {};
   o.key = string(value.key, "PoolGroup");
-  if (value.idle_close_ms !== undefined) o.idle_close_ms = integer(value.idle_close_ms, "PoolGroup", Number.MAX_SAFE_INTEGER);
+  if (value.idle_close_ms !== undefined) o.idle_close_ms = finite(value.idle_close_ms, "PoolGroup");
   return o;
 }
 
@@ -739,6 +749,11 @@ function boolean(json: unknown, what: string): boolean {
 
 function integer(json: unknown, what: string, max: number): number {
   if (typeof json !== "number" || !Number.isInteger(json) || json < 0 || json > max) throw invalid(what);
+  return json;
+}
+
+function finite(json: unknown, what: string): number {
+  if (typeof json !== "number" || !Number.isFinite(json)) throw invalid(what);
   return json;
 }
 
