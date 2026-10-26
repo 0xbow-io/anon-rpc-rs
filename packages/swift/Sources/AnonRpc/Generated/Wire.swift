@@ -687,7 +687,8 @@ extension PoolGroup {
 
 /// A request without its body.
 @_spi(AnonRpcWire) public struct RequestHead: Sendable {
-    /// The request method; `GET` when absent.
+    /// The request method; `GET` when absent. A method the Fetch standard names is uppercased in
+    /// any case, and CONNECT, TRACE and TRACK are `unsupported`.
     public var method: String?
     /// The request URL.
     public var url: String
@@ -752,12 +753,13 @@ extension RequestHead {
     public var status: UInt16
     /// The header fields in the order the server sent them, with repeats kept apart.
     public var headers: [(name: String, value: String)]
-    /// The URL the response came from, after any followed redirects.
-    public var url: String?
+    /// The URL the response came from, after any followed redirects; the request's URL when none
+    /// was followed.
+    public var url: String
     /// The response body's handle, which the caller frees.
     public var body: UInt64
 
-    public init(status: UInt16, headers: [(name: String, value: String)], url: String? = nil, body: UInt64) {
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: UInt64) {
         self.status = status
         self.headers = headers
         self.url = url
@@ -772,7 +774,8 @@ extension ResponseHead {
         self.status = try Wire.integer(status, "ResponseHead")
         guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("ResponseHead") }
         self.headers = try Wire.pairs(headers, "ResponseHead")
-        self.url = try Wire.present(object["url"]).map { try Wire.string($0, "ResponseHead") }
+        guard let url = Wire.present(object["url"]) else { throw Wire.invalid("ResponseHead") }
+        self.url = try Wire.string(url, "ResponseHead")
         guard let body = Wire.present(object["body"]) else { throw Wire.invalid("ResponseHead") }
         self.body = try Wire.integer(body, "ResponseHead")
     }
@@ -781,7 +784,7 @@ extension ResponseHead {
         var object: [String: Any] = [:]
         object["status"] = status
         object["headers"] = Wire.pairs(headers)
-        object["url"] = url.map { $0 } ?? NSNull()
+        object["url"] = url
         object["body"] = body
         return object
     }
@@ -801,12 +804,13 @@ extension ResponseHead {
     public var status: UInt16
     /// The header fields in the order the server sent them, with repeats kept apart.
     public var headers: [(name: String, value: String)]
-    /// The URL the response came from, after any followed redirects.
-    public var url: String?
+    /// The URL the response came from, after any followed redirects; the request's URL when none
+    /// was followed.
+    public var url: String
     /// The whole body, in base64.
     public var body: String
 
-    public init(status: UInt16, headers: [(name: String, value: String)], url: String? = nil, body: String) {
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: String) {
         self.status = status
         self.headers = headers
         self.url = url
@@ -821,7 +825,8 @@ extension BufferedResponse {
         self.status = try Wire.integer(status, "BufferedResponse")
         guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("BufferedResponse") }
         self.headers = try Wire.pairs(headers, "BufferedResponse")
-        self.url = try Wire.present(object["url"]).map { try Wire.string($0, "BufferedResponse") }
+        guard let url = Wire.present(object["url"]) else { throw Wire.invalid("BufferedResponse") }
+        self.url = try Wire.string(url, "BufferedResponse")
         guard let body = Wire.present(object["body"]) else { throw Wire.invalid("BufferedResponse") }
         self.body = try Wire.string(body, "BufferedResponse")
     }
@@ -830,7 +835,7 @@ extension BufferedResponse {
         var object: [String: Any] = [:]
         object["status"] = status
         object["headers"] = Wire.pairs(headers)
-        object["url"] = url.map { $0 } ?? NSNull()
+        object["url"] = url
         object["body"] = body
         return object
     }

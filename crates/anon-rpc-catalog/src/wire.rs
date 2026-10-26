@@ -475,7 +475,7 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "method",
-                doc: "The request method; `GET` when absent.",
+                doc: "The request method; `GET` when absent. A method the Fetch standard names is uppercased in any case, and CONNECT, TRACE and TRACK are `unsupported`.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
@@ -678,9 +678,9 @@ const RESPONSE_HEADERS: Field = Field {
 
 const RESPONSE_URL: Field = Field {
     name: "url",
-    doc: "The URL the response came from, after any followed redirects.",
+    doc: "The URL the response came from, after any followed redirects; the request's URL when none was followed.",
     ty: Ty::String,
-    presence: Presence::Nullable,
+    presence: Presence::Required,
 };
 
 const METHOD: Field = Field {

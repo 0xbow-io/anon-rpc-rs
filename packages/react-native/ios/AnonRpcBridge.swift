@@ -165,7 +165,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
                 let (data, response) = try await worker.data(for: request, redirect: head.redirect ?? .follow)
                 let buffered = BufferedResponse(
                     status: UInt16(response.statusCode), headers: response.headerFieldList,
-                    url: response.url?.absoluteString, body: data.base64EncodedString())
+                    url: response.url?.absoluteString ?? head.url, body: data.base64EncodedString())
                 return String(decoding: try buffered.wire(), as: UTF8.self)
             }
         } catch {

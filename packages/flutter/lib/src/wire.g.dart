@@ -398,7 +398,8 @@ class PoolGroup {
 class RequestHead {
   const RequestHead({this.method, required this.url, this.headers, this.redirect, this.fields});
 
-  /// The request method; `GET` when absent.
+  /// The request method; `GET` when absent. A method the Fetch standard names is uppercased in any case, and CONNECT,
+  /// TRACE and TRACK are `unsupported`.
   final String? method;
 
   /// The request URL.
@@ -436,7 +437,7 @@ class RequestHead {
 
 /// A response once its headers arrive, with a handle to its body.
 class ResponseHead {
-  const ResponseHead({required this.status, required this.headers, this.url, required this.body});
+  const ResponseHead({required this.status, required this.headers, required this.url, required this.body});
 
   /// The response status.
   final int status;
@@ -444,8 +445,8 @@ class ResponseHead {
   /// The header fields in the order the server sent them, with repeats kept apart.
   final List<(String, String)> headers;
 
-  /// The URL the response came from, after any followed redirects.
-  final String? url;
+  /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
+  final String url;
 
   /// The response body's handle, which the caller frees.
   final int body;
@@ -455,7 +456,7 @@ class ResponseHead {
     return ResponseHead(
       status: _integer(_required(o, 'status', 'ResponseHead'), 'ResponseHead', 0xffff),
       headers: _pairs(_required(o, 'headers', 'ResponseHead'), 'ResponseHead'),
-      url: o['url'] == null ? null : _string(o['url'], 'ResponseHead'),
+      url: _string(_required(o, 'url', 'ResponseHead'), 'ResponseHead'),
       body: _integer(_required(o, 'body', 'ResponseHead'), 'ResponseHead', _maxSafeInteger),
     );
   }
@@ -470,7 +471,7 @@ class ResponseHead {
 
 /// A whole response, as the React Native module hands it to JavaScript.
 class BufferedResponse {
-  const BufferedResponse({required this.status, required this.headers, this.url, required this.body});
+  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body});
 
   /// The response status.
   final int status;
@@ -478,8 +479,8 @@ class BufferedResponse {
   /// The header fields in the order the server sent them, with repeats kept apart.
   final List<(String, String)> headers;
 
-  /// The URL the response came from, after any followed redirects.
-  final String? url;
+  /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
+  final String url;
 
   /// The whole body, in base64.
   final String body;
@@ -489,7 +490,7 @@ class BufferedResponse {
     return BufferedResponse(
       status: _integer(_required(o, 'status', 'BufferedResponse'), 'BufferedResponse', 0xffff),
       headers: _pairs(_required(o, 'headers', 'BufferedResponse'), 'BufferedResponse'),
-      url: o['url'] == null ? null : _string(o['url'], 'BufferedResponse'),
+      url: _string(_required(o, 'url', 'BufferedResponse'), 'BufferedResponse'),
       body: _string(_required(o, 'body', 'BufferedResponse'), 'BufferedResponse'),
     );
   }

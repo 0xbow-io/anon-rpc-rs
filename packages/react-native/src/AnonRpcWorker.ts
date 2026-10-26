@@ -256,7 +256,7 @@ export async function fetchThrough(
     ),
   );
   const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
-  const url = response.url ?? request.url;
+  const { url } = response;
   // React Native's `Response` takes its `url` as an option.
   const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
   if (result.url !== url) Object.defineProperty(result, "url", { value: url });

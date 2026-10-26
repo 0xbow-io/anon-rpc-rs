@@ -79,9 +79,9 @@ class AnonRpcResponse internal constructor(
     internal companion object {
         const val CHUNK = 64 * 1024
 
-        fun parse(json: ByteArray, requestUrl: String, worker: AnonRpcWorker): AnonRpcResponse {
+        fun parse(json: ByteArray, worker: AnonRpcWorker): AnonRpcResponse {
             val head = ResponseHead.fromWire(json)
-            return AnonRpcResponse(head.status, head.headers, head.url ?: requestUrl, Body(head.body, worker))
+            return AnonRpcResponse(head.status, head.headers, head.url, Body(head.body, worker))
         }
     }
 }

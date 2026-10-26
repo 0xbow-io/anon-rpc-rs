@@ -444,7 +444,10 @@ export function encodePoolGroup(value: PoolGroup): unknown {
 
 /** A request without its body. */
 export type RequestHead = {
-  /** The request method; `GET` when absent. */
+  /**
+   * The request method; `GET` when absent. A method the Fetch standard names is uppercased in any
+   * case, and CONNECT, TRACE and TRACK are `unsupported`.
+   */
   method?: string;
   /** The request URL. */
   url: string;
@@ -487,8 +490,11 @@ export type ResponseHead = {
   status: number;
   /** The header fields in the order the server sent them, with repeats kept apart. */
   headers: [string, string][];
-  /** The URL the response came from, after any followed redirects. */
-  url: string | null;
+  /**
+   * The URL the response came from, after any followed redirects; the request's URL when none was
+   * followed.
+   */
+  url: string;
   /** The response body's handle, which the caller frees. */
   body: number;
 };
@@ -498,7 +504,7 @@ export function decodeResponseHead(json: unknown): ResponseHead {
   const value: ResponseHead = {
     status: integer(required(o, "status", "ResponseHead"), "ResponseHead", 0xffff),
     headers: pairs(required(o, "headers", "ResponseHead"), "ResponseHead"),
-    url: o.url == null ? null : string(o.url, "ResponseHead"),
+    url: string(required(o, "url", "ResponseHead"), "ResponseHead"),
     body: integer(required(o, "body", "ResponseHead"), "ResponseHead", Number.MAX_SAFE_INTEGER),
   };
   return value;
@@ -508,7 +514,7 @@ export function encodeResponseHead(value: ResponseHead): unknown {
   const o: Record<string, unknown> = {};
   o.status = integer(value.status, "ResponseHead", 0xffff);
   o.headers = pairs(value.headers, "ResponseHead");
-  o.url = value.url === null ? null : string(value.url, "ResponseHead");
+  o.url = string(value.url, "ResponseHead");
   o.body = integer(value.body, "ResponseHead", Number.MAX_SAFE_INTEGER);
   return o;
 }
@@ -519,8 +525,11 @@ export type BufferedResponse = {
   status: number;
   /** The header fields in the order the server sent them, with repeats kept apart. */
   headers: [string, string][];
-  /** The URL the response came from, after any followed redirects. */
-  url: string | null;
+  /**
+   * The URL the response came from, after any followed redirects; the request's URL when none was
+   * followed.
+   */
+  url: string;
   /** The whole body, in base64. */
   body: string;
 };
@@ -530,7 +539,7 @@ export function decodeBufferedResponse(json: unknown): BufferedResponse {
   const value: BufferedResponse = {
     status: integer(required(o, "status", "BufferedResponse"), "BufferedResponse", 0xffff),
     headers: pairs(required(o, "headers", "BufferedResponse"), "BufferedResponse"),
-    url: o.url == null ? null : string(o.url, "BufferedResponse"),
+    url: string(required(o, "url", "BufferedResponse"), "BufferedResponse"),
     body: string(required(o, "body", "BufferedResponse"), "BufferedResponse"),
   };
   return value;
@@ -540,7 +549,7 @@ export function encodeBufferedResponse(value: BufferedResponse): unknown {
   const o: Record<string, unknown> = {};
   o.status = integer(value.status, "BufferedResponse", 0xffff);
   o.headers = pairs(value.headers, "BufferedResponse");
-  o.url = value.url === null ? null : string(value.url, "BufferedResponse");
+  o.url = string(value.url, "BufferedResponse");
   o.body = string(value.body, "BufferedResponse");
   return o;
 }

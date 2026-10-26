@@ -597,7 +597,10 @@ fun PoolGroup.toWire(): ByteArray = Wire.render(toJson())
 /** A request without its body. */
 @AnonRpcWireApi
 data class RequestHead(
-    /** The request method; `GET` when absent. */
+    /**
+     * The request method; `GET` when absent. A method the Fetch standard names is uppercased in any
+     * case, and CONNECT, TRACE and TRACK are `unsupported`.
+     */
     val method: String? = null,
     /** The request URL. */
     val url: String,
@@ -648,8 +651,11 @@ data class ResponseHead(
     val status: Int,
     /** The header fields in the order the server sent them, with repeats kept apart. */
     val headers: List<Pair<String, String>>,
-    /** The URL the response came from, after any followed redirects. */
-    val url: String? = null,
+    /**
+     * The URL the response came from, after any followed redirects; the request's URL when none was
+     * followed.
+     */
+    val url: String,
     /** The response body's handle, which the caller frees. */
     val body: Long,
 ) {
@@ -662,7 +668,7 @@ fun ResponseHead.Companion.fromJson(json: Any?): ResponseHead {
     return ResponseHead(
         status = Wire.integer(Wire.required(o, "status", "ResponseHead"), "ResponseHead", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "ResponseHead"), "ResponseHead"),
-        url = Wire.present(o, "url")?.let { Wire.string(it, "ResponseHead") },
+        url = Wire.string(Wire.required(o, "url", "ResponseHead"), "ResponseHead"),
         body = Wire.integer(Wire.required(o, "body", "ResponseHead"), "ResponseHead", Wire.MAX_SAFE_INTEGER),
     )
 }
@@ -671,7 +677,7 @@ fun ResponseHead.Companion.fromJson(json: Any?): ResponseHead {
 fun ResponseHead.toJson(): JSONObject = JSONObject().also { o ->
     o.put("status", status)
     o.put("headers", Wire.pairs(headers))
-    o.put("url", url ?: JSONObject.NULL)
+    o.put("url", url)
     o.put("body", body)
 }
 
@@ -688,8 +694,11 @@ data class BufferedResponse(
     val status: Int,
     /** The header fields in the order the server sent them, with repeats kept apart. */
     val headers: List<Pair<String, String>>,
-    /** The URL the response came from, after any followed redirects. */
-    val url: String? = null,
+    /**
+     * The URL the response came from, after any followed redirects; the request's URL when none was
+     * followed.
+     */
+    val url: String,
     /** The whole body, in base64. */
     val body: String,
 ) {
@@ -702,7 +711,7 @@ fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
     return BufferedResponse(
         status = Wire.integer(Wire.required(o, "status", "BufferedResponse"), "BufferedResponse", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "BufferedResponse"), "BufferedResponse"),
-        url = Wire.present(o, "url")?.let { Wire.string(it, "BufferedResponse") },
+        url = Wire.string(Wire.required(o, "url", "BufferedResponse"), "BufferedResponse"),
         body = Wire.string(Wire.required(o, "body", "BufferedResponse"), "BufferedResponse"),
     )
 }
@@ -711,7 +720,7 @@ fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
 fun BufferedResponse.toJson(): JSONObject = JSONObject().also { o ->
     o.put("status", status)
     o.put("headers", Wire.pairs(headers))
-    o.put("url", url ?: JSONObject.NULL)
+    o.put("url", url)
     o.put("body", body)
 }
 

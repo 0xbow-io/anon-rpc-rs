@@ -284,7 +284,7 @@ class AnonRpcWorker {
     return AnonRpcResponse.internal(
       status: response.status,
       headers: response.headers,
-      url: Uri.parse(response.url ?? request.url.toString()),
+      url: Uri.parse(response.url),
       body: _body(response.body, this),
     );
   }

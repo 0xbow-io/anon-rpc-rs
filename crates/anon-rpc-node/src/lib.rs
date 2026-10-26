@@ -388,7 +388,7 @@ impl FetchCall {
 pub struct NativeResponse {
     status: u16,
     headers: Vec<Vec<String>>,
-    url: Option<String>,
+    url: String,
     token: CancellationToken,
     body: tokio::sync::Mutex<Option<Body>>,
     // Dropping a worker's last clone closes it, which fails its unread
@@ -428,7 +428,7 @@ impl NativeResponse {
     }
 
     #[napi(getter)]
-    pub fn url(&self) -> Option<String> {
+    pub fn url(&self) -> String {
         self.url.clone()
     }
 

@@ -228,12 +228,14 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
         let value = HeaderValue::try_from(value).map_err(|_| invalid("header"))?;
         response.headers_mut().append(name, value);
     }
+    // The worker's final URL, or the request's when it gives none or one that
+    // does not parse: every response carries one.
     let url = args
         .get("url")
         .and_then(Json::as_str)
-        .filter(|url| !url.is_empty())
-        .unwrap_or(request_url);
-    if let Ok(url) = url.parse::<Uri>() {
+        .and_then(|url| url.parse::<Uri>().ok())
+        .or_else(|| request_url.parse().ok());
+    if let Some(url) = url {
         response.extensions_mut().insert(ResponseUrl(url));
     }
     Ok(response)

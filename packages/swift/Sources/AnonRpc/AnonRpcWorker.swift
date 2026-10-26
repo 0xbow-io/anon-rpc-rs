@@ -222,7 +222,7 @@ public final class AnonRpcWorker: Sendable {
         let body = Body(handle: decoded.body)
         guard
             let response = HTTPResponse(
-                url: decoded.url.flatMap(URL.init(string:)) ?? request.url,
+                url: URL(string: decoded.url) ?? request.url,
                 statusCode: Int(decoded.status),
                 headerFieldList: decoded.headers
             )

@@ -380,12 +380,29 @@ pub struct RequestHead {
     pub fields: Option<Value>,
 }
 
+/// `method` as the Fetch standard's `fetch` takes it: one of the methods it
+/// names, in any case, is uppercased, and CONNECT, TRACE and TRACK, which it
+/// forbids, are `unsupported`. Every other method is kept as it is.
+fn normalize_method(method: &str) -> Result<Method, WireError> {
+    let upper = method.to_ascii_uppercase();
+    let method = match upper.as_str() {
+        "CONNECT" | "TRACE" | "TRACK" => {
+            return Err(WireError::unsupported(format!(
+                "{method} is a forbidden method"
+            )));
+        }
+        "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" => &upper,
+        _ => method,
+    };
+    Method::from_bytes(method.as_bytes())
+        .map_err(|_| WireError::unsupported("invalid request method"))
+}
+
 impl RequestHead {
     /// The request, with `body`.
     pub fn request(self, body: Body) -> Result<Request<Body>, WireError> {
         let method = match &self.method {
-            Some(method) => Method::from_bytes(method.as_bytes())
-                .map_err(|_| WireError::unsupported("invalid request method"))?,
+            Some(method) => normalize_method(method)?,
             None => Method::GET,
         };
         let fields = match self.fields.as_ref().map(value).transpose()? {
@@ -434,7 +451,7 @@ pub fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
 pub struct ResponseHead {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub url: Option<String>,
+    pub url: String,
     pub body: u64,
 }
 
@@ -444,10 +461,7 @@ impl ResponseHead {
         Self {
             status: parts.status.as_u16(),
             headers: header_pairs(&parts.headers),
-            url: parts
-                .extensions
-                .get::<ResponseUrl>()
-                .map(|url| url.0.to_string()),
+            url: response_url(parts),
             body,
         }
     }
@@ -459,8 +473,17 @@ impl ResponseHead {
 pub struct BufferedResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub url: Option<String>,
+    pub url: String,
     pub body: String,
+}
+
+/// The URL a response came from, which every response of a worker carries.
+fn response_url(parts: &Parts) -> String {
+    parts
+        .extensions
+        .get::<ResponseUrl>()
+        .map(|url| url.0.to_string())
+        .unwrap_or_default()
 }
 
 /// A worker's request to read its specifier through the caller's provider.

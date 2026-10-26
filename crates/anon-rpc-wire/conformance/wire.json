@@ -204,21 +204,23 @@
     "ResponseHead": {
       "valid": [
         { "name": "repeated fields in order", "json": { "status": 200, "headers": [["set-cookie", "a=1"], ["content-type", "text/plain"], ["set-cookie", "b=2"]], "url": "https://rpc.example/final", "body": 7 } },
-        { "name": "no url", "json": { "status": 204, "headers": [], "url": null, "body": 1 } }
+        { "name": "empty headers", "json": { "status": 204, "headers": [], "url": "https://rpc.example/", "body": 1 } }
       ],
       "invalid": [
-        { "name": "status not a number", "json": { "status": "200", "headers": [], "url": null, "body": 1 } },
-        { "name": "no body", "json": { "status": 200, "headers": [], "url": null } },
-        { "name": "unknown field", "json": { "status": 200, "headers": [], "url": null, "body": 1, "ok": true } }
+        { "name": "no url", "json": { "status": 204, "headers": [], "url": null, "body": 1 } },
+        { "name": "status not a number", "json": { "status": "200", "headers": [], "url": "https://rpc.example/", "body": 1 } },
+        { "name": "no body", "json": { "status": 200, "headers": [], "url": "https://rpc.example/" } },
+        { "name": "unknown field", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": 1, "ok": true } }
       ]
     },
     "BufferedResponse": {
       "valid": [
         { "name": "response", "json": { "status": 200, "headers": [["x-a", "1"], ["x-a", "2"]], "url": "https://rpc.example/", "body": "b2s=" } },
-        { "name": "no url", "json": { "status": 404, "headers": [], "url": null, "body": "" } }
+        { "name": "empty body", "json": { "status": 404, "headers": [], "url": "https://rpc.example/", "body": "" } }
       ],
       "invalid": [
-        { "name": "body not a string", "json": { "status": 200, "headers": [], "url": null, "body": 1 } }
+        { "name": "no url", "json": { "status": 404, "headers": [], "url": null, "body": "" } },
+        { "name": "body not a string", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": 1 } }
       ]
     },
     "ProviderRequest": {

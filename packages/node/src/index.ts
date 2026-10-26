@@ -170,7 +170,7 @@ function toResponse(response: Binding.NativeResponse, signal: AbortSignal): Resp
     );
   }
   const result = new Response(body, { status: response.status, headers: response.headers as [string, string][] });
-  Object.defineProperty(result, "url", { value: response.url ?? "" });
+  Object.defineProperty(result, "url", { value: response.url });
   return result;
 }
 

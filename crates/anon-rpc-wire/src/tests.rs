@@ -332,3 +332,34 @@ fn request_fields_become_a_request_extension_and_must_be_a_map() {
     let error = list.request(anon_rpc::Body::empty()).unwrap_err();
     assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
 }
+
+#[test]
+fn fetch_methods_are_normalized_and_forbidden_ones_refused() {
+    let request = |method: &str| {
+        let head: RequestHead = serde_json::from_value(
+            serde_json::json!({"url": "https://rpc.example/", "method": method}),
+        )
+        .unwrap();
+        head.request(anon_rpc::Body::empty())
+    };
+    for (sent, delivered) in [
+        ("post", "POST"),
+        ("Get", "GET"),
+        ("patch", "patch"),
+        ("PATCH", "PATCH"),
+    ] {
+        assert_eq!(
+            request(sent).unwrap().method().as_str(),
+            delivered,
+            "{sent}"
+        );
+    }
+    for forbidden in ["CONNECT", "trace", "Track"] {
+        let error = request(forbidden).unwrap_err();
+        assert_eq!(
+            error.code(),
+            anon_rpc::ErrorCode::Unsupported,
+            "{forbidden}"
+        );
+    }
+}
