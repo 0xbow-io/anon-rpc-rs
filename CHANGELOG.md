@@ -2,6 +2,10 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## Unreleased
+
+- §5.1: a call whose forwarded entries (§9.1, §9.4) or `anonOptions` (§9.3) the harness rejects counts for nothing toward route health. A malformed call no longer retires a working worker and fails the calls still on it with `closed`.
+
 ## 0.4.0 (2026-10-26)
 
 Adopts the per-call options of upstream anon-rpc 0.4.0, which replace the worker-defined fields of 0.3.5.

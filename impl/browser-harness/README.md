@@ -193,7 +193,9 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
 - **Call outcomes.** A call that answers with any status shows that the route
   works. A call that outlasts `callTimeoutMs` after the worker is ready fails
   with code `timeout` and counts as failed. A call that its caller cancels
-  counts as neither.
+  counts as neither, and so does a call whose `init` holds a forwarded entry
+  that is not a plain value, which fails with a `TypeError` before it is
+  sent.
 - **Replacement.** The worker is replaced when a call fails with none answered
   since (the second such failure, for a worker that has answered before) and
   every host with a call still waiting has also failed since the last answer.
