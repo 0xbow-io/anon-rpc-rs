@@ -41,7 +41,7 @@ In a checkout of this repository, Gradle builds the native libraries from this r
 - `cargo install cargo-ndk`
 - JDK 17, Gradle 9.8, and the Android SDK with NDK 29.0.14206865 and CMake 4.1.2
 
-The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository. Your build needs the Android Gradle Plugin 8.11 or later and the Gradle version that it requires. On AGP 8, the module applies the Kotlin Android plugin from your build's classpath; on AGP 9, its built-in Kotlin compiles the module. This repository builds it with the Android Gradle Plugin 9.4.1 and Kotlin 2.4.20. The library itself targets Kotlin 2.2 and `kotlin-stdlib` 2.2.21, and sets no minimum `compileSdk` for your app:
+The library's native code is about 9.7 MB for `arm64-v8a`, 7.6 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 10.8 MB for `x86_64`, and an app bundle delivers one ABI to each device. Unit tests on the host JVM build the host library instead, which needs a C compiler. Include the module in your build from its place in this repository. Your build needs the Android Gradle Plugin 8.11 or later and the Gradle version that it requires. On AGP 8, the module applies the Kotlin Android plugin from your build's classpath; on AGP 9, its built-in Kotlin compiles the module. This repository builds it with the Android Gradle Plugin 9.4.1 and Kotlin 2.4.21. The library itself targets Kotlin 2.2 and `kotlin-stdlib` 2.2.21, and sets no minimum `compileSdk` for your app:
 
 ```kotlin
 // settings.gradle.kts
