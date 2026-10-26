@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-node-linux-arm64-gnu",
-  "version": "0.4.0-alpha.7",
+  "version": "0.4.0-alpha.8",
   "cpu": [
     "arm64"
   ],

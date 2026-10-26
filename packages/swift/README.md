@@ -9,16 +9,16 @@ The package requires iOS 15 or later or macOS 13 or later, and Swift 6.0 or late
 The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.7.zip'
-unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.7.zip -d vendor
+gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.8.zip'
+unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.8.zip -d vendor
 ```
 
-In Xcode, add `vendor/anon-rpc-rs-swift-0.4.0-alpha.7` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
+In Xcode, add `vendor/anon-rpc-rs-swift-0.4.0-alpha.8` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
 
 ```swift
-dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.7")],
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.8")],
 targets: [
-    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.7")]),
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.8")]),
 ]
 ```
 
