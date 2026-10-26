@@ -118,14 +118,14 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 - Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
 - The method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
 
-- Any other member of `init` whose value is `null`, a boolean, a finite number, a string, a `Uint8Array`, or an array or plain object of these is a worker-defined field (SPEC §9.3): an embedded worker receives it as a member of its `requestInit`. Other values are left out, and the call is still sent. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- Any other member of `init` is a forwarded entry (SPEC §9.1): an embedded worker receives it as a member of its `requestInit`. Its value is copied when `fetch` is called and must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 ## Embedded workers
 
 `new AnonRpcWorker({ address, config, preExisting: { rpcProvider } })` reads the specifier's `workerHash()` and `workerResolvers()` through `rpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `AnonRpcWorker.bundle(bytes, { config })` runs bundle bytes you already hold, identified by their keccak256 hash.
 
 - The specifier read and the bundle fetch are not anonymized.
-- `config` is `null`, a boolean, a finite number, a string, a `Uint8Array`, an array, or a plain object of these, and reaches the worker as `anonRpcWorker.config`. Any other value throws an `RpcError` with code `unsupported`.
+- `config` is a plain value (SPEC §9.4): JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`, with numbers delivered exactly. It reaches the worker as `anonRpcWorker.config`. Any other value throws a `TypeError`.
 - `storageDir` sets where worker storage lives. It defaults to `<platform data dir>/anon-rpc/worker-storage`, with one namespace per specifier address or bundle hash.
 - The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.

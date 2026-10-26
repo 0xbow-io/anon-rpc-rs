@@ -102,7 +102,10 @@ await worker.fetch(url, { method: "POST", body, anonOptions: { isolationKey: acc
 ```
 
 `isolationKey` asks that calls under different keys not be linkable to one
-another — e.g. one key per account. Support varies - check what your network does with this key if it's important to you.
+another, such as one key per account. Support varies: check what your
+network does with this key if it's important to you. Any other key of
+`fetch`'s `init` reaches the worker too, as a plain value (SPEC §9.1, §9.4);
+a value that is not plain rejects the `fetch` with a `TypeError`.
 
 ## What happens when you construct the worker
 
@@ -227,9 +230,10 @@ app:
   `maxWorkers` of half `navigator.hardwareConcurrency` (at least 1) and an
   `idleCloseMs` of 60 to 120 s (see
   [Run isolation groups under a worker budget](../impl/browser-harness/README.md#run-isolation-groups-under-a-worker-budget)).
-- A worker can keep identities apart inside itself when it defines an
-  isolation key: pass `isolationKey` in `fetch`'s `init` (SPEC §9.3), one key
-  per identity, such as an account or an operation with its receipt polls.
+- A worker can keep identities apart inside itself when it acts on an
+  isolation key: pass `anonOptions.isolationKey` in `fetch`'s `init`
+  (SPEC §9.3), one key per identity, such as an account or an operation with
+  its receipt polls.
   The native `tor()` worker reads it, and calls with different keys never
   share a circuit or a connection. The tor-js bundle pinned today (0.4.3)
   does not read it, so on the web keep each identity in its own group until

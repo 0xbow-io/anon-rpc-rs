@@ -245,13 +245,21 @@ test("a worker receives its typed config", async () => {
     anonRpcWorker.signalReady();
     const call = await anonRpcWorker.acceptCall();
     const c = anonRpcWorker.config;
-    const out = { bytes: [...c.bytes], list: c.list, map: c.map };
+    const out = {
+      bytes: [...c.bytes], list: c.list, map: c.map,
+      exact: [Object.hasOwn(c, "u") && c.u === undefined, Number.isNaN(c.nan), c.inf, Object.is(c.zero, -0), c.buffer instanceof ArrayBuffer],
+    };
     call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
   })();`;
   const worker = bundleWorker(echo, {
     bytes: new Uint8Array([1, 2, 255]),
     list: [1.5, "two", null, true],
     map: { $bytes: "x" },
+    u: undefined,
+    nan: NaN,
+    inf: -Infinity,
+    zero: -0,
+    buffer: new Uint8Array([9]).buffer,
   });
   try {
     const response = await worker.fetch("http://x.invalid/");
@@ -259,14 +267,16 @@ test("a worker receives its typed config", async () => {
       bytes: [1, 2, 255],
       list: [1.5, "two", null, true],
       map: { $bytes: "x" },
+      exact: [true, true, null, true, true],
     });
   } finally {
     worker.close();
   }
-  assert.throws(() => bundleWorker(echo, { at: new Date() } as never), isCode(ErrorCode.unsupported));
+  // §7.1: a config that is not a §9.4 plain value throws a TypeError.
+  assert.throws(() => bundleWorker(echo, { at: new Date() } as never), TypeError);
 });
 
-test("worker-defined fields reach the worker, and Fetch members and functions do not (§9.3)", async () => {
+test("forwarded entries reach the worker, and one that is not plain rejects the fetch (§9.1)", async () => {
   const echo = `(async () => {
     anonRpcWorker.signalReady();
     const call = await anonRpcWorker.acceptCall();
@@ -278,16 +288,17 @@ test("worker-defined fields reach the worker, and Fetch members and functions do
   })();`;
   const worker = bundleWorker(echo);
   try {
+    await assert.rejects(worker.fetch("http://x.invalid/", { fn: () => 1 } as RequestInit), TypeError);
     const init = {
       mode: "cors",
-      isolationKey: "account-1",
+      anonOptions: { isolationKey: "account-1" },
       bytes: Buffer.from([1, 2]),
       nested: { a: [null, true, 3] },
-      fn: () => 1,
     } as RequestInit;
     const response = await worker.fetch("http://x.invalid/", init);
     assert.deepEqual(await response.json(), {
-      isolationKey: "account-1",
+      mode: "cors",
+      anonOptions: { isolationKey: "account-1" },
       bytes: [1, 2],
       nested: { a: [null, true, 3] },
     });

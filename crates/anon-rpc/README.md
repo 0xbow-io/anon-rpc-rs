@@ -119,7 +119,7 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
-A Tor worker also isolates by key inside one worker. A request whose `RequestFields` extension holds `isolationKey`, a string of 1 to 256 bytes, takes circuits, connections and a TLS session cache of its own: requests with different keys, or with a key and without one, share none of them. This is the field tor-js reads, so one host policy serves both. Use one key per identity, such as an account or an operation with its receipt polls, not one per request: each new key builds circuits.
+A Tor worker also isolates by key inside one worker. A request whose `RequestFields` extension, its forwarded entries (SPEC §9.1), holds `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, takes circuits, connections and a TLS session cache of its own: requests with different keys, or with a key and without one, share none of them. This is the option the specification defines for every worker, so one host policy serves the native and the web harnesses. A top-level `isolationKey`, where spec 0.3.5 placed it, fails the request with `unsupported`. Use one key per identity, such as an account or an operation with its receipt polls, not one per request: each new key builds circuits.
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
@@ -127,9 +127,10 @@ A Tor worker also isolates by key inside one worker. A request whose `RequestFie
 use anon_rpc::{Body, RequestFields, Value};
 
 let mut request = http::Request::post(rpc).body(Body::from("{}")).unwrap();
+let options = Value::Map(vec![("isolationKey".into(), Value::String(account.into()))]);
 request
     .extensions_mut()
-    .insert(RequestFields(vec![("isolationKey".into(), Value::String(account.into()))]));
+    .insert(RequestFields(vec![("anonOptions".into(), options)]));
 let response = worker.fetch(request).await?;
 # Ok(())
 # }

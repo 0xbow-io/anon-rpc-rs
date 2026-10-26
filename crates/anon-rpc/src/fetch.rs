@@ -36,50 +36,37 @@ pub enum Redirect {
     Error,
 }
 
-/// A request's worker-defined fields (SPEC §9.3), set as a request
-/// extension: members whose names and meanings the worker defines, delivered
-/// to a worker bundle as members of its `requestInit`.
+/// A request's forwarded entries (SPEC §9.1), set as a request extension:
+/// the entries a host passes beside the request, such as `anonOptions`
+/// (§9.3), delivered to a worker bundle as members of its `requestInit`.
 ///
-/// A name the Fetch standard's `RequestInit` defines is left out, and a
-/// repeated name takes its last value.
+/// A repeated name takes its last value. A name §9.1 models (`method`,
+/// `headers`, `body`, `redirect` or `signal`) fails the request with
+/// [`ErrorCode::Unsupported`]: it would collide with the request's own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RequestFields(pub Vec<(String, Value)>);
 
-/// The Fetch standard's `RequestInit` members, which never cross as fields
-/// (§9.3). `cargo xtask generate --check` holds this list to the browser
-/// harness's.
-const FETCH_MEMBERS: &[&str] = &[
-    "body",
-    "cache",
-    "credentials",
-    "duplex",
-    "headers",
-    "integrity",
-    "keepalive",
-    "method",
-    "mode",
-    "priority",
-    "redirect",
-    "referrer",
-    "referrerPolicy",
-    "signal",
-    "window",
-];
+/// The fetch-init members §9.1 models, which are never forwarded entries.
+/// `cargo xtask generate --check` holds this list to the JavaScript ones.
+const MODELED_INIT_KEYS: &[&str] = &["method", "headers", "body", "redirect", "signal"];
 
 impl RequestFields {
-    /// The fields a worker receives, each name once, in first-seen order.
+    /// The entries a worker receives, each name once, in first-seen order.
     pub(crate) fn delivered(&self) -> Result<Vec<(String, Value)>, Error> {
-        let mut fields: Vec<(String, Value)> = Vec::new();
+        let mut entries: Vec<(String, Value)> = Vec::new();
         for (name, value) in &self.0 {
-            if FETCH_MEMBERS.contains(&name.as_str()) {
-                continue;
+            if MODELED_INIT_KEYS.contains(&name.as_str()) {
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    format!("{name} is a request member, not a forwarded entry"),
+                ));
             }
-            match fields.iter_mut().find(|(seen, _)| seen == name) {
+            match entries.iter_mut().find(|(seen, _)| seen == name) {
                 Some((_, slot)) => *slot = value.clone(),
-                None => fields.push((name.clone(), value.clone())),
+                None => entries.push((name.clone(), value.clone())),
             }
         }
-        Ok(fields)
+        Ok(entries)
     }
 }
 
@@ -166,23 +153,39 @@ impl Isolation {
     }
 }
 
-/// The `isolationKey` worker-defined field of a request to a Tor worker: a
-/// string of 1 to 256 bytes, the same field tor-js reads. Calls with
-/// different keys, or with a key and without one, never share a circuit.
+/// `anonOptions.isolationKey` (§9.3) of a request to a Tor worker: a string
+/// of 1 to 256 bytes. Calls with different keys, or with a key and without
+/// one, never share a circuit. A top-level `isolationKey`, where spec 0.3.5
+/// placed it, fails the call rather than going unread.
 fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {
     let Some(fields) = fields else {
         return Ok(None);
     };
-    let fields = fields.delivered()?;
-    match fields.iter().find(|(name, _)| name == "isolationKey") {
-        None => Ok(None),
-        Some((_, Value::String(key))) if (1..=MAX_ISOLATION_KEY).contains(&key.len()) => {
+    let invalid = |message: &str| Err(Error::new(ErrorCode::Unsupported, message));
+    let entries = fields.delivered()?;
+    let mut options = None;
+    for (name, value) in &entries {
+        match name.as_str() {
+            "isolationKey" => return invalid("isolationKey belongs in anonOptions"),
+            "anonOptions" => options = Some(value),
+            _ => {}
+        }
+    }
+    let key = match options {
+        None | Some(Value::Undefined) => None,
+        Some(Value::Map(options)) => options
+            .iter()
+            .rev()
+            .find(|(name, _)| name == "isolationKey")
+            .map(|(_, key)| key),
+        Some(_) => return invalid("anonOptions must be an object"),
+    };
+    match key {
+        None | Some(Value::Undefined) => Ok(None),
+        Some(Value::String(key)) if (1..=MAX_ISOLATION_KEY).contains(&key.len()) => {
             Ok(Some(key.clone()))
         }
-        Some(_) => Err(Error::new(
-            ErrorCode::Unsupported,
-            "isolationKey must be a string of 1 to 256 bytes",
-        )),
+        Some(_) => invalid("anonOptions.isolationKey must be a string of 1 to 256 bytes"),
     }
 }
 

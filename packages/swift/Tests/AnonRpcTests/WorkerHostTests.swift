@@ -155,13 +155,13 @@ import Testing
         #expect(json["exact"] as? [Bool] == [true, true, true, true])
     }
 
-    @Test func deliversWorkerDefinedFields() async throws {
+    @Test func deliversForwardedEntries() async throws {
         let echo = """
             (async () => {
               anonRpcWorker.signalReady();
               const call = await anonRpcWorker.acceptCall();
               const i = call.requestInit;
-              const out = { key: i.isolationKey, bytes: [...i.bytes], method: i.method, mode: "mode" in i };
+              const out = { key: i.anonOptions.isolationKey, bytes: [...i.bytes], method: i.method, mode: i.mode, inf: i.n === Infinity };
               call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
             })();
             """
@@ -169,8 +169,9 @@ import Testing
         let request = AnonRpcRequest(
             url: URL(string: "http://x.invalid/")!,
             fields: [
-                (name: "isolationKey", value: "account-1"), (name: "bytes", value: .bytes(Data([1, 2]))),
-                (name: "method", value: "PUT"), (name: "mode", value: "cors"),
+                (name: "anonOptions", value: .map([(key: "isolationKey", value: "account-1")])),
+                (name: "bytes", value: .bytes(Data([1, 2]))),
+                (name: "mode", value: "cors"), (name: "n", value: .number(.infinity)),
             ]
         )
         let (data, _) = try await worker.data(for: request)
@@ -178,7 +179,13 @@ import Testing
         #expect(json["key"] as? String == "account-1")
         #expect(json["bytes"] as? [Int] == [1, 2])
         #expect(json["method"] as? String == "GET")
-        #expect(json["mode"] as? Bool == false)
+        #expect(json["mode"] as? String == "cors")
+        #expect(json["inf"] as? Bool == true)
+
+        let modeled = AnonRpcRequest(
+            url: URL(string: "http://x.invalid/")!, fields: [(name: "method", value: "PUT")]
+        )
+        await #expect { try await worker.data(for: modeled) } throws: { code(of: $0) == .unsupported }
     }
 
     @Test func aRejectedCallKeepsItsWorkerCode() async throws {

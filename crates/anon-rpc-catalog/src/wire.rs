@@ -499,7 +499,7 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "fields",
-                doc: "The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its `requestInit`; none when absent.",
+                doc: "The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered to a worker bundle as members of its `requestInit`; none when absent.",
                 ty: Ty::Named("AnonRpcValue"),
                 presence: Presence::Optional,
             },

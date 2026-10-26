@@ -50,9 +50,11 @@ public struct AnonRpcRequest: Sendable {
     /// The header fields in order, with repeats kept apart.
     public var headers: [(name: String, value: String)]
     public var body: Body?
-    /// Worker-defined fields (SPEC §9.3), delivered to a worker bundle as
-    /// members of its `requestInit`. A name the Fetch standard's `RequestInit`
-    /// defines is left out.
+    /// Forwarded entries (SPEC §9.1), delivered to a worker bundle as members
+    /// of its `requestInit`, such as `anonOptions` (§9.3), whose
+    /// `isolationKey` asks that calls under different keys not be linkable. A
+    /// name §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`)
+    /// fails the request with `unsupported`.
     public var fields: [(name: String, value: AnonRpcValue)]
 
     /// A request body.

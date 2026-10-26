@@ -22,7 +22,7 @@ import {
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g";
-import { workerFields } from "./worker-fields";
+import { copyForwardedEntries, copyPlainValue, type AnonFetch } from "./plain-values";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
 
@@ -32,8 +32,9 @@ export type RpcProvider = {
 };
 
 /**
- * A worker config: `null`, booleans, finite numbers, strings,
- * `Uint8Array`s, arrays, and plain objects of these.
+ * A plain value (SPEC §9.4), as a worker config and a forwarded fetch-init
+ * entry take it: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`.
+ * Anything else makes the constructor, or the `fetch`, throw a `TypeError`.
  */
 export type Value = AnonRpcValue;
 
@@ -100,7 +101,7 @@ export function startParts(start: WorkerStart): [WireWorkerStart, string | null,
   if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
   if ("bundle" in start) {
     const init = start.init ?? {};
-    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
+    wire.bundle = { config: copyPlainValue(init.config, "config"), storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
     bundle = encodeBase64(start.bundle);
   }
   if ("specifier" in start) {
@@ -109,7 +110,7 @@ export function startParts(start: WorkerStart): [WireWorkerStart, string | null,
     if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
     wire.specifier = {
       address: init.address,
-      config: init.config,
+      config: copyPlainValue(init.config, "config"),
       specifier_chain_id: init.specifierChainId,
       expected_worker_hash: init.expectedWorkerHash,
       storage_dir: init.storageDir,
@@ -228,9 +229,9 @@ export async function fetchThrough(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  // Read before anything is awaited, as fetch reads init; a Request carries
-  // no worker-defined fields (§9.3).
-  const fields = workerFields(init);
+  // Copied before anything is awaited (§9.1); a Request carries no forwarded
+  // entries, only init does, and one that is not plain rejects the fetch.
+  const fields = copyForwardedEntries(init);
   const request = new Request(input as RequestInfo, init);
   const signal = init?.signal ?? request.signal;
   if (signal?.aborted) throw abortReason(signal);
@@ -277,7 +278,7 @@ function adopt(create: (id: number) => string | null): AnonRpcWorker {
 export class AnonRpcWorker {
   ready: Promise<void>;
   /** A standard `fetch`, bound so that it works as a free function. */
-  fetch: typeof fetch;
+  fetch: AnonFetch;
 
   #id = nextId++;
 
@@ -320,7 +321,7 @@ export class AnonRpcWorker {
     this.fetch = this.#fetch.bind(this);
   }
 
-  #fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  #fetch(input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     return fetchThrough(this.#id, input, init);
   }
 

@@ -695,8 +695,8 @@ extension PoolGroup {
     public var headers: [(name: String, value: String)]?
     /// The redirect mode; `follow` when absent.
     public var redirect: Redirect?
-    /// The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
-    /// `requestInit`; none when absent.
+    /// The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map
+    /// delivered to a worker bundle as members of its `requestInit`; none when absent.
     public var fields: AnonRpcValue?
 
     public init(method: String? = nil, url: String, headers: [(name: String, value: String)]? = nil, redirect: Redirect? = nil, fields: AnonRpcValue? = nil) {

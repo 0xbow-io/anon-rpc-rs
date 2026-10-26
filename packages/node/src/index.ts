@@ -23,9 +23,10 @@ import {
   type LogEntry,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g.js";
-import { workerFields } from "./worker-fields.js";
+import { copyForwardedEntries, copyPlainValue, type AnonFetch } from "./plain-values.js";
 
 export { ErrorCode } from "./error-code.g.js";
+export type { AnonFetch, AnonOptions, PlainValue } from "./plain-values.js";
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g.js";
 
 /** The platforms with a native add-on, as napi-rs names them. */
@@ -61,8 +62,9 @@ export type RpcProvider = {
 };
 
 /**
- * A worker config: `null`, booleans, finite numbers, strings,
- * `Uint8Array`s, arrays, and plain objects of these.
+ * A plain value (SPEC §9.4), as a worker config and a forwarded fetch-init
+ * entry take it: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`.
+ * Anything else makes the constructor, or the `fetch`, throw a `TypeError`.
  */
 export type Value = AnonRpcValue;
 
@@ -201,9 +203,9 @@ async function fetchThrough(
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> {
-  // Read before anything is awaited, as fetch reads init; a Request carries
-  // no worker-defined fields (§9.3).
-  const fields = workerFields(init);
+  // Copied before anything is awaited (§9.1); a Request carries no forwarded
+  // entries, only init does, and one that is not plain rejects the fetch.
+  const fields = copyForwardedEntries(init);
   // A stream body, or a `Request` input's body (which is only exposed as a
   // stream), streams; any other body is buffered so a redirect can resend it.
   const streamed =
@@ -250,7 +252,7 @@ function adopt(worker: Binding.NativeWorker): AnonRpcWorker {
 export class AnonRpcWorker {
   ready: Promise<void>;
   /** A standard `fetch`, bound so that it works as a free function. */
-  fetch: typeof fetch;
+  fetch: AnonFetch;
 
   #native: Binding.NativeWorker;
 
@@ -285,7 +287,7 @@ export class AnonRpcWorker {
     this.fetch = this.#fetch.bind(this);
   }
 
-  #fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  #fetch(input: string | URL | Request, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     return fetchThrough(this.#native, input, init);
   }
 
@@ -331,7 +333,7 @@ function startParts(
   if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
   if ("bundle" in start) {
     const init = start.init ?? {};
-    wire.bundle = { config: init.config, storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
+    wire.bundle = { config: copyPlainValue(init.config, "config"), storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
     bundle = Buffer.from(start.bundle);
   }
   if ("specifier" in start) {
@@ -340,7 +342,7 @@ function startParts(
     if (!rpcProvider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
     wire.specifier = {
       address: init.address,
-      config: init.config,
+      config: copyPlainValue(init.config, "config"),
       specifier_chain_id: init.specifierChainId,
       expected_worker_hash: init.expectedWorkerHash,
       storage_dir: init.storageDir,
@@ -371,7 +373,7 @@ export type ReplacingWorkerOptions = {
  */
 export class ReplacingWorker {
   /** A standard `fetch`, bound so that it works as a free function. */
-  readonly fetch: typeof fetch;
+  readonly fetch: AnonFetch;
 
   #native: Binding.NativeWorker;
 
@@ -411,7 +413,7 @@ export type WorkerPoolOptions = ReplacingWorkerOptions & {
 /** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
 export type WorkerGroup = {
   /** A standard `fetch`, bound so that it works as a free function. */
-  readonly fetch: typeof fetch;
+  readonly fetch: AnonFetch;
   /** Start the group's worker without a call, and settle when it is ready. */
   ready(): Promise<void>;
   /** Close the group's worker and free its place; later calls fail with code `closed`. */

@@ -49,12 +49,12 @@ test("a pool gives each key one group and closes them all", async (t) => {
   assert.throws(() => pool.group("b"), isCode(ErrorCode.closed));
 });
 
-test("a pool group passes worker-defined fields to its worker", async (t) => {
+test("a pool group passes forwarded entries to its worker", async (t) => {
   const echo = `(async () => {
     anonRpcWorker.signalReady();
     for (;;) {
       const call = await anonRpcWorker.acceptCall();
-      call.respond({ status: 200, headers: [], body: new TextEncoder().encode(String(call.requestInit.isolationKey)) });
+      call.respond({ status: 200, headers: [], body: new TextEncoder().encode(String(call.requestInit.anonOptions.isolationKey)) });
     }
   })();`;
   const pool = new WorkerPool({
@@ -62,7 +62,7 @@ test("a pool group passes worker-defined fields to its worker", async (t) => {
     maxWorkers: 1,
   });
   t.after(() => pool.close());
-  const response = await pool.group("a").fetch("http://x.invalid/", { isolationKey: "account-1" } as RequestInit);
+  const response = await pool.group("a").fetch("http://x.invalid/", { anonOptions: { isolationKey: "account-1" } });
   assert.equal(await response.text(), "account-1");
 });
 

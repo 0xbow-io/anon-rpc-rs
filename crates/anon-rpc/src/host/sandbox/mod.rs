@@ -62,7 +62,7 @@ pub(crate) struct Call {
     pub(crate) method: String,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) redirect: Option<Redirect>,
-    /// Worker-defined fields (§9.3), delivered beneath the §9.1 members.
+    /// Forwarded entries (§9.1), delivered beside the members §9.1 models.
     pub(crate) fields: Vec<(String, Value)>,
     pub(crate) body: Option<Body>,
     pub(crate) respond: oneshot::Sender<Result<Response<Body>, Error>>,

@@ -97,14 +97,30 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
   expect(await result.text()).toBe("ok");
 });
 
-test("worker-defined fields cross in the head, tagged, and Fetch members and functions do not", async () => {
+test("forwarded entries cross in the head, tagged, and one that is not plain rejects the fetch", async () => {
   const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
-  const init = { mode: "cors", isolationKey: "account-1", bytes: new Uint8Array([1]), fn: () => 1 } as RequestInit;
+  const init = {
+    mode: "cors",
+    anonOptions: { isolationKey: "account-1" },
+    bytes: new Uint8Array([1]),
+    missing: undefined,
+    zero: -0,
+  } as RequestInit;
   worker.fetch("https://rpc.example/", init);
   worker.fetch(new Request("https://rpc.example/"));
+  await expect(worker.fetch("https://rpc.example/", { fn: () => 1 } as RequestInit)).rejects.toBeInstanceOf(TypeError);
   await tick();
   const heads = mockNative.callsOf("fetch").map(([, , head]) => JSON.parse(head as string));
-  expect(heads[0].fields).toEqual({ map: [["isolationKey", "account-1"], ["bytes", { bytes: "AQ==" }]] });
+  expect(heads).toHaveLength(2);
+  expect(heads[0].fields).toEqual({
+    map: [
+      ["mode", "cors"],
+      ["anonOptions", { map: [["isolationKey", "account-1"]] }],
+      ["bytes", { bytes: "AQ==" }],
+      ["missing", { undefined: true }],
+      ["zero", { number: "-0" }],
+    ],
+  });
   expect(heads[1].fields).toBeUndefined();
 });
 
@@ -258,11 +274,9 @@ test("the address constructor refuses what its document cannot carry before any 
   expect(mockNative.callsOf("createFromAddress")).toEqual([]);
 });
 
-test("an unsupported config throws RpcError", () => {
-  for (const config of [{ at: new Date() }]) {
-    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(
-      expect.objectContaining({ code: ErrorCode.unsupported }),
-    );
+test("a config that is not a plain value throws a TypeError", () => {
+  for (const config of [{ at: new Date() }, [() => 1]]) {
+    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(TypeError);
   }
 });
 

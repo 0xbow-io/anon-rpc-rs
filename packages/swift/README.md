@@ -76,7 +76,7 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 - `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
 - An `httpBodyStream` is read once, as it is sent, so it cannot be sent again: a redirect other than 303 fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
 - Redirects follow the Fetch standard. Pass `redirect: .manual` or `.error` to change the default, `.follow`.
-- `AnonRpcRequest.fields` are worker-defined fields (SPEC §9.3): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `isolationKey`, a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
 

@@ -606,8 +606,8 @@ data class RequestHead(
     /** The redirect mode; `follow` when absent. */
     val redirect: Redirect? = null,
     /**
-     * The worker-defined fields (SPEC §9.3), a map delivered to a worker bundle as members of its
-     * `requestInit`; none when absent.
+     * The forwarded fetch-init entries (SPEC §9.1), such as `anonOptions` (§9.3), a map delivered
+     * to a worker bundle as members of its `requestInit`; none when absent.
      */
     val fields: AnonRpcValue? = null,
 ) {
