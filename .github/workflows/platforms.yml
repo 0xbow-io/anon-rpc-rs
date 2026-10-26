@@ -267,7 +267,7 @@ jobs:
 
       - run: npm --prefix impl ci
 
-      - run: npm --prefix impl/browser-harness run build
+      - run: npm --prefix impl run build -w harness-core -w browser-harness
 
       - run: npm --prefix packages/react-native ci
 
@@ -397,7 +397,7 @@ jobs:
 
       - run: npm --prefix impl ci
 
-      - run: npm --prefix impl/browser-harness run build
+      - run: npm --prefix impl run build -w harness-core -w browser-harness
 
       - run: npm --prefix packages/react-native ci
 

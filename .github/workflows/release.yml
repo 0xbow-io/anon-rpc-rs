@@ -297,8 +297,9 @@ jobs:
           name: flutter-android
           path: flutter-native
 
-  # The two harnesses and the React Native package, which depends on the
-  # browser harness by name and version.
+  # The two harnesses, the harness-core package both depend on, and the
+  # React Native package, which depends on the browser harness by name and
+  # version.
   javascript:
     needs: [apple, android]
     runs-on: ubuntu-latest
@@ -314,11 +315,11 @@ jobs:
 
       - run: npm --prefix impl ci
 
-      - run: npm --prefix impl run build -w browser-harness -w browser-extension-harness
+      - run: npm --prefix impl run build -w harness-core -w browser-harness -w browser-extension-harness
 
       - run: |
           mkdir dist
-          npm pack ./impl/browser-harness ./impl/browser-extension-harness --pack-destination dist
+          npm pack ./impl/harness-core ./impl/browser-harness ./impl/browser-extension-harness --pack-destination dist
 
       - uses: actions/download-artifact@v8.0.1
         with:
@@ -397,6 +398,7 @@ jobs:
           assets=(
             "0xbow-anon-rpc-rs-node-$node.tgz"
             "0xbow-anon-rpc-rs-react-native-$(npm_version packages/react-native).tgz"
+            "0xbow-anon-rpc-rs-harness-core-$(npm_version impl/harness-core).tgz"
             "0xbow-anon-rpc-rs-browser-harness-$(npm_version impl/browser-harness).tgz"
             "0xbow-anon-rpc-rs-browser-extension-harness-$(npm_version impl/browser-extension-harness).tgz"
             "anon-rpc-rs-swift-$workspace.zip"
