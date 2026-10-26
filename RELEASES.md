@@ -129,6 +129,8 @@ options in place of 0.3.5's worker-defined fields.
 
 - **Changed (Node): the package runs on Node 22.13 or later;** it
   required Node 24.
+- **Fixed (React Native): the package type-checks against React Native
+  0.88,** whose `NativeEventEmitter` types its listeners.
 
 ### Swift (`AnonRpc`), Kotlin (`io.0xbow:anon-rpc-rs`) and Flutter (`anon_rpc_rs`)
 

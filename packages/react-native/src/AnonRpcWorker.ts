@@ -91,7 +91,7 @@ function onProviderRequest(listener: (request: ProviderRequest) => void): EventS
   if (typeof native.onProviderRequest === "function") return native.onProviderRequest(listener);
   type EmitterModule = ConstructorParameters<typeof NativeEventEmitter>[0];
   const emitter = new NativeEventEmitter(Platform.OS === "ios" ? (native as unknown as EmitterModule) : undefined);
-  return emitter.addListener("onProviderRequest", listener);
+  return emitter.addListener("onProviderRequest", (request) => listener(request as ProviderRequest));
 }
 
 /** Answer the native provider requests with each worker's JavaScript provider. */
