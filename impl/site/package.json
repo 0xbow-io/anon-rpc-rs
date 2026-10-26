@@ -15,11 +15,11 @@
     "@noble/hashes": "^2.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vocs": "^2.10.0",
-    "waku": "1.0.0-rc.1"
+    "vocs": "^2.11.1",
+    "waku": "1.0.0-rc.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^6.1.1",
+    "@vitejs/plugin-react": "^6.1.2",
     "github-slugger": "^2.0.0",
     "json5": "^2.2.3",
     "mdast-util-from-markdown": "^2.0.3",

@@ -344,10 +344,10 @@ streams and for streamed request and response bodies, cross the sandbox
 boundary as messages rather than as transferred streams, so browsers that
 cannot transfer a stream (Safari before 27) run every worker.
 
-Tested with Chromium 153, Firefox 155 and WebKit 26.6 (Playwright), Safari
-27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym, Nox and
-tor-js boot and carry calls in each. Older versions down to the floor are not
-tested.
+Tested with Chromium 156, Firefox 157 and WebKit 27.2 (Playwright 1.64),
+Safari 27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym,
+Nox and tor-js boot and carry calls in each. Older versions down to the floor
+are not tested.
 
 ## Notes
 

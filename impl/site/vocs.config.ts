@@ -28,6 +28,39 @@ export default defineConfig({
     };
   },
   checkDeadlinks: true,
+  // The Markdown copies of pages (`/<page>.md`, llms.txt, llms-full.txt)
+  // render these components as text, and a component without a rendering
+  // fails the build.
+  markdown: {
+    output: {
+      validation: "fail",
+      components: [
+        {
+          module: "vocs",
+          export: "Link",
+          render: ({ to }, { renderChildren }) => [{ type: "link", url: String(to), children: renderChildren() as never }],
+        },
+        {
+          module: "./src/demo/Demo.client",
+          export: "Demo",
+          render: () => [
+            {
+              type: "paragraph",
+              children: [
+                { type: "text", value: "The demo is interactive and runs in a browser: open " },
+                {
+                  type: "link",
+                  url: "https://0xbow-io.github.io/anon-rpc-rs/demo/",
+                  children: [{ type: "text", value: "the live demo" }],
+                },
+                { type: "text", value: "." },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  },
   ogImageUrl: `${SITE}/og.png`,
   editLink: {
     // Vocs sends this function to the browser as source text, so it cannot
