@@ -33,8 +33,8 @@ jest.mock("../src/NativeAnonRpc", () => ({
     poolGroup: (...args: unknown[]) => mockNative.record("poolGroup", ...args),
     closePool: (...args: unknown[]) => mockNative.record("closePool", ...args),
     ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
-    fetch: (workerId: number, callId: number, head: string, body: string | null) => {
-      mockNative.record("fetch", workerId, callId, head, body);
+    fetch: (workerId: number, callId: number, request: string) => {
+      mockNative.record("fetch", workerId, callId, request);
       return mockNative.hold(callId);
     },
     acceptLog: (workerId: number, callId: number) => {
@@ -78,14 +78,15 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     body: "hi",
   });
   await tick();
-  const [workerId, callId, head, body] = mockNative.callsOf("fetch")[0]!;
-  expect(JSON.parse(head as string)).toEqual({
-    method: "POST",
-    url: "https://rpc.example/",
-    headers: [["content-type", "application/json"]],
-    redirect: "follow",
+  const [workerId, callId, request] = mockNative.callsOf("fetch")[0]!;
+  expect(JSON.parse(request as string)).toEqual({
+    head: {
+      method: "POST",
+      url: "https://rpc.example/",
+      headers: [["content-type", "application/json"]],
+    },
+    body: "aGk=",
   });
-  expect(body).toBe("aGk=");
   expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", '{"allow_private_networks":true}']);
   mockNative.pending.get(callId as number)!.resolve(
     JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
@@ -110,7 +111,7 @@ test("forwarded entries cross in the head, tagged, and one that is not plain rej
   worker.fetch(new Request("https://rpc.example/"));
   await expect(worker.fetch("https://rpc.example/", { fn: () => 1 } as RequestInit)).rejects.toBeInstanceOf(TypeError);
   await tick();
-  const heads = mockNative.callsOf("fetch").map(([, , head]) => JSON.parse(head as string));
+  const heads = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).head);
   expect(heads).toHaveLength(2);
   expect(heads[0].fields).toEqual({
     map: [
@@ -137,7 +138,8 @@ test("string and byte bodies cross without reading the Request", async () => {
   bytes.fill(120);
   worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }));
   await tick();
-  expect(mockNative.callsOf("fetch").map(([, , , body]) => body)).toEqual([null, "aGk=", "aGk=", "AGhp", "aGk="]);
+  const bodies = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).body);
+  expect(bodies).toEqual([undefined, "aGk=", "aGk=", "AGhp", "aGk="]);
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
 });

@@ -7,17 +7,13 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import anonrpc.AnonRpcException
-import anonrpc.AnonRpcRequest
 import anonrpc.AnonRpcWireApi
 import anonrpc.AnonRpcWorker
-import anonrpc.BufferedResponse
 import anonrpc.Failure
 import anonrpc.PoolGroup
 import anonrpc.PoolInit
 import anonrpc.ProviderResponse
-import anonrpc.Redirect
 import anonrpc.ReplacingInit
-import anonrpc.RequestHead
 import anonrpc.RpcProvider
 import anonrpc.SpecifierInit
 import anonrpc.TorConfig
@@ -132,7 +128,14 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         )
     }
 
-    private fun bundle(base64: String?) = base64?.let { Base64.decode(it, Base64.DEFAULT) }
+    /** Bundle bytes from base64, refused as the iOS module refuses them. */
+    private fun bundle(base64: String?) = base64?.let {
+        try {
+            Base64.decode(it, Base64.DEFAULT)
+        } catch (_: IllegalArgumentException) {
+            throw AnonRpcException(ErrorCode.UNSUPPORTED, "the bundle is not base64")
+        }
+    }
 
     override fun createTor(workerId: Double, initJson: String): String? =
         create(workerId) {
@@ -189,26 +192,11 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         }
     }
 
-    override fun fetch(workerId: Double, callId: Double, headJson: String, bodyBase64: String?, promise: Promise) {
+    /** The library decodes and validates [requestJson], a `BufferedRequest`, and resolves with a `BufferedResponse`. */
+    override fun fetch(workerId: Double, callId: Double, requestJson: String, promise: Promise) {
         try {
             val worker = worker(workerId)
-            val head = RequestHead.fromWire(headJson.toByteArray())
-            val request = AnonRpcRequest(
-                url = head.url,
-                method = head.method ?: "GET",
-                headers = head.headers.orEmpty(),
-                body = bodyBase64?.let { AnonRpcRequest.Body.Bytes(Base64.decode(it, Base64.DEFAULT)) },
-            )
-            call(callId.toInt(), promise) {
-                worker.fetch(request, head.redirect ?: Redirect.FOLLOW).use { response ->
-                    BufferedResponse(
-                        status = response.status,
-                        headers = response.headers,
-                        url = response.url,
-                        body = Base64.encodeToString(response.body.bytes(), Base64.NO_WRAP),
-                    ).toWire().decodeToString()
-                }
-            }
+            call(callId.toInt(), promise) { worker.fetchBuffered(requestJson) }
         } catch (error: Throwable) {
             promise.fail(error)
         }

@@ -469,6 +469,30 @@ class ResponseHead {
   };
 }
 
+/// A whole request, as the React Native module hands it over from JavaScript.
+class BufferedRequest {
+  const BufferedRequest({required this.head, this.body});
+
+  /// The request without its body.
+  final RequestHead head;
+
+  /// The whole body, in base64; none when absent.
+  final String? body;
+
+  factory BufferedRequest.fromJson(Object? json) {
+    final o = _object(json, 'BufferedRequest', const {'head', 'body'});
+    return BufferedRequest(
+      head: RequestHead.fromJson(_required(o, 'head', 'BufferedRequest')),
+      body: o['body'] == null ? null : _string(o['body'], 'BufferedRequest'),
+    );
+  }
+
+  Object? toJson() => {
+    'head': head.toJson(),
+    'body': ?body,
+  };
+}
+
 /// A whole response, as the React Native module hands it to JavaScript.
 class BufferedResponse {
   const BufferedResponse({required this.status, required this.headers, required this.url, required this.body});
@@ -745,6 +769,7 @@ Object? roundTrip(String name, Object? json) => switch (name) {
   'PoolGroup' => PoolGroup.fromJson(json).toJson(),
   'RequestHead' => RequestHead.fromJson(json).toJson(),
   'ResponseHead' => ResponseHead.fromJson(json).toJson(),
+  'BufferedRequest' => BufferedRequest.fromJson(json).toJson(),
   'BufferedResponse' => BufferedResponse.fromJson(json).toJson(),
   'ProviderRequest' => ProviderRequest.fromJson(json).toJson(),
   'ProviderResponse' => ProviderResponse.fromJson(json).toJson(),

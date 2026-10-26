@@ -19,6 +19,8 @@ pub(crate) enum Done {
     Ready,
     Log(LogEntry),
     Response(Response<Body>),
+    /// A response with the whole of its body.
+    Buffered(http::response::Parts, Bytes),
     ProviderRequest {
         id: u64,
         method: String,

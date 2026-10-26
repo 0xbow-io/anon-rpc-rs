@@ -9,10 +9,10 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
-    BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup, PoolInit,
-    ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg, log_arg_json, value,
-    value_json,
+    BufferedRequest, BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup,
+    PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
+    ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg,
+    log_arg_json, value, value_json,
 };
 
 /// Captures the field or variant names a derived `Deserialize` declares.
@@ -73,6 +73,7 @@ fn serde_names(name: &str) -> Option<Vec<&'static str>> {
         "PoolGroup" => names::<PoolGroup>(),
         "RequestHead" => names::<RequestHead>(),
         "ResponseHead" => names::<ResponseHead>(),
+        "BufferedRequest" => names::<BufferedRequest>(),
         "BufferedResponse" => names::<BufferedResponse>(),
         "ProviderRequest" => names::<ProviderRequest>(),
         "ProviderResponse" => names::<ProviderResponse>(),
@@ -221,6 +222,7 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
             Ok(serde_json::to_value(&head).unwrap())
         }
         "ResponseHead" => serde_round_trip::<ResponseHead>(json),
+        "BufferedRequest" => serde_round_trip::<BufferedRequest>(json),
         "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
         "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
         "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
@@ -362,4 +364,29 @@ fn fetch_methods_are_normalized_and_forbidden_ones_refused() {
             "{forbidden}"
         );
     }
+}
+
+#[test]
+fn a_buffered_request_decodes_its_body_and_keeps_its_fields() {
+    let buffered: BufferedRequest = serde_json::from_value(serde_json::json!({
+        "head": {"method": "post", "url": "https://rpc.example/", "fields": {"map": [["k", "v"]]}},
+        "body": "e30=",
+    }))
+    .unwrap();
+    let request = buffered.request().unwrap();
+    assert_eq!(request.method(), http::Method::POST);
+    assert!(
+        request
+            .extensions()
+            .get::<anon_rpc::RequestFields>()
+            .is_some()
+    );
+    let bad: BufferedRequest = serde_json::from_value(
+        serde_json::json!({"head": {"url": "https://rpc.example/"}, "body": "***"}),
+    )
+    .unwrap();
+    assert_eq!(
+        bad.request().unwrap_err().code(),
+        anon_rpc::ErrorCode::Unsupported
+    );
 }

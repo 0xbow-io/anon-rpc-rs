@@ -18,6 +18,7 @@ use anon_rpc::{
     Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, RequestFields,
     ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -467,6 +468,31 @@ impl ResponseHead {
     }
 }
 
+/// A whole request, as the React Native module hands it over from
+/// JavaScript: a head and its body in base64.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferedRequest {
+    pub head: RequestHead,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+impl BufferedRequest {
+    /// The request, its body decoded.
+    pub fn request(self) -> Result<Request<Body>, WireError> {
+        let body = match self.body {
+            None => Body::empty(),
+            Some(encoded) => Body::from(
+                STANDARD
+                    .decode(encoded)
+                    .map_err(|_| WireError::unsupported("the request body is not base64"))?,
+            ),
+        };
+        self.head.request(body)
+    }
+}
+
 /// A whole response, as the React Native module hands it to JavaScript.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -475,6 +501,18 @@ pub struct BufferedResponse {
     pub headers: Vec<(String, String)>,
     pub url: String,
     pub body: String,
+}
+
+impl BufferedResponse {
+    /// The response with `parts` and the whole of its body, `body`.
+    pub fn new(parts: &Parts, body: &[u8]) -> Self {
+        Self {
+            status: parts.status.as_u16(),
+            headers: header_pairs(&parts.headers),
+            url: response_url(parts),
+            body: STANDARD.encode(body),
+        }
+    }
 }
 
 /// The URL a response came from, which every response of a worker carries.

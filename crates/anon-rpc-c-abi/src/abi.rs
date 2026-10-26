@@ -11,6 +11,7 @@ use std::{
 
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _, WorkerPool};
 use anon_rpc_wire::{Starter, WorkerStart};
+use http_body_util::BodyExt as _;
 
 use crate::{
     RUNTIME,
@@ -775,6 +776,47 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
                 writer.attach(operation.clone());
                 out_request_body.write(handles::insert(Object::RequestBody(writer)));
             }
+            start(operation, out_operation)
+        })
+    }
+}
+
+/// Start a fetch whose request and response cross whole, for a host that
+/// cannot stream them, such as the React Native module. `request` is
+/// `request_len` bytes of JSON: `{"head": <head>, "body": base64}`, where
+/// `head` is the head `anon_rpc_worker_fetch` takes and `body` may be absent.
+/// A body that is not base64 fails with `unsupported`.
+///
+/// `*out_operation` receives an operation handle whose result is the whole
+/// response, `{"status": 200, "headers": [[name, value], ...], "url": ...,
+/// "body": base64}`, once its body has arrived. The caller frees the
+/// operation with `anon_rpc_operation_free`, which cancels it if it has not
+/// finished. Safe from any thread.
+///
+/// # Safety
+///
+/// `request` is null or valid for reads of `request_len` bytes;
+/// `out_operation` is valid for writes; `out_error` is null or valid for
+/// writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_worker_fetch_buffered(
+    worker: u64,
+    request: *const u8,
+    request_len: usize,
+    out_operation: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            let worker = handles::get(worker, handles::worker)?;
+            let request = json::buffered_request(input(request, request_len)?)?;
+            require(out_operation)?;
+            let operation = Operation::start(async move {
+                let (parts, body) = worker.fetch(request).await?.into_parts();
+                let body = body.collect().await?.to_bytes();
+                Ok(Done::Buffered(parts, body))
+            });
             start(operation, out_operation)
         })
     }

@@ -410,6 +410,29 @@ AnonRpcStatus anon_rpc_worker_fetch(uint64_t worker,
                                     uint64_t *out_request_body,
                                     struct AnonRpcBuffer *out_error);
 
+// Start a fetch whose request and response cross whole, for a host that
+// cannot stream them, such as the React Native module. `request` is
+// `request_len` bytes of JSON: `{"head": <head>, "body": base64}`, where
+// `head` is the head `anon_rpc_worker_fetch` takes and `body` may be absent.
+// A body that is not base64 fails with `unsupported`.
+//
+// `*out_operation` receives an operation handle whose result is the whole
+// response, `{"status": 200, "headers": [[name, value], ...], "url": ...,
+// "body": base64}`, once its body has arrived. The caller frees the
+// operation with `anon_rpc_operation_free`, which cancels it if it has not
+// finished. Safe from any thread.
+//
+// # Safety
+//
+// `request` is null or valid for reads of `request_len` bytes;
+// `out_operation` is valid for writes; `out_error` is null or valid for
+// writes.
+AnonRpcStatus anon_rpc_worker_fetch_buffered(uint64_t worker,
+                                             const uint8_t *request,
+                                             size_t request_len,
+                                             uint64_t *out_operation,
+                                             struct AnonRpcBuffer *out_error);
+
 // Close the worker: no new fetches are admitted, and in-flight operations
 // and unread bodies fail with `closed`. The handle stays valid, so that
 // retained log entries can still be taken, until `anon_rpc_worker_free`.

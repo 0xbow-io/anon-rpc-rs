@@ -522,6 +522,25 @@ pub const CATALOG: &[Def] = &[
         ],
     }),
     Def::Record(Record {
+        name: "BufferedRequest",
+        doc: "A whole request, as the React Native module hands it over from JavaScript.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "head",
+                doc: "The request without its body.",
+                ty: Ty::Named("RequestHead"),
+                presence: Presence::Required,
+            },
+            Field {
+                name: "body",
+                doc: "The whole body, in base64; none when absent.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+        ],
+    }),
+    Def::Record(Record {
         name: "BufferedResponse",
         doc: "A whole response, as the React Native module hands it to JavaScript.",
         visibility: Visibility::Binding,

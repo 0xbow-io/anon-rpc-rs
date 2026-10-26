@@ -222,6 +222,23 @@ external int anon_rpc_worker_fetch(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_worker_fetch_buffered(
+  int worker,
+  ffi.Pointer<ffi.Uint8> request,
+  int request_len,
+  ffi.Pointer<ffi.Uint64> out_operation,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_worker_close(int worker);
 

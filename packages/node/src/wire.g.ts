@@ -519,6 +519,30 @@ export function encodeResponseHead(value: ResponseHead): unknown {
   return o;
 }
 
+/** A whole request, as the React Native module hands it over from JavaScript. */
+export type BufferedRequest = {
+  /** The request without its body. */
+  head: RequestHead;
+  /** The whole body, in base64; none when absent. */
+  body?: string;
+};
+
+export function decodeBufferedRequest(json: unknown): BufferedRequest {
+  const o = object(json, "BufferedRequest", ["head", "body"]);
+  const value: BufferedRequest = {
+    head: decodeRequestHead(required(o, "head", "BufferedRequest")),
+  };
+  if (o.body != null) value.body = string(o.body, "BufferedRequest");
+  return value;
+}
+
+export function encodeBufferedRequest(value: BufferedRequest): unknown {
+  const o: Record<string, unknown> = {};
+  o.head = encodeRequestHead(value.head);
+  if (value.body !== undefined) o.body = string(value.body, "BufferedRequest");
+  return o;
+}
+
 /** A whole response, as the React Native module hands it to JavaScript. */
 export type BufferedResponse = {
   /** The response status. */
@@ -832,6 +856,8 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeRequestHead(decodeRequestHead(json));
     case "ResponseHead":
       return encodeResponseHead(decodeResponseHead(json));
+    case "BufferedRequest":
+      return encodeBufferedRequest(decodeBufferedRequest(json));
     case "BufferedResponse":
       return encodeBufferedResponse(decodeBufferedResponse(json));
     case "ProviderRequest":

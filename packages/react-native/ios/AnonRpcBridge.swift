@@ -145,28 +145,14 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         }
     }
 
-    @objc public func fetch(_ id: Int, callId: Int, headJson: String, bodyBase64: String?,
+    /// The library decodes and validates `requestJson`, a `BufferedRequest`,
+    /// and resolves with a `BufferedResponse`.
+    @objc public func fetch(_ id: Int, callId: Int, requestJson: String,
                             resolve: @escaping Resolve, reject: @escaping Reject) {
         do {
             let worker = try worker(id)
-            let head = try RequestHead(wire: Data(headJson.utf8))
-            guard let url = URL(string: head.url) else {
-                throw AnonRpcError(code: .unsupported, message: "invalid request URL")
-            }
-            let body = try bodyBase64.map { encoded in
-                guard let data = Data(base64Encoded: encoded) else {
-                    throw AnonRpcError(code: .unsupported, message: "the request body is not base64")
-                }
-                return AnonRpcRequest.Body.bytes(data)
-            }
-            let request = AnonRpcRequest(
-                url: url, method: head.method ?? "GET", headers: head.headers ?? [], body: body)
             call(callId, resolve, reject) {
-                let (data, response) = try await worker.data(for: request, redirect: head.redirect ?? .follow)
-                let buffered = BufferedResponse(
-                    status: UInt16(response.statusCode), headers: response.headerFieldList,
-                    url: response.url?.absoluteString ?? head.url, body: data.base64EncodedString())
-                return String(decoding: try buffered.wire(), as: UTF8.self)
+                String(decoding: try await worker.fetchBuffered(wire: Data(requestJson.utf8)), as: UTF8.self)
             }
         } catch {
             Self.fail(error, reject)

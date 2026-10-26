@@ -42,15 +42,12 @@ export interface Spec extends TurboModule {
   closePool(poolId: number): string | null;
   ready(workerId: number): Promise<void>;
   /**
-   * Resolves with `{"status", "headers", "url", "body"}` JSON, the body as
-   * base64, once the whole body has arrived.
+   * Sends `BufferedRequest` JSON, `{"head", "body"}` with the body as base64,
+   * which the library validates and decodes. Resolves with `BufferedResponse`
+   * JSON, `{"status", "headers", "url", "body"}`, once the whole body has
+   * arrived.
    */
-  fetch(
-    workerId: number,
-    callId: number,
-    headJson: string,
-    bodyBase64: string | null,
-  ): Promise<string>;
+  fetch(workerId: number, callId: number, requestJson: string): Promise<string>;
   /** Resolves with `{"level", "args"}` JSON, args tagged as in the C ABI. */
   acceptLog(workerId: number, callId: number): Promise<string>;
   /** Cancel a pending `fetch` or `acceptLog`, which then rejects with `cancelled`. */

@@ -271,6 +271,21 @@ class AnonRpcWorker internal constructor(
     }
 
     /**
+     * A fetch whose request and response cross whole, as wire JSON: [request]
+     * is a `BufferedRequest`, and the result a `BufferedResponse` with its
+     * body in base64. For a host that cannot stream, such as the React Native
+     * module; the library validates and decodes the request.
+     */
+    @AnonRpcWireApi
+    suspend fun fetchBuffered(request: String): String {
+        val error = arrayOfNulls<ByteArray>(1)
+        val json = runOperation { out ->
+            Native.workerFetchBuffered(handle, request.toByteArray(), out, error).also { checkStatus(it, error) }
+        }
+        return json.decodeToString()
+    }
+
+    /**
      * The next log entry, waiting for one if none is retained. Cancelling the
      * coroutine consumes no entry. After the worker fails or closes, retained
      * entries are still delivered; then this throws.

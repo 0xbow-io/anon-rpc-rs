@@ -687,6 +687,38 @@ fun ResponseHead.Companion.fromWire(bytes: ByteArray): ResponseHead = fromJson(W
 @AnonRpcWireApi
 fun ResponseHead.toWire(): ByteArray = Wire.render(toJson())
 
+/** A whole request, as the React Native module hands it over from JavaScript. */
+@AnonRpcWireApi
+data class BufferedRequest(
+    /** The request without its body. */
+    val head: RequestHead,
+    /** The whole body, in base64; none when absent. */
+    val body: String? = null,
+) {
+    companion object
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
+    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body"))
+    return BufferedRequest(
+        head = RequestHead.fromJson(Wire.required(o, "head", "BufferedRequest")),
+        body = Wire.present(o, "body")?.let { Wire.string(it, "BufferedRequest") },
+    )
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.toJson(): JSONObject = JSONObject().also { o ->
+    o.put("head", head.toJson())
+    body?.let { o.put("body", it) }
+}
+
+@AnonRpcWireApi
+fun BufferedRequest.Companion.fromWire(bytes: ByteArray): BufferedRequest = fromJson(Wire.parse(bytes, "BufferedRequest"))
+
+@AnonRpcWireApi
+fun BufferedRequest.toWire(): ByteArray = Wire.render(toJson())
+
 /** A whole response, as the React Native module hands it to JavaScript. */
 @AnonRpcWireApi
 data class BufferedResponse(
@@ -1026,6 +1058,7 @@ internal fun Wire.roundTrip(name: String, json: Any?): Any = when (name) {
     "PoolGroup" -> PoolGroup.fromJson(json).toJson()
     "RequestHead" -> RequestHead.fromJson(json).toJson()
     "ResponseHead" -> ResponseHead.fromJson(json).toJson()
+    "BufferedRequest" -> BufferedRequest.fromJson(json).toJson()
     "BufferedResponse" -> BufferedResponse.fromJson(json).toJson()
     "ProviderRequest" -> ProviderRequest.fromJson(json).toJson()
     "ProviderResponse" -> ProviderResponse.fromJson(json).toJson()

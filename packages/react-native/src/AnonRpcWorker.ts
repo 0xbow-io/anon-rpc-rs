@@ -12,7 +12,7 @@ import {
   decodeLogEntry,
   encodeBase64,
   encodeProviderResponse,
-  encodeRequestHead,
+  encodeBufferedRequest,
   encodeSpecifierInit,
   encodeTorInit,
   encodeWorkerSettings,
@@ -236,24 +236,21 @@ export async function fetchThrough(
   const signal = init?.signal ?? request.signal;
   if (signal?.aborted) throw abortReason(signal);
   const body = await requestBody(input, init, request);
-  const head = JSON.stringify(
-    encodeRequestHead({
-      method: request.method,
-      url: request.url,
-      headers: [...(request.headers as unknown as Iterable<[string, string]>)],
-      redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined) ?? "follow",
-      fields,
+  const buffered = JSON.stringify(
+    encodeBufferedRequest({
+      head: {
+        method: request.method,
+        url: request.url,
+        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+        redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined),
+        fields,
+      },
+      body: body ? encodeBase64(body) : undefined,
     }),
   );
   const callId = nextId++;
   const response = decodeBufferedResponse(
-    JSON.parse(
-      await cancellable(
-        callId,
-        signal,
-        native.fetch(id, callId, head, body && body.byteLength > 0 ? encodeBase64(body) : null),
-      ),
-    ),
+    JSON.parse(await cancellable(callId, signal, native.fetch(id, callId, buffered))),
   );
   const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
   const { url } = response;

@@ -119,15 +119,13 @@ RCT_EXPORT_METHOD(ready:(double)workerId resolve:(RCTPromiseResolveBlock)resolve
 
 RCT_EXPORT_METHOD(fetch:(double)workerId
         callId:(double)callId
-      headJson:(NSString *)headJson
-    bodyBase64:(NSString *)bodyBase64
+   requestJson:(NSString *)requestJson
        resolve:(RCTPromiseResolveBlock)resolve
         reject:(RCTPromiseRejectBlock)reject)
 {
   [_bridge fetch:(NSInteger)workerId
           callId:(NSInteger)callId
-        headJson:headJson
-      bodyBase64:bodyBase64
+     requestJson:requestJson
          resolve:Resolver(resolve)
           reject:Rejecter(reject)];
 }

@@ -798,6 +798,45 @@ extension ResponseHead {
     }
 }
 
+/// A whole request, as the React Native module hands it over from JavaScript.
+@_spi(AnonRpcWire) public struct BufferedRequest: Sendable {
+    /// The request without its body.
+    public var head: RequestHead
+    /// The whole body, in base64; none when absent.
+    public var body: String?
+
+    public init(head: RequestHead, body: String? = nil) {
+        self.head = head
+        self.body = body
+    }
+}
+
+extension BufferedRequest {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "BufferedRequest", fields: ["head", "body"])
+        guard let head = Wire.present(object["head"]) else { throw Wire.invalid("BufferedRequest") }
+        self.head = try RequestHead(json: head)
+        self.body = try Wire.present(object["body"]).map { try Wire.string($0, "BufferedRequest") }
+    }
+
+    @_spi(AnonRpcWire) public func json() -> Any {
+        var object: [String: Any] = [:]
+        object["head"] = head.json()
+        if let body {
+            object["body"] = body
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "BufferedRequest"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
 /// A whole response, as the React Native module hands it to JavaScript.
 @_spi(AnonRpcWire) public struct BufferedResponse: Sendable {
     /// The response status.
@@ -1181,6 +1220,7 @@ extension Wire {
         case "PoolGroup": return try PoolGroup(json: json).json()
         case "RequestHead": return try RequestHead(json: json).json()
         case "ResponseHead": return try ResponseHead(json: json).json()
+        case "BufferedRequest": return try BufferedRequest(json: json).json()
         case "BufferedResponse": return try BufferedResponse(json: json).json()
         case "ProviderRequest": return try ProviderRequest(json: json).json()
         case "ProviderResponse": return try ProviderResponse(json: json).json()

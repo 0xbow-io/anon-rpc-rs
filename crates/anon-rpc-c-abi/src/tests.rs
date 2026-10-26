@@ -762,6 +762,57 @@ fn a_provider_answer_that_does_not_parse_fails_the_read() {
 
 /// A JSON-RPC endpoint for one request: reads the request's body, then
 /// answers 200 with `reply`.
+fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
+    let (mut operation, mut error) = (0, empty());
+    let status = unsafe {
+        anon_rpc_worker_fetch_buffered(
+            worker,
+            request.as_ptr(),
+            request.len(),
+            &mut operation,
+            &mut error,
+        )
+    };
+    if status != ANON_RPC_STATUS_OK {
+        return (status, json(error));
+    }
+    let outcome = promptly(move || wait(operation));
+    anon_rpc_operation_free(operation);
+    outcome
+}
+
+#[test]
+fn a_buffered_fetch_crosses_whole_with_its_forwarded_entries() {
+    let bundle = r#"
+(async () => {
+  anonRpcWorker.signalReady();
+  const call = await anonRpcWorker.acceptCall();
+  const init = call.requestInit;
+  const seen = [init.method, init.anonOptions.isolationKey, [...init.body].join()];
+  const ok = JSON.stringify(seen) === JSON.stringify(["POST", "account-1", "1,2"]);
+  call.respond({ status: 201, headers: [["x-a", "1"]], body: new TextEncoder().encode(ok ? "ok" : JSON.stringify(seen)) });
+})();
+"#;
+    let init = format!(r#"{{"storage_dir":{:?}}}"#, storage_dir());
+    let (status, worker, error) = from_bundle(bundle, &init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let request = r#"{"head": {"method": "post", "url": "http://x.invalid/", "fields": {"map": [["anonOptions", {"map": [["isolationKey", "account-1"]]}]]}}, "body": "AQI="}"#;
+    let (status, response) = fetch_buffered(worker, request);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{response}");
+    assert_eq!(response["status"], 201);
+    assert_eq!(response["url"], "http://x.invalid/");
+    assert_eq!(response["headers"], serde_json::json!([["x-a", "1"]]));
+    // "ok": the worker saw the normalized method, the key and the bytes.
+    assert_eq!(response["body"], "b2s=");
+    let (status, error) = fetch_buffered(
+        worker,
+        r#"{"head": {"url": "http://x.invalid/"}, "body": "***"}"#,
+    );
+    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
+    assert_eq!(error["message"], "the request body is not base64");
+    anon_rpc_worker_free(worker);
+}
+
 fn json_rpc(reply: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

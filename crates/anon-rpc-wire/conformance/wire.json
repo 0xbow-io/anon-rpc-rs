@@ -213,6 +213,17 @@
         { "name": "unknown field", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": 1, "ok": true } }
       ]
     },
+    "BufferedRequest": {
+      "valid": [
+        { "name": "head and body", "json": { "head": { "method": "POST", "url": "https://rpc.example/", "fields": { "map": [["anonOptions", { "map": [["isolationKey", "account-1"]] }]] } }, "body": "e30=" } },
+        { "name": "no body", "json": { "head": { "url": "https://rpc.example/" } } }
+      ],
+      "invalid": [
+        { "name": "no head", "json": { "body": "e30=" } },
+        { "name": "body not a string", "json": { "head": { "url": "https://rpc.example/" }, "body": 1 } },
+        { "name": "unknown field", "json": { "head": { "url": "https://rpc.example/" }, "bytes": "" } }
+      ]
+    },
     "BufferedResponse": {
       "valid": [
         { "name": "response", "json": { "status": 200, "headers": [["x-a", "1"], ["x-a", "2"]], "url": "https://rpc.example/", "body": "b2s=" } },

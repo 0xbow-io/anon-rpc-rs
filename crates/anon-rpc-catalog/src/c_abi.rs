@@ -92,6 +92,11 @@ const EXPORTS: &[CAbiExport] = {
             CreatesHandles,
         ),
         export("anon_rpc_worker_fetch", FetchStart, CreatesHandles),
+        export(
+            "anon_rpc_worker_fetch_buffered",
+            JsonOperation,
+            CreatesHandles,
+        ),
         export("anon_rpc_worker_close", Handle, Borrows),
         export("anon_rpc_worker_free", Handle, FreesHandle),
         export("anon_rpc_operation_wait", Wait, ReturnsBuffer),
