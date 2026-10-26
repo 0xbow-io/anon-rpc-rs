@@ -91,7 +91,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ("packages/react-native/src/wire.g.ts", typescript_wire),
     ];
     for (path, source) in copies::COPIES {
-        outputs.push((path, copies::copy(root, source)?));
+        outputs.push((path, copies::copy(root, path, source)?));
     }
     let mut built = Vec::new();
     for (path, package, bundle) in fixtures::BUILT {

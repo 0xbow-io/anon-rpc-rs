@@ -17,107 +17,22 @@ import {
   encodeTorInit,
   encodeWorkerSettings,
   failureError,
-  type AnonRpcValue,
   type LogEntry,
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g";
-import { copyForwardedEntries, copyPlainValue, type AnonFetch } from "./plain-values";
+import { copyForwardedEntries, type AnonFetch } from "./plain-values";
+import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
 
-/** Minimal EIP-1193 provider: enough to read a specifier contract. */
-export type RpcProvider = {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
-};
-
 /**
- * A plain value (SPEC §9.4), as a worker config and a forwarded fetch-init
- * entry take it: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`.
- * Anything else makes the constructor, or the `fetch`, throw a `TypeError`.
+ * `start` as the native modules take it: its wire form, its bundle as
+ * base64, and the provider a specifier start reads through.
  */
-export type Value = AnonRpcValue;
-
-/** Where a worker keeps its storage, and what its `fetch` may reach. */
-export type HostOptions = {
-  /** The directory the worker's storage lives in; defaults to the app's own. */
-  storageDir?: string;
-  /** Let the worker's `fetch` reach loopback and private networks. */
-  allowPrivateNetworks?: boolean;
-};
-
-export type WorkerInit = HostOptions & {
-  /** The specifier contract address. */
-  address: string;
-  /** Delivered to the worker as `anonRpcWorker.config`. */
-  config?: Value;
-  /**
-   * The chain the specifier contract is published on, which is the chain
-   * `rpcProvider` must answer for. When set, the worker asks the provider for
-   * `eth_chainId` before reading the specifier, and `ready` fails with
-   * `protocol-error` on any other chain. It does not limit the chains the
-   * worker's fetches reach.
-   */
-  specifierChainId?: number;
-  /**
-   * The bundle hash this host requires, as `0x` and 64 hex digits. When set,
-   * the worker compares it with the specifier's `workerHash()` before
-   * fetching any bundle, and `ready` fails with `protocol-error` when they
-   * differ.
-   */
-  expectedWorkerHash?: string;
-  preExisting?: {
-    /** Reads the specifier contract. */
-    rpcProvider?: RpcProvider;
-  };
-};
-
-export type BundleInit = HostOptions & {
-  /** Delivered to the worker as `anonRpcWorker.config`. */
-  config?: Value;
-};
-
-/** Where the Tor client keeps its state and directory cache; both default to the app's own directories. */
-export type TorConfig = {
-  stateDir?: string;
-  cacheDir?: string;
-};
-
-/**
- * How a replacing worker or a pool starts each worker: the options of one of
- * `AnonRpcWorker`'s constructors.
- */
-export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
-
-/**
- * The wire form of `start`, its bundle as base64, and the provider a
- * specifier start reads through. Every form `start` names crosses, so the
- * crate refuses a start that names more than one.
- */
-export function startParts(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
-  const wire: WireWorkerStart = {};
-  let bundle: string | null = null;
-  let provider: RpcProvider | undefined;
-  if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
-  if ("bundle" in start) {
-    const init = start.init ?? {};
-    wire.bundle = { config: copyPlainValue(init.config, "config"), storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
-    bundle = encodeBase64(start.bundle);
-  }
-  if ("specifier" in start) {
-    const init = start.specifier;
-    provider = init.preExisting?.rpcProvider;
-    if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-    wire.specifier = {
-      address: init.address,
-      config: copyPlainValue(init.config, "config"),
-      specifier_chain_id: init.specifierChainId,
-      expected_worker_hash: init.expectedWorkerHash,
-      storage_dir: init.storageDir,
-      allow_private_networks: init.allowPrivateNetworks,
-    };
-  }
-  return [wire, bundle, provider];
+export function nativeStart(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
+  const [wire, bundle, provider] = startParts(start);
+  return [wire, bundle ? encodeBase64(bundle) : null, provider];
 }
 
 /** Throw the failure a synchronous native call returned, if it returned one. */
@@ -281,14 +196,14 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    const [start] = startParts({ tor: config });
+    const [start] = nativeStart({ tor: config });
     const json = JSON.stringify(encodeTorInit(start.tor!));
     return adopt((id) => native.createTor(id, json));
   }
 
   /** A worker from bundle bytes already in hand. */
   static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const [start, bytes] = startParts({ bundle, init });
+    const [start, bytes] = nativeStart({ bundle, init });
     const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
     return adopt((id) => native.createFromBundle(id, bytes!, json));
   }
@@ -297,7 +212,7 @@ export class AnonRpcWorker {
     let create = adopting;
     let provider: RpcProvider | undefined;
     if (!create) {
-      const [start, , rpcProvider] = startParts({ specifier: init });
+      const [start, , rpcProvider] = nativeStart({ specifier: init });
       const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
       provider = rpcProvider;
       create = (id) => native.createFromAddress(id, json);
