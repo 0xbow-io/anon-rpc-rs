@@ -1,12 +1,25 @@
 # @0xbow/anon-rpc-rs-react-native
 
-Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which run the hash-pinned worker bundle in an embedded sandbox, or send every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client with `AnonRpcWorker.tor()`. On web, the same import is the browser harness itself.
+Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs. They run the hash-pinned worker bundle in an embedded sandbox, or, with `AnonRpcWorker.tor()`, send every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client inside the app. On web, the same import is the browser harness.
 
-Requires React Native 0.81 or later, on the New Architecture, where the module is a TurboModule, or on React Native 0.81's legacy architecture. Expo apps need SDK 54 or later and a development build (`npx expo prebuild`); Expo Go does not include the module. React Native 0.81's `fmt` pod does not compile as C++20 under Xcode 27; [`example-legacy/fmt-cxx17.plugin.js`](example-legacy/fmt-cxx17.plugin.js) is a config plugin that builds it as C++17.
+## Requirements
+
+The package has the following minimum versions:
+
+| Platform | Minimum |
+| --- | --- |
+| React Native | 0.81 or later (peer range `>=0.81 <1`) |
+| Expo (optional) | SDK 54, with a development build |
+| iOS | 15.1, on devices and on arm64 and x86_64 simulators |
+| Android | 7.0 (API 24), on `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64` |
+
+The module runs on the New Architecture as a TurboModule, and on the legacy architecture of React Native 0.81. Expo apps need a development build (`npx expo prebuild`) because Expo Go doesn't include the module. The repository's example apps cover both architectures: `example` uses Expo SDK 58 with React Native 0.88, and `example-legacy` uses Expo SDK 54 with React Native 0.81 and `newArchEnabled` set to `false`.
+
+React Native 0.81's `fmt` pod doesn't compile as C++20 under Xcode 27. The config plugin [`example-legacy/fmt-cxx17.plugin.js`](example-legacy/fmt-cxx17.plugin.js) builds it as C++17.
 
 ## Setup
 
-The package and the browser harness it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
+The package and the two harness packages it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) requires an account with read access to it. To download the package, the browser harness, and the harness core into the `vendor` directory, run the following commands:
 
 ```sh
 gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.7.tgz'
@@ -14,7 +27,7 @@ gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pa
 gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.7.tgz'
 ```
 
-Then depend on the package's tarball, and resolve its browser harness and harness core dependencies from their tarballs with the override field your package manager reads. npm and Bun read `overrides`:
+Then depend on the package's tar file, and resolve its browser harness and harness core dependencies from their tar files with the override field your package manager reads. npm and Bun read `overrides`:
 
 ```json
 {
@@ -44,7 +57,7 @@ pnpm reads it under `pnpm.overrides`:
 }
 ```
 
-Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolutions`:
+Yarn 4 reads it under `resolutions` and requires `nodeLinker: node-modules` in the `.yarnrc.yml` file:
 
 ```json
 {
@@ -58,14 +71,22 @@ Yarn 4, with `nodeLinker: node-modules` in `.yarnrc.yml`, reads it under `resolu
 }
 ```
 
-1. Add the dependency above to the app, and the package's config plugin to `app.json`: `"plugins": ["@0xbow/anon-rpc-rs-react-native"]`.
-2. Run `npx expo prebuild`, then build as usual.
+To finish the setup in an Expo app, do the following:
 
-The package carries the Swift and Kotlin SDKs prebuilt, so an app build needs no Rust toolchain, on EAS Build as on your own machine. The config plugin adds the bundled `AnonRpc` pod to the Podfile; an app without Expo adds `pod 'AnonRpc', :path => '../node_modules/@0xbow/anon-rpc-rs-react-native/native/ios'` itself. On Android the module adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to every Gradle project of the app.
+1. Add the package's config plugin to the `app.json` file: `"plugins": ["@0xbow/anon-rpc-rs-react-native"]`.
+2. Run `npx expo prebuild`, then build the app.
 
-Inside this repository, build the bundled SDKs from source first with `npm --prefix packages/react-native run build:native`, which needs Xcode and the Rust iOS targets as [`packages/swift`](../swift/) describes, and the Android NDK, `cargo-ndk`, and the Rust Android targets as [`packages/kotlin`](../kotlin/) describes. `ANON_RPC_ABIS=x86_64` limits the Android build to the ABIs it names.
+The package bundles the Swift and Kotlin SDKs prebuilt, so you can build an app without a Rust toolchain, on EAS Build or on a local machine. On iOS, the config plugin adds the bundled `AnonRpc` pod to the Podfile. An app without Expo adds the following line to its Podfile:
+
+```ruby
+pod 'AnonRpc', :path => '../node_modules/@0xbow/anon-rpc-rs-react-native/native/ios'
+```
+
+On Android, the module adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to every Gradle project of the app.
 
 ## Quick start
+
+The following example starts the passthrough worker from its specifier contract on mainnet and sends one JSON-RPC call through it:
 
 ```ts
 import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-react-native";
@@ -100,11 +121,16 @@ console.log(result);
 worker.close();
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
+The passthrough worker fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning and anonymizes nothing. On iOS and Android, the sandbox has no `WebAssembly` and no nested `Worker`, so the tor-js, Nym, and Nox workers don't run in it. Their `ready` fails, and the package doesn't substitute Tor for them. For Tor, construct `AnonRpcWorker.tor()`.
 
 ## Fetch
 
-`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves once the whole body has arrived, and request bodies are buffered before they are sent. `response.url` is the final URL after redirects. Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included. Aborting the request's `signal` cancels the native transfer. Any other member of `init` is a forwarded entry (SPEC §9.1), which an embedded worker receives as a member of its `requestInit`; its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. React Native's `Response` has no streaming body, so `fetch` resolves after the whole body arrives, and the package buffers request bodies before sending them. `response.url` is the final URL after redirects. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too. The following rules apply to requests and responses:
+
+- Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included.
+- Aborting the request's `signal` cancels the native transfer.
+- Any other member of `init` is a forwarded entry (SPEC §9.1), which an embedded worker receives as a member of its `requestInit`. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
+- On iOS and Android, a `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 ## Embedded workers
 
@@ -112,28 +138,59 @@ The address above is the passthrough worker, which fulfills calls with an ordina
 
 - The specifier read and the bundle fetch are not anonymized.
 - `config` is a plain value (SPEC §9.4): JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`, with numbers delivered exactly. It reaches the worker as `anonRpcWorker.config`. Any other value throws a `TypeError`.
-- `storageDir` sets where worker storage lives; it defaults to the app's own directories, as in the Swift and Kotlin SDKs.
-- The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
-- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `storageDir` sets where worker storage lives. It defaults to `anon-rpc/worker-storage` in the app's data directory.
+- Inside the worker, `fetch` refuses loopback and private network addresses unless `allowPrivateNetworks` is `true`.
+- `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
-## Replacing a worker
+## Replacing workers and pools
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, as a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group under a budget of live workers; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. On native both run in the anon-rpc crate, through the Swift and Kotlin SDKs, by the rule of the specification's §5.1 and §5.2.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts another when the worker in use stops answering. It replaces the worker because a route can stop carrying calls without the worker failing. `ready()` starts a worker without a call.
 
-Each takes `start`, which names how every worker starts: `{ tor: torConfig }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `maxWorkers`, `spare` and `idleCloseMs`. `ready()` starts a worker without a call. Which traffic shares a group is yours to decide.
+`WorkerPool` runs one replacing worker per isolation group and counts every live worker, spares included, against `maxWorkers`. `pool.group(key)` returns the group named `key`. When a group needs a worker and the budget is spent, the group waits, first come, first served. The least recently used group then gives up its worker after that worker's calls and response bodies finish, or at the call deadline. On iOS and Android, the anon-rpc crate runs both types through the Swift and Kotlin SDKs, by the rules of SPEC §5.1 and §5.2. Which traffic shares a group is the host's decision.
+
+Both constructors take the following options:
+
+| Option | Taken by | Description |
+| --- | --- | --- |
+| `start` | Both | How every worker starts: `{ tor: torConfig }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
+| `callTimeoutMs` | Both | How long a call can wait for its response head after the worker is ready. A call still waiting then fails with `timeout` and counts against the route. Without `callTimeoutMs`, a route that stops responding is never replaced. |
+| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
+| `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
+| `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |
+| `idleCloseMs` | `WorkerPool` | How long a group's worker can go with no call pending before it closes. `pool.group(key, { idleCloseMs })` sets it for one group. |
 
 ## Errors, logs, and directories
 
-Failures are `RpcError`s whose `code` is one of the specification's error codes, listed in `ErrorCode`, or the code a worker gave its own failure. `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry, and entries retained before `close()` stay readable after it.
+Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure.
 
-`AnonRpcWorker.tor({ stateDir, cacheDir })` names the directories the Tor client uses, by default the app's own.
+`acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. Entries retained before `close()` stay readable after it.
+
+`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories the Tor client uses. By default, state lives in `anon-rpc/tor-state` in the app's data directory and the cache in `anon-rpc/tor-cache` in the app's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 ## Web
 
-On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe, and its `ReplacingWorker` and `WorkerPool` run the harness's, starting each worker as `start` says; a `bundle` start fails with `unsupported` there. There, `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`; `gateways` is required, and a `tor` start takes the same object. `config` takes any structured-cloneable value, `iframeUrl` is honored, and response bodies stream.
+On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. The entry's `ReplacingWorker` and `WorkerPool` run the harness's workers and start each one as `start` says. On web, the package differs from iOS and Android in the following ways:
+
+- `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, and a `tor` start takes the same object.
+- A `bundle` start fails with `unsupported`.
+- `iframeUrl` is honored.
+- Response bodies stream.
+- The tor-js worker ignores `anonOptions.isolationKey`, so calls with different keys can share a circuit. Keep each identity in a separate worker or pool group.
+
+## Build the bundled SDKs
+
+In a checkout of this repository, build the bundled SDKs from source before you build the package or an example app:
+
+```sh
+npm --prefix packages/react-native run build:native
+```
+
+The iOS build needs Xcode and the Rust iOS targets, as [`packages/swift`](../swift/) describes. The Android build needs the Android NDK, `cargo-ndk`, and the Rust Android targets, as [`packages/kotlin`](../kotlin/) describes. To limit the Android build to some ABIs, list them in `ANON_RPC_ABIS`, for example `ANON_RPC_ABIS=x86_64`.
 
 ## Tests
+
+The following commands install the dependencies and run the package's tests:
 
 ```sh
 npm --prefix packages/react-native install
@@ -141,16 +198,23 @@ npm --prefix packages/react-native/example install
 npm --prefix packages/react-native test
 ```
 
-`npm test` typechecks the package, runs its JavaScript tests over a fake native module, and checks that the example's Metro web resolution selects the web entry; that check needs the browser harness built (`npm --prefix impl/browser-harness run build`).
+`npm test` typechecks the package, runs its JavaScript tests over a fake native module, and checks that the example's Metro web resolution selects the web entry. That check needs the browser harness built (`npm --prefix impl/browser-harness run build`).
 
-Two example apps run the conformance cases through the real module on a simulator or emulator and report them to `check.mjs`: `example` on the New Architecture, and `example-legacy` on the legacy architecture. To run `example-legacy`, install it with `npm --prefix packages/react-native/example-legacy install` and run the steps below from its directory, as `node ../example/check.mjs`. After `npm --prefix packages/react-native run build:native`, from `packages/react-native/example`:
+The `example` and `example-legacy` apps run the conformance cases through the real module on a simulator or emulator and report them to `check.mjs`. To run `example`, build the bundled SDKs, then run the following commands from the `packages/react-native/example` directory:
 
 ```sh
 npx expo prebuild --clean --no-install
-(cd ios && pod install && xcodebuild -workspace AnonRpcExample.xcworkspace -scheme AnonRpcExample -configuration Debug -sdk iphonesimulator -destination 'id=<simulator id>' -derivedDataPath build/DerivedData build)
-node check.mjs ios ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app <simulator id>
+(cd ios && pod install && xcodebuild -workspace AnonRpcExample.xcworkspace -scheme AnonRpcExample -configuration Debug -sdk iphonesimulator -destination 'id=SIMULATOR_ID' -derivedDataPath build/DerivedData build)
+node check.mjs ios ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app SIMULATOR_ID
 (cd android && ./gradlew :app:assembleDebug)
-node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk <emulator serial>
+node check.mjs android android/app/build/outputs/apk/debug/app-debug.apk EMULATOR_SERIAL
 ```
+
+Replace the following:
+
+- `SIMULATOR_ID`: the UDID of the iOS simulator.
+- `EMULATOR_SERIAL`: the serial number of the Android emulator.
+
+To run `example-legacy`, install it with `npm --prefix packages/react-native/example-legacy install`, then run the same commands from its directory, with `node ../example/check.mjs` in place of `node check.mjs`.
 
 The case that fetches over the live Tor network runs only with `ANON_RPC_LIVE=1` in the environment of `check.mjs`.

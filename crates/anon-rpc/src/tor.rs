@@ -204,8 +204,8 @@ impl SharedClient {
         })
     }
 
-    /// The client for `config`'s directories, created on first use on the
-    /// current Tokio runtime.
+    /// The client for the directories in `config`, created on first use on
+    /// the current Tokio runtime.
     #[cfg(feature = "tor")]
     pub(crate) fn for_config(config: TorConfig) -> Result<Arc<Self>, Error> {
         let mut clients = CLIENTS.lock().expect("client registry lock");

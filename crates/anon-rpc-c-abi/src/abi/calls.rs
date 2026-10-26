@@ -32,11 +32,11 @@ pub unsafe extern "C" fn anon_rpc_worker_ready(
 /// Start taking the worker's next log entry. `*out_operation` receives an
 /// operation handle whose result is `{"level": ..., "args": [...]}`; the
 /// caller frees it with `anon_rpc_operation_free`. An argument's strings,
-/// numbers, booleans, `null` and arrays stand for themselves, and its
+/// numbers, booleans, `null`, and arrays stand for themselves, and its
 /// objects are tags: `{"undefined": true}`, `{"number": "NaN"}` (or
 /// `"Infinity"`, `"-Infinity"`), `{"bytes": base64}` and `{"object":
-/// [[key, value], ...]}`. Arguments and messages from an embedded worker
-/// are its own, and may contain request content. Cancelling the operation
+/// [[key, value], ...]}`. An embedded worker writes the arguments and
+/// messages, so they can contain request content. Canceling the operation
 /// before it finishes consumes no entry. After the worker closes, retained
 /// entries are still delivered, then the operation fails with `closed`.
 /// Safe from any thread.
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
 ///
 /// `*out_operation` receives an operation handle whose result is the
 /// response head, `{"status": 200, "headers": [[name, value], ...], "url":
-/// ..., "body": <body handle>}`, once the headers arrive. The caller frees
+/// ..., "body": <body handle>}`, when the headers arrive. The caller frees
 /// the operation with `anon_rpc_operation_free`, which cancels it if it has
 /// not finished, and owns the body handle, which outlives the operation.
 /// Safe from any thread.
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
 ///
 /// `*out_operation` receives an operation handle whose result is the whole
 /// response, `{"status": 200, "headers": [[name, value], ...], "url": ...,
-/// "body": base64}`, once its body has arrived. The caller frees the
+/// "body": base64}`, after its body arrives. The caller frees the
 /// operation with `anon_rpc_operation_free`, which cancels it if it has not
 /// finished. Safe from any thread.
 ///
@@ -194,8 +194,8 @@ pub extern "C" fn anon_rpc_worker_close(worker: u64) -> AnonRpcStatus {
 }
 
 /// Close the worker and free its handle. Operations and bodies keep their
-/// own handles, and fail with `closed`. Freeing the handle of a pool's
-/// group leaves the group open, for the pool's other handles to it; only
+/// handles, and fail with `closed`. Freeing the handle of a pool's group
+/// leaves the group open, for the pool's other handles to it; only
 /// `anon_rpc_worker_close` or closing the pool closes it. Safe from any
 /// thread.
 #[unsafe(no_mangle)]

@@ -169,8 +169,8 @@ fun AnonRpcValue.Companion.fromWire(bytes: ByteArray): AnonRpcValue = fromJson(W
 fun AnonRpcValue.toWire(): ByteArray = Wire.render(toJson())
 
 /**
- * One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
- * own, and may contain request content.
+ * One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+ * so they can contain request content.
  */
 sealed interface LogArg {
     /** A string. */
@@ -343,7 +343,8 @@ data class WorkerSettings(
      */
     val dataRoot: String? = null,
     /**
-     * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+     * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+     * absent.
      */
     val allowPrivateNetworks: Boolean? = null,
 ) {
@@ -405,7 +406,8 @@ data class SpecifierInit(
      */
     val dataRoot: String? = null,
     /**
-     * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+     * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+     * absent.
      */
     val allowPrivateNetworks: Boolean? = null,
 ) {
@@ -494,13 +496,13 @@ data class ReplacingInit(
     /** How each worker starts. */
     val start: WorkerStart,
     /**
-     * Milliseconds, fractions included, a call may wait for its response head once the worker is
+     * Milliseconds, fractions included, a call can wait for its response head once the worker is
      * ready; a call still waiting then fails with `timeout` and counts against the route. No
      * deadline when absent; a negative value fails with `unsupported`.
      */
     val callTimeoutMs: Double? = null,
     /**
-     * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+     * Milliseconds, fractions included, starting a worker and its `ready` together can take before
      * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
      * absent; a negative value fails with `unsupported`.
      */
@@ -548,18 +550,18 @@ data class PoolInit(
      */
     val spare: Double? = null,
     /**
-     * Milliseconds, fractions included, a group's worker may go with no call pending before it
-     * closes; never when absent. A negative value fails with `unsupported`.
+     * Milliseconds, fractions included, a group's worker can go with no call pending before it
+     * closes; no deadline when absent. A negative value fails with `unsupported`.
      */
     val idleCloseMs: Double? = null,
     /**
-     * Milliseconds, fractions included, a call may wait for its response head once the worker is
+     * Milliseconds, fractions included, a call can wait for its response head once the worker is
      * ready; a call still waiting then fails with `timeout` and counts against the route. No
      * deadline when absent; a negative value fails with `unsupported`.
      */
     val callTimeoutMs: Double? = null,
     /**
-     * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+     * Milliseconds, fractions included, starting a worker and its `ready` together can take before
      * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
      * absent; a negative value fails with `unsupported`.
      */
@@ -600,7 +602,7 @@ fun PoolInit.toWire(): ByteArray = Wire.render(toJson())
 /** The isolation group `anon_rpc_pool_group` returns. */
 @AnonRpcWireApi
 data class PoolGroup(
-    /** The group's name; one key names one group until it closes. */
+    /** The group's name; one key identifies one group until it closes. */
     val key: String,
     /**
      * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
@@ -636,8 +638,9 @@ fun PoolGroup.toWire(): ByteArray = Wire.render(toJson())
 @AnonRpcWireApi
 data class RequestHead(
     /**
-     * The request method; `GET` when absent. A method the Fetch standard names is uppercased in any
-     * case, and CONNECT, TRACE and TRACK are `unsupported`.
+     * The request method; `GET` when absent. A method the Fetch standard normalizes becomes
+     * uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter
+     * case.
      */
     val method: String? = null,
     /** The request URL. */

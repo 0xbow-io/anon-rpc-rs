@@ -1,6 +1,7 @@
 //! Every JSON document that crosses a native binding, described once.
 //! `cargo xtask generate` renders each lane's types and codecs from
-//! [`CATALOG`], and `anon-rpc-wire`'s tests hold its serde types to it.
+//! [`CATALOG`], and the tests of the `anon-rpc-wire` crate hold its serde
+//! types to it.
 
 /// A named type of the wire.
 #[derive(Clone, Copy, Debug)]
@@ -38,8 +39,8 @@ impl Def {
 pub enum Visibility {
     /// Applications, as part of each lane's public API.
     Public,
-    /// The bindings themselves, including the React Native module that sits
-    /// on the Swift and Kotlin packages, and no application.
+    /// The bindings only, including the React Native module built on the
+    /// Swift and Kotlin packages.
     Binding,
 }
 
@@ -65,7 +66,7 @@ pub struct Field {
 /// Whether a field may be absent or null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
-    /// Always present, never null.
+    /// Present, and not null.
     Required,
     /// May be absent. An encoder omits it; a decoder reads `null` as
     /// absent.
@@ -281,7 +282,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Union(Union {
         name: "LogArg",
-        doc: "One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its own, and may contain request content.",
+        doc: "One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments, so they can contain request content.",
         visibility: Visibility::Public,
         variants: &[
             Variant {
@@ -467,7 +468,7 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "key",
-                doc: "The group's name; one key names one group until it closes.",
+                doc: "The group's name; one key identifies one group until it closes.",
                 ty: Ty::String,
                 presence: Presence::Required,
             },
@@ -486,7 +487,7 @@ pub const CATALOG: &[Def] = &[
         fields: &[
             Field {
                 name: "method",
-                doc: "The request method; `GET` when absent. A method the Fetch standard names is uppercased in any case, and CONNECT, TRACE and TRACK are `unsupported`.",
+                doc: "The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
@@ -666,7 +667,7 @@ const DATA_ROOT: Field = Field {
 
 const ALLOW_PRIVATE_NETWORKS: Field = Field {
     name: "allow_private_networks",
-    doc: "Whether the worker's own `fetch` may reach loopback and private networks; false when absent.",
+    doc: "Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.",
     ty: Ty::Bool,
     presence: Presence::Optional,
 };
@@ -680,21 +681,21 @@ const START: Field = Field {
 
 const CALL_TIMEOUT_MS: Field = Field {
     name: "call_timeout_ms",
-    doc: "Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails with `unsupported`.",
+    doc: "Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails with `unsupported`.",
     ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const READY_TIMEOUT_MS: Field = Field {
     name: "ready_timeout_ms",
-    doc: "Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with `unsupported`.",
+    doc: "Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with `unsupported`.",
     ty: Ty::F64,
     presence: Presence::Optional,
 };
 
 const IDLE_CLOSE_MS: Field = Field {
     name: "idle_close_ms",
-    doc: "Milliseconds, fractions included, a group's worker may go with no call pending before it closes; never when absent. A negative value fails with `unsupported`.",
+    doc: "Milliseconds, fractions included, a group's worker can go with no call pending before it closes; no deadline when absent. A negative value fails with `unsupported`.",
     ty: Ty::F64,
     presence: Presence::Optional,
 };

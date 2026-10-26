@@ -1,5 +1,5 @@
-//! The embedded worker host: a hash-pinned worker bundle, read from its
-//! specifier or supplied whole, running in a QuickJS sandbox that serves this
+//! The embedded worker host. A hash-pinned worker bundle, read from its
+//! specifier or supplied whole, runs in a QuickJS sandbox, which serves the
 //! worker's fetches through the capability API (§7).
 
 mod pipe;
@@ -193,8 +193,8 @@ impl AnonRpcWorker {
     /// `new AnonRpcWorker(init)` does, and return at once.
     ///
     /// The worker checks the provider's chain when
-    /// `init.specifier_chain_id` is set, reads `workerHash()` and
-    /// `workerResolvers()` through `init.rpc_provider`, checks the hash
+    /// `init.specifier_chain_id` is set, then reads `workerHash()` and
+    /// `workerResolvers()` through `init.rpc_provider`. It checks the hash
     /// against `init.expected_worker_hash` when that is set, fetches the
     /// bundle from the first resolver that serves bytes with that hash, and
     /// runs it in a sandbox. `ready` fails if no resolver does, if the hash
@@ -306,8 +306,8 @@ pub(crate) fn hex(digits: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// The host's side of a sandboxed worker: the channel its fetches reach the
-/// guest through.
+/// The host's side of a sandboxed worker: the channel through which its
+/// fetches reach the guest.
 pub(crate) struct Guest {
     sender: mpsc::UnboundedSender<sandbox::Message>,
     next_call: Arc<AtomicU64>,

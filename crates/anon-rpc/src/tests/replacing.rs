@@ -1,5 +1,5 @@
 //! Replacing workers and worker pools (SPEC §5.1, §5.2) over workers whose
-//! route answers, fails or hangs per host, as the test chooses.
+//! route answers, fails or stops answering per host, as the test chooses.
 
 use std::{
     sync::{Arc, Mutex},
@@ -403,7 +403,7 @@ fn budget(max_workers: usize, spare: usize) -> WorkerPoolOptions {
     options
 }
 
-/// Calls to `held`'s port wait until their caller gives up; others answer.
+/// Calls to the port of `held` wait until their caller gives up; others answer.
 fn holding(held: &Server) -> Route {
     let port = held.port;
     route(move |to| if to == port { Answer::Hang } else { Answer::Ok })

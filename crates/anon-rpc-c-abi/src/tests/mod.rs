@@ -162,7 +162,7 @@ fn hold(response: &'static [u8]) -> u16 {
 
 const STREAMING: &[u8] = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
 
-/// Run a blocking `call` on a thread of its own, failing the test if it
+/// Run a blocking `call` on a dedicated thread, failing the test if it
 /// does not return promptly.
 fn promptly<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
     let (result, on_result) = mpsc::channel();

@@ -55,7 +55,7 @@ export const EDIT_SOURCES = {
 };
 
 // The smoke test builds the site from a copy of adopters.json5 with a wallet
-// added, since the committed file lists none yet.
+// added.
 const readAdopters = () =>
   JSON5.parse(readFileSync(process.env.ANON_RPC_ADOPTERS ?? join(REPO, ADOPTERS), "utf8"));
 
@@ -358,13 +358,12 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
     ? walletsAndApps.flatMap((a) => adopterEntry(a, workers))
     : [
         para(
-          strong("No shipping integrations listed yet."),
-          text(" anon-rpc is a proposed standard, and the first wallet or app to ship it belongs here."),
+          strong("No wallets or apps are listed."),
         ),
         para(
-          text("If you are building one, the integration is one class and one package: "),
+          text("If you're building one, "),
           link("/wallets/", text("read the wallet integration guide")),
-          text(", then add yourself below."),
+          text(", then add yourself to this page."),
         ),
       ];
   return serialize({
@@ -384,7 +383,7 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
       heading(2, text("Anonymizing networks")),
       para(
         text(
-          "Each entry is live on Ethereum mainnet unless badged as a testnet; a Reference worker badge marks one that demonstrates the mechanism without anonymizing. The specifier address is everything a wallet needs: paste it into a harness, and the harness fetches, hash-verifies, and sandboxes the pinned client code for you.",
+          "Each entry is live on Ethereum mainnet unless badged as a testnet; a Reference worker badge marks one that demonstrates the mechanism without anonymizing. A wallet needs the specifier address, its chain, and any config the entry lists: pass them to a harness, and the harness fetches, hash-verifies, and sandboxes the pinned client code for you.",
         ),
       ),
       ...workers.flatMap(workerEntry),
@@ -396,21 +395,21 @@ function renderAdopters({ workers, walletsAndApps = [] }) {
         [
           link("/networks/", text("I run an anonymizing network →")),
           text(
-            " Publish your client as a hash-pinned worker and point a specifier contract at it. The guide covers the capability API, the bundle, and hosting the bytes. Every wallet that uses anon-rpc can then reach you by address alone.",
+            " Bundle your client, host the bytes, and publish a specifier contract that pins their hash. The guide covers each step and the capability API that your client runs against. Every wallet that uses anon-rpc can then reach you through your specifier address.",
           ),
         ],
         [
           link("/wallets/", text("I build a wallet or app →")),
-          text(" Construct a worker from a specifier address and get back an anonymized "),
+          text(" Construct a worker from a specifier address and call its anonymized "),
           code("fetch"),
-          text(". One class, one package, and switching networks later is a change of address."),
+          text(". The integration is one class and one package, and switching networks later changes the address and its config."),
         ],
       ),
       heading(2, text("Get listed on this page")),
       para(
         text("Add your entry to "),
         link(`${GITHUB}/edit/main/${ADOPTERS}`, code(ADOPTERS)),
-        text(" and open a pull request; the file documents its own fields in comments."),
+        text(" and open a pull request; the file documents its fields in comments."),
       ),
     ],
   });

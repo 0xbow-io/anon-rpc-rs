@@ -33,6 +33,7 @@ pub const DOCS: &[&str] = &[
     "README.md",
     "crates/anon-rpc/README.md",
     "crates/anon-rpc-specifier/README.md",
+    "docs/integrate-network.md",
     "docs/integrate-wallet.md",
     "impl/browser-harness/README.md",
     "impl/browser-extension-harness/README.md",

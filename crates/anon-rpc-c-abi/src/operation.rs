@@ -121,7 +121,7 @@ impl Drop for Completion {
     }
 }
 
-/// A response body that a caller reads into its own buffers.
+/// A response body that a caller reads into buffers it supplies.
 pub(crate) struct ResponseBody {
     cancel: CancellationToken,
     state: Mutex<BodyState>,

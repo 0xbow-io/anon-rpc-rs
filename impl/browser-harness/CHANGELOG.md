@@ -20,8 +20,8 @@ Implements spec 0.4.0 (was 0.3.5). Requires
 - **Added: `anonOptions.isolationKey`** (§9.3), typed on `AnonOptions`.
 - **Changed (breaking): `config` must be a §9.4 plain value**: JSON, plus
   `undefined`, `Uint8Array` and `ArrayBuffer`. Anything else (`Date`, `Map`,
-  class instances, …), or a cyclic value, makes the constructor throw a
-  `TypeError`; previously it was structured-cloned.
+  class instances), or a cyclic value, makes the constructor throw a
+  `TypeError`, where earlier versions structured-cloned it.
 - `fetch` is typed `AnonFetch`, which accepts `anonOptions` and is still
   assignable to `typeof fetch`. New exported types: `AnonFetch`,
   `AnonOptions`, `PlainValue`.
@@ -34,10 +34,10 @@ Implements spec 0.4.0 (was 0.3.5). Requires
   previously a negative call or ready deadline fired at once, and an
   infinite `idleCloseMs` was accepted.
 - **Fixed: abandoned calls and isolation hosts match the native pools.**
-  A call counts as abandoned only when its caller leaves before it settles,
-  not whenever the caller's signal has aborted by the time the worker fails
-  it. A URL with no authority is grouped by the whole URL instead of losing
-  what follows an `@`.
+  A call counts as abandoned only when its caller leaves before it settles; it
+  used to count whenever the caller's signal had aborted by the time the
+  worker failed it. A URL with no authority is grouped by the whole URL
+  instead of losing what follows an `@`.
 - **Internal: platform-neutral code moved to
   `@0xbow/anon-rpc-rs-harness-core`**: the spec types, the §4 specifier
   read and hash check, the call and log queues, §9.4 plain-value copying,

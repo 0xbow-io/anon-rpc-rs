@@ -6,8 +6,8 @@ use super::*;
 /// Start waiting for the worker's next RPC request. `*out_operation`
 /// receives an operation handle whose result is `{"id": 1, "method": ...,
 /// "params": ...}`; the caller frees it with `anon_rpc_operation_free`. The
-/// operation fails with `closed` once the worker no longer reads through
-/// the provider: after it has its bundle, or once it closes. Safe from any
+/// operation fails with `closed` when the worker stops reading through the
+/// provider: after it has its bundle, or after it closes. Safe from any
 /// thread.
 ///
 /// # Safety
@@ -70,9 +70,10 @@ fn invalid_provider_response() -> anon_rpc::Error {
     anon_rpc::Error::provider("invalid provider response")
 }
 
-/// Free the provider handle. Requests outstanding and later fail with
-/// `network-error`, which fails a worker still reading its specifier, and
-/// waits for the next request fail with `closed`. Safe from any thread.
+/// Free the provider handle. Outstanding and later requests fail with
+/// `network-error`, which fails a worker still reading its specifier.
+/// Operations waiting for the next request fail with `closed`. Safe from
+/// any thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_provider_free(provider: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
@@ -148,7 +149,7 @@ pub unsafe extern "C" fn anon_rpc_http_provider_request(
     }
 }
 
-/// Free the HTTP provider handle. Requests in flight keep their own
+/// Free the HTTP provider handle. Requests in flight keep their
 /// operations. Safe from any thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_http_provider_free(provider: u64) -> AnonRpcStatus {

@@ -103,7 +103,7 @@ Object? decodeAnonRpcValue(Object? json) => switch (json) {
   _ => throw _invalid('AnonRpcValue'),
 };
 
-/// One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its own, and may contain
+/// One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments, so they can contain
 /// request content. Encodes the Dart value it stands for.
 Object? encodeLogArg(Object? value) => switch (value) {
   String() => value,
@@ -210,7 +210,7 @@ class WorkerSettings {
   /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
   final String? dataRoot;
 
-  /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+  /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory WorkerSettings.fromJson(Object? json) {
@@ -256,7 +256,7 @@ class SpecifierInit {
   /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
   final String? dataRoot;
 
-  /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+  /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.
   final bool? allowPrivateNetworks;
 
   factory SpecifierInit.fromJson(Object? json) {
@@ -320,12 +320,12 @@ class ReplacingInit {
   /// How each worker starts.
   final WorkerStart start;
 
-  /// Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still
+  /// Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still
   /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
   /// with `unsupported`.
   final double? callTimeoutMs;
 
-  /// Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed
+  /// Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed
   /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
   /// `unsupported`.
   final double? readyTimeoutMs;
@@ -361,16 +361,16 @@ class PoolInit {
   /// fails with `unsupported`; 0 when absent.
   final double? spare;
 
-  /// Milliseconds, fractions included, a group's worker may go with no call pending before it closes; never when
+  /// Milliseconds, fractions included, a group's worker can go with no call pending before it closes; no deadline when
   /// absent. A negative value fails with `unsupported`.
   final double? idleCloseMs;
 
-  /// Milliseconds, fractions included, a call may wait for its response head once the worker is ready; a call still
+  /// Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still
   /// waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails
   /// with `unsupported`.
   final double? callTimeoutMs;
 
-  /// Milliseconds, fractions included, starting a worker and its `ready` together may take before the worker is closed
+  /// Milliseconds, fractions included, starting a worker and its `ready` together can take before the worker is closed
   /// and the calls waiting on it fail with `timeout`. No deadline when absent; a negative value fails with
   /// `unsupported`.
   final double? readyTimeoutMs;
@@ -401,7 +401,7 @@ class PoolInit {
 class PoolGroup {
   const PoolGroup({required this.key, this.idleCloseMs});
 
-  /// The group's name; one key names one group until it closes.
+  /// The group's name; one key identifies one group until it closes.
   final String key;
 
   /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
@@ -425,8 +425,8 @@ class PoolGroup {
 class RequestHead {
   const RequestHead({this.method, required this.url, this.headers, this.redirect, this.fields});
 
-  /// The request method; `GET` when absent. A method the Fetch standard names is uppercased in any case, and CONNECT,
-  /// TRACE and TRACK are `unsupported`.
+  /// The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase from any letter
+  /// case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.
   final String? method;
 
   /// The request URL.

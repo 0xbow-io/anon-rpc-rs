@@ -45,7 +45,7 @@ impl Ctx {
     }
 
     /// The chain and sender of a state-changing command, after the checks
-    /// that need no transaction: the settings, and the chain id.
+    /// that run before any transaction: the settings, and the chain id.
     async fn sender(&self, tx: &Tx) -> Result<Sender> {
         let chain_id = match tx.chain_id {
             Some(id) => id,
@@ -102,8 +102,8 @@ enum Outcome {
 }
 
 impl Sender {
-    /// Estimate `tx` and check the balance covers it, then send it unless
-    /// this is a dry run.
+    /// Estimate `tx` and check that the balance covers it, then send it
+    /// with the signer, or return the plan in a dry run.
     async fn execute(&self, tx: TransactionRequest) -> Result<Outcome> {
         let (tx, plan) = self.chain.plan(self.address, tx).await?;
         match &self.signer {
@@ -175,8 +175,8 @@ async fn read_back_owner(chain: &Chain, address: Address, tx: B256, owner: Addre
     Ok(())
 }
 
-/// Check `resolvers` against `hash`, except those in `pending`, which are
-/// not uploaded yet.
+/// Check `resolvers` against `hash`, and defer those in `pending`, which
+/// await their upload.
 async fn check_resolvers(
     hash: [u8; 32],
     resolvers: &[String],

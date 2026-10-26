@@ -39,7 +39,7 @@ const WORKER_HASH: &str = "0x3898587d";
 /// `workerResolvers()`.
 const WORKER_RESOLVERS: &str = "0x1c67ff29";
 
-/// The most bundle bytes a resolver may supply, after decoding.
+/// The most bundle bytes a resolver can supply, after decoding.
 pub(crate) const MAX_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Room for a §4.2 response's status line and header fields beyond the cap.
@@ -53,7 +53,7 @@ const CODINGS: [&str; 2] = ["gzip", "deflate"];
 pub struct Specifier {
     /// `workerHash()`: the keccak256 of the worker bundle.
     pub hash: [u8; 32],
-    /// `workerResolvers()`: where the bundle may be fetched, in order.
+    /// `workerResolvers()`: where the bundle can be fetched, in order.
     pub resolvers: Vec<String>,
 }
 
@@ -65,12 +65,12 @@ pub fn keccak256(bytes: &[u8]) -> [u8; 32] {
 /// Fail unless `provider` answers `eth_chainId` with `chain_id`, the chain a
 /// specifier is published on.
 ///
-/// The same address on another chain may hold no contract, or one pinning
+/// The same address on another chain might hold no contract, or one pinning
 /// different code, so a worker reads its specifier only through a provider
 /// on the chain it was published on. Fails with
 /// [`ErrorCode::ProtocolError`] on another chain or on an answer that is not
 /// a JSON-RPC quantity, with the provider's error when the call fails, and
-/// with [`ErrorCode::Unsupported`] for chain id 0.
+/// with [`ErrorCode::Unsupported`] for chain ID 0.
 pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<(), Error> {
     if chain_id == 0 {
         return Err(Error::new(
@@ -136,7 +136,7 @@ fn parse_quantity(quantity: &str) -> Option<u128> {
 }
 
 /// Read the specifier contract at `address` through `provider`, at the
-/// latest block.
+/// `latest` block.
 ///
 /// Fails with [`ErrorCode::ProtocolError`] when the contract's return data is
 /// not a well-formed `bytes32` and `string[]`, and with the provider's error

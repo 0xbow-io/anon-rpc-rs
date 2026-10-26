@@ -18,7 +18,7 @@ options in place of 0.3.5's worker-defined fields.
 - **Changed (breaking): forwarded entries replace worker-defined fields**
   (spec §9.1). Every entry of a request's fields reaches an embedded worker
   bundle as a member of its `requestInit`, standard fetch fields such as
-  `mode` included; a name §9.1 models (`method`, `headers`, `body`,
+  `mode` included. A name §9.1 models (`method`, `headers`, `body`,
   `redirect`, `signal`) fails the request with `unsupported` instead of
   being left out. Replacing workers and pool groups pass them on.
 - **Changed (breaking): the Tor worker reads `anonOptions.isolationKey`**
@@ -32,33 +32,32 @@ options in place of 0.3.5's worker-defined fields.
   forwarded entry can hold `undefined`, an `ArrayBuffer`, and any number,
   `NaN`, the infinities and `-0` included, and arrives in the worker as it
   was sent. A non-finite config number no longer fails `ready`.
-- **Changed: a response always names its URL,** the request's when no
-  redirect was followed and when an embedded worker names none it can
-  parse. Node returned an empty string there and the other packages the
-  request URL; every package now returns the library's.
+- **Changed: a response always reports its URL,** the request's when no
+  redirect was followed and when an embedded worker gives none it can parse.
+  Node returned an empty string there and the other packages the request
+  URL; every package now returns the library's.
 - **Fixed: methods are normalized for every package.** A request method is
   uppercased as the Fetch standard does (`post` becomes `POST`, so a 301 or
   302 rewrites it to `GET`), and `CONNECT`, `TRACE` and `TRACK` fail with
   `unsupported`. Only the JavaScript packages did this before.
 - **Changed: budgets and deadlines follow one rule.** A replacing worker's
-  or pool's deadline may be any number of milliseconds that is not
-  negative, fractions included, and a worker budget or spare count a whole
-  number; anything else, `NaN` and the infinities included, fails with
-  `unsupported` and the same message in every package. Swift rounded and
-  Flutter truncated deadlines, and Kotlin, Node and React Native passed a
-  negative one on.
-- **Changed: the library places every default directory.** A start names
-  the app's data and cache roots, and the library puts Tor's state and
-  cache and a worker's storage under them; the paths are where they were.
-  A Kotlin start made at the wire level with no directories now lands in
-  the app's directories through `WorkerStart.withAppRoots(context)`
-  instead of the library's platform default.
+  or pool's deadline can be zero or more milliseconds, fractions included,
+  and a worker budget or spare count must be a whole number. Anything else,
+  `NaN` and the infinities included, fails with `unsupported` and the same
+  message in every package. Swift rounded and Flutter truncated deadlines,
+  and Kotlin, Node and React Native passed a negative one on.
+- **Changed: the library places every default directory.** A start holds the
+  app's data and cache roots, and the library puts Tor's state and cache and
+  a worker's storage under them. The paths are where they were. A Kotlin
+  start made at the wire level with no directories now lands in the app's
+  directories through `WorkerStart.withAppRoots(context)` instead of the
+  library's platform default.
 - **Fixed: every package checks the library's ABI version** before making
   any handle, for every kind of worker and pool. Only the Swift and Kotlin
   Tor constructors checked it before, and Flutter never did.
 - **Fixed: provider requests are answered concurrently** in the Swift,
   Kotlin and Flutter packages, as Node already did, so one slow read no
-  longer holds up every worker of a pool started from a specifier.
+  longer delays every worker of a pool started from a specifier.
 - **Fixed: a pool whose lifetime has ended no longer takes a spare** for a
   start, which closed the spare at once and wasted it.
 - **Fixed (Kotlin, Flutter): failure JSON that does not parse is reported
@@ -67,20 +66,20 @@ options in place of 0.3.5's worker-defined fields.
 ### Rust (`anon-rpc`)
 
 - **Changed (breaking): `Value` gains `Undefined` and `ArrayBuffer`,** and
-  a `Number` may hold any `f64`.
+  a `Number` can hold any `f64`.
 - **Changed: `RequestFields` holds forwarded entries.** A name §9.1 models
   fails the request with `ErrorCode::Unsupported`.
 - **Added: `WorkerPoolOptions::check`,** the budget check
   `WorkerPool::new` makes, for a host that checks options before it
   constructs.
 - **Fixed: dependency advisories.** ctutils 0.4.6 and tokio 1.54.1 fix
-  RUSTSEC-2026-0385 and RUSTSEC-2026-0386, and zstd 0.14.3, zstd-safe
-  8.2.0 and zstd-sys 2.1.2, which Tor's directory client decompresses
-  with, fix RUSTSEC-2026-0391, RUSTSEC-2026-0398, RUSTSEC-2026-0403 and
-  RUSTSEC-2026-0410.
+  RUSTSEC-2026-0385 and RUSTSEC-2026-0386. The zstd 0.14.3, zstd-safe 8.2.0
+  and zstd-sys 2.1.2 crates, which Tor's directory client uses for
+  decompression, fix RUSTSEC-2026-0391, RUSTSEC-2026-0398, RUSTSEC-2026-0403
+  and RUSTSEC-2026-0410.
 - **Known issue: an iOS build with the `tor` feature needs libc 0.2.189.**
-  libc 0.2.190 and later dropped iOS declarations that sysinfo 0.38, which
-  Arti requires, uses. Pin libc in your lockfile as the
+  libc 0.2.190 and later dropped iOS declarations that sysinfo 0.38 uses,
+  and Arti requires sysinfo 0.38. Pin libc in your lockfile as the
   [crate README](crates/anon-rpc/README.md#ios) shows.
 - **Changed (breaking): `anon-rpc-wire` budgets and deadlines are `f64`,**
   `ReplacingInit::options` and `PoolInit::options` return a `Result`, and
@@ -100,9 +99,9 @@ options in place of 0.3.5's worker-defined fields.
 - **Fixed: a provider answer that does not parse fails the read** that
   asked for it, which used to wait forever.
 - **Changed: start JSON gains `data_root` and `cache_root`,** and budgets
-  and deadlines may be fractional numbers. The ABI version is unchanged.
+  and deadlines can be fractional numbers. The ABI version is unchanged.
 - **Added: `anon_rpc_init_check`,** which checks a constructor's JSON as
-  that constructor would, named by an `ANON_RPC_INIT_*` kind, and starts
+  that constructor does, selected by an `ANON_RPC_INIT_*` kind, and starts
   nothing.
 
 ### Node (`@0xbow/anon-rpc-rs-node`) and React Native (`@0xbow/anon-rpc-rs-react-native`)
@@ -121,12 +120,11 @@ options in place of 0.3.5's worker-defined fields.
   now hand the request to the library whole. A body that is not base64
   fails with `unsupported` on both, where Android said `internal-error`.
 - **Fixed (React Native): the iOS module closes every worker and pool when
-  JavaScript reloads,** both modules forget a closed worker once its
-  retained log has been read, and an iOS provider request with no listener
-  is answered at once instead of waiting forever, as is an Android one
-  made while JavaScript reloads. Provider answers pass to the library as
-  they are, so both platforms refuse the same malformed answers.
-
+  JavaScript reloads.** Both modules forget a closed worker after its
+  retained log has been read. An iOS provider request with no listener is
+  answered at once instead of waiting forever, as is an Android one made
+  while JavaScript reloads. Provider answers pass to the library as they
+  are, so both platforms refuse the same malformed answers.
 - **Changed (Node): the package runs on Node 22.13 or later;** it
   required Node 24.
 - **Fixed (React Native): the package type-checks against React Native
@@ -142,8 +140,8 @@ options in place of 0.3.5's worker-defined fields.
   the client cannot be made, as Kotlin's does, instead of stopping the
   process.
 - **Changed (breaking, Kotlin): `TorConfig` is no longer a data class.**
-  `TorConfig.default(context)` names only the app's roots, and the library
-  places Tor's directories under them, where they were; a config has no
+  `TorConfig.default(context)` sets only the app's roots, and the library
+  places Tor's directories under them, where they were. A config has no
   `stateDir` or `cacheDir` to read back, and no `copy`.
 - **Changed (breaking): the generated wire types carry budgets and
   deadlines as `Double`** (`double` in Dart). The `WorkerPool` and
@@ -158,7 +156,7 @@ options in place of 0.3.5's worker-defined fields.
   code and the worker's code.
 - **Changed (breaking, Flutter): a malformed init throws from the
   constructor,** as in Swift and Kotlin: an invalid address, hash,
-  config, chain id, budget or deadline throws `unsupported` from the
+  config, chain ID, budget or deadline throws `unsupported` from the
   worker, replacing worker or pool constructor instead of failing `ready`
   and every call.
 - **Changed (breaking, Kotlin): `AnonRpcWorker.Start.Specifier` and
@@ -172,10 +170,9 @@ options in place of 0.3.5's worker-defined fields.
 ### Browser packages
 
 - **Added: `@0xbow/anon-rpc-rs-harness-core`,** the harness code that does
-  not depend on where a harness runs, released with the two harnesses,
-  which pin it exactly. Its tarball is a release asset, and installing a
-  harness from release tarballs now overrides it too, as the install steps
-  show.
+  not depend on where a harness runs, released with the two harnesses, which
+  pin it exactly. Its tar file is a release asset, and installing a harness
+  from release tar files now overrides it too, as the install steps show.
 
 ## 0.4.0-alpha.6 (2026-10-22)
 

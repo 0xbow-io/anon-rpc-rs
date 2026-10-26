@@ -1,10 +1,10 @@
 //! Where anon-rpc keeps its files on a device: one layout under an app's
-//! data and cache directories, which every package names by those roots
+//! data and cache directories, which every package derives from those roots
 //! alone.
 
 use std::path::{Path, PathBuf};
 
-/// The directory of anon-rpc's own files under a root.
+/// The directory of anon-rpc's files under a root.
 const DIR: &str = "anon-rpc";
 
 /// Tor's persistent state, such as the chosen guards, under a data root

@@ -107,8 +107,8 @@ export function decodeAnonRpcValue(json: unknown): AnonRpcValue {
 }
 
 /**
- * One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
- * own, and may contain request content.
+ * One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+ * so they can contain request content.
  */
 export type LogArg =
   | string
@@ -239,7 +239,8 @@ export type WorkerSettings = {
    */
   data_root?: string;
   /**
-   * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+   * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+   * absent.
    */
   allow_private_networks?: boolean;
 };
@@ -292,7 +293,8 @@ export type SpecifierInit = {
    */
   data_root?: string;
   /**
-   * Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+   * Whether the `fetch` that the worker calls can reach loopback and private networks; false when
+   * absent.
    */
   allow_private_networks?: boolean;
 };
@@ -365,13 +367,13 @@ export type ReplacingInit = {
   /** How each worker starts. */
   start: WorkerStart;
   /**
-   * Milliseconds, fractions included, a call may wait for its response head once the worker is
+   * Milliseconds, fractions included, a call can wait for its response head once the worker is
    * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
    * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+   * Milliseconds, fractions included, starting a worker and its `ready` together can take before
    * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
    * a negative value fails with `unsupported`.
    */
@@ -411,18 +413,18 @@ export type PoolInit = {
    */
   spare?: number;
   /**
-   * Milliseconds, fractions included, a group's worker may go with no call pending before it
-   * closes; never when absent. A negative value fails with `unsupported`.
+   * Milliseconds, fractions included, a group's worker can go with no call pending before it
+   * closes; no deadline when absent. A negative value fails with `unsupported`.
    */
   idle_close_ms?: number;
   /**
-   * Milliseconds, fractions included, a call may wait for its response head once the worker is
+   * Milliseconds, fractions included, a call can wait for its response head once the worker is
    * ready; a call still waiting then fails with `timeout` and counts against the route. No deadline
    * when absent; a negative value fails with `unsupported`.
    */
   call_timeout_ms?: number;
   /**
-   * Milliseconds, fractions included, starting a worker and its `ready` together may take before
+   * Milliseconds, fractions included, starting a worker and its `ready` together can take before
    * the worker is closed and the calls waiting on it fail with `timeout`. No deadline when absent;
    * a negative value fails with `unsupported`.
    */
@@ -455,7 +457,7 @@ export function encodePoolInit(value: PoolInit): unknown {
 
 /** The isolation group `anon_rpc_pool_group` returns. */
 export type PoolGroup = {
-  /** The group's name; one key names one group until it closes. */
+  /** The group's name; one key identifies one group until it closes. */
   key: string;
   /**
    * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
@@ -482,8 +484,8 @@ export function encodePoolGroup(value: PoolGroup): unknown {
 /** A request without its body. */
 export type RequestHead = {
   /**
-   * The request method; `GET` when absent. A method the Fetch standard names is uppercased in any
-   * case, and CONNECT, TRACE and TRACK are `unsupported`.
+   * The request method; `GET` when absent. A method the Fetch standard normalizes becomes uppercase
+   * from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any letter case.
    */
   method?: string;
   /** The request URL. */

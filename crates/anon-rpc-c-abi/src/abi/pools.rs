@@ -48,14 +48,14 @@ pub unsafe extern "C" fn anon_rpc_pool_new(
     }
 }
 
-/// Return the pool's isolation group named by `group`, `group_len` bytes of
+/// Return the pool's isolation group for `group`, `group_len` bytes of
 /// JSON: `{"key": ..., "idle_close_ms": 60000}`, where `idle_close_ms`
 /// replaces the pool's for a group this call makes. On success
 /// `*out_worker` receives a worker handle, freed with
-/// `anon_rpc_worker_free`. Every handle for one key names one group until
-/// it closes; `anon_rpc_worker_close` closes it and frees its place, and
-/// freeing a handle leaves it open. Fails with `closed` once the pool is
-/// closed. Safe from any thread.
+/// `anon_rpc_worker_free`. Every handle for one key refers to one group
+/// until it closes; `anon_rpc_worker_close` closes it and frees its place,
+/// and freeing a handle leaves it open. Fails with `closed` after the pool
+/// is closed. Safe from any thread.
 ///
 /// # Safety
 ///

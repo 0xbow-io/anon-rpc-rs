@@ -1,5 +1,5 @@
-//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers for the
-//! package's JavaScript facade, which owns the public API.
+//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers
+//! for the package's JavaScript facade, which owns the public API.
 //!
 //! A failure rejects with an `Error` whose message is a wire `Failure`, which
 //! the facade turns into an `RpcError`. Config values, request heads and log
@@ -58,7 +58,7 @@ fn lost() -> napi::Error {
 
 /// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
 /// request is `{"method", "params"}`.
-/// Weak, so a worker alone keeps no Node process alive.
+/// Weak, so a worker alone doesn't keep the Node process alive.
 type ProviderFn = ThreadsafeFunction<String, Promise<String>, String, napi::Status, false, true>;
 
 struct JsProvider(ProviderFn);
@@ -283,7 +283,7 @@ impl NativePool {
         Ok(Self { pool })
     }
 
-    /// The group a `PoolGroup` document names.
+    /// The group a `PoolGroup` document selects.
     #[napi]
     pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
         let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
@@ -369,7 +369,7 @@ impl FetchCall {
         }
     }
 
-    /// The response, once its headers arrive.
+    /// The response, after its headers arrive.
     #[napi]
     pub async fn response(&self) -> napi::Result<NativeResponse> {
         join(&self.task).await

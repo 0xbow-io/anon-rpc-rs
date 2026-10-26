@@ -175,8 +175,8 @@ extension AnonRpcValue {
     }
 }
 
-/// One logged value: the specification's `LogArg` (§13). An embedded worker's arguments are its
-/// own, and may contain request content.
+/// One logged value: the specification's `LogArg` (§13). An embedded worker writes the arguments,
+/// so they can contain request content.
 public enum LogArg: Sendable {
     /// A string.
     case string(String)
@@ -384,7 +384,8 @@ extension TorInit {
     /// The app's data directory, which anon-rpc keeps its files under; the platform's data
     /// directory when absent.
     public var dataRoot: String?
-    /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+    /// Whether the `fetch` that the worker calls can reach loopback and private networks; false
+    /// when absent.
     public var allowPrivateNetworks: Bool?
 
     public init(config: AnonRpcValue? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
@@ -450,7 +451,8 @@ extension WorkerSettings {
     /// The app's data directory, which anon-rpc keeps its files under; the platform's data
     /// directory when absent.
     public var dataRoot: String?
-    /// Whether the worker's own `fetch` may reach loopback and private networks; false when absent.
+    /// Whether the `fetch` that the worker calls can reach loopback and private networks; false
+    /// when absent.
     public var allowPrivateNetworks: Bool?
 
     public init(address: String, config: AnonRpcValue? = nil, specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil, storageDir: String? = nil, dataRoot: String? = nil, allowPrivateNetworks: Bool? = nil) {
@@ -564,11 +566,11 @@ extension WorkerStart {
 @_spi(AnonRpcWire) public struct ReplacingInit: Sendable {
     /// How each worker starts.
     public var start: WorkerStart
-    /// Milliseconds, fractions included, a call may wait for its response head once the worker is
+    /// Milliseconds, fractions included, a call can wait for its response head once the worker is
     /// ready; a call still waiting then fails with `timeout` and counts against the route. No
     /// deadline when absent; a negative value fails with `unsupported`.
     public var callTimeoutMs: Double?
-    /// Milliseconds, fractions included, starting a worker and its `ready` together may take before
+    /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
     /// absent; a negative value fails with `unsupported`.
     public var readyTimeoutMs: Double?
@@ -620,14 +622,14 @@ extension ReplacingInit {
     /// How many workers to keep started for groups that have none: a whole number from 0 to
     /// `max_workers`, or the call fails with `unsupported`; 0 when absent.
     public var spare: Double?
-    /// Milliseconds, fractions included, a group's worker may go with no call pending before it
-    /// closes; never when absent. A negative value fails with `unsupported`.
+    /// Milliseconds, fractions included, a group's worker can go with no call pending before it
+    /// closes; no deadline when absent. A negative value fails with `unsupported`.
     public var idleCloseMs: Double?
-    /// Milliseconds, fractions included, a call may wait for its response head once the worker is
+    /// Milliseconds, fractions included, a call can wait for its response head once the worker is
     /// ready; a call still waiting then fails with `timeout` and counts against the route. No
     /// deadline when absent; a negative value fails with `unsupported`.
     public var callTimeoutMs: Double?
-    /// Milliseconds, fractions included, starting a worker and its `ready` together may take before
+    /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
     /// absent; a negative value fails with `unsupported`.
     public var readyTimeoutMs: Double?
@@ -685,7 +687,7 @@ extension PoolInit {
 
 /// The isolation group `anon_rpc_pool_group` returns.
 @_spi(AnonRpcWire) public struct PoolGroup: Sendable {
-    /// The group's name; one key names one group until it closes.
+    /// The group's name; one key identifies one group until it closes.
     public var key: String
     /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
     /// is.
@@ -725,8 +727,9 @@ extension PoolGroup {
 
 /// A request without its body.
 @_spi(AnonRpcWire) public struct RequestHead: Sendable {
-    /// The request method; `GET` when absent. A method the Fetch standard names is uppercased in
-    /// any case, and CONNECT, TRACE and TRACK are `unsupported`.
+    /// The request method; `GET` when absent. A method the Fetch standard normalizes becomes
+    /// uppercase from any letter case, and CONNECT, TRACE, and TRACK are `unsupported` in any
+    /// letter case.
     public var method: String?
     /// The request URL.
     public var url: String

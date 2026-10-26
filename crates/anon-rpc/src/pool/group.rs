@@ -3,7 +3,7 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-/// One isolation group of a pool: a replacing worker of its own, made when
+/// One isolation group of a pool: a dedicated replacing worker, made when
 /// the group first needs a worker and dropped when it idles out or is
 /// drained.
 pub(crate) struct Group {
@@ -36,7 +36,7 @@ struct GroupState {
 
 /// One replacing worker's use by a group: the calls pending on it, the
 /// response bodies still being read from it, and when the last call began. A
-/// drained use takes no new calls, and closes once nothing is pending or
+/// drained use stops taking calls and closes once nothing is pending, or
 /// `call_timeout` after it was drained.
 pub(crate) struct Use {
     replacing: Replacing,
@@ -50,8 +50,8 @@ pub(crate) struct Use {
 pub(super) struct UseState {
     busy: usize,
     reading: usize,
-    /// When the last call began, which the pool's turnover drains the least
-    /// recent of.
+    /// When the last call began; the pool's turnover drains the least
+    /// recently used first.
     pub(super) last_use: u64,
     /// Marked by the pool's turnover: no new calls, and close once idle.
     pub(super) draining: bool,
@@ -65,8 +65,9 @@ impl Use {
         self.state.lock().expect("use lock")
     }
 
-    /// Take a drained use from its group, so that it takes no new calls, and
-    /// close it once nothing is pending or at its deadline.
+    /// Take a drained use from its group, so that the group's later calls go
+    /// to another worker, and close the use once nothing is pending or at its
+    /// deadline.
     pub(super) fn detach(self: &Arc<Self>) {
         let idle = {
             let group = self.group.upgrade();

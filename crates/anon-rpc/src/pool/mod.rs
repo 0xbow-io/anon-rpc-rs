@@ -34,7 +34,7 @@ pub struct WorkerPoolOptions {
     /// worker takes one, and the pool starts another while the budget
     /// allows.
     pub spare: usize,
-    /// How long a group's worker may go with no call pending before it is
+    /// How long a group's worker can go with no call pending before it is
     /// closed; the group's next call starts another. A response body still
     /// being read does not count as a call pending.
     pub idle_close: Option<Duration>,
@@ -46,7 +46,7 @@ pub struct WorkerPoolOptions {
 }
 
 impl WorkerPoolOptions {
-    /// At most `max_workers` workers, no spares, and no deadlines.
+    /// At most `max_workers` workers, `spare` at 0, and every deadline unset.
     pub fn new(max_workers: usize) -> Self {
         Self {
             max_workers,
@@ -79,12 +79,12 @@ impl WorkerPoolOptions {
 /// Workers for isolation groups under one budget, as the anon-rpc
 /// specification's `WorkerPool` (§5.2).
 ///
-/// Each group is a replacing worker of its own
+/// Each group is a separate replacing worker
 /// ([`AnonRpcWorker::replacing`]), so calls in two groups never share a
 /// worker, and the pool counts every worker alive, spares included, against
-/// [`max_workers`](WorkerPoolOptions::max_workers). A group whose worker
-/// would pass the budget waits, first come first served, until a group
-/// closes, idles out or retires a worker; the wait counts towards
+/// [`max_workers`](WorkerPoolOptions::max_workers). A group that needs a
+/// worker past the budget waits, first come, first served, until a group
+/// closes, idles out or retires a worker; the wait counts toward
 /// [`ready_timeout`](WorkerPoolOptions::ready_timeout). While groups wait,
 /// the least recently used groups holding a worker are drained: their later
 /// calls start a new worker, which waits like any other, and their worker

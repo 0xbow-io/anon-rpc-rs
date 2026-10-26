@@ -13,7 +13,7 @@ harness and the browser extension harness each carried, now in one place.
   `fetchAndVerifyBundle` with the `specifierChainId` and
   `expectedWorkerHash` checks, `copyPlainValue`, `RpcError` /
   `serializeError`.
-- `fetchAndVerifyBundle` takes extra `ResolverKind`s, so a harness passes
+- `fetchAndVerifyBundle` takes extra `ResolverKind` values, so a harness passes
   the `kps:` kind only where it has KPS.
 - `CallQueue.rejectAll` returns the items it dropped, so the caller settles
   them.

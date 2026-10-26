@@ -8,10 +8,10 @@ use super::*;
 ///
 /// `config` is `config_len` bytes of JSON, `{"state_dir": ..., "cache_dir":
 /// ..., "data_root": ..., "cache_root": ...}`, every field optional. A
-/// directory left out is `anon-rpc`'s under the app's data or cache root,
-/// or under the platform's directory without one. On success `*out_worker` receives a worker
-/// handle, which the caller frees with `anon_rpc_worker_free`. Safe from
-/// any thread.
+/// directory left out defaults to one inside the `anon-rpc` directory
+/// under the app's data or cache root, or under the platform's directory
+/// without one. On success `*out_worker` receives a worker handle, which
+/// the caller frees with `anon_rpc_worker_free`. Safe from any thread.
 ///
 /// # Safety
 ///
@@ -40,24 +40,24 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
 
 /// Start a worker from its specifier contract and return at once. The
 /// worker reads the contract's `workerHash()` and `workerResolvers()`
-/// through an RPC provider the caller fulfils, fetches the bundle with that
+/// through an RPC provider the caller fulfills, fetches the bundle with that
 /// hash, and runs it in a sandbox.
 ///
 /// `init` is `init_len` bytes of JSON: `{"address": "0x...", "config":
 /// ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
 /// ..., "data_root": ..., "allow_private_networks": false}`, where only
-/// `address` is required, and storage left out is `anon-rpc`'s under
-/// `data_root`, or under the platform's data directory without one.
-/// With `specifier_chain_id`, the worker first asks the provider for
-/// `eth_chainId` and fails with `protocol-error` on any other chain. With
-/// `expected_worker_hash` (`0x` and 64 hex digits), it fails with
-/// `protocol-error`, before fetching any bundle, when the specifier pins
-/// another hash. An absent `config` delivers
-/// `undefined`. A config value is a plain value (the specification's §9.4)
-/// as JSON: strings, numbers, booleans, `null` and arrays stand for
-/// themselves, and objects are tags: `{"undefined": true}`, `{"number":
-/// "NaN"}` (or `"Infinity"`, `"-Infinity"`, `"-0"`), `{"bytes": base64}`
-/// for a `Uint8Array`, `{"arrayBuffer": base64}` for an `ArrayBuffer`, and
+/// `address` is required. Storage left out is inside the `anon-rpc`
+/// directory under `data_root`, or under the platform's data directory
+/// without one. With `specifier_chain_id`, the worker first asks the
+/// provider for `eth_chainId` and fails with `protocol-error` on any other
+/// chain. With `expected_worker_hash` (`0x` and 64 hex digits), it fails
+/// with `protocol-error`, before fetching any bundle, when the specifier
+/// pins another hash. An absent `config` delivers `undefined`. A config
+/// value is a plain value (the specification's §9.4) as JSON. Strings,
+/// numbers, booleans, `null`, and arrays stand for themselves, and objects
+/// are tags: `{"undefined": true}`, `{"number": "NaN"}` (or `"Infinity"`,
+/// `"-Infinity"`, `"-0"`), `{"bytes": base64}` for a `Uint8Array`,
+/// `{"arrayBuffer": base64}` for an `ArrayBuffer`, and
 /// `{"map": [[key, value], ...]}` for a plain object.
 ///
 /// On success `*out_worker` receives a worker handle, freed with
@@ -100,9 +100,10 @@ pub unsafe extern "C" fn anon_rpc_worker_new(
 /// keccak256 hash is its identity, and return at once.
 ///
 /// `init` is `init_len` bytes of JSON: `{"config": ..., "storage_dir": ...,
-/// "data_root": ..., "allow_private_networks": false}`, as for `anon_rpc_worker_new` and with
-/// every field optional. On success `*out_worker` receives a worker handle,
-/// freed with `anon_rpc_worker_free`. Safe from any thread.
+/// "data_root": ..., "allow_private_networks": false}`, as for
+/// `anon_rpc_worker_new` and with every field optional. On success
+/// `*out_worker` receives a worker handle, freed with
+/// `anon_rpc_worker_free`. Safe from any thread.
 ///
 /// # Safety
 ///
@@ -139,11 +140,11 @@ pub unsafe extern "C" fn anon_rpc_worker_from_bundle(
 ///
 /// `init` is `init_len` bytes of JSON: `{"start": ..., "call_timeout_ms":
 /// 90000, "ready_timeout_ms": 180000}`, where only `start` is required.
-/// `start` names exactly one way to start each worker: `{"tor": {...}}`
+/// `start` holds exactly one way to start each worker: `{"tor": {...}}`
 /// takes what `anon_rpc_worker_tor` takes, `{"specifier": {...}}` what
 /// `anon_rpc_worker_new` takes, and `{"bundle": {...}}` what
-/// `anon_rpc_worker_from_bundle` takes, with the `bundle_len` bytes at
-/// `bundle`, which must be empty for any other start.
+/// `anon_rpc_worker_from_bundle` takes. A bundle start also takes the
+/// `bundle_len` bytes at `bundle`, which must be empty for any other start.
 ///
 /// On success `*out_worker` receives a worker handle, freed with
 /// `anon_rpc_worker_free`, whose `anon_rpc_worker_accept_log` fails with

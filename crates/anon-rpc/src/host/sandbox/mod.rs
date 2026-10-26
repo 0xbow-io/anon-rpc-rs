@@ -1,4 +1,4 @@
-//! The QuickJS sandbox a worker bundle runs in, on a thread of its own, and
+//! The QuickJS sandbox a worker bundle runs in, on a dedicated thread, and
 //! the bridge that serves its capability API (§7 to §13).
 //!
 //! The guest's platform is the prelude, the parts under `prelude/`. It

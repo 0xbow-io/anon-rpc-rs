@@ -4,14 +4,14 @@
 use super::*;
 
 /// Check `init`, `init_len` bytes of JSON, as the constructor that `kind`
-/// names (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_SPECIFIER`,
+/// selects (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_SPECIFIER`,
 /// `ANON_RPC_INIT_BUNDLE`, `ANON_RPC_INIT_REPLACING` or
-/// `ANON_RPC_INIT_POOL`) checks it, and start nothing: the check fails
-/// with that constructor's failure, and succeeds where it would succeed.
-/// Bundle bytes are not checked. A host that looks up its directories
-/// before it constructs uses it to refuse a malformed init when its own
-/// constructor is called. An unknown `kind` fails with `unsupported`. Safe
-/// from any thread.
+/// `ANON_RPC_INIT_POOL`) checks it, and start nothing. The check fails
+/// with that constructor's failure, and succeeds where that constructor
+/// succeeds. Bundle bytes are not checked. A host that looks up its
+/// directories before it constructs uses the check to refuse a malformed
+/// init when the host's constructor is called. An unknown `kind` fails
+/// with `unsupported`. Safe from any thread.
 ///
 /// # Safety
 ///

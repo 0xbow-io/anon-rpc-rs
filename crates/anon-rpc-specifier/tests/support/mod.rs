@@ -65,9 +65,9 @@ impl Run {
     }
 }
 
-/// A directory to run the CLI in, with a `PATH` holding `git` but none of the
-/// tools the CLI can use instead of its own code, and a `HOME` of its own, so
-/// that no user configuration applies.
+/// A directory to run the CLI in. Its `PATH` holds `git` but none of the
+/// tools the CLI can use instead of its built-in code, and its `HOME` is
+/// separate, so that no user configuration applies.
 pub struct Sandbox {
     pub dir: TempDir,
     bin: PathBuf,

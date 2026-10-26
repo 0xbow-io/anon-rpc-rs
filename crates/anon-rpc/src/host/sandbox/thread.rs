@@ -20,7 +20,6 @@ use crate::{
     worker::Shared,
 };
 
-/// The guest platform.
 /// The guest's platform: one script, kept in parts by concern under
 /// `prelude/` and evaluated as the parts joined in order.
 const PRELUDE: &str = concat!(
@@ -36,7 +35,7 @@ const PRELUDE: &str = concat!(
 
 /// The guest's heap.
 const HEAP_BYTES: usize = 64 * 1024 * 1024;
-/// How long guest code may run in one entry before it is interrupted.
+/// How long guest code can run in one entry before it is interrupted.
 const DEADLINE: Duration = Duration::from_secs(5);
 /// QuickJS's stack budget, within the thread's stack, so that runaway
 /// recursion is a guest exception.
@@ -50,7 +49,7 @@ struct Clock {
     expired: Cell<bool>,
 }
 
-/// Run `bundle` in a new sandbox on a thread of its own.
+/// Run `bundle` in a new sandbox on a dedicated thread.
 pub(crate) fn start(
     bundle: Vec<u8>,
     name: String,

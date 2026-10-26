@@ -29,7 +29,7 @@ export function Demo() {
           <h2>Connection</h2>
           <div className="field">
             <label htmlFor="preset">
-              <span title="Prefills the specifier contract and any worker-specific config below" className="has-tip">
+              <span title="Prefills the specifier contract and any worker-specific config" className="has-tip">
                 Worker
               </span>
             </label>
@@ -38,7 +38,7 @@ export function Demo() {
           </div>
           <div className="field">
             <label htmlFor="bootstrap">
-              <span title="Used once, from this page, to read the specifier contract" className="has-tip">
+              <span title="Used from this page to confirm the specifier's chain and read the specifier contract" className="has-tip">
                 Bootstrap RPC URL
               </span>
             </label>
@@ -115,7 +115,8 @@ export function Demo() {
             <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/browser-extension-harness">
               <code>@0xbow/anon-rpc-rs-browser-extension-harness</code>
             </a>
-            . A service worker owns the harness, an offscreen document holds the null-origin sandbox, and the worker
+            . The service worker holds the <code>AnonRpcWorker</code>, an offscreen document runs the harness and its
+            null-origin sandbox, and the booted worker
             stays verified and running between popup opens.
           </p>
           <p className="download">
@@ -124,7 +125,7 @@ export function Demo() {
             </a>
           </p>
           <ol className="field-note install-steps">
-            <li>Unzip it. Chrome loads a folder, not an archive.</li>
+            <li>Unzip it. Chrome can't load the archive directly.</li>
             <li>
               Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
             </li>
@@ -136,16 +137,16 @@ export function Demo() {
             </li>
           </ol>
           <p className="field-note">
-            Unsigned and not in the Chrome Web Store: it is a demo of the standard, not a product. The source is{" "}
+            It is a demo of the standard, so it is unsigned and not in the Chrome Web Store. The source is{" "}
             <a href="https://github.com/0xbow-io/anon-rpc-rs/tree/main/impl/demo-extension"><code>impl/demo-extension</code></a>.
           </p>
         </div>
 
         <p className="foot-note">
-          Under the hood: the bootstrap RPC is used once to read <code>workerHash()</code> and{" "}
-          <code>workerResolvers()</code> from the specifier contract; the worker bundle is fetched, its{" "}
-          <code>keccak256</code> verified against the pinned hash, and only then executed, inside a Web Worker in a
-          null-origin sandboxed iframe with no access to this page. Balance queries flow through the worker's{" "}
+          How it works: the bootstrap RPC confirms the specifier's chain and reads <code>workerHash()</code> and{" "}
+          <code>workerResolvers()</code> from the specifier contract. The harness fetches the worker bundle, checks
+          its <code>keccak256</code> against the pinned hash, and only then runs it in a Web Worker. That Web Worker
+          is in a null-origin sandboxed iframe with no access to this page. Balance queries go through the worker's{" "}
           <code>fetch</code>. Settings persist in your browser.
         </p>
       </div>
@@ -157,7 +158,7 @@ export function Demo() {
         <div className="drop-card">
           <div className="drop-title">Drop a worker bundle</div>
           <p>
-            A single <code>.js</code> file. It runs in the sandbox, pinned to its own hash.
+            A single <code>.js</code> file. It runs in the sandbox, pinned to the hash of its bytes.
           </p>
         </div>
       </div>
@@ -175,9 +176,9 @@ export function Demo() {
           </dl>
           <p className="confirm-note">
             This file has not been published onchain, so nothing vouches for it but you. It runs under the same §4
-            rules as a published worker (this page pins the hash above, and the harness verifies the bytes against it)
-            and inside the same sandbox, with no access to this page. It can still make network requests, and they will
-            carry your IP.
+            rules as a published worker: this page pins the file's keccak256 hash, and the harness verifies the bytes
+            against it. It also runs inside the same sandbox, with no access to this page. It can still make network
+            requests, and they carry your IP.
           </p>
           <p className="confirm-note dim">Not saved: reload the page and it is gone.</p>
           <div className="confirm-actions">

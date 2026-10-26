@@ -42,7 +42,7 @@ pub enum Redirect {
 ///
 /// A repeated name takes its last value. A name §9.1 models (`method`,
 /// `headers`, `body`, `redirect` or `signal`) fails the request with
-/// [`ErrorCode::Unsupported`]: it would collide with the request's own.
+/// [`ErrorCode::Unsupported`]: the host sets that member from the request.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RequestFields(pub Vec<(String, Value)>);
 
@@ -102,9 +102,9 @@ const MAX_ISOLATION_KEY: usize = 256;
 /// key used again is still kept apart from every other key.
 const MAX_ISOLATION_KEYS: usize = 4096;
 
-/// A Tor worker's isolation keys, each with an isolated client and a TLS
-/// session cache of its own: a session ticket issued to one key would let a
-/// server recognise it under another.
+/// A Tor worker's isolation keys, each with an isolated client and a
+/// separate TLS session cache, so a server cannot use a session ticket issued
+/// to one key to recognize that key under another.
 #[derive(Default)]
 pub(crate) struct Isolation {
     keys: Mutex<HashMap<String, Keyed>>,
@@ -155,8 +155,8 @@ impl Isolation {
 
 /// `anonOptions.isolationKey` (§9.3) of a request to a Tor worker: a string
 /// of 1 to 256 bytes. Calls with different keys, or with a key and without
-/// one, never share a circuit. A top-level `isolationKey`, where spec 0.3.5
-/// placed it, fails the call rather than going unread.
+/// one, never share a circuit. A top-level `isolationKey`, where
+/// 0.4.0-alpha.6 read it, fails the call with [`ErrorCode::Unsupported`].
 fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {
     let Some(fields) = fields else {
         return Ok(None);
@@ -394,8 +394,8 @@ async fn send(
 
 /// Open a connection to `origin`. A connection that fails on the network
 /// before the request goes out is opened once more on a new circuit, as Tor
-/// does when an exit fails a stream: the request was never sent, so this is
-/// safe for every method.
+/// does when an exit fails a stream. The request was never sent, so the
+/// retry is safe for every method.
 async fn connect(
     shared: &Arc<Shared>,
     route: &Route,
@@ -480,9 +480,8 @@ pub(crate) static TLS: LazyLock<ClientConfig> = LazyLock::new(|| {
     config
 });
 
-/// A worker's own copy of `base`, with a TLS session cache of its own: a
-/// session resumed on another worker's connection would let the server link
-/// the two workers.
+/// A copy of `base` for one worker, with a fresh TLS session cache, so a
+/// server cannot link two workers through a resumed TLS session.
 pub(crate) fn worker_tls(base: &ClientConfig) -> Arc<ClientConfig> {
     let mut config = base.clone();
     config.resumption = Resumption::default();

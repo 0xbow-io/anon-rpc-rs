@@ -6,11 +6,12 @@ use super::*;
 /// Block until the operation finishes, then return its JSON result in
 /// `*out_json` on success, or the error JSON `{"code": ..., "message":
 /// ...}` with a §12 status on failure. The error JSON of a worker's own
-/// failure also carries the code it failed with as `"worker_code"`. Waiting again returns the same
-/// result. The caller frees the buffer with `anon_rpc_buffer_free`.
+/// failure also carries the code it failed with as `"worker_code"`.
+/// Waiting again returns the same result. The caller frees the buffer with
+/// `anon_rpc_buffer_free`.
 ///
 /// Blocks the calling thread, which must not be running an asynchronous
-/// runtime's tasks. Any number of threads may wait at once.
+/// runtime's tasks. Any number of threads can wait at once.
 ///
 /// # Safety
 ///
@@ -44,7 +45,7 @@ pub extern "C" fn anon_rpc_operation_cancel(operation: u64) -> AnonRpcStatus {
     }
 }
 
-/// Free the operation handle, cancelling the operation unless it has
+/// Free the operation handle, canceling the operation unless it has
 /// finished. A response body handle already returned stays valid. Safe from
 /// any thread.
 #[unsafe(no_mangle)]
@@ -109,7 +110,7 @@ pub extern "C" fn anon_rpc_body_cancel(body: u64) -> AnonRpcStatus {
     }
 }
 
-/// Free the body handle, cancelling a transfer that has not ended. Safe
+/// Free the body handle, canceling a transfer that has not ended. Safe
 /// from any thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_body_free(body: u64) -> AnonRpcStatus {
@@ -123,7 +124,7 @@ pub extern "C" fn anon_rpc_body_free(body: u64) -> AnonRpcStatus {
 }
 
 /// Block until the request takes `len` bytes from `data`. The bytes are
-/// copied. Fails once the fetch has ended, with the fetch's error or
+/// copied. Fails after the fetch has ended, with the fetch's error or
 /// `cancelled`, and with `unsupported` after
 /// `anon_rpc_request_body_finish`.
 ///
@@ -163,7 +164,7 @@ pub extern "C" fn anon_rpc_request_body_finish(request_body: u64) -> AnonRpcStat
     }
 }
 
-/// Free the request body handle. A body not yet finished ends in an error,
+/// Free the request body handle. An unfinished body ends in an error,
 /// which fails its fetch. Safe from any thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_request_body_free(request_body: u64) -> AnonRpcStatus {

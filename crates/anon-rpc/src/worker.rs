@@ -28,7 +28,7 @@ use crate::{
 /// from [`AnonRpcWorker::tor`], or served by a sandboxed worker bundle from
 /// [`AnonRpcWorker::new`] or [`AnonRpcWorker::from_bundle`].
 ///
-/// Each Tor worker is its own isolation group: its requests never share a
+/// Each Tor worker is a separate isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Clones share one
 /// worker; dropping the last clone closes it, except for a group of a
 /// [`WorkerPool`](crate::WorkerPool), which the pool keeps until it closes.
@@ -44,7 +44,7 @@ impl fmt::Debug for AnonRpcWorker {
 }
 
 enum Handle {
-    /// A worker of its own.
+    /// A standalone worker.
     Own(Arc<Shared>),
     /// A worker replaced when its route stops carrying calls (§5.1).
     Replacing(Replacing),
@@ -89,8 +89,8 @@ pub(crate) struct Route {
 }
 
 impl AnonRpcWorker {
-    /// Start a worker over a native Tor client and begin bootstrapping in
-    /// the background. Returns at once.
+    /// Start a worker over an Arti Tor client in this process and begin
+    /// bootstrapping in the background. Returns at once.
     ///
     /// # Panics
     ///
@@ -121,7 +121,7 @@ impl AnonRpcWorker {
         )
     }
 
-    /// A worker over the plain network, for the worker host's own requests,
+    /// A worker over the plain network, for the worker host's requests,
     /// which keeps no log. Unless `allow_private` is set, it reaches only
     /// globally routable addresses.
     pub(crate) fn plain(allow_private: bool) -> AnonRpcWorker {
@@ -165,7 +165,7 @@ impl AnonRpcWorker {
     /// caller receives the same error.
     ///
     /// A replacing worker or a pool group starts a worker if none is in use,
-    /// and fails as a call waiting for that worker would.
+    /// and fails with the error a call waiting for that worker receives.
     pub async fn ready(&self) -> Result<(), Error> {
         match &*self.handle {
             Handle::Own(shared) => shared.ready().await,
@@ -180,7 +180,7 @@ impl AnonRpcWorker {
     /// A Tor worker sends it over Tor: a call made before the worker is ready
     /// waits for it, and redirects follow the [`Redirect`](crate::Redirect)
     /// extension on the request. An embedded worker queues it as a call for
-    /// the worker, which may accept it before it is ready. Dropping the
+    /// the worker, which can accept it before it is ready. Dropping the
     /// returned future cancels the transfer.
     pub async fn fetch(&self, request: Request<Body>) -> Result<Response<Body>, Error> {
         let shared = match &*self.handle {
@@ -206,8 +206,8 @@ impl AnonRpcWorker {
     /// Up to 1,000 undelivered entries are retained, the oldest dropped
     /// first. Until the first call, each entry is also emitted as a
     /// `tracing` event with target `anon_rpc`. After the worker fails or
-    /// closes, retained entries are still delivered; then this fails with the
-    /// failure or [`ErrorCode::Closed`](crate::ErrorCode::Closed).
+    /// closes, retained entries are still delivered; then the call fails with
+    /// the failure or [`ErrorCode::Closed`](crate::ErrorCode::Closed).
     ///
     /// A replacing worker or a pool group has no log of its own and fails
     /// with [`ErrorCode::Unsupported`].

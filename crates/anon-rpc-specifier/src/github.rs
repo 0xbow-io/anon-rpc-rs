@@ -85,7 +85,7 @@ pub fn raw_url(owner: &str, repo: &str, branch: &str, hash_hex: &str) -> String 
     )
 }
 
-/// `tree`'s entries as `(name, "mode type id")`.
+/// The entries of `tree` as `(name, "mode type id")`.
 fn entries(tree: &str) -> Result<Vec<(String, String)>> {
     Ok(git(&["ls-tree", tree], None)?
         .lines()

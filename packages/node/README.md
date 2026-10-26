@@ -1,18 +1,28 @@
 # @0xbow/anon-rpc-rs-node
 
-Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged: construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
+Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client inside your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
 
-Requires Node 22.13 or later.
+## Requirements
+
+The package requires Node 22.13 or later. Each supported platform has a platform package that holds the prebuilt add-on, so you can install the package without a Rust toolchain. The supported platforms are the following:
+
+| Operating system | Architectures | Platform packages |
+| --- | --- | --- |
+| macOS | Apple silicon, Intel | `darwin-arm64`, `darwin-x64` |
+| Linux with glibc 2.28 or later | x64, arm64 | `linux-x64-gnu`, `linux-arm64-gnu` |
+| Windows | x64 | `win32-x64-msvc` |
+
+On any other platform, including Linux with musl, importing the package throws an `Error` that names the platform.
 
 ## Install
 
-The package and its prebuilt add-ons are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download the package and all five platform packages into `vendor/`:
+The package and its platform packages are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) requires an account with read access to it. To download the package and all five platform packages into the `vendor` directory, run the following command:
 
 ```sh
 gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
 ```
 
-Then depend on the package's tarball, and resolve every platform package from its tarball with the override field your package manager reads. The package lists all five as optional dependencies, so a platform package left out of the overrides is looked up on the npm registry instead. npm and Bun read `overrides`:
+Then depend on the package's tar file, and resolve every platform package from its tar file with the override field your package manager reads. The package lists all five platform packages as optional dependencies, so the package manager looks up any platform package left out of the overrides on the npm registry. npm and Bun read `overrides`:
 
 ```json
 {
@@ -48,7 +58,7 @@ pnpm reads the same map under `pnpm.overrides`:
 }
 ```
 
-Yarn 4 reads it under `resolutions`, with `nodeLinker: node-modules` set in `.yarnrc.yml`:
+Yarn 4 reads the map under `resolutions` and requires `nodeLinker: node-modules` in the `.yarnrc.yml` file:
 
 ```json
 {
@@ -65,9 +75,9 @@ Yarn 4 reads it under `resolutions`, with `nodeLinker: node-modules` set in `.ya
 }
 ```
 
-The native add-on comes prebuilt in the platform package, so no Rust toolchain is needed. The supported platforms are macOS on Apple silicon and Intel (`darwin-arm64`, `darwin-x64`), Linux with glibc 2.28 or later on x64 and arm64 (`linux-x64-gnu`, `linux-arm64-gnu`), and Windows on x64 (`win32-x64-msvc`). On any other platform, including Linux with musl, importing the package throws an `Error` naming the platform.
-
 ## Quick start
+
+The following example starts the passthrough worker from its specifier contract on mainnet and sends one JSON-RPC call through it:
 
 ```ts
 import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
@@ -102,9 +112,9 @@ console.log(result);
 worker.close();
 ```
 
-The address above is the passthrough worker, which fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning without anonymizing anything. For Tor, construct `AnonRpcWorker.tor()` instead; the sandbox has no `WebAssembly`, so the tor-js worker does not run here. Neither do the Nym and Nox workers, which need `WebAssembly` or a nested `Worker`: their `ready` fails, and nothing substitutes Tor for them.
+The passthrough worker fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning and anonymizes nothing. The sandbox has no `WebAssembly` and no nested `Worker`, so the tor-js, Nym, and Nox workers don't run in it. Their `ready` fails, and the package doesn't substitute Tor for them. For Tor, construct `AnonRpcWorker.tor()`.
 
-With viem, pass the worker's `fetch` to the `http` transport:
+To use the worker with viem, pass its `fetch` to the `http` transport:
 
 ```ts
 const client = createPublicClient({ chain: mainnet, transport: http(url, { fetchFn: worker.fetch }) });
@@ -112,12 +122,11 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 ## Fetch
 
-`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. It resolves once the response headers arrive, with a `Response` whose body is a `ReadableStream` that yields chunks as they arrive. `response.url` is the final URL after redirects. `https` URLs are verified inside your process against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` takes the same arguments as the global `fetch` and is bound to its worker, so it works as a free function. It resolves when the response headers arrive, with a `Response` whose body is a `ReadableStream` that yields chunks as they arrive. `response.url` is the final URL after redirects. `https` URLs are verified inside your process against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too. The following rules apply to requests and responses:
 
-- A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It cannot be sent twice, so a redirect other than 303 fails with `unsupported`. Other bodies are buffered and can be resent.
-- Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while it is reachable, so dropping the worker does not fail a body still being read; a response abandoned without being read or cancelled holds its transfer and its worker until it is garbage collected.
-- The method, URL, headers, body, redirect mode, and signal are used. Cookie, cache, credential, and mode options do not apply.
-
+- A request body that is a `ReadableStream`, or the body of a `Request` passed as the input, streams as the request reads it. It can't be sent twice, so a redirect other than 303 fails with `unsupported`. The package buffers other bodies, which a redirect can resend.
+- Aborting the request's `signal`, canceling the response body or its reader, or calling `close()` cancels the native transfer. A response keeps its worker open while the response is reachable, so dropping the worker doesn't fail a body that is still being read. A response abandoned without being read or canceled holds its transfer and its worker until it is garbage collected.
+- `fetch` uses the method, URL, headers, body, redirect mode, and signal. Cookie, cache, credential, and mode options don't apply.
 - Any other member of `init` is a forwarded entry (SPEC §9.1): an embedded worker receives it as a member of its `requestInit`. Its value is copied when `fetch` is called and must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
 
 ## Embedded workers
@@ -126,41 +135,60 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 - The specifier read and the bundle fetch are not anonymized.
 - `config` is a plain value (SPEC §9.4): JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`, with numbers delivered exactly. It reaches the worker as `anonRpcWorker.config`. Any other value throws a `TypeError`.
-- `storageDir` sets where worker storage lives. It defaults to `<platform data dir>/anon-rpc/worker-storage`, with one namespace per specifier address or bundle hash.
-- The worker's own `fetch` refuses loopback and private networks unless `allowPrivateNetworks` is set.
-- `specifierChainId` names the chain the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
+- `storageDir` sets where worker storage lives, with one namespace per specifier address or bundle hash. It defaults to `anon-rpc/worker-storage` in the platform's data directory.
+- Inside the worker, `fetch` refuses loopback and private network addresses unless `allowPrivateNetworks` is `true`.
+- `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Errors, logs, and directories
 
-Failures are `RpcError`s whose `code` is one of the specification's error codes, listed in `ErrorCode`, or the code a worker gave its own failure. Messages the library writes never contain request or response content; a worker's log arguments and messages are its own and may.
+Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure. Messages that the library writes never contain request or response content. Log arguments and messages that a worker writes might contain both.
 
-`acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. Entries retained before `close()` stay readable after it. Up to 1,000 undelivered entries are kept.
+`acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. A worker retains up to 1,000 undelivered entries and drops the oldest after that. Entries retained before `close()` stay readable after it.
 
-`AnonRpcWorker.tor({ stateDir, cacheDir })` names the directories Arti uses, by default `<platform data dir>/anon-rpc/tor-state` and `<platform cache dir>/anon-rpc/tor-cache`. Workers with equal directories share one Tor client; each worker is its own isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories Arti uses. By default, state lives in `anon-rpc/tor-state` in the platform's data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
-## Replacing workers and worker budgets
+## Replacing workers and pools
 
-`ReplacingWorker` is a `fetch` that starts a worker on first use and starts a new one when the one in use stops answering, since a worker on a route that carries nothing never fails by itself. `WorkerPool` runs one replacing worker per isolation group and counts every worker alive against `maxWorkers`; `pool.group(key)` returns the group, and a group that needs a worker when the budget is spent waits, first come first served, while the least recently used group gives up its worker once that worker's calls and response bodies are done, or at the call deadline. Both run in the anon-rpc crate, by the rule of the specification's §5.1 and §5.2.
+`ReplacingWorker` is a `fetch` that starts a worker on first use and starts another when the worker in use stops answering. It replaces the worker because a route can stop carrying calls without the worker failing. `ready()` starts a worker without a call.
 
-Each takes `start`, which names how every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }` (every worker reads its specifier through `workerInit.preExisting.rpcProvider`), or `{ bundle, init }`. `callTimeoutMs` bounds how long a call may wait for its response head once the worker is ready, and `readyTimeoutMs` how long a worker may take to start; the pool adds `spare` and `idleCloseMs`. Which traffic shares a group is yours to decide.
+`WorkerPool` runs one replacing worker per isolation group and counts every live worker, spares included, against `maxWorkers`. `pool.group(key)` returns the group named `key`. When a group needs a worker and the budget is spent, the group waits, first come, first served. The least recently used group then gives up its worker after that worker's calls and response bodies finish, or at the call deadline. The anon-rpc crate runs both types by the rules of SPEC §5.1 and §5.2. Which traffic shares a group is the host's decision.
+
+Both constructors take the following options:
+
+| Option | Taken by | Description |
+| --- | --- | --- |
+| `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
+| `callTimeoutMs` | Both | How long a call can wait for its response head after the worker is ready. A call still waiting then fails with `timeout` and counts against the route. Without `callTimeoutMs`, a route that stops responding is never replaced. |
+| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
+| `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
+| `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |
+| `idleCloseMs` | `WorkerPool` | How long a group's worker can go with no call pending before it closes. `pool.group(key, { idleCloseMs })` sets it for one group. |
 
 ## Build the add-on
 
-A checkout builds the add-on for its own host, with the Rust toolchain that `rust-toolchain.toml` pins, and then loads that build instead of a platform package:
+In a checkout of this repository, the following commands build the add-on for the host with the Rust toolchain that the `rust-toolchain.toml` file pins:
 
 ```sh
 npm --prefix packages/node install
 npm --prefix packages/node run build
 ```
 
-`npm run build -- --target <triple>` builds for one of the other targets that `napi.targets` in `package.json` lists.
+The package then loads that build in place of a platform package.
+
+To build for another target that `napi.targets` in the `package.json` file lists, pass its target triple to the build script:
+
+```sh
+npm --prefix packages/node run build -- --target TARGET_TRIPLE
+```
+
+Replace `TARGET_TRIPLE` with a triple from that list, such as `aarch64-unknown-linux-gnu`.
 
 ## Tests
+
+The first command runs the tests, and the second adds the checks against the live Tor network and mainnet:
 
 ```sh
 npm --prefix packages/node test
 ANON_RPC_LIVE=1 npm --prefix packages/node test
 ```
-
-The second command adds the checks against the live Tor network and mainnet.

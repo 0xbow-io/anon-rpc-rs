@@ -1,9 +1,9 @@
 //! A worker replaced when its route stops carrying calls (SPEC §5.1).
 //!
-//! A worker keeps the route it picks when it starts, and a route can carry
-//! nothing while the worker never fails; a worker that has failed stays
-//! failed too. Either way the only recovery is a new worker, which picks its
-//! route again.
+//! A worker keeps the route it picks when it starts. That route can stop
+//! carrying calls without the worker failing, and a worker that has failed
+//! stays failed. Either way, the only recovery is a new worker, which picks
+//! its route again.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -31,14 +31,14 @@ pub(crate) type Start = Arc<
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ReplacingOptions {
-    /// How long a call may wait for its response head once the worker is
+    /// How long a call can wait for its response head once the worker is
     /// ready. A call still waiting then fails with
     /// [`ErrorCode::Timeout`] and counts against the route, as a failed call
     /// does. Allow for a cold route: the first call to a new host can take
     /// tens of seconds. Without it, only calls that fail count, and a route
-    /// that hangs is never replaced.
+    /// that stops answering is never replaced.
     pub call_timeout: Option<Duration>,
-    /// How long starting a worker and its `ready` together may take before
+    /// How long starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with
     /// [`ErrorCode::Timeout`]; the next call starts another.
     pub ready_timeout: Option<Duration>,
@@ -326,10 +326,10 @@ pub(crate) enum Outcome {
 /// timed out with none answering since (the second such call, for a worker
 /// that has answered before), and either no call to another host is still
 /// waiting or the call timed out with no call to any host answering
-/// meanwhile. A host that fails while another may still answer is that
-/// endpoint's problem, not the route's, and replacing the worker would cut
-/// off the calls that work. A route that answered nothing for a whole call
-/// deadline has shown that no host still answers.
+/// meanwhile. When one host fails while another might still answer, that
+/// endpoint has the problem, and replacing the worker cuts off the calls that
+/// work. A route that answered nothing for a whole call deadline has shown
+/// that no host still answers.
 #[derive(Default)]
 pub(crate) struct RouteHealth {
     waiting: HashMap<String, usize>,
@@ -345,7 +345,7 @@ impl RouteHealth {
         self.answers
     }
 
-    /// One call has ended; true when the route should be replaced.
+    /// One call has ended; true when the route must be replaced.
     pub(crate) fn settled(&mut self, host: &str, outcome: Outcome, answers_at_send: u64) -> bool {
         if let Some(left) = self.waiting.get_mut(host) {
             *left -= 1;

@@ -242,10 +242,10 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
 }
 
 /// A plain value (§9.4) in the JSON encoding of harness-core's
-/// `encodePlain`, which the guest's `decodePlain` reads: every array is
-/// tagged and the tag says what it stands for, anything untagged is a JSON
-/// primitive that means itself, and object keys travel as array elements, so
-/// a `__proto__` key never reaches a prototype.
+/// `encodePlain`, which the guest's `decodePlain` reads. Every array is
+/// tagged, and the tag says what it stands for. Anything untagged is a JSON
+/// primitive that means itself. Object keys travel as array elements, so a
+/// `__proto__` key never reaches a prototype.
 fn plain_json(value: &Value) -> Json {
     match value {
         Value::Undefined => json!(["u"]),

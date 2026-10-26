@@ -22,13 +22,13 @@ The native packages run the worker in an embedded sandbox, or send every request
 
 ## Install
 
-Each GitHub Release carries a package for everything above except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
+Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
 
 ```sh
-gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --pattern '<asset>'
+gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
 ```
 
-Each package's README lists the assets it needs and how to depend on them.
+Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.
 
 ## Documentation
 
@@ -41,7 +41,7 @@ Each package's README lists the assets it needs and how to depend on them.
 
 ### Documentation site
 
-The site and its live demo deploy to GitHub Pages once the repository is public. Until then, run it locally:
+The `pages` workflow deploys the site and its live demo to GitHub Pages only from a public repository. To run the site locally, build the workspace and start the development server:
 
 ```sh
 npm --prefix impl ci
@@ -49,7 +49,7 @@ npm --prefix impl run build
 npm --prefix impl run dev -w anon-rpc-site
 ```
 
-Then open `http://localhost:5173/anon-rpc-rs/`.
+The site serves at `http://localhost:5173/anon-rpc-rs/`.
 
 ## License
 

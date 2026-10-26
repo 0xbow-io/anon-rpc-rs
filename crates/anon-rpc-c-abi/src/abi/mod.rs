@@ -64,7 +64,7 @@ pub const ANON_RPC_BODY_NONE: u32 = 0;
 /// A fetch whose request body is the given bytes, which a redirect can resend.
 pub const ANON_RPC_BODY_BYTES: u32 = 1;
 /// A fetch whose request body the caller writes through a request body
-/// handle. A redirect that would resend it fails with `unsupported`.
+/// handle. A redirect that needs to resend it fails with `unsupported`.
 pub const ANON_RPC_BODY_STREAM: u32 = 2;
 
 /// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_tor` takes.
@@ -143,7 +143,7 @@ unsafe fn put<T>(out: *mut T, value: T) {
     }
 }
 
-/// Write `value` through `out`, which must not be null.
+/// Write `value` through `out`, failing with `unsupported` when it is null.
 ///
 /// # Safety
 ///
