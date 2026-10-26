@@ -130,6 +130,9 @@ impl Tor for FakeTor {
             if let Some(error) = self.0.refuse.lock().unwrap().clone() {
                 return Err(error);
             }
+            // `try_update` replaces it from Rust 1.99, above the crate's
+            // rust-version.
+            #[allow(deprecated)]
             let reset = self
                 .0
                 .resets
