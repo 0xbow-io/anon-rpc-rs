@@ -434,8 +434,7 @@ function headerEntries(h: HeadersInit | undefined): [string, string][] {
 
 /** An error from the offscreen document, as the class the in-page mode would throw where one exists. */
 function rehydrate(e: { name: string; message: string; code?: string }): Error {
-  if (e.name === "TypeError") return new TypeError(e.message);
-  const err = new Error(e.message);
+  const err = e.name === "TypeError" ? new TypeError(e.message) : new Error(e.message);
   err.name = e.name;
   if (e.code) (err as Error & { code: string }).code = e.code;
   return err;

@@ -32,6 +32,9 @@ at the same version (both pinned exactly).
   request body streams too (pass `duplex: "half"`, as `fetch` requires);
   other bodies cross whole as before. Cancelling or aborting stops both
   ends.
+- **Fixed: a `TypeError` from the offscreen document keeps its `code`,**
+  so a malformed `expectedWorkerHash` fails with `unsupported` in both
+  modes. Offscreen mode rebuilt the error with its message only.
 - **Internal:** the log queue, the §9.4 plain-value encoding and the §12
   error helpers come from `@0xbow/anon-rpc-rs-harness-core`.
 

@@ -364,6 +364,26 @@ test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", asyn
   }
 });
 
+test("offscreen mode: a TypeError arrives with its code", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    env.record.deliver({
+      t: "failed",
+      error: { name: "TypeError", message: "expectedWorkerHash must be 0x and 64 hex digits", code: "unsupported" },
+    });
+    await assert.rejects(worker.ready, (e) => {
+      assert.ok(e instanceof TypeError);
+      assert.equal(e.code, "unsupported");
+      return true;
+    });
+  } finally {
+    env.restore();
+  }
+});
+
 test("offscreen mode: close() fails calls with code closed", async () => {
   const env = installChrome({ offscreen: true });
   try {
