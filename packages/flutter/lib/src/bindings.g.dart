@@ -124,6 +124,21 @@ external int anon_rpc_pool_close(int pool);
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_pool_free(int pool);
 
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_init_check(
+  int kind,
+  ffi.Pointer<ffi.Uint8> init,
+  int init_len,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
 external int anon_rpc_provider_next(
   int provider,
@@ -320,6 +335,16 @@ const int ANON_RPC_BODY_NONE = 0;
 const int ANON_RPC_BODY_BYTES = 1;
 
 const int ANON_RPC_BODY_STREAM = 2;
+
+const int ANON_RPC_INIT_TOR = 0;
+
+const int ANON_RPC_INIT_SPECIFIER = 1;
+
+const int ANON_RPC_INIT_BUNDLE = 2;
+
+const int ANON_RPC_INIT_REPLACING = 3;
+
+const int ANON_RPC_INIT_POOL = 4;
 
 const int ANON_RPC_STATUS_OK = 0;
 

@@ -8,7 +8,10 @@ use std::{
     sync::Arc,
 };
 
-use anon_rpc::{AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, RpcProvider as _, WorkerPool};
+use anon_rpc::{
+    AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, ReplacingOptions, RpcProvider as _,
+    WorkerPool, WorkerPoolOptions,
+};
 use anon_rpc_wire::{Starter, WorkerStart};
 use http_body_util::BodyExt as _;
 
@@ -63,6 +66,17 @@ pub const ANON_RPC_BODY_BYTES: u32 = 1;
 /// A fetch whose request body the caller writes through a request body
 /// handle. A redirect that would resend it fails with `unsupported`.
 pub const ANON_RPC_BODY_STREAM: u32 = 2;
+
+/// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_tor` takes.
+pub const ANON_RPC_INIT_TOR: u32 = 0;
+/// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_new` takes.
+pub const ANON_RPC_INIT_SPECIFIER: u32 = 1;
+/// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_from_bundle` takes.
+pub const ANON_RPC_INIT_BUNDLE: u32 = 2;
+/// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_replacing` takes.
+pub const ANON_RPC_INIT_REPLACING: u32 = 3;
+/// For `anon_rpc_init_check`, the JSON `anon_rpc_pool_new` takes.
+pub const ANON_RPC_INIT_POOL: u32 = 4;
 
 /// Bytes the library allocated. The caller owns them and frees them once
 /// with `anon_rpc_buffer_free`. An empty buffer has a null `ptr`.
@@ -178,6 +192,31 @@ fn require<T>(out: *mut T) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A replacing worker's options and starter from `init` JSON and the bytes
+/// of a bundle start, and for a specifier start its provider.
+fn replacing_init(
+    init: &[u8],
+    bundle: &[u8],
+) -> Result<(ReplacingOptions, Starter, Option<Arc<Provider>>), Failure> {
+    let init = json::replacing_init(init)?;
+    let options = init.options().map_err(AbiError::from)?;
+    let (start, provider) = starter(init.start, bundle)?;
+    Ok((options, start, provider))
+}
+
+/// A pool's options and starter from `init` JSON and the bytes of a bundle
+/// start, and for a specifier start its provider.
+fn pool_init(
+    init: &[u8],
+    bundle: &[u8],
+) -> Result<(WorkerPoolOptions, Starter, Option<Arc<Provider>>), Failure> {
+    let init = json::pool_init(init)?;
+    let options = init.options().map_err(AbiError::from)?;
+    options.check().map_err(AbiError::from)?;
+    let (start, provider) = starter(init.start, bundle)?;
+    Ok((options, start, provider))
+}
+
 /// The starter `start` describes, and for a specifier start the provider
 /// that every worker it starts reads through.
 fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Provider>>), Failure> {
@@ -207,6 +246,8 @@ mod workers;
 
 mod pools;
 
+mod checks;
+
 mod providers;
 
 mod calls;
@@ -214,6 +255,7 @@ mod calls;
 mod io;
 
 pub use calls::*;
+pub use checks::*;
 pub use io::*;
 pub use pools::*;
 pub use providers::*;

@@ -42,7 +42,8 @@ fn kind(export: &CAbiExport) -> &'static str {
         | CallShape::SpecifierCreate
         | CallShape::BundleCreate
         | CallShape::StartCreate
-        | CallShape::Buffer => "",
+        | CallShape::Buffer
+        | CallShape::Check => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
         CallShape::ProviderOperation | CallShape::ProviderRespond => "provider",
         CallShape::Wait => "operation",
@@ -202,7 +203,7 @@ fn shape(export: &CAbiExport) -> Option<(String, String)> {
             format!("{handle}: Long"),
             format!("    return {symbol}((uint64_t){kind});\n"),
         ),
-        CallShape::Buffer => return None,
+        CallShape::Buffer | CallShape::Check => return None,
     })
 }
 

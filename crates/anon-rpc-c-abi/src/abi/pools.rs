@@ -34,9 +34,8 @@ pub unsafe extern "C" fn anon_rpc_pool_new(
     // SAFETY: the caller's contract.
     unsafe {
         export(out_error, || {
-            let init = json::pool_init(input(init, init_len)?)?;
-            let options = init.options().map_err(AbiError::from)?;
-            let (start, provider) = starter(init.start, input(bundle, bundle_len)?)?;
+            let (options, start, provider) =
+                pool_init(input(init, init_len)?, input(bundle, bundle_len)?)?;
             require(out_pool)?;
             require(out_provider)?;
             let pool = {

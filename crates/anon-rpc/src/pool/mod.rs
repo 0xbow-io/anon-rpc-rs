@@ -56,6 +56,24 @@ impl WorkerPoolOptions {
             ready_timeout: None,
         }
     }
+
+    /// Fails with [`ErrorCode::Unsupported`] when `max_workers` is 0 or
+    /// `spare` exceeds it, as [`WorkerPool::new`] does.
+    pub fn check(&self) -> Result<(), Error> {
+        if self.max_workers == 0 {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "max_workers must be at least 1",
+            ));
+        }
+        if self.spare > self.max_workers {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "spare must not exceed max_workers",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Workers for isolation groups under one budget, as the anon-rpc
@@ -146,18 +164,7 @@ impl WorkerPool {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             panic!("WorkerPool::new must be called from within a Tokio runtime");
         };
-        if options.max_workers == 0 {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "max_workers must be at least 1",
-            ));
-        }
-        if options.spare > options.max_workers {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "spare must not exceed max_workers",
-            ));
-        }
+        options.check()?;
         Ok(WorkerPool {
             handle: Arc::new(PoolHandle {
                 pool: Arc::new(Pool {

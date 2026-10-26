@@ -55,6 +55,21 @@
 // handle. A redirect that would resend it fails with `unsupported`.
 #define ANON_RPC_BODY_STREAM 2
 
+// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_tor` takes.
+#define ANON_RPC_INIT_TOR 0
+
+// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_new` takes.
+#define ANON_RPC_INIT_SPECIFIER 1
+
+// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_from_bundle` takes.
+#define ANON_RPC_INIT_BUNDLE 2
+
+// For `anon_rpc_init_check`, the JSON `anon_rpc_worker_replacing` takes.
+#define ANON_RPC_INIT_REPLACING 3
+
+// For `anon_rpc_init_check`, the JSON `anon_rpc_pool_new` takes.
+#define ANON_RPC_INIT_POOL 4
+
 // The result of an export: `ANON_RPC_STATUS_OK`, a §12 error code, or
 // `ANON_RPC_STATUS_INVALID_HANDLE`.
 typedef int32_t AnonRpcStatus;
@@ -276,6 +291,25 @@ AnonRpcStatus anon_rpc_pool_close(uint64_t pool);
 
 // Free the pool handle, which closes the pool. Safe from any thread.
 AnonRpcStatus anon_rpc_pool_free(uint64_t pool);
+
+// Check `init`, `init_len` bytes of JSON, as the constructor that `kind`
+// names (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_SPECIFIER`,
+// `ANON_RPC_INIT_BUNDLE`, `ANON_RPC_INIT_REPLACING` or
+// `ANON_RPC_INIT_POOL`) checks it, and start nothing: the check fails
+// with that constructor's failure, and succeeds where it would succeed.
+// Bundle bytes are not checked. A host that looks up its directories
+// before it constructs uses it to refuse a malformed init when its own
+// constructor is called. An unknown `kind` fails with `unsupported`. Safe
+// from any thread.
+//
+// # Safety
+//
+// `init` is null or valid for reads of `init_len` bytes; `out_error` is
+// null or valid for writes.
+AnonRpcStatus anon_rpc_init_check(uint32_t kind,
+                                  const uint8_t *init,
+                                  size_t init_len,
+                                  struct AnonRpcBuffer *out_error);
 
 // Start waiting for the worker's next RPC request. `*out_operation`
 // receives an operation handle whose result is `{"id": 1, "method": ...,

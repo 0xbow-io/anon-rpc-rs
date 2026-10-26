@@ -405,6 +405,7 @@ fn fetch_text(worker: u64, url: &str) -> (AnonRpcStatus, Value) {
     (status, Value::String(text))
 }
 
+mod checks;
 mod constructors;
 mod handles;
 mod http_provider;
