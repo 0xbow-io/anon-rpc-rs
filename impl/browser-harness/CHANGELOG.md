@@ -5,7 +5,7 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
-## Unreleased
+## 0.4.0-alpha.7 (2026-10-26)
 
 Implements spec 0.4.0 (was 0.3.5). Requires
 `@0xbow/anon-rpc-rs-harness-core` at the same version (pinned exactly).

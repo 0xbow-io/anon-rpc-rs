@@ -4,7 +4,7 @@ Changes to this package by version. Specification changes are in the
 [specification changelog](../../CHANGELOG.md). Every first-party package
 shares the workspace version.
 
-## Unreleased
+## 0.4.0-alpha.7 (2026-10-26)
 
 Tracks spec 0.4.0. First release: the platform-neutral code the browser
 harness and the browser extension harness each carried, now in one place.

@@ -6,7 +6,7 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
-## Unreleased
+## 0.4.0-alpha.7 (2026-10-26)
 
 Implements spec 0.4.0 (was 0.3.5). Requires
 `@0xbow/anon-rpc-rs-browser-harness` and `@0xbow/anon-rpc-rs-harness-core`
