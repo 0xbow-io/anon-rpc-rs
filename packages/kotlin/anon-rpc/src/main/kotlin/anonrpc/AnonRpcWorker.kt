@@ -33,6 +33,10 @@ class AnonRpcWorker internal constructor(
 
     internal constructor(created: LongArray) : this(created[0], created[1])
 
+    private constructor(start: Start.Specifier) : this(createSpecifier(start.init, start.rpcProvider))
+
+    private constructor(start: Start.Bundle) : this(createBundle(start.init, start.bundle))
+
     /**
      * How a replacing worker or a [WorkerPool] starts each worker: the
      * options of one of [AnonRpcWorker]'s constructors.
@@ -41,44 +45,77 @@ class AnonRpcWorker internal constructor(
         /** As [tor]. */
         class Tor(val config: TorConfig) : Start()
 
-        /** As the address constructor; every worker reads its specifier through [rpcProvider]. */
-        class Specifier @JvmOverloads constructor(
-            val address: String,
-            val rpcProvider: RpcProvider,
-            val storageDir: File,
-            val config: AnonRpcValue? = null,
-            val allowPrivateNetworks: Boolean = false,
-            val specifierChainId: Long? = null,
-            val expectedWorkerHash: String? = null,
-        ) : Start()
-
-        /** As the bundle constructor. */
-        class Bundle @JvmOverloads constructor(
-            val bundle: ByteArray,
-            val storageDir: File,
-            val config: AnonRpcValue? = null,
-            val allowPrivateNetworks: Boolean = false,
-        ) : Start()
-
-        /** The start document, the bundle bytes, and the provider a specifier start reads through. */
-        internal fun wire(): Triple<WorkerStart, ByteArray?, RpcProvider?> = when (this) {
-            is Tor -> Triple(WorkerStart(tor = config.init), null, null)
-            is Specifier -> {
-                val init = SpecifierInit(
+        /** As the address constructors; every worker reads its specifier through [rpcProvider]. */
+        class Specifier private constructor(internal val init: SpecifierInit, internal val rpcProvider: RpcProvider) : Start() {
+            @JvmOverloads
+            constructor(
+                address: String,
+                rpcProvider: RpcProvider,
+                storageDir: File,
+                config: AnonRpcValue? = null,
+                allowPrivateNetworks: Boolean = false,
+                specifierChainId: Long? = null,
+                expectedWorkerHash: String? = null,
+            ) : this(
+                SpecifierInit(
                     address,
                     config,
                     specifierChainId = specifierChainId,
                     expectedWorkerHash = expectedWorkerHash,
                     storageDir = storageDir.path,
                     allowPrivateNetworks = allowPrivateNetworks,
-                )
-                Triple(WorkerStart(specifier = init), null, rpcProvider)
-            }
-            is Bundle -> Triple(
-                WorkerStart(bundle = WorkerSettings(config, storageDir.path, allowPrivateNetworks = allowPrivateNetworks)),
-                bundle,
-                null,
+                ),
+                rpcProvider,
             )
+
+            /** With storage where the library keeps it under the app's no-backup directory. */
+            @JvmOverloads
+            constructor(
+                context: Context,
+                address: String,
+                rpcProvider: RpcProvider,
+                config: AnonRpcValue? = null,
+                allowPrivateNetworks: Boolean = false,
+                specifierChainId: Long? = null,
+                expectedWorkerHash: String? = null,
+            ) : this(
+                SpecifierInit(
+                    address,
+                    config,
+                    specifierChainId = specifierChainId,
+                    expectedWorkerHash = expectedWorkerHash,
+                    dataRoot = dataRoot(context),
+                    allowPrivateNetworks = allowPrivateNetworks,
+                ),
+                rpcProvider,
+            )
+        }
+
+        /** As the bundle constructors. */
+        class Bundle private constructor(internal val init: WorkerSettings, internal val bundle: ByteArray) : Start() {
+            @JvmOverloads
+            constructor(
+                bundle: ByteArray,
+                storageDir: File,
+                config: AnonRpcValue? = null,
+                allowPrivateNetworks: Boolean = false,
+            ) : this(WorkerSettings(config, storageDir.path, allowPrivateNetworks = allowPrivateNetworks), bundle)
+
+            /** With storage where the library keeps it under the app's no-backup directory. */
+            @JvmOverloads
+            constructor(
+                context: Context,
+                bundle: ByteArray,
+                config: AnonRpcValue? = null,
+                allowPrivateNetworks: Boolean = false,
+            ) : this(WorkerSettings(config, dataRoot = dataRoot(context), allowPrivateNetworks = allowPrivateNetworks), bundle)
+        }
+
+        /** The start document, the bundle bytes, and the provider a specifier start reads through. */
+        internal fun wire(): Triple<WorkerStart, ByteArray?, RpcProvider?> = when (this) {
+            is Tor -> Triple(WorkerStart(tor = config.init), null, null)
+            is Specifier -> Triple(WorkerStart(specifier = init), null, rpcProvider)
+            is Bundle -> Triple(WorkerStart(bundle = init), bundle, null)
         }
     }
 
@@ -108,11 +145,7 @@ class AnonRpcWorker internal constructor(
         specifierChainId: Long? = null,
         expectedWorkerHash: String? = null,
     ) : this(
-        createSpecifier(
-            Start.Specifier(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash)
-                .wire().first.specifier!!,
-            rpcProvider,
-        ),
+        Start.Specifier(address, rpcProvider, storageDir, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash),
     )
 
     /** The address constructor, with storage where the library keeps it under the app's no-backup directory. */
@@ -126,17 +159,7 @@ class AnonRpcWorker internal constructor(
         specifierChainId: Long? = null,
         expectedWorkerHash: String? = null,
     ) : this(
-        createSpecifier(
-            SpecifierInit(
-                address,
-                config,
-                specifierChainId = specifierChainId,
-                expectedWorkerHash = expectedWorkerHash,
-                dataRoot = dataRoot(context),
-                allowPrivateNetworks = allowPrivateNetworks,
-            ),
-            rpcProvider,
-        ),
+        Start.Specifier(context, address, rpcProvider, config, allowPrivateNetworks, specifierChainId, expectedWorkerHash),
     )
 
     /**
@@ -149,7 +172,7 @@ class AnonRpcWorker internal constructor(
         storageDir: File,
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
-    ) : this(createBundle(Start.Bundle(bundle, storageDir, config, allowPrivateNetworks).wire().first.bundle!!, bundle))
+    ) : this(Start.Bundle(bundle, storageDir, config, allowPrivateNetworks))
 
     /** The bundle constructor, with storage where the library keeps it under the app's no-backup directory. */
     @JvmOverloads
@@ -158,12 +181,7 @@ class AnonRpcWorker internal constructor(
         bundle: ByteArray,
         config: AnonRpcValue? = null,
         allowPrivateNetworks: Boolean = false,
-    ) : this(
-        createBundle(
-            WorkerSettings(config, dataRoot = dataRoot(context), allowPrivateNetworks = allowPrivateNetworks),
-            bundle,
-        ),
-    )
+    ) : this(Start.Bundle(context, bundle, config, allowPrivateNetworks))
 
     companion object {
         /** Start a worker over a native Tor client and begin bootstrapping in the background. Returns at once. */
