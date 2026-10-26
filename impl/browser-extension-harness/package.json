@@ -56,7 +56,7 @@
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node check-spec-version.mjs && node test/run.mjs",
+    "test": "node ../test/check-spec-version.mjs . && node test/run.mjs",
     "test:live": "node test/live-firefox.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },

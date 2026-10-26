@@ -48,7 +48,7 @@
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
-    "test": "node check-spec-version.mjs && node test/run.mjs",
+    "test": "node ../test/check-spec-version.mjs . && node test/run.mjs",
     "test:browser": "node test/lifecycle.browser.mjs && node test/storage.browser.mjs",
     "test:live": "node test/live.browser.mjs",
     "bench:browser": "node test/throughput.browser.mjs",
