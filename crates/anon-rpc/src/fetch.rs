@@ -157,7 +157,7 @@ impl Isolation {
 /// of 1 to 256 bytes. Calls with different keys, or with a key and without
 /// one, never share a circuit. A top-level `isolationKey`, where
 /// 0.4.0-alpha.6 read it, fails the call with [`ErrorCode::Unsupported`].
-fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {
+pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {
     let Some(fields) = fields else {
         return Ok(None);
     };

@@ -4,6 +4,10 @@ Changes to this package by version. Specification changes are in the
 [specification changelog](../../CHANGELOG.md). Every first-party package
 shares the workspace version.
 
+## 0.4.0-alpha.8 (2026-10-26)
+
+No changes to this package. It is released at the workspace version.
+
 ## 0.4.0-alpha.7 (2026-10-26)
 
 Tracks spec 0.4.0. First release: the platform-neutral code the browser

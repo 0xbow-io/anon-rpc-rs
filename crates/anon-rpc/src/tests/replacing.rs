@@ -17,7 +17,8 @@ use tokio::{
 
 use super::{Server, get, read_text, serve, streaming, text};
 use crate::{
-    AnonRpcWorker, Error, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions,
+    AnonRpcWorker, Error, ErrorCode, ReplacingOptions, RequestFields, WorkerPool,
+    WorkerPoolOptions,
     replacing::{Outcome, RouteHealth, host_of},
     tor::{Io, SharedClient, Tor, TorError},
 };
@@ -288,6 +289,27 @@ async fn calls_whose_futures_are_dropped_count_for_nothing() {
     }
     assert_eq!(workers.count(), 1);
     assert!(!workers.closed(0, &server).await);
+}
+
+#[tokio::test]
+async fn forwarded_entries_the_worker_refuses_count_for_nothing() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    for _ in 0..3 {
+        let mut request = get(&server.url("/"));
+        request.extensions_mut().insert(RequestFields(vec![(
+            "isolationKey".into(),
+            crate::Value::String("a top-level key".into()),
+        )]));
+        let refused = timeout(PROMPTLY, worker.fetch(request))
+            .await
+            .expect("the call settles")
+            .unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::Unsupported);
+    }
+    assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
+    assert_eq!(workers.count(), 1);
 }
 
 #[tokio::test]

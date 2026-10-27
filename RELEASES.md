@@ -8,6 +8,19 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-alpha.8 (2026-10-26)
+
+### Every native package
+
+- **Fixed: a refused request keeps its replacing worker** (spec §5.1). A
+  replacing worker or pool group checks a request's forwarded entries and
+  `anonOptions` as its worker does, before the call counts toward route
+  health. A request the worker refuses, such as one with an invalid
+  `anonOptions.isolationKey`, fails with `unsupported` and leaves the
+  worker in place. A worker that
+  had not yet answered was retired at the first such call, and the calls
+  still on it failed with `closed`.
+
 ## 0.4.0-alpha.7 (2026-10-26)
 
 Implements spec 0.4.0, which adopts upstream anon-rpc 0.4.0's per-call

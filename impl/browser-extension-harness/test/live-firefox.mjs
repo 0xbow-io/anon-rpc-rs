@@ -144,7 +144,8 @@ await writeFile(resolve(extDir, "manifest.json"), JSON.stringify(manifest, null,
 
 /* --- run it ------------------------------------------------------------------ */
 
-const driverPort = 4444 + Math.floor(Math.random() * 1000);
+// Below 5060, the first port above 4444 that fetch refuses as a bad port.
+const driverPort = 4444 + Math.floor(Math.random() * 600);
 const driver = spawn(GECKODRIVER, ["--port", String(driverPort)], { stdio: "ignore" });
 cleanups.push(() => driver.kill());
 

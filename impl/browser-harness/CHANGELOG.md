@@ -5,6 +5,10 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-alpha.8 (2026-10-26)
+
+No changes to this package. It is released at the workspace version.
+
 ## 0.4.0-alpha.7 (2026-10-26)
 
 Implements spec 0.4.0 (was 0.3.5). Requires

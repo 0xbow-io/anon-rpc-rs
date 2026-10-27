@@ -158,6 +158,14 @@ test("calls their callers abort count for nothing", async () => {
   assert.equal(workers[0].closed, false);
 });
 
+test("a request the harness refuses counts for nothing", async () => {
+  const { workers, text } = harness([ok]);
+  const init = { method: "POST", notPlain: () => {} } as RequestInit;
+  for (let i = 0; i < 3; i++) await assert.rejects(text("https://a.example/", init), TypeError);
+  assert.equal(await text("https://a.example/"), "worker 0");
+  assert.equal(workers.length, 1);
+});
+
 test("a call that outlasts callTimeoutMs fails with code timeout and replaces the worker", async () => {
   const { workers, text } = harness([() => "hang", ok], { callTimeoutMs: 20 });
   await assert.rejects(text("https://a.example/"), (e: Error & { code?: string }) => e.code === "timeout");

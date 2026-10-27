@@ -15,7 +15,7 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 #[cfg(feature = "tor")]
 use crate::TorConfig;
 use crate::{
-    Body, Error, ErrorCode, LogEntry,
+    Body, Error, ErrorCode, LogEntry, RequestFields,
     fetch::{self, Isolation, Pool},
     host::Guest,
     log::LogQueue,
@@ -198,6 +198,20 @@ impl AnonRpcWorker {
             biased;
             () = shared.terminated.cancelled() => Err(shared.terminal_error()),
             response = response => response,
+        }
+    }
+
+    /// Why this worker would refuse `request`'s forwarded entries (SPEC §9.1)
+    /// or `anonOptions` (§9.3) before sending anything. A replacing worker or
+    /// a pool group leaves the check to its worker.
+    pub(crate) fn check(&self, request: &Request<Body>) -> Result<(), Error> {
+        let Some(fields) = request.extensions().get::<RequestFields>() else {
+            return Ok(());
+        };
+        match &*self.handle {
+            Handle::Own(shared) if shared.guest.is_some() => fields.delivered().map(drop),
+            Handle::Own(_) => fetch::isolation_key(Some(fields)).map(drop),
+            Handle::Replacing(_) | Handle::Group(_) => Ok(()),
         }
     }
 

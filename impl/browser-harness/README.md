@@ -30,8 +30,8 @@ The harness does the following:
 The package and the harness core it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.7.tgz'
-gh release download v0.4.0-alpha.7 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.7.tgz'
+gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz'
+gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz'
 ```
 
 Then depend on the package's tar file, and resolve its harness core dependency from its tar file. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:
@@ -39,10 +39,10 @@ Then depend on the package's tar file, and resolve its harness core dependency f
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.7.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.7.tgz"
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
   }
 }
 ```
@@ -193,7 +193,9 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
 - **Call outcomes.** A call that answers with any status shows that the route
   works. A call that outlasts `callTimeoutMs` after the worker is ready fails
   with code `timeout` and counts as failed. A call that its caller cancels
-  counts as neither.
+  counts as neither, and so does a call whose `init` holds a forwarded entry
+  that is not a plain value, which fails with a `TypeError` before it is
+  sent.
 - **Replacement.** The worker is replaced when a call fails with none answered
   since (the second such failure, for a worker that has answered before) and
   every host with a call still waiting has also failed since the last answer.

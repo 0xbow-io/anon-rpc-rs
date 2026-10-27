@@ -55,7 +55,8 @@ impl AnonRpcWorker {
     /// before), and either no call to another host is still waiting or the
     /// call timed out with no call to any host answering meanwhile. A call
     /// that answers with any status shows the route works; one whose future
-    /// is dropped counts for nothing. Replacing closes the old worker, which
+    /// is dropped, or whose forwarded entries the worker refuses before
+    /// sending it, counts for nothing. Replacing closes the old worker, which
     /// fails the calls still on it with [`ErrorCode::Closed`]. A worker that
     /// fails to start, or is not ready within
     /// [`ready_timeout`](ReplacingOptions::ready_timeout), is closed, and the
@@ -140,6 +141,8 @@ impl Replacing {
         Box::pin(async move {
             let slot = self.slot()?;
             let worker = slot.worker().await?;
+            // Forwarded entries the worker refuses say nothing about its route.
+            worker.check(&request)?;
             // The deadline runs from here: waiting for a worker to start is
             // not the route's fault. It ends at the response head.
             let mut call = Call::sent(slot, host_of(request.uri()));
