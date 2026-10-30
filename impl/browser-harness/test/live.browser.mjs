@@ -9,6 +9,8 @@
 // Sepolia and carries a mainnet call); and that the address an echo service
 // sees through the worker differs from this machine's own, which is the
 // evidence that the call left through the network rather than directly.
+// For a worker that acts on `anonOptions.isolationKey` (§9.3), calls under
+// two keys must leave from different addresses, and an empty key must fail.
 //
 // Run: npm run test:live (after npm run build). WORKERS (default
 // "nym,nox,tor-js") and BROWSERS (default "chromium") are comma-separated.
@@ -67,6 +69,8 @@ const direct = (await (await fetch(ECHO)).json()).ip;
 const adopters = readFileSync(new URL("../../../adopters.json5", import.meta.url), "utf8");
 const gateway = process.env.TOR_GATEWAY ?? adopters.match(/gateways: \["([^"]+)"\]/)?.[1];
 const CONFIG = { "tor-js": { gateways: [gateway] } };
+// Workers whose pinned bundle acts on `anonOptions.isolationKey`.
+const ISOLATING = new Set(["tor-js"]);
 if (WORKERS.includes("tor-js")) {
   console.log(`tor-js gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
 }
@@ -88,7 +92,7 @@ for (const browserName of BROWSERS) {
       await page.goto(base);
       await page.waitForFunction(() => typeof window.harness?.knownWorkerInit === "function");
       const result = await page.evaluate(
-        async ({ id, RPC, ECHO, BOOT_LIMIT_MS, config }) => {
+        async ({ id, RPC, ECHO, BOOT_LIMIT_MS, config, isolating }) => {
           const { AnonRpcWorker, knownWorker, knownWorkerInit } = window.harness;
           const provider = (url) => {
             const methods = [];
@@ -139,6 +143,19 @@ for (const browserName of BROWSERS) {
             out.carriedChainId = (await call.json()).result;
             const echo = await worker.fetch(ECHO);
             out.egress = (await echo.json()).ip;
+            if (isolating) {
+              const egress = async (isolationKey) =>
+                (await (await worker.fetch(ECHO, { anonOptions: { isolationKey } })).json()).ip;
+              // Two exits can be the same relay by chance, so a third key
+              // gets a second draw before the check fails.
+              const first = await egress("live-a");
+              out.keyed = [first, await egress("live-b")];
+              if (out.keyed[1] === first) out.keyed.push(await egress("live-c"));
+              out.emptyKey = await worker.fetch(ECHO, { anonOptions: { isolationKey: "" } }).then(
+                () => "answered",
+                (e) => `${e.name}: ${e.message}`,
+              );
+            }
           } catch (e) {
             out.error = `${e.name}: ${e.message}`;
           } finally {
@@ -147,7 +164,7 @@ for (const browserName of BROWSERS) {
           }
           return out;
         },
-        { id, RPC, ECHO, BOOT_LIMIT_MS, config: CONFIG[id] },
+        { id, RPC, ECHO, BOOT_LIMIT_MS, config: CONFIG[id], isolating: ISOLATING.has(id) },
       );
 
       const want = result.specifierChainId === 1 ? "chain 1" : `chain ${result.specifierChainId}`;
@@ -162,6 +179,13 @@ for (const browserName of BROWSERS) {
         else bad(`mainnet call answered ${result.carriedChainId}`);
         if (result.egress && result.egress !== direct) ok("the echo service saw a different address than a direct request");
         else bad("the echo service saw this machine's own address");
+        if (result.keyed) {
+          const [first, ...others] = result.keyed;
+          if (others.some((ip) => ip !== first)) ok(`calls under two isolation keys left from different exits (${result.keyed.length} keys)`);
+          else bad(`every isolation key left from ${first}`);
+          if (result.emptyKey !== "answered") ok(`an empty isolation key fails the call (${result.emptyKey})`);
+          else bad("a call with an empty isolation key was answered");
+        }
       }
       if (result.framesAfterClose === 0) ok("close() removed the iframe");
       else bad(`${result.framesAfterClose} iframe(s) left after close()`);
