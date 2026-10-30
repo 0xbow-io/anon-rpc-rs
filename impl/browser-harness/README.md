@@ -220,8 +220,10 @@ packages' workers.
 
 ### Run isolation groups under a worker budget
 
-Traffic that must not be linked goes over separate workers, and each worker
-costs memory, CPU, and a route. On an Android Chrome emulator each added worker
+Traffic that must not be linked goes over separate workers, unless the worker
+keeps isolation keys apart (see
+[Pass per-call options](#pass-per-call-options)). Each worker costs memory,
+CPU, and a route. On an Android Chrome emulator each added worker
 took 120 MB to 250 MB, and tor-js workers slowed down past four. `WorkerPool`
 runs one `ReplacingWorker` per isolation group and counts every live worker
 against one budget:
@@ -293,9 +295,12 @@ options, even when the input is a `Request`. `ReplacingWorker` and every
 
 Support varies by worker. A worker that does not act on a key carries every
 call alike. Pass a key only to a worker whose bundle hash you require
-(`expectedWorkerHash`) and whose handling of it you know. The tor-js 0.4.3
-bundle, which the tor-js specifier pins, doesn't act on `isolationKey`, so its
-calls share circuits whatever `init` holds.
+(`expectedWorkerHash`) and whose handling of it you know. The tor-js 0.4.4
+bundle, which the tor-js specifier pins, gives each key its own circuits and
+TLS session cache, so calls under different keys share neither, and an empty
+key or one over 256 bytes fails the call. One tor-js worker can then carry
+every identity, where a worker that ignores the key needs a worker or
+`WorkerPool` group for each.
 
 ### Collect the worker's logs
 

@@ -21,7 +21,7 @@
       label: "tor-js: fetch over Tor",
       specifier: "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e",
       kind: "network",
-      note: "Runs a full Tor client compiled to WebAssembly inside the sandbox, building circuits in the browser. Expect a bootstrap delay before the first response, and higher per-request latency than a direct fetch, since traffic is relayed through multiple hops.",
+      note: "Runs a full Tor client compiled to WebAssembly inside the sandbox, building circuits in the browser. Expect a bootstrap delay before the first response, and higher per-request latency than a direct fetch, since traffic is relayed through multiple hops. Calls under different isolation keys (anonOptions.isolationKey) never share a circuit or a TLS session, so one worker can keep several identities apart.",
 
       // Optional. ONE config (§7.1) that works, not the config: the field is
       // network-defined and opaque to the harness, so document your own schema

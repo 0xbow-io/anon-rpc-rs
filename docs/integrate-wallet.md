@@ -238,12 +238,11 @@ behaviors, some specific to Nym and some shared by every worker:
 - A worker that acts on an isolation key can keep identities apart inside
   itself. Pass `anonOptions.isolationKey` in the `init` argument of `fetch`
   (SPEC §9.3), one key per identity, such as an account or an operation with
-  its receipt polls. The native `tor()` worker reads it, and calls with
-  different keys never share a circuit or a connection. The tor-js bundle
-  that its specifier pins (0.4.3) does not read it, so on the web, keep each
-  identity in a separate worker or pool group. A worker that does not define
-  the key ignores it, so pass it only to a worker whose bundle hash you
-  require.
+  its receipt polls. The native `tor()` worker and the tor-js bundle that
+  its specifier pins (0.4.4) read it: calls with different keys never share
+  a circuit or a TLS session, so one Tor worker can carry every identity.
+  A worker that does not define the key ignores it, so pass it only to a
+  worker whose bundle hash you require.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

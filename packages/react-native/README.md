@@ -130,7 +130,7 @@ The passthrough worker fulfills calls with an ordinary fetch: it exercises the s
 - Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included.
 - Aborting the request's `signal` cancels the native transfer.
 - Any other member of `init` is a forwarded entry (SPEC §9.1), which an embedded worker receives as a member of its `requestInit`. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
-- On iOS and Android, a `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection. On the web, the tor-js worker reads it too.
 
 ## Embedded workers
 
@@ -176,7 +176,6 @@ On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` 
 - A `bundle` start fails with `unsupported`.
 - `iframeUrl` is honored.
 - Response bodies stream.
-- The tor-js worker ignores `anonOptions.isolationKey`, so calls with different keys can share a circuit. Keep each identity in a separate worker or pool group.
 
 ## Build the bundled SDKs
 
