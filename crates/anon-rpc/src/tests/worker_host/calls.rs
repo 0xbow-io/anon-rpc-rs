@@ -344,7 +344,6 @@ async fn response_heads_match_the_shared_cases() {
         let listed = anon_rpc_catalog::wire::NULL_BODY_STATUSES.contains(&(status as u16));
         assert_eq!(listed, null_body, "{status}");
     }
-    eprintln!("response-head.json: {} cases", cases.len());
 }
 
 const ERROR_DETAILS: &str = include_str!("../fixtures/error-details.json");
@@ -388,6 +387,7 @@ fn wire_plain(json: &serde_json::Value) -> Value {
 async fn error_details_match_the_shared_cases() {
     let fixture: serde_json::Value = serde_json::from_str(ERROR_DETAILS).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
     let errors: Vec<String> = cases
         .iter()
         .map(|case| format!("() => ({})", case["error"].as_str().unwrap()))

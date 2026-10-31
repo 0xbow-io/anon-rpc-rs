@@ -196,7 +196,9 @@ async fn fetch(worker: &AnonRpcWorker, server: &Server) -> Result<String, Error>
 #[test]
 fn route_health_matches_the_shared_cases() {
     let fixture: Value = serde_json::from_str(ROUTE_HEALTH).unwrap();
-    for case in fixture["cases"].as_array().unwrap() {
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut health = RouteHealth::default();
         let mut sent = Vec::new();
