@@ -34,7 +34,7 @@ pub fn build(root: &Path, package: &str, bundle: &str) -> Result<String, String>
         .map_err(|e| format!("run node in {package}: {e}"))?;
     if !run.status.success() {
         return Err(format!(
-            "{package}: build.mjs failed (run `npm ci` in impl/):\n{}{}",
+            "{package}: build.mjs failed (run `bun install` in impl/):\n{}{}",
             String::from_utf8_lossy(&run.stdout),
             String::from_utf8_lossy(&run.stderr)
         ));
@@ -55,7 +55,7 @@ pub fn prelude_plain(root: &Path) -> Result<String, String> {
         .map_err(|e| format!("run node in impl/harness-core: {e}"))?;
     if !run.status.success() {
         return Err(format!(
-            "impl/harness-core: guest.mjs failed (run `npm ci` in impl/):\n{}",
+            "impl/harness-core: guest.mjs failed (run `bun install` in impl/):\n{}",
             String::from_utf8_lossy(&run.stderr)
         ));
     }

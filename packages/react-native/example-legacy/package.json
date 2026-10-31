@@ -19,9 +19,6 @@
     "typescript": "~5.9.2"
   },
   "overrides": {
-    "@istanbuljs/load-nyc-config": {
-      "js-yaml": "^4.1.0"
-    },
     "metro": "0.83.8",
     "metro-babel-transformer": "0.83.8",
     "metro-cache": "0.83.8",
@@ -37,10 +34,11 @@
     "metro-transform-plugins": "0.83.8",
     "metro-transform-worker": "0.83.8",
     "postcss": "^8.5.31",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.2",
+    "js-yaml": "^4.1.0"
   },
   "version": "1.0.0",
-  "allowScripts": {
-    "fsevents@2.3.3": true
-  }
+  "trustedDependencies": [
+    "fsevents"
+  ]
 }

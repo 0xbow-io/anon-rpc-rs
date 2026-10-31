@@ -64,13 +64,11 @@
     "react-native": "0.88.0",
     "typescript": "^7.0.2"
   },
-  "allowScripts": {
-    "@parcel/watcher@2.6.0": true,
-    "unrs-resolver@1.12.2": true
-  },
   "overrides": {
-    "@istanbuljs/load-nyc-config": {
-      "js-yaml": "^4.1.0"
-    }
-  }
+    "js-yaml": "^4.1.0"
+  },
+  "trustedDependencies": [
+    "@parcel/watcher",
+    "unrs-resolver"
+  ]
 }

@@ -58,6 +58,10 @@ jobs:
         with:
           node-version: 24.22.1
 
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
+
       - if: matrix.container
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
@@ -70,7 +74,7 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - run: npm --prefix packages/node ci
+      - run: bun install --frozen-lockfile --cwd packages/node
 
       - run: npm --prefix packages/node run build -- --target ${{ matrix.target }}
 
@@ -154,6 +158,7 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
+
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 
@@ -252,6 +257,7 @@ jobs:
         with:
           node-version: 24.22.1
 
+
       - id: version
         run: |
           id=$(cargo pkgid -p anon-rpc-c-abi)
@@ -310,10 +316,12 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: impl/package-lock.json
 
-      - run: npm --prefix impl ci
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - run: bun install --frozen-lockfile --cwd impl
 
       - run: npm --prefix impl run build -w harness-core -w browser-harness -w browser-extension-harness
 

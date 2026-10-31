@@ -44,7 +44,7 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 The `pages` workflow deploys the site and its live demo to GitHub Pages only from a public repository. To run the site locally, build the workspace and start the development server:
 
 ```sh
-npm --prefix impl ci
+bun install --frozen-lockfile --cwd impl
 npm --prefix impl run build
 npm --prefix impl run dev -w anon-rpc-site
 ```

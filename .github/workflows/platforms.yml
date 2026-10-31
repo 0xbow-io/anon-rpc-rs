@@ -60,8 +60,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: impl/package-lock.json
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
 
       # Foundry: anvil for the site smoke test's local chain.
       - uses: foundry-rs/foundry-toolchain@v1.9.2
@@ -71,7 +73,7 @@ jobs:
       # The site smoke test deploys its specifier with anon-rpc-specifier.
       - uses: Swatinem/rust-cache@v2.9.3
 
-      - run: npm ci
+      - run: bun install --frozen-lockfile
 
       - run: npm run typecheck
 
@@ -130,12 +132,14 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-          cache-dependency-path: packages/node/package-lock.json
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
 
       - uses: Swatinem/rust-cache@v2.9.3
 
-      - run: npm --prefix packages/node ci
+      - run: bun install --frozen-lockfile --cwd packages/node
 
       # Builds the add-on with napi, then runs node --test; the live tests
       # are skipped without ANON_RPC_LIVE=1.
@@ -232,6 +236,7 @@ jobs:
         with:
           node-version: 24.22.1
 
+
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
       - run: npm --prefix packages/react-native run build:native -- ios
@@ -262,24 +267,23 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: |
-            impl/package-lock.json
-            packages/react-native/package-lock.json
-            packages/react-native/${{ matrix.app }}/package-lock.json
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
 
       - uses: actions/download-artifact@v8.0.2
         with:
           name: react-native-ios-sdk
           path: packages/react-native/native/ios
 
-      - run: npm --prefix impl ci
+      - run: bun install --frozen-lockfile --cwd impl
 
       - run: npm --prefix impl run build -w harness-core -w browser-harness
 
-      - run: npm --prefix packages/react-native ci
+      - run: bun install --frozen-lockfile --cwd packages/react-native
 
-      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
+      - run: bun install --frozen-lockfile --cwd packages/react-native/${{ matrix.app }}
 
       - run: npx expo prebuild --clean --no-install --platform ios
         working-directory: packages/react-native/${{ matrix.app }}
@@ -343,6 +347,7 @@ jobs:
         with:
           node-version: 24.22.1
 
+
       - run: npm --prefix packages/react-native run build:native -- android
         env:
           ANON_RPC_ABIS: x86_64
@@ -389,11 +394,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: |
-            impl/package-lock.json
-            packages/react-native/package-lock.json
-            packages/react-native/${{ matrix.app }}/package-lock.json
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
 
       # The NDK that React Native pins; the runner image carries other
       # versions.
@@ -408,13 +412,13 @@ jobs:
           name: react-native-android-sdk
           path: packages/react-native/native/android
 
-      - run: npm --prefix impl ci
+      - run: bun install --frozen-lockfile --cwd impl
 
       - run: npm --prefix impl run build -w harness-core -w browser-harness
 
-      - run: npm --prefix packages/react-native ci
+      - run: bun install --frozen-lockfile --cwd packages/react-native
 
-      - run: npm --prefix packages/react-native/${{ matrix.app }} ci
+      - run: bun install --frozen-lockfile --cwd packages/react-native/${{ matrix.app }}
 
       - run: npx expo prebuild --clean --no-install --platform android
         working-directory: packages/react-native/${{ matrix.app }}

@@ -192,7 +192,7 @@ The iOS build needs Xcode and the Rust iOS targets, as [`packages/swift`](../swi
 The following commands install the dependencies and run the package's tests:
 
 ```sh
-npm --prefix packages/react-native install
+bun install --cwd packages/react-native
 npm --prefix packages/react-native/example install
 npm --prefix packages/react-native test
 ```

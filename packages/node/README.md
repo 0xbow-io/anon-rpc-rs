@@ -170,7 +170,7 @@ Both constructors take the following options:
 In a checkout of this repository, the following commands build the add-on for the host with the Rust toolchain that the `rust-toolchain.toml` file pins:
 
 ```sh
-npm --prefix packages/node install
+bun install --cwd packages/node
 npm --prefix packages/node run build
 ```
 
