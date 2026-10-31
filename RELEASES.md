@@ -44,6 +44,9 @@ keep their own changelogs, and specification changes are in the
   it was sent again, so a server could receive it twice.
 - **Changed: a connection idle for 15 seconds is dropped, not reused**, as
   ureq, Arti's HTTP client, drops one.
+- **Changed: `tor()` uses vanguards** at Arti's default mode, lite: onion
+  service circuits take their second hop from a small, long-lived set of
+  relays, as C tor does by default.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

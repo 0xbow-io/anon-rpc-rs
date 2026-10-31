@@ -22,7 +22,7 @@ test-route = []
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }
 alloy-transport = { version = "2", optional = true }
-arti-client = { version = "=0.47.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
+arti-client = { version = "=0.47.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client", "vanguards"] }
 base64 = "0.23"
 bytes = "1"
 dirs = "7"
