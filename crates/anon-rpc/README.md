@@ -188,6 +188,8 @@ When Arti cannot load the state in `state_dir`, the worker moves each state file
 
 The first start downloads the Tor directory into `cache_dir`. The download usually takes a few seconds, and up to half a minute when a directory cache is slow. Later starts reuse the cached directory and are ready in under a second.
 
+When Arti reports that the device's clock is skewed, `ready` fails with `network-error`, `torKind` `ClockSkew` in `Error::details()`, and Arti's description of the skew in the message. Tor cannot bootstrap until the clock is set correctly; start a new worker then.
+
 Arti parses and verifies the directory in Rust, so an unoptimized build starts about 10 times slower. Optimize dependencies in your dev profile:
 
 ```toml

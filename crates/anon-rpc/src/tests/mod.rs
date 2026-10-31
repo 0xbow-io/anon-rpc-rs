@@ -46,6 +46,8 @@ pub(super) struct Fake {
 struct FakeState {
     bootstrap: watch::Sender<Option<Result<(), TorError>>>,
     refuse: Mutex<Option<TorError>>,
+    /// Why the bootstrap cannot succeed, as its status reports it.
+    blocked: Mutex<Option<TorError>>,
     /// Streams still to fail, as an exit ending a stream does.
     resets: AtomicUsize,
     /// Isolated clients made, each of which builds separate circuits.
@@ -67,6 +69,7 @@ impl Fake {
         let state = Arc::new(FakeState {
             bootstrap: watch::Sender::new(None),
             refuse: Mutex::new(None),
+            blocked: Mutex::new(None),
             resets: AtomicUsize::new(0),
             isolations: AtomicUsize::new(0),
         });
@@ -91,6 +94,11 @@ impl Fake {
     /// Fail every later stream with `error`.
     pub(super) fn refuse(&self, error: TorError) {
         *self.state.refuse.lock().unwrap() = Some(error);
+    }
+
+    /// Report the bootstrap blocked by `error` to workers started later.
+    pub(super) fn block(&self, error: TorError) {
+        *self.state.blocked.lock().unwrap() = Some(error);
     }
 
     /// Fail the next `count` streams with a network error.
@@ -123,8 +131,9 @@ impl Tor for FakeTor {
         .boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
-        futures_util::stream::empty().boxed()
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
+        let blocked = self.0.blocked.lock().unwrap().clone();
+        futures_util::stream::iter(blocked.map(Err)).boxed()
     }
 
     fn connect(&self, _host: String, port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>> {

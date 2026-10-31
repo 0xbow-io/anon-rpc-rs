@@ -120,6 +120,26 @@ async fn close_is_idempotent() {
     );
 }
 
+#[cfg(feature = "tor")]
+#[tokio::test]
+async fn a_clock_skew_arti_reports_fails_ready() {
+    use arti_client::status::BlockageKind;
+
+    let blockage = "Clock is skewed. (Clock is 3 hours fast)";
+    assert!(crate::tor::blocked(BlockageKind::Offline, &blockage).is_none());
+    let fake = Fake::gated();
+    fake.block(crate::tor::blocked(BlockageKind::ClockSkewed, &blockage).unwrap());
+
+    let error = fake.worker().ready().await.unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::NetworkError);
+    assert_eq!(
+        error.details(),
+        [("torKind".into(), crate::Value::String("ClockSkew".into()))]
+    );
+    assert!(error.to_string().contains(blockage));
+}
+
 /// The verdict holds for the process, so the test runs in a process of its
 /// own.
 #[tokio::test]

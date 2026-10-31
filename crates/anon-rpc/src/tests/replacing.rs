@@ -64,7 +64,7 @@ impl Tor for RouteTor {
         .boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
         futures_util::stream::empty().boxed()
     }
 

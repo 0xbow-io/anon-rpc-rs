@@ -8,7 +8,8 @@ use std::{
 
 #[cfg(feature = "tor")]
 use arti_client::{
-    DataStream, ErrorKind, HasKind as _, TorClient, TorClientConfig, config::TorClientConfigBuilder,
+    DataStream, ErrorKind, HasKind as _, TorClient, TorClientConfig,
+    config::TorClientConfigBuilder, status::BlockageKind,
 };
 use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -134,8 +135,9 @@ pub(crate) trait Tor: Send + Sync + 'static {
     /// Wait until the client can carry traffic.
     fn bootstrap(&self) -> BoxFuture<'_, Result<(), TorError>>;
 
-    /// The client's bootstrap status, as it changes.
-    fn bootstrap_events(&self) -> BoxStream<'static, String>;
+    /// The client's bootstrap status, as it changes, or why the bootstrap
+    /// cannot succeed.
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>>;
 
     /// Open a stream to `host:port` through Tor.
     fn connect(&self, host: String, port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>>;
@@ -151,9 +153,14 @@ impl Tor for TorClient<PreferredRuntime> {
         async move { Ok(TorClient::bootstrap(self).await?) }.boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
         TorClient::bootstrap_events(self)
-            .map(|status| status.to_string())
+            .map(|status| match status.blocked() {
+                Some(blockage) => {
+                    blocked(blockage.kind(), &blockage).map_or(Ok(status.to_string()), Err)
+                }
+                None => Ok(status.to_string()),
+            })
             .boxed()
     }
 
@@ -164,6 +171,21 @@ impl Tor for TorClient<PreferredRuntime> {
         }
         .boxed()
     }
+}
+
+/// The failure of a bootstrap that Arti reports blocked by `kind`, when it
+/// cannot succeed until the device changes: a skewed clock, against which
+/// relays' certificates and the directory cannot be checked. `torKind` is
+/// `ClockSkew`, and the message holds Arti's `blockage` text.
+#[cfg(feature = "tor")]
+pub(crate) fn blocked(kind: BlockageKind, blockage: &impl std::fmt::Display) -> Option<TorError> {
+    matches!(kind, BlockageKind::ClockSkewed).then(|| TorError {
+        kind: Some("ClockSkew".into()),
+        ..TorError::new(
+            ErrorCode::NetworkError,
+            format!("Tor cannot bootstrap: {blockage}"),
+        )
+    })
 }
 
 /// A route without Tor, over the plain network.
@@ -186,7 +208,7 @@ impl Tor for Plain {
         futures_util::future::ok(()).boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
         futures_util::stream::empty().boxed()
     }
 

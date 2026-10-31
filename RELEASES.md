@@ -60,6 +60,10 @@ keep their own changelogs, and specification changes are in the
   the process**, whatever its directories. It held for one client.
 - **Changed: workers whose directories differ only by symlinks share one
   Tor client.**
+- **Changed: a skewed clock fails `ready`.** When Arti reports its
+  bootstrap blocked by clock skew, `ready` fails with `network-error`,
+  `torKind` `ClockSkew`, and Arti's description in the message. The
+  worker waited for a bootstrap that could not finish.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

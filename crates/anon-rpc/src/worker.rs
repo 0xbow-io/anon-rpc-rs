@@ -353,6 +353,7 @@ impl Shared {
             tokio::select! {
                 result = &mut bootstrap => break result,
                 Some(status) = events.next() => {
+                    let status = status?;
                     if last.as_ref() != Some(&status) {
                         self.logs.push(LogEntry::info(format!("Tor bootstrap: {status}")));
                         last = Some(status);
