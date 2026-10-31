@@ -42,6 +42,8 @@ import {
   SpecifierChainError,
   WorkerHashMismatchError,
   abortReason,
+  checkAddress,
+  normalizeWorkerHash,
   renderLogArg,
 } from "@0xbow/anon-rpc-rs-harness-core";
 import { BodyStreams } from "../body-stream.js";
@@ -138,6 +140,9 @@ export class OffscreenWorker {
     const provider = init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier (§4)");
     this.#provider = provider;
+    // Refused here, as the browser harness refuses them, so each keeps its TypeError.
+    if (init.expectedWorkerHash !== undefined) normalizeWorkerHash(init.expectedWorkerHash);
+    checkAddress(init.address);
 
     const chrome = chromeApi();
     const offscreenUrl = init.offscreenUrl ?? DEFAULT_OFFSCREEN_URL;
@@ -210,10 +215,7 @@ export class OffscreenWorker {
             ? Object.assign(new SpecifierChainError(msg.chain.expected, msg.chain.actual), { message: msg.error.message })
             : msg.pin
               ? new WorkerHashMismatchError(msg.pin.expected, msg.pin.actual)
-              : msg.error.name === "TypeError"
-                ? // The offscreen harness refused the init, as the in-page mode throws it.
-                  Object.assign(new TypeError(msg.error.message), { code: msg.error.code })
-                : new RpcError(msg.error),
+              : new RpcError(msg.error),
         );
         return;
 

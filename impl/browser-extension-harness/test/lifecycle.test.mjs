@@ -393,21 +393,21 @@ test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", asyn
   }
 });
 
-test("offscreen mode: a TypeError arrives with its code", async () => {
+test("offscreen mode: a malformed hash or address fails ready with a TypeError, and a remote failure is an RpcError", async () => {
   const env = installChrome({ offscreen: true });
   try {
     const { rpcProvider } = countingProvider();
+    for (const init of [
+      { address: "0x" + "11".repeat(20), expectedWorkerHash: "0x12" },
+      { address: "0x12", preExisting: { rpcProvider } },
+    ]) {
+      const refused = new AnonRpcWorker({ preExisting: { rpcProvider }, ...init });
+      await assert.rejects(refused.ready, (e) => e instanceof TypeError && e.code === "unsupported");
+    }
     const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
     await settle();
-    env.record.deliver({
-      t: "failed",
-      error: { name: "TypeError", message: "expectedWorkerHash must be 0x and 64 hex digits", code: "unsupported" },
-    });
-    await assert.rejects(worker.ready, (e) => {
-      assert.ok(e instanceof TypeError);
-      assert.equal(e.code, "unsupported");
-      return true;
-    });
+    env.record.deliver({ t: "failed", error: { name: "TypeError", message: "refused", code: "unsupported" } });
+    await assert.rejects(worker.ready, (e) => e instanceof RpcError && e.name === "TypeError" && e.code === "unsupported");
   } finally {
     env.restore();
   }
