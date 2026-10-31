@@ -8,9 +8,25 @@ to exactly that version.
 
 ## 0.4.0-beta.1 (2026-10-30)
 
-No changes to this package's code. The tor-js worker it runs now acts on
-`anonOptions.isolationKey`, as the
-[browser harness changelog](../browser-harness/CHANGELOG.md) describes.
+- **Fixed: failures reject with `RpcError`**, as in the browser harness: a
+  failed call, a failed boot, `close()`, and a call the offscreen document
+  receives before it has booted, which now has code `closed`. `RpcError`
+  is exported.
+- **Fixed: in offscreen mode a call follows its `init.signal`.** An abort
+  of a string or URL input's signal did not reach the call.
+- **Changed: requests follow the browser harness's rules**, which this
+  package now imports, so they are validated and encoded as there; in
+  page mode, inherited `init` members are read as the `Request`
+  constructor reads them.
+- **Changed: in offscreen mode log arguments reach the service worker as
+  plain values** (spec §13), bytes included, where each was a string. The
+  service worker's console still describes bytes rather than printing
+  them.
+- **Fixed: a cached worker that fails while no service worker is attached
+  is closed**, so the next boot starts a new one. It was served as ready
+  and then failed. What it logged meanwhile reaches the next connection.
+- The tor-js worker acts on `anonOptions.isolationKey`, as the
+  [browser harness changelog](../browser-harness/CHANGELOG.md) describes.
 
 ## 0.4.0-alpha.8 (2026-10-26)
 

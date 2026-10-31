@@ -10,14 +10,102 @@ keep their own changelogs, and specification changes are in the
 
 ## 0.4.0-beta.1 (2026-10-30)
 
-No API or behavior changes since 0.4.0-alpha.8.
+### Every native package
+
+- **Changed: route health is judged per isolation key** (spec §5.1). A
+  replacing worker or pool group counts failures and answers per
+  `anonOptions.isolationKey`, and calls without a key share one route, so
+  one key's dead circuit retires the worker while other keys answer.
+- **Added: a failed call carries its error's details** (spec §8): every
+  plain-valued property a worker's error sets beyond `name`, `code` and
+  `message`. `Error::details()` in Rust, `details` on the wire `Failure`
+  and on each package's error type.
+- **Added: `tor()` reports Arti's error kind as `torKind`** in a failed
+  call's details, and `isTorExitFailure` (Rust
+  `Error::is_tor_exit_failure`) tells an exit that failed to open a stream,
+  where a new `isolationKey` gets a new circuit, from a destination that
+  refused it.
+- **Fixed: a worker's response status outside 200 to 599 fails the call
+  with `protocol-error`**, as a browser's `Response` refuses it. A status
+  from 100 to 199 or from 600 to 999 was passed to the host.
+- **Changed: a worker's string cancel reason reaches a KPS peer as its
+  message** (spec §12), as in the browser harness. It was dropped.
+- **Fixed: a throw from a worker's timer, microtask or abort listener
+  fails the worker** (spec §5), as a browser reports it as an uncaught
+  error. The worker ran on. `reportError` is defined.
+- **Fixed: a worker's 204, 205 or 304 response has no body**, as the
+  Fetch standard's `Response` has none. A status is read as `Response`
+  reads it, so a negative one fails the call with `protocol-error`; it
+  was answered as 200.
+- **Fixed: storage `list` and `clear` match a prefix that holds a NUL.**
+  They matched nothing. A key or prefix that is not a string fails with
+  `TypeError`, as in the browser harness; it was converted to a string.
+- **Fixed: a response body cancelled after a partial read returns none of
+  its remaining bytes** through the C ABI, as `cancel` documents.
+- **Fixed: the sandbox releases a fired timer, a settled KPS request and a
+  finished guest `fetch`.** Each was held until the worker closed.
+
+### Node
+
+- **Fixed: a request body write after its fetch failed reports that
+  failure**, and an upload's producer is cancelled with it as an
+  `RpcError`. It reported `cancelled`.
+- **Fixed: a response body error repeats on every later read.** The next
+  read ended the body as if it were complete.
+- **Fixed: a collected request writer fails its body**, and a collected
+  call cancels its task. The body ended cleanly, truncated, and the task
+  ran on.
+- **Fixed: an abort that lands as the response head arrives fails the
+  fetch**, as `fetch` does. The fetch resolved.
+
+### Swift and Flutter
+
+- **Changed: a response body reads on one queue (Swift) or isolate
+  (Flutter) into one buffer**, and a Flutter upload writes the same way,
+  where each 64 KiB chunk started a thread or an isolate of its own.
+- **Changed: on iOS the C ABI excludes its default data directory from
+  backup**, `Library/Application Support/anon-rpc`, as the Swift and
+  Flutter packages did. Neither package passes a data root on iOS any
+  more; a root the caller passes is used as given.
+- **Changed: on macOS the Flutter package leaves the data and cache
+  directories to the library, as Swift does**: `anon-rpc` under
+  `~/Library/Application Support` and `~/Library/Caches`. It passed the
+  app's own application-support and cache directories, so state kept
+  there is not read from the new location.
+- **Fixed: a Swift response body keeps its worker open.** Releasing the
+  worker ended a body still being read.
+- **Fixed: a Flutter fetch aborted as its response head arrives fails**,
+  where it resolved, and a body whose isolate fails to start fails rather
+  than hanging.
+
+### Kotlin
+
+- **Fixed: a streamed upload that starts after `close()` frees its request
+  body.** It held the native handle.
+- **Fixed: an OkHttp call cancelled as its response head arrives fails
+  with `cancelled`.** It was answered.
 
 ### React Native
 
+- **Fixed: closed replacing workers and pool groups release their native
+  handles**, and closing a pool releases its groups. They stayed until the
+  module was invalidated. A plain worker still keeps its handle until its
+  retained log is read.
+- **Fixed: concurrent calls and `ready` on one worker no longer leave
+  stale tasks** in the native module.
+- **Fixed: a fetch aborted while its request body is read starts no
+  native fetch** and leaves no unhandled rejection.
+- **Fixed: `expo run:android` builds an app that uses the package.** The
+  config plugin adds the bundled Maven repository to the app's
+  `build.gradle`; Gradle, configuring projects on demand, resolved the app
+  before the module added it.
+- **Fixed: once the native module is invalidated, provider requests
+  answer as closed.** On iOS they waited for JavaScript that had gone; on
+  Android they were sent to it. Native ids stay within a Java `int`.
 - **The tor-js worker acts on `anonOptions.isolationKey` on the web** (spec
-  §9.3). The tor-js specifier now pins tor-js 0.4.4, which gives each key its
-  own circuits and TLS session cache, as `tor()` does on iOS and Android. One
-  web worker can carry several identities.
+  §9.3). The tor-js specifier now pins tor-js 0.4.4, which gives each key
+  its own circuits and TLS session cache, as `tor()` does on iOS and
+  Android. One web worker can carry several identities.
 
 ## 0.4.0-alpha.8 (2026-10-26)
 

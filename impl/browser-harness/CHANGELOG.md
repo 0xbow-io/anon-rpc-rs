@@ -7,14 +7,50 @@ workspace version.
 
 ## 0.4.0-beta.1 (2026-10-30)
 
-No changes to this package's code.
-
 - **The tor-js worker acts on `anonOptions.isolationKey`** (spec §9.3). The
   tor-js specifier now pins tor-js 0.4.4, which gives each key its own
   circuits and TLS session cache, so calls under different keys share
   neither. An empty key, or one over 256 bytes, fails the call. One tor-js
   worker can carry several identities, where each needed a worker or
   `WorkerPool` group of its own.
+- **Changed: route health is judged per isolation key** (spec §5.1), as in
+  the native packages.
+- **Added: a failed call's details reach the host** (spec §8) as
+  properties of its `RpcError`, such as tor-js's `torKind`.
+  `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS` tell an exit failure,
+  where a new `isolationKey` gets a new circuit, from a refusal.
+- **Added: `knownWorker(id).isolatesByKey`** says whether a known worker
+  acts on `anonOptions.isolationKey`; tor-js does.
+- **Changed: every request is validated by the platform `Request`**, a
+  string or URL input as well as a `Request`. A forbidden method, a GET or
+  HEAD body (a stream included), an invalid `redirect` or URL rejects with
+  `TypeError` before the call reaches the worker; a method is
+  normalized, header names are lowercased, and a string body gets the
+  content type fetch gives it. Headers a page may not set still reach the
+  worker.
+- **Fixed: a malformed specifier address fails `ready` with
+  `unsupported`** before any provider request, as the native packages
+  refuse it. A specifier read that does not decode fails with
+  `protocol-error`, a boot whose every resolver fails with
+  `network-error`, and a KPS bundle exchange with `too-large`,
+  `protocol-error` or `network-error`; these had no code.
+- **Added: the `./request` export**, the request and response rules the
+  browser extension harness shares.
+- **Fixed: a used `Request` with a replacement stream body is sent.** It
+  was refused with `TypeError`.
+- **Fixed: `ReplacingWorker` removes its listener from the caller's
+  signal** once the response body ends.
+- **Fixed: a KPS stream or connection that closes before its open is
+  answered reports `closed`**, and one the worker stopped waiting for as
+  it opened is closed. Both were left open until the worker closed.
+- **Fixed: a streamed response to a call the host aborted is cancelled.**
+  Its source stayed open.
+- **Fixed: `storage.set` refuses a value that is not a `Uint8Array`**, as
+  the native packages do.
+- **Fixed: KPS dial, transfer and decode failures carry `network-error`
+  or `protocol-error`**, as the crate's do.
+- **Changed: `SpecifierChainError` and `WorkerHashMismatchError` are
+  `RpcError`s.**
 
 ## 0.4.0-alpha.8 (2026-10-26)
 

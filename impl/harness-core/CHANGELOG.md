@@ -6,7 +6,25 @@ shares the workspace version.
 
 ## 0.4.0-beta.1 (2026-10-30)
 
-No changes to this package. It is released at the workspace version.
+- **Added: a failed call's details** (spec §8): `serializeError` carries
+  an error's plain-valued properties, and `RpcError` sets them. The
+  anon-rpc crate's sandbox runs this package's plain-value and details
+  code.
+- **Added: `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS`.**
+- **Added: `abortReason`, `untilAborted` and `wireReason`**, the abort
+  rejections and cancel reasons every harness reports, and `checkAddress`.
+  `LogQueue` bounds its entries at 1,000 by default.
+- **Changed: a specifier read fails with a code**: `unsupported` for a
+  malformed address, `protocol-error` for return data that does not
+  decode, `network-error` when no resolver yields the bundle.
+- **Changed: `SpecifierChainError` and `WorkerHashMismatchError` extend
+  `RpcError`.**
+- **Added: `readCapped` and `renderLogArg`**, the capped stream read and
+  the byte-free log rendering the browser harnesses share.
+- **Fixed: `LogQueue.take` with an aborted signal keeps its entry** (spec
+  §13.1). It consumed one.
+- **Fixed: an error whose keys cannot be listed still serializes**,
+  without details. Serializing it threw.
 
 ## 0.4.0-alpha.8 (2026-10-26)
 
