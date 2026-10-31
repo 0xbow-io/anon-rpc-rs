@@ -14,7 +14,9 @@ workspace version.
   worker can carry several identities, where each needed a worker or
   `WorkerPool` group of its own.
 - **Changed: route health is judged per isolation key** (spec §5.1), as in
-  the native packages.
+  the native packages, and a Tor exit failure under a key counts for
+  nothing toward it, so the worker stays while the host moves the call to
+  a new key. Without a key it counts as a failure.
 - **Added: a failed call's details reach the host** (spec §8) as
   properties of its `RpcError`, such as tor-js's `torKind`.
   `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS` tell an exit failure,

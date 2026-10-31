@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { isTorExitFailure } from "@0xbow/anon-rpc-rs-harness-core";
 import {
   ReplacingWorker,
   WorkerPool,
@@ -9,7 +10,7 @@ import {
   type WorkerPoolOptions,
 } from "../src/host/replacing-worker.js";
 
-type Answer = "ok" | "fail" | "hang";
+type Answer = "ok" | "fail" | "exit-failure" | "hang";
 
 type Route = (host: string, key?: string) => Answer;
 
@@ -52,6 +53,9 @@ class FakeWorker implements ReplaceableWorker {
       const answer = this.route(host, (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey);
       if (answer === "ok") resolve(new Response(`worker ${this.id}`));
       else if (answer === "fail") reject(new Error(`no route to ${host}`));
+      else if (answer === "exit-failure") {
+        reject(Object.assign(new Error(`the exit failed the stream to ${host}`), { torKind: "RemoteStreamError" }));
+      }
     });
   };
 
@@ -88,7 +92,7 @@ function findUp(path: string): URL {
 
 type Step =
   | { send: string; key?: string }
-  | { settle: number; outcome: "answered" | "failed" | "timeout" | "abandoned"; replace: boolean };
+  | { settle: number; outcome: "answered" | "failed" | "exit-failure" | "timeout" | "abandoned"; replace: boolean };
 
 // The cases the Rust crate's route health runs too, so the two cannot drift.
 const routeHealthCases: { cases: { name: string; steps: Step[] }[] } = JSON.parse(
@@ -131,6 +135,15 @@ test("a key whose calls keep failing replaces the worker while other keys answer
   }
   assert.equal(workers[0].closed, true);
   assert.equal(await text("https://a.example/", keyed("stuck")), "worker 1");
+});
+
+test("a keyed exit failure keeps a fresh worker while a new key answers", async () => {
+  const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
+  const { workers, text } = harness([(_host, key) => (key === "first" ? "exit-failure" : "ok")]);
+  await assert.rejects(text("https://a.example/", keyed("first")), (error) => isTorExitFailure(error));
+  assert.equal(workers[0].closed, false);
+  assert.equal(await text("https://a.example/", keyed("second")), "worker 0");
+  assert.equal(workers.length, 1);
 });
 
 test("replaces a worker whose first call fails", async () => {

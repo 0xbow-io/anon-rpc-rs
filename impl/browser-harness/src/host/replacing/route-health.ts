@@ -1,7 +1,7 @@
 // When a worker's route has stopped carrying calls, by the rule SPEC.md §5.1
 // states and the anon-rpc crate applies to the native lanes.
 
-export type Outcome = "answered" | "failed" | "timeout" | "abandoned";
+export type Outcome = "answered" | "failed" | "exit-failure" | "timeout" | "abandoned";
 
 /** One route's calls since the worker started. */
 type Route = { waiting: Map<string, number>; failedHosts: Set<string>; failures: number; answers: number };
@@ -21,6 +21,10 @@ type Route = { waiting: Map<string, number>; failedHosts: Set<string>; failures:
  * answered nothing for a whole call deadline has shown that no host still
  * answers; waiting on calls to hosts first tried during it would only put the
  * replacement off by a deadline per new host.
+ *
+ * An exit failure on a keyed route counts for nothing: the exit failed, not
+ * the route, and the host moves the key (§9.3), as Tor moves a stream to a
+ * new circuit. Without a key it counts as a failure.
  */
 export function routeHealth() {
   const routes = new Map<string | undefined, Route>();
@@ -43,7 +47,7 @@ export function routeHealth() {
       const left = (route.waiting.get(host) ?? 1) - 1;
       if (left > 0) route.waiting.set(host, left);
       else route.waiting.delete(host);
-      const replace = judge(route, host, outcome, answersAtSend);
+      const replace = judge(route, host, outcome, key !== undefined, answersAtSend);
       // A route with nothing pending and nothing against it holds no state, so
       // one key per call does not grow the map.
       if (route.waiting.size === 0 && route.failures === 0) routes.delete(key);
@@ -51,8 +55,8 @@ export function routeHealth() {
     },
   };
 
-  function judge(route: Route, host: string, outcome: Outcome, answersAtSend: number): boolean {
-    if (outcome === "abandoned") return false;
+  function judge(route: Route, host: string, outcome: Outcome, keyed: boolean, answersAtSend: number): boolean {
+    if (outcome === "abandoned" || (outcome === "exit-failure" && keyed)) return false;
     if (outcome === "answered") {
       answered = true;
       route.answers++;

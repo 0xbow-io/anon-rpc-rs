@@ -144,6 +144,36 @@
         { "settle": 4, "outcome": "answered", "replace": false },
         { "settle": 3, "outcome": "timeout", "replace": true }
       ]
+    },
+    {
+      "name": "a keyed exit failure keeps a fresh worker and leaves its route's waiting calls",
+      "steps": [
+        { "send": "a.example", "key": "k1" },
+        { "settle": 0, "outcome": "exit-failure", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "send": "b.example", "key": "k1" },
+        { "settle": 2, "outcome": "exit-failure", "replace": false },
+        { "settle": 1, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "repeated keyed exit failures keep a worker that has answered and count no failure",
+      "steps": [
+        { "send": "a.example", "key": "k1" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 1, "outcome": "exit-failure", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 2, "outcome": "exit-failure", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 3, "outcome": "exit-failure", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 4, "outcome": "failed", "replace": false }
+      ]
+    },
+    {
+      "name": "an exit failure without a key counts as a failure",
+      "steps": [{ "send": "a.example" }, { "settle": 0, "outcome": "exit-failure", "replace": true }]
     }
   ]
 }

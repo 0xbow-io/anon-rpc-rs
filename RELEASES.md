@@ -16,6 +16,10 @@ keep their own changelogs, and specification changes are in the
   replacing worker or pool group counts failures and answers per
   `anonOptions.isolationKey`, and calls without a key share one route, so
   one key's dead circuit retires the worker while other keys answer.
+- **Changed: a Tor exit failure under an isolation key counts for nothing
+  toward route health** (spec §5.1), so the worker stays while the host
+  moves the call to a new key. A worker that had not answered was retired
+  at its first exit failure. Without a key it counts as a failure.
 - **Added: a failed call carries its error's details** (spec §8): every
   plain-valued property a worker's error sets beyond `name`, `code` and
   `message`. `Error::details()` in Rust, `details` on the wire `Failure`

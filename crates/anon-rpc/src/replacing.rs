@@ -57,10 +57,11 @@ impl AnonRpcWorker {
     /// call, once the worker has answered on any route), and either no call
     /// on its route to another host is still waiting or the call timed out
     /// with no call on its route answering meanwhile. A call that answers
-    /// with any status shows its route works; one whose future
-    /// is dropped, or whose forwarded entries the worker refuses before
-    /// sending it, counts for nothing. Replacing closes the old worker, which
-    /// fails the calls still on it with [`ErrorCode::Closed`]. A worker that
+    /// with any status shows its route works; one whose future is dropped,
+    /// whose forwarded entries the worker refuses before sending it, or that
+    /// fails with a Tor exit failure ([`Error::is_tor_exit_failure`]) under a
+    /// key, counts for nothing. Replacing closes the old worker, which fails
+    /// the calls still on it with [`ErrorCode::Closed`]. A worker that
     /// fails to start, or is not ready within
     /// [`ready_timeout`](ReplacingOptions::ready_timeout), is closed, and the
     /// next call starts another. [`accept_log`](Self::accept_log) fails with
@@ -160,7 +161,11 @@ impl Replacing {
                     Ok(response)
                 }
                 Some(Err(error)) => {
-                    call.settle(Outcome::Failed);
+                    call.settle(if error.is_tor_exit_failure() {
+                        Outcome::ExitFailure
+                    } else {
+                        Outcome::Failed
+                    });
                     Err(error)
                 }
                 None => {
@@ -329,6 +334,10 @@ pub(crate) enum Outcome {
     Answered,
     /// The worker's fetch failed.
     Failed,
+    /// The worker's fetch failed with a Tor exit failure
+    /// ([`Error::is_tor_exit_failure`]): the circuit's exit did not open the
+    /// stream.
+    ExitFailure,
     /// No response head arrived within the call deadline.
     Timeout,
     /// The caller gave the call up.
@@ -348,6 +357,10 @@ pub(crate) enum Outcome {
 /// problem, and replacing the worker cuts off the calls that work. A route
 /// that answered nothing for a whole call deadline has shown that no host
 /// still answers.
+///
+/// An exit failure on a keyed route counts for nothing: the exit failed, not
+/// the route, and the host moves the key (§9.3), as Tor moves a stream to a
+/// new circuit. Without a key it counts as a failure.
 #[derive(Default)]
 pub(crate) struct RouteHealth {
     routes: HashMap<Option<String>, Route>,
@@ -388,7 +401,8 @@ impl RouteHealth {
                 route.waiting.remove(host);
             }
         }
-        let replace = route.judge(host, outcome, answers_at_send, &mut self.answered);
+        let keyed = key.is_some();
+        let replace = route.judge(host, outcome, keyed, answers_at_send, &mut self.answered);
         // A route with nothing pending and nothing against it holds no state,
         // so one key per call does not grow the map.
         if route.waiting.is_empty() && route.failures == 0 {
@@ -403,11 +417,13 @@ impl Route {
         &mut self,
         host: &str,
         outcome: Outcome,
+        keyed: bool,
         answers_at_send: u64,
         answered: &mut bool,
     ) -> bool {
         match outcome {
             Outcome::Abandoned => return false,
+            Outcome::ExitFailure if keyed => return false,
             Outcome::Answered => {
                 *answered = true;
                 self.answers += 1;
@@ -415,7 +431,7 @@ impl Route {
                 self.failed_hosts.clear();
                 return false;
             }
-            Outcome::Failed | Outcome::Timeout => {}
+            Outcome::Failed | Outcome::Timeout | Outcome::ExitFailure => {}
         }
         self.failures += 1;
         self.failed_hosts.insert(host.to_owned());

@@ -29,7 +29,10 @@ const ROUTE_HEALTH: &str = include_str!("fixtures/route-health.json");
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Ok,
+    /// The exit fails the stream: a Tor exit failure.
     Fail,
+    /// The destination refuses the connection.
+    Refuse,
     Hang,
 }
 
@@ -78,6 +81,10 @@ impl Tor for RouteTor {
                 Answer::Fail => Err(TorError {
                     kind: Some("RemoteStreamError".into()),
                     ..TorError::new(ErrorCode::NetworkError, "no route")
+                }),
+                Answer::Refuse => Err(TorError {
+                    kind: Some("RemoteConnectionRefused".into()),
+                    ..TorError::new(ErrorCode::NetworkError, "refused")
                 }),
                 Answer::Hang => std::future::pending().await,
             }
@@ -203,6 +210,7 @@ fn route_health_matches_the_shared_cases() {
             let outcome = match step["outcome"].as_str().unwrap() {
                 "answered" => Outcome::Answered,
                 "failed" => Outcome::Failed,
+                "exit-failure" => Outcome::ExitFailure,
                 "timeout" => Outcome::Timeout,
                 "abandoned" => Outcome::Abandoned,
                 other => panic!("{name}: unknown outcome {other}"),
@@ -337,7 +345,7 @@ async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_ans
     let workers = Workers::new(vec![
         route(move |port| {
             if port == bad_port {
-                Answer::Fail
+                Answer::Refuse
             } else {
                 Answer::Ok
             }
@@ -361,13 +369,36 @@ async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_ans
             error.details(),
             [(
                 "torKind".into(),
-                crate::Value::String("RemoteStreamError".into())
+                crate::Value::String("RemoteConnectionRefused".into())
             )]
         );
     }
     assert!(workers.closed(0, &good).await);
     call(bad.url("/"), "stuck").await.unwrap();
     assert_eq!(workers.count(), 2);
+}
+
+#[tokio::test]
+async fn a_keyed_exit_failure_keeps_a_fresh_worker_while_a_new_key_answers() {
+    let server = ok_server().await;
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let workers = Workers::new(vec![route(move |_| {
+        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            Answer::Fail
+        } else {
+            Answer::Ok
+        }
+    })]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let call = |key: &'static str| {
+        timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), key)))
+            .map(|settled| settled.expect("the call settles"))
+    };
+    let error = call("first").await.unwrap_err();
+    assert!(error.is_tor_exit_failure());
+    assert!(!workers.closed(0, &server).await);
+    read_text(call("second").await.unwrap()).await;
+    assert_eq!(workers.count(), 1);
 }
 
 #[tokio::test]
