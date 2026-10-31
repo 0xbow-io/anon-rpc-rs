@@ -440,19 +440,8 @@ pub(crate) fn route_of(request: &Request<Body>) -> Option<String> {
         .get::<RequestFields>()?
         .delivered()
         .ok()?;
-    let (_, options) = entries
-        .iter()
-        .rev()
-        .find(|(name, _)| name == "anonOptions")?;
-    let Value::Map(options) = options else {
-        return None;
-    };
-    match options
-        .iter()
-        .rev()
-        .find(|(name, _)| name == "isolationKey")
-    {
-        Some((_, Value::String(key))) => Some(key.clone()),
+    match crate::fetch::anon_options(&entries).1 {
+        Some(Value::String(key)) => Some(key.clone()),
         _ => None,
     }
 }

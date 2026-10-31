@@ -163,23 +163,13 @@ pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<Str
     };
     let invalid = |message: &str| Err(Error::new(ErrorCode::Unsupported, message));
     let entries = fields.delivered()?;
-    let mut options = None;
-    for (name, value) in &entries {
-        match name.as_str() {
-            "isolationKey" => return invalid("isolationKey belongs in anonOptions"),
-            "anonOptions" => options = Some(value),
-            _ => {}
-        }
+    if entries.iter().any(|(name, _)| name == "isolationKey") {
+        return invalid("isolationKey belongs in anonOptions");
     }
-    let key = match options {
-        None | Some(Value::Undefined) => None,
-        Some(Value::Map(options)) => options
-            .iter()
-            .rev()
-            .find(|(name, _)| name == "isolationKey")
-            .map(|(_, key)| key),
-        Some(_) => return invalid("anonOptions must be an object"),
-    };
+    let (options, key) = anon_options(&entries);
+    if !matches!(options, None | Some(Value::Undefined | Value::Map(_))) {
+        return invalid("anonOptions must be an object");
+    }
     match key {
         None | Some(Value::Undefined) => Ok(None),
         Some(Value::String(key)) if (1..=MAX_ISOLATION_KEY).contains(&key.len()) => {
@@ -187,6 +177,24 @@ pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<Str
         }
         Some(_) => invalid("anonOptions.isolationKey must be a string of 1 to 256 bytes"),
     }
+}
+
+/// The last `anonOptions` among a request's forwarded `entries` (§9.3), and
+/// its last `isolationKey` when it is an object.
+pub(crate) fn anon_options(entries: &[(String, Value)]) -> (Option<&Value>, Option<&Value>) {
+    fn last<'a>(entries: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
+        entries
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, value)| value)
+    }
+    let options = last(entries, "anonOptions");
+    let key = match options {
+        Some(Value::Map(options)) => last(options, "isolationKey"),
+        _ => None,
+    };
+    (options, key)
 }
 
 impl Pool {
