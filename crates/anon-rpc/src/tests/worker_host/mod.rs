@@ -184,6 +184,21 @@ async fn a_hostile_guest_fails_only_its_own_worker() {
     let healthy = guest(PASSTHROUGH);
     let hostile = [
         ("throw new Error('boom');", ErrorCode::InternalError, "boom"),
+        (
+            "setTimeout(() => { throw new Error('late'); });",
+            ErrorCode::InternalError,
+            "Error: late",
+        ),
+        (
+            "queueMicrotask(() => { throw new TypeError('soon'); });",
+            ErrorCode::InternalError,
+            "TypeError: soon",
+        ),
+        (
+            "const c = new AbortController(); c.signal.addEventListener('abort', () => { throw 'heard'; }); c.abort();",
+            ErrorCode::InternalError,
+            "worker error: heard",
+        ),
         ("for (;;) {}", ErrorCode::Timeout, "without yielding"),
         (
             "(function f() { return f(); })();",

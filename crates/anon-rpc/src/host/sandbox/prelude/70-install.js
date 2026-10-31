@@ -18,7 +18,8 @@
   def("clearTimeout", clearTimeout_);
   def("setInterval", setInterval_);
   def("clearInterval", clearTimeout_);
-  def("queueMicrotask", (fn) => void Promise.resolve().then(fn));
+  def("queueMicrotask", (fn) => void Promise.resolve().then(() => guarded(fn)));
+  def("reportError", reportError);
   def("structuredClone", (v) => deepClone(v, new Map()));
   if (capabilities.fetch) def("fetch", makeFetch());
   def("anonRpcWorker", anonRpcWorker);

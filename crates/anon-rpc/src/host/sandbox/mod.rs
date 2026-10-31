@@ -329,6 +329,13 @@ impl Host {
                     .unwrap_or("worker signalled failure");
                 self.shared.fail(Error::worker(code, message));
             }
+            "worker.error" => {
+                let message = args.get("message").and_then(Json::as_str);
+                self.shared.fail(Error::new(
+                    ErrorCode::InternalError,
+                    format!("worker error: {}", message.unwrap_or_default()),
+                ));
+            }
             "timer.cancel" => {
                 let timer = self.state.borrow_mut().timers.remove(&id_of(&args, "id"));
                 if let Some((promise, task)) = timer {
