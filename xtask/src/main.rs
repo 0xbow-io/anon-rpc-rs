@@ -165,7 +165,7 @@ fn generate(check: bool) -> Result<bool, String> {
         .parent()
         .expect("xtask lives in the repository root")
         .to_path_buf();
-    let mut current = true;
+    let (mut current, mut wrote) = (true, false);
     for (path, contents) in outputs(&root)? {
         let file = root.join(path);
         if fs::read(&file).ok().as_deref() == Some(contents.as_bytes()) {
@@ -180,7 +180,13 @@ fn generate(check: bool) -> Result<bool, String> {
         } else {
             write(&file, &contents)?;
             println!("wrote {path}");
+            wrote = true;
         }
+    }
+    // A copy can be the source of a bundle built in the same pass, so a pass
+    // that wrote anything is followed by another.
+    if wrote {
+        return generate(check);
     }
     Ok(current)
 }
