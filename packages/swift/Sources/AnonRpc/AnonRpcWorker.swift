@@ -215,7 +215,7 @@ public final class AnonRpcWorker: Sendable {
         }
 
         let decoded = try ResponseHead(wire: json)
-        let body = Body(handle: decoded.body)
+        let body = Body(handle: decoded.body, worker: self)
         guard
             let response = HTTPResponse(
                 url: URL(string: decoded.url) ?? request.url,

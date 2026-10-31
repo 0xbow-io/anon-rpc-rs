@@ -18,8 +18,8 @@ import Testing
             _ = rest.wait()
             connection.write("4\r\nrest\r\n0\r\n\r\n")
         }
-        let worker = try bundleWorker(Self.streaming)
-        let (body, _) = try await worker.bytes(for: URLRequest(url: server.url()))
+        // The body keeps its worker open once the caller lets the worker go.
+        let (body, _) = try await bundleWorker(Self.streaming).bytes(for: URLRequest(url: server.url()))
         var chunks = body.makeAsyncIterator()
         #expect(try await chunks.next() == Data("first".utf8))
         rest.fire()

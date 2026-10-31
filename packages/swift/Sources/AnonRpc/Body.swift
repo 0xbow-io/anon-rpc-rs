@@ -11,12 +11,15 @@ extension AnonRpcWorker {
         public typealias Element = Data
 
         let handle: UInt64
+        /// The worker the body streams from, kept open while the body lives.
+        private let worker: AnonRpcWorker
         /// Reads run one at a time on `reads`, into `buffer`.
         private let reads = DispatchQueue(label: "anon-rpc.body")
         private let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 64 * 1024)
 
-        init(handle: UInt64) {
+        init(handle: UInt64, worker: AnonRpcWorker) {
             self.handle = handle
+            self.worker = worker
         }
 
         deinit {
