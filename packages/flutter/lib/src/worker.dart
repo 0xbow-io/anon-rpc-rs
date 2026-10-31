@@ -299,14 +299,17 @@ class AnonRpcWorker {
   /// Feed [body] to the request as the request reads it. A failed body
   /// fails its fetch.
   static Future<void> _upload(Stream<List<int>> body, int writer) async {
+    BodyIsolate? writes;
     try {
+      writes = await BodyIsolate.spawn();
       await for (final chunk in body) {
-        await writeRequestBody(writer, chunk);
+        await writes.write(writer, chunk);
       }
       anon_rpc_request_body_finish(writer);
     } catch (_) {
       // Freeing an unfinished body fails the fetch.
     } finally {
+      writes?.close();
       anon_rpc_request_body_free(writer);
     }
   }
@@ -319,9 +322,11 @@ class AnonRpcWorker {
     late final StreamController<List<int>> controller;
     controller = StreamController<List<int>>(
       onListen: () async {
+        BodyIsolate? reads;
         try {
+          reads = await BodyIsolate.spawn();
           for (;;) {
-            final chunk = await readBody(handle);
+            final chunk = await reads.read(handle);
             if (cancelled || chunk.isEmpty) break;
             controller.add(chunk);
             if (controller.isPaused) await (resumed = Completer()).future;
@@ -329,6 +334,7 @@ class AnonRpcWorker {
         } catch (error, stack) {
           if (!cancelled) controller.addError(error, stack);
         } finally {
+          reads?.close();
           _bodies.detach(controller);
           anon_rpc_body_free(handle);
           if (!cancelled) unawaited(controller.close());

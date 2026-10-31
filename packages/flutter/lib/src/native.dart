@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:isolate';
@@ -120,47 +121,84 @@ Future<Uint8List> finishOperation(int operation) async {
   }
 }
 
-/// Waits on an isolate of its own until body bytes arrive; an empty list
-/// marks the end.
-Future<Uint8List> readBody(int body) async {
-  final (status, bytes, error) = await Isolate.run(() => _read(body));
-  check(status, error);
-  return bytes;
+/// The blocking reads or writes of one body, run one at a time on an
+/// isolate that lasts as long as the body, into one native buffer.
+class BodyIsolate {
+  BodyIsolate._(this._requests, this._replies);
+
+  final SendPort _requests;
+  final StreamIterator<Object?> _replies;
+
+  static Future<BodyIsolate> spawn() async {
+    final replies = ReceivePort();
+    try {
+      await Isolate.spawn(_serve, replies.sendPort);
+    } catch (_) {
+      replies.close();
+      rethrow;
+    }
+    final iterator = StreamIterator<Object?>(replies);
+    await iterator.moveNext();
+    return BodyIsolate._(iterator.current! as SendPort, iterator);
+  }
+
+  Future<Object?> _ask(Object message) async {
+    _requests.send(message);
+    await _replies.moveNext();
+    return _replies.current;
+  }
+
+  /// Waits until bytes of [body] arrive; an empty list marks the end.
+  Future<Uint8List> read(int body) async {
+    final (status, bytes, error) = await _ask(body) as (int, TransferableTypedData, Uint8List);
+    check(status, error);
+    return bytes.materialize().asUint8List();
+  }
+
+  /// Waits until the request body [requestBody] takes [data].
+  Future<void> write(int requestBody, List<int> data) async {
+    final bytes = TransferableTypedData.fromList([data is Uint8List ? data : Uint8List.fromList(data)]);
+    final (status, error) = await _ask((requestBody, bytes)) as (int, Uint8List);
+    check(status, error);
+  }
+
+  /// Ends the isolate.
+  void close() {
+    _requests.send(null);
+    unawaited(_replies.cancel());
+  }
 }
 
-(int, Uint8List, Uint8List) _read(int body) {
+void _serve(SendPort replies) {
   const capacity = 64 * 1024;
   final buffer = malloc<Uint8>(capacity);
   final count = calloc<Size>();
   final error = calloc<AnonRpcBuffer>();
-  try {
-    final status = anon_rpc_body_read(body, buffer, capacity, count, error);
-    return (status, Uint8List.fromList(buffer.asTypedList(count.value)), take(error.ref));
-  } finally {
-    malloc.free(buffer);
-    calloc.free(count);
-    calloc.free(error);
-  }
-}
-
-/// Waits on an isolate of its own until the request takes [data].
-Future<void> writeRequestBody(int requestBody, List<int> data) async {
-  final bytes = Uint8List.fromList(data);
-  final (status, error) = await Isolate.run(() => _write(requestBody, bytes));
-  check(status, error);
-}
-
-(int, Uint8List) _write(int requestBody, Uint8List bytes) {
-  final error = calloc<AnonRpcBuffer>();
-  try {
-    final status = withBytes(
-      bytes,
-      (pointer, length) => anon_rpc_request_body_write(requestBody, pointer, length, error),
-    );
-    return (status, take(error.ref));
-  } finally {
-    calloc.free(error);
-  }
+  final requests = ReceivePort();
+  replies.send(requests.sendPort);
+  requests.listen((message) {
+    // A call that succeeds leaves the error buffer as it finds it.
+    error.ref
+      ..ptr = nullptr
+      ..len = 0;
+    switch (message) {
+      case final int body:
+        final status = anon_rpc_body_read(body, buffer, capacity, count, error);
+        final bytes = TransferableTypedData.fromList([buffer.asTypedList(count.value)]);
+        replies.send((status, bytes, take(error.ref)));
+      case (final int requestBody, final TransferableTypedData data):
+        final status = withBytes(
+          data.materialize().asUint8List(),
+          (pointer, length) => anon_rpc_request_body_write(requestBody, pointer, length, error),
+        );
+        replies.send((status, take(error.ref)));
+      default:
+        requests.close();
+        malloc.free(buffer);
+        calloc.free(count);
+        calloc.free(error);
+    }
+  });
 }
 
 /// Excludes the directory at [path] from iCloud and device backups, through
