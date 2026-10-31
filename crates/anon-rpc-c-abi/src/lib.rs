@@ -28,8 +28,6 @@ use tokio::runtime::Runtime;
 
 /// The runtime every worker and operation runs on, created on first use.
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
-    #[cfg(target_os = "ios")]
-    exclude_from_backup();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("anon-rpc")
@@ -37,12 +35,15 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
         .expect("start the anon-rpc Tokio runtime")
 });
 
-/// On iOS, creates the directory under the app's data directory where
-/// anon-rpc keeps its files when a caller gives no data root, and excludes it
-/// from iCloud and device backups: Tor state and worker storage belong to
-/// the device.
+/// On iOS, creates `dir`, a Tor state or worker storage directory a worker
+/// is about to use, and excludes it from iCloud and device backups: Tor
+/// state and worker storage belong to the device. A directory it cannot
+/// create or exclude fails the worker. The empty path, which a worker
+/// refuses, is left alone.
 #[cfg(target_os = "ios")]
-fn exclude_from_backup() {
+fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
+    use std::os::unix::fs::DirBuilderExt as _;
+
     use core_foundation_sys::{
         base::{CFIndex, CFRelease, kCFAllocatorDefault},
         number::kCFBooleanTrue,
@@ -52,29 +53,41 @@ fn exclude_from_backup() {
         },
     };
 
-    let state = anon_rpc::paths::tor_state_dir(None);
-    let Some(dir) = state.parent() else { return };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
+    if dir.as_os_str().is_empty() {
+        return Ok(());
     }
-    let path = dir.as_os_str().as_encoded_bytes();
-    let Ok(len) = CFIndex::try_from(path.len()) else {
-        return;
+    let failed = || {
+        error::AbiError::new(
+            anon_rpc::ErrorCode::PermissionDenied,
+            format!("could not exclude {} from backup", dir.display()),
+        )
     };
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|_| failed())?;
+    let path = dir.as_os_str().as_encoded_bytes();
+    let len = CFIndex::try_from(path.len()).map_err(|_| failed())?;
     // SAFETY: `path` is valid for `len` bytes, and the URL it makes is
     // released once its property is set.
-    unsafe {
+    let excluded = unsafe {
         let url =
             CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path.as_ptr(), len, 1);
         if url.is_null() {
-            return;
+            return Err(failed());
         }
-        CFURLSetResourcePropertyForKey(
+        let excluded = CFURLSetResourcePropertyForKey(
             url,
             kCFURLIsExcludedFromBackupKey,
             kCFBooleanTrue.cast(),
             std::ptr::null_mut(),
         );
         CFRelease(url.cast());
+        excluded
+    };
+    if excluded == 0 {
+        return Err(failed());
     }
+    Ok(())
 }

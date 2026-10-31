@@ -110,10 +110,13 @@ keep their own changelogs, and specification changes are in the
 - **Changed: a response body reads on one queue (Swift) or isolate
   (Flutter) into one buffer**, and a Flutter upload writes the same way,
   where each 64 KiB chunk started a thread or an isolate of its own.
-- **Changed: on iOS the C ABI excludes its default data directory from
-  backup**, `Library/Application Support/anon-rpc`, as the Swift and
-  Flutter packages did. Neither package passes a data root on iOS any
-  more; a root the caller passes is used as given.
+- **Changed: on iOS the C ABI excludes each Tor state and worker storage
+  directory a worker uses from backup**, a directory the caller passes
+  included, creating it before the worker starts. A directory it cannot
+  create or exclude fails the worker with `permission-denied`. The Swift
+  and Flutter packages excluded only
+  `Library/Application Support/anon-rpc`. Neither package passes a data
+  root on iOS any more.
 - **Changed: on macOS the Flutter package leaves the data and cache
   directories to the library, as Swift does**: `anon-rpc` under
   `~/Library/Application Support` and `~/Library/Caches`. It passed the

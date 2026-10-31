@@ -82,13 +82,44 @@ func code(of error: any Error) -> ErrorCode? {
 }
 
 #if os(iOS)
-@Test func theDefaultDirectoriesAreExcludedFromBackup() throws {
-    let worker = try AnonRpcWorker(bundle: fixture("passthrough-worker.js"))
-    defer { worker.close() }
-
+@Test func theDirectoriesWorkersUseAreExcludedFromBackup() throws {
     let root = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false
     ).appendingPathComponent("anon-rpc", isDirectory: true)
-    #expect(try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    let caller = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let workers = [
+        try AnonRpcWorker(bundle: fixture("passthrough-worker.js")),
+        try AnonRpcWorker(
+            bundle: fixture("passthrough-worker.js"),
+            storageDirectory: caller.appendingPathComponent("worker-storage")),
+        try AnonRpcWorker.tor(),
+        try AnonRpcWorker.tor(config: TorConfig(
+            stateDirectory: caller.appendingPathComponent("tor-state"),
+            cacheDirectory: caller.appendingPathComponent("tor-cache"))),
+    ]
+    defer { workers.forEach { $0.close() } }
+
+    for base in [root, caller] {
+        for name in ["worker-storage", "tor-state"] {
+            let dir = base.appendingPathComponent(name, isDirectory: true)
+            #expect(
+                try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true,
+                "\(dir.path)")
+        }
+    }
+}
+
+@Test func aDirectoryThatCannotBeExcludedFromBackupFailsTheWorker() throws {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+        at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o500])
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+
+    let error = #expect(throws: AnonRpcError.self) {
+        try AnonRpcWorker(bundle: fixture("passthrough-worker.js"), storageDirectory: dir)
+    }
+    #expect(error?.code == .permissionDenied)
 }
 #endif

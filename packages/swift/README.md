@@ -109,7 +109,7 @@ Failures are `AnonRpcError` values whose `code` is one of the specification's er
 
 `acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, close, and the logs of an embedded worker. Up to 1,000 undelivered entries are kept.
 
-`TorConfig` holds the directories Arti uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, `Library/Application Support/anon-rpc` is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`TorConfig` holds the directories Arti uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, each Tor state and worker storage directory a worker uses, a directory you pass included, is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android; a directory that can't be created or excluded fails the worker with `permission-denied`. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block Swift's cooperative thread pool.
 

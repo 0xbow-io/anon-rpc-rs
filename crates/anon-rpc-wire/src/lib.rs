@@ -293,6 +293,26 @@ impl WorkerStart {
         self.specifier.is_some()
     }
 
+    /// The Tor state and worker storage directories of the workers it
+    /// starts.
+    pub fn data_dirs(&self) -> Vec<PathBuf> {
+        let settings = |storage: &Option<String>, data_root: &Option<String>| {
+            storage_dir(storage.clone(), data_root.as_deref())
+        };
+        [
+            self.tor.clone().map(|tor| tor.config().state_dir),
+            self.specifier
+                .as_ref()
+                .map(|init| settings(&init.storage_dir, &init.data_root)),
+            self.bundle
+                .as_ref()
+                .map(|init| settings(&init.storage_dir, &init.data_root)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// The starter it describes: `bundle` holds the bytes of a bundle start
     /// and must be empty for any other, and `provider` is what a specifier
     /// start reads through. Refuses a document unless it holds exactly one
