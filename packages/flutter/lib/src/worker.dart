@@ -276,7 +276,9 @@ class AnonRpcWorker {
     if (body is Stream<List<int>>) unawaited(_upload(body, writer));
 
     int? responseBody;
+    var aborted = false;
     abortTrigger?.then((_) {
+      aborted = true;
       if (responseBody case final body?) {
         anon_rpc_body_cancel(body);
       } else {
@@ -284,6 +286,11 @@ class AnonRpcWorker {
       }
     });
     final response = ResponseHead.fromJson(parseWire(await finishOperation(operation), 'response head'));
+    // An abort that landed as the head arrived fails the fetch.
+    if (aborted) {
+      anon_rpc_body_free(response.body);
+      throw AnonRpcException(ErrorCode.cancelled, 'operation cancelled');
+    }
     responseBody = response.body;
     return AnonRpcResponse.internal(
       status: response.status,
