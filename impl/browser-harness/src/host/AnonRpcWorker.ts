@@ -374,6 +374,8 @@ export class AnonRpcWorker {
       return { value: values, transfer: values.flatMap((v) => (v ? [v.buffer as ArrayBuffer] : [])) };
     });
     rpc.on("storage.set", async ({ key, value }) => {
+      // As the native sandbox refuses it, so `get` only ever returns bytes.
+      if (!(value instanceof Uint8Array)) throw new TypeError("storage.set: value must be a Uint8Array");
       await (await store()).set(addr, storageKey(key), value);
       return { value: undefined };
     });
