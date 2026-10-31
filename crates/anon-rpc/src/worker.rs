@@ -21,7 +21,7 @@ use crate::{
     log::LogQueue,
     pool::Group,
     replacing::Replacing,
-    tor::{Plain, SharedClient, Tor},
+    tor::{Plain, SharedClient, Tor, TorError},
 };
 
 /// An anon-rpc worker's `fetch` for an existing HTTP client: Tor-anonymized
@@ -313,36 +313,53 @@ impl Shared {
         F: Future<Output = Result<Arc<SharedClient>, Error>>,
     {
         let client = client.await?;
-        client.register(self)?;
-        let tor = client.isolated();
+        client.register(self);
+        let mut recovered = false;
+        loop {
+            let base = client.tor().map_err(|error| client.error(error))?;
+            let tor = base.isolated();
+            match self.bootstrap_tor(&tor).await {
+                Ok(()) => {
+                    return Ok(Route {
+                        tor,
+                        tls: self.tls.clone(),
+                        client,
+                        isolation_key: None,
+                    });
+                }
+                // Arti could not load the client's state: move it aside and
+                // bootstrap a new client once more.
+                Err(error) if error.corrupted() && !recovered => {
+                    drop(tor);
+                    recovered = true;
+                    let Some(moves) = client.recover(base) else {
+                        return Err(client.error(error));
+                    };
+                    for moved in moves {
+                        self.logs.push(LogEntry::warn(moved));
+                    }
+                }
+                Err(error) => return Err(client.error(error)),
+            }
+        }
+    }
 
-        let result = {
-            let mut events = tor.bootstrap_events();
-            let mut bootstrap = pin!(tor.bootstrap());
-            let mut last = None;
-            loop {
-                tokio::select! {
-                    result = &mut bootstrap => break result,
-                    Some(status) = events.next() => {
-                        if last.as_ref() != Some(&status) {
-                            self.logs.push(LogEntry::info(format!("Tor bootstrap: {status}")));
-                            last = Some(status);
-                        }
+    /// Bootstrap `tor`, logging its status as it changes.
+    async fn bootstrap_tor(&self, tor: &Arc<dyn Tor>) -> Result<(), TorError> {
+        let mut events = tor.bootstrap_events();
+        let mut bootstrap = pin!(tor.bootstrap());
+        let mut last = None;
+        loop {
+            tokio::select! {
+                result = &mut bootstrap => break result,
+                Some(status) = events.next() => {
+                    if last.as_ref() != Some(&status) {
+                        self.logs.push(LogEntry::info(format!("Tor bootstrap: {status}")));
+                        last = Some(status);
                     }
                 }
             }
-        };
-        if let Err(error) = result {
-            let error = client.error(error);
-            client.forget();
-            return Err(error);
         }
-        Ok(Route {
-            tor,
-            tls: self.tls.clone(),
-            client,
-            isolation_key: None,
-        })
     }
 
     pub(crate) async fn ready(&self) -> Result<(), Error> {

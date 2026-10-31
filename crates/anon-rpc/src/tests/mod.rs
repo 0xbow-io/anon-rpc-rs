@@ -10,6 +10,8 @@ mod lifecycle;
 mod redirect;
 mod replacing;
 mod specifier;
+#[cfg(feature = "tor")]
+mod tor_client;
 mod worker_host;
 
 use std::{
@@ -150,6 +152,28 @@ impl Tor for FakeTor {
         }
         .boxed()
     }
+}
+
+/// Run test `name` (its path, such as `tests::lifecycle::name`) again in a
+/// process of its own, for a test that sets process-wide state. True in that
+/// process, where the test goes on; false in the one that started it.
+pub(super) fn in_own_process(name: &str) -> bool {
+    const OWN_PROCESS: &str = "ANON_RPC_TEST_OWN_PROCESS";
+    if std::env::var_os(OWN_PROCESS).is_some() {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture"])
+        .env(OWN_PROCESS, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{name} in its own process:\n{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
 }
 
 pub(super) type TestBody = UnsyncBoxBody<Bytes, Infallible>;

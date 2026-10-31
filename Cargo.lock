@@ -716,6 +716,7 @@ dependencies = [
  "bytes",
  "dirs 7.0.0",
  "flate2",
+ "fslock-guard",
  "futures-util",
  "getrandom 0.4.3",
  "http",

@@ -180,7 +180,9 @@ Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients
 
 On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
 
-Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
+Workers created with the same directories, once symlinks are resolved, share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
+
+When Arti cannot load the state in `state_dir`, the worker moves each state file, `state/<name>.json`, aside to `state/<name>.json.<n>` with the first unused `n` from 0, logs a warning that names it, and starts a new Tor client once. It moves files only while your process holds Arti's state lock (`state/state.lock`); otherwise, or when the new client fails too, the worker fails with `permission-denied`.
 
 ## Startup time
 
@@ -199,7 +201,7 @@ opt-level = 1
 
 ## Obsolete Tor software
 
-When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
+When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update, and so does every Tor worker your process starts later, whatever its directories. Your process keeps running.
 
 That guarantee comes from a patched arti-client that this repository builds against. Without the `[patch.crates-io]` entry that [Install](#install) shows, a dependent links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)).
 

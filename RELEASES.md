@@ -47,6 +47,19 @@ keep their own changelogs, and specification changes are in the
 - **Changed: `tor()` uses vanguards** at Arti's default mode, lite: onion
   service circuits take their second hop from a small, long-lived set of
   relays, as C tor does by default.
+- **Changed: state Arti cannot load is moved aside.** When a Tor client's
+  persistent state is corrupted, the worker moves each
+  `state/<name>.json` to `state/<name>.json.<n>`, logs a warning naming
+  it, and starts a new client once, provided the process holds Arti's
+  state lock. The worker failed with `permission-denied` until the files
+  were removed by hand.
+- **Fixed: a worker shares a live Tor client whose bootstrap failed.** It
+  opened a second Arti client on the same directories, which ran without
+  Arti's state lock and could not save state.
+- **Changed: an obsolete-software verdict fails every later Tor worker in
+  the process**, whatever its directories. It held for one client.
+- **Changed: workers whose directories differ only by symlinks share one
+  Tor client.**
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

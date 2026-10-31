@@ -120,8 +120,15 @@ async fn close_is_idempotent() {
     );
 }
 
+/// The verdict holds for the process, so the test runs in a process of its
+/// own.
 #[tokio::test]
-async fn an_obsolete_client_fails_every_worker_on_it() {
+async fn an_obsolete_client_fails_its_workers_and_every_later_worker() {
+    if !super::in_own_process(
+        "tests::lifecycle::an_obsolete_client_fails_its_workers_and_every_later_worker",
+    ) {
+        return;
+    }
     let server = server().await;
     let fake = Fake::ready();
     let first = fake.worker();
@@ -158,9 +165,23 @@ async fn an_obsolete_client_fails_every_worker_on_it() {
         let error = worker.accept_log().await.unwrap_err();
         assert_eq!(error.code(), ErrorCode::Unsupported);
     }
-    let late = fake.worker();
+    // A worker over the plain network is not a Tor worker.
+    let plain = crate::AnonRpcWorker::plain(true);
     assert_eq!(
-        late.ready().await.unwrap_err().code(),
-        ErrorCode::Unsupported
+        plain.fetch(get(&server.url("/"))).await.unwrap().status(),
+        StatusCode::OK
     );
+    // A worker on other directories fails.
+    #[cfg(feature = "tor")]
+    {
+        let dirs = tempfile::tempdir().unwrap();
+        let other = crate::AnonRpcWorker::tor(crate::TorConfig {
+            state_dir: dirs.path().join("state"),
+            cache_dir: dirs.path().join("cache"),
+        });
+        assert_eq!(
+            other.ready().await.unwrap_err().code(),
+            ErrorCode::Unsupported
+        );
+    }
 }
