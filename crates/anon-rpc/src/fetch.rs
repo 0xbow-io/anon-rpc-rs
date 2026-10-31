@@ -363,19 +363,21 @@ async fn send(
     };
 
     let (mut sender, response) = match shared.pool.checkout(&origin) {
-        Some(mut sender) => {
-            let resend = body.try_clone();
-            match (sender.send_request(request(body)).await, resend) {
-                // The server closed the idle connection as the request went
-                // out. Like a browser, send it once more on a new connection.
-                (Err(error), Some(body)) if closed_early(&error) => {
+        Some(mut sender) => match sender.try_send_request(request(body)).await {
+            Ok(response) => (sender, Ok(response)),
+            // hyper hands a request back only when its connection closed
+            // before sending any of it, as when the server closed the idle
+            // connection: send it once on a new connection. A request that
+            // went out is never sent again.
+            Err(mut error) => match error.take_message() {
+                Some(unsent) => {
                     let mut sender = connect(shared, route, &origin).await?;
-                    let response = sender.send_request(request(body)).await;
+                    let response = sender.send_request(unsent).await;
                     (sender, response)
                 }
-                (response, _) => (sender, response),
-            }
-        }
+                None => (sender, Err(error.into_error())),
+            },
+        },
         None => {
             let mut sender = connect(shared, route, &origin).await?;
             let response = sender.send_request(request(body)).await;
@@ -487,15 +489,6 @@ fn tls_error(error: std::io::Error) -> Error {
         ErrorCode::NetworkError
     };
     Error::new(code, format!("TLS: {error}"))
-}
-
-/// Whether `error` shows the connection closing before a response arrived.
-fn closed_early(error: &hyper::Error) -> bool {
-    error.is_incomplete_message()
-        || error.is_canceled()
-        || error
-            .source()
-            .is_some_and(|source| source.is::<std::io::Error>())
 }
 
 pub(crate) fn http_error(error: hyper::Error) -> Error {

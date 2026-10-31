@@ -38,6 +38,10 @@ keep their own changelogs, and specification changes are in the
   to open fails the call with its `torKind`, and the host moves the call
   to a new `isolationKey` for a new circuit. It was opened once more on a
   new circuit, a retry Arti's own HTTP client does not make.
+- **Changed: a request on a pooled connection is sent again only when
+  hyper hands it back unsent**, on a new connection, once. A request that
+  went out on a connection that then closed fails with `network-error`;
+  it was sent again, so a server could receive it twice.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.
