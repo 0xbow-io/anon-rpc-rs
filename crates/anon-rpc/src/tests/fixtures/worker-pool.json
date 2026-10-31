@@ -34,6 +34,22 @@
       ]
     },
     {
+      "name": "waiting groups take a freed place in the order they asked for one",
+      "maxWorkers": 1,
+      "steps": [
+        { "call": "a", "hold": true },
+        { "call": "b", "hold": true },
+        { "call": "c", "hold": true },
+        { "started": 1 },
+        { "abort": 0 },
+        { "started": 2 },
+        { "abort": 1 },
+        { "started": 3 },
+        { "abort": 2 },
+        { "closePool": true }
+      ]
+    },
+    {
       "name": "a key names one group until it closes",
       "maxWorkers": 2,
       "steps": [
