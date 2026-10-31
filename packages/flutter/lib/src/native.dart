@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -199,31 +198,4 @@ void _serve(SendPort replies) {
         calloc.free(error);
     }
   });
-}
-
-/// Excludes the directory at [path] from iCloud and device backups, through
-/// Core Foundation, which every iOS app links.
-void excludeFromBackup(String path) {
-  final process = DynamicLibrary.process();
-  final urlFromPath = process
-      .lookupFunction<
-        Pointer<Void> Function(Pointer<Void>, Pointer<Uint8>, Long, Uint8),
-        Pointer<Void> Function(Pointer<Void>, Pointer<Uint8>, int, int)
-      >('CFURLCreateFromFileSystemRepresentation');
-  final setProperty = process
-      .lookupFunction<
-        Uint8 Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>),
-        int Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>)
-      >('CFURLSetResourcePropertyForKey');
-  final release = process.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('CFRelease');
-  final key = process.lookup<Pointer<Void>>('kCFURLIsExcludedFromBackupKey').value;
-  final yes = process.lookup<Pointer<Void>>('kCFBooleanTrue').value;
-
-  final url = withBytes(utf8.encode(path), (bytes, length) => urlFromPath(nullptr, bytes, length, 1));
-  if (url == nullptr) return;
-  try {
-    setProperty(url, key, yes, nullptr);
-  } finally {
-    release(url);
-  }
 }

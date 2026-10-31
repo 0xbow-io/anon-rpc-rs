@@ -39,7 +39,7 @@ public final class AnonRpcWorker: Sendable {
     /// this device's.
     @_spi(AnonRpcWire) public static func tor(wire document: TorInit) throws -> AnonRpcWorker {
         requireMatchingLibrary()
-        let json = try WorkerStart(tor: document).withDeviceDefaults().tor!.wire()
+        let json = try WorkerStart(tor: document).tor!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
         let status = withBytes(of: json) { anon_rpc_worker_tor($0, $1, &worker, &error) }
@@ -86,7 +86,7 @@ public final class AnonRpcWorker: Sendable {
     /// device's.
     @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
         requireMatchingLibrary()
-        let json = try WorkerStart(specifier: document).withDeviceDefaults().specifier!.wire()
+        let json = try WorkerStart(specifier: document).specifier!.wire()
         var worker: UInt64 = 0
         var provider: UInt64 = 0
         var error = AnonRpcBuffer()
@@ -117,7 +117,7 @@ public final class AnonRpcWorker: Sendable {
     /// wire document. A storage directory it leaves out is this device's.
     @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
         requireMatchingLibrary()
-        let json = try WorkerStart(bundle: settings).withDeviceDefaults().bundle!.wire()
+        let json = try WorkerStart(bundle: settings).bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
         let status = withBytes(of: bundle) { bundle, bundleLength in
@@ -313,28 +313,3 @@ extension AnonRpcWorker {
         }
     }
 }
-
-#if os(iOS)
-/// The data root on this device: `Library/Application Support`, whose
-/// `anon-rpc` directory, where the library keeps Tor guards and worker
-/// storage, this excludes from iCloud and device backups, as the Kotlin SDK's
-/// no-backup directory keeps them on Android. `nil`, so the library's default
-/// applies, if the directory cannot be made.
-func deviceDataRoot() -> String? {
-    let manager = FileManager.default
-    guard
-        let support = try? manager.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        )
-    else { return nil }
-    var own = support.appendingPathComponent("anon-rpc", isDirectory: true)
-    guard (try? manager.createDirectory(at: own, withIntermediateDirectories: true)) != nil else { return nil }
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    try? own.setResourceValues(values)
-    return support.path
-}
-#else
-/// `nil`: the library's default directory applies.
-func deviceDataRoot() -> String? { nil }
-#endif

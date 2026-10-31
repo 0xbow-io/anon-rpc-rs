@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
 import 'package:http/http.dart' as http;
@@ -216,17 +216,14 @@ class AnonRpcWorker {
   /// The app's data root on this device, under which the library keeps its
   /// own `anon-rpc` directory, as the Kotlin and Swift SDKs do: on Android
   /// the no-backup directory (`Context.getNoBackupFilesDir()`, the
-  /// `no_backup` sibling of the files directory); elsewhere the
-  /// application-support directory, whose `anon-rpc` directory this
-  /// excludes from backup on iOS.
-  static Future<String> _dataRoot() async {
+  /// `no_backup` sibling of the files directory); on iOS none, so that the
+  /// library uses the application-support directory and excludes its
+  /// `anon-rpc` directory from backup; elsewhere the application-support
+  /// directory.
+  static Future<String?> _dataRoot() async {
+    if (Platform.isIOS) return null;
     final support = await getApplicationSupportDirectory();
-    if (Platform.isAndroid) return '${support.parent.path}/no_backup';
-    if (Platform.isIOS) {
-      final own = Directory('${support.path}/anon-rpc');
-      await own.create(recursive: true);
-      excludeFromBackup(own.path);
-    }
+    if (Platform.isAndroid) return support.parent.uri.resolve('no_backup').toFilePath();
     return support.path;
   }
 
