@@ -330,7 +330,7 @@ async fn response_heads_match_the_shared_cases() {
     let worker = &guest.worker;
     promptly(worker.ready()).await.unwrap();
     for case in cases {
-        let status = case["status"].as_u64().unwrap();
+        let status = &case["status"];
         let response = promptly(worker.fetch(get(&format!("http://x.invalid/{status}")))).await;
         if case["refused"] == true {
             let error = response
@@ -340,11 +340,12 @@ async fn response_heads_match_the_shared_cases() {
             continue;
         }
         let response = response.unwrap();
-        assert_eq!(u64::from(response.status().as_u16()), status);
+        let status = response.status().as_u16();
+        assert_eq!(Some(u64::from(status)), case["status"].as_u64());
         let null_body = case["nullBody"] == true;
         let body = read_text(response).await;
         assert_eq!(body.is_empty(), null_body, "{status}: {body:?}");
-        let listed = anon_rpc_catalog::wire::NULL_BODY_STATUSES.contains(&(status as u16));
+        let listed = anon_rpc_catalog::wire::NULL_BODY_STATUSES.contains(&status);
         assert_eq!(listed, null_body, "{status}");
     }
 }

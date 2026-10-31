@@ -258,7 +258,8 @@
             async (r) => {
               const head = {
                 id,
-                status: r.status,
+                // As the platform's Response reads it, before its range check.
+                status: r.status === undefined ? undefined : Math.trunc(Number(r.status)),
                 headers: r.headers instanceof Headers ? r.headers.toList() : r.headers || [],
                 url: r.url,
               };

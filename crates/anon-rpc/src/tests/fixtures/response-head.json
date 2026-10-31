@@ -1,6 +1,7 @@
 {
   "description": "SPEC §9.2 response heads a worker answers a call with, run by the Rust crate's and the browser harness's tests. A status outside 200 to 599 is refused, as the Fetch standard's `Response` refuses it; a status with `nullBody` answers with no body.",
   "cases": [
+    { "status": -1, "refused": true },
     { "status": 101, "refused": true },
     { "status": 103, "refused": true },
     { "status": 199, "refused": true },

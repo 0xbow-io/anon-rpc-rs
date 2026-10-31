@@ -226,10 +226,11 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
             format!("the worker responded with an invalid {what}"),
         )
     };
-    let status = args.get("status").and_then(Json::as_u64).unwrap_or(200);
-    // A status the Fetch standard's `Response` refuses, as a browser does.
-    let status = u16::try_from(status)
-        .ok()
+    // A status the Fetch standard's `Response` refuses, as a browser does;
+    // none is 200.
+    let status = args.get("status").map_or(Some(200), Json::as_u64);
+    let status = status
+        .and_then(|status| u16::try_from(status).ok())
         .filter(|status| (200..=599).contains(status))
         .and_then(|status| StatusCode::from_u16(status).ok())
         .ok_or_else(|| invalid("status"))?;
