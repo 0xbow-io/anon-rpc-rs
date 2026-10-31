@@ -16,6 +16,7 @@ type Adopter = {
   kind: string;
   specifier: string;
   chainId?: number;
+  isolatesByKey?: boolean;
   exampleConfig?: Record<string, unknown>;
 };
 // The repository root's file, found upward from wherever the runner put this
@@ -32,13 +33,21 @@ const adopters: { workers: Adopter[] } = JSON5.parse(readFileSync(findUp("adopte
 
 test("KNOWN_WORKERS lists exactly adopters.json5's workers, in its order", () => {
   assert.deepEqual(
-    KNOWN_WORKERS.map(({ id, label, kind, specifier, specifierChainId }) => ({ id, label, kind, specifier, specifierChainId })),
+    KNOWN_WORKERS.map(({ id, label, kind, specifier, specifierChainId, isolatesByKey }) => ({
+      id,
+      label,
+      kind,
+      specifier,
+      specifierChainId,
+      isolatesByKey,
+    })),
     adopters.workers.map((w) => ({
       id: w.id,
       label: w.label,
       kind: w.kind,
       specifier: w.specifier,
       specifierChainId: w.chainId ?? 1,
+      isolatesByKey: w.isolatesByKey ?? false,
     })),
   );
 });

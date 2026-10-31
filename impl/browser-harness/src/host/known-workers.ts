@@ -24,6 +24,13 @@ export type KnownWorker = {
   readonly specifierChainId: number;
   /** The `config` keys the worker cannot start without. None has a default. */
   readonly requiredConfig: readonly string[];
+  /**
+   * Whether the pinned bundle keeps calls under different
+   * `anonOptions.isolationKey` values (§9.3) on separate routes, so one worker
+   * can carry several identities. Otherwise each needs a worker of its own,
+   * such as a `WorkerPool` group.
+   */
+  readonly isolatesByKey: boolean;
 };
 
 const ENTRIES: KnownWorker[] = [
@@ -34,6 +41,7 @@ const ENTRIES: KnownWorker[] = [
     specifier: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
     specifierChainId: 1,
     requiredConfig: [],
+    isolatesByKey: false,
   },
   {
     id: "tor-js",
@@ -44,6 +52,7 @@ const ENTRIES: KnownWorker[] = [
     // The KPS gateways Tor traffic leaves the browser through. The one in
     // adopters.json5 is a demonstration gateway, so it is not a default.
     requiredConfig: ["gateways"],
+    isolatesByKey: true,
   },
   {
     id: "nym",
@@ -52,6 +61,7 @@ const ENTRIES: KnownWorker[] = [
     specifier: "0x3aCD9742C68F6d993066Ae25533e09b9e1f60eD0",
     specifierChainId: 1,
     requiredConfig: [],
+    isolatesByKey: false,
   },
   {
     id: "nox",
@@ -60,6 +70,7 @@ const ENTRIES: KnownWorker[] = [
     specifier: "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A",
     specifierChainId: 11155111,
     requiredConfig: [],
+    isolatesByKey: false,
   },
 ];
 
