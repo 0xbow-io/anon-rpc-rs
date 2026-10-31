@@ -5,11 +5,12 @@ export { DEFAULT_OFFSCREEN_URL, DEFAULT_IFRAME_URL } from "./OffscreenWorker.js"
 export type { ExtensionWorkerInit } from "./OffscreenWorker.js";
 export { ensureOffscreenDocument, closeOffscreenDocument } from "./offscreen.js";
 export { ASSET_PATH, PKG_VERSION, assetUrl } from "./assets.js";
-// The published workers, the specifier chain check, and the Tor exit failure
-// test, as the browser harness defines them; an ExtensionWorkerInit takes what
+// The published workers, the error classes, and the Tor exit failure test, as
+// the browser harness defines them; an ExtensionWorkerInit takes what
 // knownWorkerInit returns.
 export {
   KNOWN_WORKERS,
+  RpcError,
   TOR_EXIT_FAILURE_KINDS,
   isTorExitFailure,
   knownWorker,

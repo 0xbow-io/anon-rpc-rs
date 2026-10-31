@@ -29,7 +29,7 @@ const tmp = resolve(HERE, ".lifecycle.built.mjs");
 await writeFile(tmp, out.outputFiles[0].text);
 // rmSync for the reason wire.test.mjs gives: an exit handler cannot await.
 process.on("exit", () => rmSync(tmp, { force: true }));
-const { AnonRpcWorker, SpecifierChainError, WorkerHashMismatchError } = await import(tmp);
+const { AnonRpcWorker, RpcError, SpecifierChainError, WorkerHashMismatchError } = await import(tmp);
 
 const ORIGIN = "chrome-extension://abcdefghijklmnop/";
 
@@ -250,6 +250,35 @@ test("offscreen mode: a Request input's signal, redirect and headers reach the o
     await assert.rejects(within(call), { name: "AbortError" });
     assert.ok(env.record.sent.some((m) => m.t === "abort" && m.callId === fetches[0].callId));
     worker.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("offscreen mode: a failed call and a close reject with RpcError, an abort with its own reason", async () => {
+  const env = installChrome({ offscreen: true });
+  try {
+    const { rpcProvider } = countingProvider();
+    const worker = new AnonRpcWorker({ address: "0x" + "11".repeat(20), preExisting: { rpcProvider } });
+    await settle();
+    const failing = worker.fetch("https://rpc.example/a");
+    const ac = new AbortController();
+    const aborted = worker.fetch("https://rpc.example/b", { signal: ac.signal });
+    const pending = worker.fetch("https://rpc.example/c");
+    await settle();
+    const [first] = env.record.sent.filter((m) => m.t === "fetch");
+    env.record.deliver({
+      t: "response",
+      callId: first.callId,
+      ok: false,
+      error: { name: "TypeError", message: "fetch failed", code: "network-error" },
+    });
+    await assert.rejects(within(failing), (e) => e instanceof RpcError && e.code === "network-error");
+    const reason = { mine: true };
+    ac.abort(reason);
+    await assert.rejects(within(aborted), (e) => e === reason);
+    worker.close();
+    await assert.rejects(within(pending), (e) => e instanceof RpcError && e.code === "closed");
   } finally {
     env.restore();
   }

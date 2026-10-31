@@ -23,7 +23,8 @@ import { DEFAULT_IFRAME_URL, type ExtensionWorkerInit } from "../background/Offs
 import { chromeApi } from "../chrome-types.js";
 import { resolveIframeUrl } from "../iframe-url.js";
 import { whileHeld } from "./keep-alive.js";
-import { copyForwardedEntries, copyPlainValue } from "@0xbow/anon-rpc-rs-harness-core";
+import { RpcError, copyPlainValue } from "@0xbow/anon-rpc-rs-harness-core";
+import { initNow } from "@0xbow/anon-rpc-rs-browser-harness/request";
 
 export class PageWorker {
   readonly ready: Promise<void>;
@@ -85,10 +86,9 @@ export class PageWorker {
     // send this call under the next account's isolationKey). So they are
     // copied here, synchronously, and the harness is handed the copies.
     this.fetch = (input, requestInit) => {
-      let init = requestInit;
+      let init: RequestInit | undefined;
       try {
-        const copied = copyForwardedEntries(requestInit);
-        if (copied) init = { ...requestInit, ...copied };
+        init = requestInit && initNow(requestInit);
       } catch (e) {
         return Promise.reject(e);
       }
@@ -107,7 +107,7 @@ export class PageWorker {
    */
   close(): void {
     // §12: code "closed", as the worker itself and the offscreen mode report it.
-    this.#closed.abort(Object.assign(new Error("worker closed"), { code: "closed" }));
+    this.#closed.abort(new RpcError({ name: "Error", message: "worker closed", code: "closed" }));
     this.#worker?.close();
   }
 }

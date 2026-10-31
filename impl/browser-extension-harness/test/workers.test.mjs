@@ -23,7 +23,10 @@ const out = await build({
     resolveDir: HERE,
     loader: "ts",
   },
-  alias: { "@0xbow/anon-rpc-rs-browser-harness": resolve(HERE, "fake-browser-harness.mjs") },
+  alias: {
+    "@0xbow/anon-rpc-rs-browser-harness/request": resolve(HERE, "../../browser-harness/src/host/request.ts"),
+    "@0xbow/anon-rpc-rs-browser-harness": resolve(HERE, "fake-browser-harness.mjs"),
+  },
   bundle: true,
   format: "esm",
   platform: "neutral",

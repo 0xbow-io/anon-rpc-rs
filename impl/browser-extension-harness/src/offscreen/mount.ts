@@ -227,7 +227,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
 
       case "fetch": {
         if (!entry) {
-          send({ t: "response", callId: msg.callId, ok: false, error: { name: "Error", message: "not booted" } });
+          send({ t: "response", callId: msg.callId, ok: false, error: { name: "Error", message: "not booted", code: "closed" } });
           return;
         }
         const ac = new AbortController();
