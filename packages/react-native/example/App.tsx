@@ -1,7 +1,7 @@
 // Runs the conformance cases through the real native module and reports
 // each result to the host that `check.mjs` serves on port 8765.
 
-import { AnonRpcWorker, RpcError } from "@0xbow/anon-rpc-rs-react-native";
+import { AnonRpcWorker, RpcError, isTorExitFailure } from "@0xbow/anon-rpc-rs-react-native";
 import { useEffect, useState } from "react";
 import { ScrollView, Text } from "react-native";
 
@@ -215,6 +215,35 @@ const liveCases: [string, () => Promise<string>][] = [
         const { IsTor } = (await response.json()) as { IsTor: boolean };
         if (IsTor !== true) throw new Error(`IsTor: ${IsTor}`);
         return `IsTor: ${IsTor}`;
+      } finally {
+        worker.close();
+      }
+    },
+  ],
+  [
+    "native Tor keeps isolation keys apart and reports an exit failure's torKind",
+    async () => {
+      const worker = AnonRpcWorker.tor();
+      const egress = async (isolationKey: string) =>
+        ((await (await worker.fetch("https://api.ipify.org?format=json", { anonOptions: { isolationKey } })).json()) as {
+          ip: string;
+        }).ip;
+      try {
+        await worker.ready;
+        // Two exits can be the same relay by chance, so a third key gets a second draw.
+        const exits = [await egress("live-a"), await egress("live-b")];
+        if (exits[1] === exits[0]) exits.push(await egress("live-c"));
+        if (exits.every((ip) => ip === exits[0])) throw new Error(`every key left from ${exits[0]}`);
+        const reused = await egress("live-a");
+        // A documentation address drops every SYN, so the exit times out.
+        const failure = await rejection(
+          worker.fetch("https://198.51.100.1/", { anonOptions: { isolationKey: "live-blackhole" } }),
+        );
+        const torKind = (failure as { torKind?: unknown } | undefined)?.torKind;
+        if (!(failure instanceof RpcError) || typeof torKind !== "string" || !isTorExitFailure(failure)) {
+          throw new Error(`exit failure: ${String(failure)} ${String(torKind)}`);
+        }
+        return `exits ${exits.join(", ")}; live-a again ${reused}; ${failure.code} ${torKind}`;
       } finally {
         worker.close();
       }
