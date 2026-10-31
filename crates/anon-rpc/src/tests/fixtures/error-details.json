@@ -1,0 +1,35 @@
+{
+  "description": "SPEC §8 error details, run by the Rust crate's sandbox prelude and by harness-core. Each case's `error` is a JavaScript expression a worker rejects a call with; `details` is the plain object (harness-core's WirePlain form) the host gets, or null for none.",
+  "cases": [
+    {
+      "name": "tor-js's connection error keeps its kind, retryable flag and torKind",
+      "error": "Object.assign(new Error('Failed to connect'), { code: 'CONNECTION', kind: 'network', retryable: true, torKind: 'RemoteStreamError' })",
+      "details": ["o", "kind", "network", "retryable", true, "torKind", "RemoteStreamError"]
+    },
+    {
+      "name": "plain values cross exactly, and others stay behind",
+      "error": "Object.assign(new Error('x'), { fn() {}, at: new Date(0), bytes: new Uint8Array([1, 2]), zero: -0, list: [1, 'two', null, undefined] })",
+      "details": ["o", "bytes", ["b", "0102"], "zero", ["n", "-0"], "list", ["a", 1, "two", null, ["u"]]]
+    },
+    {
+      "name": "a cyclic value stays behind",
+      "error": "(() => { const c = {}; c.self = c; return Object.assign(new Error('x'), { c, ok: 1 }); })()",
+      "details": ["o", "ok", 1]
+    },
+    {
+      "name": "the reserved properties are never details",
+      "error": "Object.assign(new Error('x'), { name: 'Other', message: 'm', stack: 's', code: 'c' })",
+      "details": null
+    },
+    {
+      "name": "a rejection that is not an object has none",
+      "error": "'just a string'",
+      "details": null
+    },
+    {
+      "name": "a plain object rejection keeps its other properties",
+      "error": "({ code: 'x', extra: [1, 'two'] })",
+      "details": ["o", "extra", ["a", 1, "two"]]
+    }
+  ]
+}

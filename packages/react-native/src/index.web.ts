@@ -5,3 +5,4 @@ export type { LogArg, LogEntry, RpcProvider, WorkerGroup, WorkerInit } from "@0x
 export { ReplacingWorker, WorkerPool } from "./ReplacingWorker.web";
 export type { ReplacingWorkerOptions, WorkerPoolOptions, WorkerStart } from "./ReplacingWorker.web";
 export { ErrorCode } from "./error-code.g";
+export { TOR_EXIT_FAILURE_KINDS, isTorExitFailure } from "./tor-kinds.g";

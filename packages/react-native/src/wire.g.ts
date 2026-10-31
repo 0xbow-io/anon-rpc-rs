@@ -10,6 +10,9 @@ export class RpcError extends Error {
   }
 }
 
+/** The properties details never set, since the error has them (§8). */
+const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set(["name", "message", "code", "stack"]);
+
 /**
  * The `RpcError` of a wire failure: its worker's code when it has one,
  * and its details (§8), such as `torKind`, as own properties.
@@ -21,7 +24,7 @@ export function failureError(failure: Failure): RpcError {
     return error;
   }
   for (const [key, value] of Object.entries(details)) {
-    if (key === "name" || key === "message" || key === "code" || key === "stack") continue;
+    if (RESERVED_DETAIL_KEYS.has(key)) continue;
     Object.defineProperty(error, key, { value, writable: true, enumerable: true, configurable: true });
   }
   return error;

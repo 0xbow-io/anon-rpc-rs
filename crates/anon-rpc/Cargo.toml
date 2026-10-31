@@ -60,6 +60,7 @@ name = "eth_block_number"
 required-features = ["tor"]
 
 [dev-dependencies]
+anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 alloy-rpc-client = "2"
 hyper = { version = "1", features = ["server"] }
 rcgen = "0.14"

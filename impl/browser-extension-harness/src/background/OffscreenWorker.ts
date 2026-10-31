@@ -39,6 +39,7 @@ import {
   LogQueue,
   MODELED_INIT_KEYS,
   applyDetails,
+  decodeDetails,
   SpecifierChainError,
   WorkerHashMismatchError,
   copyForwardedEntries,
@@ -439,6 +440,6 @@ function rehydrate(e: WireError): Error {
   const err = e.name === "TypeError" ? new TypeError(e.message) : new Error(e.message);
   err.name = e.name;
   if (e.code) (err as Error & { code: string }).code = e.code;
-  applyDetails(err, e.details);
+  applyDetails(err, decodeDetails(e.details));
   return err;
 }

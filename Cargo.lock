@@ -710,6 +710,7 @@ dependencies = [
  "alloy-json-rpc",
  "alloy-rpc-client",
  "alloy-transport",
+ "anon-rpc-catalog",
  "arti-client",
  "base64 0.23.1",
  "bytes",

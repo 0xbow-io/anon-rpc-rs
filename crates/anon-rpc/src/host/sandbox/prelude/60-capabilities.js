@@ -287,6 +287,10 @@
     },
   };
 
+  // The properties a failed call's details never set on an error, since the
+  // error has them; `generate --check` holds this list to the catalog's.
+  const RESERVED_DETAIL_KEYS = new Set(["name", "message", "code", "stack"]);
+
   // A failed call's error for the host (§8): its name, message and string
   // code, and as details every other own enumerable property whose value is
   // plain (§9.4). A property that is not plain is left out.
@@ -298,7 +302,7 @@
     if (e === null || typeof e !== "object") return wire;
     const details = ["o"];
     for (const key of Object.keys(e)) {
-      if (key === "name" || key === "message" || key === "code" || key === "stack") continue;
+      if (RESERVED_DETAIL_KEYS.has(key)) continue;
       try {
         details.push(key, encodePlain(e[key]));
       } catch {

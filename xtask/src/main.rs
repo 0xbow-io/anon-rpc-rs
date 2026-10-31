@@ -10,6 +10,7 @@ mod ffi;
 mod fixtures;
 mod jni;
 mod notices;
+mod tor_kinds;
 mod version;
 mod wire;
 
@@ -47,6 +48,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
     copies::check_modeled_keys(root)?;
+    copies::check_reserved_keys(root)?;
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
@@ -89,6 +91,27 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::typescript(),
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
+        (
+            "packages/swift/Sources/AnonRpc/Generated/TorKinds.swift",
+            tor_kinds::swift(),
+        ),
+        (
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/TorKinds.kt",
+            tor_kinds::kotlin(),
+        ),
+        (
+            "packages/flutter/lib/src/tor_kinds.g.dart",
+            tor_kinds::dart(),
+        ),
+        ("packages/node/src/tor-kinds.g.ts", tor_kinds::typescript()),
+        (
+            "packages/react-native/src/tor-kinds.g.ts",
+            tor_kinds::typescript(),
+        ),
+        (
+            "impl/harness-core/src/tor-kinds.g.ts",
+            tor_kinds::typescript(),
+        ),
     ];
     for (path, source) in copies::COPIES {
         outputs.push((path, copies::copy(root, path, source)?));

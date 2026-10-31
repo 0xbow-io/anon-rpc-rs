@@ -143,7 +143,35 @@ impl Error {
     pub fn details(&self) -> &[(String, Value)] {
         &self.details
     }
+
+    /// Whether the failure's `torKind` detail says the circuit's exit did not
+    /// open the stream. Nothing reached the destination, and a new
+    /// `anonOptions.isolationKey` gets a new circuit, where the request may
+    /// succeed. A destination that refused the connection is not one.
+    pub fn is_tor_exit_failure(&self) -> bool {
+        self.details.iter().any(|(name, value)| {
+            name == "torKind"
+                && matches!(value, Value::String(kind) if TOR_EXIT_FAILURE_KINDS.contains(&kind.as_str()))
+        })
+    }
 }
+
+/// The `torKind` values of a Tor exit failure: Arti's `ErrorKind` names, as
+/// `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS` lists them for every lane.
+pub(crate) const TOR_EXIT_FAILURE_KINDS: [&str; 12] = [
+    "RemoteNetworkTimeout",
+    "RemoteNetworkFailed",
+    "RemoteStreamError",
+    "RemoteStreamClosed",
+    "RemoteStreamReset",
+    "ExitTimeout",
+    "ExitPolicyRejected",
+    "RemoteHostNotFound",
+    "RemoteHostResolutionFailed",
+    "CircuitCollapse",
+    "CircuitRefused",
+    "TorNetworkTimeout",
+];
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -155,7 +183,40 @@ impl std::error::Error for Error {}
 
 #[cfg(test)]
 mod tests {
-    use super::ErrorCode;
+    use super::{ErrorCode, TOR_EXIT_FAILURE_KINDS};
+
+    #[test]
+    fn tor_exit_failure_kinds_are_the_catalogs() {
+        assert_eq!(
+            TOR_EXIT_FAILURE_KINDS,
+            anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS
+        );
+    }
+
+    /// Each name is an Arti `ErrorKind`, by its name as `torKind` spells it.
+    #[cfg(feature = "tor")]
+    #[test]
+    fn tor_exit_failure_kinds_are_artis() {
+        use arti_client::ErrorKind as K;
+        let kinds = [
+            K::RemoteNetworkTimeout,
+            K::RemoteNetworkFailed,
+            K::RemoteStreamError,
+            K::RemoteStreamClosed,
+            K::RemoteStreamReset,
+            K::ExitTimeout,
+            K::ExitPolicyRejected,
+            K::RemoteHostNotFound,
+            K::RemoteHostResolutionFailed,
+            K::CircuitCollapse,
+            K::CircuitRefused,
+            K::TorNetworkTimeout,
+        ];
+        assert_eq!(
+            kinds.map(|kind| format!("{kind:?}")),
+            TOR_EXIT_FAILURE_KINDS
+        );
+    }
 
     #[test]
     fn codes_match_the_specification() {

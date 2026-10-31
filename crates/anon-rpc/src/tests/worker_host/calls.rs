@@ -306,3 +306,79 @@ async fn a_pool_group_passes_forwarded_entries_to_its_worker() {
     let text = read_text(promptly(group.fetch(request)).await.unwrap()).await;
     assert_eq!(text, "account-1");
 }
+
+const ERROR_DETAILS: &str = include_str!("../fixtures/error-details.json");
+
+/// A plain value in harness-core's WirePlain form, as the fixture writes it.
+fn wire_plain(json: &serde_json::Value) -> Value {
+    use serde_json::Value as Json;
+    let Json::Array(tagged) = json else {
+        return match json {
+            Json::Null => Value::Null,
+            Json::Bool(b) => Value::Bool(*b),
+            Json::Number(n) => Value::Number(n.as_f64().unwrap()),
+            Json::String(s) => Value::String(s.clone()),
+            _ => panic!("untagged object {json}"),
+        };
+    };
+    let text = |i: usize| tagged[i].as_str().unwrap();
+    match text(0) {
+        "u" => Value::Undefined,
+        "n" if text(1) == "-0" => Value::Number(-0.0),
+        "n" => Value::Number(text(1).parse().unwrap()),
+        "b" => Value::Bytes(
+            (0..text(1).len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&text(1)[i..i + 2], 16).unwrap())
+                .collect(),
+        ),
+        "a" => Value::Array(tagged[1..].iter().map(wire_plain).collect()),
+        "o" => Value::Map(
+            tagged[1..]
+                .chunks(2)
+                .map(|pair| (pair[0].as_str().unwrap().to_owned(), wire_plain(&pair[1])))
+                .collect(),
+        ),
+        tag => panic!("unknown tag {tag}"),
+    }
+}
+
+/// The shared cases of §8 error details, which harness-core runs too.
+#[tokio::test]
+async fn error_details_match_the_shared_cases() {
+    let fixture: serde_json::Value = serde_json::from_str(ERROR_DETAILS).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let errors: Vec<String> = cases
+        .iter()
+        .map(|case| format!("() => ({})", case["error"].as_str().unwrap()))
+        .collect();
+    let guest = guest(&format!(
+        r#"
+const CASES = [{}];
+(async () => {{
+  anonRpcWorker.signalReady();
+  for (;;) {{
+    const call = await anonRpcWorker.acceptCall();
+    call.respond(Promise.reject(CASES[Number(call.url.split("/").pop())]()));
+  }}
+}})();
+"#,
+        errors.join(",\n")
+    ));
+    let worker = &guest.worker;
+    promptly(worker.ready()).await.unwrap();
+    for (i, case) in cases.iter().enumerate() {
+        let name = case["name"].as_str().unwrap();
+        let error = promptly(worker.fetch(get(&format!("http://x.invalid/{i}"))))
+            .await
+            .unwrap_err();
+        let expected = match &case["details"] {
+            serde_json::Value::Null => Vec::new(),
+            details => match wire_plain(details) {
+                Value::Map(entries) => entries,
+                other => panic!("{name}: details are {other:?}"),
+            },
+        };
+        assert_eq!(error.details(), expected, "{name}");
+    }
+}

@@ -4,8 +4,9 @@
 
 use std::fmt::Write as _;
 
-use anon_rpc_catalog::wire::{
-    CATALOG, Def, Enum, Form, NULL_BODY_STATUSES, Presence, Record, Ty, Union,
+use anon_rpc_catalog::{
+    RESERVED_DETAIL_KEYS,
+    wire::{CATALOG, Def, Enum, Form, NULL_BODY_STATUSES, Presence, Record, Ty, Union},
 };
 
 use super::{NOTICE, comment, tags_only};
@@ -23,6 +24,8 @@ pub fn render() -> String {
          this.code = e.code;\n  \
          }}\n\
          }}\n\n\
+         /** The properties details never set, since the error has them (§8). */\n\
+         const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set([{reserved}]);\n\n\
          /**\n \
          * The `RpcError` of a wire failure: its worker's code when it has one,\n \
          * and its details (§8), such as `torKind`, as own properties.\n \
@@ -34,7 +37,7 @@ pub fn render() -> String {
          return error;\n  \
          }}\n  \
          for (const [key, value] of Object.entries(details)) {{\n    \
-         if (key === \"name\" || key === \"message\" || key === \"code\" || key === \"stack\") continue;\n    \
+         if (RESERVED_DETAIL_KEYS.has(key)) continue;\n    \
          Object.defineProperty(error, key, {{ value, writable: true, enumerable: true, configurable: true }});\n  \
          }}\n  \
          return error;\n\
@@ -45,7 +48,10 @@ pub fn render() -> String {
          }}\n\n\
          /** The Fetch standard's null body statuses: a response with one of them has no body. */\n\
          export const NULL_BODY_STATUSES: readonly number[] = [{}];\n",
-        statuses.join(", ")
+        statuses.join(", "),
+        reserved = RESERVED_DETAIL_KEYS
+            .map(|key| format!("\"{key}\""))
+            .join(", "),
     );
     for def in CATALOG {
         out.push('\n');
