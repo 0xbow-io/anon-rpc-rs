@@ -267,28 +267,23 @@ impl Host {
         &self,
         ctx: &Ctx<'js>,
         id: u64,
-        result: Result<Reply, Error>,
+        mut result: Result<Reply, Error>,
     ) -> rquickjs::Result<()> {
-        let result = result.map(|mut reply| {
-            if let Some(keep) = reply.keep.take() {
-                let mut state = self.state.borrow_mut();
-                match keep {
-                    Keep::FetchBody(fetch, body) => {
-                        if let Some(entry) = state.fetches.get_mut(&fetch) {
-                            entry.body = Some(Arc::new(tokio::sync::Mutex::new(body)));
-                        }
-                    }
-                    Keep::Connection(conn, connection) => {
-                        state.connections.insert(conn, connection);
-                    }
-                    Keep::Stream(stream, entry) => {
-                        state.streams.insert(stream, entry);
-                    }
+        let mut state = self.state.borrow_mut();
+        match result.as_mut().ok().and_then(|reply| reply.keep.take()) {
+            Some(Keep::FetchBody(fetch, body)) => {
+                if let Some(entry) = state.fetches.get_mut(&fetch) {
+                    entry.body = Some(Arc::new(tokio::sync::Mutex::new(body)));
                 }
             }
-            reply
-        });
-        let mut state = self.state.borrow_mut();
+            Some(Keep::Connection(conn, connection)) => {
+                state.connections.insert(conn, connection);
+            }
+            Some(Keep::Stream(stream, entry)) => {
+                state.streams.insert(stream, entry);
+            }
+            None => {}
+        }
         // A timer that fired, or an abortable request that settled, leaves
         // nothing for the guest to cancel.
         state.timers.retain(|_, (request, _)| *request != id);
@@ -301,14 +296,11 @@ impl Host {
         match result {
             Ok(reply) => {
                 let array = Array::new(ctx.clone())?;
-                match reply.value {
-                    Some(value) => array.set(0, value.to_string())?,
-                    None => array.set(0, rquickjs::Value::new_null(ctx.clone()))?,
-                }
-                match reply.bytes {
-                    Some(bytes) => array.set(1, ArrayBuffer::new_copy(ctx.clone(), &bytes)?)?,
-                    None => array.set(1, rquickjs::Value::new_null(ctx.clone()))?,
-                }
+                array.set(0, reply.value.map(|value| value.to_string()))?;
+                let bytes = reply
+                    .bytes
+                    .map(|bytes| ArrayBuffer::new_copy(ctx.clone(), &bytes));
+                array.set(1, bytes.transpose()?)?;
                 resolve.restore(ctx)?.call::<_, ()>((array,))
             }
             Err(error) => {

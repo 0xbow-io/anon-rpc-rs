@@ -88,8 +88,8 @@
 
   async function ask(method, args, bytes) {
     const raw = await request(method, JSON.stringify(args === undefined ? null : args), bytes || null);
-    // [json, bytes] — the host always answers with both slots, either may be null.
-    const value = raw[0] === null ? undefined : JSON.parse(raw[0]);
+    // [json, bytes], either of which may be absent.
+    const value = raw[0] === undefined ? undefined : JSON.parse(raw[0]);
     if (value && value.__error) throw reviveError(value.__error);
     return { value, bytes: raw[1] ? new Uint8Array(raw[1]) : undefined };
   }
