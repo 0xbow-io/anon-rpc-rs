@@ -140,7 +140,7 @@ impl Storage {
         self.run(move |db, namespace| {
             let mut statement = db.prepare(
                 "SELECT key FROM entries
-                 WHERE namespace = ?1 AND substr(key, 1, length(?2)) = ?2
+                 WHERE namespace = ?1 AND substr(CAST(key AS BLOB), 1, length(CAST(?2 AS BLOB))) = CAST(?2 AS BLOB)
                    AND (?3 IS NULL OR key > ?3)
                  ORDER BY key LIMIT ?4",
             )?;
@@ -160,8 +160,9 @@ impl Storage {
     pub(crate) async fn clear(self: &Arc<Self>, prefix: String) -> Result<(), Error> {
         self.run(move |db, namespace| {
             db.execute(
+                // As blobs: SQLite's length() of text stops at a NUL.
                 "DELETE FROM entries
-                 WHERE namespace = ?1 AND substr(key, 1, length(?2)) = ?2",
+                 WHERE namespace = ?1 AND substr(CAST(key AS BLOB), 1, length(CAST(?2 AS BLOB))) = CAST(?2 AS BLOB)",
                 params![namespace, prefix],
             )
             .map(drop)

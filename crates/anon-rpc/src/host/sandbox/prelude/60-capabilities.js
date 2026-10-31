@@ -78,21 +78,30 @@
     },
   };
 
-  const prefixOf = (opts) => (opts && opts.prefix !== undefined ? String(opts.prefix) : "");
+  // As the web harness refuses them.
+  const keyOf = (key) => {
+    if (typeof key !== "string") throw new TypeError("storage keys are strings");
+    return key;
+  };
+  const prefixOf = (opts) => {
+    const prefix = opts ? opts.prefix : undefined;
+    if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
+    return prefix || "";
+  };
   const storage = {
     async get(key) {
-      const r = await ask("storage.get", { key: String(key) });
+      const r = await ask("storage.get", { key: keyOf(key) });
       return r.value && r.value.found ? r.bytes || new Uint8Array(0) : undefined;
     },
     async set(key, value) {
       if (!(value instanceof Uint8Array)) throw new TypeError("storage.set: value must be a Uint8Array");
-      await ask("storage.set", { key: String(key) }, exact(value));
+      await ask("storage.set", { key: keyOf(key) }, exact(value));
     },
     async delete(key) {
-      await ask("storage.delete", { key: String(key) });
+      await ask("storage.delete", { key: keyOf(key) });
     },
     async has(key) {
-      return !!(await askValue("storage.has", { key: String(key) })).has;
+      return !!(await askValue("storage.has", { key: keyOf(key) })).has;
     },
     list(opts) {
       const prefix = prefixOf(opts);
