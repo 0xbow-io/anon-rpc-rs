@@ -183,7 +183,7 @@
   const inFlight = new Map();
 
   const anonRpcWorker = {
-    config: capabilities.config,
+    config: capabilities.config === undefined ? undefined : plain.decodePlain(JSON.parse(capabilities.config)),
     kps,
     storage,
     log: {

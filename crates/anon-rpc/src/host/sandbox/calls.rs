@@ -253,7 +253,7 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
 /// tagged, and the tag says what it stands for. Anything untagged is a JSON
 /// primitive that means itself. Object keys travel as array elements, so a
 /// `__proto__` key never reaches a prototype.
-fn plain_json(value: &Value) -> Json {
+pub(super) fn plain_json(value: &Value) -> Json {
     match value {
         Value::Undefined => json!(["u"]),
         Value::Null => Json::Null,
