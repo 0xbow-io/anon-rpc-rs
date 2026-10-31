@@ -385,15 +385,12 @@ test("readyTimeoutMs also bounds a start that never returns a worker", async () 
   assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 1");
 });
 
-// A pool whose nth worker answers as routes[n] says (the last route repeats),
-// and whose start fails while `failStart` says so.
+// A pool whose nth worker answers as routes[n] says (the last route repeats).
 function pool(routes: ((host: string) => Answer)[], options: Omit<WorkerPoolOptions<FakeWorker>, "start">) {
   const workers: FakeWorker[] = [];
-  let failStart = false;
   const p = new WorkerPool<FakeWorker>({
     ...options,
     start: () => {
-      if (failStart) throw new Error("start failed");
       const id = workers.length;
       const w = new FakeWorker(id, routes[Math.min(id, routes.length - 1)]);
       workers.push(w);
@@ -401,58 +398,90 @@ function pool(routes: ((host: string) => Answer)[], options: Omit<WorkerPoolOpti
     },
   });
   const text = async (group: string, init?: RequestInit) => (await p.group(group).fetch(`https://${group}.example/`, init)).text();
-  return { pool: p, workers, text, failStarts: (v: boolean) => (failStart = v) };
+  return { pool: p, workers, text };
 }
 
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
-const closedCode = (e: Error & { code?: string }) => e.code === "closed";
 
-// Calls to a host in `held` wait until the host is let go.
-function holding() {
-  const held = new Set<string>();
-  return { held, route: (host: string): Answer => (held.has(host) ? "hang" : "ok") };
+type PoolStep = {
+  call?: string;
+  hold?: boolean;
+  group?: string;
+  ready?: string;
+  abort?: number;
+  answers?: number;
+  fails?: number;
+  code?: string;
+  failStarts?: boolean;
+  idle?: number;
+  closeGroup?: string;
+  closePool?: boolean;
+  started?: number;
+  closed?: number[];
+  open?: number[];
+};
+
+// The cases the Rust crate's pool runs too, so the two cannot drift.
+const poolCases: { cases: { name: string; maxWorkers: number; spare?: number; idleCloseMs?: number; steps: PoolStep[] }[] } =
+  JSON.parse(readFileSync(findUp("crates/anon-rpc/src/tests/fixtures/worker-pool.json"), "utf8"));
+assert.ok(poolCases.cases.length > 0);
+
+for (const { name, steps, ...options } of poolCases.cases) {
+  test(`worker pool: ${name}`, { timeout: 5_000 }, async () => {
+    const workers: FakeWorker[] = [];
+    let failStarts = false;
+    const p = new WorkerPool<FakeWorker>({
+      ...options,
+      start: () => {
+        const w = new FakeWorker(workers.length, (host) => (host.startsWith("held.") ? "hang" : "ok"), !failStarts);
+        if (failStarts) w.failReady(new Error("start failed"));
+        workers.push(w);
+        return w;
+      },
+    });
+    const calls: { result: Promise<string>; caller: AbortController }[] = [];
+    for (const step of steps) {
+      const at = JSON.stringify(step);
+      if (step.call !== undefined) {
+        const caller = new AbortController();
+        const url = `https://${step.hold ? "held" : "ok"}.${step.call}.example/`;
+        const result = (async () => (await p.group(step.call!).fetch(url, { signal: caller.signal })).text())();
+        result.catch(() => {});
+        calls.push({ result, caller });
+        await tick(10);
+      } else if (step.group !== undefined) {
+        p.group(step.group);
+        await tick(10);
+      } else if (step.ready !== undefined) {
+        const taken = workers.reduce((n, w) => n + w.calls, 0);
+        await p.group(step.ready).ready();
+        assert.equal(workers.reduce((n, w) => n + w.calls, 0), taken, `${at}: ready sent no call`);
+      } else if (step.abort !== undefined) {
+        calls[step.abort].caller.abort(new Error("aborted"));
+        await tick(10);
+      } else if (step.answers !== undefined) {
+        await calls[step.answers].result;
+      } else if (step.fails !== undefined) {
+        await assert.rejects(calls[step.fails].result, { code: step.code }, at);
+      } else if (step.failStarts !== undefined) {
+        failStarts = step.failStarts;
+      } else if (step.idle !== undefined) {
+        await tick(step.idle);
+      } else if (step.closeGroup !== undefined) {
+        p.group(step.closeGroup).close();
+        await tick(10);
+      } else if (step.closePool) {
+        p.close();
+        await tick(10);
+      } else if (step.started !== undefined) {
+        assert.equal(workers.length, step.started, at);
+      } else {
+        for (const n of step.closed ?? []) assert.equal(workers[n].closed, true, at);
+        for (const n of step.open ?? []) assert.equal(workers[n].closed, false, at);
+      }
+    }
+  });
 }
-
-test("a pool counts every live worker, and a new group waits for a place rather than share a worker", { timeout: 5_000 }, async () => {
-  const { held, route } = holding();
-  const { pool: p, workers, text } = pool([route], { maxWorkers: 2 });
-  held.add("a.example").add("b.example");
-  const ac = new AbortController();
-  const a = text("a", { signal: ac.signal });
-  const b = text("b", { signal: ac.signal });
-  const c = text("c");
-  await tick(10);
-  assert.equal(workers.length, 2, "the third group waits");
-  ac.abort(new Error("done"));
-  await assert.rejects(a, /done/);
-  await assert.rejects(b, /done/);
-  assert.equal(await c, "worker 2");
-  assert.equal(workers[0].closed, true, "the least recently used group gave up its place");
-  assert.equal(workers[1].closed, false);
-  p.close();
-});
-
-test("a group drained for a waiting group takes no new calls, and the groups take turns", { timeout: 5_000 }, async () => {
-  const { held, route } = holding();
-  const { pool: p, workers, text } = pool([route], { maxWorkers: 1 });
-  held.add("a.example");
-  const ac = new AbortController();
-  const a1 = text("a", { signal: ac.signal });
-  await tick();
-  const b = text("b");
-  await tick();
-  held.delete("a.example");
-  const a2 = text("a");
-  await tick(10);
-  assert.equal(workers.length, 1, "a's next call waits for a place instead of joining the drained worker");
-  assert.equal(workers[0].calls, 1);
-  ac.abort(new Error("done"));
-  await assert.rejects(a1, /done/);
-  assert.equal(await b, "worker 1");
-  assert.equal(await a2, "worker 2", "b in turn gives up its place to a");
-  assert.equal(workers[1].closed, true);
-  p.close();
-});
 
 // A pool whose workers answer group "a" with a body that streams until
 // `finish` runs, and every other group at once. With `headsLater`, a's
@@ -549,45 +578,11 @@ test("a drained worker closes callTimeoutMs after it was drained, read or not", 
   p.close();
 });
 
-test("spares start with the first group and go to the next group that needs a worker", async () => {
-  const { pool: p, workers, text } = pool([ok], { maxWorkers: 2, spare: 1 });
-  assert.equal(workers.length, 0, "nothing starts before the first group");
-  p.group("a");
-  await tick();
-  assert.equal(workers.length, 1);
-  assert.equal(await text("a"), "worker 0");
-  await tick();
-  assert.equal(workers.length, 2, "a new spare replaces the one taken");
-  assert.equal(await text("b"), "worker 1");
-  await tick();
-  assert.equal(workers.length, 2, "no spare past maxWorkers");
-  p.close();
-});
-
-test("idleCloseMs closes an unused group's worker and frees its place; the group's next call starts another", async () => {
-  const { pool: p, workers, text } = pool([ok], { maxWorkers: 1, idleCloseMs: 20 });
-  assert.equal(await text("a"), "worker 0");
-  await tick(40);
-  assert.equal(workers[0].closed, true);
-  assert.equal(await text("b"), "worker 1");
-  p.group("b").close();
-  assert.equal(await text("a"), "worker 2");
-  p.close();
-});
-
 test("a group's idleCloseMs overrides the pool's", async () => {
   const { pool: p, workers } = pool([ok], { maxWorkers: 2, idleCloseMs: 20 });
   await p.group("kept", { idleCloseMs: 1_000 }).ready();
   await tick(40);
   assert.equal(workers[0].closed, false);
-  p.close();
-});
-
-test("ready() starts a group's worker without a call", async () => {
-  const { pool: p, workers } = pool([ok], { maxWorkers: 1 });
-  await p.group("a").ready();
-  assert.equal(workers.length, 1);
-  assert.equal(workers[0].calls, 0);
   p.close();
 });
 
@@ -607,33 +602,6 @@ test("a caller's abort ends its call's wait for a place", async () => {
   ac.abort(new Error("gave up"));
   await assert.rejects(b, /gave up/);
   p.close();
-});
-
-test("a spare that fails to start frees its place and starts no other until a group needs one", async () => {
-  const { pool: p, workers, text, failStarts } = pool([ok], { maxWorkers: 1, spare: 1 });
-  failStarts(true);
-  p.group("a");
-  await tick(10);
-  assert.equal(workers.length, 0);
-  failStarts(false);
-  assert.equal(await text("a"), "worker 0");
-  p.close();
-});
-
-test("close() closes every group and spare, and fails waiting and later calls with code closed", async () => {
-  const { held, route } = holding();
-  const { pool: p, workers, text } = pool([route], { maxWorkers: 2, spare: 1 });
-  held.add("a.example").add("b.example");
-  const ac = new AbortController();
-  void text("a", { signal: ac.signal }).catch(() => {});
-  void text("b", { signal: ac.signal }).catch(() => {});
-  const c = text("c");
-  await tick();
-  p.close();
-  await assert.rejects(c, closedCode);
-  assert.ok(workers.every((w) => w.closed), "a drained worker closes with its pool");
-  ac.abort();
-  assert.throws(() => p.group("a"), closedCode);
 });
 
 test("a group closed before its start ran frees the spare's place", async () => {

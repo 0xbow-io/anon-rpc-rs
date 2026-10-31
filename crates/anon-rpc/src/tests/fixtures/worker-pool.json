@@ -1,0 +1,125 @@
+{
+  "description": "SPEC §5.2 worker pools, run by the Rust crate's and the browser harness's tests. Each case makes a pool with `maxWorkers`, `spare` and `idleCloseMs`, whose workers are numbered from 0 in the order the pool starts them. A step makes a group (`group`), awaits its `ready`, sends a call on a group (`call`, numbered from 0; with `hold` it never answers until its caller aborts it), aborts call `abort`, expects call `answers` to answer or call `fails` to fail with `code`, makes later starts fail or succeed (`failStarts`), waits `idle` milliseconds, closes a group (`closeGroup`) or the pool (`closePool`), or expects how many workers have `started` and which are `closed` or `open`.",
+  "cases": [
+    {
+      "name": "a pool counts every live worker, and a new group waits for a place, which the least recently used group gives up",
+      "maxWorkers": 2,
+      "steps": [
+        { "call": "a", "hold": true },
+        { "call": "b", "hold": true },
+        { "call": "c" },
+        { "started": 2 },
+        { "abort": 0 },
+        { "answers": 2 },
+        { "started": 3 },
+        { "closed": [0], "open": [1] },
+        { "abort": 1 },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "a group drained for a waiting group takes no new calls, and the groups take turns",
+      "maxWorkers": 1,
+      "steps": [
+        { "call": "a", "hold": true },
+        { "call": "b" },
+        { "call": "a" },
+        { "started": 1 },
+        { "abort": 0 },
+        { "answers": 1 },
+        { "answers": 2 },
+        { "started": 3 },
+        { "closed": [0, 1] },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "a key names one group until it closes",
+      "maxWorkers": 2,
+      "steps": [
+        { "call": "a" },
+        { "answers": 0 },
+        { "call": "a" },
+        { "answers": 1 },
+        { "started": 1 },
+        { "closeGroup": "a" },
+        { "call": "a" },
+        { "answers": 2 },
+        { "started": 2 },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "spares start with the first group and go to the next group that needs a worker",
+      "maxWorkers": 2,
+      "spare": 1,
+      "steps": [
+        { "started": 0 },
+        { "group": "a" },
+        { "started": 1 },
+        { "call": "a" },
+        { "answers": 0 },
+        { "started": 2 },
+        { "call": "b" },
+        { "answers": 1 },
+        { "started": 2 },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "a spare that fails to start frees its place and starts no other until a group needs one",
+      "maxWorkers": 1,
+      "spare": 1,
+      "steps": [
+        { "failStarts": true },
+        { "group": "a" },
+        { "started": 1 },
+        { "failStarts": false },
+        { "call": "a" },
+        { "answers": 0 },
+        { "started": 2 },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "idleCloseMs closes an unused group's worker and frees its place; the group's next call starts another",
+      "maxWorkers": 1,
+      "idleCloseMs": 50,
+      "steps": [
+        { "call": "a" },
+        { "answers": 0 },
+        { "idle": 150 },
+        { "closed": [0] },
+        { "call": "b" },
+        { "answers": 1 },
+        { "closeGroup": "b" },
+        { "call": "a" },
+        { "answers": 2 },
+        { "started": 3 },
+        { "closePool": true }
+      ]
+    },
+    {
+      "name": "ready starts a group's worker without a call",
+      "maxWorkers": 1,
+      "steps": [{ "ready": "a" }, { "started": 1 }, { "closePool": true }]
+    },
+    {
+      "name": "closing the pool closes every group and spare and fails waiting and later calls with closed",
+      "maxWorkers": 2,
+      "spare": 1,
+      "steps": [
+        { "call": "a", "hold": true },
+        { "call": "b", "hold": true },
+        { "call": "c" },
+        { "closePool": true },
+        { "fails": 2, "code": "closed" },
+        { "abort": 0 },
+        { "abort": 1 },
+        { "closed": [0, 1] },
+        { "call": "d" },
+        { "fails": 3, "code": "closed" }
+      ]
+    }
+  ]
+}
