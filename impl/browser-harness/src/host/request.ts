@@ -65,16 +65,15 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   if (inputBody && (input.bodyUsed || input.body?.locked)) {
     throw new TypeError("the Request's body has already been used");
   }
-  // The Request validates method, URL, headers and redirect as fetch does. A
-  // stream body stays out of it, so that it is forwarded rather than taken,
-  // and so does the signal, whose abort path the caller of this owns.
+  // The Request validates method, URL, headers and redirect as fetch does,
+  // and refuses a GET or HEAD body. A stream body stays out of it, so that it
+  // is forwarded rather than taken: an empty one stands in, which replaces a
+  // Request input's body as the stream does. So does the signal, whose abort
+  // path the caller of this owns.
   const req =
     input instanceof Request && !opts
       ? input
-      : new Request(input, { ...opts, signal: undefined, ...(stream ? { body: undefined } : {}) });
-  if (stream && (req.method === "GET" || req.method === "HEAD")) {
-    throw new TypeError("a GET or HEAD request cannot have a body");
-  }
+      : new Request(input, { ...opts, signal: undefined, ...(stream ? { body: new Uint8Array(0) } : {}) });
   const signal =
     opts && "signal" in opts ? (opts.signal ?? undefined) : input instanceof Request ? input.signal : undefined;
 

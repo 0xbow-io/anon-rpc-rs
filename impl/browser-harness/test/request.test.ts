@@ -140,6 +140,9 @@ test("a body already read or locked is refused before the call is queued", async
   // A replacement body, even an empty one, is what is sent instead.
   const replaced = await normalizeRequest(read, { body: "" });
   assert.equal(replaced.requestInit?.method, "POST");
+  const streamed = new Blob(["again"]).stream();
+  const restreamed = await normalizeRequest(read, { body: streamed });
+  assert.equal(restreamed.requestInit?.body, streamed);
   const locked = new ReadableStream<Uint8Array>();
   locked.getReader();
   await assert.rejects(normalizeRequest("http://x.test/", { method: "POST", body: locked }), TypeError);
