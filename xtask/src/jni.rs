@@ -269,7 +269,7 @@ pub fn c_adapter() -> String {
 
 /// The `Native` object, its constants the values `header` defines.
 pub fn kotlin_native(header: &str) -> Result<String, String> {
-    let constants = ffi::constants(header)?;
+    let constants = ffi::constants(header);
     let constant = |name: &str| {
         constants
             .iter()

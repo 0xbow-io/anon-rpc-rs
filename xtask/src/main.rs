@@ -43,7 +43,7 @@ fn main() -> ExitCode {
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
-    let bindings = ffi::dart_bindings(&header)?;
+    let bindings = ffi::dart_bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
