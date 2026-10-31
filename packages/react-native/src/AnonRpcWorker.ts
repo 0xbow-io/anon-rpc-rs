@@ -65,8 +65,9 @@ function rejectionDetails(error: Error): AnonRpcValue | undefined {
 let nextId = 1;
 const providers = new Map<number, RpcProvider>();
 
-/** A new number for a native worker, pool or call. */
+/** A new number for a native worker, pool or call, within the Java `int` Android reads it as. */
 export function nextNativeId(): number {
+  if (nextId > 0x7fffffff) throw new RangeError("this runtime has used every native id");
   return nextId++;
 }
 
@@ -185,7 +186,7 @@ export async function fetchThrough(
       body: body ? encodeBase64(body) : undefined,
     }),
   );
-  const callId = nextId++;
+  const callId = nextNativeId();
   const response = decodeBufferedResponse(
     JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
   );
@@ -214,7 +215,7 @@ export class AnonRpcWorker {
   /** A standard `fetch`, bound so that it works as a free function. */
   fetch: AnonFetch;
 
-  #id = nextId++;
+  #id = nextNativeId();
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
@@ -259,7 +260,7 @@ export class AnonRpcWorker {
   async acceptLog(opts?: { signal?: AbortSignal }): Promise<LogEntry> {
     const signal = opts?.signal;
     if (signal?.aborted) throw abortReason(signal);
-    const callId = nextId++;
+    const callId = nextNativeId();
     const cancel = () => native.cancel(callId);
     signal?.addEventListener("abort", cancel);
     try {
