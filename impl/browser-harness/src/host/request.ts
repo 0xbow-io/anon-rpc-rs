@@ -57,10 +57,12 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   const opts = init && modeled(init);
   const stream = opts?.body instanceof ReadableStream ? (opts.body as ReadableStream<Uint8Array>) : undefined;
   if (stream?.locked) throw new TypeError("the body stream is locked");
+  // A Request input whose body init does not replace.
+  const inputBody = input instanceof Request && opts?.body == null;
   // As fetch does: a body already read, or a stream someone holds, cannot be
   // sent. Caught here, it fails the call; caught at transfer, it would fail
   // only after the worker took the call, leaving it unanswered.
-  if (input instanceof Request && opts?.body == null && (input.bodyUsed || input.body?.locked)) {
+  if (inputBody && (input.bodyUsed || input.body?.locked)) {
     throw new TypeError("the Request's body has already been used");
   }
   // The Request validates method, URL, headers and redirect as fetch does. A
@@ -88,7 +90,7 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   let body: WireRequestInit["body"];
   if (stream) {
     body = stream;
-  } else if (input instanceof Request && opts?.body == null && req.body) {
+  } else if (inputBody && req.body) {
     // A Request input's body is a stream: kept as one for the relay.
     body = req.body;
   } else if (req.method !== "GET" && req.method !== "HEAD") {
