@@ -61,21 +61,30 @@ export function makeWorkerApi(rpc: PortRpc, config?: PlainValue): AnonRpcWorkerA
   });
 
   // Close info is pushed by the host when the underlying stream/conn settles
-  // (which is also when the host prunes its registries); each proxy holds a
-  // deferred that the single event handler resolves.
-  const streamClosed = new Map<number, (info: KpsStreamCloseInfo) => void>();
-  const connClosed = new Map<number, (info: KpsConnCloseInfo) => void>();
-  rpc.onEvent("stream.closed", ({ streamId, info }: { streamId: number; info: KpsStreamCloseInfo }) => {
-    streamClosed.get(streamId)?.(info);
-    streamClosed.delete(streamId);
-  });
-  rpc.onEvent("conn.closed", ({ connId, info }: { connId: number; info: KpsConnCloseInfo }) => {
-    connClosed.get(connId)?.(info);
-    connClosed.delete(connId);
-  });
+  // (which is also when the host prunes its registries). It can arrive before
+  // the answer that opened the stream or conn, so it waits for the proxy.
+  function closeInfo<T>(event: string, key: "streamId" | "connId"): (id: number) => Promise<T> {
+    const waiting = new Map<number, (info: T) => void>();
+    const early = new Map<number, T>();
+    rpc.onEvent(event, (msg: Record<string, unknown>) => {
+      const id = msg[key] as number;
+      const resolve = waiting.get(id);
+      waiting.delete(id);
+      if (resolve) resolve(msg.info as T);
+      else early.set(id, msg.info as T);
+    });
+    return (id) =>
+      new Promise<T>((resolve) => {
+        if (!early.has(id)) return void waiting.set(id, resolve);
+        resolve(early.get(id)!);
+        early.delete(id);
+      });
+  }
+  const streamClosed = closeInfo<KpsStreamCloseInfo>("stream.closed", "streamId");
+  const connClosed = closeInfo<KpsConnCloseInfo>("conn.closed", "connId");
 
   function makeStream(p: StreamParts): KpsStream {
-    const closed = new Promise<KpsStreamCloseInfo>((resolve) => streamClosed.set(p.streamId, resolve));
+    const closed = streamClosed(p.streamId);
     return {
       readable: streamRelay(rpc).readable(p.readable),
       writable: streamRelay(rpc).writable(p.writable),
@@ -87,14 +96,30 @@ export function makeWorkerApi(rpc: PortRpc, config?: PlainValue): AnonRpcWorkerA
     };
   }
 
+  // A stream or conn the host opened after the worker gave up on it is closed,
+  // or the host would hold it until the worker ends.
+  function dropStream(parts: unknown): void {
+    const s = makeStream(parts as StreamParts);
+    void s.readable.cancel().catch(() => {});
+    void s.writable.abort().catch(() => {});
+    void s.close().catch(() => {});
+  }
+  function dropConn(opened: unknown): void {
+    const { connId } = opened as { connId: number };
+    void connClosed(connId); // takes the close info, so none is left waiting
+    void rpc.call("conn.close", { connId }).catch(() => {});
+  }
+  const opening = (opts: { signal?: AbortSignal } | undefined, onLate: (value: unknown) => void) =>
+    opts?.signal ? { signal: opts.signal, onLate } : undefined;
+
   function makeConn(connId: number, remoteAddress: { ip: string; port: number }): KpsConn {
-    const closed = new Promise<KpsConnCloseInfo>((resolve) => connClosed.set(connId, resolve));
+    const closed = connClosed(connId);
     return {
       remoteAddress,
       openStream: async (opts) =>
-        makeStream(await rpc.call<StreamParts>("conn.openStream", { connId }, sigOpt(opts))),
+        makeStream(await rpc.call<StreamParts>("conn.openStream", { connId }, opening(opts, dropStream))),
       acceptStream: async (opts) =>
-        makeStream(await rpc.call<StreamParts>("conn.acceptStream", { connId }, sigOpt(opts))),
+        makeStream(await rpc.call<StreamParts>("conn.acceptStream", { connId }, opening(opts, dropStream))),
       close: (reason?: KpsReason) => rpc.call("conn.close", { connId, reason }),
       sendDatagram: (data, opts) => rpc.call("conn.sendDatagram", { connId, data }, sigOpt(opts)),
       receiveDatagram: (opts) => rpc.call<Uint8Array>("conn.receiveDatagram", { connId }, sigOpt(opts)),
@@ -110,12 +135,12 @@ export function makeWorkerApi(rpc: PortRpc, config?: PlainValue): AnonRpcWorkerA
       const { connId, remoteAddress } = await rpc.call<{
         connId: number;
         remoteAddress: { ip: string; port: number };
-      }>("kps.dial", { addr, hasSignal: !!opts?.signal }, sigOpt(opts));
+      }>("kps.dial", { addr, hasSignal: !!opts?.signal }, opening(opts, dropConn));
       return makeConn(connId, remoteAddress);
     },
     openStream: async (addr, opts) =>
       makeStream(
-        await rpc.call<StreamParts>("kps.openStream", { addr, hasSignal: !!opts?.signal }, sigOpt(opts)),
+        await rpc.call<StreamParts>("kps.openStream", { addr, hasSignal: !!opts?.signal }, opening(opts, dropStream)),
       ),
   };
 

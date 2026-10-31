@@ -91,3 +91,45 @@ test("a worker dial without a signal keeps the kps client's default deadline", a
     ch.port2.close();
   }
 });
+
+test("a stream that settled before its open was answered still reports closed", async () => {
+  const ch = new MessageChannel();
+  const host = new PortRpc(ch.port1 as unknown as MessagePort);
+  const api = makeWorkerApi(new PortRpc(ch.port2 as unknown as MessagePort));
+  const dispose = registerKpsBridge(host, { openStream: async () => settledStream() } as unknown as KpsClient);
+  try {
+    const stream = await api.kps.openStream("192.0.2.1:1:uEiB");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stuck = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("closed never settled")), 1000)));
+    await Promise.race([stream.closed, stuck]).finally(() => clearTimeout(timer));
+  } finally {
+    dispose();
+    ch.port1.close();
+    ch.port2.close();
+  }
+});
+
+test("a connection the worker gave up on as it was dialled is closed", async () => {
+  const ch = new MessageChannel();
+  const host = new PortRpc(ch.port1 as unknown as MessagePort);
+  const api = makeWorkerApi(new PortRpc(ch.port2 as unknown as MessagePort));
+  let closes = 0;
+  const conn = {
+    remoteAddress: { ip: "192.0.2.1", port: 1 },
+    closed: new Promise(() => {}),
+    close: async () => void closes++,
+  };
+  const dispose = registerKpsBridge(host, { dial: async () => conn } as unknown as KpsClient);
+  try {
+    const ac = new AbortController();
+    const dial = api.kps.dial("192.0.2.1:1:uEiB", { signal: ac.signal });
+    ac.abort();
+    await assert.rejects(dial);
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(closes, 1);
+  } finally {
+    dispose();
+    ch.port1.close();
+    ch.port2.close();
+  }
+});
