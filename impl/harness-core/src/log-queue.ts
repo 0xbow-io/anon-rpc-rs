@@ -43,6 +43,7 @@ export class LogQueue<T> {
    * entries explaining a failure are the ones most worth reading.
    */
   take(signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(abortReason(signal));
     const next = this.#items.shift();
     if (next !== undefined) return Promise.resolve(next);
     if (this.#closed) return Promise.reject(this.#closed.err);
@@ -62,7 +63,6 @@ export class LogQueue<T> {
         if (i >= 0) this.#waiters.splice(i, 1);
         reject(abortReason(signal!));
       };
-      if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
       this.#waiters.push(waiter);
     });
