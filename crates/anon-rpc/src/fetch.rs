@@ -254,14 +254,14 @@ pub(crate) async fn fetch(
             .to_str()
             .ok()
             .and_then(|location| url.join(location).ok())
-            .ok_or_else(|| Error::new(ErrorCode::NetworkError, "redirect to an invalid URL"))?;
+            .and_then(|location| request_url(location.as_str()).ok())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NetworkError,
+                    "redirect to an invalid or non-HTTP URL",
+                )
+            })?;
         drop(response);
-        if !matches!(location.scheme(), "http" | "https") {
-            return Err(Error::new(
-                ErrorCode::NetworkError,
-                "redirect to a non-HTTP URL",
-            ));
-        }
         if redirects == MAX_REDIRECTS {
             return Err(Error::new(ErrorCode::NetworkError, "too many redirects"));
         }
@@ -295,7 +295,7 @@ pub(crate) async fn fetch(
         if location.origin() != url.origin() {
             headers.remove(AUTHORIZATION);
         }
-        url = request_url(location.as_str())?;
+        url = location;
     }
 }
 
