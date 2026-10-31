@@ -7,7 +7,7 @@
 import type { WorkerInit, AnonFetch, AnonFetchResponse, LogEntry, PlainValue, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
-import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
+import { normalizeRequest, toResponse, type WireRequestInit } from "./request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { untilAborted } from "./abort.js";
@@ -556,21 +556,6 @@ function renderLogArg(a: unknown, copies = new Map<object, unknown>()): unknown 
     Object.defineProperty(out, k, { value: renderLogArg(v, copies), enumerable: true, writable: true, configurable: true });
   }
   return out;
-}
-
-function toResponse(r: AnonFetchResponse): Response {
-  const headers = new Headers();
-  for (const [k, v] of r.headers) headers.append(k, v);
-  const status = r.status;
-  // 204/205/304 must have a null body; a stream sent anyway is not read.
-  const nullBody = status === 204 || status === 205 || status === 304;
-  if (nullBody && r.body instanceof ReadableStream) void r.body.cancel().catch(() => {});
-  const body = nullBody ? null : (r.body as BodyInit);
-  const resp = new Response(body, { status, headers });
-  // Response.url is read-only and unset by the constructor; surface the
-  // worker-reported post-redirect URL (§9.2) by shadowing the getter.
-  if (r.url) Object.defineProperty(resp, "url", { value: r.url });
-  return resp;
 }
 
 export { RpcError };

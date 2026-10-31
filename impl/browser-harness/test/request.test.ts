@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeRequest } from "../src/host/normalize-request.js";
+import { normalizeRequest } from "../src/host/request.js";
 
 const dec = new TextDecoder();
 
@@ -29,7 +29,7 @@ test("init with method/headers/string body", async () => {
     body: "hello",
   });
   assert.equal(n.requestInit?.method, "POST");
-  assert.deepEqual(n.requestInit?.headers, [["x-a", "1"]]);
+  assert.deepEqual(n.requestInit?.headers, [["content-type", "text/plain;charset=UTF-8"], ["x-a", "1"]]);
   assert.ok(n.requestInit?.body instanceof Uint8Array);
   assert.equal(await drain(n.requestInit?.body), "hello");
   assert.equal(n.requestInit?.hasSignal, undefined);
@@ -81,7 +81,7 @@ test("caller-set content-type is not overridden by the derived one", async () =>
     body: new URLSearchParams({ a: "1" }),
   });
   const cts = n.requestInit?.headers?.filter(([k]) => k.toLowerCase() === "content-type");
-  assert.deepEqual(cts, [["Content-Type", "text/custom"]]);
+  assert.deepEqual(cts, [["content-type", "text/custom"]]);
 });
 
 test("fresh buffers are transferred; caller-owned bytes are copied at call time", async () => {
@@ -205,4 +205,22 @@ test("Request input: only init contributes forwarded entries", async () => {
   assert.equal((await normalizeRequest(req)).requestInit?.forwarded, undefined);
   const n = await normalizeRequest(req, { anonOptions: { isolationKey: "k" } } as RequestInit);
   assert.deepEqual(n.requestInit?.forwarded, { anonOptions: { isolationKey: "k" } });
+});
+
+test("the platform validates a call as fetch would", async () => {
+  const n = await normalizeRequest("http://x.test/", { method: "post", body: "x" });
+  assert.equal(n.requestInit?.method, "POST");
+  for (const method of ["CONNECT", "TRACE", "TRACK"]) {
+    await assert.rejects(normalizeRequest("http://x.test/", { method }), TypeError, method);
+  }
+  await assert.rejects(normalizeRequest("http://x.test/", { body: "x" }), TypeError);
+  await assert.rejects(normalizeRequest("http://x.test/", { body: new Blob(["x"]).stream() }), TypeError);
+  await assert.rejects(normalizeRequest("http://x.test/", { method: "HEAD", body: new Blob(["x"]).stream() }), TypeError);
+  await assert.rejects(normalizeRequest("http://x.test/", { redirect: "sideways" as RequestRedirect }), TypeError);
+  await assert.rejects(normalizeRequest("not a url"), TypeError);
+});
+
+test("a header a page may not set still reaches the worker", async () => {
+  const n = await normalizeRequest("http://x.test/", { headers: { Cookie: "a=1" } });
+  assert.deepEqual(n.requestInit?.headers, [["cookie", "a=1"]]);
 });

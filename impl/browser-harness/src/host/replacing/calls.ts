@@ -2,7 +2,7 @@
 // following its abort, naming its host, tracking its body, and the errors and
 // option checks the crate's pools also apply.
 
-import { MODELED_INIT_KEYS, RpcError, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
+import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
 
 // `response`, calling `done` once its body has been read, has failed, or was
 // cancelled, or at once when it has none: closing a worker would end a body
@@ -96,18 +96,4 @@ export function hostOf(input: RequestInfo | URL): string {
 export function isolationKeyOf(init: RequestInit | undefined): string | undefined {
   const key = (init as { anonOptions?: { isolationKey?: unknown } } | undefined)?.anonOptions?.isolationKey;
   return typeof key === "string" ? key : undefined;
-}
-
-/**
- * `init` as it is now: the members §9.1 models as they are, and §9.4 copies of
- * its forwarded entries, so a call held until its worker is ready is the call
- * the host made. A forwarded entry that is not plain throws a TypeError.
- */
-export function initNow(init: RequestInit): RequestInit {
-  const now: Record<string, unknown> = { ...copyForwardedEntries(init) };
-  for (const key of MODELED_INIT_KEYS) {
-    const value = (init as Record<string, unknown>)[key];
-    if (value !== undefined) now[key] = value;
-  }
-  return now as RequestInit;
 }

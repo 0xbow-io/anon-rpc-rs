@@ -4,7 +4,8 @@
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { routeHealth } from "./route-health.js";
 import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
-import { checkDeadline, closedError, hostOf, initNow, isolationKeyOf, untilAborted } from "./calls.js";
+import { checkDeadline, closedError, hostOf, isolationKeyOf, untilAborted } from "./calls.js";
+import { initNow } from "../request.js";
 
 type Slot<W> = {
   worker: Promise<W>;
