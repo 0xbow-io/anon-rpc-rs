@@ -90,6 +90,14 @@ export function hostOf(input: RequestInfo | URL): string {
   return authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
 }
 
+// The route a call goes over, for route health: its `anonOptions.isolationKey`
+// (§9.3) when that is a string, as the crate's route_of takes it, and the
+// route of calls without a key otherwise. The worker judges the key.
+export function isolationKeyOf(init: RequestInit | undefined): string | undefined {
+  const key = (init as { anonOptions?: { isolationKey?: unknown } } | undefined)?.anonOptions?.isolationKey;
+  return typeof key === "string" ? key : undefined;
+}
+
 /**
  * `init` as it is now: the members §9.1 models as they are, and §9.4 copies of
  * its forwarded entries, so a call held until its worker is ready is the call

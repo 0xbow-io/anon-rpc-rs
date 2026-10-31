@@ -196,13 +196,17 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
   counts as neither, and so does a call whose `init` holds a forwarded entry
   that is not a plain value, which fails with a `TypeError` before it is
   sent.
-- **Replacement.** The worker is replaced when a call fails with none answered
-  since (the second such failure, for a worker that has answered before) and
-  every host with a call still waiting has also failed since the last answer.
-  One failing endpoint says nothing about the route while another host can
-  still answer.
+- **Routes.** A call's route is its `anonOptions.isolationKey`, and calls
+  without a key share one route. A worker that isolates by key, such as
+  tor-js, keeps a circuit per key, so one key can stop answering while the
+  others work. The rules below apply to each route alone.
+- **Replacement.** The worker is replaced when a call fails with none on its
+  route answered since (the second such failure, once the worker has
+  answered) and every host with a call still waiting on that route has also
+  failed since the route's last answer. One failing endpoint says nothing
+  about the route while another host can still answer.
 - **Silent route.** When the failure is a call that outlasted `callTimeoutMs`
-  while no call to any host answered, the worker is replaced even while calls
+  while no call on its route answered, the worker is replaced even while calls
   to other hosts wait. The route stayed silent for a whole deadline, and
   waiting on hosts first tried during it adds one deadline per host to the
   replacement.

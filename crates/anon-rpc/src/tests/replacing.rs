@@ -199,10 +199,11 @@ fn route_health_matches_the_shared_cases() {
         let mut sent = Vec::new();
         for step in case["steps"].as_array().unwrap() {
             if let Some(host) = step["send"].as_str() {
-                sent.push((host, health.sent(host)));
+                let key = step["key"].as_str();
+                sent.push((host, key, health.sent(host, key)));
                 continue;
             }
-            let (host, answers) = sent[step["settle"].as_u64().unwrap() as usize];
+            let (host, key, answers) = sent[step["settle"].as_u64().unwrap() as usize];
             let outcome = match step["outcome"].as_str().unwrap() {
                 "answered" => Outcome::Answered,
                 "failed" => Outcome::Failed,
@@ -211,7 +212,7 @@ fn route_health_matches_the_shared_cases() {
                 other => panic!("{name}: unknown outcome {other}"),
             };
             assert_eq!(
-                health.settled(host, outcome, answers),
+                health.settled(host, outcome, answers, key),
                 step["replace"].as_bool().unwrap(),
                 "{name}: {step}"
             );
@@ -310,6 +311,59 @@ async fn forwarded_entries_the_worker_refuses_count_for_nothing() {
     }
     assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
     assert_eq!(workers.count(), 1);
+}
+
+/// A GET of `url` under `anonOptions.isolationKey` `key` (§9.3).
+fn keyed(url: &str, key: &str) -> http::Request<crate::Body> {
+    let mut request = get(url);
+    request.extensions_mut().insert(RequestFields(vec![(
+        "anonOptions".into(),
+        crate::Value::Map(vec![(
+            "isolationKey".into(),
+            crate::Value::String(key.into()),
+        )]),
+    )]));
+    request
+}
+
+#[tokio::test]
+async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_answer() {
+    let good = ok_server().await;
+    let bad = ok_server().await;
+    let bad_port: u16 = bad
+        .url("/")
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .trim_end_matches('/')
+        .parse()
+        .unwrap();
+    let workers = Workers::new(vec![
+        route(move |port| {
+            if port == bad_port {
+                Answer::Fail
+            } else {
+                Answer::Ok
+            }
+        }),
+        every(Answer::Ok),
+    ]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let call = |url: String, key: &'static str| {
+        let worker = worker.clone();
+        async move {
+            timeout(PROMPTLY, worker.fetch(keyed(&url, key)))
+                .await
+                .expect("the call settles")
+        }
+    };
+    for _ in 0..2 {
+        call(good.url("/"), "answers").await.unwrap();
+        call(bad.url("/"), "stuck").await.unwrap_err();
+    }
+    assert!(workers.closed(0, &good).await);
+    call(bad.url("/"), "stuck").await.unwrap();
+    assert_eq!(workers.count(), 2);
 }
 
 #[tokio::test]

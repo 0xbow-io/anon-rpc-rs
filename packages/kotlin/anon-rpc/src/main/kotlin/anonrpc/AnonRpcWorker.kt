@@ -216,10 +216,12 @@ class AnonRpcWorker internal constructor(
          * at once.
          *
          * A worker is replaced when a call has failed or timed out with none
-         * answering since (the second such call, for a worker that has
-         * answered before), and either no call to another host is still
-         * waiting or the call timed out with no call to any host answering
-         * meanwhile. Replacing closes the old worker, which fails the calls
+         * on its route answering since (the second such call, once the
+         * worker has answered), and either no call on its route to another
+         * host is still waiting or the call timed out with no call on its
+         * route answering meanwhile. A call's route is its
+         * `anonOptions.isolationKey`, or the one route of calls without a
+         * key. Replacing closes the old worker, which fails the calls
          * still on it with `closed`. A call still waiting [callTimeoutMillis]
          * after the worker is ready fails with `timeout`; a worker not ready
          * within [readyTimeoutMillis] is closed, and the next call starts

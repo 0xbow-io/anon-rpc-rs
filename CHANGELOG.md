@@ -11,6 +11,7 @@ Adopts the per-call options of upstream anon-rpc 0.4.0, which replace the worker
 - §9.4: plain values: JSON values plus `undefined`, `Uint8Array` and `ArrayBuffer`, with copying rules precise enough that a `postMessage` harness and an interpreter-based one (QuickJS) deliver the same thing. Numbers cross exactly, `NaN`, `±Infinity` and `-0` included. Cyclic values are rejected with `TypeError`.
 - §5, §7.1: `WorkerInit.config` is a plain value rather than any structured-cloneable value, so every harness can deliver it identically; the constructor throws `TypeError` otherwise. The plain-value rule narrows what a host may pass: `Date`, `Map`, class instances and the like are no longer accepted.
 - §5.1: a call whose forwarded entries (§9.1, §9.4) or `anonOptions` (§9.3) the harness rejects counts for nothing toward route health, so a malformed call leaves a working worker in place.
+- §5.1: route health is judged per route, a call's `anonOptions.isolationKey` or the one route of calls without a key. A worker that isolates by key keeps a circuit per key, and one key's circuit can stop carrying calls while the others answer; counted per worker, their answers kept such a worker in place.
 - Breaking for hosts that pass non-plain config, for hosts that relied on a non-plain `init` member being dropped, and for workers that read 0.3.5's top-level `isolationKey`, which is now `anonOptions.isolationKey`. Harness implementers: request normalization must forward and validate these entries.
 
 ## 0.3.5 (2026-10-22)

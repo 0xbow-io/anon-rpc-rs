@@ -11,7 +11,10 @@ import {
 
 type Answer = "ok" | "fail" | "hang";
 
-// A worker whose calls answer as `route` says for the URL's host, and which
+type Route = (host: string, key?: string) => Answer;
+
+// A worker whose calls answer as `route` says for the URL's host and the
+// call's isolation key, and which
 // honours its calls' signals as AnonRpcWorker does.
 class FakeWorker implements ReplaceableWorker {
   ready: Promise<void>;
@@ -20,7 +23,7 @@ class FakeWorker implements ReplaceableWorker {
   #becomeReady!: () => void;
   #failReady!: (e: unknown) => void;
 
-  constructor(readonly id: number, readonly route: (host: string) => Answer, readyNow = true) {
+  constructor(readonly id: number, readonly route: Route, readyNow = true) {
     this.ready = new Promise((res, rej) => {
       this.#becomeReady = res;
       this.#failReady = rej;
@@ -46,7 +49,7 @@ class FakeWorker implements ReplaceableWorker {
     if (this.closed) return Promise.reject(new Error("worker closed"));
     return new Promise((resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      const answer = this.route(host);
+      const answer = this.route(host, (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey);
       if (answer === "ok") resolve(new Response(`worker ${this.id}`));
       else if (answer === "fail") reject(new Error(`no route to ${host}`));
     });
@@ -57,7 +60,7 @@ class FakeWorker implements ReplaceableWorker {
   }
 }
 
-function harness(routes: ((host: string) => Answer)[], options: { callTimeoutMs?: number; readyTimeoutMs?: number } = {}) {
+function harness(routes: Route[], options: { callTimeoutMs?: number; readyTimeoutMs?: number } = {}) {
   const workers: FakeWorker[] = [];
   const replacing = new ReplacingWorker<FakeWorker>({
     ...options,
@@ -84,7 +87,7 @@ function findUp(path: string): URL {
 }
 
 type Step =
-  | { send: string }
+  | { send: string; key?: string }
   | { settle: number; outcome: "answered" | "failed" | "timeout" | "abandoned"; replace: boolean };
 
 // The cases the Rust crate's route health runs too, so the two cannot drift.
@@ -95,13 +98,13 @@ const routeHealthCases: { cases: { name: string; steps: Step[] }[] } = JSON.pars
 for (const { name, steps } of routeHealthCases.cases) {
   test(`route health: ${name}`, () => {
     const health = routeHealth();
-    const sent: { host: string; answers: number }[] = [];
+    const sent: { host: string; key?: string; answers: number }[] = [];
     for (const step of steps) {
       if ("send" in step) {
-        sent.push({ host: step.send, answers: health.sent(step.send) });
+        sent.push({ host: step.send, key: step.key, answers: health.sent(step.send, step.key) });
       } else {
-        const { host, answers } = sent[step.settle];
-        assert.equal(health.settled(host, step.outcome, answers), step.replace, JSON.stringify(step));
+        const { host, key, answers } = sent[step.settle];
+        assert.equal(health.settled(host, step.outcome, answers, key), step.replace, JSON.stringify(step));
       }
     }
   });
@@ -116,6 +119,17 @@ test("starts a worker on the first call and keeps it while calls answer", async 
   assert.equal(await text("https://a.example/"), "worker 0");
   assert.equal(await text("https://b.example/"), "worker 0");
   assert.equal(workers.length, 1);
+});
+
+test("a key whose calls keep failing replaces the worker while other keys answer", async () => {
+  const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
+  const { workers, text } = harness([(_host, key) => (key === "stuck" ? "fail" : "ok"), ok]);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await text("https://a.example/", keyed("answers")), "worker 0");
+    await assert.rejects(text("https://a.example/", keyed("stuck")), /no route/);
+  }
+  assert.equal(workers[0].closed, true);
+  assert.equal(await text("https://a.example/", keyed("stuck")), "worker 1");
 });
 
 test("replaces a worker whose first call fails", async () => {

@@ -100,8 +100,8 @@ A worker keeps the route it picks when it starts, and a route can stop carrying 
 
 A worker is replaced at a failed or timed-out call when both of the following hold:
 
-- The worker has had at least one failed or timed-out call since it started, if it has never answered, or at least two since its last answer, if it has.
-- Either no call to another host is still waiting, or the call timed out with no call to any host answering meanwhile.
+- The call's route, its `anonOptions.isolationKey` or the one route of calls without a key, has had at least one failed or timed-out call since the worker started, if the worker has never answered, or at least two since the route's last answer, if it has.
+- Either no call on that route to another host is still waiting, or the call timed out with no call on that route answering meanwhile.
 
 Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 

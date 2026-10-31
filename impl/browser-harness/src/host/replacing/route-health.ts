@@ -3,45 +3,67 @@
 
 export type Outcome = "answered" | "failed" | "timeout" | "abandoned";
 
+/** One route's calls since the worker started. */
+type Route = { waiting: Map<string, number>; failedHosts: Set<string>; failures: number; answers: number };
+
 /**
- * Whether a worker's route has stopped carrying calls: a call has failed with
- * none answering since (the second such failure, for a worker that has
- * answered before), and either no call to another host is still waiting or
- * the failure is a timeout during which no call to any host answered. A host
- * that fails while another may still answer is that endpoint's problem, not
- * the route's, and replacing the worker would cut off the calls that work. A
- * route that answered nothing for a whole call deadline has shown that no
- * host still answers; waiting on calls to hosts first tried during it would
- * only put the replacement off by a deadline per new host.
+ * Whether one of a worker's routes has stopped carrying calls. A call's route
+ * is its `anonOptions.isolationKey` (§9.3), or the one route of calls without
+ * a key: a worker that isolates by key keeps a route per key, and one key's
+ * route can stop carrying calls while the others answer.
+ *
+ * A route has stopped when a call on it has failed with none on it answering
+ * since (the second such failure, once the worker has answered on any route),
+ * and either no call on it to another host is still waiting or the failure is
+ * a timeout during which no call on it answered. A host that fails while
+ * another may still answer is that endpoint's problem, not the route's, and
+ * replacing the worker would cut off the calls that work. A route that
+ * answered nothing for a whole call deadline has shown that no host still
+ * answers; waiting on calls to hosts first tried during it would only put the
+ * replacement off by a deadline per new host.
  */
 export function routeHealth() {
-  const waiting = new Map<string, number>();
-  const failedHosts = new Set<string>();
-  let failures = 0;
-  let answers = 0;
+  const routes = new Map<string | undefined, Route>();
+  let answered = false;
+  const routeOf = (key: string | undefined): Route => {
+    let route = routes.get(key);
+    if (!route) routes.set(key, (route = { waiting: new Map(), failedHosts: new Set(), failures: 0, answers: 0 }));
+    return route;
+  };
   return {
-    /** One call has been sent; pass the result to `settled`. */
-    sent(host: string): number {
-      waiting.set(host, (waiting.get(host) ?? 0) + 1);
-      return answers;
+    /** One call to `host` on route `key` has been sent; pass the result to `settled`. */
+    sent(host: string, key?: string): number {
+      const route = routeOf(key);
+      route.waiting.set(host, (route.waiting.get(host) ?? 0) + 1);
+      return route.answers;
     },
-    /** One call has finished; true when the route should be replaced. */
-    settled(host: string, outcome: Outcome, answersAtSend: number): boolean {
-      const left = (waiting.get(host) ?? 1) - 1;
-      if (left > 0) waiting.set(host, left);
-      else waiting.delete(host);
-      if (outcome === "abandoned") return false;
-      if (outcome === "answered") {
-        answers++;
-        failures = 0;
-        failedHosts.clear();
-        return false;
-      }
-      failures++;
-      failedHosts.add(host);
-      if (failures < (answers > 0 ? 2 : 1)) return false;
-      if (outcome === "timeout" && answers === answersAtSend) return true;
-      return [...waiting.keys()].every((other) => failedHosts.has(other));
+    /** One call has finished; true when the worker should be replaced. */
+    settled(host: string, outcome: Outcome, answersAtSend: number, key?: string): boolean {
+      const route = routeOf(key);
+      const left = (route.waiting.get(host) ?? 1) - 1;
+      if (left > 0) route.waiting.set(host, left);
+      else route.waiting.delete(host);
+      const replace = judge(route, host, outcome, answersAtSend);
+      // A route with nothing pending and nothing against it holds no state, so
+      // one key per call does not grow the map.
+      if (route.waiting.size === 0 && route.failures === 0) routes.delete(key);
+      return replace;
     },
   };
+
+  function judge(route: Route, host: string, outcome: Outcome, answersAtSend: number): boolean {
+    if (outcome === "abandoned") return false;
+    if (outcome === "answered") {
+      answered = true;
+      route.answers++;
+      route.failures = 0;
+      route.failedHosts.clear();
+      return false;
+    }
+    route.failures++;
+    route.failedHosts.add(host);
+    if (route.failures < (answered ? 2 : 1)) return false;
+    if (outcome === "timeout" && route.answers === answersAtSend) return true;
+    return [...route.waiting.keys()].every((other) => route.failedHosts.has(other));
+  }
 }

@@ -1,5 +1,5 @@
 {
-  "description": "SPEC §5.1 route health, run by the Rust crate's and the browser harness's tests. Each step either sends a call to `send`, numbered from 0 in sending order, or settles call `settle` with `outcome` and expects `replace`.",
+  "description": "SPEC §5.1 route health, run by the Rust crate's and the browser harness's tests. Each step either sends a call to `send`, on the route of isolation key `key` when it has one, numbered from 0 in sending order, or settles call `settle` with `outcome` and expects `replace`.",
   "cases": [
     {
       "name": "a worker that has never answered is replaced at its first failure",
@@ -107,6 +107,42 @@
         { "send": "b.example" },
         { "settle": 0, "outcome": "failed", "replace": false },
         { "settle": 1, "outcome": "timeout", "replace": true }
+      ]
+    },
+    {
+      "name": "one key's answers do not keep another key's route",
+      "steps": [
+        { "send": "a.example", "key": "k1" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example", "key": "k2" },
+        { "settle": 1, "outcome": "failed", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 2, "outcome": "answered", "replace": false },
+        { "send": "a.example", "key": "k2" },
+        { "settle": 3, "outcome": "failed", "replace": true }
+      ]
+    },
+    {
+      "name": "a new key's first failure keeps a worker that has answered on another route",
+      "steps": [
+        { "send": "a.example" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 1, "outcome": "failed", "replace": false }
+      ]
+    },
+    {
+      "name": "a key's timeout counts answers on its route alone",
+      "steps": [
+        { "send": "a.example", "key": "k1" },
+        { "settle": 0, "outcome": "answered", "replace": false },
+        { "send": "a.example", "key": "k2" },
+        { "settle": 1, "outcome": "failed", "replace": false },
+        { "send": "b.example", "key": "k2" },
+        { "send": "a.example", "key": "k2" },
+        { "send": "a.example", "key": "k1" },
+        { "settle": 4, "outcome": "answered", "replace": false },
+        { "settle": 3, "outcome": "timeout", "replace": true }
       ]
     }
   ]

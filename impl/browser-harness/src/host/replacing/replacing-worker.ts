@@ -4,7 +4,7 @@
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { routeHealth } from "./route-health.js";
 import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
-import { checkDeadline, closedError, hostOf, initNow, untilAborted } from "./calls.js";
+import { checkDeadline, closedError, hostOf, initNow, isolationKeyOf, untilAborted } from "./calls.js";
 
 type Slot<W> = {
   worker: Promise<W>;
@@ -86,15 +86,16 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
             call.abort();
           }, this.#options.callTimeoutMs);
     const host = hostOf(input);
-    const answersAtSend = slot.health.sent(host);
+    const key = isolationKeyOf(init);
+    const answersAtSend = slot.health.sent(host, key);
     try {
       const response = await untilAborted(worker.fetch(input, { ...init, signal: call.signal }), call.signal);
-      slot.health.settled(host, "answered", answersAtSend);
+      slot.health.settled(host, "answered", answersAtSend, key);
       return response;
     } catch (error) {
       signal?.removeEventListener("abort", onAbort);
       const outcome = timedOut ? "timeout" : abandoned ? "abandoned" : "failed";
-      if (slot.health.settled(host, outcome, answersAtSend)) this.#retire(slot);
+      if (slot.health.settled(host, outcome, answersAtSend, key)) this.#retire(slot);
       if (timedOut) {
         throw new RpcError({ name: "TimeoutError", message: "the worker did not answer in time", code: "timeout" });
       }
