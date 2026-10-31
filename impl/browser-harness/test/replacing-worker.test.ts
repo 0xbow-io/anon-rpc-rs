@@ -324,6 +324,12 @@ test("the caller's signal still reaches the call after its response; the deadlin
   assert.equal(callSignal?.aborted, false, "the deadline stopped at the response");
   ac.abort();
   assert.equal(callSignal?.aborted, true, "the caller's abort reaches the body");
+
+  // A body read to its end leaves nothing on the caller's signal.
+  const later = new AbortController();
+  assert.equal(await (await replacing.fetch("https://a.example/", { signal: later.signal })).text(), "streaming");
+  later.abort();
+  assert.equal(callSignal?.aborted, false);
 });
 
 test("a caller's abort rejects with the caller's reason, while waiting for a worker or an answer", async () => {

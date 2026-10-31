@@ -5,7 +5,7 @@ import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { routeHealth } from "./route-health.js";
 import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
 import { untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
-import { checkDeadline, closedError, hostOf, isolationKeyOf } from "./calls.js";
+import { checkDeadline, closedError, hostOf, isolationKeyOf, readTracked } from "./calls.js";
 import { initNow } from "../request.js";
 
 type Slot<W> = {
@@ -93,7 +93,7 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
     try {
       const response = await untilAborted(worker.fetch(input, { ...init, signal: call.signal }), call.signal);
       slot.health.settled(host, "answered", answersAtSend, key);
-      return response;
+      return signal ? readTracked(response, () => signal.removeEventListener("abort", onAbort)) : response;
     } catch (error) {
       signal?.removeEventListener("abort", onAbort);
       const outcome = timedOut ? "timeout" : abandoned ? "abandoned" : "failed";
