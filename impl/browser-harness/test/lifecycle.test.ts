@@ -263,6 +263,24 @@ test("close during the specifier read stops the boot before the next read", asyn
   }
 });
 
+test("a malformed specifier address fails ready before any provider request", async () => {
+  const dom = installDom();
+  const requests: string[] = [];
+  const provider: RpcProvider = {
+    request: async ({ method }) => {
+      requests.push(method);
+      return "0x1";
+    },
+  };
+  try {
+    const worker = new AnonRpcWorker({ address: "0x1234", specifierChainId: 1, preExisting: { rpcProvider: provider } });
+    await assert.rejects(worker.ready, { name: "TypeError", code: "unsupported" });
+    assert.deepEqual(requests, []);
+  } finally {
+    dom.restore();
+  }
+});
+
 for (const phase of ["response", "body"] as const) {
   test(`close during the bundle ${phase} creates no iframe, even if the fetch ignores abort`, async () => {
     const dom = installDom();

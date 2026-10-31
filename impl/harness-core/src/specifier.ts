@@ -89,6 +89,15 @@ export function normalizeWorkerHash(hash: unknown): string {
   return hash.toLowerCase();
 }
 
+/** A specifier address, `0x` and 40 hex digits, or an unsupported TypeError, before any provider request. */
+export function checkAddress(address: unknown): asserts address is string {
+  if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+    throw Object.assign(new TypeError(`an address is 0x followed by 40 hexadecimal digits, got ${String(address)}`), {
+      code: "unsupported",
+    });
+  }
+}
+
 /** `specifierChainId` as a positive safe integer, or an unsupported TypeError. */
 export function checkChainId(chainId: unknown): asserts chainId is number {
   if (!Number.isSafeInteger(chainId) || (chainId as number) <= 0) {
@@ -128,6 +137,7 @@ export async function readSpecifier(
   address: string,
   signal?: AbortSignal,
 ): Promise<Specifier> {
+  checkAddress(address);
   signal?.throwIfAborted();
   const hashRet = await ethCall(provider, address, SEL_WORKER_HASH);
   signal?.throwIfAborted();
@@ -147,7 +157,7 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
   // As the native packages require: anything but 0x and whole bytes of hex
   // would decode to zeros or lose its last nibble.
   if (typeof res !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(res)) {
-    throw new RpcError({ name: "Error", message: "eth_call did not return hex data", code: "protocol-error" });
+    throw abiError("eth_call did not return hex data");
   }
   return hexToBytes(res);
 }
@@ -252,24 +262,32 @@ export async function fetchAndVerifyBundle(
     }
     return bytes;
   }
-  throw new Error(`no resolver yielded bytes matching workerHash: ${errors.join("; ")}`);
+  throw new RpcError({
+    name: "Error",
+    message: `no resolver yielded bytes matching workerHash: ${errors.join("; ")}`,
+    code: "network-error",
+  });
 }
 
 /* --- minimal ABI return decoding (bytes32, string[]) --- */
 
+function abiError(message: string): RpcError {
+  return new RpcError({ name: "Error", message: `specifier ABI decode: ${message}`, code: "protocol-error" });
+}
+
 function decodeBytes32(ret: Uint8Array): string {
-  if (ret.length < 32) throw new Error("short bytes32 return");
+  if (ret.length < 32) throw abiError("short bytes32 return");
   return toHex(ret.slice(0, 32));
 }
 
 // ABI return data comes from an untrusted RPC endpoint; every offset and
 // length is bounds-checked so malicious data throws instead of OOM/hanging.
 function word(ret: Uint8Array, at: number): number {
-  if (at < 0 || at + 32 > ret.length) throw new Error("ABI decode: word out of bounds");
+  if (at < 0 || at + 32 > ret.length) throw abiError("word out of bounds");
   let n = 0;
   for (let i = at; i < at + 32; i++) {
     n = n * 256 + ret[i];
-    if (n > Number.MAX_SAFE_INTEGER) throw new Error("ABI decode: word too large");
+    if (n > Number.MAX_SAFE_INTEGER) throw abiError("word too large");
   }
   return n;
 }
@@ -278,13 +296,13 @@ function decodeStringArray(ret: Uint8Array): string[] {
   // Return is a single dynamic value: head word is the offset to the array.
   const base = word(ret, 0);
   const len = word(ret, base);
-  if (base + 32 + len * 32 > ret.length) throw new Error("ABI decode: array length out of bounds");
+  if (base + 32 + len * 32 > ret.length) throw abiError("array length out of bounds");
   const out: string[] = [];
   const dec = new TextDecoder();
   for (let i = 0; i < len; i++) {
     const elemOff = base + 32 + word(ret, base + 32 + i * 32);
     const strLen = word(ret, elemOff);
-    if (elemOff + 32 + strLen > ret.length) throw new Error("ABI decode: string out of bounds");
+    if (elemOff + 32 + strLen > ret.length) throw abiError("string out of bounds");
     out.push(dec.decode(ret.slice(elemOff + 32, elemOff + 32 + strLen)));
   }
   return out;

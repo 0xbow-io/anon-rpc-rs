@@ -18,6 +18,7 @@ import {
   CallQueue,
   LogQueue,
   abortReason,
+  checkAddress,
   untilAborted,
   checkChainId,
   checkSpecifierChain,
@@ -170,6 +171,9 @@ export class AnonRpcWorker {
     const expected =
       this.#init.expectedWorkerHash === undefined ? undefined : normalizeWorkerHash(this.#init.expectedWorkerHash);
 
+    // Refused before any provider request, as the native packages refuse it.
+    const { address } = this.#init;
+    checkAddress(address);
     // Shared with the page's other workers booting through the same
     // provider and specifier (boot-cache.ts), so only the first one's boot
     // reaches the network.
@@ -181,7 +185,6 @@ export class AnonRpcWorker {
       await sharedRead(provider, `chain:${chainId}`, (s) => checkSpecifierChain(provider, chainId, s), signal);
       signal.throwIfAborted();
     }
-    const { address } = this.#init;
     const spec = await sharedRead(provider, `specifier:${address.toLowerCase()}`, (s) => readSpecifier(provider, address, s), signal);
     signal.throwIfAborted();
     if (expected !== undefined && spec.workerHash !== expected) {

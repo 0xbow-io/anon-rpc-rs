@@ -66,6 +66,7 @@ const errorDetails: { cases: { name: string; error: string; details: unknown }[]
   readFileSync(findUp("crates/anon-rpc/src/tests/fixtures/error-details.json"), "utf8"),
 );
 
+assert.ok(errorDetails.cases.length > 0);
 for (const { name, error, details } of errorDetails.cases) {
   test(`error details: ${name}`, () => {
     const serialized = serializeError(new Function(`return ${error}`)(), true);

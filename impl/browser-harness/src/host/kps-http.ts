@@ -7,9 +7,14 @@
 // fetchBundleOverKps touches the WebRTC client, via dynamic import so this
 // module stays loadable outside a browser.
 
-import { untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
+import { RpcError, untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
 import { combineSignals } from "./abort.js";
 import type { ResolverKind } from "@0xbow/anon-rpc-rs-harness-core";
+
+/** A failed §4.2 exchange, coded as the native packages code it. */
+function kpsError(code: string, message: string): RpcError {
+  return new RpcError({ name: "Error", message, code });
+}
 
 const enc = new TextEncoder();
 const CRLF = "\r\n";
@@ -22,10 +27,10 @@ export function parseKpsResolver(entry: string): { addr: string; path: string } 
   // never contain one, so this is unambiguous (§4.1). Deliberately not a URL
   // parser — the address form is not a valid URL authority.
   const slash = rest.indexOf("/");
-  if (slash <= 0) throw new Error("malformed kps resolver: missing /path");
+  if (slash <= 0) throw kpsError("unsupported", "malformed kps resolver: missing /path");
   const addr = rest.slice(0, slash);
   const path = rest.slice(slash);
-  if (addr.split(":").length < 3) throw new Error("malformed kps resolver: bad address");
+  if (addr.split(":").length < 3) throw kpsError("unsupported", "malformed kps resolver: bad address");
   return { addr, path };
 }
 
@@ -95,7 +100,7 @@ export async function decodeBody(
 ): Promise<Uint8Array> {
   const DS = decompressionCtor();
   const format = decompressionFormatFor(coding);
-  if (!DS || format === undefined) throw new Error(`undecodable Content-Encoding: ${coding}`);
+  if (!DS || format === undefined) throw kpsError("protocol-error", `undecodable Content-Encoding: ${coding}`);
   const decoded = new Blob([body as unknown as BlobPart])
     .stream()
     .pipeThrough(new DS(format));
@@ -108,7 +113,7 @@ export async function decodeBody(
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => {});
-      throw new Error(`decoded body exceeds the ${maxBytes}-byte bundle cap`);
+      throw kpsError("too-large", `decoded body exceeds the ${maxBytes}-byte bundle cap`);
     }
     chunks.push(value);
   }
@@ -133,22 +138,22 @@ export type KpsHttpResponse = {
  */
 export function parseKpsHttpResponse(bytes: Uint8Array): KpsHttpResponse {
   const sep = findHeaderEnd(bytes);
-  if (sep < 0) throw new Error("no header terminator in response");
+  if (sep < 0) throw kpsError("protocol-error", "no header terminator in response");
   const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, sep));
   const lines = head.split(CRLF);
   const m = /^HTTP\/1\.1 (\d{3})(?: |$)/.exec(lines[0]);
-  if (!m) throw new Error(`malformed status line: ${JSON.stringify(lines[0].slice(0, 80))}`);
+  if (!m) throw kpsError("protocol-error", `malformed status line: ${JSON.stringify(lines[0].slice(0, 80))}`);
   const status = Number(m[1]);
   const headers: [string, string][] = [];
   for (const line of lines.slice(1)) {
     if (line === "") continue;
     const colon = line.indexOf(":");
-    if (colon <= 0) throw new Error(`malformed header line: ${JSON.stringify(line.slice(0, 80))}`);
+    if (colon <= 0) throw kpsError("protocol-error", `malformed header line: ${JSON.stringify(line.slice(0, 80))}`);
     const name = line.slice(0, colon).trim().toLowerCase();
     const value = line.slice(colon + 1).trim();
     // §4.2: bodies are EOF-delimited; Transfer-Encoding in either direction
     // is forbidden and MUST abandon the exchange.
-    if (name === "transfer-encoding") throw new Error("forbidden Transfer-Encoding in response");
+    if (name === "transfer-encoding") throw kpsError("protocol-error", "forbidden Transfer-Encoding in response");
     headers.push([name, value]);
   }
   return { status, headers, body: bytes.subarray(sep + 4) };
@@ -224,7 +229,7 @@ export async function fetchBundleOverKps(
       total += value.byteLength;
       if (total > maxBytes + headroom) {
         await reader.cancel().catch(() => {});
-        throw new Error(`response exceeds the ${maxBytes}-byte bundle cap`);
+        throw kpsError("too-large", `response exceeds the ${maxBytes}-byte bundle cap`);
       }
       chunks.push(value);
     }
@@ -238,7 +243,7 @@ export async function fetchBundleOverKps(
     const resp = parseKpsHttpResponse(all);
     // §4.2: any status other than 200 fails this resolver; redirects are
     // never followed (alternative locations are additional resolver entries).
-    if (resp.status !== 200) throw new Error(`HTTP ${resp.status}`);
+    if (resp.status !== 200) throw kpsError("network-error", `HTTP ${resp.status}`);
 
     // §4.2: a response may use exactly one coding the request advertised;
     // anything else (unadvertised coding, or a list) fails this resolver.
@@ -246,12 +251,12 @@ export async function fetchBundleOverKps(
     const coding = resp.headers.find(([n]) => n === "content-encoding")?.[1].toLowerCase();
     if (coding && coding !== "identity") {
       if (!advertised.includes(coding)) {
-        throw new Error(`unadvertised Content-Encoding: ${coding}`);
+        throw kpsError("protocol-error", `unadvertised Content-Encoding: ${coding}`);
       }
       return await untilAborted(decodeBody(coding, resp.body, maxBytes), signal);
     }
     if (resp.body.byteLength > maxBytes) {
-      throw new Error(`body exceeds the ${maxBytes}-byte bundle cap`);
+      throw kpsError("too-large", `body exceeds the ${maxBytes}-byte bundle cap`);
     }
     return resp.body;
   } finally {

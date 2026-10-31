@@ -111,3 +111,10 @@ test("fetchBundleOverKps without a signal fails a dial without an unhandled reje
     process.off("unhandledRejection", onUnhandled);
   }
 });
+
+test("a failed exchange carries the code the native packages give it", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  for (const bad of ["HTTP/1.1 200 OK\r\n", "HTTP/1.0 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n"]) {
+    assert.throws(() => parseKpsHttpResponse(bytes(bad)), { code: "protocol-error" });
+  }
+});

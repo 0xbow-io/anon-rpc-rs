@@ -6,6 +6,7 @@ export { LogQueue } from "./log-queue.js";
 export {
   readSpecifier,
   fetchAndVerifyBundle,
+  checkAddress,
   checkChainId,
   checkSpecifierChain,
   normalizeWorkerHash,

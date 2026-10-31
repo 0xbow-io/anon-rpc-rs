@@ -95,6 +95,7 @@ const routeHealthCases: { cases: { name: string; steps: Step[] }[] } = JSON.pars
   readFileSync(findUp("crates/anon-rpc/src/tests/fixtures/route-health.json"), "utf8"),
 );
 
+assert.ok(routeHealthCases.cases.length > 0);
 for (const { name, steps } of routeHealthCases.cases) {
   test(`route health: ${name}`, () => {
     const health = routeHealth();
