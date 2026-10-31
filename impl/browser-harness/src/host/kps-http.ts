@@ -16,6 +16,11 @@ function kpsError(code: string, message: string): RpcError {
   return new RpcError({ name: "Error", message, code });
 }
 
+/** `e` if this module coded it, or else an RpcError with code `code` and its message. */
+function coded(e: unknown, code: string): RpcError {
+  return e instanceof RpcError ? e : kpsError(code, e instanceof Error ? e.message : String(e));
+}
+
 const enc = new TextEncoder();
 const CRLF = "\r\n";
 
@@ -104,7 +109,11 @@ export async function decodeBody(
   const decoded = new Blob([body as unknown as BlobPart])
     .stream()
     .pipeThrough(new DS(format));
-  return readCapped(decoded, maxBytes, () => kpsError("too-large", `decoded body exceeds the ${maxBytes}-byte bundle cap`));
+  return readCapped(decoded, maxBytes, () => kpsError("too-large", `decoded body exceeds the ${maxBytes}-byte bundle cap`)).catch(
+    (e) => {
+      throw coded(e, "protocol-error");
+    },
+  );
 }
 
 export type KpsHttpResponse = {
@@ -187,7 +196,7 @@ export async function fetchBundleOverKps(
     stream = await untilAborted(opening, signal);
   } catch (e) {
     if (signal?.aborted) opening.then((s) => s.close().catch(() => {}), () => {});
-    throw e;
+    throw signal?.aborted ? e : coded(e, "network-error");
   }
   try {
     signal?.throwIfAborted();
@@ -223,6 +232,9 @@ export async function fetchBundleOverKps(
       throw kpsError("too-large", `body exceeds the ${maxBytes}-byte bundle cap`);
     }
     return resp.body;
+  } catch (e) {
+    // The stream failing mid-exchange is a network error, as the crate codes it.
+    throw signal?.aborted ? e : coded(e, "network-error");
   } finally {
     // Not awaited past an abort: closing is the cancellation, and a peer that
     // never acknowledges it must not hold the caller.

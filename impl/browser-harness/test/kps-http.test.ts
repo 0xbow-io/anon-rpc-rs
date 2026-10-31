@@ -94,8 +94,9 @@ test("decodeBody enforces the cap on DECODED bytes (zip bomb, §4.2)", async () 
   await assert.rejects(decodeBody("gzip", bomb, 64 * 1024), /decoded body exceeds/);
 });
 
-test("decodeBody rejects undecodable codings", async () => {
+test("decodeBody rejects undecodable codings and corrupt bodies with protocol-error", async () => {
   await assert.rejects(decodeBody("x-magic", new Uint8Array([1]), 1024), /undecodable/);
+  await assert.rejects(decodeBody("gzip", new Uint8Array([1, 2, 3]), 1024), { code: "protocol-error" });
 });
 
 test("fetchBundleOverKps without a signal fails a dial without an unhandled rejection", async () => {
@@ -104,7 +105,10 @@ test("fetchBundleOverKps without a signal fails a dial without an unhandled reje
   process.on("unhandledRejection", onUnhandled);
   try {
     const open = () => Promise.reject(new Error("kps: dial failed"));
-    await assert.rejects(fetchBundleOverKps("kps:test", "/", 1, undefined, open), /dial failed/);
+    await assert.rejects(fetchBundleOverKps("kps:test", "/", 1, undefined, open), {
+      message: /dial failed/,
+      code: "network-error",
+    });
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(unhandled, []);
   } finally {
