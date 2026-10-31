@@ -8,6 +8,17 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-beta.1 (2026-10-30)
+
+No API or behavior changes since 0.4.0-alpha.8.
+
+### React Native
+
+- **The tor-js worker acts on `anonOptions.isolationKey` on the web** (spec
+  §9.3). The tor-js specifier now pins tor-js 0.4.4, which gives each key its
+  own circuits and TLS session cache, as `tor()` does on iOS and Android. One
+  web worker can carry several identities.
+
 ## 0.4.0-alpha.8 (2026-10-26)
 
 ### Every native package

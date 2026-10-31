@@ -6,6 +6,12 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-beta.1 (2026-10-30)
+
+No changes to this package's code. The tor-js worker it runs now acts on
+`anonOptions.isolationKey`, as the
+[browser harness changelog](../browser-harness/CHANGELOG.md) describes.
+
 ## 0.4.0-alpha.8 (2026-10-26)
 
 No changes to this package. It is released at the workspace version.

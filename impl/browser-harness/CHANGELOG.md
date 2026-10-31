@@ -5,6 +5,17 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-beta.1 (2026-10-30)
+
+No changes to this package's code.
+
+- **The tor-js worker acts on `anonOptions.isolationKey`** (spec §9.3). The
+  tor-js specifier now pins tor-js 0.4.4, which gives each key its own
+  circuits and TLS session cache, so calls under different keys share
+  neither. An empty key, or one over 256 bytes, fails the call. One tor-js
+  worker can carry several identities, where each needed a worker or
+  `WorkerPool` group of its own.
+
 ## 0.4.0-alpha.8 (2026-10-26)
 
 No changes to this package. It is released at the workspace version.

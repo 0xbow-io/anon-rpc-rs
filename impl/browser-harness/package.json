@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-browser-harness",
-  "version": "0.4.0-alpha.8",
+  "version": "0.4.0-beta.1",
   "description": "anon-rpc browser harness: loads a hash-pinned anon-client worker under null-origin iframe isolation and exposes an anonymized fetch (SPEC §3.1 conformance target).",
   "license": "MIT",
   "type": "module",
@@ -55,7 +55,7 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@0xbow/anon-rpc-rs-harness-core": "0.4.0-alpha.8",
+    "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.1",
     "@kpstreams/core": "^0.2.1",
     "@noble/hashes": "^1.8.0 || ^2.0.0"
   },
