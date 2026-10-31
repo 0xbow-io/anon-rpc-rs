@@ -2,7 +2,7 @@
 // needs that is about the specification rather than about where it runs.
 export { abortReason, untilAborted, wireReason } from "./abort.js";
 export { CallQueue } from "./call-queue.js";
-export { LogQueue } from "./log-queue.js";
+export { LogQueue, renderLogArg } from "./log-queue.js";
 export {
   readSpecifier,
   fetchAndVerifyBundle,

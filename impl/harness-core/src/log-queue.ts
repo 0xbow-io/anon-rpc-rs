@@ -98,3 +98,19 @@ export class LogQueue<T> {
     return this.#items.length;
   }
 }
+
+// §14: log arguments may carry sensitive bytes, so bytes are described rather
+// than printed, at any depth. Structured cloning keeps shared and cyclic
+// references; `copies` keeps them too, so each object is copied once.
+export function renderLogArg(a: unknown, copies = new Map<object, unknown>()): unknown {
+  if (a instanceof Uint8Array) return `<${a.byteLength} bytes>`;
+  if (typeof a !== "object" || a === null) return a;
+  if (copies.has(a)) return copies.get(a);
+  const out = (Array.isArray(a) ? [] : {}) as Record<string, unknown>;
+  copies.set(a, out);
+  // Defined, not assigned: a cloned own "__proto__" key must stay a key.
+  for (const [k, v] of Object.entries(a)) {
+    Object.defineProperty(out, k, { value: renderLogArg(v, copies), enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}

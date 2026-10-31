@@ -177,4 +177,4 @@ export type FromOffscreen =
    * same-context harness makes, which §13 permits ("serialized or snapshotted
    * at call time").
    */
-  | { t: "log"; level: string; args: string[] };
+  | { t: "log"; level: string; args: WirePlain[] };

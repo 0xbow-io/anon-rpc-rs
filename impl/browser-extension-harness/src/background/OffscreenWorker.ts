@@ -24,6 +24,7 @@ import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
   PORT_NAME,
+  decodePlain,
   encodePlain,
   fromB64,
   toB64,
@@ -41,6 +42,7 @@ import {
   SpecifierChainError,
   WorkerHashMismatchError,
   abortReason,
+  renderLogArg,
 } from "@0xbow/anon-rpc-rs-harness-core";
 import { BodyStreams } from "../body-stream.js";
 
@@ -253,13 +255,14 @@ export class OffscreenWorker {
       }
 
       case "log": {
-        this.#logs.push({ level: msg.level as LogEntry["level"], args: msg.args });
+        const args = msg.args.map(decodePlain) as LogEntry["args"];
+        this.#logs.push({ level: msg.level as LogEntry["level"], args });
         if (this.#logsClaimed) return;
         // §13: diagnostics. Prefixed, never parsed. This is where they go
         // when no host collects them — into the service worker's console,
         // which is at least a console someone can open.
         const fn = (console as unknown as Record<string, typeof console.log>)[msg.level] ?? console.log;
-        fn.call(console, "[anon-rpc worker]", ...msg.args);
+        fn.call(console, "[anon-rpc worker]", ...args.map((a) => renderLogArg(a)));
         return;
       }
     }

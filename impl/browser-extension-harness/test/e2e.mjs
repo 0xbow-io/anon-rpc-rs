@@ -561,9 +561,8 @@ ok("worker CANNOT reach the same no-CORS endpoint: it has none of the extension'
   if (entry.args.length !== 2) {
     await fail(`log args arrived joined rather than as a list: ${JSON.stringify(entry.args)}`);
   }
-  // The second argument was an object. On a JSON-only boundary it must arrive
-  // rendered, not as the "[object Object]" a naive String() would give.
-  if (!/noCors/.test(entry.args[1])) {
+  // The second argument was an object, and it arrives as one (§13).
+  if (typeof entry.args[1] !== "object" || !("noCors" in entry.args[1])) {
     await fail(`a structured log argument was mangled in transit: ${JSON.stringify(entry.args[1])}`);
   }
   ok(`§13 logs reach the service worker intact: ${entry.level} ${JSON.stringify(entry.args)}`);

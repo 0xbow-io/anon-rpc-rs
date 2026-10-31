@@ -12,7 +12,7 @@
 // harness makes that cheap — the offscreen document still has the booted worker
 // and hands the same one back.
 
-import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-browser-extension-harness";
+import { AnonRpcWorker, type LogEntry } from "@0xbow/anon-rpc-rs-browser-extension-harness";
 
 declare const chrome: {
   runtime: {
@@ -58,16 +58,15 @@ const workers = new Map<string, AnonRpcWorker>();
 // them and the e2e has something to read. A real extension would render these
 // — the demo extension does — but the shape is the same: one pull loop per
 // worker, ended by the rejection acceptLog() gives when the worker goes away.
-const logs = new Map<string, { level: string; args: string[] }[]>();
+const logs = new Map<string, LogEntry[]>();
 
 function collectLogs(key: string, w: AnonRpcWorker): void {
-  const rows: { level: string; args: string[] }[] = [];
+  const rows: LogEntry[] = [];
   logs.set(key, rows);
   void (async () => {
     for (;;) {
       try {
-        const entry = await w.acceptLog();
-        rows.push({ level: entry.level, args: entry.args.map(String) });
+        rows.push(await w.acceptLog());
       } catch {
         return;
       }

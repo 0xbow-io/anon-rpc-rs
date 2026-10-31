@@ -30,11 +30,13 @@ import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
   decodePlain,
+  encodePlain,
   fromB64,
   plainKey,
   toWireError,
   type FromOffscreen,
   type ToOffscreen,
+  type WirePlain,
 } from "../wire.js";
 
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
@@ -350,39 +352,19 @@ function pumpLogs(
         if (!gone.aborted) ended(e);
         return;
       }
-      send({ t: "log", level: entry.level, args: entry.args.map(renderLogArg) });
+      send({ t: "log", level: entry.level, args: entry.args.map(logArg) });
     }
   })();
 }
 
 /**
- * A §13 LogArg as a string, because this boundary is JSON (see wire.ts).
- *
- * Bytes are described rather than transcribed, at any depth: a log line is
- * diagnostics, a base64'd megabyte helps nobody, and §14 notes that log bytes
- * may be secrets. Everything else round-trips through JSON, a BigInt as its
- * digits.
+ * A §13 LogArg for this JSON boundary (see wire.ts); one that is not plain,
+ * such as a cycle, as its string, which for an array would print its bytes.
  */
-function renderLogArg(a: unknown): string {
-  if (typeof a === "string") return a;
-  if (a instanceof Uint8Array) return describeBytes(a);
-  if (a === undefined) return "undefined";
+function logArg(a: unknown): WirePlain {
   try {
-    return JSON.stringify(a, jsonLogValue) ?? String(a);
+    return encodePlain(a);
   } catch {
-    // A cycle. String() would print an array's nested bytes, so say only what
-    // it was.
     return Array.isArray(a) ? "[unserializable array]" : String(a);
   }
 }
-
-function jsonLogValue(_key: string, v: unknown): unknown {
-  if (v instanceof Uint8Array) return describeBytes(v);
-  if (typeof v === "bigint") return String(v);
-  return v;
-}
-
-function describeBytes(a: Uint8Array): string {
-  return `<${a.byteLength} bytes>`;
-}
-
