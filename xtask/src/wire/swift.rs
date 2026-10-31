@@ -534,7 +534,9 @@ enum Wire {
     }
 
     static func integer<T: FixedWidthInteger>(_ json: Any?, _ what: String) throws -> T {
-        guard let number = json as? NSNumber, !isBool(number), let value = T(exactly: number.doubleValue)
+        // Below 2^53, as every lane reads an integer.
+        guard let number = json as? NSNumber, !isBool(number), number.doubleValue < 0x1p53,
+            let value = T(exactly: number.doubleValue)
         else { throw invalid(what) }
         return value
     }
