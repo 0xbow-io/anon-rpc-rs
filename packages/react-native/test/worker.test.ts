@@ -159,6 +159,15 @@ test("an AbortSignal cancels the native operation", async () => {
   });
   expect(mockNative.callsOf("fetch")).toHaveLength(1);
 
+  // Nor does a signal that aborts while the body is read.
+  const reading = new AbortController();
+  const posted = worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }), {
+    signal: reading.signal,
+  });
+  reading.abort();
+  await expect(posted).rejects.toMatchObject({ name: "AbortError" });
+  expect(mockNative.callsOf("fetch")).toHaveLength(1);
+
   // A caller's reason, even null, is the rejection.
   const nulled = new AbortController();
   nulled.abort(null);

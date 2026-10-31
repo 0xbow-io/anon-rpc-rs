@@ -141,14 +141,13 @@ async function requestBody(
 }
 
 /**
- * Run a native call numbered `callId`. When `signal` aborts, the call is
- * cancelled and the promise rejects at once with the abort reason.
+ * Start the native call numbered `callId` unless `signal` has aborted. When
+ * `signal` aborts, the call is cancelled and the promise rejects at once with
+ * the abort reason.
  */
-function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, call: Promise<T>): Promise<T> {
-  if (signal?.aborted) {
-    native.cancel(callId);
-    return Promise.reject(abortReason(signal));
-  }
+function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, start: () => Promise<T>): Promise<T> {
+  if (signal?.aborted) return Promise.reject(abortReason(signal));
+  const call = start();
   return new Promise<T>((resolve, reject) => {
     const cancel = () => {
       native.cancel(callId);
@@ -188,7 +187,7 @@ export async function fetchThrough(
   );
   const callId = nextId++;
   const response = decodeBufferedResponse(
-    JSON.parse(await cancellable(callId, signal, native.fetch(id, callId, buffered))),
+    JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
   );
   const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
   const { url } = response;
