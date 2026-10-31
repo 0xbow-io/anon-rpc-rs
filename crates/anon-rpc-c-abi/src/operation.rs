@@ -112,6 +112,8 @@ impl ResponseBody {
     /// Cancel the transfer: a blocked or later read fails with `cancelled`.
     pub(crate) fn cancel(&self) {
         self.body.cancel();
+        // After the token, which ends a read blocked under this lock.
+        lock(&self.pending).clear();
     }
 }
 
