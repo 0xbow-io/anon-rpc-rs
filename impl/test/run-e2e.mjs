@@ -227,10 +227,10 @@ async function main() {
         // x-kps-via: dial → the worker uses kps.dial + an explicit connection
         // and reports conn.remoteAddress back (§10.1). The stream-body call
         // below keeps the kps.openStream sugar path covered.
-        const r2 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
+        const r2 = await w.fetch("https://kps-echo.invalid/", {
           method: "POST",
           body: payload,
-          headers: { "x-kps-via": "dial" },
+          headers: { "x-kps-addr": cfg.kpsAddr, "x-kps-via": "dial" },
         });
         const echoed = await r2.text();
         const kpsRemote = r2.headers.get("x-kps-remote");
@@ -243,8 +243,9 @@ async function main() {
         const echoedReq = await r3.text();
 
         // A ReadableStream body crosses the boundary intact.
-        const r4 = await w.fetch(`kps+echo://${cfg.kpsAddr}`, {
+        const r4 = await w.fetch("https://kps-echo.invalid/", {
           method: "POST",
+          headers: { "x-kps-addr": cfg.kpsAddr },
           body: new Blob(["stream-body-via-kps"]).stream(),
         });
         const echoedStream = await r4.text();

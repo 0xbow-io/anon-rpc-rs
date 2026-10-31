@@ -11,22 +11,10 @@ use crate::{
     },
 };
 
-/// Rewrites a call to `http://kps-echo.invalid/` into test-worker's
-/// `kps+echo://<x-kps-addr>`, a URL `http::Uri` cannot hold, because a KPS
-/// address carries two colons.
-const KPS_ECHO_URL: &str = r#"
-const acceptCall = anonRpcWorker.acceptCall.bind(anonRpcWorker);
-anonRpcWorker.acceptCall = async (opts) => {
-  const call = await acceptCall(opts);
-  const addr = call.requestInit.headers.find(([k]) => k === "x-kps-addr")?.[1];
-  return addr ? Object.assign(Object.create(call), { url: `kps+echo://${addr}` }) : call;
-};
-"#;
-
 #[tokio::test]
 async fn round_trips_kps_echo_through_the_test_worker() {
     let echo = kps_server(echo);
-    let guest = guest(&format!("{KPS_ECHO_URL}\n{TEST_WORKER}"));
+    let guest = guest(TEST_WORKER);
     for (via, count) in [("open", "1"), ("dial", "2")] {
         let request = Request::post("http://kps-echo.invalid/")
             .header("x-kps-addr", &echo.addr)

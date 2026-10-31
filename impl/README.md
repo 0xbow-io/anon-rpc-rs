@@ -93,7 +93,7 @@ The following table lists each source file and its role:
 | [`browser-harness/src/worker/worker-runtime.ts`](browser-harness/src/worker/worker-runtime.ts) | Harness code in the Worker: builds `anonRpcWorker` and loads the bundle |
 | [`browser-harness/src/worker/anon-rpc-worker-api.ts`](browser-harness/src/worker/anon-rpc-worker-api.ts) | Worker-side capability proxies |
 | [`passthrough-worker/src/passthrough-worker.ts`](passthrough-worker/src/passthrough-worker.ts) | The minimal §3.2 worker template: pure fetch passthrough, with a copy of the worker-facing types |
-| [`test-worker/src/test-worker.ts`](test-worker/src/test-worker.ts) | End-to-end test worker: passthrough, `kps+echo://` routing, and a persisted call counter |
+| [`test-worker/src/test-worker.ts`](test-worker/src/test-worker.ts) | End-to-end test worker: passthrough, routing over KPS by `x-kps-addr`, and a persisted call counter |
 | [`crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol`](../crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol) | §4 reference specifier contract (owner-updatable, renounceable) |
 | [`crates/anon-rpc-specifier`](../crates/anon-rpc-specifier/) | The `anon-rpc-specifier` command, which publishes a worker onchain: hash, verify resolvers, deploy, and read back |
 
@@ -163,7 +163,7 @@ Among its checks, the end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) a
 - The iframe is null-origin (`sandbox="allow-scripts"`), per §6.
 - A plain `worker.fetch` call passes through the boundary and returns the
   body.
-- A `kps+echo://<addr>` fetch travels over a real KPS stream to the
+- A fetch with an `x-kps-addr: <addr>` header travels over a real KPS stream to the
   in-process echo peer and the bytes round-trip, which proves the bridged
   transport.
 
