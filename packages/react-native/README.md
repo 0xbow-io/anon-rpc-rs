@@ -82,7 +82,11 @@ The package bundles the Swift and Kotlin SDKs prebuilt, so you can build an app 
 pod 'AnonRpc', :path => '../node_modules/@0xbow/anon-rpc-rs-react-native/native/ios'
 ```
 
-On Android, the module adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to every Gradle project of the app.
+On Android, the config plugin adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to the app's `build.gradle`, and the module adds it to every Gradle project of the app once Gradle configures the module. An app without Expo that builds with `--configure-on-demand` adds the following line to the `repositories` block of `allprojects` in `android/build.gradle`:
+
+```groovy
+maven { url "$rootDir/../node_modules/@0xbow/anon-rpc-rs-react-native/native/android" }
+```
 
 ## Quick start
 
