@@ -26,7 +26,7 @@ import {
   SpecifierChainError,
   WorkerHashMismatchError,
 } from "@0xbow/anon-rpc-rs-browser-harness";
-import type { RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
+import type { LogEntry, RpcProvider } from "@0xbow/anon-rpc-rs-browser-harness";
 import {
   PORT_NAME,
   decodePlain,
@@ -50,6 +50,10 @@ type Entry = {
   ready: Promise<void>;
   /** Pending release, armed when the last connection drops. */
   reaper?: ReturnType<typeof setTimeout>;
+  /** Watches the worker while no connection is attached; see detach. */
+  idle?: AbortController;
+  /** Log entries taken while no connection was attached, for the next one. */
+  held: LogEntry[];
 };
 
 export type MountOptions = {
@@ -64,6 +68,8 @@ export type MountOptions = {
 };
 
 const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+/** How many log entries an unattached worker's entry holds, as the harness's own queue does. */
+const HELD_MAX = 1000;
 
 /**
  * Serve `AnonRpcWorker` instances to the extension's service worker.
@@ -141,6 +147,21 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
     // incarnation should find the worker still booted.
     const e = entry;
     const k = key;
+    // Watched meanwhile: a worker that fails leaves the cache, so the next
+    // boot is a real one, and the entries it logs wait for that connection.
+    e.idle = new AbortController();
+    pumpLogs(
+      e.worker,
+      (log) => {
+        if (e.held.push(log) > HELD_MAX) e.held.shift();
+      },
+      e.idle.signal,
+      () => {
+        if (cache.get(k) === e) cache.delete(k);
+        clearTimeout(e.reaper);
+        e.worker.close();
+      },
+    );
     if (idleMs === Infinity) return;
     e.reaper = setTimeout(() => {
       if (e.refs === 0 && cache.get(k) === e) {
@@ -184,6 +205,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         if (hit) {
           clearTimeout(hit.reaper);
           hit.reaper = undefined;
+          hit.idle?.abort();
           hit.refs++;
           entry = hit;
         } else {
@@ -196,7 +218,7 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
             specifierChainId: msg.specifierChainId,
             expectedWorkerHash: pin,
           });
-          entry = { worker, refs: 1, ready: worker.ready };
+          entry = { worker, refs: 1, ready: worker.ready, held: [] };
           cache.set(cacheKey, entry);
           // A worker that never became ready must NOT stay in the cache. Its
           // `ready` is already rejected, so every later request for the same
@@ -219,7 +241,9 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
         // `ready` is otherwise invisible here: evict the worker so the next
         // boot is a real one, and tell this connection, whose `ready` has
         // already resolved.
-        pumpLogs(served.worker, send, gone.signal, (e) => {
+        const sendLog = (log: LogEntry) => send({ t: "log", level: log.level, args: log.args.map(logArg) });
+        for (const log of served.held.splice(0)) sendLog(log);
+        pumpLogs(served.worker, sendLog, gone.signal, (e) => {
           if (closed) return;
           if (cache.get(cacheKey) === served) cache.delete(cacheKey);
           send(failed(e));
@@ -319,25 +343,20 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
 }
 
 /**
- * Drain the worker's §13 log entries out to the service worker, for as long as
- * this connection lasts.
+ * Drain the worker's §13 log entries to `deliver` until `gone` aborts.
  *
  * Without this the service worker's `acceptLog()` would never resolve and the
  * entries would pile up in the offscreen document — a context with no
  * devtools entry of its own, so "the logs go to the console" would mean the
- * logs go nowhere.
+ * logs go nowhere. Each connection runs one, and an entry runs one while no
+ * connection is attached; a reused worker's connections compete for entries.
  *
- * One pump per connection, not per worker: a reused worker gets a second pump
- * when a new service worker attaches, and the two compete for entries. That is
- * acceptable and the alternative is worse — a pump tied to the worker would
- * outlive every connection and swallow entries with nowhere to send them.
- *
- * The stream ending without the connection going is the worker closing or
- * failing; `ended` receives the reason.
+ * The stream ending before `gone` aborts is the worker closing or failing;
+ * `ended` receives the reason.
  */
 function pumpLogs(
   worker: AnonRpcWorker,
-  send: (m: FromOffscreen) => void,
+  deliver: (log: LogEntry) => void,
   gone: AbortSignal,
   ended: (reason: unknown) => void,
 ): void {
@@ -352,7 +371,7 @@ function pumpLogs(
         if (!gone.aborted) ended(e);
         return;
       }
-      send({ t: "log", level: entry.level, args: entry.args.map(logArg) });
+      deliver(entry);
     }
   })();
 }
