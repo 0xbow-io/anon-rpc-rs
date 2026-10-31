@@ -10,7 +10,9 @@ shares the workspace version.
   an error's plain-valued properties, and `RpcError` sets them. The
   anon-rpc crate's sandbox runs this package's plain-value and details
   code.
-- **Added: `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS`.**
+- **Added: `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS`**, with
+  `RelayTooBusy` among the kinds: an exit that ended the stream as
+  hibernating or out of resources, which C tor retries on a new circuit.
 - **Added: `abortReason`, `untilAborted` and `wireReason`**, the abort
   rejections and cancel reasons every harness reports, and `checkAddress`.
   `LogQueue` bounds its entries at 1,000 by default.

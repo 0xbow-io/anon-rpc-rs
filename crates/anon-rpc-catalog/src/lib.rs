@@ -29,10 +29,11 @@ pub const RESERVED_DETAIL_KEYS: [&str; 4] = ["name", "message", "code", "stack"]
 /// `torKind` detail (§8), that mean the circuit's exit did not open the
 /// stream: Arti's `ErrorKind` names. Nothing reached the destination, and a
 /// new `anonOptions.isolationKey` gets a new circuit, where the request may
-/// succeed. A destination that refused the connection
-/// (`RemoteConnectionRefused`) is not among them. The anon-rpc crate holds
-/// this list to Arti's `ErrorKind`.
-pub const TOR_EXIT_FAILURE_KINDS: [&str; 12] = [
+/// succeed. `RelayTooBusy` is an exit that ended the stream as hibernating or
+/// out of resources, which C tor retries on a new circuit. A destination that
+/// refused the connection (`RemoteConnectionRefused`) is not among them. The
+/// anon-rpc crate holds this list to Arti's `ErrorKind`.
+pub const TOR_EXIT_FAILURE_KINDS: [&str; 13] = [
     "RemoteNetworkTimeout",
     "RemoteNetworkFailed",
     "RemoteStreamError",
@@ -45,4 +46,5 @@ pub const TOR_EXIT_FAILURE_KINDS: [&str; 12] = [
     "CircuitCollapse",
     "CircuitRefused",
     "TorNetworkTimeout",
+    "RelayTooBusy",
 ];

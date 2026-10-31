@@ -25,6 +25,11 @@ keep their own changelogs, and specification changes are in the
   `Error::is_tor_exit_failure`) tells an exit that failed to open a stream,
   where a new `isolationKey` gets a new circuit, from a destination that
   refused it.
+- **Changed: `RelayTooBusy` is a Tor exit failure**: an exit that ended
+  the stream as hibernating or out of resources, which C tor retries on a
+  new circuit. A failed fetch's exit-failure `torKind` comes from that
+  attempt's stream failing to open, before any request byte was sent on
+  it.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.
