@@ -337,10 +337,13 @@ async fn response_heads_match_the_shared_cases() {
                 .err()
                 .unwrap_or_else(|| panic!("{status} was accepted"));
             assert_eq!(error.code(), ErrorCode::ProtocolError, "{status}");
-        } else {
-            assert_eq!(u64::from(response.unwrap().status().as_u16()), status);
+            continue;
         }
+        let response = response.unwrap();
+        assert_eq!(u64::from(response.status().as_u16()), status);
         let null_body = case["nullBody"] == true;
+        let body = read_text(response).await;
+        assert_eq!(body.is_empty(), null_body, "{status}: {body:?}");
         let listed = anon_rpc_catalog::wire::NULL_BODY_STATUSES.contains(&(status as u16));
         assert_eq!(listed, null_body, "{status}");
     }

@@ -203,6 +203,11 @@ impl Host {
             } else {
                 *response.body_mut() = Body::from(bytes.unwrap_or_default());
             }
+            // §9.2: no body, as the Fetch standard's `Response` has none for
+            // these. A dropped stream aborts the call, as the browser cancels it.
+            if matches!(response.status().as_u16(), 204 | 205 | 304) {
+                *response.body_mut() = Body::empty();
+            }
             response
         });
         if !streams || response.is_err() {
