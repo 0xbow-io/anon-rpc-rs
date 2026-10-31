@@ -371,7 +371,10 @@ class AnonRpcWorker internal constructor(
         return Started(operation = out[0], requestBody = out[1])
     }
 
-    /** Send [chunks] as the request body [requestBody], then free it. */
+    /**
+     * Send [chunks] as the request body [requestBody], then free it, even when
+     * the worker closed before the upload started.
+     */
     private fun upload(chunks: Flow<ByteArray>, requestBody: Long): Job = uploads.launch {
         try {
             chunks.collect { chunk ->
@@ -380,10 +383,8 @@ class AnonRpcWorker internal constructor(
             Native.requestBodyFinish(requestBody)
         } catch (_: Throwable) {
             // The fetch reports the failure: an unfinished body fails it.
-        } finally {
-            Native.requestBodyFree(requestBody)
         }
-    }
+    }.apply { invokeOnCompletion { Native.requestBodyFree(requestBody) } }
 }
 
 /** Block until the request takes [length] bytes of [data] from [offset]. */
