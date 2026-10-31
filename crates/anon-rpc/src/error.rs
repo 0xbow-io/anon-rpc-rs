@@ -86,7 +86,8 @@ pub struct Error {
 }
 
 impl Error {
-    pub(crate) fn new(code: ErrorCode, message: impl Into<Arc<str>>) -> Self {
+    /// A failure with `code`, as a binding reports one of its own.
+    pub fn new(code: ErrorCode, message: impl Into<Arc<str>>) -> Self {
         Self {
             code,
             message: message.into(),

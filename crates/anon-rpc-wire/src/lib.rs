@@ -7,6 +7,7 @@
 //! `anon-rpc-catalog`, and the tests hold these types to that catalog and
 //! every codec to the shared conformance cases in `conformance/`.
 
+pub mod host;
 mod tagged;
 
 #[cfg(test)]

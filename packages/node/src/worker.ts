@@ -117,7 +117,7 @@ async function upload(body: ReadableStream<Uint8Array>, call: Binding.FetchCall)
     }
   } catch (error) {
     call.abort();
-    reader.cancel(error).catch(() => {});
+    reader.cancel(rpcError(error)).catch(() => {});
   }
 }
 

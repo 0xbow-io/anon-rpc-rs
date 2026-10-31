@@ -7,6 +7,8 @@
 //! handle is an opaque `u64`. Nothing calls back into the caller: a caller
 //! waits for an operation with a blocking call on a dedicated thread.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 mod abi;
 mod error;
 mod handles;

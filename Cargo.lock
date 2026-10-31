@@ -813,9 +813,14 @@ dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
  "base64 0.23.1",
+ "bytes",
+ "futures-util",
  "http",
+ "http-body-util",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

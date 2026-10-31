@@ -118,18 +118,20 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
                 ANON_RPC_BODY_BYTES => (Body::from(input(body, body_len)?.to_vec()), None),
                 ANON_RPC_BODY_STREAM => {
                     require(out_request_body)?;
-                    let (writer, body) = RequestBody::new();
-                    (body, Some(Arc::new(writer)))
+                    let (writer, body) = host::RequestBody::new();
+                    (body, Some(Arc::new(RequestBody(writer))))
                 }
                 _ => return Err(AbiError::unsupported("unknown request body kind").into()),
             };
             let request = json::request(head, request_body)?;
+            let failure = writer.as_ref().map(|writer| writer.0.fetch_failure());
             let operation = Operation::start(async move {
-                let response = worker.fetch(request).await?;
+                let response = worker.fetch(request).await.inspect_err(|error| {
+                    failure.inspect(|failure| failure.set(error));
+                })?;
                 Ok(Done::Response(response))
             });
             if let Some(writer) = writer {
-                writer.attach(operation.clone());
                 out_request_body.write(handles::insert(Object::RequestBody(writer)));
             }
             start(operation, out_operation)

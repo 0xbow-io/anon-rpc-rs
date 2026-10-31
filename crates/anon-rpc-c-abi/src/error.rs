@@ -1,5 +1,3 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use anon_rpc::ErrorCode;
 use anon_rpc_catalog::ERROR_CODES;
 use anon_rpc_wire::{Failure as FailureJson, WireError};
@@ -42,10 +40,6 @@ impl AbiError {
         Self::new(ErrorCode::Unsupported, message)
     }
 
-    pub(crate) fn cancelled() -> Self {
-        Self::new(ErrorCode::Cancelled, "operation cancelled")
-    }
-
     pub(crate) fn json(&self) -> Vec<u8> {
         anon_rpc_wire::render(&FailureJson {
             details: self.details.clone(),
@@ -84,8 +78,4 @@ impl From<AbiError> for Failure {
     }
 }
 
-/// Lock `mutex`, ignoring poison: a panic is reported as `internal-error`
-/// and leaves the guarded state consistent.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(crate) use anon_rpc_wire::host::lock;

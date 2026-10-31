@@ -12,7 +12,7 @@ use anon_rpc::{
     AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, ReplacingOptions, RpcProvider as _,
     WorkerPool, WorkerPoolOptions,
 };
-use anon_rpc_wire::{Starter, WorkerStart};
+use anon_rpc_wire::{Starter, WorkerStart, host};
 use http_body_util::BodyExt as _;
 
 use crate::{
