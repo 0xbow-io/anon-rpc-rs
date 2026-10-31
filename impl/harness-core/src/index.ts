@@ -12,6 +12,7 @@ export {
   normalizeWorkerHash,
   toHex,
   MAX_BUNDLE_BYTES,
+  readCapped,
   SpecifierChainError,
   WorkerHashMismatchError,
   type Specifier,

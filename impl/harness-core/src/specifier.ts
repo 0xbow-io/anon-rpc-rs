@@ -168,17 +168,28 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
 export const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 
 // Read a response body, streaming and counting: past the cap the read is
-// cancelled without buffering the excess. An abort cancels it too, rather than
-// trusting the fetch that produced the body to have wired its signal through.
+// cancelled without buffering the excess.
 async function readBodyCapped(resp: Response, cap: number, signal?: AbortSignal): Promise<Uint8Array> {
   const overflow = () => new Error(`body exceeds the ${cap}-byte bundle cap`);
-  if (!resp.body) {
-    const buf = new Uint8Array(await resp.arrayBuffer());
-    signal?.throwIfAborted();
-    if (buf.byteLength > cap) throw overflow();
-    return buf;
-  }
-  const reader = resp.body.getReader();
+  if (resp.body) return readCapped(resp.body, cap, overflow, signal);
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  signal?.throwIfAborted();
+  if (buf.byteLength > cap) throw overflow();
+  return buf;
+}
+
+/**
+ * `stream` read whole, or `overflow()` once it passes `cap` bytes, cancelling
+ * it without buffering the excess. An abort cancels it too, rather than
+ * trusting whatever produced the stream to have wired its signal through.
+ */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  cap: number,
+  overflow: () => Error,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
   const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
   signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];

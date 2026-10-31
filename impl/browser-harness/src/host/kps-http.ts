@@ -7,7 +7,7 @@
 // fetchBundleOverKps touches the WebRTC client, via dynamic import so this
 // module stays loadable outside a browser.
 
-import { RpcError, untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
+import { RpcError, readCapped, untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
 import { combineSignals } from "./abort.js";
 import type { ResolverKind } from "@0xbow/anon-rpc-rs-harness-core";
 
@@ -104,26 +104,7 @@ export async function decodeBody(
   const decoded = new Blob([body as unknown as BlobPart])
     .stream()
     .pipeThrough(new DS(format));
-  const reader = decoded.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw kpsError("too-large", `decoded body exceeds the ${maxBytes}-byte bundle cap`);
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.byteLength;
-  }
-  return out;
+  return readCapped(decoded, maxBytes, () => kpsError("too-large", `decoded body exceeds the ${maxBytes}-byte bundle cap`));
 }
 
 export type KpsHttpResponse = {
@@ -219,26 +200,9 @@ export async function fetchBundleOverKps(
 
     // Read the whole EOF-delimited response, capped (headers + body; the
     // body cap proper is enforced after parsing).
-    const reader = stream.readable.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
     const headroom = 64 * 1024; // header block allowance on top of the body cap
-    for (;;) {
-      const { value, done } = await untilAborted(reader.read(), signal);
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes + headroom) {
-        await reader.cancel().catch(() => {});
-        throw kpsError("too-large", `response exceeds the ${maxBytes}-byte bundle cap`);
-      }
-      chunks.push(value);
-    }
-    const all = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) {
-      all.set(c, off);
-      off += c.byteLength;
-    }
+    const tooLarge = () => kpsError("too-large", `response exceeds the ${maxBytes}-byte bundle cap`);
+    const all = await readCapped(stream.readable, maxBytes + headroom, tooLarge, signal);
 
     const resp = parseKpsHttpResponse(all);
     // §4.2: any status other than 200 fails this resolver; redirects are
