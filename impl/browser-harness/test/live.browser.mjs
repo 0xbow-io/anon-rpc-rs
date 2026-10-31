@@ -152,6 +152,7 @@ for (const browserName of BROWSERS) {
               const first = await egress("live-a");
               out.keyed = [first, await egress("live-b")];
               if (out.keyed[1] === first) out.keyed.push(await egress("live-c"));
+              out.reused = await egress("live-a");
               out.emptyKey = await worker.fetch(ECHO, { anonOptions: { isolationKey: "" } }).then(
                 () => "answered",
                 (e) => `${e.name}: ${e.message}`,
@@ -161,6 +162,8 @@ for (const browserName of BROWSERS) {
                 () => ({ answered: true }),
                 (e) => ({ code: e.code, torKind: e.torKind }),
               );
+              // The application's remedy: the same call under a new key gets a new circuit.
+              out.rotated = await egress("live-blackhole~1").catch((e) => `${e.name}: ${e.message}`);
             }
           } catch (e) {
             out.error = `${e.name}: ${e.message}`;
@@ -187,6 +190,7 @@ for (const browserName of BROWSERS) {
         else bad("the echo service saw this machine's own address");
         if (result.keyed) {
           const [first, ...others] = result.keyed;
+          console.log(`  exits by key: ${result.keyed.join(", ")}; live-a again: ${result.reused}`);
           if (others.some((ip) => ip !== first)) ok(`calls under two isolation keys left from different exits (${result.keyed.length} keys)`);
           else bad(`every isolation key left from ${first}`);
           if (result.emptyKey !== "answered") ok(`an empty isolation key fails the call (${result.emptyKey})`);
@@ -194,6 +198,8 @@ for (const browserName of BROWSERS) {
           if (typeof result.exitFailure.torKind === "string") {
             ok(`a call the exit could not connect carries torKind to the host (${result.exitFailure.code}, ${result.exitFailure.torKind})`);
           } else bad(`an exit failure reached the host without torKind: ${JSON.stringify(result.exitFailure)}`);
+          if (/^\d/.test(result.rotated)) ok(`after the exit failure, a new key answered (${result.rotated})`);
+          else bad(`a new key after the exit failure: ${result.rotated}`);
         }
       }
       if (result.framesAfterClose === 0) ok("close() removed the iframe");
