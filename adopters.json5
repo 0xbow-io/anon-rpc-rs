@@ -34,7 +34,7 @@
       exampleConfig: {
         gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
       },
-      exampleConfigNote: "Demonstration gateway only: limited capacity, and it may disappear at any time; run your own for anything real. Browsers cannot open the raw TCP that Tor uses, so gateways act as blind KPS relays into the Tor network.",
+      exampleConfigNote: "Demonstration gateway only: limited capacity, and it may disappear at any time; run your own for anything real. Browsers cannot open the raw TCP that Tor uses, so gateways relay KPS streams into the Tor network. A gateway is blind to content only: it sees the client's IP address, its Tor guards and its traffic timing, and can refuse to reach a relay.",
     },
     {
       id: "nym",

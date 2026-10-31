@@ -123,7 +123,11 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
-A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request.
+A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
+
+`fetch` sets no deadline once the stream to the destination is open: a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the wait for the response head; to bound reading the body as well, put the call and the read under your own timeout, which drops their future.
+
+On the web, tor-js reaches Tor through a KPS gateway. A gateway is blind to content only: it sees the client's IP address, its Tor guards, and its traffic timing, and it can refuse to reach a relay.
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
@@ -142,7 +146,7 @@ let response = worker.fetch(request).await?;
 
 ## Replacing workers and pools
 
-A worker keeps the route it picks when it starts, and that route can stop carrying traffic without the worker failing. `AnonRpcWorker::replacing` starts a worker with your function at the first call and starts another when the route stops carrying calls, by the rule of the specification's §5.1. `WorkerPool` runs one such worker per isolation group, under a budget of live workers (§5.2):
+A worker's route can stop carrying traffic without the worker failing. `AnonRpcWorker::replacing` starts a worker with your function at the first call and starts another when the route stops carrying calls, by the rule of the specification's §5.1. `WorkerPool` runs one such worker per isolation group, under a budget of live workers (§5.2):
 
 ```rust,no_run
 # #[cfg(feature = "tor")]

@@ -169,8 +169,8 @@ fails `ready` with a `TypeError` (code `unsupported`) before anything is read.
 
 ### Replace a worker whose route fails
 
-A worker keeps the route it picks when it starts, and that route can carry
-nothing. In 79 fresh Nym boots on desktop Chromium and Android Chrome, 7 drew
+A worker's route can carry nothing without the worker failing. In 79 fresh
+Nym boots on desktop Chromium and Android Chrome, 7 drew
 an exit that accepted connections and then failed every call, and the worker
 never reported itself failed. `ReplacingWorker` is a `fetch` that starts a
 worker on first use and starts another when the worker in use stops answering:

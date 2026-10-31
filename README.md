@@ -2,7 +2,16 @@
 
 [![ci](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml)
 
-anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork keeps the specification and the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
+anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork extends the specification, keeps the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
+
+The [specification](SPEC.md) adds these to upstream's:
+
+- `WorkerInit.expectedWorkerHash` (§5): a host can require the bundle hash it has reviewed.
+- `ReplacingWorker` (§5.1): a `fetch` that replaces its worker when the worker's route stops carrying calls, by a route-health rule judged per isolation key, under which a keyed Tor exit failure counts for nothing.
+- `WorkerPool` (§5.2): one replacing worker per isolation group, under a budget of live workers.
+- Details of a failed call (§8): the worker error's plain-valued properties, such as tor-js's `torKind`, reach the host.
+- Forwarded entries (§9.1): a harness never logs them, a host API without `init` takes them as a map, and replacing workers and pools pass them on.
+- A security note that `anonOptions.isolationKey` states an intent, not a guarantee (§14), and the rationale for per-call options (Appendix A).
 
 ## Packages
 
