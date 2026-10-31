@@ -609,4 +609,61 @@ class WorkerHostTest {
 
         val PASSTHROUGH_HASH: String = workerHash("passthrough-worker.js")
     }
+
+    @Test
+    fun anOkHttpCallStreamsItsResponseThroughTheWorker() {
+        val rest = CountDownLatch(1)
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 201 Created\r\nx-a: 1\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n")
+            rest.fired()
+            socket.write("4\r\nrest\r\n0\r\n\r\n")
+        }.use { server ->
+            val request = okhttp3.Request.Builder().url(server.url()).build()
+            worker(streaming).okHttpClient().newCall(request).execute().use { response ->
+                assertEquals(201, response.code)
+                assertEquals("1", response.header("x-a"))
+                val source = response.body!!.source()
+                assertEquals("first", source.readUtf8(5))
+                rest.countDown()
+                assertEquals("rest", source.readUtf8())
+            }
+        }
+    }
+
+    @Test
+    fun cancellingAnOkHttpCallCancelsItsFetch() {
+        LocalServer { socket ->
+            socket.readHead()
+            socket.awaitClose()
+        }.use { server ->
+            val call = worker(streaming).okHttpClient().newCall(okhttp3.Request.Builder().url(server.url()).build())
+            thread {
+                Thread.sleep(100)
+                call.cancel()
+            }
+            try {
+                call.execute()
+                fail("the call was not cancelled")
+            } catch (error: AnonRpcException) {
+                assertEquals(ErrorCode.CANCELLED, error.code)
+            }
+        }
+    }
+
+    @Test
+    fun closingAnOkHttpResponseEndsItsTransfer() {
+        val closed = CountDownLatch(1)
+        LocalServer { socket ->
+            chunkedFirst(socket)
+            socket.awaitClose()
+            closed.countDown()
+        }.use { server ->
+            val response = worker(streaming).okHttpClient()
+                .newCall(okhttp3.Request.Builder().url(server.url()).build()).execute()
+            assertEquals("first", response.body!!.source().readUtf8(5))
+            response.close()
+            assertTrue("the transfer ends", closed.fired())
+        }
+    }
 }
