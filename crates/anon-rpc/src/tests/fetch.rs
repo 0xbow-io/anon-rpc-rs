@@ -393,6 +393,31 @@ async fn resends_a_request_its_pooled_connection_hands_back_unsent_once_on_a_new
 }
 
 #[tokio::test]
+async fn drops_a_connection_idle_for_15_seconds() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let worker = Fake::ready().worker();
+    let fetch = || async {
+        let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+        assert_eq!(read_text(response).await, "ok");
+        // The connection returns to the pool in the background.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    fetch().await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(14)).await;
+    tokio::time::resume();
+    fetch().await;
+    assert_eq!(server.connections(), 1);
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(15)).await;
+    tokio::time::resume();
+    fetch().await;
+    assert_eq!(server.connections(), 2);
+}
+
+#[tokio::test]
 async fn serves_fetch_as_a_tower_service() {
     use tower_service::Service as _;
 

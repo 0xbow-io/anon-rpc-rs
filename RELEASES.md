@@ -42,6 +42,8 @@ keep their own changelogs, and specification changes are in the
   hyper hands it back unsent**, on a new connection, once. A request that
   went out on a connection that then closed fails with `network-error`;
   it was sent again, so a server could receive it twice.
+- **Changed: a connection idle for 15 seconds is dropped, not reused**, as
+  ureq, Arti's HTTP client, drops one.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

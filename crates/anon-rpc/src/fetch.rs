@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     error::Error as _,
     sync::{Arc, LazyLock, Mutex},
+    time::Duration,
 };
 
 use http::{
@@ -14,6 +15,7 @@ use http::{
 use hyper::{body::Incoming, client::conn::http1::SendRequest};
 use hyper_util::rt::TokioIo;
 use rustls::{ClientConfig, RootCertStore, client::Resumption, pki_types::ServerName};
+use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 use url::{Position, Url};
 
@@ -78,10 +80,20 @@ pub struct ResponseUrl(pub Uri);
 /// The most redirects one fetch follows.
 const MAX_REDIRECTS: usize = 20;
 
+/// How long a connection may stay idle before the pool drops it: ureq's
+/// `max_idle_age`, which `arti-ureq` uses.
+const MAX_IDLE_AGE: Duration = Duration::from_secs(15);
+
 /// Idle HTTP connections of one worker, by origin.
 #[derive(Default)]
 pub(crate) struct Pool {
-    idle: Arc<Mutex<HashMap<Origin, Vec<SendRequest<Body>>>>>,
+    idle: Arc<Mutex<HashMap<Origin, Vec<Idle>>>>,
+}
+
+/// A connection that can carry another request, since `since`.
+struct Idle {
+    sender: SendRequest<Body>,
+    since: Instant,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -201,9 +213,10 @@ impl Pool {
     fn checkout(&self, origin: &Origin) -> Option<SendRequest<Body>> {
         let mut idle = self.idle.lock().expect("pool lock");
         let senders = idle.get_mut(origin)?;
-        while let Some(sender) = senders.pop() {
-            if sender.is_ready() {
-                return Some(sender);
+        senders.retain(|idle| idle.since.elapsed() < MAX_IDLE_AGE);
+        while let Some(idle) = senders.pop() {
+            if idle.sender.is_ready() {
+                return Some(idle.sender);
             }
         }
         None
@@ -396,7 +409,10 @@ async fn send(
                 .expect("pool lock")
                 .entry(origin)
                 .or_default()
-                .push(sender);
+                .push(Idle {
+                    sender,
+                    since: Instant::now(),
+                });
         }
     });
     Ok(response)
