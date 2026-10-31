@@ -78,7 +78,7 @@ The worker reads a `URLRequest` as follows:
 - `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
 - An `httpBodyStream` is read once, as it is sent, so it cannot be sent again. A redirect other than 303 then fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
 - Redirects follow the Fetch standard. To change the default, `.follow`, pass `redirect: .manual` or `.error`.
-- `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
 The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
 
@@ -101,12 +101,7 @@ A worker keeps the route it picks when it starts, and a route can stop carrying 
 - `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` describes (`.tor`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start:maxWorkers:spare:idleClose:callTimeout:readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
-Deadlines are in seconds. A worker is replaced at a failed or timed-out call when both of the following hold:
-
-- The call's route, its `anonOptions.isolationKey` or the one route of calls without a key, has had at least one failed or timed-out call since the worker started, if the worker has never answered, or at least two since the route's last answer, if it has.
-- Either no call on that route to another host is still waiting, or the call timed out with no call on that route answering meanwhile.
-
-Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+Deadlines are in seconds. Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
 ## Errors, logs, and directories
 

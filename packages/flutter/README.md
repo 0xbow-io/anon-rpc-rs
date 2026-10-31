@@ -76,7 +76,7 @@ The address in this example is the passthrough worker, which fulfills calls with
 
 `fetch(AnonRpcRequest, {abortTrigger})` completes when the response headers arrive, with an `AnonRpcResponse`. Its `body` is a `Stream<List<int>>` of chunks as they arrive, and its `url` is the final URL after redirects. Canceling the body's subscription cancels the transfer, and so does `abortTrigger` completing. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
-A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it. A redirect other than 303 cannot resend a stream and fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; to change the default, set `redirect` to `Redirect.manual` or `Redirect.error`. `fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, and calls with different keys never share a circuit or a connection.
+A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it. A redirect other than 303 cannot resend a stream and fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; to change the default, set `redirect` to `Redirect.manual` or `Redirect.error`. `fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
 `worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). Closing it leaves the worker open.
 
@@ -98,12 +98,7 @@ A worker keeps the route it picks when it starts, and a route can stop carrying 
 - `AnonRpcWorker.replacing(start, callTimeout:, readyTimeout:)` starts a worker as an `AnonRpcWorkerStart` describes (`.tor`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers:, spare:, idleClose:, callTimeout:, readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
-A worker is replaced at a failed or timed-out call when both of the following hold:
-
-- The call's route, its `anonOptions.isolationKey` or the one route of calls without a key, has had at least one failed or timed-out call since the worker started, if the worker has never answered, or at least two since the route's last answer, if it has.
-- Either no call on that route to another host is still waiting, or the call timed out with no call on that route answering meanwhile.
-
-Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
 ## Errors, logs, and directories
 
