@@ -741,9 +741,9 @@ const PARAMS: Field = Field {
     presence: Presence::Required,
 };
 
-/// The Fetch standard's null body statuses: a response with one of them
-/// has no body.
-pub const NULL_BODY_STATUSES: &[u16] = &[101, 103, 204, 205, 304];
+/// The Fetch standard's null body statuses from 200 on, the least status a
+/// response can have: a response with one of them has no body.
+pub const NULL_BODY_STATUSES: &[u16] = &[204, 205, 304];
 
 /// The named type `name`.
 pub fn def(name: &str) -> Option<&'static Def> {

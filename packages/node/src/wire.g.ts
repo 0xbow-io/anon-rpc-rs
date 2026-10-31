@@ -36,7 +36,7 @@ export function unsupported(message: string): RpcError {
 }
 
 /** The Fetch standard's null body statuses: a response with one of them has no body. */
-export const NULL_BODY_STATUSES: readonly number[] = [101, 103, 204, 205, 304];
+export const NULL_BODY_STATUSES: readonly number[] = [204, 205, 304];
 
 /** The redirect mode of a request, as in the Fetch standard. */
 export type Redirect = "follow" | "manual" | "error";

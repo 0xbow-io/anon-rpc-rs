@@ -307,6 +307,46 @@ async fn a_pool_group_passes_forwarded_entries_to_its_worker() {
     assert_eq!(text, "account-1");
 }
 
+const RESPONSE_HEAD: &str = include_str!("../fixtures/response-head.json");
+
+/// The shared cases of §9.2 response heads, which the browser harness runs
+/// too.
+#[tokio::test]
+async fn response_heads_match_the_shared_cases() {
+    let fixture: serde_json::Value = serde_json::from_str(RESPONSE_HEAD).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    let guest = guest(
+        r#"
+(async () => {
+  anonRpcWorker.signalReady();
+  for (;;) {
+    const call = await anonRpcWorker.acceptCall();
+    call.respond({ status: Number(call.url.split("/").pop()), headers: [], body: "x" });
+  }
+})();
+"#,
+    );
+    let worker = &guest.worker;
+    promptly(worker.ready()).await.unwrap();
+    for case in cases {
+        let status = case["status"].as_u64().unwrap();
+        let response = promptly(worker.fetch(get(&format!("http://x.invalid/{status}")))).await;
+        if case["refused"] == true {
+            let error = response
+                .err()
+                .unwrap_or_else(|| panic!("{status} was accepted"));
+            assert_eq!(error.code(), ErrorCode::ProtocolError, "{status}");
+        } else {
+            assert_eq!(u64::from(response.unwrap().status().as_u16()), status);
+        }
+        let null_body = case["nullBody"] == true;
+        let listed = anon_rpc_catalog::wire::NULL_BODY_STATUSES.contains(&(status as u16));
+        assert_eq!(listed, null_body, "{status}");
+    }
+    eprintln!("response-head.json: {} cases", cases.len());
+}
+
 const ERROR_DETAILS: &str = include_str!("../fixtures/error-details.json");
 
 /// A plain value in harness-core's WirePlain form, as the fixture writes it.
