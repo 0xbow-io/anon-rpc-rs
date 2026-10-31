@@ -25,6 +25,8 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// the worker each belongs to.
     private var providerRequests: [Int: (workerId: Int, continuation: CheckedContinuation<Data, Never>)] = [:]
     private var nextRequest = 1
+    /// Whether JavaScript has gone, after which no provider request waits for it.
+    private var invalidated = false
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -215,6 +217,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Close every worker and pool, as when JavaScript reloads.
     @objc public func invalidate() {
         let (closing, closingPools) = locked {
+            invalidated = true
             defer {
                 workers.removeAll()
                 logged.removeAll()
@@ -246,10 +249,15 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Ask JavaScript, and wait for its `ProviderResponse` JSON.
     fileprivate func request(workerId: Int, method: String, params: Data) async -> Data {
         await withCheckedContinuation { continuation in
-            let requestId = locked {
+            let requestId: Int? = locked {
+                if invalidated { return nil }
                 defer { nextRequest += 1 }
                 providerRequests[nextRequest] = (workerId, continuation)
                 return nextRequest
+            }
+            guard let requestId else {
+                continuation.resume(returning: Self.closedResponse)
+                return
             }
             guard let emit = emitProviderRequest else {
                 _ = locked { providerRequests.removeValue(forKey: requestId) }

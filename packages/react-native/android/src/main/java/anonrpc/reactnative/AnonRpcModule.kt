@@ -276,15 +276,18 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
             val requestId = nextRequest.getAndIncrement()
             val response = CompletableFuture<String>()
             providerRequests[requestId] = workerId to response
-            if (invalidated) providerRequests.remove(requestId)?.second?.complete(CLOSED_RESPONSE)
-            emitProviderRequest(
-                Arguments.createMap().apply {
-                    putInt("workerId", workerId)
-                    putInt("requestId", requestId)
-                    putString("method", method)
-                    putString("params", params)
-                },
-            )
+            if (invalidated) {
+                providerRequests.remove(requestId)?.second?.complete(CLOSED_RESPONSE)
+            } else {
+                emitProviderRequest(
+                    Arguments.createMap().apply {
+                        putInt("workerId", workerId)
+                        putInt("requestId", requestId)
+                        putString("method", method)
+                        putString("params", params)
+                    },
+                )
+            }
             return response.get()
         }
     }
