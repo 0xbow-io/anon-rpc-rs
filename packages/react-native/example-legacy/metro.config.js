@@ -11,6 +11,7 @@ const foreignModules = ["packages/react-native/node_modules", "packages/react-na
 
 config.watchFolders = [path.join(repository, "packages/react-native"), path.join(repository, "impl")];
 config.resolver.nodeModulesPaths = [path.join(__dirname, "node_modules")];
+config.resolver.extraNodeModules = { "@0xbow/anon-rpc-rs-react-native": path.join(repository, "packages/react-native") };
 config.resolver.blockList = foreignModules.map((dir) => new RegExp(`^${escape(path.join(repository, dir))}/.*`));
 
 module.exports = config;

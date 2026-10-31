@@ -9,6 +9,7 @@ const packageModules = path.join(repository, "packages/react-native/node_modules
 
 config.watchFolders = [path.join(repository, "packages/react-native"), path.join(repository, "impl")];
 config.resolver.nodeModulesPaths = [path.join(__dirname, "node_modules")];
+config.resolver.extraNodeModules = { "@0xbow/anon-rpc-rs-react-native": path.join(repository, "packages/react-native") };
 config.resolver.blockList = [new RegExp(`^${packageModules.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}/.*`)];
 
 module.exports = config;

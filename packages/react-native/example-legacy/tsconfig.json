@@ -1,4 +1,7 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "strict": true }
+  "compilerOptions": {
+    "strict": true,
+    "paths": { "@0xbow/anon-rpc-rs-react-native": [".."] }
+  }
 }
