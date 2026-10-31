@@ -208,6 +208,19 @@ for (const { id } of cases) {
     else bad(`mainnet call answered ${r.carriedChainId}`);
     if (r.egress && r.egress !== direct) ok("the echo service saw a different address than a direct request");
     else bad("the echo service saw this machine's own address");
+    if (r.keyed) {
+      const [first, ...others] = r.keyed;
+      console.log(`  exits by key: ${r.keyed.join(", ")}; live-a again: ${r.reused}`);
+      if (others.some((ip) => ip !== first)) ok(`calls under two isolation keys left from different exits (${r.keyed.length} keys)`);
+      else bad(`every isolation key left from ${first}`);
+      if (r.emptyKey !== "answered") ok(`an empty isolation key fails the call (${r.emptyKey})`);
+      else bad("a call with an empty isolation key was answered");
+      if (typeof r.exitFailure?.torKind === "string") {
+        ok(`a call the exit could not connect carries torKind to the host (${r.exitFailure.code}, ${r.exitFailure.torKind})`);
+      } else bad(`an exit failure reached the host without torKind: ${JSON.stringify(r.exitFailure)}`);
+      if (/^\d/.test(r.rotated)) ok(`after the exit failure, a new key answered (${r.rotated})`);
+      else bad(`a new key after the exit failure: ${r.rotated}`);
+    }
   }
   if (r.framesAfterClose === 0) ok("close() removed the iframe");
   else bad(`${r.framesAfterClose} iframe(s) left after close()`);
