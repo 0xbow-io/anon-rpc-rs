@@ -236,7 +236,7 @@
       // keys (the host never forwards a modeled one). Spread defines rather
       // than assigns, so a forwarded "__proto__" stays an own key.
       const { forwarded, ...modeled } = accepted.requestInit || {};
-      const requestInit = { ...(forwarded ? decodePlain(forwarded) : {}), ...modeled, signal: ac.signal };
+      const requestInit = { ...(forwarded ? plain.decodePlain(forwarded) : {}), ...modeled, signal: ac.signal };
       if (accepted.body === "stream") requestInit.body = hostStream("call.read", { id: accepted.id });
       else if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
 
@@ -287,29 +287,15 @@
     },
   };
 
-  // The properties a failed call's details never set on an error, since the
-  // error has them; `generate --check` holds this list to the catalog's.
-  const RESERVED_DETAIL_KEYS = new Set(["name", "message", "code", "stack"]);
-
-  // A failed call's error for the host (§8): its name, message and string
-  // code, and as details every other own enumerable property whose value is
-  // plain (§9.4). A property that is not plain is left out.
+  // A failed call's error for the host: its name, message and string code,
+  // and its details (§8), as harness-core's detailsOf takes them.
   function errToWire(e) {
     const wire =
       e instanceof Error
         ? { name: e.name, message: e.message, code: typeof e.code === "string" ? e.code : undefined }
         : { name: "Error", message: String(e) };
-    if (e === null || typeof e !== "object") return wire;
-    const details = ["o"];
-    for (const key of Object.keys(e)) {
-      if (RESERVED_DETAIL_KEYS.has(key)) continue;
-      try {
-        details.push(key, encodePlain(e[key]));
-      } catch {
-        // Not plain, or a getter that threw: diagnostics, so leave it out.
-      }
-    }
-    if (details.length > 1) wire.details = details;
+    const details = plain.detailsOf(e);
+    if (details) wire.details = plain.encodePlain(details);
     return wire;
   }
 

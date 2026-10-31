@@ -122,6 +122,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     }
     outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
     outputs.extend(built);
+    outputs.push((fixtures::PRELUDE_PLAIN, fixtures::prelude_plain(root)?));
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();

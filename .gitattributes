@@ -30,5 +30,6 @@ packages/react-native/src/start.ts linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/manifest.json linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/passthrough-worker.js linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/test-worker.js linguist-generated=true
+crates/anon-rpc/src/host/sandbox/prelude/05-plain.g.js linguist-generated=true
 crates/anon-rpc-specifier/contract/artifacts/WorkerSpecifier.json linguist-generated=true
 THIRD-PARTY-LICENSES.md linguist-generated=true

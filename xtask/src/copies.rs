@@ -105,21 +105,14 @@ const MODELED_KEYS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The lists of the properties a failed call's details never set (§8): the
-/// one every JavaScript host copies and the sandbox prelude's, each held to
+/// The list of the properties a failed call's details never set (§8), which
+/// every JavaScript host and the sandbox prelude share, held to
 /// `anon_rpc_catalog::RESERVED_DETAIL_KEYS`.
-const RESERVED_KEYS: &[(&str, &str, &str)] = &[
-    (
-        PLAIN_VALUES,
-        "export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set([",
-        "]);",
-    ),
-    (
-        "crates/anon-rpc/src/host/sandbox/prelude/60-capabilities.js",
-        "const RESERVED_DETAIL_KEYS = new Set([",
-        "]);",
-    ),
-];
+const RESERVED_KEYS: &[(&str, &str, &str)] = &[(
+    PLAIN_VALUES,
+    "export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set([",
+    "]);",
+)];
 
 /// Check that every harness turns the same details into properties.
 pub fn check_reserved_keys(root: &Path) -> Result<(), String> {

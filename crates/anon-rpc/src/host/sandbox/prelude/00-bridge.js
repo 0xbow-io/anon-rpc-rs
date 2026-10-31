@@ -52,89 +52,11 @@
 
   /* --- §9.4 plain values ------------------------------------------------- */
 
-  // The inverse of harness-core's encodePlain (its plain-value.ts defines the
-  // format; a change there is a change here, and in calls.rs `plain_json`):
-  // forwarded fetch-init entries arrive tagged, because JSON alone would lose
-  // undefined, NaN, ±Infinity, -0 and bytes. Keys are defined, not assigned,
-  // so a "__proto__" key stays an own property.
-  function decodePlain(w) {
-    if (!Array.isArray(w)) return w;
-    switch (w[0]) {
-      case "u":
-        return undefined;
-      case "n":
-        return Number(w[1]); // "-0" parses to -0
-      case "b":
-        return fromHex(w[1]);
-      case "ab":
-        return fromHex(w[1]).buffer;
-      case "a":
-        return w.slice(1).map(decodePlain);
-      case "o": {
-        const out = {};
-        for (let i = 1; i < w.length; i += 2) {
-          Object.defineProperty(out, w[i], {
-            value: decodePlain(w[i + 1]),
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          });
-        }
-        return out;
-      }
-    }
-    throw new TypeError("malformed plain value from host");
-  }
-
-  function fromHex(hex) {
-    const out = new Uint8Array(hex.length >> 1);
-    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-    return out;
-  }
-
-  // decodePlain's inverse, for values the guest hands the host (a failed
-  // call's details, §8), and calls.rs `plain_value` reads it. A value that is
-  // not plain (§9.4) throws a TypeError.
-  function encodePlain(v, seen = new Set()) {
-    switch (typeof v) {
-      case "undefined":
-        return ["u"];
-      case "number":
-        if (Number.isNaN(v)) return ["n", "NaN"];
-        if (v === Infinity) return ["n", "Infinity"];
-        if (v === -Infinity) return ["n", "-Infinity"];
-        if (Object.is(v, -0)) return ["n", "-0"];
-        return v;
-      case "boolean":
-      case "string":
-        return v;
-      case "object":
-        break;
-      default:
-        throw new TypeError("not a plain value");
-    }
-    if (v === null) return null;
-    const proto = Object.getPrototypeOf(v);
-    if (proto === Uint8Array.prototype) return ["b", toHex(v)];
-    if (proto === ArrayBuffer.prototype) return ["ab", toHex(new Uint8Array(v))];
-    if (seen.has(v)) throw new TypeError("a cyclic value is not plain");
-    seen.add(v);
-    try {
-      if (Array.isArray(v)) return ["a", ...Array.from(v, (x) => encodePlain(x, seen))];
-      if (proto !== Object.prototype && proto !== null) throw new TypeError("not a plain value");
-      const out = ["o"];
-      for (const key of Object.keys(v)) out.push(key, encodePlain(v[key], seen));
-      return out;
-    } finally {
-      seen.delete(v);
-    }
-  }
-
-  function toHex(bytes) {
-    let hex = "";
-    for (const b of bytes) hex += (b < 16 ? "0" : "") + b.toString(16);
-    return hex;
-  }
+  // `plain`, from 05-plain.g.js: harness-core's own encodePlain, decodePlain
+  // and detailsOf, so the guest and every JavaScript harness share one
+  // implementation. Forwarded fetch-init entries arrive tagged, because JSON
+  // alone would lose undefined, NaN, ±Infinity, -0 and bytes, and a failed
+  // call's details (§8) leave the same way.
 
   /* --- errors ------------------------------------------------------------ */
 
