@@ -7,6 +7,7 @@ mod contract;
 mod copies;
 mod error_code;
 mod ffi;
+mod ffigen;
 mod fixtures;
 mod jni;
 mod notices;
@@ -43,7 +44,7 @@ fn main() -> ExitCode {
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
-    let bindings = ffi::dart_bindings(root, &header)?;
+    let bindings = ffigen::bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
