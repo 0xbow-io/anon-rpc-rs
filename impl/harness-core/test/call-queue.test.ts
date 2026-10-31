@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CallQueue } from "../src/call-queue.js";
+import { abortReason, untilAborted } from "../src/abort.js";
 
 test("delivers queued items in FIFO order", async () => {
   const q = new CallQueue<number>();
@@ -82,4 +83,17 @@ test("rejectAll clears queued items", async () => {
   const timer = setTimeout(() => ac.abort(), 20);
   await assert.rejects(q.take(ac.signal), (e: Error) => e.name === "AbortError");
   clearTimeout(timer);
+});
+
+test("an abort rejects with the signal's reason, whatever it is, or an AbortError for none", async () => {
+  for (const reason of [null, 0, "why", { code: "timeout" }]) {
+    const ac = new AbortController();
+    const taking = new CallQueue<number>().take(ac.signal);
+    ac.abort(reason);
+    await assert.rejects(taking, (e) => e === reason);
+  }
+  // React Native's AbortSignal gives no reason.
+  const silent = { aborted: true, reason: undefined, addEventListener() {}, removeEventListener() {} } as unknown as AbortSignal;
+  assert.equal((abortReason(silent) as Error).name, "AbortError");
+  await assert.rejects(untilAborted(new Promise(() => {}), silent), { name: "AbortError" });
 });

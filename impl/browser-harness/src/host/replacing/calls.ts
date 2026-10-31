@@ -59,27 +59,6 @@ export function closedError(): RpcError {
   return new RpcError({ name: "Error", message: "worker closed", code: "closed" });
 }
 
-// The value, or the signal's reason as soon as it aborts, as AnonRpcWorker.fetch
-// rejects: a call stops waiting for a worker or a response that other calls
-// share. An AbortError stands in where the platform gives no reason (React
-// Native's AbortController).
-export function untilAborted<T>(value: Promise<T>, signal?: AbortSignal | null): Promise<T> {
-  if (!signal) return value;
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason === undefined ? abortError() : signal.reason);
-    signal.addEventListener("abort", onAbort);
-    // Settling after an abort is a no-op, and handles a rejection nothing else awaits.
-    value.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-    if (signal.aborted) onAbort();
-  });
-}
-
-function abortError(): Error {
-  const error = new Error("The operation was aborted.");
-  error.name = "AbortError";
-  return error;
-}
-
 // The authority of an absolute URL, without its userinfo: what calls to one
 // endpoint share; the whole URL when it has none, as the crate's host_of
 // takes it. Parsed by hand, since React Native's URL lacks `host`.

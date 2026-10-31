@@ -21,30 +21,21 @@
     return seq;
   }
 
-  /** A §12 reason the host can carry on the wire. */
-  const reasonOf = (r) =>
-    r && typeof r === "object"
-      ? {
-          code: typeof r.code === "string" ? r.code : undefined,
-          message: typeof r.message === "string" ? r.message : undefined,
-        }
-      : undefined;
-
   function makeStream(stream) {
     const done = () => {};
     return {
       readable: hostStream("kps.read", { stream }, (reason) =>
-        askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
+        askValue("kps.cancelRead", { stream, reason: plain.wireReason(reason) }).then(done),
       ),
       writable: new WritableStream({
         write: (chunk) => ask("kps.write", { stream }, exact(toBytes(chunk))).then(done),
         close: () => askValue("kps.closeWrite", { stream }).then(done),
-        abort: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
+        abort: (reason) => askValue("kps.resetWrite", { stream, reason: plain.wireReason(reason) }).then(done),
       }),
       closeWrite: () => askValue("kps.closeWrite", { stream }).then(done),
-      cancelRead: (reason) => askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
-      resetWrite: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
-      close: (reason) => askValue("kps.closeStream", { stream, reason: reasonOf(reason) }).then(done),
+      cancelRead: (reason) => askValue("kps.cancelRead", { stream, reason: plain.wireReason(reason) }).then(done),
+      resetWrite: (reason) => askValue("kps.resetWrite", { stream, reason: plain.wireReason(reason) }).then(done),
+      close: (reason) => askValue("kps.closeStream", { stream, reason: plain.wireReason(reason) }).then(done),
       closed: askValue("kps.streamClosed", { stream }),
     };
   }
@@ -69,7 +60,7 @@
         return (await ask("kps.receive", { conn, seq })).bytes || new Uint8Array(0);
       },
       async close(reason) {
-        await askValue("kps.close", { conn, reason: reasonOf(reason) });
+        await askValue("kps.close", { conn, reason: plain.wireReason(reason) });
       },
       closed: askValue("kps.closed", { conn }),
     };

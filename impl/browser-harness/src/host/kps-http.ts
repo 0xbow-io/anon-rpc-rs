@@ -7,7 +7,8 @@
 // fetchBundleOverKps touches the WebRTC client, via dynamic import so this
 // module stays loadable outside a browser.
 
-import { combineSignals, untilAborted } from "./abort.js";
+import { untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
+import { combineSignals } from "./abort.js";
 import type { ResolverKind } from "@0xbow/anon-rpc-rs-harness-core";
 
 const enc = new TextEncoder();

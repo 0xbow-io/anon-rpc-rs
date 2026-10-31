@@ -1,5 +1,6 @@
 // The platform-neutral parts of an anon-rpc harness: everything a harness
 // needs that is about the specification rather than about where it runs.
+export { abortReason, untilAborted, wireReason } from "./abort.js";
 export { CallQueue } from "./call-queue.js";
 export { LogQueue } from "./log-queue.js";
 export {

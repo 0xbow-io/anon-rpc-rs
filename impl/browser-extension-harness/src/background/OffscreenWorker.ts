@@ -35,11 +35,14 @@ import {
 } from "../wire.js";
 import { ASSET_PATH, assertAssetPresent } from "./assets.js";
 import { resolveIframeUrl } from "../iframe-url.js";
-import { LogQueue, RpcError, SpecifierChainError, WorkerHashMismatchError } from "@0xbow/anon-rpc-rs-harness-core";
+import {
+  LogQueue,
+  RpcError,
+  SpecifierChainError,
+  WorkerHashMismatchError,
+  abortReason,
+} from "@0xbow/anon-rpc-rs-harness-core";
 import { BodyStreams } from "../body-stream.js";
-
-/** §13.1 retention bound; see the browser harness for the sizing note. */
-const LOG_RETENTION = 1000;
 
 /**
  * Default packaged paths — inside the version-stamped directory the install
@@ -108,7 +111,7 @@ export class OffscreenWorker {
   #outbox: ToOffscreen[] = [];
   // §13.1: entries forwarded from the offscreen document, where the harness
   // that produced them actually runs.
-  #logs = new LogQueue<LogEntry>(LOG_RETENTION);
+  #logs = new LogQueue<LogEntry>();
   #logsClaimed = false;
   // §9 bodies in flight across the port, both directions (body-stream.ts).
   #bodies = new BodyStreams((m) => this.#send(m));
@@ -281,7 +284,7 @@ export class OffscreenWorker {
 
     return new Promise<Response>((resolve, reject) => {
       if (signal?.aborted) {
-        reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+        reject(abortReason(signal));
         return;
       }
       const pending: Pending = { resolve, reject };
@@ -292,7 +295,7 @@ export class OffscreenWorker {
           // Tell the far side so it can abort the worker's call (§9), then
           // fail locally regardless — an unresponsive worker must not keep the
           // caller blocked.
-          const reason = signal.reason ?? new DOMException("aborted", "AbortError");
+          const reason = abortReason(signal);
           this.#send({ t: "abort", callId });
           // After the headers, the abort lands on the bodies instead.
           this.#bodies.abort(callId, reason);

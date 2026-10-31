@@ -43,3 +43,38 @@ async fn round_trips_kps_echo_through_the_test_worker() {
         assert_eq!(read_text(response).await, "ping over kps");
     }
 }
+
+/// A guest's cancel reason crosses as harness-core encodes it: a string
+/// becomes the message.
+#[tokio::test]
+async fn a_guest_close_reason_reaches_the_peer() {
+    let (closed, mut on_closed) = tokio::sync::mpsc::unbounded_channel();
+    let server = kps_server(move |connection: quinn::Connection| {
+        let closed = closed.clone();
+        async move {
+            let _ = closed.send(connection.closed().await);
+        }
+    });
+    let guest = guest(
+        r#"
+(async () => {
+  anonRpcWorker.signalReady();
+  const call = await anonRpcWorker.acceptCall();
+  const addr = call.requestInit.headers.find(([k]) => k === "x-kps-addr")[1];
+  const conn = await anonRpcWorker.kps.dial(addr);
+  await conn.close("going away");
+  call.respond({ status: 200, headers: [], body: "" });
+})();
+"#,
+    );
+    let request = Request::get("http://kps.invalid/")
+        .header("x-kps-addr", &server.addr)
+        .body(Body::empty())
+        .unwrap();
+    promptly(guest.worker.fetch(request)).await.unwrap();
+    let error = promptly(on_closed.recv()).await.unwrap();
+    let quinn::ConnectionError::ApplicationClosed(close) = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(&close.reason[..], b"going away");
+}

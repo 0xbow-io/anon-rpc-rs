@@ -11,6 +11,8 @@
 // looked is nearly always more interesting at the end than at the start, and
 // the start is what a host that was reading all along has already seen.
 
+import { abortReason } from "./plain-values.js";
+
 export type Waiter<T> = { resolve: (t: T) => void; reject: (e: unknown) => void };
 
 export class LogQueue<T> {
@@ -19,7 +21,14 @@ export class LogQueue<T> {
   #closed?: { err: unknown };
   readonly #max: number;
 
-  constructor(max: number) {
+  /**
+   * `max` is how many undelivered entries are retained (§13.1 permits a
+   * bound, and requires one to be the only place entries are lost). The
+   * default is sized for a worker that logs its way through a slow start (a
+   * Tor bootstrap is hundreds of lines), while a host that never calls
+   * acceptLog holds a bounded amount of garbage.
+   */
+  constructor(max = 1000) {
     this.#max = max;
   }
 
@@ -51,7 +60,7 @@ export class LogQueue<T> {
       const onAbort = () => {
         const i = this.#waiters.indexOf(waiter);
         if (i >= 0) this.#waiters.splice(i, 1);
-        reject(signal?.reason ?? new DOMException("aborted", "AbortError"));
+        reject(abortReason(signal!));
       };
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });

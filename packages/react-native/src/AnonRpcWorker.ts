@@ -22,7 +22,7 @@ import {
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g";
-import { copyForwardedEntries, type AnonFetch } from "./plain-values";
+import { abortReason, copyForwardedEntries, type AnonFetch } from "./plain-values";
 import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
@@ -60,10 +60,6 @@ function rejectionDetails(error: Error): AnonRpcValue | undefined {
   } catch {
     return undefined;
   }
-}
-
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason === undefined ? Object.assign(new Error("aborted"), { name: "AbortError" }) : signal.reason;
 }
 
 let nextId = 1;

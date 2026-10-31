@@ -10,7 +10,6 @@ import { registerKpsBridge } from "./kps-bridge-host.js";
 import { normalizeRequest, toResponse, type WireRequestInit } from "./request.js";
 import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
-import { untilAborted } from "./abort.js";
 import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
@@ -18,6 +17,8 @@ import { isStreamRef, streamRelay } from "../stream-relay.js";
 import {
   CallQueue,
   LogQueue,
+  abortReason,
+  untilAborted,
   checkChainId,
   checkSpecifierChain,
   copyPlainValue,
@@ -33,16 +34,6 @@ import { kpsResolverKind } from "./kps-http.js";
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
 declare const __WORKER_RUNTIME_SRC__: string;
 declare const __IFRAME_BOOT_SRC__: string;
-
-/**
- * How many undelivered log entries are retained (§13.1 permits a bound, and
- * requires one to be the only place entries are lost).
- *
- * Sized for a worker that logs its way through a slow start — a Tor bootstrap
- * is hundreds of lines — while a host that never calls acceptLog holds a
- * bounded amount of garbage rather than an unbounded amount.
- */
-const LOG_RETENTION = 1000;
 
 /** What `AnonRpcWorker.tor` takes. */
 export type TorInit = {
@@ -83,7 +74,7 @@ export class AnonRpcWorker {
   // Calls awaiting acceptCall (§8: ordered, no drop, backpressured).
   #queue = new CallQueue<CallRecord>();
   // Log entries awaiting acceptLog (§13.1: ordered, bounded, lossy).
-  #logs = new LogQueue<LogEntry>(LOG_RETENTION);
+  #logs = new LogQueue<LogEntry>();
   // Set once the host has shown it is collecting logs, which is what stops
   // them also going to the console. Not a setting: a host that reads its
   // worker's logs does not want them duplicated into a console it is not
@@ -417,12 +408,12 @@ export class AnonRpcWorker {
           // sees a dead call. Already delivered: tell the worker to abort it.
           if (!this.#queue.remove(rec)) this.#rpc?.emit("call-abort", { callId });
           if (this.#calls.delete(callId)) {
-            reject(hostSignal.reason ?? new DOMException("aborted", "AbortError"));
+            reject(abortReason(hostSignal));
           }
         };
         if (hostSignal.aborted) {
           this.#calls.delete(callId);
-          reject(hostSignal.reason ?? new DOMException("aborted", "AbortError"));
+          reject(abortReason(hostSignal));
           return;
         }
         hostSignal.addEventListener("abort", onAbort, { once: true });
@@ -442,7 +433,7 @@ export class AnonRpcWorker {
     const reader = src.getReader();
     let ended = false;
     let end!: (reason: unknown) => void;
-    const onAbort = () => end(signal!.reason ?? new DOMException("aborted", "AbortError"));
+    const onAbort = () => end(abortReason(signal!));
     const settle = () => {
       ended = true;
       this.#bodies.delete(end);

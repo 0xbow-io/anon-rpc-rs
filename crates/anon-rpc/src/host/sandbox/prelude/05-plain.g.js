@@ -25,7 +25,8 @@ var plain = (() => {
   __export(guest_exports, {
     decodePlain: () => decodePlain,
     detailsOf: () => detailsOf,
-    encodePlain: () => encodePlain
+    encodePlain: () => encodePlain,
+    wireReason: () => wireReason
   });
 
   // src/hex.ts
@@ -169,6 +170,16 @@ var plain = (() => {
     const out = new Uint8Array(hex.length >> 1);
     for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
     return out;
+  }
+
+  // src/abort.ts
+  function wireReason(r) {
+    if (typeof r !== "object" || r === null) return r === void 0 ? void 0 : { message: String(r) };
+    const { code, message } = r;
+    return {
+      ...typeof code === "string" ? { code } : {},
+      ...typeof message === "string" ? { message } : {}
+    };
   }
   return __toCommonJS(guest_exports);
 })();

@@ -151,6 +151,11 @@ function define(out: object, key: string, value: PlainValue): void {
   Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
+/** Why `signal` aborted: its reason, or an AbortError where the platform gives none (React Native). */
+export function abortReason(signal: AbortSignal): unknown {
+  return signal.reason === undefined ? Object.assign(new Error("The operation was aborted."), { name: "AbortError" }) : signal.reason;
+}
+
 function isDetached(b: ArrayBufferLike): boolean {
   // The host already gave these bytes away. `detached` is ES2024; an engine
   // without it copies an empty buffer.

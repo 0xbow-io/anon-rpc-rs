@@ -2,6 +2,8 @@
 // drop, backpressure via one-at-a-time take(). Aborted takers are withdrawn
 // without consuming an item; withdrawn items are never delivered.
 
+import { abortReason } from "./plain-values.js";
+
 type Waiter<T> = { resolve: (t: T) => void; reject: (e: unknown) => void };
 
 export class CallQueue<T> {
@@ -26,7 +28,7 @@ export class CallQueue<T> {
       const onAbort = () => {
         const i = this.#waiters.indexOf(waiter);
         if (i >= 0) this.#waiters.splice(i, 1);
-        reject(signal?.reason ?? new DOMException("aborted", "AbortError"));
+        reject(abortReason(signal!));
       };
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
