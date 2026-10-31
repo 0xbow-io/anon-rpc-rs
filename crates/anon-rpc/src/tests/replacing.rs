@@ -75,7 +75,10 @@ impl Tor for RouteTor {
                         .map_err(|e| TorError::new(ErrorCode::NetworkError, e.to_string()))?;
                     Ok(Box::new(stream) as Box<dyn Io>)
                 }
-                Answer::Fail => Err(TorError::new(ErrorCode::NetworkError, "no route")),
+                Answer::Fail => Err(TorError {
+                    kind: Some("RemoteStreamError".into()),
+                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                }),
                 Answer::Hang => std::future::pending().await,
             }
         }
@@ -359,7 +362,15 @@ async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_ans
     };
     for _ in 0..2 {
         call(good.url("/"), "answers").await.unwrap();
-        call(bad.url("/"), "stuck").await.unwrap_err();
+        let error = call(bad.url("/"), "stuck").await.unwrap_err();
+        // Arti's kind reaches the host, which can move the key (§9.3).
+        assert_eq!(
+            error.details(),
+            [(
+                "torKind".into(),
+                crate::Value::String("RemoteStreamError".into())
+            )]
+        );
     }
     assert!(workers.closed(0, &good).await);
     call(bad.url("/"), "stuck").await.unwrap();

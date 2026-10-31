@@ -10,7 +10,8 @@
 // sees through the worker differs from this machine's own, which is the
 // evidence that the call left through the network rather than directly.
 // For a worker that acts on `anonOptions.isolationKey` (§9.3), calls under
-// two keys must leave from different addresses, and an empty key must fail.
+// two keys must leave from different addresses, an empty key must fail, and
+// a call the exit cannot connect must fail with the worker's `torKind` (§8).
 //
 // Run: npm run test:live (after npm run build). WORKERS (default
 // "nym,nox,tor-js") and BROWSERS (default "chromium") are comma-separated.
@@ -155,6 +156,11 @@ for (const browserName of BROWSERS) {
                 () => "answered",
                 (e) => `${e.name}: ${e.message}`,
               );
+              // A documentation address drops every SYN, so the exit times out.
+              out.exitFailure = await worker.fetch("https://198.51.100.1/", { anonOptions: { isolationKey: "live-blackhole" } }).then(
+                () => ({ answered: true }),
+                (e) => ({ code: e.code, torKind: e.torKind }),
+              );
             }
           } catch (e) {
             out.error = `${e.name}: ${e.message}`;
@@ -185,6 +191,9 @@ for (const browserName of BROWSERS) {
           else bad(`every isolation key left from ${first}`);
           if (result.emptyKey !== "answered") ok(`an empty isolation key fails the call (${result.emptyKey})`);
           else bad("a call with an empty isolation key was answered");
+          if (typeof result.exitFailure.torKind === "string") {
+            ok(`a call the exit could not connect carries torKind to the host (${result.exitFailure.code}, ${result.exitFailure.torKind})`);
+          } else bad(`an exit failure reached the host without torKind: ${JSON.stringify(result.exitFailure)}`);
         }
       }
       if (result.framesAfterClose === 0) ok("close() removed the iframe");

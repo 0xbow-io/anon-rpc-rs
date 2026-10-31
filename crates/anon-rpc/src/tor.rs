@@ -11,7 +11,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(feature = "tor")]
 use tor_rtcompat::PreferredRuntime;
 
-use crate::{Error, ErrorCode, host::policy::is_global, worker::Shared};
+use crate::{Error, ErrorCode, Value, host::policy::is_global, worker::Shared};
 
 /// Where the Tor client keeps its state and cache.
 ///
@@ -51,6 +51,9 @@ pub(crate) struct TorError {
     pub(crate) message: String,
     /// Whether the Tor network no longer supports this client.
     pub(crate) obsolete: bool,
+    /// Arti's kind for the failure, by its variant name, such as
+    /// `RemoteStreamError`, as tor-js reports it as `torKind`.
+    pub(crate) kind: Option<String>,
 }
 
 impl TorError {
@@ -59,6 +62,7 @@ impl TorError {
             code,
             message: message.into(),
             obsolete: false,
+            kind: None,
         }
     }
 }
@@ -80,6 +84,7 @@ impl From<arti_client::Error> for TorError {
             code,
             message: error.to_string(),
             obsolete: kind == ErrorKind::SoftwareDeprecated,
+            kind: Some(format!("{kind:?}")),
         }
     }
 }
@@ -289,8 +294,15 @@ impl SharedClient {
     }
 }
 
+/// A route's failure, with Arti's kind as `torKind`, so a host can tell an
+/// exit that failed to open a stream, where a new `anonOptions.isolationKey`
+/// gets a new circuit, from a destination that refused it.
 fn classify(error: TorError) -> Error {
-    Error::new(error.code, error.message)
+    let failure = Error::new(error.code, error.message);
+    match error.kind {
+        Some(kind) => failure.with_details(vec![("torKind".into(), Value::String(kind))]),
+        None => failure,
+    }
 }
 
 /// Install `ring` as the process-wide rustls provider, which both Arti and
