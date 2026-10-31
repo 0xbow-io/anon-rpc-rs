@@ -188,6 +188,7 @@ fn route_health_matches_the_shared_cases() {
     let fixture: Value = serde_json::from_str(ROUTE_HEALTH).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
+    println!("route-health.json: {} cases", cases.len());
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut health = RouteHealth::default();
@@ -505,6 +506,7 @@ async fn worker_pools_match_the_shared_cases() {
     let fixture: Value = serde_json::from_str(WORKER_POOL).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
+    println!("worker-pool.json: {} cases", cases.len());
     let server = ok_server().await;
     let held = ok_server().await;
     let index = |n: &Value| usize::try_from(n.as_u64().unwrap()).unwrap();

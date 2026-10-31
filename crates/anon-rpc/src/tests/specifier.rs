@@ -518,6 +518,7 @@ async fn specifier_checks_match_the_shared_cases() {
     let cases = |name: &str| {
         let cases = fixture[name].as_array().unwrap().clone();
         assert!(!cases.is_empty(), "{name}");
+        println!("specifier-checks.json {name}: {} cases", cases.len());
         cases
     };
     let refused = |result: Result<(), Error>, case: &Json| match result {

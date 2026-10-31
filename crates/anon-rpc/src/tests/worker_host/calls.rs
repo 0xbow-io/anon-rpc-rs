@@ -316,6 +316,7 @@ async fn response_heads_match_the_shared_cases() {
     let fixture: serde_json::Value = serde_json::from_str(RESPONSE_HEAD).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
+    println!("response-head.json: {} cases", cases.len());
     let guest = guest(
         r#"
 (async () => {
@@ -392,6 +393,7 @@ async fn error_details_match_the_shared_cases() {
     let fixture: serde_json::Value = serde_json::from_str(ERROR_DETAILS).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
+    println!("error-details.json: {} cases", cases.len());
     let errors: Vec<String> = cases
         .iter()
         .map(|case| format!("() => ({})", case["error"].as_str().unwrap()))
