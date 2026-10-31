@@ -287,11 +287,26 @@
     },
   };
 
+  // A failed call's error for the host (§8): its name, message and string
+  // code, and as details every other own enumerable property whose value is
+  // plain (§9.4). A property that is not plain is left out.
   function errToWire(e) {
-    if (e instanceof Error) {
-      return { name: e.name, message: e.message, code: typeof e.code === "string" ? e.code : undefined };
+    const wire =
+      e instanceof Error
+        ? { name: e.name, message: e.message, code: typeof e.code === "string" ? e.code : undefined }
+        : { name: "Error", message: String(e) };
+    if (e === null || typeof e !== "object") return wire;
+    const details = ["o"];
+    for (const key of Object.keys(e)) {
+      if (key === "name" || key === "message" || key === "code" || key === "stack") continue;
+      try {
+        details.push(key, encodePlain(e[key]));
+      } catch {
+        // Not plain, or a getter that threw: diagnostics, so leave it out.
+      }
     }
-    return { name: "Error", message: String(e) };
+    if (details.length > 1) wire.details = details;
+    return wire;
   }
 
   // The host's abort for an accepted call becomes a real signal in here.

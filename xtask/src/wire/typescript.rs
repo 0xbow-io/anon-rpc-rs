@@ -23,9 +23,21 @@ pub fn render() -> String {
          this.code = e.code;\n  \
          }}\n\
          }}\n\n\
-         /** The `RpcError` of a wire failure: its worker's code when it has one. */\n\
+         /**\n \
+         * The `RpcError` of a wire failure: its worker's code when it has one,\n \
+         * and its details (§8), such as `torKind`, as own properties.\n \
+         */\n\
          export function failureError(failure: Failure): RpcError {{\n  \
-         return new RpcError({{ name: \"RpcError\", message: failure.message, code: failure.worker_code ?? failure.code }});\n\
+         const error = new RpcError({{ name: \"RpcError\", message: failure.message, code: failure.worker_code ?? failure.code }});\n  \
+         const {{ details }} = failure;\n  \
+         if (details === null || typeof details !== \"object\" || Array.isArray(details) || details instanceof ArrayBuffer || ArrayBuffer.isView(details)) {{\n    \
+         return error;\n  \
+         }}\n  \
+         for (const [key, value] of Object.entries(details)) {{\n    \
+         if (key === \"name\" || key === \"message\" || key === \"code\" || key === \"stack\") continue;\n    \
+         Object.defineProperty(error, key, {{ value, writable: true, enumerable: true, configurable: true }});\n  \
+         }}\n  \
+         return error;\n\
          }}\n\n\
          /** An `unsupported` failure. */\n\
          export function unsupported(message: string): RpcError {{\n  \

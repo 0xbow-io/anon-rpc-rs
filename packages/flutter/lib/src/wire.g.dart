@@ -662,7 +662,7 @@ class RpcCall {
 
 /// A failure: an error code of the specification (§12) and a diagnostic message.
 class Failure {
-  const Failure({required this.code, required this.message, this.workerCode});
+  const Failure({required this.code, required this.message, this.workerCode, this.details});
 
   /// The error code.
   final String code;
@@ -673,12 +673,16 @@ class Failure {
   /// The code an embedded worker failed with, intact, when it gave one.
   final String? workerCode;
 
+  /// The failure's other properties (§8), a plain object, such as `torKind`, when it has any.
+  final Object? details;
+
   factory Failure.fromJson(Object? json) {
-    final o = _object(json, 'Failure', const {'code', 'message', 'worker_code'});
+    final o = _object(json, 'Failure', const {'code', 'message', 'worker_code', 'details'});
     return Failure(
       code: _string(_required(o, 'code', 'Failure'), 'Failure'),
       message: _string(_required(o, 'message', 'Failure'), 'Failure'),
       workerCode: o['worker_code'] == null ? null : _string(o['worker_code'], 'Failure'),
+      details: o['details'] == null ? null : decodeAnonRpcValue(o['details']),
     );
   }
 
@@ -686,6 +690,7 @@ class Failure {
     'code': code,
     'message': message,
     'worker_code': ?workerCode,
+    if (details case final details?) 'details': encodeAnonRpcValue(details),
   };
 }
 

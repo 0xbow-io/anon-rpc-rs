@@ -627,8 +627,8 @@ pub struct RpcCall {
     pub params: Value,
 }
 
-/// A failure: an error code, a diagnostic message, and the code a worker
-/// failed with when there is one.
+/// A failure: an error code, a diagnostic message, the code a worker failed
+/// with when there is one, and the failure's details when it has any.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Failure {
@@ -636,6 +636,10 @@ pub struct Failure {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_code: Option<String>,
+    /// A plain object of the failure's details (§8), as `value_json` writes
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 impl Failure {
@@ -644,13 +648,19 @@ impl Failure {
             code: code.as_str().to_owned(),
             message: message.into(),
             worker_code: worker_code.map(str::to_owned),
+            details: None,
         }
     }
 }
 
 impl From<&anon_rpc::Error> for Failure {
     fn from(error: &anon_rpc::Error) -> Self {
-        Self::new(error.code(), error.to_string(), error.worker_code())
+        let details = error.details();
+        Self {
+            details: (!details.is_empty())
+                .then(|| value_json(&anon_rpc::Value::Map(details.to_vec()))),
+            ..Self::new(error.code(), error.to_string(), error.worker_code())
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Version:** 0.4.0
-- **Date:** 2026-10-26
+- **Date:** 2026-10-30
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -366,6 +366,7 @@ export type FetchCall = {
 - Calls MUST be delivered in the order the host issued them.
 - If the `opts.signal` passed to `acceptCall()` aborts, the pending `acceptCall()` MUST reject with an abort error and MUST NOT consume a call.
 - `respond()` MUST be called at most once per call. A second invocation MUST throw. Passing a rejected promise (or a promise that rejects) MUST fail the call and propagate failure to the host.
+- The host's `fetch` then rejects with an error that has the worker error's `name`, `message`, and `code` when that is a string, and as its *details* a copy of each other own enumerable property of the worker's error whose value is a plain value (§9.4); a property whose value is not plain is left out, and no detail replaces the error's `name`, `message`, `code`, or `stack`. A JavaScript harness defines the details on the error as own properties; a harness whose host API has no such errors exposes them as a map. Host logic MAY branch on a detail as on `code`, so a worker SHOULD document the details it sets, such as tor-js's `torKind`, which tells an exit that failed to open a stream from a destination that refused it. Errors the harness hands *into* a worker carry no details, so nothing of the host's reaches the worker.
 - New call kinds MUST be added as new members of the `IncomingCall` union with a distinct `kind`; a worker MUST ignore (and MUST NOT crash on) a `kind` it does not recognize, leaving such a call unanswered or explicitly failed.
 
 ## 9. Fetch call payloads

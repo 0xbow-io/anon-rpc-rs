@@ -71,7 +71,12 @@ async fn honours_the_call_contract() {
       try { call.respond({ status: 200, headers: [], body: new Uint8Array() }); anonRpcWorker.log.info("second respond accepted"); }
       catch (e) { anonRpcWorker.log.info("second respond threw"); }
     } else if (path === "/reject") {
-      call.respond(Promise.reject(Object.assign(new Error("chain not served"), { code: "unsupported-chain" })));
+      const cyclic = {};
+      cyclic.self = cyclic;
+      call.respond(Promise.reject(Object.assign(new Error("chain not served"), {
+        code: "unsupported-chain", torKind: "RemoteStreamError", retryable: true,
+        bytes: new Uint8Array([1, 2]), nested: { at: [-0, NaN] }, fn() {}, cyclic, at: new Date(0),
+      })));
     } else if (path === "/hold") {
       call.requestInit.signal.addEventListener("abort", () => anonRpcWorker.log.info("call aborted"));
       anonRpcWorker.log.info("call held");
@@ -91,6 +96,29 @@ async fn honours_the_call_contract() {
         .await
         .unwrap_err();
     assert_eq!(error.worker_code(), Some("unsupported-chain"));
+    // Every other plain-valued property crosses as a detail (§8), and the
+    // function, the cyclic object and the Date, which are not plain, do not.
+    let details: Vec<_> = error
+        .details()
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .collect();
+    assert_eq!(details.len(), 4, "{details:?}");
+    assert_eq!(
+        details[0],
+        ("torKind", &Value::String("RemoteStreamError".into()))
+    );
+    assert_eq!(details[1], ("retryable", &Value::Bool(true)));
+    assert_eq!(details[2], ("bytes", &Value::Bytes(vec![1, 2])));
+    let Value::Map(nested) = details[3].1 else {
+        panic!("{details:?}")
+    };
+    let Value::Array(at) = &nested[0].1 else {
+        panic!("{nested:?}")
+    };
+    assert!(
+        matches!(at[..], [Value::Number(z), Value::Number(n)] if z == 0.0 && z.is_sign_negative() && n.is_nan())
+    );
     assert_eq!(error.code(), ErrorCode::InternalError);
     assert_eq!(error.to_string(), "chain not served");
 

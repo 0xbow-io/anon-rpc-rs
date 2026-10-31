@@ -6,8 +6,10 @@ import Foundation
 @objc(AnonRpcBridge)
 public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     public typealias Resolve = (Any?) -> Void
-    /// Rejects with a code: the error's code, or the worker's own code.
-    public typealias Reject = (String, String) -> Void
+    /// Rejects with a code: the error's code, or the worker's own code; and
+    /// an error whose `userInfo` holds the failure's details (§8), when it
+    /// has any, as JSON under `details`.
+    public typealias Reject = (String, String, NSError?) -> Void
 
     /// Emits a provider request to JavaScript.
     @objc public var emitProviderRequest: ((NSDictionary) -> Void)?
@@ -39,18 +41,31 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     private static func fail(_ error: any Error, _ reject: Reject) {
         if let error = error as? AnonRpcError {
-            reject(error.workerCode ?? error.code.rawValue, error.message)
+            let code = error.workerCode ?? error.code.rawValue
+            let details = Self.details(error).flatMap { try? $0.wire() }.map { String(decoding: $0, as: UTF8.self) }
+            reject(code, error.message, details.map {
+                NSError(domain: "AnonRpc", code: 0, userInfo: ["details": $0])
+            })
         } else if error is CancellationError {
-            reject(ErrorCode.cancelled.rawValue, "operation cancelled")
+            reject(ErrorCode.cancelled.rawValue, "operation cancelled", nil)
         } else {
-            reject(ErrorCode.internalError.rawValue, "\(error)")
+            reject(ErrorCode.internalError.rawValue, "\(error)", nil)
         }
+    }
+
+    /// The details of `error` as a plain object, or `nil` without any.
+    private static func details(_ error: AnonRpcError) -> AnonRpcValue? {
+        guard !error.details.isEmpty else { return nil }
+        return .map(error.details.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) })
     }
 
     /// `error` as `Failure` JSON, which a synchronous call returns.
     private static func failure(_ error: any Error) -> String {
         let failure = if let error = error as? AnonRpcError {
-            Failure(code: error.code.rawValue, message: error.message, workerCode: error.workerCode)
+            Failure(
+                code: error.code.rawValue, message: error.message, workerCode: error.workerCode,
+                details: details(error)
+            )
         } else {
             Failure(code: ErrorCode.internalError.rawValue, message: "\(error)")
         }

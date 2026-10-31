@@ -17,4 +17,4 @@ export {
 } from "./specifier.js";
 export { encodePlain, decodePlain, type WirePlain } from "./plain-value.js";
 export { copyPlainValue, copyForwardedEntries, MODELED_INIT_KEYS } from "./plain-values.js";
-export { RpcError, serializeError, type SerializedError } from "./errors.js";
+export { RpcError, applyDetails, serializeError, type SerializedError } from "./errors.js";

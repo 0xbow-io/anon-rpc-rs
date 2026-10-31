@@ -107,7 +107,7 @@ Both types run in the Rust crate, by the rule of the specification's §5.1 and �
 
 ## Errors, logs, and directories
 
-Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps the worker's code in `workerCode`. Messages the library writes never contain request or response content. Log arguments and messages that a worker writes can contain request content.
+Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps the worker's code in `workerCode`. The exception also carries the failure's details (SPEC §8) in `details`, plain values keyed by name, such as `torKind` from a Tor worker. Messages the library writes never contain request or response content. Log arguments and messages that a worker writes can contain request content.
 
 `acceptLog()` returns the worker's log entries one at a time. Entries retained before `close()` stay readable after it; then `acceptLog()` fails with `ErrorCode.closed`. Up to 1,000 undelivered entries are kept.
 

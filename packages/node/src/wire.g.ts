@@ -10,9 +10,21 @@ export class RpcError extends Error {
   }
 }
 
-/** The `RpcError` of a wire failure: its worker's code when it has one. */
+/**
+ * The `RpcError` of a wire failure: its worker's code when it has one,
+ * and its details (§8), such as `torKind`, as own properties.
+ */
 export function failureError(failure: Failure): RpcError {
-  return new RpcError({ name: "RpcError", message: failure.message, code: failure.worker_code ?? failure.code });
+  const error = new RpcError({ name: "RpcError", message: failure.message, code: failure.worker_code ?? failure.code });
+  const { details } = failure;
+  if (details === null || typeof details !== "object" || Array.isArray(details) || details instanceof ArrayBuffer || ArrayBuffer.isView(details)) {
+    return error;
+  }
+  for (const [key, value] of Object.entries(details)) {
+    if (key === "name" || key === "message" || key === "code" || key === "stack") continue;
+    Object.defineProperty(error, key, { value, writable: true, enumerable: true, configurable: true });
+  }
+  return error;
 }
 
 /** An `unsupported` failure. */
@@ -719,15 +731,18 @@ export type Failure = {
   message: string;
   /** The code an embedded worker failed with, intact, when it gave one. */
   worker_code?: string;
+  /** The failure's other properties (§8), a plain object, such as `torKind`, when it has any. */
+  details?: AnonRpcValue;
 };
 
 export function decodeFailure(json: unknown): Failure {
-  const o = object(json, "Failure", ["code", "message", "worker_code"]);
+  const o = object(json, "Failure", ["code", "message", "worker_code", "details"]);
   const value: Failure = {
     code: string(required(o, "code", "Failure"), "Failure"),
     message: string(required(o, "message", "Failure"), "Failure"),
   };
   if (o.worker_code != null) value.worker_code = string(o.worker_code, "Failure");
+  if (o.details != null) value.details = decodeAnonRpcValue(o.details);
   return value;
 }
 
@@ -736,6 +751,7 @@ export function encodeFailure(value: Failure): unknown {
   o.code = string(value.code, "Failure");
   o.message = string(value.message, "Failure");
   if (value.worker_code !== undefined) o.worker_code = string(value.worker_code, "Failure");
+  if (value.details !== undefined) o.details = encodeAnonRpcValue(value.details);
   return o;
 }
 

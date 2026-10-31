@@ -7,6 +7,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import anonrpc.AnonRpcException
+import anonrpc.AnonRpcValue
 import anonrpc.AnonRpcWireApi
 import anonrpc.AnonRpcWorker
 import anonrpc.Failure
@@ -83,16 +84,32 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         }
     }
 
+    /**
+     * Reject with a code: the error's code, or the worker's own code; and a
+     * `userInfo` that holds the failure's details (§8), when it has any, as
+     * JSON under `details`.
+     */
     private fun Promise.fail(error: Throwable) = when (error) {
-        is AnonRpcException -> reject(error.workerCode ?: error.code.code, error.message, error)
+        is AnonRpcException -> reject(
+            error.workerCode ?: error.code.code,
+            error.message,
+            error,
+            details(error)?.let { details ->
+                Arguments.createMap().apply { putString("details", String(details.toWire())) }
+            },
+        )
         is CancellationException -> reject(ErrorCode.CANCELLED.code, "operation cancelled", error)
         else -> reject(ErrorCode.INTERNAL_ERROR.code, error.toString(), error)
     }
 
+    /** The details of [error] as a plain object, or `null` without any. */
+    private fun details(error: AnonRpcException): AnonRpcValue? =
+        error.details.takeIf { it.isNotEmpty() }?.let { AnonRpcValue.Map(it.toList()) }
+
     /** [error] as `Failure` JSON, which a synchronous call returns. */
     private fun failure(error: Throwable): String {
         val failure = when (error) {
-            is AnonRpcException -> Failure(error.code.code, error.message.orEmpty(), error.workerCode)
+            is AnonRpcException -> Failure(error.code.code, error.message.orEmpty(), error.workerCode, details(error))
             else -> Failure(ErrorCode.INTERNAL_ERROR.code, error.toString())
         }
         return String(failure.toWire())

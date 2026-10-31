@@ -640,6 +640,12 @@ pub const CATALOG: &[Def] = &[
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
+            Field {
+                name: "details",
+                doc: "The failure's other properties (§8), a plain object, such as `torKind`, when it has any.",
+                ty: Ty::Named("AnonRpcValue"),
+                presence: Presence::Optional,
+            },
         ],
     }),
 ];

@@ -142,7 +142,7 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 ## Errors, logs, and directories
 
-Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure. Messages that the library writes never contain request or response content. Log arguments and messages that a worker writes might contain both.
+Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure. The error also carries the failure's details (SPEC §8) as properties of the `RpcError`, plain values keyed by name, such as `torKind` from a Tor worker. Messages that the library writes never contain request or response content. Log arguments and messages that a worker writes might contain both.
 
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. A worker retains up to 1,000 undelivered entries and drops the oldest after that. Entries retained before `close()` stay readable after it.
 

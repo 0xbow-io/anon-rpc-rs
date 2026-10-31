@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     Body, Error, ErrorCode, Redirect, ResponseUrl, Value,
-    host::{pipe, to_hex},
+    host::{hex, pipe, to_hex},
 };
 
 impl Host {
@@ -155,13 +155,18 @@ impl Host {
                     return;
                 };
                 let error = &args["error"];
+                let details = match error.get("details").and_then(plain_value) {
+                    Some(Value::Map(details)) => details,
+                    _ => Vec::new(),
+                };
                 let error = Error::worker(
                     error.get("code").and_then(Json::as_str),
                     error
                         .get("message")
                         .and_then(Json::as_str)
                         .unwrap_or("the worker failed the call"),
-                );
+                )
+                .with_details(details);
                 if let Some(respond) = call.respond {
                     let _ = respond.send(Err(error));
                 } else if let Some(writer) = call.writer {
@@ -275,4 +280,41 @@ fn plain_json(value: &Value) -> Json {
                 .collect(),
         ),
     }
+}
+
+/// The plain value the guest's `encodePlain` encoded, as `plain_json` writes
+/// it, or `None` when it is malformed.
+fn plain_value(json: &Json) -> Option<Value> {
+    let Json::Array(tagged) = json else {
+        return Some(match json {
+            Json::Null => Value::Null,
+            Json::Bool(b) => Value::Bool(*b),
+            Json::Number(n) => Value::Number(n.as_f64()?),
+            Json::String(s) => Value::String(s.clone()),
+            _ => return None,
+        });
+    };
+    let (tag, rest) = tagged.split_first()?;
+    let text = |i: usize| rest.get(i).and_then(Json::as_str);
+    Some(match tag.as_str()? {
+        "u" => Value::Undefined,
+        "n" => Value::Number(match text(0)? {
+            "-0" => -0.0,
+            other => other.parse().ok()?,
+        }),
+        "b" => Value::Bytes(hex(text(0)?)?),
+        "ab" => Value::ArrayBuffer(hex(text(0)?)?),
+        "a" => Value::Array(rest.iter().map(plain_value).collect::<Option<_>>()?),
+        "o" => Value::Map(
+            rest.chunks(2)
+                .map(|pair| {
+                    Some((
+                        pair.first()?.as_str()?.to_owned(),
+                        plain_value(pair.get(1)?)?,
+                    ))
+                })
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
 }

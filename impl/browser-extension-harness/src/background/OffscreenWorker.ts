@@ -30,6 +30,7 @@ import {
   type FromOffscreen,
   type ToOffscreen,
   type WirePlain,
+  type WireError,
   type WireRequest,
 } from "../wire.js";
 import { ASSET_PATH, assertAssetPresent } from "./assets.js";
@@ -37,6 +38,7 @@ import { resolveIframeUrl } from "../iframe-url.js";
 import {
   LogQueue,
   MODELED_INIT_KEYS,
+  applyDetails,
   SpecifierChainError,
   WorkerHashMismatchError,
   copyForwardedEntries,
@@ -433,9 +435,10 @@ function headerEntries(h: HeadersInit | undefined): [string, string][] {
 }
 
 /** An error from the offscreen document, as the class the in-page mode would throw where one exists. */
-function rehydrate(e: { name: string; message: string; code?: string }): Error {
+function rehydrate(e: WireError): Error {
   const err = e.name === "TypeError" ? new TypeError(e.message) : new Error(e.message);
   err.name = e.name;
   if (e.code) (err as Error & { code: string }).code = e.code;
+  applyDetails(err, e.details);
   return err;
 }

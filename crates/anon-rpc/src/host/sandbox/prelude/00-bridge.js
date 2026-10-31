@@ -92,6 +92,50 @@
     return out;
   }
 
+  // decodePlain's inverse, for values the guest hands the host (a failed
+  // call's details, §8), and calls.rs `plain_value` reads it. A value that is
+  // not plain (§9.4) throws a TypeError.
+  function encodePlain(v, seen = new Set()) {
+    switch (typeof v) {
+      case "undefined":
+        return ["u"];
+      case "number":
+        if (Number.isNaN(v)) return ["n", "NaN"];
+        if (v === Infinity) return ["n", "Infinity"];
+        if (v === -Infinity) return ["n", "-Infinity"];
+        if (Object.is(v, -0)) return ["n", "-0"];
+        return v;
+      case "boolean":
+      case "string":
+        return v;
+      case "object":
+        break;
+      default:
+        throw new TypeError("not a plain value");
+    }
+    if (v === null) return null;
+    const proto = Object.getPrototypeOf(v);
+    if (proto === Uint8Array.prototype) return ["b", toHex(v)];
+    if (proto === ArrayBuffer.prototype) return ["ab", toHex(new Uint8Array(v))];
+    if (seen.has(v)) throw new TypeError("a cyclic value is not plain");
+    seen.add(v);
+    try {
+      if (Array.isArray(v)) return ["a", ...Array.from(v, (x) => encodePlain(x, seen))];
+      if (proto !== Object.prototype && proto !== null) throw new TypeError("not a plain value");
+      const out = ["o"];
+      for (const key of Object.keys(v)) out.push(key, encodePlain(v[key], seen));
+      return out;
+    } finally {
+      seen.delete(v);
+    }
+  }
+
+  function toHex(bytes) {
+    let hex = "";
+    for (const b of bytes) hex += (b < 16 ? "0" : "") + b.toString(16);
+    return hex;
+  }
+
   /* --- errors ------------------------------------------------------------ */
 
   // §12 error shape. The host sends `{name, message, code}`; rebuild a real

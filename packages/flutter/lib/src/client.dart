@@ -69,6 +69,7 @@ class AnonRpcClientException extends http.ClientException {
   AnonRpcClientException(AnonRpcException error, Uri? url)
     : code = error.code,
       workerCode = error.workerCode,
+      details = error.details,
       super(error.message, url);
 
   /// Why the request failed.
@@ -76,4 +77,7 @@ class AnonRpcClientException extends http.ClientException {
 
   /// The code a worker gave its own failure, such as `unsupported-chain`.
   final String? workerCode;
+
+  /// The failure's other properties (§8), such as `torKind`.
+  final Map<String, Object?> details;
 }

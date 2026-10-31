@@ -177,6 +177,32 @@ test("a worker-defined failure code reaches RpcError.code unchanged", async () =
   expect(error).toMatchObject({ name: "RpcError", code: "unsupported-chain", message: "chain 7" });
 });
 
+test("a rejection's details become own properties of the RpcError", async () => {
+  const worker = AnonRpcWorker.tor();
+  const reject = async (userInfo: unknown) => {
+    const response = worker.fetch("https://rpc.example/");
+    await tick();
+    mockNative.pending
+      .get(lastCallId("fetch"))!
+      .reject(Object.assign(new Error("x"), { code: "network-error", userInfo }));
+    return response.catch((e: unknown) => e);
+  };
+
+  const details = { map: [["torKind", "RemoteStreamError"], ["code", "shadowed"], ["n", { number: "NaN" }]] };
+  const error = await reject({ details: JSON.stringify(details) });
+  expect(error).toBeInstanceOf(RpcError);
+  expect(error).toMatchObject({ name: "RpcError", code: "network-error", message: "x", torKind: "RemoteStreamError" });
+  expect(Object.getOwnPropertyDescriptor(error, "torKind")).toMatchObject({ enumerable: true });
+  expect((error as { n?: unknown }).n).toBeNaN();
+
+  for (const userInfo of [null, {}, { details: "{" }, { details: '{"map":7}' }, { details: '"text"' }]) {
+    const plain = await reject(userInfo);
+    expect(plain).toBeInstanceOf(RpcError);
+    expect(plain).toMatchObject({ name: "RpcError", code: "network-error", message: "x" });
+    expect(plain).not.toHaveProperty("torKind");
+  }
+});
+
 test("acceptLog decodes tagged arguments and an abort cancels it", async () => {
   const worker = AnonRpcWorker.tor();
   const entry = worker.acceptLog();

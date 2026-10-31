@@ -78,7 +78,7 @@ function sortKeys(w: WirePlain): WirePlain {
 /** The long-lived port's name. One port per AnonRpcWorker instance. */
 export const PORT_NAME = "anon-rpc.worker";
 
-/** §12 errors cross with name and code intact (harness-core). */
+/** §12 errors cross with name and code intact, and a failed call's details (§8) (harness-core). */
 export type WireError = SerializedError;
 export const toWireError = serializeError;
 

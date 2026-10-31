@@ -325,6 +325,26 @@ test("a guest-defined failure code reaches RpcError.code unchanged", async () =>
   }
 });
 
+test("a guest failure's details become own properties of the RpcError", async () => {
+  const worker = bundleWorker(`(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    call.respond(Promise.reject(
+      Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+    ));
+  })();`);
+  try {
+    await assert.rejects(worker.fetch("http://x.invalid/"), (error: unknown) => {
+      assert.ok(error instanceof RpcError);
+      assert.equal(error.code, "network-error");
+      assert.equal(Object.getOwnPropertyDescriptor(error, "torKind")?.value, "RemoteStreamError");
+      return true;
+    });
+  } finally {
+    worker.close();
+  }
+});
+
 test("a retained log entry is read after close, and an aborted acceptLog consumes nothing", async () => {
   const worker = bundleWorker(`anonRpcWorker.log.info("retained", undefined, NaN, new Uint8Array([7]), { k: [1] });
     anonRpcWorker.signalReady();`);

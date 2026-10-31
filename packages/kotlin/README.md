@@ -114,7 +114,7 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 - The `fetch` that the worker calls refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
-- A failure the worker reports keeps its code in `AnonRpcException.workerCode`. Log arguments and messages that a worker writes can contain request content.
+- A failure the worker reports keeps its code in `AnonRpcException.workerCode`. The exception also carries the failure's details (SPEC §8) in `AnonRpcException.details`, plain values keyed by name, such as `torKind` from a Tor worker. Log arguments and messages that a worker writes can contain request content.
 
 ## OkHttp
 

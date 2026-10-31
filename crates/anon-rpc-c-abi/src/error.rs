@@ -16,7 +16,8 @@ pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
 }
 
 /// A failure that crosses the ABI as `{code, message}`, with the
-/// `worker_code` a worker failed with when there is one. A message the
+/// `worker_code` a worker failed with and the failure's `details` (§8) when
+/// it has them. A message the
 /// library writes never contains request or response content; a worker's
 /// message is the worker's own.
 #[derive(Clone, Debug)]
@@ -24,6 +25,7 @@ pub(crate) struct AbiError {
     pub(crate) code: ErrorCode,
     message: String,
     worker_code: Option<String>,
+    details: Option<serde_json::Value>,
 }
 
 impl AbiError {
@@ -32,6 +34,7 @@ impl AbiError {
             code,
             message: message.into(),
             worker_code: None,
+            details: None,
         }
     }
 
@@ -44,11 +47,10 @@ impl AbiError {
     }
 
     pub(crate) fn json(&self) -> Vec<u8> {
-        anon_rpc_wire::render(&FailureJson::new(
-            self.code,
-            self.message.clone(),
-            self.worker_code.as_deref(),
-        ))
+        anon_rpc_wire::render(&FailureJson {
+            details: self.details.clone(),
+            ..FailureJson::new(self.code, self.message.clone(), self.worker_code.as_deref())
+        })
     }
 }
 
@@ -64,6 +66,7 @@ impl From<anon_rpc::Error> for AbiError {
             code: error.code(),
             message: error.to_string(),
             worker_code: error.worker_code().map(str::to_owned),
+            details: FailureJson::from(&error).details,
         }
     }
 }

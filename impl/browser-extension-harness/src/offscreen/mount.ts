@@ -270,7 +270,8 @@ function serve(port: RuntimePort, cache: Map<string, Entry>, idleMs: number): vo
             (e) => {
               inFlight.delete(msg.callId);
               bodies.abort(msg.callId, e); // a request body the worker never finished reading
-              send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e) });
+              // A failed call keeps its details (§8) on the hop to the host.
+              send({ t: "response", callId: msg.callId, ok: false, error: toWireError(e, true) });
             },
           );
         return;

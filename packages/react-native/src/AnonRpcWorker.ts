@@ -5,7 +5,7 @@ import { NativeEventEmitter, Platform, type EventSubscription } from "react-nati
 import native, { type ProviderRequest } from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
-  RpcError,
+  decodeAnonRpcValue,
   decodeBase64,
   decodeBufferedResponse,
   decodeFailure,
@@ -17,6 +17,7 @@ import {
   encodeTorInit,
   encodeWorkerSettings,
   failureError,
+  type AnonRpcValue,
   type LogEntry,
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
@@ -40,10 +41,25 @@ export function created(failure: string | null): void {
   if (failure !== null) throw failureError(decodeFailure(JSON.parse(failure)));
 }
 
+/**
+ * The `RpcError` of a native rejection: its code, and the failure's details
+ * (§8), which the native module passes as JSON in `userInfo.details`.
+ */
 export function rpcError(error: unknown): unknown {
   const code = (error as { code?: unknown } | null)?.code;
   if (!(error instanceof Error) || typeof code !== "string") return error;
-  return new RpcError({ name: "RpcError", message: error.message, code });
+  return failureError({ code, message: error.message, details: rejectionDetails(error) });
+}
+
+/** The details a native rejection carries; none when they are malformed. */
+function rejectionDetails(error: Error): AnonRpcValue | undefined {
+  const json = (error as { userInfo?: { details?: unknown } | null }).userInfo?.details;
+  if (typeof json !== "string") return undefined;
+  try {
+    return decodeAnonRpcValue(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
 }
 
 function abortReason(signal: AbortSignal): unknown {

@@ -16,6 +16,12 @@ class AnonRpcException @JvmOverloads constructor(
     message: String,
     /** The code an embedded worker failed with, intact, when it gave one. */
     val workerCode: String? = null,
+    /**
+     * The failure's other properties (§8), such as `torKind`, Arti's kind for
+     * a failed Tor stream, which tells an exit that failed to open a stream
+     * from a destination that refused it.
+     */
+    val details: Map<String, AnonRpcValue> = emptyMap(),
 ) : IOException(message)
 
 /**

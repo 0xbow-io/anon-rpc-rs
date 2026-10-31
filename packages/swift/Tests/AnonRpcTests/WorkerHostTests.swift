@@ -204,6 +204,25 @@ import Testing
         }
     }
 
+    @Test func aRejectedCallKeepsItsDetails() async throws {
+        let failing = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              const call = await anonRpcWorker.acceptCall();
+              call.respond(Promise.reject(
+                Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+              ));
+            })();
+            """
+        let worker = try bundleWorker(failing)
+        await #expect {
+            try await worker.data(for: URLRequest(url: URL(string: "http://x.invalid/")!))
+        } throws: {
+            let error = $0 as? AnonRpcError
+            return error?.code == .networkError && error?.details["torKind"] == .string("RemoteStreamError")
+        }
+    }
+
     @Test func readsARetainedLogEntryAfterClose() async throws {
         // The guest logs once a call arrives, so the first take is pending.
         let worker = try bundleWorker("""

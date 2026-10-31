@@ -46,6 +46,10 @@ void check(int status, [Uint8List? error]) {
     ErrorCode.fromCode(failure.code) ?? ErrorCode.internalError,
     failure.message,
     workerCode: failure.workerCode,
+    details: switch (failure.details) {
+      final Map<String, Object?> details => details,
+      _ => const {},
+    },
   );
 }
 

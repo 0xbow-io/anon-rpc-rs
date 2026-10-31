@@ -353,6 +353,23 @@ class WorkerHostTest {
     }
 
     @Test
+    fun aRejectedCallKeepsItsDetails() = runBlocking<Unit> {
+        val failing = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              const call = await anonRpcWorker.acceptCall();
+              call.respond(Promise.reject(
+                Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+              ));
+            })();
+        """.trimIndent().toByteArray()
+        val error = assertCode(ErrorCode.NETWORK_ERROR) {
+            worker(failing).fetch(AnonRpcRequest("http://x.invalid/"))
+        }
+        assertEquals(AnonRpcValue.Text("RemoteStreamError"), error.details["torKind"])
+    }
+
+    @Test
     fun readsARetainedLogEntryAfterClose() = runBlocking<Unit> {
         // The guest logs once a call arrives, so the first take is pending.
         val worker = worker(

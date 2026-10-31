@@ -1091,22 +1091,26 @@ extension RpcCall {
     public var message: String
     /// The code an embedded worker failed with, intact, when it gave one.
     public var workerCode: String?
+    /// The failure's other properties (§8), a plain object, such as `torKind`, when it has any.
+    public var details: AnonRpcValue?
 
-    public init(code: String, message: String, workerCode: String? = nil) {
+    public init(code: String, message: String, workerCode: String? = nil, details: AnonRpcValue? = nil) {
         self.code = code
         self.message = message
         self.workerCode = workerCode
+        self.details = details
     }
 }
 
 extension Failure {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "Failure", fields: ["code", "message", "worker_code"])
+        let object = try Wire.object(json, "Failure", fields: ["code", "message", "worker_code", "details"])
         guard let code = Wire.present(object["code"]) else { throw Wire.invalid("Failure") }
         self.code = try Wire.string(code, "Failure")
         guard let message = Wire.present(object["message"]) else { throw Wire.invalid("Failure") }
         self.message = try Wire.string(message, "Failure")
         self.workerCode = try Wire.present(object["worker_code"]).map { try Wire.string($0, "Failure") }
+        self.details = try Wire.present(object["details"]).map { try AnonRpcValue(json: $0) }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -1115,6 +1119,9 @@ extension Failure {
         object["message"] = message
         if let workerCode {
             object["worker_code"] = workerCode
+        }
+        if let details {
+            object["details"] = details.json()
         }
         return object
     }

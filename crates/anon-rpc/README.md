@@ -113,7 +113,7 @@ worker.ready().await?;
 - Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one; for Tor, use `AnonRpcWorker::tor`, which runs Arti. The Nym and Nox workers are others (Nym also spawns a nested `Worker`), and their `ready` fails.
-- A worker's log arguments, failure messages, and `Error::worker_code()` come from the worker. They are untrusted application data and can contain request content.
+- A worker's log arguments, failure messages, and `Error::worker_code()` come from the worker. They are untrusted application data and can contain request content. `Error::details()` carries the failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 
 ## Platform packages
 

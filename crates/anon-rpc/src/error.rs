@@ -1,5 +1,7 @@
 use std::{fmt, sync::Arc};
 
+use crate::Value;
+
 /// Why an operation failed: the `KpsErrorCode` strings of the anon-rpc
 /// specification, §12.
 ///
@@ -69,8 +71,8 @@ impl ErrorCode {
     }
 }
 
-/// An `anon-rpc` failure: a machine-readable [`ErrorCode`] and a
-/// human-readable message.
+/// An `anon-rpc` failure: a machine-readable [`ErrorCode`], a
+/// human-readable message, and the details a worker gave with it.
 ///
 /// Messages the host generates never contain request or response content. A
 /// failure a worker reports carries the worker's message, which is untrusted
@@ -80,6 +82,7 @@ pub struct Error {
     code: ErrorCode,
     message: Arc<str>,
     worker_code: Option<Arc<str>>,
+    details: Arc<[(String, Value)]>,
 }
 
 impl Error {
@@ -88,6 +91,7 @@ impl Error {
             code,
             message: message.into(),
             worker_code: None,
+            details: Arc::new([]),
         }
     }
 
@@ -100,7 +104,14 @@ impl Error {
                 .unwrap_or(ErrorCode::InternalError),
             message: message.into(),
             worker_code: code.map(Arc::from),
+            details: Arc::new([]),
         }
+    }
+
+    /// This failure with `details` (§8).
+    pub(crate) fn with_details(mut self, details: Vec<(String, Value)>) -> Self {
+        self.details = details.into();
+        self
     }
 
     /// A failure of an [`RpcProvider`](crate::RpcProvider) request, with code
@@ -123,6 +134,14 @@ impl Error {
     /// specification code, or [`ErrorCode::InternalError`] when there is none.
     pub fn worker_code(&self) -> Option<&str> {
         self.worker_code.as_deref()
+    }
+
+    /// The other properties the failure carried, by name, each a plain value
+    /// (§8, §9.4), such as `torKind`: Arti's kind for a failed Tor stream, as
+    /// tor-js reports it. A worker's details are its own data, which a host
+    /// can branch on as on [`worker_code`](Self::worker_code).
+    pub fn details(&self) -> &[(String, Value)] {
+        &self.details
     }
 }
 

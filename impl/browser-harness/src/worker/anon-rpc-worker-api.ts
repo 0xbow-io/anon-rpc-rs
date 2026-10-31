@@ -214,9 +214,10 @@ function makeFetchCall(
           return rpc.call("respond", { callId, ok: true, response: r }, { transfer });
         })
         .catch((e: unknown) =>
-          // Carry name/code across the boundary (§12): host logic may branch
-          // on code, never on message text.
-          rpc.call("respond", { callId, ok: false, error: serializeError(e) }),
+          // Carry name/code and the error's plain-valued details across the
+          // boundary (§8, §12): host logic may branch on those, never on
+          // message text.
+          rpc.call("respond", { callId, ok: false, error: serializeError(e, true) }),
         )
         .catch(() => {}) // the failure respond itself may be refused (e.g. call already aborted)
         .finally(() => callAborts.delete(callId));

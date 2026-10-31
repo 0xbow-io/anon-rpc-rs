@@ -33,7 +33,8 @@ fn reject(code: ErrorCode, message: impl Into<String>, worker_code: Option<&str>
 }
 
 fn failure(error: Error) -> napi::Error {
-    reject(error.code(), error.to_string(), error.worker_code())
+    let failure = Failure::from(&error);
+    napi::Error::from_reason(String::from_utf8(anon_rpc_wire::render(&failure)).unwrap())
 }
 
 fn wire(error: WireError) -> napi::Error {
