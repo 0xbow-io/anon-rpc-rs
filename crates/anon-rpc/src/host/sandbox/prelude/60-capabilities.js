@@ -142,6 +142,8 @@
       if (signal && signal.aborted) throw signal.reason;
 
       const id = nextFetch++;
+      // Ends the host's record of this fetch, and the transfer if it is live.
+      const release = () => post("fetch.cancel", { id });
       const streamed = i.body !== undefined && i.body !== null && typeof i.body.getReader === "function";
       const bytes = streamed || i.body === undefined || i.body === null ? undefined : toBytes(i.body);
       if (signal) signal.addEventListener("abort", () => post("fetch.abort", { id }));
@@ -161,12 +163,11 @@
       try {
         r = await head;
       } catch (e) {
+        release();
         throw signal && signal.aborted ? signal.reason : e;
       }
       const body =
-        r.value.body === "stream"
-          ? hostStream("fetch.read", { id }, () => post("fetch.cancel", { id }))
-          : r.bytes || new Uint8Array(0);
+        r.value.body === "stream" ? hostStream("fetch.read", { id }, release, release) : r.bytes || new Uint8Array(0);
       return new Response(body, {
         status: r.value.status,
         statusText: r.value.statusText,

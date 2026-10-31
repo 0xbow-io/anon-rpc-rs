@@ -140,7 +140,9 @@ struct State {
     timers: HashMap<u64, (u64, AbortHandle)>,
     connections: HashMap<u64, Arc<Connection>>,
     streams: HashMap<u64, Arc<KpsStream>>,
-    aborts: HashMap<u64, CancellationToken>,
+    /// The token of each abortable request in flight, by the guest's `seq`,
+    /// with the request's id.
+    aborts: HashMap<u64, (u64, CancellationToken)>,
     on_call_abort: Option<Persistent<Function<'static>>>,
 }
 
@@ -246,7 +248,10 @@ impl Host {
     ) {
         let token = CancellationToken::new();
         if let Some(seq) = seq {
-            self.state.borrow_mut().aborts.insert(seq, token.clone());
+            self.state
+                .borrow_mut()
+                .aborts
+                .insert(seq, (id, token.clone()));
         }
         self.spawn(id, async move {
             tokio::select! {
@@ -283,7 +288,14 @@ impl Host {
             }
             reply
         });
-        let Some((resolve, reject)) = self.state.borrow_mut().pending.remove(&id) else {
+        let mut state = self.state.borrow_mut();
+        // A timer that fired, or an abortable request that settled, leaves
+        // nothing for the guest to cancel.
+        state.timers.retain(|_, (request, _)| *request != id);
+        state.aborts.retain(|_, (request, _)| *request != id);
+        let pending = state.pending.remove(&id);
+        drop(state);
+        let Some((resolve, reject)) = pending else {
             return Ok(());
         };
         match result {
@@ -335,8 +347,8 @@ impl Host {
             method if method.starts_with("call.") => self.call_event(method, &args, bytes),
             method if method.starts_with("fetch.") => self.fetch_event(method, &args),
             "kps.abort" => {
-                let token = self.state.borrow_mut().aborts.remove(&id_of(&args, "seq"));
-                if let Some(token) = token {
+                let abort = self.state.borrow_mut().aborts.remove(&id_of(&args, "seq"));
+                if let Some((_, token)) = abort {
                     token.cancel();
                 }
             }

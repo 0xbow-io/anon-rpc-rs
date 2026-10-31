@@ -207,14 +207,19 @@
 
   /**
    * A ReadableStream whose chunks the host answers `method` with, until it
-   * answers `{done: true}`.
+   * answers `{done: true}`. `onEnd` runs once the host ends or fails it.
    */
-  function hostStream(method, args, onCancel) {
+  function hostStream(method, args, onCancel, onEnd) {
     return new ReadableStream({
       async pull(c) {
-        const r = await ask(method, args);
-        if (r.value && r.value.done) c.close();
-        else if (r.bytes && r.bytes.length) c.enqueue(r.bytes);
+        const r = await ask(method, args).catch((e) => {
+          if (onEnd) onEnd();
+          throw e;
+        });
+        if (r.value && r.value.done) {
+          c.close();
+          if (onEnd) onEnd();
+        } else if (r.bytes && r.bytes.length) c.enqueue(r.bytes);
       },
       cancel(reason) {
         if (onCancel) return onCancel(reason);
