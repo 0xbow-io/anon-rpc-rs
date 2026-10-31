@@ -40,8 +40,14 @@ var plain = (() => {
   var RESERVED_DETAIL_KEYS = /* @__PURE__ */ new Set(["name", "message", "code", "stack"]);
   function detailsOf(error) {
     if (error === null || typeof error !== "object") return void 0;
+    let keys;
+    try {
+      keys = Object.keys(error);
+    } catch {
+      return void 0;
+    }
     let out;
-    for (const key of Object.keys(error)) {
+    for (const key of keys) {
       if (RESERVED_DETAIL_KEYS.has(key)) continue;
       let value;
       try {

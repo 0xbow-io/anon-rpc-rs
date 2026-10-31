@@ -55,6 +55,18 @@ test("details never replace the error's own name, message, code or stack", () =>
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });
 
+test("an error whose keys cannot be listed still arrives, without details", () => {
+  const hostile = new Proxy(Object.assign(new Error("boom"), { code: "network-error" }), {
+    ownKeys() {
+      throw new Error("no keys");
+    },
+  });
+  const out = serializeError(hostile, true);
+  assert.equal(out.message, "boom");
+  assert.equal(out.code, "network-error");
+  assert.equal(out.details, undefined);
+});
+
 test("malformed details are dropped and the error still arrives", () => {
   const error = new RpcError({ name: "Error", message: "m", details: ["bogus"] as never });
   assert.equal(error.message, "m");

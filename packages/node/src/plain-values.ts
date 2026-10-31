@@ -42,12 +42,19 @@ export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set(["name", "messa
 /**
  * §8: the details of a failed call's error, each own enumerable property but
  * the reserved ones whose value is plain, copied; undefined when there are
- * none. A property that is not plain, or whose getter throws, is left out.
+ * none. A property that is not plain, or whose getter throws, is left out, and
+ * an error whose keys cannot be listed has none.
  */
 export function detailsOf(error: unknown): { [key: string]: PlainValue } | undefined {
   if (error === null || typeof error !== "object") return undefined;
+  let keys: string[];
+  try {
+    keys = Object.keys(error);
+  } catch {
+    return undefined;
+  }
   let out: { [key: string]: PlainValue } | undefined;
-  for (const key of Object.keys(error)) {
+  for (const key of keys) {
     if (RESERVED_DETAIL_KEYS.has(key)) continue;
     let value: PlainValue;
     try {
