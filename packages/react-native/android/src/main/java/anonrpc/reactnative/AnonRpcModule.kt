@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,8 +45,11 @@ import kotlinx.coroutines.launch
 class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRpcSpec(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workers = ConcurrentHashMap<Int, AnonRpcWorker>()
-    /** Workers JavaScript has closed, kept until their retained log entries have been read. */
-    private val closedWorkers = ConcurrentHashMap.newKeySet<Int>()
+    /**
+     * Workers with a log, which stay after JavaScript closes them until their
+     * retained entries have been read; any other worker leaves when it closes.
+     */
+    private val logged = ConcurrentHashMap.newKeySet<Int>()
     private val pools = ConcurrentHashMap<Int, WorkerPool>()
     private val calls = ConcurrentHashMap<Int, Job>()
     /** Provider requests awaiting JavaScript, with the worker each belongs to. */
@@ -63,7 +67,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         scope.cancel()
         workers.values.forEach { it.close() }
         workers.clear()
-        closedWorkers.clear()
+        logged.clear()
         pools.values.forEach { it.close() }
         pools.clear()
         answerProviderRequests()
@@ -116,9 +120,10 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     }
 
     /** Register the worker [make] returns as [id]: `null`, or its failure. */
-    private fun create(id: Double, make: () -> AnonRpcWorker): String? =
+    private fun create(id: Double, logs: Boolean = false, make: () -> AnonRpcWorker): String? =
         try {
             workers[id.toInt()] = make()
+            if (logs) logged.add(id.toInt())
             null
         } catch (error: Throwable) {
             failure(error)
@@ -129,7 +134,8 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     /** Run [body] as the call numbered [callId], which `cancel` cancels. */
     private fun call(callId: Int, promise: Promise, body: suspend () -> Any?) {
-        val job = scope.launch {
+        // Registered before it starts, so its removal cannot come first.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 promise.resolve(body())
             } catch (error: Throwable) {
@@ -139,8 +145,8 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
             }
         }
         calls[callId] = job
+        job.start()
     }
-
 
     /** Bundle bytes from base64, refused as the iOS module refuses them. */
     private fun bundle(base64: String?) = base64?.let {
@@ -152,19 +158,19 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     }
 
     override fun createTor(workerId: Double, initJson: String): String? =
-        create(workerId) {
+        create(workerId, logs = true) {
             val init = TorInit.fromWire(initJson.toByteArray())
             AnonRpcWorker.tor(WorkerStart(tor = init).withAppRoots(context).tor!!)
         }
 
     override fun createFromAddress(workerId: Double, initJson: String): String? =
-        create(workerId) {
+        create(workerId, logs = true) {
             val init = SpecifierInit.fromWire(initJson.toByteArray())
             AnonRpcWorker.specifier(WorkerStart(specifier = init).withAppRoots(context).specifier!!, JavaScriptProvider(workerId.toInt()))
         }
 
     override fun createFromBundle(workerId: Double, bundleBase64: String, settingsJson: String): String? =
-        create(workerId) {
+        create(workerId, logs = true) {
             val init = WorkerSettings.fromWire(settingsJson.toByteArray())
             AnonRpcWorker.bundle(WorkerStart(bundle = init).withAppRoots(context).bundle!!, bundle(bundleBase64)!!)
         }
@@ -197,10 +203,10 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         return null
     }
 
-    override fun ready(workerId: Double, promise: Promise) {
+    override fun ready(workerId: Double, callId: Double, promise: Promise) {
         try {
             val worker = worker(workerId)
-            call(-workerId.toInt(), promise) { worker.ready().let { null } }
+            call(callId.toInt(), promise) { worker.ready().let { null } }
         } catch (error: Throwable) {
             promise.fail(error)
         }
@@ -225,7 +231,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
                 } catch (error: AnonRpcException) {
                     // A closed worker's log is drained: forget the worker.
                     val id = workerId.toInt()
-                    if (error.code == ErrorCode.CLOSED && closedWorkers.remove(id)) workers.remove(id)
+                    if (error.code == ErrorCode.CLOSED && logged.remove(id)) workers.remove(id)
                     throw error
                 }
             }
@@ -240,10 +246,7 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     override fun close(workerId: Double): String? {
         val id = workerId.toInt()
-        workers[id]?.let {
-            closedWorkers.add(id)
-            it.close()
-        }
+        (if (id in logged) workers[id] else workers.remove(id))?.close()
         answerProviderRequests(id)
         return null
     }

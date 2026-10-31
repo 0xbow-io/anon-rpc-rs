@@ -326,7 +326,7 @@ test("ReplacingWorker hands the native module its start and deadlines, and fetch
   expect((await response).status).toBe(200);
   expect(mockNative.callsOf("ready")).toHaveLength(0);
   await replacing.ready();
-  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
+  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
   replacing.close();
   await tick();
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
@@ -353,7 +353,7 @@ test("WorkerPool gives each key one group over the native pool", async () => {
   expect(JSON.parse(init as string)).toEqual({ start: { tor: {} }, max_workers: 2, spare: 1 });
   const [groupPool, workerId, request] = mockNative.callsOf("poolGroup")[0]!;
   expect([groupPool, JSON.parse(request as string)]).toEqual([poolId, { key: "a", idle_close_ms: 1_000 }]);
-  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
+  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
   group.close();
   const again = pool.group("a");
   expect(again).not.toBe(group);
@@ -390,4 +390,18 @@ test("native refusals throw this package's RpcError from the constructor or grou
   const worker = thrown(() => new AnonRpcWorker({ address: "0xaa", preExisting: { rpcProvider: { request: async () => null } } }));
   expect(worker).toBeInstanceOf(RpcError);
   expect(worker).toMatchObject({ code: "unsupported" });
+});
+
+test("closing a pool releases every group's native handle, and each ready is its own call", async () => {
+  const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 2 });
+  const a = pool.group("a");
+  const b = pool.group("b");
+  await Promise.all([a.ready(), a.ready()]);
+  const callIds = mockNative.callsOf("ready").map(([, callId]) => callId);
+  expect(new Set(callIds).size).toBe(2);
+  pool.close();
+  const groups = mockNative.callsOf("poolGroup").map(([, workerId]) => workerId);
+  expect(mockNative.callsOf("close").map(([id]) => id)).toEqual(groups);
+  expect(pool.group("a")).not.toBe(a);
+  void b;
 });

@@ -16,9 +16,9 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     private let lock = NSLock()
     private var workers: [Int: AnonRpcWorker] = [:]
-    /// Workers JavaScript has closed, kept until their retained log entries
-    /// have been read.
-    private var closedWorkers: Set<Int> = []
+    /// Workers with a log, which stay after JavaScript closes them until their
+    /// retained entries have been read; any other worker leaves when it closes.
+    private var logged: Set<Int> = []
     private var pools: [Int: WorkerPool] = [:]
     private var calls: [Int: Task<Void, Never>] = [:]
     /// Provider requests awaiting JavaScript's `ProviderResponse` JSON, with
@@ -73,10 +73,13 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     /// Register the worker `make` returns as `id`: `nil`, or its failure.
-    private func create(_ id: Int, _ make: () throws -> AnonRpcWorker) -> String? {
+    private func create(_ id: Int, logged: Bool = false, _ make: () throws -> AnonRpcWorker) -> String? {
         do {
             let worker = try make()
-            locked { workers[id] = worker }
+            locked {
+                workers[id] = worker
+                if logged { self.logged.insert(id) }
+            }
             return nil
         } catch {
             return Self.failure(error)
@@ -86,24 +89,26 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Run `body` as the call numbered `callId`, which `cancel` cancels.
     private func call(_ callId: Int, _ resolve: @escaping Resolve, _ reject: @escaping Reject,
                       _ body: @escaping @Sendable () async throws -> Any?) {
-        let task = Task {
-            do {
-                let result = try await body()
-                resolve(result)
-            } catch {
-                Self.fail(error, reject)
+        // Registered before the task can finish, which removes it.
+        locked {
+            calls[callId] = Task {
+                do {
+                    let result = try await body()
+                    resolve(result)
+                } catch {
+                    Self.fail(error, reject)
+                }
+                _ = self.locked { self.calls.removeValue(forKey: callId) }
             }
-            _ = self.locked { self.calls.removeValue(forKey: callId) }
         }
-        locked { calls[callId] = task }
     }
 
     @objc public func createTor(_ id: Int, initJson: String) -> String? {
-        create(id) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
+        create(id, logged: true) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
     }
 
     @objc public func createFromAddress(_ id: Int, initJson: String) -> String? {
-        create(id) {
+        create(id, logged: true) {
             try AnonRpcWorker(
                 wire: SpecifierInit(wire: Data(initJson.utf8)),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
@@ -111,7 +116,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func createFromBundle(_ id: Int, bundleBase64: String, settingsJson: String) -> String? {
-        create(id) {
+        create(id, logged: true) {
             try AnonRpcWorker(
                 wire: WorkerSettings(wire: Data(settingsJson.utf8)), bundle: try Self.bundle(bundleBase64))
         }
@@ -152,10 +157,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         return nil
     }
 
-    @objc public func ready(_ id: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
+    @objc public func ready(_ id: Int, callId: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
         do {
             let worker = try worker(id)
-            call(-id, resolve, reject) {
+            call(callId, resolve, reject) {
                 try await worker.ready()
                 return nil
             }
@@ -187,7 +192,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
                 } catch let error as AnonRpcError where error.code == .closed {
                     // A closed worker's log is drained: forget the worker.
                     self.locked {
-                        if self.closedWorkers.remove(id) != nil { self.workers.removeValue(forKey: id) }
+                        if self.logged.remove(id) != nil { self.workers.removeValue(forKey: id) }
                     }
                     throw error
                 }
@@ -202,11 +207,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func close(_ id: Int) -> String? {
-        locked { () -> AnonRpcWorker? in
-            guard let worker = workers[id] else { return nil }
-            closedWorkers.insert(id)
-            return worker
-        }?.close()
+        locked { logged.contains(id) ? workers[id] : workers.removeValue(forKey: id) }?.close()
         answerProviderRequests(of: id)
         return nil
     }
@@ -216,7 +217,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         let (closing, closingPools) = locked {
             defer {
                 workers.removeAll()
-                closedWorkers.removeAll()
+                logged.removeAll()
                 pools.removeAll()
             }
             return (Array(workers.values), Array(pools.values))

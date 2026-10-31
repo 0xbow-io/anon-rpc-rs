@@ -239,7 +239,7 @@ export class AnonRpcWorker {
       const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
       create(this.#id, provider, (id) => native.createFromAddress(id, json));
     }
-    this.ready = native.ready(this.#id).catch((error) => {
+    this.ready = native.ready(this.#id, nextNativeId()).catch((error) => {
       throw rpcError(error);
     });
     // A caller need not await `ready`; awaiting callers still observe a
