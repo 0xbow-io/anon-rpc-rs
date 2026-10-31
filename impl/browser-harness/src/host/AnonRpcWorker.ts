@@ -329,8 +329,13 @@ export class AnonRpcWorker {
     }) => {
       const rec = this.#calls.get(msg.callId);
       // Unknown callId is expected when the host aborted the call after the
-      // worker had already accepted it — the late respond is dropped quietly.
-      if (!rec) return { value: undefined };
+      // worker had already accepted it: the late respond is dropped, and a
+      // streamed body cancelled so the worker does not hold its source.
+      if (!rec) {
+        const body: unknown = msg.response?.body;
+        if (isStreamRef(body)) void streamRelay(rpc).readable(body).cancel().catch(() => {});
+        return { value: undefined };
+      }
       this.#calls.delete(msg.callId);
       rec.cleanup?.();
       if (msg.ok && msg.response) {
