@@ -355,7 +355,7 @@ test("offscreen mode: a chain refusal arrives as a SpecifierChainError, and the 
       chain: { expected: 11155111, actual: "1" },
     });
     await assert.rejects(worker.ready, (e) => {
-      assert.ok(e instanceof SpecifierChainError);
+      assert.ok(e instanceof SpecifierChainError && e instanceof RpcError);
       assert.equal(e.message, message);
       assert.equal(e.code, "protocol-error");
       assert.equal(e.expectedChainId, 11155111);
@@ -382,7 +382,7 @@ test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", asyn
       pin: { expected, actual },
     });
     await assert.rejects(worker.ready, (e) => {
-      assert.ok(e instanceof WorkerHashMismatchError);
+      assert.ok(e instanceof WorkerHashMismatchError && e instanceof RpcError);
       assert.equal(e.code, "protocol-error");
       assert.equal(e.expectedWorkerHash, expected);
       assert.equal(e.actualWorkerHash, actual);

@@ -44,19 +44,19 @@ export type Specifier = { workerHash: string; resolvers: string[] };
  * address on another chain there may be no contract, or a different one
  * pinning different code.
  */
-export class SpecifierChainError extends Error {
-  /** The code the native packages fail `ready` with for the same refusal. */
-  readonly code = "protocol-error";
+export class SpecifierChainError extends RpcError {
   readonly expectedChainId: number;
   readonly actualChainId: string;
   /** `actual` is the answered chain id, or, with `notAChainId`, the answer that was not one. */
   constructor(expected: number, actual: string, notAChainId = false) {
-    super(
-      notAChainId
+    // Code `protocol-error`, as the native packages fail `ready` for the same refusal.
+    super({
+      name: "SpecifierChainError",
+      code: "protocol-error",
+      message: notAChainId
         ? `the bootstrap RPC answered eth_chainId with ${actual}, which is not a chain id`
         : `the bootstrap RPC is on chain ${actual}, but the specifier is published on chain ${expected}`,
-    );
-    this.name = "SpecifierChainError";
+    });
     this.expectedChainId = expected;
     this.actualChainId = actual;
   }
@@ -66,14 +66,15 @@ export class SpecifierChainError extends Error {
  * The specifier pins a bundle other than the one the host requires
  * (`WorkerInit.expectedWorkerHash`). No bundle is obtained.
  */
-export class WorkerHashMismatchError extends Error {
-  /** The code the native packages fail `ready` with for the same refusal. */
-  readonly code = "protocol-error";
+export class WorkerHashMismatchError extends RpcError {
   readonly expectedWorkerHash: string;
   readonly actualWorkerHash: string;
   constructor(expected: string, actual: string) {
-    super(`the specifier pins bundle ${actual}, but this host expects ${expected}`);
-    this.name = "WorkerHashMismatchError";
+    super({
+      name: "WorkerHashMismatchError",
+      code: "protocol-error",
+      message: `the specifier pins bundle ${actual}, but this host expects ${expected}`,
+    });
     this.expectedWorkerHash = expected;
     this.actualWorkerHash = actual;
   }
