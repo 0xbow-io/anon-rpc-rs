@@ -30,6 +30,10 @@ keep their own changelogs, and specification changes are in the
   new circuit. A failed fetch's exit-failure `torKind` comes from that
   attempt's stream failing to open, before any request byte was sent on
   it.
+- **Changed: `tor()` opens a connection once.** A stream the exit fails
+  to open fails the call with its `torKind`, and the host moves the call
+  to a new `isolationKey` for a new circuit. It was opened once more on a
+  new circuit, a retry Arti's own HTTP client does not make.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

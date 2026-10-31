@@ -18,7 +18,7 @@ use tokio_rustls::TlsConnector;
 use url::{Position, Url};
 
 use crate::{
-    Body, Error, ErrorCode, LogEntry, Value,
+    Body, Error, ErrorCode, Value,
     tor::{Io, Tor, install_crypto_provider},
     worker::{Route, Shared},
 };
@@ -400,35 +400,16 @@ async fn send(
     Ok(response)
 }
 
-/// Open a connection to `origin`. A connection that fails on the network
-/// before the request goes out is opened once more on a new circuit, as Tor
-/// does when an exit fails a stream. The request was never sent, so the
-/// retry is safe for every method.
+/// Open a connection to `origin`, once: a stream the exit fails to open
+/// fails the call with Arti's kind as `torKind`, and the host moves the
+/// call to a new isolation key (§9.3) for a new circuit.
 async fn connect(
     shared: &Arc<Shared>,
     route: &Route,
     origin: &Origin,
 ) -> Result<SendRequest<Body>, Error> {
-    match open(shared, route, &route.tor, origin).await {
-        Err(error)
-            if error.code() == ErrorCode::NetworkError && !shared.terminated().is_cancelled() =>
-        {
-            shared.logs.push(LogEntry::info(format!(
-                "retrying on a new circuit after: {error}"
-            )));
-            open(shared, route, &route.tor.isolated(), origin).await
-        }
-        outcome => outcome,
-    }
-}
-
-async fn open(
-    shared: &Arc<Shared>,
-    route: &Route,
-    tor: &Arc<dyn Tor>,
-    origin: &Origin,
-) -> Result<SendRequest<Body>, Error> {
-    let stream = tor
+    let stream = route
+        .tor
         .connect(origin.host.clone(), origin.port)
         .await
         .map_err(|e| route.client.error(e))?;

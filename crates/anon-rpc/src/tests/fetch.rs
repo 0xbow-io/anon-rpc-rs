@@ -333,7 +333,7 @@ async fn serves_fetch_as_a_tower_service() {
 }
 
 #[tokio::test]
-async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent() {
+async fn opens_a_connection_once_when_its_stream_fails() {
     let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
     let fake = Fake::ready();
     let worker = fake.worker();
@@ -341,27 +341,11 @@ async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent
     let isolations = fake.isolations();
 
     fake.reset(1);
-    let request = http::Request::post(server.url("/"))
-        .body(crate::Body::from("a"))
-        .unwrap();
-    let response = worker.fetch(request).await.unwrap();
-
-    assert_eq!(read_text(response).await, "ok");
-    assert_eq!(server.connections(), 1);
-    assert_eq!(fake.isolations(), isolations + 1);
-}
-
-#[tokio::test]
-async fn retries_a_failed_stream_only_once() {
-    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
-    let fake = Fake::ready();
-    let worker = fake.worker();
-
-    fake.reset(2);
     let error = worker.fetch(get(&server.url("/"))).await.unwrap_err();
 
     assert_eq!(error.code(), ErrorCode::NetworkError);
     assert_eq!(server.connections(), 0);
+    assert_eq!(fake.isolations(), isolations);
     let response = worker.fetch(get(&server.url("/"))).await.unwrap();
     assert_eq!(read_text(response).await, "ok");
 }
