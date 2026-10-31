@@ -172,7 +172,7 @@ class TorInit {
   /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under `cache_root`.
   final String? cacheDir;
 
-  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.
   final String? dataRoot;
 
   /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.
@@ -207,7 +207,7 @@ class WorkerSettings {
   /// under `data_root`.
   final String? storageDir;
 
-  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.
   final String? dataRoot;
 
   /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.
@@ -253,7 +253,7 @@ class SpecifierInit {
   /// under `data_root`.
   final String? storageDir;
 
-  /// The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.
   final String? dataRoot;
 
   /// Whether the `fetch` that the worker calls can reach loopback and private networks; false when absent.

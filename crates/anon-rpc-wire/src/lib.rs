@@ -183,7 +183,7 @@ impl TorInit {
 }
 
 /// `storage_dir`, or a directory inside the `anon-rpc` directory under
-/// `data_root`, or under the platform's data directory without one.
+/// `data_root`, or under the platform's local data directory without one.
 fn storage_dir(storage_dir: Option<String>, data_root: Option<&str>) -> PathBuf {
     storage_dir.map_or_else(
         || paths::worker_storage_dir(data_root.map(Path::new)),

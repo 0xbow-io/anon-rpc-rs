@@ -135,7 +135,7 @@ const client = createPublicClient({ chain: mainnet, transport: http(url, { fetch
 
 - The specifier read and the bundle fetch are not anonymized.
 - `config` is a plain value (SPEC §9.4): JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`, with numbers delivered exactly. It reaches the worker as `anonRpcWorker.config`. Any other value throws a `TypeError`.
-- `storageDir` sets where worker storage lives, with one namespace per specifier address or bundle hash. It defaults to `anon-rpc/worker-storage` in the platform's data directory.
+- `storageDir` sets where worker storage lives, with one namespace per specifier address or bundle hash. It defaults to `anon-rpc/worker-storage` in the platform's local data directory.
 - Inside the worker, `fetch` refuses loopback and private network addresses unless `allowPrivateNetworks` is `true`.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
@@ -146,7 +146,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. A worker retains up to 1,000 undelivered entries and drops the oldest after that. Entries retained before `close()` stay readable after it.
 
-`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories Arti uses. By default, state lives in `anon-rpc/tor-state` in the platform's data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories Arti uses. By default, state lives in `anon-rpc/tor-state` in the platform's local data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 ## Replacing workers and pools
 

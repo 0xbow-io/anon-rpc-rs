@@ -289,8 +289,8 @@ data class TorInit(
      */
     val cacheDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**
@@ -338,8 +338,8 @@ data class WorkerSettings(
      */
     val storageDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**
@@ -401,8 +401,8 @@ data class SpecifierInit(
      */
     val storageDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**

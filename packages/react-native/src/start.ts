@@ -23,8 +23,8 @@ export type Value = AnonRpcValue;
 export type HostOptions = {
   /**
    * The directory the worker's storage lives in, scoped within it to the
-   * bundle's hash. Defaults to `anon-rpc/worker-storage` in the platform's
-   * data directory, or on a phone the app's.
+   * bundle's hash. Defaults to `anon-rpc/worker-storage` in the
+   * platform's local data directory, or on a phone the app's.
    */
   storageDir?: string;
   /** Let the worker's `fetch` reach loopback and private networks. */
@@ -64,7 +64,7 @@ export type BundleInit = HostOptions & {
 
 /**
  * Where the Tor client keeps its state and directory cache, by default
- * `anon-rpc/tor-state` in the platform's data directory and
+ * `anon-rpc/tor-state` in the platform's local data directory and
  * `anon-rpc/tor-cache` in its cache directory, or on a phone the app's.
  */
 export type TorConfig = {

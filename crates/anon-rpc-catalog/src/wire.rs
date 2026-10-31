@@ -666,7 +666,7 @@ const STORAGE_DIR: Field = Field {
 
 const DATA_ROOT: Field = Field {
     name: "data_root",
-    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.",
+    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.",
     ty: Ty::String,
     presence: Presence::Optional,
 };

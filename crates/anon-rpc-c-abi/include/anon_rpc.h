@@ -157,7 +157,7 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
 // ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
 // ..., "data_root": ..., "allow_private_networks": false}`, where only
 // `address` is required. Storage left out is inside the `anon-rpc`
-// directory under `data_root`, or under the platform's data directory
+// directory under `data_root`, or under the platform's local data directory
 // without one. With `specifier_chain_id`, the worker first asks the
 // provider for `eth_chainId` and fails with `protocol-error` on any other
 // chain. With `expected_worker_hash` (`0x` and 64 hex digits), it fails

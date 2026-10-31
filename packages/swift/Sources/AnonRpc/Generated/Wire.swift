@@ -324,7 +324,7 @@ extension LogEntry {
     /// Directory material that can be downloaded again; by default `anon-rpc/tor-cache` under
     /// `cache_root`.
     public var cacheDir: String?
-    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's local data
     /// directory when absent.
     public var dataRoot: String?
     /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
@@ -381,7 +381,7 @@ extension TorInit {
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
     /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
-    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's local data
     /// directory when absent.
     public var dataRoot: String?
     /// Whether the `fetch` that the worker calls can reach loopback and private networks; false
@@ -448,7 +448,7 @@ extension WorkerSettings {
     /// The directory the worker's storage lives in, scoped within it to the worker; by default
     /// `anon-rpc/worker-storage` under `data_root`.
     public var storageDir: String?
-    /// The app's data directory, which anon-rpc keeps its files under; the platform's data
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's local data
     /// directory when absent.
     public var dataRoot: String?
     /// Whether the `fetch` that the worker calls can reach loopback and private networks; false

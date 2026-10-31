@@ -208,8 +208,8 @@ export type TorInit = {
    */
   cache_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
@@ -249,8 +249,8 @@ export type WorkerSettings = {
    */
   storage_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
@@ -303,8 +303,8 @@ export type SpecifierInit = {
    */
   storage_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
