@@ -140,6 +140,43 @@ async fn a_clock_skew_arti_reports_fails_ready() {
     assert!(error.to_string().contains(blockage));
 }
 
+#[tokio::test]
+async fn a_worker_on_an_unresolved_default_fails_with_unsupported_and_creates_nothing() {
+    let entries = || {
+        let mut names: Vec<_> = std::fs::read_dir(".")
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = entries();
+
+    let embedded = crate::AnonRpcWorker::from_bundle(
+        b"anonRpcWorker.signalReady();".to_vec(),
+        crate::BundleInit {
+            storage_dir: std::path::PathBuf::new(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        embedded.ready().await.unwrap_err().code(),
+        ErrorCode::Unsupported
+    );
+    #[cfg(feature = "tor")]
+    {
+        let tor = crate::AnonRpcWorker::tor(crate::TorConfig {
+            state_dir: std::path::PathBuf::new(),
+            cache_dir: std::path::PathBuf::new(),
+        });
+        assert_eq!(
+            tor.ready().await.unwrap_err().code(),
+            ErrorCode::Unsupported
+        );
+    }
+    assert_eq!(entries(), before);
+}
+
 /// The verdict holds for the process, so the test runs in a process of its
 /// own.
 #[tokio::test]

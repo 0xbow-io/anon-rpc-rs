@@ -111,8 +111,9 @@ pub struct WorkerInit {
 }
 
 impl WorkerInit {
-    /// No config, storage in `<platform data dir>/anon-rpc/worker-storage`,
-    /// and private networks refused.
+    /// No config, storage in
+    /// `<platform local data dir>/anon-rpc/worker-storage`, and private
+    /// networks refused.
     pub fn new(address: Address, rpc_provider: Arc<dyn RpcProvider>) -> Self {
         Self {
             address,
@@ -159,8 +160,9 @@ pub struct BundleInit {
 }
 
 impl Default for BundleInit {
-    /// No config, storage in `<platform data dir>/anon-rpc/worker-storage`,
-    /// and private networks refused.
+    /// No config, storage in
+    /// `<platform local data dir>/anon-rpc/worker-storage`, and private
+    /// networks refused.
     fn default() -> Self {
         Self {
             config: None,
@@ -249,6 +251,10 @@ impl AnonRpcWorker {
             }),
         );
         let worker = AnonRpcWorker::with_shared(shared.clone());
+        if let Err(error) = crate::paths::check([settings.storage_dir.as_path()]) {
+            shared.fail(error);
+            return worker;
+        }
         runtime.clone().spawn(async move {
             let terminated = shared.terminated().clone();
             let bundle = tokio::select! {

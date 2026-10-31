@@ -64,6 +64,14 @@ keep their own changelogs, and specification changes are in the
   bootstrap blocked by clock skew, `ready` fails with `network-error`,
   `torKind` `ClockSkew`, and Arti's description in the message. The
   worker waited for a bootstrap that could not finish.
+- **Changed: the default data root is the platform's local data
+  directory** (`dirs::data_local_dir`), as Arti's default is. On Windows,
+  Tor state and worker storage move from `AppData\Roaming` to
+  `AppData\Local` without migration, so Tor chooses its guards once more.
+  Other platforms are unchanged.
+- **Changed: a worker on a default directory the platform cannot give
+  fails with `unsupported`** before it touches the filesystem. It used a
+  relative `anon-rpc` directory in the working directory.
 - **Fixed: a worker's response status outside 200 to 599 fails the call
   with `protocol-error`**, as a browser's `Response` refuses it. A status
   from 100 to 199 or from 600 to 999 was passed to the host.

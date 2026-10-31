@@ -175,8 +175,10 @@ Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients
 
 `TorConfig` sets the directories Arti uses:
 
-- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform data dir>/anon-rpc/tor-state`.
+- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform local data dir>/anon-rpc/tor-state`, as Arti's does.
 - `cache_dir` holds directory material that can be downloaded again. It defaults to `<platform cache dir>/anon-rpc/tor-cache`.
+
+Where the platform has no such directory, such as Android, the default is the empty path, and starting a worker on it fails with `unsupported`; pass the directories there.
 
 On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
 

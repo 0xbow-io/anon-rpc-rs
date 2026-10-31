@@ -34,8 +34,9 @@ pub struct TorConfig {
 
 #[cfg(feature = "tor")]
 impl Default for TorConfig {
-    /// `<platform data dir>/anon-rpc/tor-state` and
-    /// `<platform cache dir>/anon-rpc/tor-cache`.
+    /// `<platform local data dir>/anon-rpc/tor-state` and
+    /// `<platform cache dir>/anon-rpc/tor-cache`, or the empty path, which a
+    /// worker refuses, where the platform has no such directory.
     fn default() -> Self {
         Self {
             state_dir: crate::paths::tor_state_dir(None),
@@ -276,6 +277,7 @@ impl SharedClient {
         if let Some(error) = OBSOLETE.get() {
             return Err(error.clone());
         }
+        crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
         let key = config.key();
         let mut clients = CLIENTS.lock().expect("client registry lock");
         if let Some(client) = clients.get(&key).and_then(Weak::upgrade) {
