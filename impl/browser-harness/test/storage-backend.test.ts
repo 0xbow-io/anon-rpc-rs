@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openStorageBackend } from "../src/host/idb-storage.js";
+import { openStorageBackend, privateOverlay } from "../src/host/idb-storage.js";
 
 const A = "0xaaa";
 const B = "0xbbb";
@@ -50,4 +50,15 @@ test("clear with prefix removes only matching keys (§11)", async () => {
   await s.set(A, "stats/count", bytes("x"));
   await s.clear(A, "peers/");
   assert.deepEqual(await s.listKeys(A), ["stats/count"]);
+});
+
+test("a private overlay's batched read keeps each stored value with its key", async () => {
+  const base = await openStorageBackend();
+  await base.set(A, "a", bytes("stored-a"));
+  await base.set(A, "b", bytes("stored-b"));
+  const overlay = privateOverlay(base);
+  const read = overlay.getMany(A, ["a", "b"]);
+  await overlay.set(A, "a", bytes("own-a"));
+  assert.deepEqual((await read).map(text), ["own-a", "stored-b"]);
+  assert.equal(text(await base.get(A, "a")), "stored-a");
 });

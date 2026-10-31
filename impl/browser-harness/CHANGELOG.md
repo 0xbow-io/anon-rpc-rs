@@ -17,6 +17,14 @@ workspace version.
   the native packages, and a Tor exit failure under a key counts for
   nothing toward it, so the worker stays while the host moves the call to
   a new key. Without a key it counts as a failure.
+- **Changed: two workers on one storage namespace no longer overwrite each
+  other's state.** The first of an origin's workers for an address, across
+  tabs and pool members, holds the Web Lock `anon-rpc-storage:<lowercase
+  address>` and writes IndexedDB until it closes; any other keeps its own
+  writes and deletions in memory over the stored values, as tor-js's
+  `addLocking` gives a contender. A page without Web Locks persists every
+  worker's writes, as before. Two tabs running tor-js each saved their
+  guards over the other's.
 - **Added: a failed call's details reach the host** (spec §8) as
   properties of its `RpcError`, such as tor-js's `torKind`.
   `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS` tell an exit failure,

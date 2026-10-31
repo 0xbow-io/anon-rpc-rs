@@ -8,7 +8,7 @@ import type { WorkerInit, AnonFetch, AnonFetchResponse, LogEntry, PlainValue, Rp
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
 import { normalizeRequest, toResponse, type WireRequestInit } from "./request.js";
-import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
+import { openStorageBackend, privateOverlay, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
@@ -98,6 +98,8 @@ export class AnonRpcWorker {
   #lifetime = new AbortController();
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
+  // The release of the namespace's Web Lock while this worker holds it.
+  #storageLock?: Promise<(() => void) | null | undefined>;
   // Workarounds for the verified bundle's known defects, if it has any.
   #quirks: WorkerQuirks = {};
 
@@ -158,8 +160,14 @@ export class AnonRpcWorker {
     if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
     this.#iframe?.remove();
     this.#port?.close();
-    // IndexedDB lets transactions already begun finish, then closes.
-    void this.#storage?.then((storage) => storage.close(), () => {});
+    // IndexedDB lets transactions already begun finish, then closes; the
+    // namespace's lock passes on only after that.
+    const lock = this.#storageLock;
+    void this.#storage
+      ?.then((storage) => storage.close())
+      .catch(() => {})
+      .then(() => lock)
+      .then((release) => release?.());
   }
 
   // Every await below is raced against the lifetime signal and followed by a
@@ -361,7 +369,20 @@ export class AnonRpcWorker {
     // §11: scoped to the specifier address (normalized, so checksum-cased and
     // lowercased forms of one address share a namespace).
     const addr = this.#init.address.toLowerCase();
-    const store = () => (this.#storage ??= openStorageBackend());
+    // One worker of the origin per namespace, across tabs and pool members,
+    // holds the Web Lock `anon-rpc-storage:<address>` and writes IndexedDB;
+    // any other keeps its writes to itself, as Arti does without its state
+    // lock. A page without Web Locks persists every worker's writes, since
+    // state that never persists would choose new Tor guards on every load.
+    const store = () => {
+      if (!this.#storage) {
+        const lock = (this.#storageLock = takeLock(`anon-rpc-storage:${addr}`));
+        this.#storage = Promise.all([openStorageBackend(), lock]).then(([backend, held]) =>
+          held === null ? privateOverlay(backend) : backend,
+        );
+      }
+      return this.#storage;
+    };
     rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, storageKey(key)) }));
     // The worker side's read-ahead (see storageApi). Each value is a fresh
     // copy read from IndexedDB, so its buffer is transferred, not cloned.
@@ -557,4 +578,21 @@ function storageKey(key: unknown): string {
 function storagePrefix(prefix: unknown): string | undefined {
   if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
   return prefix;
+}
+
+/**
+ * Take the Web Lock `name` if it is free: resolves with its release, null
+ * while another holder has it, or undefined where Web Locks are unavailable.
+ */
+function takeLock(name: string): Promise<(() => void) | null | undefined> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (!locks) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    locks
+      .request(name, { ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise<void>((release) => resolve(release));
+      })
+      .catch(() => resolve(undefined));
+  });
 }

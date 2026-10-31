@@ -16,8 +16,8 @@ export interface StorageBackend {
   has(address: string, key: string): Promise<boolean>;
   listKeys(address: string, prefix?: string): Promise<string[]>;
   clear(address: string, prefix?: string): Promise<void>;
-  /** Release the backend once operations already begun have finished. */
-  close(): void;
+  /** Release the backend once operations already begun have finished, when it resolves. */
+  close(): Promise<void>;
 }
 
 const DB_NAME = "anon-rpc-harness";
@@ -28,6 +28,47 @@ export function openStorageBackend(): Promise<StorageBackend> {
     return Promise.resolve(new MemoryBackend());
   }
   return IdbBackend.open();
+}
+
+/**
+ * `base` as a worker without its namespace's lock sees it, as tor-js's
+ * `addLocking` gives a contender: its own writes and deletions stay in memory
+ * over the stored values, so two workers on one namespace never overwrite
+ * each other's state.
+ */
+export function privateOverlay(base: StorageBackend): StorageBackend {
+  // Per address, each key this worker wrote, or null once it deleted it.
+  const spaces = new Map<string, Map<string, Uint8Array | null>>();
+  const own = (address: string) => {
+    let m = spaces.get(address);
+    if (!m) spaces.set(address, (m = new Map()));
+    return m;
+  };
+  const listKeys = async (address: string, prefix = "") => {
+    const mine = own(address);
+    const keys = new Set((await base.listKeys(address, prefix)).filter((k) => !mine.has(k)));
+    for (const [k, v] of mine) if (v && k.startsWith(prefix)) keys.add(k);
+    return [...keys].sort();
+  };
+  return {
+    // Copies, as IndexedDB's are: the host transfers what getMany returns.
+    get: async (address, key) => (own(address).has(key) ? own(address).get(key)?.slice() : base.get(address, key)),
+    async getMany(address, keys) {
+      const mine = own(address);
+      const unwritten = keys.filter((k) => !mine.has(k));
+      const values = await base.getMany(address, unwritten);
+      const stored = new Map(unwritten.map((k, i) => [k, values[i]]));
+      return keys.map((k) => (mine.has(k) ? mine.get(k)?.slice() : stored.get(k)));
+    },
+    set: async (address, key, value) => void own(address).set(key, value),
+    delete: async (address, key) => void own(address).set(key, null),
+    has: async (address, key) => (own(address).has(key) ? own(address).get(key) != null : base.has(address, key)),
+    listKeys,
+    async clear(address, prefix) {
+      for (const k of await listKeys(address, prefix)) own(address).set(k, null);
+    },
+    close: () => base.close(),
+  };
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -78,6 +119,8 @@ class IdbBackend implements StorageBackend {
   #queue: Op[] = [];
   #running = false;
   #closing = false;
+  // Resolves close() once the queue has run out.
+  #drained?: () => void;
 
   private constructor(db: IDBDatabase) {
     this.#db = db;
@@ -184,7 +227,10 @@ class IdbBackend implements StorageBackend {
     const ops = this.#queue.splice(0, end < 0 ? this.#queue.length : end);
     if (ops.length === 0) {
       this.#running = false;
-      if (this.#closing) this.#db.close();
+      if (this.#closing) {
+        this.#db.close();
+        this.#drained?.();
+      }
       return;
     }
     this.#running = true;
@@ -213,9 +259,11 @@ class IdbBackend implements StorageBackend {
     };
   }
 
-  close(): void {
+  close(): Promise<void> {
     this.#closing = true;
-    if (!this.#running) this.#db.close();
+    if (this.#running) return new Promise((resolve) => (this.#drained = resolve));
+    this.#db.close();
+    return Promise.resolve();
   }
 }
 
@@ -260,5 +308,5 @@ class MemoryBackend implements StorageBackend {
     for (const k of [...space.keys()]) if (k.startsWith(prefix)) space.delete(k);
   }
 
-  close(): void {}
+  async close(): Promise<void> {}
 }

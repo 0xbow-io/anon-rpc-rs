@@ -25,7 +25,9 @@ to exactly that version.
 - **Fixed: a cached worker that fails while no service worker is attached
   is closed**, so the next boot starts a new one. It was served as ready
   and then failed. What it logged meanwhile reaches the next connection.
-- The tor-js worker acts on `anonOptions.isolationKey`, as the
+- The tor-js worker acts on `anonOptions.isolationKey`, and two workers on
+  one storage namespace no longer overwrite each other's state, in the
+  offscreen document too, as the
   [browser harness changelog](../browser-harness/CHANGELOG.md) describes.
 
 ## 0.4.0-alpha.8 (2026-10-26)
