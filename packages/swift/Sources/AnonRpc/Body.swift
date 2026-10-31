@@ -7,10 +7,13 @@ extension AnonRpcWorker {
     ///
     /// Cancelling the reading task cancels the transfer, and so does
     /// releasing the body before its end.
-    public final class Body: AsyncSequence, Sendable {
+    public final class Body: AsyncSequence, @unchecked Sendable {
         public typealias Element = Data
 
         let handle: UInt64
+        /// Reads run one at a time on `reads`, into `buffer`.
+        private let reads = DispatchQueue(label: "anon-rpc.body")
+        private let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 64 * 1024)
 
         init(handle: UInt64) {
             self.handle = handle
@@ -18,6 +21,19 @@ extension AnonRpcWorker {
 
         deinit {
             anon_rpc_body_free(handle)
+            buffer.deallocate()
+        }
+
+        /// The next chunk, empty at the end of the body.
+        func read() async throws -> Data {
+            let handle = handle
+            return try await blocking(on: reads, cancel: { anon_rpc_body_cancel(handle) }) { [self] in
+                var count = 0
+                var error = AnonRpcBuffer()
+                let status = anon_rpc_body_read(handle, buffer.baseAddress, buffer.count, &count, &error)
+                try check(status, error)
+                return Data(buffer[..<count])
+            }
         }
 
         public func makeAsyncIterator() -> Iterator {
@@ -29,15 +45,7 @@ extension AnonRpcWorker {
 
             /// The next chunk, or `nil` at the end of the body.
             public mutating func next() async throws -> Data? {
-                let handle = body.handle
-                let chunk = try await blocking(cancel: { anon_rpc_body_cancel(handle) }) {
-                    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-                    var count = 0
-                    var error = AnonRpcBuffer()
-                    let status = anon_rpc_body_read(handle, &buffer, buffer.count, &count, &error)
-                    try check(status, error)
-                    return Data(buffer[..<count])
-                }
+                let chunk = try await body.read()
                 return chunk.isEmpty ? nil : chunk
             }
         }

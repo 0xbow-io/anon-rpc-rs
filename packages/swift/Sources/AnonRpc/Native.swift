@@ -49,18 +49,18 @@ func details(_ value: AnonRpcValue?) -> [String: AnonRpcValue] {
     return Dictionary(entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last })
 }
 
-/// Runs the blocking `call` on a thread of its own, never on the
-/// cooperative thread pool, and runs `cancel` when the task is cancelled;
-/// `cancel` must make `call` return.
+/// Runs the blocking `call` on `queue`, or on a thread of its own, never on
+/// the cooperative thread pool, and runs `cancel` when the task is
+/// cancelled; `cancel` must make `call` return.
 func blocking<T: Sendable>(
+    on queue: DispatchQueue? = nil,
     cancel: @escaping @Sendable () -> Void,
     _ call: @escaping @Sendable () throws -> T
 ) async throws -> T {
     try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-            Thread {
-                continuation.resume(with: Result { try call() })
-            }.start()
+            let work = { continuation.resume(with: Result { try call() }) }
+            if let queue { queue.async(execute: work) } else { Thread(block: work).start() }
         }
     } onCancel: {
         cancel()
