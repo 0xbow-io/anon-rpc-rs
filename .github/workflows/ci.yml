@@ -1,9 +1,9 @@
 name: ci
 
 # The checks every pull request and push to main runs, and any branch on
-# demand: lints, type checks, unit tests and the generated-file check, on
-# Linux only. The platform builds, emulators and end-to-end tests run on
-# demand in platforms.yml.
+# demand: lints, type checks, unit tests, the cheaper platform tests and
+# the generated-file check. The platform builds, emulators and end-to-end
+# tests run on demand in platforms.yml.
 on:
   push:
     branches: [main]
@@ -49,6 +49,10 @@ jobs:
       # The browser-harness unit suite (node --test).
       - run: npm --prefix impl/browser-harness test
 
+      # The shared case files' TypeScript runners, and the rest of
+      # harness-core's suite.
+      - run: npm --prefix impl/harness-core test
+
       - run: bun install --frozen-lockfile --cwd packages/react-native
 
       # Typecheck, then the JavaScript tests over a fake native module. The
@@ -84,6 +88,72 @@ jobs:
       - run: cargo test --workspace --features anon-rpc/alloy --locked
 
       - run: forge test --root crates/anon-rpc-specifier/contract
+
+  # The cheaper platform consumers of the wire conformance cases, as
+  # platforms.yml runs them: the Node add-on, the Kotlin JVM unit tests and
+  # the Flutter tests.
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.1
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: bun install --frozen-lockfile --cwd packages/node
+
+      - run: npm --prefix packages/node test
+
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6.4.0
+        with:
+          gradle-version: "9.8.2"
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+
+  flutter:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: 3.47.8
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: flutter pub get --enforce-lockfile
+        working-directory: packages/flutter
+
+      - run: flutter test
+        working-directory: packages/flutter
 
   # RustSec advisories against Cargo.lock. .cargo/audit.toml records the
   # exception this repository accepts, and why.
