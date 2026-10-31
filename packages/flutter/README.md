@@ -86,7 +86,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 
 - The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(uri)` posts JSON-RPC over the plain network through an HTTP client in the library; `RpcProvider((method, params) async => ...)` reads the contract another way.
 - `config` is a plain value (SPEC §9.4): null, `absent` (for `undefined`), a `bool`, a `num` (`NaN`, the infinities and `-0` included), a `String`, a `Uint8List`, a `ByteBuffer`, or a `List` or `Map<String, Object?>` of these. It reaches the worker as `anonRpcWorker.config`. A `Uint8List` arrives as a `Uint8Array`, a `ByteBuffer` as an `ArrayBuffer`, and a map as a plain object in its order. Leaving it out delivers `undefined`. Other values make the constructor throw an `AnonRpcException` with `ErrorCode.unsupported`.
-- Storage defaults to `anon-rpc/worker-storage` in the app's private data directory, one namespace per specifier address or bundle hash. That directory is the no-backup directory on Android and application support elsewhere, excluded from backup on iOS. To change it, pass `storageDirectory`.
+- Storage defaults to `anon-rpc/worker-storage` in the app's data directory, one namespace per specifier address or bundle hash: the no-backup directory on Android, and `Library/Application Support` under the home directory on iOS and macOS, as in the Swift SDK (excluded from backup on iOS). To change it, pass `storageDirectory`.
 - The `fetch` that the worker calls refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
@@ -106,7 +106,7 @@ Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the s
 
 `acceptLog()` returns the worker's log entries one at a time. Entries retained before `close()` stay readable after it; then `acceptLog()` fails with `ErrorCode.closed`. Up to 1,000 undelivered entries are kept.
 
-`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories Arti uses. They default to `anon-rpc/tor-state` in the app's private data directory and `anon-rpc/tor-cache` in the cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories Arti uses. They default to `anon-rpc/tor-state` in the app's data directory and `anon-rpc/tor-cache` in the cache directory, the same directories as the Swift SDK on iOS and macOS. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on separate isolates, so they never block the calling isolate.
 

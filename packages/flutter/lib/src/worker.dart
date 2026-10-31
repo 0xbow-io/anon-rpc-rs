@@ -100,7 +100,7 @@ class AnonRpcWorker {
   /// as a plain object. Leaving it out delivers `undefined`.
   ///
   /// Storage lives in [storageDirectory], by default `anon-rpc/worker-storage`
-  /// in the app's private data directory, with one namespace per
+  /// in the app's data directory, with one namespace per
   /// specifier address or bundle hash. The worker's own `fetch` refuses
   /// loopback and private networks unless [allowPrivateNetworks] is set.
   AnonRpcWorker.bundle(
@@ -135,7 +135,7 @@ class AnonRpcWorker {
   /// Start a worker over a native Tor client, which begins bootstrapping in
   /// the background. Its state lives in [stateDirectory] and its directory
   /// cache in [cacheDirectory], by default `anon-rpc/tor-state` in the app's
-  /// private data directory and `anon-rpc/tor-cache` in the platform cache
+  /// data directory and `anon-rpc/tor-cache` in the platform cache
   /// directory.
   AnonRpcWorker.tor({String? stateDirectory, String? cacheDirectory}) {
     final start = AnonRpcWorkerStart.tor(stateDirectory: stateDirectory, cacheDirectory: cacheDirectory);
@@ -214,14 +214,11 @@ class AnonRpcWorker {
   }
 
   /// The app's data root on this device, under which the library keeps its
-  /// own `anon-rpc` directory, as the Kotlin and Swift SDKs do: on Android
-  /// the no-backup directory (`Context.getNoBackupFilesDir()`, the
-  /// `no_backup` sibling of the files directory); on iOS none, so that the
-  /// library uses the application-support directory and excludes its
-  /// `anon-rpc` directory from backup; elsewhere the application-support
+  /// own `anon-rpc` directory, as the Kotlin SDK does: on Android the
+  /// no-backup directory (`Context.getNoBackupFilesDir()`, the `no_backup`
+  /// sibling of the files directory); elsewhere the application-support
   /// directory.
   static Future<String?> _dataRoot() async {
-    if (Platform.isIOS) return null;
     final support = await getApplicationSupportDirectory();
     if (Platform.isAndroid) return support.parent.uri.resolve('no_backup').toFilePath();
     return support.path;
@@ -397,11 +394,15 @@ class AnonRpcWorkerStart {
   final bool _dataRoot, _cacheRoot;
 
   /// The start document under this device's roots, asked of the platform
-  /// only for a directory the caller leaves out.
-  Future<WorkerStart> _rooted() async => _document(
-    dataRoot: _dataRoot ? await AnonRpcWorker._dataRoot() : null,
-    cacheRoot: _cacheRoot ? (await getApplicationCacheDirectory()).path : null,
-  );
+  /// only for a directory the caller leaves out. On iOS and macOS the
+  /// library picks both roots, as it does for the Swift SDK, and on iOS
+  /// excludes its `anon-rpc` directory from backup.
+  Future<WorkerStart> _rooted() async => Platform.isIOS || Platform.isMacOS
+      ? _document()
+      : _document(
+          dataRoot: _dataRoot ? await AnonRpcWorker._dataRoot() : null,
+          cacheRoot: _cacheRoot ? (await getApplicationCacheDirectory()).path : null,
+        );
 
   /// As [AnonRpcWorker.tor].
   factory AnonRpcWorkerStart.tor({String? stateDirectory, String? cacheDirectory}) => AnonRpcWorkerStart._(
