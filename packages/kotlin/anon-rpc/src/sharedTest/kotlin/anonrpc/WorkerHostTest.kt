@@ -633,14 +633,17 @@ class WorkerHostTest {
 
     @Test
     fun cancellingAnOkHttpCallCancelsItsFetch() {
+        val arrived = CountDownLatch(1)
+        val closed = CountDownLatch(1)
         LocalServer { socket ->
             socket.readHead()
+            arrived.countDown()
             socket.awaitClose()
+            closed.countDown()
         }.use { server ->
             val call = worker(streaming).okHttpClient().newCall(okhttp3.Request.Builder().url(server.url()).build())
             thread {
-                Thread.sleep(100)
-                call.cancel()
+                if (arrived.fired()) call.cancel()
             }
             try {
                 call.execute()
@@ -648,6 +651,7 @@ class WorkerHostTest {
             } catch (error: AnonRpcException) {
                 assertEquals(ErrorCode.CANCELLED, error.code)
             }
+            assertTrue("the transfer ends", closed.fired())
         }
     }
 
