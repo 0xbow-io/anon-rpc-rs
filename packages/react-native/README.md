@@ -22,9 +22,9 @@ React Native 0.81's `fmt` pod doesn't compile as C++20 under Xcode 27. The confi
 The package and the two harness packages it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) requires an account with read access to it. To download the package, the browser harness, and the harness core into the `vendor` directory, run the following commands:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-alpha.8.tgz'
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz'
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-react-native-0.4.0-beta.1.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz'
 ```
 
 Then depend on the package's tar file, and resolve its browser harness and harness core dependencies from their tar files with the override field your package manager reads. npm and Bun read `overrides`:
@@ -32,11 +32,11 @@ Then depend on the package's tar file, and resolve its browser harness and harne
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz",
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"
   }
 }
 ```
@@ -46,12 +46,12 @@ pnpm reads it under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-beta.1.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz",
-      "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
+      "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz",
+      "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"
     }
   }
 }
@@ -62,11 +62,11 @@ Yarn 4 reads it under `resolutions` and requires `nodeLinker: node-modules` in t
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-react-native": "file:./vendor/0xbow-anon-rpc-rs-react-native-0.4.0-beta.1.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz",
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"
   }
 }
 ```
@@ -82,7 +82,11 @@ The package bundles the Swift and Kotlin SDKs prebuilt, so you can build an app 
 pod 'AnonRpc', :path => '../node_modules/@0xbow/anon-rpc-rs-react-native/native/ios'
 ```
 
-On Android, the module adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to every Gradle project of the app.
+On Android, the config plugin adds the bundled Maven repository, which holds `io.0xbow:anon-rpc-rs`, to the app's `build.gradle`, and the module adds it to every Gradle project of the app once Gradle configures the module. An app without Expo that builds with `--configure-on-demand` adds the following line to the `repositories` block of `allprojects` in `android/build.gradle`:
+
+```groovy
+maven { url "$rootDir/../node_modules/@0xbow/anon-rpc-rs-react-native/native/android" }
+```
 
 ## Quick start
 
@@ -130,7 +134,7 @@ The passthrough worker fulfills calls with an ordinary fetch: it exercises the s
 - Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included.
 - Aborting the request's `signal` cancels the native transfer.
 - Any other member of `init` is a forwarded entry (SPEC §9.1), which an embedded worker receives as a member of its `requestInit`. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
-- On iOS and Android, a `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation). On the web, the tor-js worker reads it too.
 
 ## Embedded workers
 
@@ -162,7 +166,7 @@ Both constructors take the following options:
 
 ## Errors, logs, and directories
 
-Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure.
+Failures are `RpcError` objects. Each `code` is one of the specification's error codes, listed in `ErrorCode`, or a code that the worker reports for a failure. The error also carries the failure's details (SPEC §8) as properties of the `RpcError`, plain values keyed by name, such as `torKind` from a Tor worker.
 
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. Entries retained before `close()` stay readable after it.
 
@@ -176,7 +180,6 @@ On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` 
 - A `bundle` start fails with `unsupported`.
 - `iframeUrl` is honored.
 - Response bodies stream.
-- The tor-js worker ignores `anonOptions.isolationKey`, so calls with different keys can share a circuit. Keep each identity in a separate worker or pool group.
 
 ## Build the bundled SDKs
 
@@ -193,7 +196,7 @@ The iOS build needs Xcode and the Rust iOS targets, as [`packages/swift`](../swi
 The following commands install the dependencies and run the package's tests:
 
 ```sh
-npm --prefix packages/react-native install
+bun install --cwd packages/react-native
 npm --prefix packages/react-native/example install
 npm --prefix packages/react-native test
 ```

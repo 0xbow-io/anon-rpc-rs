@@ -157,7 +157,7 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
 // ..., "specifier_chain_id": 1, "expected_worker_hash": "0x...", "storage_dir":
 // ..., "data_root": ..., "allow_private_networks": false}`, where only
 // `address` is required. Storage left out is inside the `anon-rpc`
-// directory under `data_root`, or under the platform's data directory
+// directory under `data_root`, or under the platform's local data directory
 // without one. With `specifier_chain_id`, the worker first asks the
 // provider for `eth_chainId` and fails with `protocol-error` on any other
 // chain. With `expected_worker_hash` (`0x` and 64 hex digits), it fails
@@ -488,8 +488,9 @@ AnonRpcStatus anon_rpc_worker_free(uint64_t worker);
 // Block until the operation finishes, then return its JSON result in
 // `*out_json` on success, or the error JSON `{"code": ..., "message":
 // ...}` with a §12 status on failure. The error JSON of a worker's own
-// failure also carries the code it failed with as `"worker_code"`.
-// Waiting again returns the same result. The caller frees the buffer with
+// failure also carries the code it failed with as `"worker_code"`, and a
+// failure with details (§8), such as `torKind`, carries them as
+// `"details"`, a tagged plain object. Waiting again returns the same result. The caller frees the buffer with
 // `anon_rpc_buffer_free`.
 //
 // Blocks the calling thread, which must not be running an asynchronous
@@ -498,7 +499,8 @@ AnonRpcStatus anon_rpc_worker_free(uint64_t worker);
 // # Safety
 //
 // `out_json` is null or valid for writes.
-AnonRpcStatus anon_rpc_operation_wait(uint64_t operation, struct AnonRpcBuffer *out_json);
+AnonRpcStatus anon_rpc_operation_wait(uint64_t operation,
+                                      struct AnonRpcBuffer *out_json);
 
 // Cancel the operation unless it has finished: a blocked or later wait
 // fails with `cancelled`, and a fetch's transfer ends. Safe from any

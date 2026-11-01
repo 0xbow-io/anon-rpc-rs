@@ -215,6 +215,29 @@ fn a_provider_answer_that_does_not_parse_fails_the_read() {
 }
 
 #[test]
+fn a_failed_fetch_carries_the_workers_code_and_details() {
+    let bundle = r#"
+(async () => {
+  anonRpcWorker.signalReady();
+  const call = await anonRpcWorker.acceptCall();
+  const error = Object.assign(new Error("exit refused"), { code: "network-error", torKind: "RemoteStreamError", fn() {} });
+  call.respond(Promise.reject(error));
+})();
+"#;
+    let init = format!(r#"{{"storage_dir":{:?}}}"#, storage_dir());
+    let (status, worker, error) = from_bundle(bundle, &init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (status, error) = fetch_buffered(worker, r#"{"head": {"url": "http://x.invalid/"}}"#);
+    assert_eq!(status, ANON_RPC_STATUS_NETWORK_ERROR);
+    assert_eq!(
+        error,
+        serde_json::json!({"code": "network-error", "message": "exit refused", "worker_code": "network-error",
+            "details": {"map": [["torKind", "RemoteStreamError"]]}})
+    );
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
 fn a_buffered_fetch_crosses_whole_with_its_forwarded_entries() {
     let bundle = r#"
 (async () => {

@@ -50,15 +50,28 @@
       }
       s.reason = reason;
       const evt = { type: "abort", target: s };
-      if (typeof s.onabort === "function") s.onabort.call(s, evt);
-      for (const fn of s._listeners.slice()) {
-        try {
-          fn.call(s, evt);
-        } catch {
-          // An abort listener that throws must not stop the others, and there
-          // is nobody to report it to inside the isolate.
-        }
+      for (const fn of [s.onabort, ...s._listeners]) {
+        // A listener that throws is reported, and does not stop the others.
+        if (typeof fn === "function") guarded(() => fn.call(s, evt));
       }
+    }
+  }
+
+  /**
+   * Fails the worker with `e`, as a browser reports an uncaught error from a
+   * callback (§5). A callback run in a promise reaction needs this: the
+   * reaction would otherwise swallow its throw.
+   */
+  function reportError(e) {
+    const message = e !== null && typeof e === "object" ? `${e.name}: ${e.message}` : String(e);
+    post("worker.error", { message });
+  }
+
+  function guarded(run) {
+    try {
+      run();
+    } catch (e) {
+      reportError(e);
     }
   }
 
@@ -77,7 +90,7 @@
     askValue("timer", { id, ms: Math.max(0, Number(ms) || 0) }).then(
       () => {
         if (!liveTimers.delete(id)) return; // cleared while pending
-        fn(...args);
+        guarded(() => fn(...args));
       },
       () => void liveTimers.delete(id),
     );
@@ -97,11 +110,8 @@
       if (!liveTimers.has(id)) return;
       askValue("timer", { id, ms: Math.max(0, Number(ms) || 0) }).then(() => {
         if (!liveTimers.has(id)) return;
-        try {
-          fn(...args);
-        } finally {
-          tick();
-        }
+        guarded(() => fn(...args));
+        tick();
       }, noop);
     };
     tick();

@@ -18,18 +18,27 @@ use crate::{
 };
 
 pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
-    Ok(parse::<TorInit>(bytes, "Tor configuration")?.config())
+    let config = parse::<TorInit>(bytes, "Tor configuration")?.config();
+    #[cfg(target_os = "ios")]
+    crate::exclude_from_backup(&config.state_dir)?;
+    Ok(config)
 }
 
 pub(crate) fn worker_init(
     bytes: &[u8],
     provider: Arc<dyn RpcProvider>,
 ) -> Result<WorkerInit, AbiError> {
-    Ok(parse::<SpecifierInit>(bytes, "worker init")?.worker_init(provider)?)
+    let init = parse::<SpecifierInit>(bytes, "worker init")?.worker_init(provider)?;
+    #[cfg(target_os = "ios")]
+    crate::exclude_from_backup(&init.storage_dir)?;
+    Ok(init)
 }
 
 pub(crate) fn bundle_init(bytes: &[u8]) -> Result<BundleInit, AbiError> {
-    Ok(parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?)
+    let init = parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?;
+    #[cfg(target_os = "ios")]
+    crate::exclude_from_backup(&init.storage_dir)?;
+    Ok(init)
 }
 
 pub(crate) fn replacing_init(bytes: &[u8]) -> Result<ReplacingInit, AbiError> {

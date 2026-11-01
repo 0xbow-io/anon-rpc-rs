@@ -18,8 +18,8 @@ import Testing
             _ = rest.wait()
             connection.write("4\r\nrest\r\n0\r\n\r\n")
         }
-        let worker = try bundleWorker(Self.streaming)
-        let (body, _) = try await worker.bytes(for: URLRequest(url: server.url()))
+        // The body keeps its worker open once the caller lets the worker go.
+        let (body, _) = try await bundleWorker(Self.streaming).bytes(for: URLRequest(url: server.url()))
         var chunks = body.makeAsyncIterator()
         #expect(try await chunks.next() == Data("first".utf8))
         rest.fire()
@@ -201,6 +201,25 @@ import Testing
             try await worker.data(for: URLRequest(url: URL(string: "http://x.invalid/")!))
         } throws: {
             ($0 as? AnonRpcError)?.workerCode == "unsupported-chain"
+        }
+    }
+
+    @Test func aRejectedCallKeepsItsDetails() async throws {
+        let failing = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              const call = await anonRpcWorker.acceptCall();
+              call.respond(Promise.reject(
+                Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+              ));
+            })();
+            """
+        let worker = try bundleWorker(failing)
+        await #expect {
+            try await worker.data(for: URLRequest(url: URL(string: "http://x.invalid/")!))
+        } throws: {
+            let error = $0 as? AnonRpcError
+            return error?.code == .networkError && error?.details["torKind"] == .string("RemoteStreamError")
         }
     }
 

@@ -705,16 +705,18 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "alloy-json-rpc",
  "alloy-rpc-client",
  "alloy-transport",
+ "anon-rpc-catalog",
  "arti-client",
  "base64 0.23.1",
  "bytes",
  "dirs 7.0.0",
  "flate2",
+ "fslock-guard",
  "futures-util",
  "getrandom 0.4.3",
  "http",
@@ -744,12 +746,13 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-c-abi"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
  "anon-rpc-wire",
  "bytes",
+ "core-foundation-sys",
  "futures-util",
  "http",
  "http-body-util",
@@ -763,11 +766,11 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-catalog"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 
 [[package]]
 name = "anon-rpc-node"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
@@ -785,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-specifier"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "alloy",
  "anon-rpc",
@@ -807,14 +810,19 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-wire"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
  "base64 0.23.1",
+ "bytes",
+ "futures-util",
  "http",
+ "http-body-util",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -8083,7 +8091,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0-alpha.8"
+version = "0.4.0-beta.1"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",

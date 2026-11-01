@@ -11,20 +11,17 @@ pub const MANIFESTS: &[&str] = &[
     "impl/harness-core/package.json",
     "impl/browser-harness/package.json",
     "impl/browser-extension-harness/package.json",
-    "impl/package-lock.json",
+    "impl/bun.lock",
     "packages/flutter/pubspec.yaml",
     "packages/flutter/example/pubspec.lock",
     "packages/node/package.json",
-    "packages/node/package-lock.json",
+    "packages/node/bun.lock",
     "packages/node/npm/darwin-arm64/package.json",
     "packages/node/npm/darwin-x64/package.json",
     "packages/node/npm/linux-x64-gnu/package.json",
     "packages/node/npm/linux-arm64-gnu/package.json",
     "packages/node/npm/win32-x64-msvc/package.json",
     "packages/react-native/package.json",
-    "packages/react-native/package-lock.json",
-    "packages/react-native/example/package-lock.json",
-    "packages/react-native/example-legacy/package-lock.json",
     "packages/swift/AnonRpc.podspec",
 ];
 
@@ -165,7 +162,7 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
         let trimmed = line.trim_start();
         let indent = &line[..line.len() - trimmed.len()];
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let rewritten = if path.ends_with(".json") {
+        let rewritten = if path.ends_with(".json") || path.ends_with("bun.lock") {
             // A version that follows the name of one of the workspace's npm
             // packages: a package.json, or its entry in a lockfile.
             let follows = names_package && trimmed.starts_with("\"version\": ");
@@ -252,7 +249,7 @@ mod tests {
   }
 }
 "#;
-        let out = rewrite("package-lock.json", lock, "1.2.3").unwrap();
+        let out = rewrite("bun.lock", lock, "1.2.3").unwrap();
         assert_eq!(out, lock.replace("0.1.0", "1.2.3"));
     }
 

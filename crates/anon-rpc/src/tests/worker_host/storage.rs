@@ -16,6 +16,7 @@ async function handle(call) {
     case "/delete": return storage.delete(key).then(() => "ok");
     case "/list": { const keys = []; for await (const k of storage.list({ prefix })) keys.push(k); return keys.join(","); }
     case "/clear": return storage.clear({ prefix }).then(() => "ok");
+    case "/numeric": return storage.has(1).then(() => "accepted", (e) => e.name);
   }
 }
 return handle;
@@ -51,6 +52,16 @@ async fn storage_persists_per_namespace_and_honours_prefixes() {
     let worker = &reopened.worker;
     assert_eq!(ask(worker, "http://s.invalid/get?key=a").await, "va");
     assert_eq!(ask(worker, "http://s.invalid/clear?prefix=p/").await, "ok");
+    for key in ["n", "n%00a", "n%00b"] {
+        let set = format!("http://s.invalid/set?key={key}&value=v");
+        assert_eq!(ask(worker, &set).await, "ok");
+    }
+    assert_eq!(
+        ask(worker, "http://s.invalid/list?prefix=n%00").await,
+        "n\0a,n\0b"
+    );
+    assert_eq!(ask(worker, "http://s.invalid/clear?prefix=n").await, "ok");
+    assert_eq!(ask(worker, "http://s.invalid/numeric").await, "TypeError");
     assert_eq!(ask(worker, "http://s.invalid/list").await, "a,q/1");
     assert_eq!(ask(worker, "http://s.invalid/delete?key=a").await, "ok");
     assert_eq!(ask(worker, "http://s.invalid/has?key=a").await, "false");

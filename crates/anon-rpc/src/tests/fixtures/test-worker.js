@@ -1,7 +1,6 @@
 "use strict";
 (() => {
   // src/test-worker.ts
-  var KPS_ECHO_PREFIX = "kps+echo://";
   (async () => {
     const { log } = anonRpcWorker;
     log.info("test-worker starting");
@@ -43,9 +42,8 @@
     return count;
   }
   async function handleFetch(url, init) {
-    if (url.startsWith(KPS_ECHO_PREFIX)) {
-      return kpsEcho(url.slice(KPS_ECHO_PREFIX.length), init);
-    }
+    const kpsAddr = init?.headers?.find(([k]) => k.toLowerCase() === "x-kps-addr")?.[1];
+    if (kpsAddr) return kpsEcho(kpsAddr, init);
     return passthrough(url, init);
   }
   async function kpsEcho(addr, init) {

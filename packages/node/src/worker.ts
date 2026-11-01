@@ -70,6 +70,11 @@ export function native<T>(f: () => T): T {
 
 /** A `Response` whose body reads from `response` as the caller pulls. */
 function toResponse(response: Binding.NativeResponse, signal: AbortSignal): Response {
+  // An abort that landed as the head arrived fails the fetch, as fetch does.
+  if (signal.aborted) {
+    response.cancel();
+    throw signal.reason;
+  }
   const cancel = () => response.cancel();
   const done = () => signal.removeEventListener("abort", cancel);
   let body: ReadableStream<Uint8Array> | null = null;
@@ -117,7 +122,7 @@ async function upload(body: ReadableStream<Uint8Array>, call: Binding.FetchCall)
     }
   } catch (error) {
     call.abort();
-    reader.cancel(error).catch(() => {});
+    reader.cancel(rpcError(error)).catch(() => {});
   }
 }
 

@@ -120,8 +120,72 @@ async fn close_is_idempotent() {
     );
 }
 
+#[cfg(feature = "tor")]
 #[tokio::test]
-async fn an_obsolete_client_fails_every_worker_on_it() {
+async fn a_clock_skew_arti_reports_fails_ready() {
+    use arti_client::status::BlockageKind;
+
+    let blockage = "Clock is skewed. (Clock is 3 hours fast)";
+    assert!(crate::tor::blocked(BlockageKind::Offline, &blockage).is_none());
+    let fake = Fake::gated();
+    fake.block(crate::tor::blocked(BlockageKind::ClockSkewed, &blockage).unwrap());
+
+    let error = fake.worker().ready().await.unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::NetworkError);
+    assert_eq!(
+        error.details(),
+        [("torKind".into(), crate::Value::String("ClockSkew".into()))]
+    );
+    assert!(error.to_string().contains(blockage));
+}
+
+#[tokio::test]
+async fn a_worker_on_an_unresolved_default_fails_with_unsupported_and_creates_nothing() {
+    let entries = || {
+        let mut names: Vec<_> = std::fs::read_dir(".")
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = entries();
+
+    let embedded = crate::AnonRpcWorker::from_bundle(
+        b"anonRpcWorker.signalReady();".to_vec(),
+        crate::BundleInit {
+            storage_dir: std::path::PathBuf::new(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        embedded.ready().await.unwrap_err().code(),
+        ErrorCode::Unsupported
+    );
+    #[cfg(feature = "tor")]
+    {
+        let tor = crate::AnonRpcWorker::tor(crate::TorConfig {
+            state_dir: std::path::PathBuf::new(),
+            cache_dir: std::path::PathBuf::new(),
+        });
+        assert_eq!(
+            tor.ready().await.unwrap_err().code(),
+            ErrorCode::Unsupported
+        );
+    }
+    assert_eq!(entries(), before);
+}
+
+/// The verdict holds for the process, so the test runs in a process of its
+/// own.
+#[tokio::test]
+async fn an_obsolete_client_fails_its_workers_and_every_later_worker() {
+    if !super::in_own_process(
+        "tests::lifecycle::an_obsolete_client_fails_its_workers_and_every_later_worker",
+    ) {
+        return;
+    }
     let server = server().await;
     let fake = Fake::ready();
     let first = fake.worker();
@@ -158,9 +222,23 @@ async fn an_obsolete_client_fails_every_worker_on_it() {
         let error = worker.accept_log().await.unwrap_err();
         assert_eq!(error.code(), ErrorCode::Unsupported);
     }
-    let late = fake.worker();
+    // A worker over the plain network is not a Tor worker.
+    let plain = crate::AnonRpcWorker::plain(true);
     assert_eq!(
-        late.ready().await.unwrap_err().code(),
-        ErrorCode::Unsupported
+        plain.fetch(get(&server.url("/"))).await.unwrap().status(),
+        StatusCode::OK
     );
+    // A worker on other directories fails.
+    #[cfg(feature = "tor")]
+    {
+        let dirs = tempfile::tempdir().unwrap();
+        let other = crate::AnonRpcWorker::tor(crate::TorConfig {
+            state_dir: dirs.path().join("state"),
+            cache_dir: dirs.path().join("cache"),
+        });
+        assert_eq!(
+            other.ready().await.unwrap_err().code(),
+            ErrorCode::Unsupported
+        );
+    }
 }

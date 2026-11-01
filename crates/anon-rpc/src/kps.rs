@@ -84,8 +84,9 @@ pub(crate) struct CloseInfo {
     pub(crate) reason: Option<Reason>,
 }
 
-/// The wire code of `code`: 0 for no reason, else its place in §9.1.
-fn to_wire(code: Option<ErrorCode>) -> VarInt {
+/// The wire code of `code`: 0 for no reason, else its place in §9.1, which
+/// is its place in the catalog's `ERROR_CODES` plus one.
+pub(crate) fn to_wire(code: Option<ErrorCode>) -> VarInt {
     let index = match code {
         None => 0,
         Some(code) => match code {
@@ -106,7 +107,7 @@ fn to_wire(code: Option<ErrorCode>) -> VarInt {
 }
 
 /// The code a wire value carries: none for 0, `internal-error` when unknown.
-fn from_wire(value: VarInt) -> Option<ErrorCode> {
+pub(crate) fn from_wire(value: VarInt) -> Option<ErrorCode> {
     let code = match value.into_inner() {
         0 => return None,
         1 => ErrorCode::Cancelled,

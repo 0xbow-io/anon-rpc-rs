@@ -3,9 +3,9 @@
 //! both ends as in `kps.rs`.
 //!
 //! The peers are `impl/test/kps-interop-peer.mjs`: the browser e2e's echo
-//! and §4.2 bundle peers, serving QUIC. They need Node, `npm ci` in `impl/`,
-//! and a native build of `@infisical/quic`, which exists for Linux only, so
-//! these tests are ignored by default:
+//! and §4.2 bundle peers, serving QUIC. They need Node, `bun install
+//! --frozen-lockfile` in `impl/`, and a native build of `@infisical/quic`,
+//! which exists for Linux only, so these tests are ignored by default:
 //! `cargo test -p anon-rpc --lib kps_interop -- --ignored`.
 
 use std::{path::Path, process::Stdio, time::Duration};
@@ -93,7 +93,7 @@ async fn echo(connection: &kps::Connection, bytes: Vec<u8>) -> Vec<u8> {
 }
 
 #[tokio::test]
-#[ignore = "needs Node, npm ci in impl/, and a native @infisical/quic (Linux)"]
+#[ignore = "needs Node, bun install in impl/, and a native @infisical/quic (Linux)"]
 async fn streams_and_datagrams_cross_to_the_node_server() {
     let peers = peers().await;
     let addr = KpsAddr::parse(&peers.echo).unwrap();
@@ -130,7 +130,7 @@ async fn streams_and_datagrams_cross_to_the_node_server() {
 }
 
 #[tokio::test]
-#[ignore = "needs Node, npm ci in impl/, and a native @infisical/quic (Linux)"]
+#[ignore = "needs Node, bun install in impl/, and a native @infisical/quic (Linux)"]
 async fn a_bundle_fetch_over_quic_follows_section_4_2() {
     let peers = peers().await;
     let resolver = |path: &str| format!("kps:{}{path}", peers.bundle);
@@ -175,7 +175,7 @@ async fn a_bundle_fetch_over_quic_follows_section_4_2() {
 }
 
 #[tokio::test]
-#[ignore = "needs Node, npm ci in impl/, and a native @infisical/quic (Linux)"]
+#[ignore = "needs Node, bun install in impl/, and a native @infisical/quic (Linux)"]
 async fn the_node_server_is_refused_under_another_pin() {
     let peers = peers().await;
     let certified = rcgen::generate_simple_self_signed(vec!["kps".to_owned()]).unwrap();

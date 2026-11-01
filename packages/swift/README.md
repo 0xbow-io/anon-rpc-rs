@@ -9,16 +9,16 @@ The package requires iOS 15 or later or macOS 13 or later, and Swift 6.0 or late
 The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-alpha.8.zip'
-unzip vendor/anon-rpc-rs-swift-0.4.0-alpha.8.zip -d vendor
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-beta.1.zip'
+unzip vendor/anon-rpc-rs-swift-0.4.0-beta.1.zip -d vendor
 ```
 
-In Xcode, add `vendor/anon-rpc-rs-swift-0.4.0-alpha.8` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
+In Xcode, add `vendor/anon-rpc-rs-swift-0.4.0-beta.1` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
 
 ```swift
-dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-alpha.8")],
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-beta.1")],
 targets: [
-    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-alpha.8")]),
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-beta.1")]),
 ]
 ```
 
@@ -78,7 +78,7 @@ The worker reads a `URLRequest` as follows:
 - `URLRequest` holds its header fields in a dictionary, so they are sent in the order of their names, and a field set twice is sent once. To send fields in order with repeats kept apart, pass an `AnonRpcRequest` to `data(for:)` or `bytes(for:)` instead.
 - An `httpBodyStream` is read once, as it is sent, so it cannot be sent again. A redirect other than 303 then fails with `unsupported`, and a 303 redirect, which drops the body, is followed.
 - Redirects follow the Fetch standard. To change the default, `.follow`, pass `redirect: .manual` or `.error`.
-- `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes: calls with different keys never share a circuit or a connection.
+- `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1): an embedded worker receives them as members of its `requestInit`. A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
 The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final URL after redirects as its `url`. Its header dictionary combines repeated fields into one value separated by commas, as Foundation does; its `headerFieldList` keeps every field as the server sent it, in order.
 
@@ -92,21 +92,16 @@ The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final U
 - The `fetch` that the worker calls refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
-- A failure the worker reports keeps its code in `AnonRpcError.workerCode`. Log arguments and messages that a worker writes can contain request content.
+- A failure the worker reports keeps its code in `AnonRpcError.workerCode`. The error also carries the failure's details (SPEC §8) in `AnonRpcError.details`, plain values keyed by name, such as `torKind` from a Tor worker. Log arguments and messages that a worker writes can contain request content.
 
 ## Replacing workers and pools
 
-A worker keeps the route it picks when it starts, and a route can stop carrying calls without the worker failing. Two types start workers and replace them:
+A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
 - `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` describes (`.tor`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start:maxWorkers:spare:idleClose:callTimeout:readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
-Deadlines are in seconds. A worker is replaced at a failed or timed-out call when both of the following hold:
-
-- The worker has had at least one failed or timed-out call since it started, if it has never answered, or at least two since its last answer, if it has.
-- Either no call to another host is still waiting, or the call timed out with no call to any host answering meanwhile.
-
-Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+Deadlines are in seconds. Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
 ## Errors, logs, and directories
 
@@ -114,7 +109,7 @@ Failures are `AnonRpcError` values whose `code` is one of the specification's er
 
 `acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, close, and the logs of an embedded worker. Up to 1,000 undelivered entries are kept.
 
-`TorConfig` holds the directories Arti uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, `Library/Application Support/anon-rpc` is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`TorConfig` holds the directories Arti uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, each Tor state and worker storage directory a worker uses, a directory you pass included, is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android; a directory that can't be created or excluded fails the worker with `permission-denied`. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block Swift's cooperative thread pool.
 

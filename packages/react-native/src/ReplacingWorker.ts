@@ -23,7 +23,7 @@ import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g";
 
 /** Wait for native worker `id` to be ready. */
 async function ready(id: number): Promise<void> {
-  await native.ready(id).catch((error) => {
+  await native.ready(id, nextNativeId()).catch((error) => {
     throw rpcError(error);
   });
 }
@@ -95,8 +95,9 @@ export class WorkerPool {
 
   /** Close every group and spare; waiting and later calls fail with code `closed`. */
   close(): void {
-    this.#groups.clear();
     forgetProvider(this.#id);
     native.closePool(this.#id);
+    // Release each group's handle, which the closed pool no longer serves.
+    for (const group of [...this.#groups.values()]) group.close();
   }
 }

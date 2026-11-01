@@ -3,7 +3,8 @@
 
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { ReplacingWorker } from "./replacing-worker.js";
-import { checkDeadline, closedError, initNow, readTracked, unsupported } from "./calls.js";
+import { checkDeadline, closedError, readTracked, unsupported } from "./calls.js";
+import { initNow } from "../request.js";
 
 export type WorkerPoolOptions<W extends ReplaceableWorker> = ReplacingWorkerOptions<W> & {
   /** The most workers alive at once, over every group and every spare. */

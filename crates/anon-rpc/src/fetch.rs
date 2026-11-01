@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     error::Error as _,
     sync::{Arc, LazyLock, Mutex},
+    time::Duration,
 };
 
 use http::{
@@ -14,11 +15,12 @@ use http::{
 use hyper::{body::Incoming, client::conn::http1::SendRequest};
 use hyper_util::rt::TokioIo;
 use rustls::{ClientConfig, RootCertStore, client::Resumption, pki_types::ServerName};
+use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 use url::{Position, Url};
 
 use crate::{
-    Body, Error, ErrorCode, LogEntry, Value,
+    Body, Error, ErrorCode, Value,
     tor::{Io, Tor, install_crypto_provider},
     worker::{Route, Shared},
 };
@@ -78,10 +80,20 @@ pub struct ResponseUrl(pub Uri);
 /// The most redirects one fetch follows.
 const MAX_REDIRECTS: usize = 20;
 
+/// How long a connection may stay idle before the pool drops it: ureq's
+/// `max_idle_age`, which `arti-ureq` uses.
+const MAX_IDLE_AGE: Duration = Duration::from_secs(15);
+
 /// Idle HTTP connections of one worker, by origin.
 #[derive(Default)]
 pub(crate) struct Pool {
-    idle: Arc<Mutex<HashMap<Origin, Vec<SendRequest<Body>>>>>,
+    idle: Arc<Mutex<HashMap<Origin, Vec<Idle>>>>,
+}
+
+/// A connection that can carry another request, since `since`.
+struct Idle {
+    sender: SendRequest<Body>,
+    since: Instant,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -163,23 +175,13 @@ pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<Str
     };
     let invalid = |message: &str| Err(Error::new(ErrorCode::Unsupported, message));
     let entries = fields.delivered()?;
-    let mut options = None;
-    for (name, value) in &entries {
-        match name.as_str() {
-            "isolationKey" => return invalid("isolationKey belongs in anonOptions"),
-            "anonOptions" => options = Some(value),
-            _ => {}
-        }
+    if entries.iter().any(|(name, _)| name == "isolationKey") {
+        return invalid("isolationKey belongs in anonOptions");
     }
-    let key = match options {
-        None | Some(Value::Undefined) => None,
-        Some(Value::Map(options)) => options
-            .iter()
-            .rev()
-            .find(|(name, _)| name == "isolationKey")
-            .map(|(_, key)| key),
-        Some(_) => return invalid("anonOptions must be an object"),
-    };
+    let (options, key) = anon_options(&entries);
+    if !matches!(options, None | Some(Value::Undefined | Value::Map(_))) {
+        return invalid("anonOptions must be an object");
+    }
     match key {
         None | Some(Value::Undefined) => Ok(None),
         Some(Value::String(key)) if (1..=MAX_ISOLATION_KEY).contains(&key.len()) => {
@@ -189,13 +191,32 @@ pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<Str
     }
 }
 
+/// The last `anonOptions` among a request's forwarded `entries` (§9.3), and
+/// its last `isolationKey` when it is an object.
+pub(crate) fn anon_options(entries: &[(String, Value)]) -> (Option<&Value>, Option<&Value>) {
+    fn last<'a>(entries: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
+        entries
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, value)| value)
+    }
+    let options = last(entries, "anonOptions");
+    let key = match options {
+        Some(Value::Map(options)) => last(options, "isolationKey"),
+        _ => None,
+    };
+    (options, key)
+}
+
 impl Pool {
     fn checkout(&self, origin: &Origin) -> Option<SendRequest<Body>> {
         let mut idle = self.idle.lock().expect("pool lock");
         let senders = idle.get_mut(origin)?;
-        while let Some(sender) = senders.pop() {
-            if sender.is_ready() {
-                return Some(sender);
+        senders.retain(|idle| idle.since.elapsed() < MAX_IDLE_AGE);
+        while let Some(idle) = senders.pop() {
+            if idle.sender.is_ready() {
+                return Some(idle.sender);
             }
         }
         None
@@ -246,14 +267,14 @@ pub(crate) async fn fetch(
             .to_str()
             .ok()
             .and_then(|location| url.join(location).ok())
-            .ok_or_else(|| Error::new(ErrorCode::NetworkError, "redirect to an invalid URL"))?;
+            .and_then(|location| request_url(location.as_str()).ok())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NetworkError,
+                    "redirect to an invalid or non-HTTP URL",
+                )
+            })?;
         drop(response);
-        if !matches!(location.scheme(), "http" | "https") {
-            return Err(Error::new(
-                ErrorCode::NetworkError,
-                "redirect to a non-HTTP URL",
-            ));
-        }
         if redirects == MAX_REDIRECTS {
             return Err(Error::new(ErrorCode::NetworkError, "too many redirects"));
         }
@@ -287,7 +308,7 @@ pub(crate) async fn fetch(
         if location.origin() != url.origin() {
             headers.remove(AUTHORIZATION);
         }
-        url = request_url(location.as_str())?;
+        url = location;
     }
 }
 
@@ -355,19 +376,21 @@ async fn send(
     };
 
     let (mut sender, response) = match shared.pool.checkout(&origin) {
-        Some(mut sender) => {
-            let resend = body.try_clone();
-            match (sender.send_request(request(body)).await, resend) {
-                // The server closed the idle connection as the request went
-                // out. Like a browser, send it once more on a new connection.
-                (Err(error), Some(body)) if closed_early(&error) => {
+        Some(mut sender) => match sender.try_send_request(request(body)).await {
+            Ok(response) => (sender, Ok(response)),
+            // hyper hands a request back only when its connection closed
+            // before sending any of it, as when the server closed the idle
+            // connection: send it once on a new connection. A request that
+            // went out is never sent again.
+            Err(mut error) => match error.take_message() {
+                Some(unsent) => {
                     let mut sender = connect(shared, route, &origin).await?;
-                    let response = sender.send_request(request(body)).await;
+                    let response = sender.send_request(unsent).await;
                     (sender, response)
                 }
-                (response, _) => (sender, response),
-            }
-        }
+                None => (sender, Err(error.into_error())),
+            },
+        },
         None => {
             let mut sender = connect(shared, route, &origin).await?;
             let response = sender.send_request(request(body)).await;
@@ -386,41 +409,25 @@ async fn send(
                 .expect("pool lock")
                 .entry(origin)
                 .or_default()
-                .push(sender);
+                .push(Idle {
+                    sender,
+                    since: Instant::now(),
+                });
         }
     });
     Ok(response)
 }
 
-/// Open a connection to `origin`. A connection that fails on the network
-/// before the request goes out is opened once more on a new circuit, as Tor
-/// does when an exit fails a stream. The request was never sent, so the
-/// retry is safe for every method.
+/// Open a connection to `origin`, once: a stream the exit fails to open
+/// fails the call with Arti's kind as `torKind`, and the host moves the
+/// call to a new isolation key (§9.3) for a new circuit.
 async fn connect(
     shared: &Arc<Shared>,
     route: &Route,
     origin: &Origin,
 ) -> Result<SendRequest<Body>, Error> {
-    match open(shared, route, &route.tor, origin).await {
-        Err(error)
-            if error.code() == ErrorCode::NetworkError && !shared.terminated().is_cancelled() =>
-        {
-            shared.logs.push(LogEntry::info(format!(
-                "retrying on a new circuit after: {error}"
-            )));
-            open(shared, route, &route.tor.isolated(), origin).await
-        }
-        outcome => outcome,
-    }
-}
-
-async fn open(
-    shared: &Arc<Shared>,
-    route: &Route,
-    tor: &Arc<dyn Tor>,
-    origin: &Origin,
-) -> Result<SendRequest<Body>, Error> {
-    let stream = tor
+    let stream = route
+        .tor
         .connect(origin.host.clone(), origin.port)
         .await
         .map_err(|e| route.client.error(e))?;
@@ -498,15 +505,6 @@ fn tls_error(error: std::io::Error) -> Error {
         ErrorCode::NetworkError
     };
     Error::new(code, format!("TLS: {error}"))
-}
-
-/// Whether `error` shows the connection closing before a response arrived.
-fn closed_early(error: &hyper::Error) -> bool {
-    error.is_incomplete_message()
-        || error.is_canceled()
-        || error
-            .source()
-            .is_some_and(|source| source.is::<std::io::Error>())
 }
 
 pub(crate) fn http_error(error: hyper::Error) -> Error {

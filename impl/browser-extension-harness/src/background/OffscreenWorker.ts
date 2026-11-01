@@ -19,10 +19,12 @@
 // specifier read, a bundle fetch and a keccak verification.
 
 import type { AnonFetch, LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
+import { normalizeRequest, toResponse } from "@0xbow/anon-rpc-rs-browser-harness/request";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
   PORT_NAME,
+  decodePlain,
   encodePlain,
   fromB64,
   toB64,
@@ -36,15 +38,15 @@ import { ASSET_PATH, assertAssetPresent } from "./assets.js";
 import { resolveIframeUrl } from "../iframe-url.js";
 import {
   LogQueue,
-  MODELED_INIT_KEYS,
+  RpcError,
   SpecifierChainError,
   WorkerHashMismatchError,
-  copyForwardedEntries,
+  abortReason,
+  checkAddress,
+  normalizeWorkerHash,
+  renderLogArg,
 } from "@0xbow/anon-rpc-rs-harness-core";
 import { BodyStreams } from "../body-stream.js";
-
-/** §13.1 retention bound; see the browser harness for the sizing note. */
-const LOG_RETENTION = 1000;
 
 /**
  * Default packaged paths — inside the version-stamped directory the install
@@ -113,7 +115,7 @@ export class OffscreenWorker {
   #outbox: ToOffscreen[] = [];
   // §13.1: entries forwarded from the offscreen document, where the harness
   // that produced them actually runs.
-  #logs = new LogQueue<LogEntry>(LOG_RETENTION);
+  #logs = new LogQueue<LogEntry>();
   #logsClaimed = false;
   // §9 bodies in flight across the port, both directions (body-stream.ts).
   #bodies = new BodyStreams((m) => this.#send(m));
@@ -138,6 +140,9 @@ export class OffscreenWorker {
     const provider = init.preExisting?.rpcProvider;
     if (!provider) throw new Error("preExisting.rpcProvider is required to read the specifier (§4)");
     this.#provider = provider;
+    // Refused here, as the browser harness refuses them, so each keeps its TypeError.
+    if (init.expectedWorkerHash !== undefined) normalizeWorkerHash(init.expectedWorkerHash);
+    checkAddress(init.address);
 
     const chrome = chromeApi();
     const offscreenUrl = init.offscreenUrl ?? DEFAULT_OFFSCREEN_URL;
@@ -210,7 +215,7 @@ export class OffscreenWorker {
             ? Object.assign(new SpecifierChainError(msg.chain.expected, msg.chain.actual), { message: msg.error.message })
             : msg.pin
               ? new WorkerHashMismatchError(msg.pin.expected, msg.pin.actual)
-              : rehydrate(msg.error),
+              : new RpcError(msg.error),
         );
         return;
 
@@ -219,8 +224,6 @@ export class OffscreenWorker {
         if (!call) return; // aborted before the answer arrived
         this.#calls.delete(msg.callId);
         if (msg.ok) {
-          const headers = new Headers();
-          for (const [k, v] of msg.headers) headers.append(k, v);
           // The body streams in behind the headers, as the caller reads it. The
           // abort listener stays attached until the body is done — an abort
           // mid-body must still reach the worker and error the stream (#fetch)
@@ -229,14 +232,10 @@ export class OffscreenWorker {
           const done = () => call.cleanup?.();
           const body = msg.hasBody ? this.#bodies.receive("response", msg.callId, done).stream : null;
           if (!body) done();
-          const res = new Response(body, { status: msg.status, headers });
-          // Response.url is read-only and unset by the constructor; surface the
-          // worker-reported post-redirect URL (§9.2) by shadowing the getter.
-          if (msg.url) Object.defineProperty(res, "url", { value: msg.url });
-          call.resolve(res);
+          call.resolve(toResponse({ status: msg.status, headers: msg.headers, body, url: msg.url }));
         } else {
           call.cleanup?.();
-          const err = rehydrate(msg.error);
+          const err = new RpcError(msg.error);
           // A request body still streaming has nowhere to go: stop reading the
           // caller's stream and release it, rather than leave it locked.
           this.#bodies.abort(msg.callId, err);
@@ -258,13 +257,14 @@ export class OffscreenWorker {
       }
 
       case "log": {
-        this.#logs.push({ level: msg.level as LogEntry["level"], args: msg.args });
+        const args = msg.args.map(decodePlain) as LogEntry["args"];
+        this.#logs.push({ level: msg.level as LogEntry["level"], args });
         if (this.#logsClaimed) return;
         // §13: diagnostics. Prefixed, never parsed. This is where they go
         // when no host collects them — into the service worker's console,
         // which is at least a console someone can open.
         const fn = (console as unknown as Record<string, typeof console.log>)[msg.level] ?? console.log;
-        fn.call(console, "[anon-rpc worker]", ...msg.args);
+        fn.call(console, "[anon-rpc worker]", ...args.map((a) => renderLogArg(a)));
         return;
       }
     }
@@ -272,70 +272,24 @@ export class OffscreenWorker {
 
   async #fetch(input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     if (this.#failed) throw this.#failure;
-    // Before any await: §9.1 copies forwarded values when fetch is called, and
-    // one that is not plain fails this fetch rather than being dropped. Only
-    // `init` contributes; a Request carries none.
-    const copied = copyForwardedEntries(init);
-    const forwarded = copied && encodePlain(copied);
-
-    // Read `init` once: a member may be a getter, and the worker must get the
-    // same value the Request was built from. Forwarded entries are their
-    // copies; the members §9.1 models are read as the Request constructor
-    // reads them, so an inherited `headers` still counts.
-    let opts: RequestInit | undefined;
-    if (init) {
-      const members: Record<string, unknown> = { ...copied };
-      for (const key of MODELED_INIT_KEYS) {
-        const value = (init as Record<string, unknown>)[key];
-        if (value !== undefined) members[key] = value;
-      }
-      opts = members as RequestInit;
-    }
-    // The Request below only normalizes url, method, headers and a whole body.
-    // A stream body is not read here: it crosses chunk by chunk as the worker
-    // reads it (body-stream.ts), and would otherwise demand `duplex` and be
-    // taken by the Request. The signal is kept out too — the abort path below
-    // owns it, and a Request would hang its own listener on the caller's
-    // signal for every call.
-    const streamBody = opts?.body instanceof ReadableStream ? (opts.body as ReadableStream<Uint8Array>) : undefined;
-    const req =
-      input instanceof Request && !opts
-        ? input
-        : new Request(input as RequestInfo, {
-            ...opts,
-            signal: undefined,
-            ...(streamBody ? { body: undefined } : {}),
-          });
-    const headers: [string, string][] = [];
-    req.headers.forEach((v, k) => headers.push([k, v]));
-    // The Request constructor drops headers a page may not set (Cookie,
-    // Origin, Referer…). The worker is not a page and the in-page mode passes
-    // them, so carry the caller's own over too.
-    for (const [k, v] of headerEntries(opts?.headers)) {
-      if (!req.headers.has(k)) headers.push([k.toLowerCase(), v]);
-    }
-    const request: WireRequest = { method: req.method };
-    if (headers.length) request.headers = headers;
-    // From the Request, which takes them from `init` or from a Request input.
-    if (req.redirect !== "follow") request.redirect = req.redirect;
-
-    // Any other body is already in memory, or as good as: it crosses whole.
-    let body: Uint8Array | undefined;
-    if (!streamBody && req.method !== "GET" && req.method !== "HEAD") {
-      const buf = await req.arrayBuffer();
-      if (buf.byteLength) body = new Uint8Array(buf);
-      // Closed or failed while the body was read: a call registered now
-      // would never be answered or rejected.
-      if (this.#failed) throw this.#failure;
-    }
+    const { url, requestInit: wire = {}, signal } = await normalizeRequest(input, init);
+    // Closed or failed while the body was read: a call registered now would
+    // never be answered or rejected.
+    if (this.#failed) throw this.#failure;
+    const request: WireRequest = { method: wire.method ?? "GET" };
+    if (wire.headers) request.headers = wire.headers;
+    if (wire.redirect) request.redirect = wire.redirect;
+    // A stream body crosses chunk by chunk as the worker reads it
+    // (body-stream.ts); any other crosses whole.
+    const streamBody = wire.body instanceof ReadableStream ? wire.body : undefined;
+    const body = wire.body instanceof Uint8Array ? wire.body : undefined;
+    const forwarded = wire.forwarded && encodePlain(wire.forwarded);
 
     const callId = this.#nextCallId++;
-    // The Request's signal follows `init.signal`, and is a Request input's own.
-    const signal = req.signal;
 
     return new Promise<Response>((resolve, reject) => {
       if (signal?.aborted) {
-        reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+        reject(abortReason(signal));
         return;
       }
       const pending: Pending = { resolve, reject };
@@ -346,7 +300,7 @@ export class OffscreenWorker {
           // Tell the far side so it can abort the worker's call (§9), then
           // fail locally regardless — an unresponsive worker must not keep the
           // caller blocked.
-          const reason = signal.reason ?? new DOMException("aborted", "AbortError");
+          const reason = abortReason(signal);
           this.#send({ t: "abort", callId });
           // After the headers, the abort lands on the bodies instead.
           this.#bodies.abort(callId, reason);
@@ -359,7 +313,7 @@ export class OffscreenWorker {
       this.#send({
         t: "fetch",
         callId,
-        url: req.url,
+        url,
         request,
         body: toB64(body),
         ...(streamBody ? { bodyStream: true as const } : {}),
@@ -399,7 +353,7 @@ export class OffscreenWorker {
       /* already gone */
     }
     // §12: code "closed", as the browser harness reports it in the in-page mode.
-    this.#fail(Object.assign(new Error("worker closed"), { code: "closed" }));
+    this.#fail(new RpcError({ name: "Error", message: "worker closed", code: "closed" }));
   }
 
   #fail(err: unknown): void {
@@ -422,20 +376,4 @@ export class OffscreenWorker {
     this.#logs.close(err);
     this.#calls.clear();
   }
-}
-
-/** Header entries from any `HeadersInit`, unfiltered, unlike `new Headers()`. */
-function headerEntries(h: HeadersInit | undefined): [string, string][] {
-  if (!h) return [];
-  if (h instanceof Headers) return [...h];
-  if (Array.isArray(h)) return h.map(([k, v]) => [k, v]);
-  return Object.entries(h).map(([k, v]) => [k, String(v)]);
-}
-
-/** An error from the offscreen document, as the class the in-page mode would throw where one exists. */
-function rehydrate(e: { name: string; message: string; code?: string }): Error {
-  const err = e.name === "TypeError" ? new TypeError(e.message) : new Error(e.message);
-  err.name = e.name;
-  if (e.code) (err as Error & { code: string }).code = e.code;
-  return err;
 }

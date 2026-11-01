@@ -4,13 +4,10 @@
 use std::rc::Rc;
 
 use bytes::Bytes;
-use rquickjs::{
-    Array, ArrayBuffer, Ctx, Exception, Function, Object, Persistent, Promise, TypedArray,
-    function::Opt,
-};
+use rquickjs::{ArrayBuffer, Ctx, Exception, Function, Object, Persistent, Promise, function::Opt};
 use serde_json::{Value as Json, json};
 
-use super::Host;
+use super::{Host, calls::plain_json};
 use crate::host::Value;
 
 /// Hands the bridge's bytes to the host as strings of one character per
@@ -106,7 +103,8 @@ pub(super) fn install<'js>(
     let capabilities = Object::new(ctx.clone())?;
     capabilities.set("fetch", true)?;
     if let Some(config) = config {
-        capabilities.set("config", to_js(ctx, config)?)?;
+        // The guest decodes it as it does forwarded entries.
+        capabilities.set("config", plain_json(config).to_string())?;
     }
     globals.set("__host_capabilities", capabilities)?;
     Ok(())
@@ -148,38 +146,4 @@ fn parse_url(input: &str, base: Option<&str>) -> Option<String> {
         })
         .to_string(),
     )
-}
-
-/// `value` as the guest receives it.
-fn to_js<'js>(ctx: &Ctx<'js>, value: &Value) -> rquickjs::Result<rquickjs::Value<'js>> {
-    use rquickjs::IntoJs as _;
-    match value {
-        Value::Undefined => Ok(rquickjs::Value::new_undefined(ctx.clone())),
-        Value::Null => Ok(rquickjs::Value::new_null(ctx.clone())),
-        Value::Bool(b) => b.into_js(ctx),
-        Value::Number(n) => n.into_js(ctx),
-        Value::String(s) => s.as_str().into_js(ctx),
-        Value::Bytes(bytes) => Ok(TypedArray::<u8>::new(ctx.clone(), bytes.clone())?.into_value()),
-        Value::ArrayBuffer(bytes) => Ok(ArrayBuffer::new(ctx.clone(), bytes.clone())?.into_value()),
-        Value::Array(items) => {
-            let array = Array::new(ctx.clone())?;
-            for (i, item) in items.iter().enumerate() {
-                array.set(i, to_js(ctx, item)?)?;
-            }
-            Ok(array.into_value())
-        }
-        Value::Map(entries) => {
-            let object = Object::new(ctx.clone())?;
-            // Defined, not assigned (§9.4), so a `__proto__` entry is an own
-            // property and not the prototype.
-            for (key, item) in entries {
-                let item = rquickjs::object::Property::from(to_js(ctx, item)?)
-                    .writable()
-                    .enumerable()
-                    .configurable();
-                object.prop(key.as_str(), item)?;
-            }
-            Ok(object.into_value())
-        }
-    }
 }

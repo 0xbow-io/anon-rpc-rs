@@ -7,6 +7,7 @@
 //! `anon-rpc-catalog`, and the tests hold these types to that catalog and
 //! every codec to the shared conformance cases in `conformance/`.
 
+pub mod host;
 mod tagged;
 
 #[cfg(test)]
@@ -182,7 +183,7 @@ impl TorInit {
 }
 
 /// `storage_dir`, or a directory inside the `anon-rpc` directory under
-/// `data_root`, or under the platform's data directory without one.
+/// `data_root`, or under the platform's local data directory without one.
 fn storage_dir(storage_dir: Option<String>, data_root: Option<&str>) -> PathBuf {
     storage_dir.map_or_else(
         || paths::worker_storage_dir(data_root.map(Path::new)),
@@ -290,6 +291,26 @@ impl WorkerStart {
     /// provider.
     pub fn reads_specifier(&self) -> bool {
         self.specifier.is_some()
+    }
+
+    /// The Tor state and worker storage directories of the workers it
+    /// starts.
+    pub fn data_dirs(&self) -> Vec<PathBuf> {
+        let settings = |storage: &Option<String>, data_root: &Option<String>| {
+            storage_dir(storage.clone(), data_root.as_deref())
+        };
+        [
+            self.tor.clone().map(|tor| tor.config().state_dir),
+            self.specifier
+                .as_ref()
+                .map(|init| settings(&init.storage_dir, &init.data_root)),
+            self.bundle
+                .as_ref()
+                .map(|init| settings(&init.storage_dir, &init.data_root)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The starter it describes: `bundle` holds the bytes of a bundle start
@@ -627,8 +648,8 @@ pub struct RpcCall {
     pub params: Value,
 }
 
-/// A failure: an error code, a diagnostic message, and the code a worker
-/// failed with when there is one.
+/// A failure: an error code, a diagnostic message, the code a worker failed
+/// with when there is one, and the failure's details when it has any.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Failure {
@@ -636,6 +657,10 @@ pub struct Failure {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_code: Option<String>,
+    /// A plain object of the failure's details (§8), as `value_json` writes
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 impl Failure {
@@ -644,13 +669,19 @@ impl Failure {
             code: code.as_str().to_owned(),
             message: message.into(),
             worker_code: worker_code.map(str::to_owned),
+            details: None,
         }
     }
 }
 
 impl From<&anon_rpc::Error> for Failure {
     fn from(error: &anon_rpc::Error) -> Self {
-        Self::new(error.code(), error.to_string(), error.worker_code())
+        let details = error.details();
+        Self {
+            details: (!details.is_empty())
+                .then(|| value_json(&anon_rpc::Value::Map(details.to_vec()))),
+            ..Self::new(error.code(), error.to_string(), error.worker_code())
+        }
     }
 }
 

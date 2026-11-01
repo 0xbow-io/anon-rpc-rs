@@ -93,7 +93,7 @@ The following table lists each source file and its role:
 | [`browser-harness/src/worker/worker-runtime.ts`](browser-harness/src/worker/worker-runtime.ts) | Harness code in the Worker: builds `anonRpcWorker` and loads the bundle |
 | [`browser-harness/src/worker/anon-rpc-worker-api.ts`](browser-harness/src/worker/anon-rpc-worker-api.ts) | Worker-side capability proxies |
 | [`passthrough-worker/src/passthrough-worker.ts`](passthrough-worker/src/passthrough-worker.ts) | The minimal §3.2 worker template: pure fetch passthrough, with a copy of the worker-facing types |
-| [`test-worker/src/test-worker.ts`](test-worker/src/test-worker.ts) | End-to-end test worker: passthrough, `kps+echo://` routing, and a persisted call counter |
+| [`test-worker/src/test-worker.ts`](test-worker/src/test-worker.ts) | End-to-end test worker: passthrough, routing over KPS by `x-kps-addr`, and a persisted call counter |
 | [`crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol`](../crates/anon-rpc-specifier/contract/src/WorkerSpecifier.sol) | §4 reference specifier contract (owner-updatable, renounceable) |
 | [`crates/anon-rpc-specifier`](../crates/anon-rpc-specifier/) | The `anon-rpc-specifier` command, which publishes a worker onchain: hash, verify resolvers, deploy, and read back |
 
@@ -121,7 +121,7 @@ gives another directory. To install, build, type-check, and test every
 workspace, run the following:
 
 ```sh
-npm install
+bun install
 npm run build
 npm run typecheck
 npm test
@@ -130,7 +130,7 @@ npm run test:e2e
 
 The commands do the following:
 
-- `npm install` installs every workspace.
+- `bun install` installs every workspace from `bun.lock`.
 - `npm run build` builds every workspace: the harnesses, the worker bundles,
   the demo extension, and the site.
 - `npm run typecheck` builds every workspace, then runs `tsc --noEmit` in each
@@ -152,7 +152,7 @@ lists the variables that size the runs.
 
 The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay. Elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 
-The same peers, serving QUIC, also test the KPS client in the `anon-rpc` crate (quinn) against the Node server's QUIC (quiche). The tests cover streams, datagrams, a pin mismatch, and every §4.2 bundle route. They need QUIC, so they run on Linux only. To run them, install the workspaces with `npm ci` in `impl/`, then run the following from the repository root:
+The same peers, serving QUIC, also test the KPS client in the `anon-rpc` crate (quinn) against the Node server's QUIC (quiche). The tests cover streams, datagrams, a pin mismatch, and every §4.2 bundle route. They need QUIC, so they run on Linux only. To run them, install the workspaces with `bun install` in `impl/`, then run the following from the repository root:
 
 ```sh
 cargo test -p anon-rpc --lib kps_interop -- --ignored
@@ -163,7 +163,7 @@ Among its checks, the end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) a
 - The iframe is null-origin (`sandbox="allow-scripts"`), per §6.
 - A plain `worker.fetch` call passes through the boundary and returns the
   body.
-- A `kps+echo://<addr>` fetch travels over a real KPS stream to the
+- A fetch with an `x-kps-addr: <addr>` header travels over a real KPS stream to the
   in-process echo peer and the bytes round-trip, which proves the bridged
   transport.
 

@@ -10,6 +10,8 @@ mod lifecycle;
 mod redirect;
 mod replacing;
 mod specifier;
+#[cfg(feature = "tor")]
+mod tor_client;
 mod worker_host;
 
 use std::{
@@ -44,6 +46,8 @@ pub(super) struct Fake {
 struct FakeState {
     bootstrap: watch::Sender<Option<Result<(), TorError>>>,
     refuse: Mutex<Option<TorError>>,
+    /// Why the bootstrap cannot succeed, as its status reports it.
+    blocked: Mutex<Option<TorError>>,
     /// Streams still to fail, as an exit ending a stream does.
     resets: AtomicUsize,
     /// Isolated clients made, each of which builds separate circuits.
@@ -65,6 +69,7 @@ impl Fake {
         let state = Arc::new(FakeState {
             bootstrap: watch::Sender::new(None),
             refuse: Mutex::new(None),
+            blocked: Mutex::new(None),
             resets: AtomicUsize::new(0),
             isolations: AtomicUsize::new(0),
         });
@@ -89,6 +94,11 @@ impl Fake {
     /// Fail every later stream with `error`.
     pub(super) fn refuse(&self, error: TorError) {
         *self.state.refuse.lock().unwrap() = Some(error);
+    }
+
+    /// Report the bootstrap blocked by `error` to workers started later.
+    pub(super) fn block(&self, error: TorError) {
+        *self.state.blocked.lock().unwrap() = Some(error);
     }
 
     /// Fail the next `count` streams with a network error.
@@ -121,8 +131,9 @@ impl Tor for FakeTor {
         .boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
-        futures_util::stream::empty().boxed()
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
+        let blocked = self.0.blocked.lock().unwrap().clone();
+        futures_util::stream::iter(blocked.map(Err)).boxed()
     }
 
     fn connect(&self, _host: String, port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>> {
@@ -150,6 +161,28 @@ impl Tor for FakeTor {
         }
         .boxed()
     }
+}
+
+/// Run test `name` (its path, such as `tests::lifecycle::name`) again in a
+/// process of its own, for a test that sets process-wide state. True in that
+/// process, where the test goes on; false in the one that started it.
+pub(super) fn in_own_process(name: &str) -> bool {
+    const OWN_PROCESS: &str = "ANON_RPC_TEST_OWN_PROCESS";
+    if std::env::var_os(OWN_PROCESS).is_some() {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture"])
+        .env(OWN_PROCESS, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{name} in its own process:\n{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
 }
 
 pub(super) type TestBody = UnsyncBoxBody<Bytes, Infallible>;

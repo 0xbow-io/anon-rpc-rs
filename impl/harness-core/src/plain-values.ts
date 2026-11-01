@@ -35,6 +35,56 @@ export type AnonFetch = (
 export const MODELED_INIT_KEYS: ReadonlySet<string> = new Set(["method", "headers", "body", "redirect", "signal"]);
 
 /**
+ * §8: the properties a failed call's details never set on an error, since the
+ * error has them of its own. `generate --check` holds this list to
+ * anon_rpc_catalog::RESERVED_DETAIL_KEYS.
+ */
+export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set(["name", "message", "code", "stack"]);
+
+/**
+ * §8: the details of a failed call's error, each own enumerable property but
+ * the reserved ones whose value is plain, copied; undefined when there are
+ * none. A property that is not plain, or whose getter throws, is left out, and
+ * an error whose keys cannot be listed has none.
+ */
+export function detailsOf(error: unknown): { [key: string]: PlainValue } | undefined {
+  if (error === null || typeof error !== "object") return undefined;
+  let keys: string[];
+  try {
+    keys = Object.keys(error);
+  } catch {
+    return undefined;
+  }
+  let out: { [key: string]: PlainValue } | undefined;
+  for (const key of keys) {
+    if (RESERVED_DETAIL_KEYS.has(key)) continue;
+    let value: PlainValue;
+    try {
+      value = copyPlainValue((error as Record<string, unknown>)[key]);
+    } catch {
+      continue;
+    }
+    out ??= {};
+    define(out, key, value);
+  }
+  return out;
+}
+
+/**
+ * §8: define `details` on `error` as own properties, but the reserved ones.
+ * Anything but a plain object sets none: details are diagnostics, and the
+ * error must still arrive.
+ */
+export function applyDetails(error: Error, details: unknown): void {
+  if (details === null || typeof details !== "object" || Array.isArray(details)) return;
+  if (details instanceof ArrayBuffer || ArrayBuffer.isView(details)) return;
+  for (const [key, value] of Object.entries(details)) {
+    if (RESERVED_DETAIL_KEYS.has(key)) continue;
+    Object.defineProperty(error, key, { value, writable: true, enumerable: true, configurable: true });
+  }
+}
+
+/**
  * A §9.4 copy of `value`, or a `TypeError` naming where in it the first value
  * that is not plain sits. `path` prefixes that location (e.g. "config").
  */
@@ -108,6 +158,11 @@ function copy(v: unknown, path: string, ancestors: Set<object>): PlainValue {
 // setting the copy's prototype.
 function define(out: object, key: string, value: PlainValue): void {
   Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
+/** Why `signal` aborted: its reason, or an AbortError where the platform gives none (React Native). */
+export function abortReason(signal: AbortSignal): unknown {
+  return signal.reason === undefined ? Object.assign(new Error("The operation was aborted."), { name: "AbortError" }) : signal.reason;
 }
 
 function isDetached(b: ArrayBufferLike): boolean {

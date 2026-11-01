@@ -44,19 +44,19 @@ export type Specifier = { workerHash: string; resolvers: string[] };
  * address on another chain there may be no contract, or a different one
  * pinning different code.
  */
-export class SpecifierChainError extends Error {
-  /** The code the native packages fail `ready` with for the same refusal. */
-  readonly code = "protocol-error";
+export class SpecifierChainError extends RpcError {
   readonly expectedChainId: number;
   readonly actualChainId: string;
   /** `actual` is the answered chain id, or, with `notAChainId`, the answer that was not one. */
   constructor(expected: number, actual: string, notAChainId = false) {
-    super(
-      notAChainId
+    // Code `protocol-error`, as the native packages fail `ready` for the same refusal.
+    super({
+      name: "SpecifierChainError",
+      code: "protocol-error",
+      message: notAChainId
         ? `the bootstrap RPC answered eth_chainId with ${actual}, which is not a chain id`
         : `the bootstrap RPC is on chain ${actual}, but the specifier is published on chain ${expected}`,
-    );
-    this.name = "SpecifierChainError";
+    });
     this.expectedChainId = expected;
     this.actualChainId = actual;
   }
@@ -66,14 +66,15 @@ export class SpecifierChainError extends Error {
  * The specifier pins a bundle other than the one the host requires
  * (`WorkerInit.expectedWorkerHash`). No bundle is obtained.
  */
-export class WorkerHashMismatchError extends Error {
-  /** The code the native packages fail `ready` with for the same refusal. */
-  readonly code = "protocol-error";
+export class WorkerHashMismatchError extends RpcError {
   readonly expectedWorkerHash: string;
   readonly actualWorkerHash: string;
   constructor(expected: string, actual: string) {
-    super(`the specifier pins bundle ${actual}, but this host expects ${expected}`);
-    this.name = "WorkerHashMismatchError";
+    super({
+      name: "WorkerHashMismatchError",
+      code: "protocol-error",
+      message: `the specifier pins bundle ${actual}, but this host expects ${expected}`,
+    });
     this.expectedWorkerHash = expected;
     this.actualWorkerHash = actual;
   }
@@ -87,6 +88,15 @@ export function normalizeWorkerHash(hash: unknown): string {
     });
   }
   return hash.toLowerCase();
+}
+
+/** A specifier address, `0x` and 40 hex digits, or an unsupported TypeError, before any provider request. */
+export function checkAddress(address: unknown): asserts address is string {
+  if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+    throw Object.assign(new TypeError(`an address is 0x followed by 40 hexadecimal digits, got ${String(address)}`), {
+      code: "unsupported",
+    });
+  }
 }
 
 /** `specifierChainId` as a positive safe integer, or an unsupported TypeError. */
@@ -128,6 +138,7 @@ export async function readSpecifier(
   address: string,
   signal?: AbortSignal,
 ): Promise<Specifier> {
+  checkAddress(address);
   signal?.throwIfAborted();
   const hashRet = await ethCall(provider, address, SEL_WORKER_HASH);
   signal?.throwIfAborted();
@@ -147,7 +158,7 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
   // As the native packages require: anything but 0x and whole bytes of hex
   // would decode to zeros or lose its last nibble.
   if (typeof res !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(res)) {
-    throw new RpcError({ name: "Error", message: "eth_call did not return hex data", code: "protocol-error" });
+    throw abiError("eth_call did not return hex data");
   }
   return hexToBytes(res);
 }
@@ -158,17 +169,28 @@ async function ethCall(provider: RpcProvider, to: string, data: string): Promise
 export const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 
 // Read a response body, streaming and counting: past the cap the read is
-// cancelled without buffering the excess. An abort cancels it too, rather than
-// trusting the fetch that produced the body to have wired its signal through.
+// cancelled without buffering the excess.
 async function readBodyCapped(resp: Response, cap: number, signal?: AbortSignal): Promise<Uint8Array> {
   const overflow = () => new Error(`body exceeds the ${cap}-byte bundle cap`);
-  if (!resp.body) {
-    const buf = new Uint8Array(await resp.arrayBuffer());
-    signal?.throwIfAborted();
-    if (buf.byteLength > cap) throw overflow();
-    return buf;
-  }
-  const reader = resp.body.getReader();
+  if (resp.body) return readCapped(resp.body, cap, overflow, signal);
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  signal?.throwIfAborted();
+  if (buf.byteLength > cap) throw overflow();
+  return buf;
+}
+
+/**
+ * `stream` read whole, or `overflow()` once it passes `cap` bytes, cancelling
+ * it without buffering the excess. An abort cancels it too, rather than
+ * trusting whatever produced the stream to have wired its signal through.
+ */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  cap: number,
+  overflow: () => Error,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
   const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
   signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
@@ -252,24 +274,32 @@ export async function fetchAndVerifyBundle(
     }
     return bytes;
   }
-  throw new Error(`no resolver yielded bytes matching workerHash: ${errors.join("; ")}`);
+  throw new RpcError({
+    name: "Error",
+    message: `no resolver yielded bytes matching workerHash: ${errors.join("; ")}`,
+    code: "network-error",
+  });
 }
 
 /* --- minimal ABI return decoding (bytes32, string[]) --- */
 
+function abiError(message: string): RpcError {
+  return new RpcError({ name: "Error", message: `specifier ABI decode: ${message}`, code: "protocol-error" });
+}
+
 function decodeBytes32(ret: Uint8Array): string {
-  if (ret.length < 32) throw new Error("short bytes32 return");
+  if (ret.length < 32) throw abiError("short bytes32 return");
   return toHex(ret.slice(0, 32));
 }
 
 // ABI return data comes from an untrusted RPC endpoint; every offset and
 // length is bounds-checked so malicious data throws instead of OOM/hanging.
 function word(ret: Uint8Array, at: number): number {
-  if (at < 0 || at + 32 > ret.length) throw new Error("ABI decode: word out of bounds");
+  if (at < 0 || at + 32 > ret.length) throw abiError("word out of bounds");
   let n = 0;
   for (let i = at; i < at + 32; i++) {
     n = n * 256 + ret[i];
-    if (n > Number.MAX_SAFE_INTEGER) throw new Error("ABI decode: word too large");
+    if (n > Number.MAX_SAFE_INTEGER) throw abiError("word too large");
   }
   return n;
 }
@@ -278,13 +308,13 @@ function decodeStringArray(ret: Uint8Array): string[] {
   // Return is a single dynamic value: head word is the offset to the array.
   const base = word(ret, 0);
   const len = word(ret, base);
-  if (base + 32 + len * 32 > ret.length) throw new Error("ABI decode: array length out of bounds");
+  if (base + 32 + len * 32 > ret.length) throw abiError("array length out of bounds");
   const out: string[] = [];
   const dec = new TextDecoder();
   for (let i = 0; i < len; i++) {
     const elemOff = base + 32 + word(ret, base + 32 + i * 32);
     const strLen = word(ret, elemOff);
-    if (elemOff + 32 + strLen > ret.length) throw new Error("ABI decode: string out of bounds");
+    if (elemOff + 32 + strLen > ret.length) throw abiError("string out of bounds");
     out.push(dec.decode(ret.slice(elemOff + 32, elemOff + 32 + strLen)));
   }
   return out;

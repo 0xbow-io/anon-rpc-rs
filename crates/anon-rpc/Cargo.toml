@@ -14,7 +14,7 @@ repository.workspace = true
 default = ["tor"]
 alloy = ["dep:alloy-json-rpc", "dep:alloy-transport"]
 # `AnonRpcWorker::tor` and `TorConfig`: a native Arti Tor client.
-tor = ["dep:arti-client", "dep:tor-rtcompat"]
+tor = ["dep:arti-client", "dep:fslock-guard", "dep:tor-rtcompat"]
 # A direct-TCP route for other crates' hermetic tests. Never enabled by a
 # shipped build.
 test-route = []
@@ -22,11 +22,12 @@ test-route = []
 [dependencies]
 alloy-json-rpc = { version = "2", optional = true }
 alloy-transport = { version = "2", optional = true }
-arti-client = { version = "=0.47.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client"] }
+arti-client = { version = "=0.47.0", optional = true, default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client", "vanguards"] }
 base64 = "0.23"
 bytes = "1"
 dirs = "7"
 flate2 = "1"
+fslock-guard = { version = "0.9", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 http = "1"
@@ -60,9 +61,10 @@ name = "eth_block_number"
 required-features = ["tor"]
 
 [dev-dependencies]
+anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 alloy-rpc-client = "2"
 hyper = { version = "1", features = ["server"] }
 rcgen = "0.14"
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "net", "process", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "process", "rt-multi-thread", "test-util", "time"] }
 tracing-subscriber = "0.3"

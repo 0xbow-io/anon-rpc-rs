@@ -140,7 +140,9 @@ struct State {
     timers: HashMap<u64, (u64, AbortHandle)>,
     connections: HashMap<u64, Arc<Connection>>,
     streams: HashMap<u64, Arc<KpsStream>>,
-    aborts: HashMap<u64, CancellationToken>,
+    /// The token of each abortable request in flight, by the guest's `seq`,
+    /// with the request's id.
+    aborts: HashMap<u64, (u64, CancellationToken)>,
     on_call_abort: Option<Persistent<Function<'static>>>,
 }
 
@@ -246,7 +248,10 @@ impl Host {
     ) {
         let token = CancellationToken::new();
         if let Some(seq) = seq {
-            self.state.borrow_mut().aborts.insert(seq, token.clone());
+            self.state
+                .borrow_mut()
+                .aborts
+                .insert(seq, (id, token.clone()));
         }
         self.spawn(id, async move {
             tokio::select! {
@@ -262,41 +267,40 @@ impl Host {
         &self,
         ctx: &Ctx<'js>,
         id: u64,
-        result: Result<Reply, Error>,
+        mut result: Result<Reply, Error>,
     ) -> rquickjs::Result<()> {
-        let result = result.map(|mut reply| {
-            if let Some(keep) = reply.keep.take() {
-                let mut state = self.state.borrow_mut();
-                match keep {
-                    Keep::FetchBody(fetch, body) => {
-                        if let Some(entry) = state.fetches.get_mut(&fetch) {
-                            entry.body = Some(Arc::new(tokio::sync::Mutex::new(body)));
-                        }
-                    }
-                    Keep::Connection(conn, connection) => {
-                        state.connections.insert(conn, connection);
-                    }
-                    Keep::Stream(stream, entry) => {
-                        state.streams.insert(stream, entry);
-                    }
+        let mut state = self.state.borrow_mut();
+        match result.as_mut().ok().and_then(|reply| reply.keep.take()) {
+            Some(Keep::FetchBody(fetch, body)) => {
+                if let Some(entry) = state.fetches.get_mut(&fetch) {
+                    entry.body = Some(Arc::new(tokio::sync::Mutex::new(body)));
                 }
             }
-            reply
-        });
-        let Some((resolve, reject)) = self.state.borrow_mut().pending.remove(&id) else {
+            Some(Keep::Connection(conn, connection)) => {
+                state.connections.insert(conn, connection);
+            }
+            Some(Keep::Stream(stream, entry)) => {
+                state.streams.insert(stream, entry);
+            }
+            None => {}
+        }
+        // A timer that fired, or an abortable request that settled, leaves
+        // nothing for the guest to cancel.
+        state.timers.retain(|_, (request, _)| *request != id);
+        state.aborts.retain(|_, (request, _)| *request != id);
+        let pending = state.pending.remove(&id);
+        drop(state);
+        let Some((resolve, reject)) = pending else {
             return Ok(());
         };
         match result {
             Ok(reply) => {
                 let array = Array::new(ctx.clone())?;
-                match reply.value {
-                    Some(value) => array.set(0, value.to_string())?,
-                    None => array.set(0, rquickjs::Value::new_null(ctx.clone()))?,
-                }
-                match reply.bytes {
-                    Some(bytes) => array.set(1, ArrayBuffer::new_copy(ctx.clone(), &bytes)?)?,
-                    None => array.set(1, rquickjs::Value::new_null(ctx.clone()))?,
-                }
+                array.set(0, reply.value.map(|value| value.to_string()))?;
+                let bytes = reply
+                    .bytes
+                    .map(|bytes| ArrayBuffer::new_copy(ctx.clone(), &bytes));
+                array.set(1, bytes.transpose()?)?;
                 resolve.restore(ctx)?.call::<_, ()>((array,))
             }
             Err(error) => {
@@ -325,6 +329,13 @@ impl Host {
                     .unwrap_or("worker signalled failure");
                 self.shared.fail(Error::worker(code, message));
             }
+            "worker.error" => {
+                let message = args.get("message").and_then(Json::as_str);
+                self.shared.fail(Error::new(
+                    ErrorCode::InternalError,
+                    format!("worker error: {}", message.unwrap_or_default()),
+                ));
+            }
             "timer.cancel" => {
                 let timer = self.state.borrow_mut().timers.remove(&id_of(&args, "id"));
                 if let Some((promise, task)) = timer {
@@ -335,8 +346,8 @@ impl Host {
             method if method.starts_with("call.") => self.call_event(method, &args, bytes),
             method if method.starts_with("fetch.") => self.fetch_event(method, &args),
             "kps.abort" => {
-                let token = self.state.borrow_mut().aborts.remove(&id_of(&args, "seq"));
-                if let Some(token) = token {
+                let abort = self.state.borrow_mut().aborts.remove(&id_of(&args, "seq"));
+                if let Some((_, token)) = abort {
                     token.cancel();
                 }
             }

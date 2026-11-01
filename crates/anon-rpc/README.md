@@ -17,11 +17,11 @@ Cargo ignores a dependency's `[patch]` section, so add this repository's patched
 ```toml
 # Cargo.toml
 [dependencies]
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.8" }
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.1" }
 
 [patch.crates-io]
-arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.8" }
-saturating-time = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-alpha.8" }
+arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.1" }
+saturating-time = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.1" }
 ```
 
 ## Quick start
@@ -113,7 +113,7 @@ worker.ready().await?;
 - Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
 - A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
 - The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one; for Tor, use `AnonRpcWorker::tor`, which runs Arti. The Nym and Nox workers are others (Nym also spawns a nested `Worker`), and their `ready` fails.
-- A worker's log arguments, failure messages, and `Error::worker_code()` come from the worker. They are untrusted application data and can contain request content.
+- A worker's log arguments, failure messages, and `Error::worker_code()` come from the worker. They are untrusted application data and can contain request content. `Error::details()` carries the failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 
 ## Platform packages
 
@@ -123,7 +123,11 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
-A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker. The tor-js bundle ignores it, so on the web, give each identity a different worker or pool group. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request.
+A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
+
+`fetch` sets no deadline once the stream to the destination is open: a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the wait for the response head; to bound reading the body as well, put the call and the read under your own timeout, which drops their future.
+
+On the web, tor-js reaches Tor through a KPS gateway. A gateway is blind to content only: it sees the client's IP address, its Tor guards, and its traffic timing, and it can refuse to reach a relay.
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
@@ -142,7 +146,7 @@ let response = worker.fetch(request).await?;
 
 ## Replacing workers and pools
 
-A worker keeps the route it picks when it starts, and that route can stop carrying traffic without the worker failing. `AnonRpcWorker::replacing` starts a worker with your function at the first call and starts another when the route stops carrying calls, by the rule of the specification's §5.1. `WorkerPool` runs one such worker per isolation group, under a budget of live workers (§5.2):
+A worker's route can stop carrying traffic without the worker failing. `AnonRpcWorker::replacing` starts a worker with your function at the first call and starts another when the route stops carrying calls, by the rule of the specification's §5.1. `WorkerPool` runs one such worker per isolation group, under a budget of live workers (§5.2):
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
@@ -175,16 +179,22 @@ Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients
 
 `TorConfig` sets the directories Arti uses:
 
-- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform data dir>/anon-rpc/tor-state`.
+- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform local data dir>/anon-rpc/tor-state`, as Arti's does.
 - `cache_dir` holds directory material that can be downloaded again. It defaults to `<platform cache dir>/anon-rpc/tor-cache`.
+
+Where the platform has no such directory, such as Android, the default is the empty path, and starting a worker on it fails with `unsupported`; pass the directories there.
 
 On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
 
-Workers created with the same directories share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
+Workers created with the same directories, once symlinks are resolved, share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
+
+When Arti cannot load the state in `state_dir`, the worker moves each state file, `state/<name>.json`, aside to `state/<name>.json.<n>` with the first unused `n` from 0, logs a warning that names it, and starts a new Tor client once. It moves files only while your process holds Arti's state lock (`state/state.lock`); otherwise, or when the new client fails too, the worker fails with `permission-denied`.
 
 ## Startup time
 
 The first start downloads the Tor directory into `cache_dir`. The download usually takes a few seconds, and up to half a minute when a directory cache is slow. Later starts reuse the cached directory and are ready in under a second.
+
+When Arti reports that the device's clock is skewed, `ready` fails with `network-error`, `torKind` `ClockSkew` in `Error::details()`, and Arti's description of the skew in the message. Tor cannot bootstrap until the clock is set correctly; start a new worker then.
 
 Arti parses and verifies the directory in Rust, so an unoptimized build starts about 10 times slower. Optimize dependencies in your dev profile:
 
@@ -199,7 +209,7 @@ opt-level = 1
 
 ## Obsolete Tor software
 
-When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update. Your process keeps running.
+When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update, and so does every Tor worker your process starts later, whatever its directories. Your process keeps running.
 
 That guarantee comes from a patched arti-client that this repository builds against. Without the `[patch.crates-io]` entry that [Install](#install) shows, a dependent links unpatched upstream arti-client 0.47.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)).
 

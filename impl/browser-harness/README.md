@@ -30,8 +30,8 @@ The harness does the following:
 The package and the harness core it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz'
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz'
 ```
 
 Then depend on the package's tar file, and resolve its harness core dependency from its tar file. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:
@@ -39,10 +39,10 @@ Then depend on the package's tar file, and resolve its harness core dependency f
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"
   }
 }
 ```
@@ -169,8 +169,8 @@ fails `ready` with a `TypeError` (code `unsupported`) before anything is read.
 
 ### Replace a worker whose route fails
 
-A worker keeps the route it picks when it starts, and that route can carry
-nothing. In 79 fresh Nym boots on desktop Chromium and Android Chrome, 7 drew
+A worker's route can carry nothing without the worker failing. In 79 fresh
+Nym boots on desktop Chromium and Android Chrome, 7 drew
 an exit that accepted connections and then failed every call, and the worker
 never reported itself failed. `ReplacingWorker` is a `fetch` that starts a
 worker on first use and starts another when the worker in use stops answering:
@@ -196,13 +196,17 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
   counts as neither, and so does a call whose `init` holds a forwarded entry
   that is not a plain value, which fails with a `TypeError` before it is
   sent.
-- **Replacement.** The worker is replaced when a call fails with none answered
-  since (the second such failure, for a worker that has answered before) and
-  every host with a call still waiting has also failed since the last answer.
-  One failing endpoint says nothing about the route while another host can
-  still answer.
+- **Routes.** A call's route is its `anonOptions.isolationKey`, and calls
+  without a key share one route. A worker that isolates by key, such as
+  tor-js, keeps a circuit per key, so one key can stop answering while the
+  others work. The rules below apply to each route alone.
+- **Replacement.** The worker is replaced when a call fails with none on its
+  route answered since (the second such failure, once the worker has
+  answered) and every host with a call still waiting on that route has also
+  failed since the route's last answer. One failing endpoint says nothing
+  about the route while another host can still answer.
 - **Silent route.** When the failure is a call that outlasted `callTimeoutMs`
-  while no call to any host answered, the worker is replaced even while calls
+  while no call on its route answered, the worker is replaced even while calls
   to other hosts wait. The route stayed silent for a whole deadline, and
   waiting on hosts first tried during it adds one deadline per host to the
   replacement.
@@ -220,8 +224,10 @@ packages' workers.
 
 ### Run isolation groups under a worker budget
 
-Traffic that must not be linked goes over separate workers, and each worker
-costs memory, CPU, and a route. On an Android Chrome emulator each added worker
+Traffic that must not be linked goes over separate workers, unless the worker
+keeps isolation keys apart (see
+[Pass per-call options](#pass-per-call-options)). Each worker costs memory,
+CPU, and a route. On an Android Chrome emulator each added worker
 took 120 MB to 250 MB, and tor-js workers slowed down past four. `WorkerPool`
 runs one `ReplacingWorker` per isolation group and counts every live worker
 against one budget:
@@ -293,9 +299,12 @@ options, even when the input is a `Request`. `ReplacingWorker` and every
 
 Support varies by worker. A worker that does not act on a key carries every
 call alike. Pass a key only to a worker whose bundle hash you require
-(`expectedWorkerHash`) and whose handling of it you know. The tor-js 0.4.3
-bundle, which the tor-js specifier pins, doesn't act on `isolationKey`, so its
-calls share circuits whatever `init` holds.
+(`expectedWorkerHash`) and whose handling of it you know. The tor-js 0.4.4
+bundle, which the tor-js specifier pins, gives each key its own circuits and
+TLS session cache, so calls under different keys share neither, and an empty
+key or one over 256 bytes fails the call. One tor-js worker can then carry
+every identity, where a worker that ignores the key needs a worker or
+`WorkerPool` group for each.
 
 ### Collect the worker's logs
 

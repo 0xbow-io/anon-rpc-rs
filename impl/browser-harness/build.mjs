@@ -4,6 +4,7 @@
 //   - host.js          ESM   : the published library entry — npm dependencies
 //                              stay external so consumers dedupe/update them
 //   - replacing-worker.js ESM : ReplacingWorker on its own (no dependencies)
+//   - request.js ESM          : the request and response rules, for the extension harness
 //
 // worker-runtime and iframe-boot sources are inlined into host.js (via
 // define), because the null-origin iframe cannot load host-origin scripts and
@@ -62,13 +63,16 @@ const { metafile: hostMeta } = await build({
 
 // ReplacingWorker alone, for a package that wants it without the harness:
 // the React Native package's native entry, whose workers are not iframes.
-await build({
-  ...common,
-  entryPoints: ["src/host/replacing-worker.ts"],
-  outfile: `${outdir}/replacing-worker.js`,
-  format: "esm",
-  sourcemap: true,
-});
+// The request and response rules alone, for the extension harness.
+for (const name of ["replacing-worker", "request"]) {
+  await build({
+    ...common,
+    entryPoints: [`src/host/${name}.ts`],
+    outfile: `${outdir}/${name}.js`,
+    format: "esm",
+    sourcemap: true,
+  });
+}
 
 const hostInlines = inlinedPackages(".", [runtimeMeta, iframeMeta, hostMeta]);
 writeRecord(".", {

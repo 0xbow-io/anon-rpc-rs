@@ -24,7 +24,7 @@ extension AnonRpcWorker {
             switch self {
             case .tor(let config):
                 let tor = TorInit(stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path)
-                return (WorkerStart(tor: tor).withDeviceDefaults(), Data(), nil)
+                return (WorkerStart(tor: tor), Data(), nil)
             case .specifier(
                 let address, let config, let rpcProvider, let specifierChainId,
                 let expectedWorkerHash, let storageDirectory, let allowPrivateNetworks):
@@ -32,12 +32,12 @@ extension AnonRpcWorker {
                     address: address, config: config, specifierChainId: specifierChainId,
                     expectedWorkerHash: expectedWorkerHash, storageDir: storageDirectory?.path,
                     allowPrivateNetworks: allowPrivateNetworks)
-                return (WorkerStart(specifier: specifier).withDeviceDefaults(), Data(), rpcProvider)
+                return (WorkerStart(specifier: specifier), Data(), rpcProvider)
             case .bundle(let bundle, let config, let storageDirectory, let allowPrivateNetworks):
                 let settings = WorkerSettings(
                     config: config, storageDir: storageDirectory?.path,
                     allowPrivateNetworks: allowPrivateNetworks)
-                return (WorkerStart(bundle: settings).withDeviceDefaults(), bundle, nil)
+                return (WorkerStart(bundle: settings), bundle, nil)
             }
         }
     }
@@ -47,10 +47,12 @@ extension AnonRpcWorker {
     /// the anon-rpc specification's `ReplacingWorker` does (§5.1). Returns at
     /// once.
     ///
-    /// A worker is replaced when a call has failed or timed out with none
-    /// answering since (the second such call, for a worker that has answered
-    /// before), and either no call to another host is still waiting or the
-    /// call timed out with no call to any host answering meanwhile.
+    /// A worker is replaced when a call has failed or timed out with none on
+    /// its route answering since (the second such call, once the worker has
+    /// answered), and either no call on its route to another host is still
+    /// waiting or the call timed out with no call on its route answering
+    /// meanwhile. A call's route is its `anonOptions.isolationKey`, or the one
+    /// route of calls without a key.
     /// Replacing closes the old worker, which fails the calls still on it
     /// with `closed`. A call still waiting `callTimeout` seconds after the
     /// worker is ready fails with `timeout`; a worker not ready within
@@ -72,8 +74,6 @@ extension AnonRpcWorker {
     @_spi(AnonRpcWire) public static func replacing(
         wire document: ReplacingInit, bundle: Data = Data(), rpcProvider: (any RpcProvider)? = nil
     ) throws -> AnonRpcWorker {
-        var document = document
-        document.start = document.start.withDeviceDefaults()
         let (worker, provider) = try create(bundle, try document.wire(), anon_rpc_worker_replacing)
         if let rpcProvider, provider != 0 {
             serve(rpcProvider, handle: provider)
@@ -124,8 +124,6 @@ public final class WorkerPool: Sendable {
     @_spi(AnonRpcWire) public init(
         wire document: PoolInit, bundle: Data = Data(), rpcProvider: (any RpcProvider)? = nil
     ) throws {
-        var document = document
-        document.start = document.start.withDeviceDefaults()
         (handle, provider) = try create(bundle, try document.wire(), anon_rpc_pool_new)
         if let rpcProvider, provider != 0 {
             serve(rpcProvider, handle: provider)
@@ -162,19 +160,6 @@ public final class WorkerPool: Sendable {
     /// calls fail with `closed`. Closing twice has no further effect.
     public func close() {
         anon_rpc_pool_close(handle)
-    }
-}
-
-extension WorkerStart {
-    /// This start under this device's data root, where the library places
-    /// each directory the start names none for.
-    func withDeviceDefaults() -> WorkerStart {
-        var start = self
-        let root = deviceDataRoot()
-        if let dataRoot = start.tor?.dataRoot ?? root { start.tor?.dataRoot = dataRoot }
-        if let dataRoot = start.specifier?.dataRoot ?? root { start.specifier?.dataRoot = dataRoot }
-        if let dataRoot = start.bundle?.dataRoot ?? root { start.bundle?.dataRoot = dataRoot }
-        return start
     }
 }
 

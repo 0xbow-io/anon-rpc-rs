@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     Address, AnonRpcWorker, Error, ErrorCode, HttpRpcProvider, RpcProvider, WorkerInit,
-    host::to_hex,
+    host::{hex, to_hex},
     specifier::{self, Specifier, decode_bytes32, decode_string_array, keccak256},
 };
 
@@ -507,4 +507,57 @@ async fn the_tor_js_bundle_from_its_kps_resolver_matches_its_hash() {
         .await
         .unwrap();
     assert_eq!(keccak256(&bytes), pinned.hash);
+}
+
+const SPECIFIER_CHECKS: &str = include_str!("fixtures/specifier-checks.json");
+
+/// The shared cases of §4 checks and reads, which harness-core runs too.
+#[tokio::test]
+async fn specifier_checks_match_the_shared_cases() {
+    let fixture: Json = serde_json::from_str(SPECIFIER_CHECKS).unwrap();
+    let cases = |name: &str| {
+        let cases = fixture[name].as_array().unwrap().clone();
+        assert!(!cases.is_empty(), "{name}");
+        println!("specifier-checks.json {name}: {} cases", cases.len());
+        cases
+    };
+    let refused = |result: Result<(), Error>, case: &Json| match result {
+        Ok(()) => assert_eq!(case["ok"], true, "{case}"),
+        Err(error) => {
+            assert_eq!(case["ok"], false, "{case}");
+            assert_eq!(error.code(), ErrorCode::Unsupported, "{case}");
+        }
+    };
+    for case in cases("addresses") {
+        refused(
+            case["value"].as_str().unwrap().parse::<Address>().map(drop),
+            &case,
+        );
+    }
+    for case in cases("workerHashes") {
+        let parsed = specifier::parse_hash(case["value"].as_str().unwrap());
+        assert_eq!(parsed.is_some(), case["ok"] == true, "{case}");
+    }
+    for case in cases("chainIds") {
+        let id = case["value"].as_u64().unwrap();
+        let provider = OnChain {
+            chain_id: json!(format!("0x{id:x}")),
+            methods: Default::default(),
+        };
+        refused(specifier::check_chain(&provider, id).await, &case);
+    }
+    let data =
+        |case: &Json| hex(case["data"].as_str().unwrap().strip_prefix("0x").unwrap()).unwrap();
+    for case in cases("workerResolvers") {
+        match decode_string_array(&data(&case)) {
+            Ok(resolvers) => assert_eq!(json!(resolvers), case["resolvers"], "{case}"),
+            Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+        }
+    }
+    for case in cases("workerHash") {
+        match decode_bytes32(&data(&case)) {
+            Ok(hash) => assert_eq!(format!("0x{}", to_hex(&hash)), case["hash"], "{case}"),
+            Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+        }
+    }
 }

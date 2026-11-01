@@ -2,7 +2,7 @@
 // worker, booted from its onchain specifier through the extension harness's
 // AnonRpcWorker, reporting what happened to the test server.
 
-import { AnonRpcWorker, knownWorkerInit, type KnownWorkerId } from "@0xbow/anon-rpc-rs-browser-extension-harness";
+import { AnonRpcWorker, knownWorker, knownWorkerInit, type KnownWorkerId } from "@0xbow/anon-rpc-rs-browser-extension-harness";
 
 type Case = { id: KnownWorkerId; bootstrap: string; wrongBootstrap: string; config?: unknown };
 
@@ -80,6 +80,27 @@ async function run(c: Case): Promise<Record<string, unknown>> {
     });
     out.carriedChainId = (await call.json()).result;
     out.egress = (await (await worker.fetch(__ECHO__)).json()).ip;
+    if (knownWorker(c.id).isolatesByKey) {
+      await step(c.id, "isolation keys");
+      const egress = async (isolationKey: string) =>
+        (await (await worker.fetch(__ECHO__, { anonOptions: { isolationKey } })).json()).ip;
+      // Two exits can be the same relay by chance, so a third key gets a second draw.
+      const keyed = [await egress("live-a"), await egress("live-b")];
+      if (keyed[1] === keyed[0]) keyed.push(await egress("live-c"));
+      out.keyed = keyed;
+      out.reused = await egress("live-a");
+      out.emptyKey = await worker.fetch(__ECHO__, { anonOptions: { isolationKey: "" } }).then(
+        () => "answered",
+        (e: Error) => `${e.name}: ${e.message}`,
+      );
+      // A documentation address drops every SYN, so the exit times out.
+      out.exitFailure = await worker.fetch("https://198.51.100.1/", { anonOptions: { isolationKey: "live-blackhole" } }).then(
+        () => ({ answered: true }),
+        (e: { code?: string; torKind?: string }) => ({ code: e.code, torKind: e.torKind }),
+      );
+      // The application's remedy: the same call under a new key gets a new circuit.
+      out.rotated = await egress("live-blackhole~1").catch(describe);
+    }
   } catch (e) {
     out.error = describe(e);
   } finally {

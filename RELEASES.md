@@ -8,6 +8,155 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-beta.1 (2026-10-30)
+
+### Every native package
+
+- **Changed: route health is judged per isolation key** (spec §5.1). A
+  replacing worker or pool group counts failures and answers per
+  `anonOptions.isolationKey`, and calls without a key share one route, so
+  one key's dead circuit retires the worker while other keys answer.
+- **Changed: a Tor exit failure under an isolation key counts for nothing
+  toward route health** (spec §5.1), so the worker stays while the host
+  moves the call to a new key. A worker that had not answered was retired
+  at its first exit failure. Without a key it counts as a failure.
+- **Added: a failed call carries its error's details** (spec §8): every
+  plain-valued property a worker's error sets beyond `name`, `code` and
+  `message`. `Error::details()` in Rust, `details` on the wire `Failure`
+  and on each package's error type.
+- **Added: `tor()` reports Arti's error kind as `torKind`** in a failed
+  call's details, and `isTorExitFailure` (Rust
+  `Error::is_tor_exit_failure`) tells an exit that failed to open a stream,
+  where a new `isolationKey` gets a new circuit, from a destination that
+  refused it.
+- **Changed: `RelayTooBusy` is a Tor exit failure**: an exit that ended
+  the stream as hibernating or out of resources, which C tor retries on a
+  new circuit. A failed fetch's exit-failure `torKind` comes from that
+  attempt's stream failing to open, before any request byte was sent on
+  it.
+- **Changed: `tor()` opens a connection once.** A stream the exit fails
+  to open fails the call with its `torKind`, and the host moves the call
+  to a new `isolationKey` for a new circuit. It was opened once more on a
+  new circuit, a retry Arti's own HTTP client does not make.
+- **Changed: a request on a pooled connection is sent again only when
+  hyper hands it back unsent**, on a new connection, once. A request that
+  went out on a connection that then closed fails with `network-error`;
+  it was sent again, so a server could receive it twice.
+- **Changed: a connection idle for 15 seconds is dropped, not reused**, as
+  ureq, Arti's HTTP client, drops one.
+- **Changed: `tor()` uses vanguards** at Arti's default mode, lite: onion
+  service circuits take their second hop from a small, long-lived set of
+  relays, as C tor does by default.
+- **Changed: state Arti cannot load is moved aside.** When a Tor client's
+  persistent state is corrupted, the worker moves each
+  `state/<name>.json` to `state/<name>.json.<n>`, logs a warning naming
+  it, and starts a new client once, provided the process holds Arti's
+  state lock. The worker failed with `permission-denied` until the files
+  were removed by hand.
+- **Fixed: a worker shares a live Tor client whose bootstrap failed.** It
+  opened a second Arti client on the same directories, which ran without
+  Arti's state lock and could not save state.
+- **Changed: an obsolete-software verdict fails every later Tor worker in
+  the process**, whatever its directories. It held for one client.
+- **Changed: workers whose directories differ only by symlinks share one
+  Tor client.**
+- **Changed: a skewed clock fails `ready`.** When Arti reports its
+  bootstrap blocked by clock skew, `ready` fails with `network-error`,
+  `torKind` `ClockSkew`, and Arti's description in the message. The
+  worker waited for a bootstrap that could not finish.
+- **Changed: the default data root is the platform's local data
+  directory** (`dirs::data_local_dir`), as Arti's default is. On Windows,
+  Tor state and worker storage move from `AppData\Roaming` to
+  `AppData\Local` without migration, so Tor chooses its guards once more.
+  Other platforms are unchanged.
+- **Changed: a worker on a default directory the platform cannot give
+  fails with `unsupported`** before it touches the filesystem. It used a
+  relative `anon-rpc` directory in the working directory.
+- **Fixed: a worker's response status outside 200 to 599 fails the call
+  with `protocol-error`**, as a browser's `Response` refuses it. A status
+  from 100 to 199 or from 600 to 999 was passed to the host.
+- **Changed: a worker's string cancel reason reaches a KPS peer as its
+  message** (spec §12), as in the browser harness. It was dropped.
+- **Fixed: a throw from a worker's timer, microtask or abort listener
+  fails the worker** (spec §5), as a browser reports it as an uncaught
+  error. The worker ran on. `reportError` is defined.
+- **Fixed: a worker's 204, 205 or 304 response has no body**, as the
+  Fetch standard's `Response` has none. A status is read as `Response`
+  reads it, so a negative one fails the call with `protocol-error`; it
+  was answered as 200.
+- **Fixed: storage `list` and `clear` match a prefix that holds a NUL.**
+  They matched nothing. A key or prefix that is not a string fails with
+  `TypeError`, as in the browser harness; it was converted to a string.
+- **Fixed: a response body cancelled after a partial read returns none of
+  its remaining bytes** through the C ABI, as `cancel` documents.
+- **Fixed: the sandbox releases a fired timer, a settled KPS request and a
+  finished guest `fetch`.** Each was held until the worker closed.
+
+### Node
+
+- **Fixed: a request body write after its fetch failed reports that
+  failure**, and an upload's producer is cancelled with it as an
+  `RpcError`. It reported `cancelled`.
+- **Fixed: a response body error repeats on every later read.** The next
+  read ended the body as if it were complete.
+- **Fixed: a collected request writer fails its body**, and a collected
+  call cancels its task. The body ended cleanly, truncated, and the task
+  ran on.
+- **Fixed: an abort that lands as the response head arrives fails the
+  fetch**, as `fetch` does. The fetch resolved.
+
+### Swift and Flutter
+
+- **Changed: a response body reads on one queue (Swift) or isolate
+  (Flutter) into one buffer**, and a Flutter upload writes the same way,
+  where each 64 KiB chunk started a thread or an isolate of its own.
+- **Changed: on iOS the C ABI excludes each Tor state and worker storage
+  directory a worker uses from backup**, a directory the caller passes
+  included, creating it before the worker starts. A directory it cannot
+  create or exclude fails the worker with `permission-denied`. The Swift
+  and Flutter packages excluded only
+  `Library/Application Support/anon-rpc`. Neither package passes a data
+  root on iOS any more.
+- **Changed: on macOS the Flutter package leaves the data and cache
+  directories to the library, as Swift does**: `anon-rpc` under
+  `~/Library/Application Support` and `~/Library/Caches`. It passed the
+  app's own application-support and cache directories, so state kept
+  there is not read from the new location.
+- **Fixed: a Swift response body keeps its worker open.** Releasing the
+  worker ended a body still being read.
+- **Fixed: a Flutter fetch aborted as its response head arrives fails**,
+  where it resolved, and a body whose isolate fails to start fails rather
+  than hanging.
+
+### Kotlin
+
+- **Fixed: a streamed upload that starts after `close()` frees its request
+  body.** It held the native handle.
+- **Fixed: an OkHttp call cancelled as its response head arrives fails
+  with `cancelled`.** It was answered.
+
+### React Native
+
+- **Fixed: closed replacing workers and pool groups release their native
+  handles**, and closing a pool releases its groups. They stayed until the
+  module was invalidated. A plain worker still keeps its handle until its
+  retained log is read.
+- **Fixed: concurrent calls and `ready` on one worker no longer leave
+  stale tasks** in the native module.
+- **Fixed: a fetch aborted while its request body is read starts no
+  native fetch** and leaves no unhandled rejection.
+- **Fixed: `expo run:android` builds an app that uses the package.** The
+  config plugin adds the bundled Maven repository to the app's
+  `build.gradle`; Gradle, configuring projects on demand, resolved the app
+  before the module added it.
+- **Fixed: once the native module is invalidated, provider requests
+  answer as closed.** On iOS they waited for JavaScript that had gone; on
+  Android they were sent to it. Native ids stay within a Java `int`.
+- **The tor-js worker acts on `anonOptions.isolationKey` on the web** (spec
+  §9.3). The tor-js specifier now pins tor-js 0.4.4, which gives each key
+  its own circuits and TLS session cache, as `tor()` does on iOS and
+  Android. One web worker can carry several identities.
+
 ## 0.4.0-alpha.8 (2026-10-26)
 
 ### Every native package

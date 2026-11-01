@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { readSpecifier, fetchAndVerifyBundle, toHex, MAX_BUNDLE_BYTES } from "../src/specifier.js";
+import { existsSync, readFileSync } from "node:fs";
+import {
+  checkAddress,
+  checkChainId,
+  fetchAndVerifyBundle,
+  normalizeWorkerHash,
+  readSpecifier,
+  toHex,
+  MAX_BUNDLE_BYTES,
+} from "../src/specifier.js";
 
 /* ABI encoders mirroring the decoders under test (same as test/run-e2e.mjs). */
 const enc = new TextEncoder();
@@ -80,7 +89,7 @@ test("readSpecifier rejects an eth_call result that is not whole bytes of hex", 
   for (const bad of ["0xzz", "0x123", "1234", 42]) {
     const provider = { request: async () => bad };
     await assert.rejects(readSpecifier(provider, "0x" + "01".repeat(20)), {
-      message: "eth_call did not return hex data",
+      message: "specifier ABI decode: eth_call did not return hex data",
       code: "protocol-error",
     });
   }
@@ -215,3 +224,62 @@ test("fetchAndVerifyBundle falls through failing resolvers to a good one", async
     assert.equal(calls.length, 3);
   });
 });
+
+function findUp(path: string): URL {
+  for (let dir = new URL(".", import.meta.url); ; dir = new URL("..", dir)) {
+    const file = new URL(path, dir);
+    if (existsSync(file)) return file;
+    if (new URL("..", dir).href === dir.href) break;
+  }
+  throw new Error(`${path} not found above ${import.meta.url}`);
+}
+
+// The cases the Rust crate's specifier runs too, so the two cannot drift.
+type Check = { value: unknown; ok: boolean };
+type Read = { name: string; data: string; code?: string; resolvers?: string[]; hash?: string };
+const checks: {
+  addresses: Check[];
+  workerHashes: Check[];
+  chainIds: Check[];
+  workerResolvers: Read[];
+  workerHash: Read[];
+} = JSON.parse(readFileSync(findUp("crates/anon-rpc/src/tests/fixtures/specifier-checks.json"), "utf8"));
+
+for (const [name, check] of [
+  ["addresses", checkAddress],
+  ["workerHashes", normalizeWorkerHash],
+  ["chainIds", checkChainId],
+] as const) {
+  const cases = checks[name];
+  assert.ok(cases.length > 0);
+  test(`specifier checks: ${cases.length} ${name}`, () => {
+    for (const { value, ok } of cases) {
+      const run = () => void check(value as never);
+      if (ok) run();
+      else assert.throws(run, (e: unknown) => e instanceof TypeError && (e as { code?: string }).code === "unsupported");
+    }
+  });
+}
+
+const RESOLVERS_CALL = "0x" + toHex(keccak_256(new TextEncoder().encode("workerResolvers()"))).slice(0, 8);
+const EMPTY_ARRAY = "0x" + "20".padStart(64, "0") + "0".repeat(64);
+for (const [field, cases] of [["workerResolvers", checks.workerResolvers], ["workerHash", checks.workerHash]] as const) {
+  assert.ok(cases.length > 0);
+  for (const c of cases) {
+    test(`specifier read, ${field}: ${c.name}`, async () => {
+      // The other read answers with a valid return, so only this one decides.
+      const provider = {
+        request: async ({ params }: { params: unknown[] }) => {
+          const resolvers = (params[0] as { data: string }).data === RESOLVERS_CALL;
+          if (resolvers === (field === "workerResolvers")) return c.data;
+          return resolvers ? EMPTY_ARRAY : "0x" + "ab".repeat(32);
+        },
+      };
+      const read = readSpecifier(provider as never, "0x4fd77be300f31c5fe6ab266d35d27750a3478d27");
+      if (c.code) return void (await assert.rejects(read, { code: c.code }));
+      const spec = await read;
+      if (c.resolvers) assert.deepEqual(spec.resolvers, c.resolvers);
+      if (c.hash) assert.equal(spec.workerHash, c.hash);
+    });
+  }
+}

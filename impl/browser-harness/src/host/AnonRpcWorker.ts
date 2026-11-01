@@ -7,10 +7,9 @@
 import type { WorkerInit, AnonFetch, AnonFetchResponse, LogEntry, PlainValue, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
-import { normalizeRequest, type WireRequestInit } from "./normalize-request.js";
-import { openStorageBackend, type StorageBackend } from "./idb-storage.js";
+import { normalizeRequest, toResponse, type WireRequestInit } from "./request.js";
+import { openStorageBackend, privateOverlay, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
-import { untilAborted } from "./abort.js";
 import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
@@ -18,6 +17,10 @@ import { isStreamRef, streamRelay } from "../stream-relay.js";
 import {
   CallQueue,
   LogQueue,
+  renderLogArg,
+  abortReason,
+  checkAddress,
+  untilAborted,
   checkChainId,
   checkSpecifierChain,
   copyPlainValue,
@@ -33,16 +36,6 @@ import { kpsResolverKind } from "./kps-http.js";
 // blob-spawns, since an opaque-origin iframe cannot load host-origin scripts.
 declare const __WORKER_RUNTIME_SRC__: string;
 declare const __IFRAME_BOOT_SRC__: string;
-
-/**
- * How many undelivered log entries are retained (§13.1 permits a bound, and
- * requires one to be the only place entries are lost).
- *
- * Sized for a worker that logs its way through a slow start — a Tor bootstrap
- * is hundreds of lines — while a host that never calls acceptLog holds a
- * bounded amount of garbage rather than an unbounded amount.
- */
-const LOG_RETENTION = 1000;
 
 /** What `AnonRpcWorker.tor` takes. */
 export type TorInit = {
@@ -83,7 +76,7 @@ export class AnonRpcWorker {
   // Calls awaiting acceptCall (§8: ordered, no drop, backpressured).
   #queue = new CallQueue<CallRecord>();
   // Log entries awaiting acceptLog (§13.1: ordered, bounded, lossy).
-  #logs = new LogQueue<LogEntry>(LOG_RETENTION);
+  #logs = new LogQueue<LogEntry>();
   // Set once the host has shown it is collecting logs, which is what stops
   // them also going to the console. Not a setting: a host that reads its
   // worker's logs does not want them duplicated into a console it is not
@@ -105,6 +98,8 @@ export class AnonRpcWorker {
   #lifetime = new AbortController();
   // §11 storage backend (IndexedDB; memory fallback), opened on first use.
   #storage?: Promise<StorageBackend>;
+  // The release of the namespace's Web Lock while this worker holds it.
+  #storageLock?: Promise<(() => void) | null | undefined>;
   // Workarounds for the verified bundle's known defects, if it has any.
   #quirks: WorkerQuirks = {};
 
@@ -165,8 +160,14 @@ export class AnonRpcWorker {
     if (this.#onWindowMessage) window.removeEventListener("message", this.#onWindowMessage);
     this.#iframe?.remove();
     this.#port?.close();
-    // IndexedDB lets transactions already begun finish, then closes.
-    void this.#storage?.then((storage) => storage.close(), () => {});
+    // IndexedDB lets transactions already begun finish, then closes; the
+    // namespace's lock passes on only after that.
+    const lock = this.#storageLock;
+    void this.#storage
+      ?.then((storage) => storage.close())
+      .catch(() => {})
+      .then(() => lock)
+      .then((release) => release?.());
   }
 
   // Every await below is raced against the lifetime signal and followed by a
@@ -179,6 +180,9 @@ export class AnonRpcWorker {
     const expected =
       this.#init.expectedWorkerHash === undefined ? undefined : normalizeWorkerHash(this.#init.expectedWorkerHash);
 
+    // Refused before any provider request, as the native packages refuse it.
+    const { address } = this.#init;
+    checkAddress(address);
     // Shared with the page's other workers booting through the same
     // provider and specifier (boot-cache.ts), so only the first one's boot
     // reaches the network.
@@ -190,7 +194,6 @@ export class AnonRpcWorker {
       await sharedRead(provider, `chain:${chainId}`, (s) => checkSpecifierChain(provider, chainId, s), signal);
       signal.throwIfAborted();
     }
-    const { address } = this.#init;
     const spec = await sharedRead(provider, `specifier:${address.toLowerCase()}`, (s) => readSpecifier(provider, address, s), signal);
     signal.throwIfAborted();
     if (expected !== undefined && spec.workerHash !== expected) {
@@ -334,8 +337,13 @@ export class AnonRpcWorker {
     }) => {
       const rec = this.#calls.get(msg.callId);
       // Unknown callId is expected when the host aborted the call after the
-      // worker had already accepted it — the late respond is dropped quietly.
-      if (!rec) return { value: undefined };
+      // worker had already accepted it: the late respond is dropped, and a
+      // streamed body cancelled so the worker does not hold its source.
+      if (!rec) {
+        const body: unknown = msg.response?.body;
+        if (isStreamRef(body)) void streamRelay(rpc).readable(body).cancel().catch(() => {});
+        return { value: undefined };
+      }
       this.#calls.delete(msg.callId);
       rec.cleanup?.();
       if (msg.ok && msg.response) {
@@ -361,7 +369,20 @@ export class AnonRpcWorker {
     // §11: scoped to the specifier address (normalized, so checksum-cased and
     // lowercased forms of one address share a namespace).
     const addr = this.#init.address.toLowerCase();
-    const store = () => (this.#storage ??= openStorageBackend());
+    // One worker of the origin per namespace, across tabs and pool members,
+    // holds the Web Lock `anon-rpc-storage:<address>` and writes IndexedDB;
+    // any other keeps its writes to itself, as Arti does without its state
+    // lock. A page without Web Locks persists every worker's writes, since
+    // state that never persists would choose new Tor guards on every load.
+    const store = () => {
+      if (!this.#storage) {
+        const lock = (this.#storageLock = takeLock(`anon-rpc-storage:${addr}`));
+        this.#storage = Promise.all([openStorageBackend(), lock]).then(([backend, held]) =>
+          held === null ? privateOverlay(backend) : backend,
+        );
+      }
+      return this.#storage;
+    };
     rpc.on("storage.get", async ({ key }) => ({ value: await (await store()).get(addr, storageKey(key)) }));
     // The worker side's read-ahead (see storageApi). Each value is a fresh
     // copy read from IndexedDB, so its buffer is transferred, not cloned.
@@ -374,6 +395,8 @@ export class AnonRpcWorker {
       return { value: values, transfer: values.flatMap((v) => (v ? [v.buffer as ArrayBuffer] : [])) };
     });
     rpc.on("storage.set", async ({ key, value }) => {
+      // As the native sandbox refuses it, so `get` only ever returns bytes.
+      if (!(value instanceof Uint8Array)) throw new TypeError("storage.set: value must be a Uint8Array");
       await (await store()).set(addr, storageKey(key), value);
       return { value: undefined };
     });
@@ -417,12 +440,12 @@ export class AnonRpcWorker {
           // sees a dead call. Already delivered: tell the worker to abort it.
           if (!this.#queue.remove(rec)) this.#rpc?.emit("call-abort", { callId });
           if (this.#calls.delete(callId)) {
-            reject(hostSignal.reason ?? new DOMException("aborted", "AbortError"));
+            reject(abortReason(hostSignal));
           }
         };
         if (hostSignal.aborted) {
           this.#calls.delete(callId);
-          reject(hostSignal.reason ?? new DOMException("aborted", "AbortError"));
+          reject(abortReason(hostSignal));
           return;
         }
         hostSignal.addEventListener("abort", onAbort, { once: true });
@@ -442,7 +465,7 @@ export class AnonRpcWorker {
     const reader = src.getReader();
     let ended = false;
     let end!: (reason: unknown) => void;
-    const onAbort = () => end(signal!.reason ?? new DOMException("aborted", "AbortError"));
+    const onAbort = () => end(abortReason(signal!));
     const settle = () => {
       ended = true;
       this.#bodies.delete(end);
@@ -542,37 +565,6 @@ function sameOriginIframeUrl(raw: string): string {
   return url.href;
 }
 
-// §14: log arguments may carry sensitive bytes, so bytes are described rather
-// than printed, at any depth. Structured cloning keeps shared and cyclic
-// references; `copies` keeps them too, so each object is copied once.
-function renderLogArg(a: unknown, copies = new Map<object, unknown>()): unknown {
-  if (a instanceof Uint8Array) return `<${a.byteLength} bytes>`;
-  if (typeof a !== "object" || a === null) return a;
-  if (copies.has(a)) return copies.get(a);
-  const out = (Array.isArray(a) ? [] : {}) as Record<string, unknown>;
-  copies.set(a, out);
-  // Defined, not assigned: a cloned own "__proto__" key must stay a key.
-  for (const [k, v] of Object.entries(a)) {
-    Object.defineProperty(out, k, { value: renderLogArg(v, copies), enumerable: true, writable: true, configurable: true });
-  }
-  return out;
-}
-
-function toResponse(r: AnonFetchResponse): Response {
-  const headers = new Headers();
-  for (const [k, v] of r.headers) headers.append(k, v);
-  const status = r.status;
-  // 204/205/304 must have a null body; a stream sent anyway is not read.
-  const nullBody = status === 204 || status === 205 || status === 304;
-  if (nullBody && r.body instanceof ReadableStream) void r.body.cancel().catch(() => {});
-  const body = nullBody ? null : (r.body as BodyInit);
-  const resp = new Response(body, { status, headers });
-  // Response.url is read-only and unset by the constructor; surface the
-  // worker-reported post-redirect URL (§9.2) by shadowing the getter.
-  if (r.url) Object.defineProperty(resp, "url", { value: r.url });
-  return resp;
-}
-
 export { RpcError };
 
 // §11 keys are strings. The worker is untrusted, and IndexedDB would store a
@@ -586,4 +578,21 @@ function storageKey(key: unknown): string {
 function storagePrefix(prefix: unknown): string | undefined {
   if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
   return prefix;
+}
+
+/**
+ * Take the Web Lock `name` if it is free: resolves with its release, null
+ * while another holder has it, or undefined where Web Locks are unavailable.
+ */
+function takeLock(name: string): Promise<(() => void) | null | undefined> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (!locks) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    locks
+      .request(name, { ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise<void>((release) => resolve(release));
+      })
+      .catch(() => resolve(undefined));
+  });
 }

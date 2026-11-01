@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     Body, Error, ErrorCode, Redirect, ResponseUrl, Value,
-    host::{pipe, to_hex},
+    host::{hex, pipe, to_hex},
 };
 
 impl Host {
@@ -155,13 +155,18 @@ impl Host {
                     return;
                 };
                 let error = &args["error"];
+                let details = match error.get("details").and_then(plain_value) {
+                    Some(Value::Map(details)) => details,
+                    _ => Vec::new(),
+                };
                 let error = Error::worker(
                     error.get("code").and_then(Json::as_str),
                     error
                         .get("message")
                         .and_then(Json::as_str)
                         .unwrap_or("the worker failed the call"),
-                );
+                )
+                .with_details(details);
                 if let Some(respond) = call.respond {
                     let _ = respond.send(Err(error));
                 } else if let Some(writer) = call.writer {
@@ -198,6 +203,11 @@ impl Host {
             } else {
                 *response.body_mut() = Body::from(bytes.unwrap_or_default());
             }
+            // §9.2: no body, as the Fetch standard's `Response` has none for
+            // these. A dropped stream aborts the call, as the browser cancels it.
+            if matches!(response.status().as_u16(), 204 | 205 | 304) {
+                *response.body_mut() = Body::empty();
+            }
             response
         });
         if !streams || response.is_err() {
@@ -216,9 +226,12 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
             format!("the worker responded with an invalid {what}"),
         )
     };
-    let status = args.get("status").and_then(Json::as_u64).unwrap_or(200);
-    let status = u16::try_from(status)
-        .ok()
+    // A status the Fetch standard's `Response` refuses, as a browser does;
+    // none is 200.
+    let status = args.get("status").map_or(Some(200), Json::as_u64);
+    let status = status
+        .and_then(|status| u16::try_from(status).ok())
+        .filter(|status| (200..=599).contains(status))
         .and_then(|status| StatusCode::from_u16(status).ok())
         .ok_or_else(|| invalid("status"))?;
     let mut response = Response::new(Body::empty());
@@ -246,7 +259,7 @@ fn response_head(args: &Json, request_url: &str) -> Result<Response<Body>, Error
 /// tagged, and the tag says what it stands for. Anything untagged is a JSON
 /// primitive that means itself. Object keys travel as array elements, so a
 /// `__proto__` key never reaches a prototype.
-fn plain_json(value: &Value) -> Json {
+pub(super) fn plain_json(value: &Value) -> Json {
     match value {
         Value::Undefined => json!(["u"]),
         Value::Null => Json::Null,
@@ -275,4 +288,41 @@ fn plain_json(value: &Value) -> Json {
                 .collect(),
         ),
     }
+}
+
+/// The plain value the guest's `encodePlain` encoded, as `plain_json` writes
+/// it, or `None` when it is malformed.
+fn plain_value(json: &Json) -> Option<Value> {
+    let Json::Array(tagged) = json else {
+        return Some(match json {
+            Json::Null => Value::Null,
+            Json::Bool(b) => Value::Bool(*b),
+            Json::Number(n) => Value::Number(n.as_f64()?),
+            Json::String(s) => Value::String(s.clone()),
+            _ => return None,
+        });
+    };
+    let (tag, rest) = tagged.split_first()?;
+    let text = |i: usize| rest.get(i).and_then(Json::as_str);
+    Some(match tag.as_str()? {
+        "u" => Value::Undefined,
+        "n" => Value::Number(match text(0)? {
+            "-0" => -0.0,
+            other => other.parse().ok()?,
+        }),
+        "b" => Value::Bytes(hex(text(0)?)?),
+        "ab" => Value::ArrayBuffer(hex(text(0)?)?),
+        "a" => Value::Array(rest.iter().map(plain_value).collect::<Option<_>>()?),
+        "o" => Value::Map(
+            rest.chunks(2)
+                .map(|pair| {
+                    Some((
+                        pair.first()?.as_str()?.to_owned(),
+                        plain_value(pair.get(1)?)?,
+                    ))
+                })
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
 }

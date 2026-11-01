@@ -116,6 +116,8 @@ struct Pool {
     start: Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>,
     options: WorkerPoolOptions,
     runtime: tokio::runtime::Handle,
+    /// Lock order: this state or a group's state first, then a worker use's
+    /// state (`group.rs`); this state and a group's are never held together.
     state: Mutex<PoolState>,
     /// Advances at each call or `ready` on any group, to rank groups by use.
     clock: AtomicU64,

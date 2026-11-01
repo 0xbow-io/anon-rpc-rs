@@ -13,6 +13,7 @@
 // forgets before its end. The native harness's sandbox relays its streams the
 // same way.
 
+import { wireReason } from "@0xbow/anon-rpc-rs-harness-core";
 import type { PortRpc } from "./protocol.js";
 
 /** What crosses the port in place of a stream. */
@@ -20,17 +21,6 @@ export type StreamRef = { relay: number };
 
 export function isStreamRef(v: unknown): v is StreamRef {
   return typeof v === "object" && v !== null && typeof (v as StreamRef).relay === "number";
-}
-
-// A cancel or abort reason, reduced to what any KPS or §12 consumer reads and
-// what structured cloning always accepts.
-function wireReason(r: unknown): { code?: string; message?: string } | undefined {
-  if (typeof r !== "object" || r === null) return r === undefined ? undefined : { message: String(r) };
-  const { code, message } = r as { code?: unknown; message?: unknown };
-  return {
-    ...(typeof code === "string" ? { code } : {}),
-    ...(typeof message === "string" ? { message } : {}),
-  };
 }
 
 // The chunk as a Uint8Array over a buffer of its own, so the buffer can be

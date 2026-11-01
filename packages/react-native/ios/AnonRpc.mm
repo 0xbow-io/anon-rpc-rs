@@ -70,9 +70,9 @@ static void (^Resolver(RCTPromiseResolveBlock resolve))(id)
   return ^(id result) { resolve(result); };
 }
 
-static void (^Rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *)
+static void (^Rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NSError *)
 {
-  return ^(NSString *code, NSString *message) { reject(code, message, nil); };
+  return ^(NSString *code, NSString *message, NSError *error) { reject(code, message, error); };
 }
 
 // The creates, poolGroup, close and closePool are synchronous, so they run
@@ -120,9 +120,9 @@ RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, closePool:(double)poolId)
   return [_bridge closePool:(NSInteger)poolId];
 }
 
-RCT_EXPORT_METHOD(ready:(double)workerId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+RCT_EXPORT_METHOD(ready:(double)workerId callId:(double)callId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
-  [_bridge ready:(NSInteger)workerId resolve:Resolver(resolve) reject:Rejecter(reject)];
+  [_bridge ready:(NSInteger)workerId callId:(NSInteger)callId resolve:Resolver(resolve) reject:Rejecter(reject)];
 }
 
 RCT_EXPORT_METHOD(fetch:(double)workerId

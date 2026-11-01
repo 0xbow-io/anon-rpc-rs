@@ -131,6 +131,20 @@ const BUNDLES = {
         call.respond({ status: 200, headers: [], body: new TextEncoder().encode(out) });
       }
     })();`,
+  // Answers /set/<v> by storing <v> under "k" and /delete by deleting it,
+  // then every path with the value of "k", or "none".
+  kv: `anonRpcWorker.signalReady();
+    const { storage } = anonRpcWorker;
+    (async () => {
+      for (;;) {
+        const call = await anonRpcWorker.acceptCall();
+        const [, op, v] = new URL(call.url).pathname.split("/");
+        if (op === "set") await storage.set("k", new TextEncoder().encode(v));
+        if (op === "delete") await storage.delete("k");
+        const b = await storage.get("k");
+        call.respond({ status: 200, headers: [], body: new TextEncoder().encode(b ? new TextDecoder().decode(b) : "none") });
+      }
+    })();`,
   // Reports failure, then keeps running: what a harness must not allow.
   fails: `${pinger("fails")}
     setTimeout(() => anonRpcWorker.signalFailed({ code: "E_GAVE_UP", message: "gave up" }), 100);`,
@@ -525,6 +539,45 @@ for (const name of BROWSERS) {
         await sleep(400);
         check(pings(id) <= after, `${id}: the failed worker's code no longer runs`);
       });
+    }
+
+    // §11: of two workers on one namespace in two pages of one origin, the
+    // one holding the storage lock writes, and the other keeps its writes and
+    // deletions to itself.
+    const context = await browser.newContext();
+    try {
+      const pages = [await context.newPage(), await context.newPage()];
+      const begin = async (page) => {
+        await start(page, "kv", specifier("kv", "/bundle/kv"));
+        await until(async () => (await outcome(page, "kv")) === "ready", "the kv worker to be ready");
+      };
+      for (const page of pages) {
+        page.on("pageerror", (e) => bad(`private overlay: page error: ${e.message}`));
+        await page.goto(base + "/");
+        await page.waitForFunction(() => typeof window.AnonRpcWorker === "function");
+      }
+      const ask = (page, path) =>
+        page.evaluate(async (path) => (await window.workers.kv.fetch("https://rpc.example" + path)).text(), path);
+      const [first, second] = pages;
+      await begin(first);
+      check((await ask(first, "/set/a")) === "a", "private overlay: the first worker stores a value");
+      await begin(second);
+      check((await ask(second, "/get")) === "a", "private overlay: the second worker reads the stored value");
+      check((await ask(second, "/set/b")) === "b", "private overlay: the second worker reads its own write");
+      check((await ask(first, "/get")) === "a", "private overlay: the second worker's write leaves the store unchanged");
+      check((await ask(second, "/delete")) === "none", "private overlay: the second worker reads its own deletion");
+      check((await ask(first, "/get")) === "a", "private overlay: the second worker's deletion leaves the store unchanged");
+      await close(first, "kv");
+      await close(second, "kv");
+      await begin(second);
+      check((await ask(second, "/set/c")) === "c", "private overlay: a later worker stores a value");
+      await close(second, "kv");
+      await begin(first);
+      check((await ask(first, "/get")) === "c", "private overlay: the lock passes on once its holder closes");
+    } catch (e) {
+      bad(`private overlay: ${e.message}`);
+    } finally {
+      await context.close();
     }
   } finally {
     await browser.close();

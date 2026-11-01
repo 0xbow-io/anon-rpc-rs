@@ -3,8 +3,10 @@
 
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { routeHealth } from "./route-health.js";
-import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
-import { checkDeadline, closedError, hostOf, initNow, untilAborted } from "./calls.js";
+import { RpcError, isTorExitFailure } from "@0xbow/anon-rpc-rs-harness-core";
+import { untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
+import { checkDeadline, closedError, hostOf, isolationKeyOf, readTracked } from "./calls.js";
+import { initNow } from "../request.js";
 
 type Slot<W> = {
   worker: Promise<W>;
@@ -16,8 +18,8 @@ type Slot<W> = {
  * A `fetch` over a worker it starts on first use and replaces when the
  * worker's route stops carrying calls (see routeHealth). A call that answers
  * with any status shows the route works; one that fails, or outlasts
- * `callTimeoutMs`, counts against it; one its caller aborts counts for
- * nothing. Replacing closes the old worker, which ends the calls still on it.
+ * `callTimeoutMs`, counts against it; one its caller aborts, or that fails
+ * with a Tor exit failure under an isolation key, counts for nothing. Replacing closes the old worker, which ends the calls still on it.
  * A worker that fails to start is dropped, so a later call tries again rather
  * than every call failing for the rest of the session.
  */
@@ -86,15 +88,22 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
             call.abort();
           }, this.#options.callTimeoutMs);
     const host = hostOf(input);
-    const answersAtSend = slot.health.sent(host);
+    const key = isolationKeyOf(init);
+    const answersAtSend = slot.health.sent(host, key);
     try {
       const response = await untilAborted(worker.fetch(input, { ...init, signal: call.signal }), call.signal);
-      slot.health.settled(host, "answered", answersAtSend);
-      return response;
+      slot.health.settled(host, "answered", answersAtSend, key);
+      return signal ? readTracked(response, () => signal.removeEventListener("abort", onAbort)) : response;
     } catch (error) {
       signal?.removeEventListener("abort", onAbort);
-      const outcome = timedOut ? "timeout" : abandoned ? "abandoned" : "failed";
-      if (slot.health.settled(host, outcome, answersAtSend)) this.#retire(slot);
+      const outcome = timedOut
+        ? "timeout"
+        : abandoned
+          ? "abandoned"
+          : isTorExitFailure(error)
+            ? "exit-failure"
+            : "failed";
+      if (slot.health.settled(host, outcome, answersAtSend, key)) this.#retire(slot);
       if (timedOut) {
         throw new RpcError({ name: "TimeoutError", message: "the worker did not answer in time", code: "timeout" });
       }

@@ -13,8 +13,8 @@ The package requires Flutter 3.47.0 or later and Dart 3.13 or a later Dart 3 rel
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-alpha.8.tar.gz'
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-alpha.8.tar.gz -C vendor
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -22,7 +22,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-alpha.8
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.1
 ```
 
 ## Build the native library
@@ -76,7 +76,7 @@ The address in this example is the passthrough worker, which fulfills calls with
 
 `fetch(AnonRpcRequest, {abortTrigger})` completes when the response headers arrive, with an `AnonRpcResponse`. Its `body` is a `Stream<List<int>>` of chunks as they arrive, and its `url` is the final URL after redirects. Canceling the body's subscription cancels the transfer, and so does `abortTrigger` completing. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
-A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it. A redirect other than 303 cannot resend a stream and fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; to change the default, set `redirect` to `Redirect.manual` or `Redirect.error`. `fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, and calls with different keys never share a circuit or a connection.
+A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it. A redirect other than 303 cannot resend a stream and fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; to change the default, set `redirect` to `Redirect.manual` or `Redirect.error`. `fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
 `worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). Closing it leaves the worker open.
 
@@ -86,32 +86,27 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 
 - The specifier read and the bundle fetch are not anonymized. `RpcProvider.url(uri)` posts JSON-RPC over the plain network through an HTTP client in the library; `RpcProvider((method, params) async => ...)` reads the contract another way.
 - `config` is a plain value (SPEC §9.4): null, `absent` (for `undefined`), a `bool`, a `num` (`NaN`, the infinities and `-0` included), a `String`, a `Uint8List`, a `ByteBuffer`, or a `List` or `Map<String, Object?>` of these. It reaches the worker as `anonRpcWorker.config`. A `Uint8List` arrives as a `Uint8Array`, a `ByteBuffer` as an `ArrayBuffer`, and a map as a plain object in its order. Leaving it out delivers `undefined`. Other values make the constructor throw an `AnonRpcException` with `ErrorCode.unsupported`.
-- Storage defaults to `anon-rpc/worker-storage` in the app's private data directory, one namespace per specifier address or bundle hash. That directory is the no-backup directory on Android and application support elsewhere, excluded from backup on iOS. To change it, pass `storageDirectory`.
+- Storage defaults to `anon-rpc/worker-storage` in the app's data directory, one namespace per specifier address or bundle hash: the no-backup directory on Android, and `Library/Application Support` under the home directory on iOS and macOS, as in the Swift SDK (excluded from backup on iOS). To change it, pass `storageDirectory`.
 - The `fetch` that the worker calls refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Replacing workers and pools
 
-A worker keeps the route it picks when it starts, and a route can stop carrying calls without the worker failing. Two types start workers and replace them:
+A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
 - `AnonRpcWorker.replacing(start, callTimeout:, readyTimeout:)` starts a worker as an `AnonRpcWorkerStart` describes (`.tor`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers:, spare:, idleClose:, callTimeout:, readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
-A worker is replaced at a failed or timed-out call when both of the following hold:
-
-- The worker has had at least one failed or timed-out call since it started, if it has never answered, or at least two since its last answer, if it has.
-- Either no call to another host is still waiting, or the call timed out with no call to any host answering meanwhile.
-
-Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
 ## Errors, logs, and directories
 
-Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps the worker's code in `workerCode`. Messages the library writes never contain request or response content. Log arguments and messages that a worker writes can contain request content.
+Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps the worker's code in `workerCode`. The exception also carries the failure's details (SPEC §8) in `details`, plain values keyed by name, such as `torKind` from a Tor worker. Messages the library writes never contain request or response content. Log arguments and messages that a worker writes can contain request content.
 
 `acceptLog()` returns the worker's log entries one at a time. Entries retained before `close()` stay readable after it; then `acceptLog()` fails with `ErrorCode.closed`. Up to 1,000 undelivered entries are kept.
 
-`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories Arti uses. They default to `anon-rpc/tor-state` in the app's private data directory and `anon-rpc/tor-cache` in the cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories Arti uses. They default to `anon-rpc/tor-state` in the app's data directory and `anon-rpc/tor-cache` in the cache directory, the same directories as the Swift SDK on iOS and macOS. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on separate isolates, so they never block the calling isolate.
 

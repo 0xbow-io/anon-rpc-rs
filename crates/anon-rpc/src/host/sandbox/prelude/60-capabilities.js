@@ -21,30 +21,21 @@
     return seq;
   }
 
-  /** A §12 reason the host can carry on the wire. */
-  const reasonOf = (r) =>
-    r && typeof r === "object"
-      ? {
-          code: typeof r.code === "string" ? r.code : undefined,
-          message: typeof r.message === "string" ? r.message : undefined,
-        }
-      : undefined;
-
   function makeStream(stream) {
     const done = () => {};
     return {
       readable: hostStream("kps.read", { stream }, (reason) =>
-        askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
+        askValue("kps.cancelRead", { stream, reason: plain.wireReason(reason) }).then(done),
       ),
       writable: new WritableStream({
         write: (chunk) => ask("kps.write", { stream }, exact(toBytes(chunk))).then(done),
         close: () => askValue("kps.closeWrite", { stream }).then(done),
-        abort: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
+        abort: (reason) => askValue("kps.resetWrite", { stream, reason: plain.wireReason(reason) }).then(done),
       }),
       closeWrite: () => askValue("kps.closeWrite", { stream }).then(done),
-      cancelRead: (reason) => askValue("kps.cancelRead", { stream, reason: reasonOf(reason) }).then(done),
-      resetWrite: (reason) => askValue("kps.resetWrite", { stream, reason: reasonOf(reason) }).then(done),
-      close: (reason) => askValue("kps.closeStream", { stream, reason: reasonOf(reason) }).then(done),
+      cancelRead: (reason) => askValue("kps.cancelRead", { stream, reason: plain.wireReason(reason) }).then(done),
+      resetWrite: (reason) => askValue("kps.resetWrite", { stream, reason: plain.wireReason(reason) }).then(done),
+      close: (reason) => askValue("kps.closeStream", { stream, reason: plain.wireReason(reason) }).then(done),
       closed: askValue("kps.streamClosed", { stream }),
     };
   }
@@ -69,7 +60,7 @@
         return (await ask("kps.receive", { conn, seq })).bytes || new Uint8Array(0);
       },
       async close(reason) {
-        await askValue("kps.close", { conn, reason: reasonOf(reason) });
+        await askValue("kps.close", { conn, reason: plain.wireReason(reason) });
       },
       closed: askValue("kps.closed", { conn }),
     };
@@ -87,21 +78,30 @@
     },
   };
 
-  const prefixOf = (opts) => (opts && opts.prefix !== undefined ? String(opts.prefix) : "");
+  // As the web harness refuses them.
+  const keyOf = (key) => {
+    if (typeof key !== "string") throw new TypeError("storage keys are strings");
+    return key;
+  };
+  const prefixOf = (opts) => {
+    const prefix = opts ? opts.prefix : undefined;
+    if (prefix !== undefined && typeof prefix !== "string") throw new TypeError("a storage prefix is a string");
+    return prefix || "";
+  };
   const storage = {
     async get(key) {
-      const r = await ask("storage.get", { key: String(key) });
+      const r = await ask("storage.get", { key: keyOf(key) });
       return r.value && r.value.found ? r.bytes || new Uint8Array(0) : undefined;
     },
     async set(key, value) {
       if (!(value instanceof Uint8Array)) throw new TypeError("storage.set: value must be a Uint8Array");
-      await ask("storage.set", { key: String(key) }, exact(value));
+      await ask("storage.set", { key: keyOf(key) }, exact(value));
     },
     async delete(key) {
-      await ask("storage.delete", { key: String(key) });
+      await ask("storage.delete", { key: keyOf(key) });
     },
     async has(key) {
-      return !!(await askValue("storage.has", { key: String(key) })).has;
+      return !!(await askValue("storage.has", { key: keyOf(key) })).has;
     },
     list(opts) {
       const prefix = prefixOf(opts);
@@ -151,6 +151,8 @@
       if (signal && signal.aborted) throw signal.reason;
 
       const id = nextFetch++;
+      // Ends the host's record of this fetch, and the transfer if it is live.
+      const release = () => post("fetch.cancel", { id });
       const streamed = i.body !== undefined && i.body !== null && typeof i.body.getReader === "function";
       const bytes = streamed || i.body === undefined || i.body === null ? undefined : toBytes(i.body);
       if (signal) signal.addEventListener("abort", () => post("fetch.abort", { id }));
@@ -170,12 +172,11 @@
       try {
         r = await head;
       } catch (e) {
+        release();
         throw signal && signal.aborted ? signal.reason : e;
       }
       const body =
-        r.value.body === "stream"
-          ? hostStream("fetch.read", { id }, () => post("fetch.cancel", { id }))
-          : r.bytes || new Uint8Array(0);
+        r.value.body === "stream" ? hostStream("fetch.read", { id }, release, release) : r.bytes || new Uint8Array(0);
       return new Response(body, {
         status: r.value.status,
         statusText: r.value.statusText,
@@ -191,7 +192,7 @@
   const inFlight = new Map();
 
   const anonRpcWorker = {
-    config: capabilities.config,
+    config: capabilities.config === undefined ? undefined : plain.decodePlain(JSON.parse(capabilities.config)),
     kps,
     storage,
     log: {
@@ -236,7 +237,7 @@
       // keys (the host never forwards a modeled one). Spread defines rather
       // than assigns, so a forwarded "__proto__" stays an own key.
       const { forwarded, ...modeled } = accepted.requestInit || {};
-      const requestInit = { ...(forwarded ? decodePlain(forwarded) : {}), ...modeled, signal: ac.signal };
+      const requestInit = { ...(forwarded ? plain.decodePlain(forwarded) : {}), ...modeled, signal: ac.signal };
       if (accepted.body === "stream") requestInit.body = hostStream("call.read", { id: accepted.id });
       else if (reply.bytes && reply.bytes.length) requestInit.body = reply.bytes;
 
@@ -257,7 +258,8 @@
             async (r) => {
               const head = {
                 id,
-                status: r.status,
+                // As the platform's Response reads it, before its range check.
+                status: r.status === undefined ? undefined : Math.trunc(Number(r.status)),
                 headers: r.headers instanceof Headers ? r.headers.toList() : r.headers || [],
                 url: r.url,
               };
@@ -287,11 +289,16 @@
     },
   };
 
+  // A failed call's error for the host: its name, message and string code,
+  // and its details (§8), as harness-core's detailsOf takes them.
   function errToWire(e) {
-    if (e instanceof Error) {
-      return { name: e.name, message: e.message, code: typeof e.code === "string" ? e.code : undefined };
-    }
-    return { name: "Error", message: String(e) };
+    const wire =
+      e instanceof Error
+        ? { name: e.name, message: e.message, code: typeof e.code === "string" ? e.code : undefined }
+        : { name: "Error", message: String(e) };
+    const details = plain.detailsOf(e);
+    if (details) wire.details = plain.encodePlain(details);
+    return wire;
   }
 
   // The host's abort for an accepted call becomes a real signal in here.

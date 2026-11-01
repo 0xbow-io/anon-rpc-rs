@@ -1,18 +1,22 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
+use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream};
 use http::StatusCode;
 use http_body_util::BodyExt as _;
 use rustls::{HandshakeKind, pki_types::PrivateKeyDer};
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream},
     net::TcpListener,
     sync::{Mutex, mpsc, oneshot},
     time::timeout,
 };
 
 use super::{Fake, get, read_text, serve, streaming, text};
-use crate::ErrorCode;
+use crate::{
+    ErrorCode,
+    tor::{Io, SharedClient, Tor, TorError},
+};
 
 const PROMPTLY: Duration = Duration::from_secs(5);
 
@@ -256,30 +260,36 @@ async fn reuses_connections_within_a_worker_and_never_across_workers() {
     assert_eq!(server.connections(), 2);
 }
 
-#[tokio::test]
-async fn resends_a_request_once_when_the_server_closes_its_idle_connection() {
-    /// The body of one request on `stream`, after its head.
-    async fn request_body(stream: &mut tokio::net::TcpStream) -> String {
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(stream.read_u8().await.unwrap());
-        }
-        let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
-        let length = head
-            .lines()
-            .find_map(|line| line.strip_prefix("content-length: "))
-            .map_or(0, |n| n.trim().parse().unwrap());
-        let mut body = vec![0; length];
-        stream.read_exact(&mut body).await.unwrap();
-        String::from_utf8(body).unwrap()
+/// The body of one request on `stream`, after its head.
+async fn request_body(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
     }
+    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length: "))
+        .map_or(0, |n| n.trim().parse().unwrap());
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await.unwrap();
+    String::from_utf8(body).unwrap()
+}
 
+fn post(url: &str, body: &'static str) -> http::Request<crate::Body> {
+    http::Request::post(url)
+        .body(crate::Body::from(body))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn fails_a_written_request_whose_connection_closes_with_network_error() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (bodies, mut received) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        // The first connection answers one request, then closes as the
-        // second arrives, as a server's idle timeout can.
+        // The connection answers one request, then closes once the second
+        // has arrived, as a server's idle timeout can.
         let (mut stream, _) = listener.accept().await.unwrap();
         bodies.send(request_body(&mut stream).await).unwrap();
         stream
@@ -288,33 +298,123 @@ async fn resends_a_request_once_when_the_server_closes_its_idle_connection() {
             .unwrap();
         bodies.send(request_body(&mut stream).await).unwrap();
         drop(stream);
-        let (mut stream, _) = listener.accept().await.unwrap();
-        bodies.send(request_body(&mut stream).await).unwrap();
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\nsecond")
-            .await
-            .unwrap();
-        std::future::pending::<()>().await;
+        while let Ok((mut stream, _)) = listener.accept().await {
+            bodies.send(request_body(&mut stream).await).unwrap();
+        }
     });
     let worker = Fake::ready().worker();
-    let post = |body: &'static str| {
-        http::Request::post(format!("http://localhost:{port}/"))
-            .body(crate::Body::from(body))
-            .unwrap()
-    };
+    let url = format!("http://localhost:{port}/");
 
-    let response = worker.fetch(post("a")).await.unwrap();
+    let response = worker.fetch(post(&url, "a")).await.unwrap();
     assert_eq!(read_text(response).await, "first");
     // The connection returns to the pool in the background.
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let response = worker.fetch(post("b")).await.unwrap();
+    let error = worker.fetch(post(&url, "b")).await.unwrap_err();
 
-    assert_eq!(read_text(response).await, "second");
+    assert_eq!(error.code(), ErrorCode::NetworkError);
+    tokio::time::sleep(Duration::from_millis(50)).await;
     let mut seen = Vec::new();
     while let Ok(body) = received.try_recv() {
         seen.push(body);
     }
-    assert_eq!(seen, ["a", "b", "b"]);
+    assert_eq!(seen, ["a", "b"]);
+}
+
+/// A Tor client whose streams are in-memory pipes, each of whose server
+/// ends it hands to the test.
+struct PipeTor(mpsc::UnboundedSender<DuplexStream>);
+
+impl Tor for PipeTor {
+    fn isolated(&self) -> Arc<dyn Tor> {
+        Arc::new(PipeTor(self.0.clone()))
+    }
+
+    fn bootstrap(&self) -> BoxFuture<'_, Result<(), TorError>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
+        futures_util::stream::empty().boxed()
+    }
+
+    fn connect(&self, _host: String, _port: u16) -> BoxFuture<'_, Result<Box<dyn Io>, TorError>> {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        self.0.send(server).unwrap();
+        async move { Ok(Box::new(client) as Box<dyn Io>) }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn resends_a_request_its_pooled_connection_hands_back_unsent_once_on_a_new_connection() {
+    let (streams, mut accepted) = mpsc::unbounded_channel();
+    let tor = PipeTor(streams);
+    let worker = crate::AnonRpcWorker::start(
+        async move { Ok(SharedClient::new(Arc::new(tor))) },
+        crate::fetch::worker_tls(&crate::fetch::TLS),
+    );
+    let url = "http://rpc.example/";
+
+    let (response, mut first) = tokio::join!(worker.fetch(post(url, "a")), async {
+        let mut stream = accepted.recv().await.unwrap();
+        assert_eq!(request_body(&mut stream).await, "a");
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nfirst")
+            .await
+            .unwrap();
+        stream
+    });
+    assert_eq!(read_text(response.unwrap()).await, "first");
+    // The connection returns to the pool in the background.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // The server closes the idle connection. Its client task has not run
+    // since, so the pool still holds the connection as ready, and hyper hands
+    // the request back once the task finds the connection closed.
+    first.shutdown().await.unwrap();
+    drop(first);
+    let resent = async {
+        let mut stream = accepted.recv().await.unwrap();
+        assert_eq!(request_body(&mut stream).await, "b");
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\nsecond")
+            .await
+            .unwrap();
+        // Hold the connection open while the response is read.
+        tokio::spawn(async move {
+            let _stream = stream;
+            std::future::pending::<()>().await;
+        });
+    };
+    let (response, resent) = tokio::join!(worker.fetch(post(url, "b")), timeout(PROMPTLY, resent));
+    resent.expect("the request goes out on a new connection");
+
+    assert_eq!(read_text(response.unwrap()).await, "second");
+    assert!(accepted.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn drops_a_connection_idle_for_15_seconds() {
+    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
+    let worker = Fake::ready().worker();
+    let fetch = || async {
+        let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+        assert_eq!(read_text(response).await, "ok");
+        // The connection returns to the pool in the background.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    fetch().await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(14)).await;
+    tokio::time::resume();
+    fetch().await;
+    assert_eq!(server.connections(), 1);
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(15)).await;
+    tokio::time::resume();
+    fetch().await;
+    assert_eq!(server.connections(), 2);
 }
 
 #[tokio::test]
@@ -333,7 +433,7 @@ async fn serves_fetch_as_a_tower_service() {
 }
 
 #[tokio::test]
-async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent() {
+async fn opens_a_connection_once_when_its_stream_fails() {
     let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
     let fake = Fake::ready();
     let worker = fake.worker();
@@ -341,27 +441,11 @@ async fn retries_on_a_new_circuit_when_a_stream_fails_before_the_request_is_sent
     let isolations = fake.isolations();
 
     fake.reset(1);
-    let request = http::Request::post(server.url("/"))
-        .body(crate::Body::from("a"))
-        .unwrap();
-    let response = worker.fetch(request).await.unwrap();
-
-    assert_eq!(read_text(response).await, "ok");
-    assert_eq!(server.connections(), 1);
-    assert_eq!(fake.isolations(), isolations + 1);
-}
-
-#[tokio::test]
-async fn retries_a_failed_stream_only_once() {
-    let server = serve(|_| async { text(StatusCode::OK, "ok") }).await;
-    let fake = Fake::ready();
-    let worker = fake.worker();
-
-    fake.reset(2);
     let error = worker.fetch(get(&server.url("/"))).await.unwrap_err();
 
     assert_eq!(error.code(), ErrorCode::NetworkError);
     assert_eq!(server.connections(), 0);
+    assert_eq!(fake.isolations(), isolations);
     let response = worker.fetch(get(&server.url("/"))).await.unwrap();
     assert_eq!(read_text(response).await, "ok");
 }

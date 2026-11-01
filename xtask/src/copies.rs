@@ -105,23 +105,58 @@ const MODELED_KEYS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Check that every harness forwards the same fetch-init entries.
-pub fn check_modeled_keys(root: &Path) -> Result<(), String> {
+/// The list of the properties a failed call's details never set (§8), which
+/// every JavaScript host and the sandbox prelude share, held to
+/// `anon_rpc_catalog::RESERVED_DETAIL_KEYS`.
+const RESERVED_KEYS: &[(&str, &str, &str)] = &[(
+    PLAIN_VALUES,
+    "export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set([",
+    "]);",
+)];
+
+/// Check that every harness turns the same details into properties.
+pub fn check_reserved_keys(root: &Path) -> Result<(), String> {
+    let expected: BTreeSet<String> = anon_rpc_catalog::RESERVED_DETAIL_KEYS
+        .iter()
+        .map(|key| (*key).to_owned())
+        .collect();
+    for (path, list) in lists(root, RESERVED_KEYS, "RESERVED_DETAIL_KEYS")? {
+        if list != expected {
+            return Err(format!(
+                "{path} reserves {list:?}, but the catalog reserves {expected:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Each file's list, between its `start` and `end` markers.
+fn lists(
+    root: &Path,
+    files: &[(&'static str, &str, &str)],
+    name: &str,
+) -> Result<Vec<(&'static str, BTreeSet<String>)>, String> {
     let mut lists = Vec::new();
-    for (path, start, end) in MODELED_KEYS {
+    for (path, start, end) in files {
         let source =
             fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
         let list: BTreeSet<String> = source
             .split_once(start)
             .and_then(|(_, rest)| rest.split_once(end))
             .map(|(list, _)| list)
-            .ok_or_else(|| format!("{path} declares no MODELED_INIT_KEYS list"))?
+            .ok_or_else(|| format!("{path} declares no {name} list"))?
             .split(',')
             .map(|member| member.trim().trim_matches('"').to_owned())
             .filter(|member| !member.is_empty())
             .collect();
-        lists.push((path, list));
+        lists.push((*path, list));
     }
+    Ok(lists)
+}
+
+/// Check that every harness forwards the same fetch-init entries.
+pub fn check_modeled_keys(root: &Path) -> Result<(), String> {
+    let lists = lists(root, MODELED_KEYS, "MODELED_INIT_KEYS")?;
     let (first, expected) = &lists[0];
     for (path, list) in &lists[1..] {
         if list != expected {

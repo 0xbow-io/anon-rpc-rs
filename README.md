@@ -2,7 +2,16 @@
 
 [![ci](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/0xbow-io/anon-rpc-rs/actions/workflows/ci.yml)
 
-anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork keeps the specification and the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
+anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork extends the specification, keeps the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
+
+The [specification](SPEC.md) adds these to upstream's:
+
+- `WorkerInit.expectedWorkerHash` (§5): a host can require the bundle hash it has reviewed.
+- `ReplacingWorker` (§5.1): a `fetch` that replaces its worker when the worker's route stops carrying calls, by a route-health rule judged per isolation key, under which a keyed Tor exit failure counts for nothing.
+- `WorkerPool` (§5.2): one replacing worker per isolation group, under a budget of live workers.
+- Details of a failed call (§8): the worker error's plain-valued properties, such as tor-js's `torKind`, reach the host.
+- Forwarded entries (§9.1): a harness never logs them, a host API without `init` takes them as a map, and replacing workers and pools pass them on.
+- A security note that `anonOptions.isolationKey` states an intent, not a guarantee (§14), and the rationale for per-call options (Appendix A).
 
 ## Packages
 
@@ -25,7 +34,7 @@ The native packages run the worker in an embedded sandbox, or send every request
 Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
 ```
 
 Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.
@@ -44,7 +53,7 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 The `pages` workflow deploys the site and its live demo to GitHub Pages only from a public repository. To run the site locally, build the workspace and start the development server:
 
 ```sh
-npm --prefix impl ci
+bun install --frozen-lockfile --cwd impl
 npm --prefix impl run build
 npm --prefix impl run dev -w anon-rpc-site
 ```

@@ -35,24 +35,32 @@ func check(_ status: AnonRpcStatus, _ error: AnonRpcBuffer = AnonRpcBuffer()) th
         throw AnonRpcError(
             code: ErrorCode(rawValue: failure.code) ?? .internalError,
             message: failure.message,
-            workerCode: failure.workerCode
+            workerCode: failure.workerCode,
+            details: details(failure.details)
         )
     }
     throw AnonRpcError(code: .fromStatus(status), message: "anon-rpc status \(status)")
 }
 
-/// Runs the blocking `call` on a thread of its own, never on the
-/// cooperative thread pool, and runs `cancel` when the task is cancelled;
-/// `cancel` must make `call` return.
+/// The entries of a failure's details; anything other than a plain object
+/// has none.
+func details(_ value: AnonRpcValue?) -> [String: AnonRpcValue] {
+    guard case let .map(entries)? = value else { return [:] }
+    return Dictionary(entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last })
+}
+
+/// Runs the blocking `call` on `queue`, or on a thread of its own, never on
+/// the cooperative thread pool, and runs `cancel` when the task is
+/// cancelled; `cancel` must make `call` return.
 func blocking<T: Sendable>(
+    on queue: DispatchQueue? = nil,
     cancel: @escaping @Sendable () -> Void,
     _ call: @escaping @Sendable () throws -> T
 ) async throws -> T {
     try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-            Thread {
-                continuation.resume(with: Result { try call() })
-            }.start()
+            let work = { continuation.resume(with: Result { try call() }) }
+            if let queue { queue.async(execute: work) } else { Thread(block: work).start() }
         }
     } onCancel: {
         cancel()

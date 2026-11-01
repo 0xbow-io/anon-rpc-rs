@@ -353,6 +353,23 @@ class WorkerHostTest {
     }
 
     @Test
+    fun aRejectedCallKeepsItsDetails() = runBlocking<Unit> {
+        val failing = """
+            (async () => {
+              anonRpcWorker.signalReady();
+              const call = await anonRpcWorker.acceptCall();
+              call.respond(Promise.reject(
+                Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+              ));
+            })();
+        """.trimIndent().toByteArray()
+        val error = assertCode(ErrorCode.NETWORK_ERROR) {
+            worker(failing).fetch(AnonRpcRequest("http://x.invalid/"))
+        }
+        assertEquals(AnonRpcValue.Text("RemoteStreamError"), error.details["torKind"])
+    }
+
+    @Test
     fun readsARetainedLogEntryAfterClose() = runBlocking<Unit> {
         // The guest logs once a call arrives, so the first take is pending.
         val worker = worker(
@@ -591,5 +608,66 @@ class WorkerHostTest {
         const val ADDRESS = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
 
         val PASSTHROUGH_HASH: String = workerHash("passthrough-worker.js")
+    }
+
+    @Test
+    fun anOkHttpCallStreamsItsResponseThroughTheWorker() {
+        val rest = CountDownLatch(1)
+        LocalServer { socket ->
+            socket.readHead()
+            socket.write("HTTP/1.1 201 Created\r\nx-a: 1\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n")
+            rest.fired()
+            socket.write("4\r\nrest\r\n0\r\n\r\n")
+        }.use { server ->
+            val request = okhttp3.Request.Builder().url(server.url()).build()
+            worker(streaming).okHttpClient().newCall(request).execute().use { response ->
+                assertEquals(201, response.code)
+                assertEquals("1", response.header("x-a"))
+                val source = response.body!!.source()
+                assertEquals("first", source.readUtf8(5))
+                rest.countDown()
+                assertEquals("rest", source.readUtf8())
+            }
+        }
+    }
+
+    @Test
+    fun cancellingAnOkHttpCallCancelsItsFetch() {
+        val arrived = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        LocalServer { socket ->
+            socket.readHead()
+            arrived.countDown()
+            socket.awaitClose()
+            closed.countDown()
+        }.use { server ->
+            val call = worker(streaming).okHttpClient().newCall(okhttp3.Request.Builder().url(server.url()).build())
+            thread {
+                if (arrived.fired()) call.cancel()
+            }
+            try {
+                call.execute()
+                fail("the call was not cancelled")
+            } catch (error: AnonRpcException) {
+                assertEquals(ErrorCode.CANCELLED, error.code)
+            }
+            assertTrue("the transfer ends", closed.fired())
+        }
+    }
+
+    @Test
+    fun closingAnOkHttpResponseEndsItsTransfer() {
+        val closed = CountDownLatch(1)
+        LocalServer { socket ->
+            chunkedFirst(socket)
+            socket.awaitClose()
+            closed.countDown()
+        }.use { server ->
+            val response = worker(streaming).okHttpClient()
+                .newCall(okhttp3.Request.Builder().url(server.url()).build()).execute()
+            assertEquals("first", response.body!!.source().readUtf8(5))
+            response.close()
+            assertTrue("the transfer ends", closed.fired())
+        }
     }
 }

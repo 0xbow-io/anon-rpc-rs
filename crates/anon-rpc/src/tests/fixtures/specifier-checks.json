@@ -1,0 +1,39 @@
+{
+  "description": "SPEC §4 specifier checks and reads, run by the Rust crate's and harness-core's tests: the address, bundle hash and chain id a host gives, refused with `unsupported` when malformed; and the `workerResolvers()` and `workerHash()` return data a provider answers, decoded or refused with `protocol-error`.",
+  "addresses": [
+    {"value": "0x4fd77be300f31c5fe6ab266d35d27750a3478d27", "ok": true},
+    {"value": "0x4FD77BE300F31C5FE6AB266D35D27750A3478D27", "ok": true},
+    {"value": "0x1234", "ok": false},
+    {"value": "4fd77be300f31c5fe6ab266d35d27750a3478d27", "ok": false},
+    {"value": "0X4fd77be300f31c5fe6ab266d35d27750a3478d27", "ok": false},
+    {"value": "0x4fd77be300f31c5fe6ab266d35d27750a3478d2g", "ok": false},
+    {"value": "0x4fd77be300f31c5fe6ab266d35d27750a3478d2700", "ok": false}
+  ],
+  "workerHashes": [
+    {"value": "0xabababababababababababababababababababababababababababababababab", "ok": true},
+    {"value": "0xABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB", "ok": true},
+    {"value": "0xababababababababababababababababababababababababababababababab", "ok": false},
+    {"value": "abababababababababababababababababababababababababababababababab", "ok": false},
+    {"value": "0xabababababababababababababababababababababababababababababababzz", "ok": false}
+  ],
+  "chainIds": [
+    {"value": 1, "ok": true},
+    {"value": 11155111, "ok": true},
+    {"value": 9007199254740991, "ok": true},
+    {"value": 0, "ok": false}
+  ],
+  "workerResolvers": [
+    {"name": "two resolvers", "data": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000001668747470733a2f2f612e6578616d706c652f772e6a7300000000000000000000000000000000000000000000000000000000000000000000000000000000001c6b70733a3132372e302e302e313a343433333a754569412f772e6a7300000000", "resolvers": ["https://a.example/w.js", "kps:127.0.0.1:4433:uEiA/w.js"]},
+    {"name": "no resolvers", "data": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000", "resolvers": []},
+    {"name": "bytes that are not UTF-8 decode with replacement characters", "data": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002fffe000000000000000000000000000000000000000000000000000000000000", "resolvers": ["��"]},
+    {"name": "empty return data", "data": "0x", "code": "protocol-error"},
+    {"name": "an array longer than the data", "data": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000003e8", "code": "protocol-error"},
+    {"name": "an offset past the data", "data": "0x0000000000000000000000000000000000000000000000000000000000001000", "code": "protocol-error"},
+    {"name": "an offset word too large for any data", "data": "0x0100000000000000000000000000000000000000000000000000000000000000", "code": "protocol-error"},
+    {"name": "a string longer than the data", "data": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000001f4", "code": "protocol-error"}
+  ],
+  "workerHash": [
+    {"name": "a whole word", "data": "0xabababababababababababababababababababababababababababababababab0000000000000000000000000000000000000000000000000000000000000000", "hash": "0xabababababababababababababababababababababababababababababababab"},
+    {"name": "a short word", "data": "0xababababababababababababababababababababababababababababababab", "code": "protocol-error"}
+  ]
+}

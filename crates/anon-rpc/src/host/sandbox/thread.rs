@@ -24,6 +24,7 @@ use crate::{
 /// `prelude/` and evaluated as the parts joined in order.
 const PRELUDE: &str = concat!(
     include_str!("prelude/00-bridge.js"),
+    include_str!("prelude/05-plain.g.js"),
     include_str!("prelude/10-text.js"),
     include_str!("prelude/20-abort-timers.js"),
     include_str!("prelude/30-streams.js"),

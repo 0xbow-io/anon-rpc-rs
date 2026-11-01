@@ -352,6 +352,26 @@ void main() {
     );
   });
 
+  test('a rejected call keeps its details', () async {
+    final worker = bundleWorker('''
+      (async () => {
+        anonRpcWorker.signalReady();
+        const call = await anonRpcWorker.acceptCall();
+        call.respond(Promise.reject(
+          Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+        ));
+      })();''');
+    addTearDown(worker.close);
+    await expectLater(
+      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'))),
+      throwsA(
+        isA<AnonRpcException>()
+            .having((error) => error.code, 'code', ErrorCode.networkError)
+            .having((error) => error.details, 'details', {'torKind': 'RemoteStreamError'}),
+      ),
+    );
+  });
+
   test('a retained log entry is read after close', () async {
     final worker = bundleWorker(
       'anonRpcWorker.log.info("retained", undefined, NaN, new Uint8Array([7]), { k: [1] }); '

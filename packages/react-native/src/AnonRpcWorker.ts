@@ -5,7 +5,7 @@ import { NativeEventEmitter, Platform, type EventSubscription } from "react-nati
 import native, { type ProviderRequest } from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
-  RpcError,
+  decodeAnonRpcValue,
   decodeBase64,
   decodeBufferedResponse,
   decodeFailure,
@@ -17,11 +17,12 @@ import {
   encodeTorInit,
   encodeWorkerSettings,
   failureError,
+  type AnonRpcValue,
   type LogEntry,
   type ProviderResponse,
   type WorkerStart as WireWorkerStart,
 } from "./wire.g";
-import { copyForwardedEntries, type AnonFetch } from "./plain-values";
+import { abortReason, copyForwardedEntries, type AnonFetch } from "./plain-values";
 import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
@@ -40,21 +41,33 @@ export function created(failure: string | null): void {
   if (failure !== null) throw failureError(decodeFailure(JSON.parse(failure)));
 }
 
+/**
+ * The `RpcError` of a native rejection: its code, and the failure's details
+ * (§8), which the native module passes as JSON in `userInfo.details`.
+ */
 export function rpcError(error: unknown): unknown {
   const code = (error as { code?: unknown } | null)?.code;
   if (!(error instanceof Error) || typeof code !== "string") return error;
-  return new RpcError({ name: "RpcError", message: error.message, code });
+  return failureError({ code, message: error.message, details: rejectionDetails(error) });
 }
 
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason === undefined ? Object.assign(new Error("aborted"), { name: "AbortError" }) : signal.reason;
+/** The details a native rejection carries; none when they are malformed. */
+function rejectionDetails(error: Error): AnonRpcValue | undefined {
+  const json = (error as { userInfo?: { details?: unknown } | null }).userInfo?.details;
+  if (typeof json !== "string") return undefined;
+  try {
+    return decodeAnonRpcValue(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
 }
 
 let nextId = 1;
 const providers = new Map<number, RpcProvider>();
 
-/** A new number for a native worker, pool or call. */
+/** A new number for a native worker, pool or call, within the Java `int` Android reads it as. */
 export function nextNativeId(): number {
+  if (nextId > 0x7fffffff) throw new RangeError("this runtime has used every native id");
   return nextId++;
 }
 
@@ -129,14 +142,13 @@ async function requestBody(
 }
 
 /**
- * Run a native call numbered `callId`. When `signal` aborts, the call is
- * cancelled and the promise rejects at once with the abort reason.
+ * Start the native call numbered `callId` unless `signal` has aborted. When
+ * `signal` aborts, the call is cancelled and the promise rejects at once with
+ * the abort reason.
  */
-function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, call: Promise<T>): Promise<T> {
-  if (signal?.aborted) {
-    native.cancel(callId);
-    return Promise.reject(abortReason(signal));
-  }
+function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, start: () => Promise<T>): Promise<T> {
+  if (signal?.aborted) return Promise.reject(abortReason(signal));
+  const call = start();
   return new Promise<T>((resolve, reject) => {
     const cancel = () => {
       native.cancel(callId);
@@ -174,9 +186,9 @@ export async function fetchThrough(
       body: body ? encodeBase64(body) : undefined,
     }),
   );
-  const callId = nextId++;
+  const callId = nextNativeId();
   const response = decodeBufferedResponse(
-    JSON.parse(await cancellable(callId, signal, native.fetch(id, callId, buffered))),
+    JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
   );
   const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
   const { url } = response;
@@ -203,7 +215,7 @@ export class AnonRpcWorker {
   /** A standard `fetch`, bound so that it works as a free function. */
   fetch: AnonFetch;
 
-  #id = nextId++;
+  #id = nextNativeId();
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
@@ -227,7 +239,7 @@ export class AnonRpcWorker {
       const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
       create(this.#id, provider, (id) => native.createFromAddress(id, json));
     }
-    this.ready = native.ready(this.#id).catch((error) => {
+    this.ready = native.ready(this.#id, nextNativeId()).catch((error) => {
       throw rpcError(error);
     });
     // A caller need not await `ready`; awaiting callers still observe a
@@ -248,7 +260,7 @@ export class AnonRpcWorker {
   async acceptLog(opts?: { signal?: AbortSignal }): Promise<LogEntry> {
     const signal = opts?.signal;
     if (signal?.aborted) throw abortReason(signal);
-    const callId = nextId++;
+    const callId = nextNativeId();
     const cancel = () => native.cancel(callId);
     signal?.addEventListener("abort", cancel);
     try {

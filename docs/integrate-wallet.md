@@ -17,8 +17,8 @@ follow the [specification](../SPEC.md).
 The package and the harness core it depends on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download both into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz'
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz'
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz'
 ```
 
 In your `package.json` file, depend on the package's tar file. Then resolve its harness core dependency to its tar file with the override field your package manager reads: `overrides` for npm and Bun (shown in the following example), `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`):
@@ -26,10 +26,10 @@ In your `package.json` file, depend on the package's tar file. Then resolve its 
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-alpha.8.tgz"
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"
   }
 }
 ```
@@ -238,12 +238,11 @@ behaviors, some specific to Nym and some shared by every worker:
 - A worker that acts on an isolation key can keep identities apart inside
   itself. Pass `anonOptions.isolationKey` in the `init` argument of `fetch`
   (SPEC §9.3), one key per identity, such as an account or an operation with
-  its receipt polls. The native `tor()` worker reads it, and calls with
-  different keys never share a circuit or a connection. The tor-js bundle
-  that its specifier pins (0.4.3) does not read it, so on the web, keep each
-  identity in a separate worker or pool group. A worker that does not define
-  the key ignores it, so pass it only to a worker whose bundle hash you
-  require.
+  its receipt polls. The native `tor()` worker and the tor-js bundle that
+  its specifier pins (0.4.4) read it: calls with different keys never share
+  a circuit or a TLS session, so one Tor worker can carry every identity.
+  A worker that does not define the key ignores it, so pass it only to a
+  worker whose bundle hash you require.
 
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the

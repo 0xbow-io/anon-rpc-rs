@@ -5,35 +5,31 @@
 //! the facade turns into an `RpcError`. Config values, request heads and log
 //! entries are the wire's JSON, parsed and rendered by `anon-rpc-wire`.
 
-use std::{
-    future::Future,
-    io,
-    sync::{Arc, Mutex},
-};
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
+use std::{future::Future, sync::Arc};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, RpcProvider, WorkerPool};
 use anon_rpc_wire::{
     Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, parse,
+    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host, parse,
 };
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use http::{Request, Response};
-use http_body_util::BodyExt as _;
 use napi::bindgen_prelude::{Buffer, Promise, within_runtime_if_available};
 use napi::threadsafe_function::ThreadsafeFunction;
 use napi_derive::napi;
 use serde_json::Value as Json;
-use tokio::{sync::mpsc, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
 
 fn reject(code: ErrorCode, message: impl Into<String>, worker_code: Option<&str>) -> napi::Error {
     let failure = Failure::new(code, message, worker_code);
-    napi::Error::from_reason(String::from_utf8(anon_rpc_wire::render(&failure)).unwrap())
+    napi::Error::from_reason(String::from_utf8_lossy(&anon_rpc_wire::render(&failure)).into_owned())
 }
 
 fn failure(error: Error) -> napi::Error {
-    reject(error.code(), error.to_string(), error.worker_code())
+    let failure = Failure::from(&error);
+    napi::Error::from_reason(String::from_utf8_lossy(&anon_rpc_wire::render(&failure)).into_owned())
 }
 
 fn wire(error: WireError) -> napi::Error {
@@ -42,18 +38,6 @@ fn wire(error: WireError) -> napi::Error {
 
 fn unsupported(message: impl Into<String>) -> napi::Error {
     reject(ErrorCode::Unsupported, message, None)
-}
-
-fn cancelled() -> napi::Error {
-    reject(ErrorCode::Cancelled, "operation cancelled", None)
-}
-
-fn lost() -> napi::Error {
-    reject(
-        ErrorCode::InternalError,
-        "the operation ended without a result",
-        None,
-    )
 }
 
 /// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
@@ -70,7 +54,7 @@ impl RpcProvider for JsProvider {
                 method: method.to_owned(),
                 params,
             };
-            let request = String::from_utf8(anon_rpc_wire::render(&call)).unwrap();
+            let request = String::from_utf8_lossy(&anon_rpc_wire::render(&call)).into_owned();
             let promise = self
                 .0
                 .call_async(request)
@@ -97,23 +81,27 @@ fn starter(
     start.starter(bundle, provider).map_err(wire)
 }
 
-/// Run `future` on the add-on's runtime.
-fn run<F>(future: F) -> JoinHandle<F::Output>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    within_runtime_if_available(|| tokio::spawn(future))
+type Operation<T> = Arc<host::Operation<T, Error>>;
+
+/// Run `work` on the add-on's runtime.
+fn start<T: Send + 'static>(
+    work: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Operation<T> {
+    host::Operation::start(
+        |task| {
+            within_runtime_if_available(|| tokio::spawn(task));
+        },
+        work,
+    )
 }
 
-/// Await `task`, taken once from `slot`.
-async fn join<T>(slot: &Mutex<Option<JoinHandle<napi::Result<T>>>>) -> napi::Result<T> {
-    let task = slot
-        .lock()
-        .unwrap()
-        .take()
-        .ok_or_else(|| unsupported("the result was already taken"))?;
-    task.await.map_err(|_| lost())?
+/// The result of `operation` once it finishes, the first time.
+async fn join<T: Send + 'static>(operation: &Operation<T>) -> napi::Result<T> {
+    operation.finished().await;
+    let result = operation.take();
+    result
+        .ok_or_else(|| unsupported("the result was already taken"))?
+        .map_err(failure)
 }
 
 #[napi]
@@ -187,21 +175,7 @@ impl NativeWorker {
     #[napi]
     pub fn accept_log(&self) -> LogCall {
         let worker = self.worker.clone();
-        let token = CancellationToken::new();
-        let cancel = token.clone();
-        let task = run(async move {
-            tokio::select! {
-                () = cancel.cancelled() => Err(cancelled()),
-                entry = worker.accept_log() => {
-                    let entry = LogEntry::new(&entry.map_err(failure)?);
-                    Ok(String::from_utf8(anon_rpc_wire::render(&entry)).unwrap())
-                }
-            }
-        });
-        LogCall {
-            token,
-            task: Mutex::new(Some(task)),
-        }
+        LogCall(start(async move { worker.accept_log().await }))
     }
 
     /// Start a fetch. `head` is `{"method", "url", "headers", "redirect"}`;
@@ -214,12 +188,8 @@ impl NativeWorker {
         streamed: bool,
     ) -> napi::Result<FetchCall> {
         let (writer, body) = if streamed {
-            let (sender, receiver) = mpsc::channel::<Chunk>(1);
-            let chunks = futures_util::stream::unfold(receiver, |mut receiver| async move {
-                let chunk = receiver.recv().await?;
-                Some((chunk, receiver))
-            });
-            (Some(sender), Body::from_stream(chunks))
+            let (writer, body) = host::RequestBody::new();
+            (Some(writer), body)
         } else {
             (
                 None,
@@ -228,21 +198,14 @@ impl NativeWorker {
         };
         let request = request(&head, body)?;
         let worker = self.worker.clone();
-        let token = CancellationToken::new();
-        let cancel = token.clone();
-        let task = run(async move {
-            tokio::select! {
-                () = cancel.cancelled() => Err(cancelled()),
-                response = worker.fetch(request) => {
-                    Ok(NativeResponse::new(response.map_err(failure)?, worker.clone()))
-                }
-            }
+        let failure = writer.as_ref().map(host::RequestBody::fetch_failure);
+        let operation = start(async move {
+            let response = worker.fetch(request).await.inspect_err(|error| {
+                failure.inspect(|failure| failure.set(error));
+            })?;
+            Ok(NativeResponse::new(response, worker))
         });
-        Ok(FetchCall {
-            token,
-            writer: Mutex::new(writer),
-            task: Mutex::new(Some(task)),
-        })
+        Ok(FetchCall { operation, writer })
     }
 
     #[napi]
@@ -250,8 +213,6 @@ impl NativeWorker {
         self.worker.close();
     }
 }
-
-type Chunk = io::Result<Bytes>;
 
 fn request(head: &str, body: Body) -> napi::Result<Request<Body>> {
     parse::<RequestHead>(head.as_bytes(), "request head")
@@ -302,34 +263,38 @@ impl NativePool {
     }
 }
 
-/// A pending log take.
+/// A pending log take. Dropping it cancels the take.
 #[napi]
-pub struct LogCall {
-    token: CancellationToken,
-    task: Mutex<Option<JoinHandle<napi::Result<String>>>>,
-}
+pub struct LogCall(Operation<anon_rpc::LogEntry>);
 
 #[napi]
 impl LogCall {
     /// The entry as JSON, `{"level", "args"}`.
     #[napi]
     pub async fn entry(&self) -> napi::Result<String> {
-        join(&self.task).await
+        let entry = LogEntry::new(&join(&self.0).await?);
+        Ok(String::from_utf8_lossy(&anon_rpc_wire::render(&entry)).into_owned())
     }
 
     /// Cancel the take, which then consumes no entry.
     #[napi]
     pub fn cancel(&self) {
-        self.token.cancel();
+        self.0.cancel();
     }
 }
 
-/// A fetch in flight.
+impl Drop for LogCall {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// A fetch in flight. Dropping it cancels the fetch and fails an unfinished
+/// streamed body.
 #[napi]
 pub struct FetchCall {
-    token: CancellationToken,
-    writer: Mutex<Option<mpsc::Sender<Chunk>>>,
-    task: Mutex<Option<JoinHandle<napi::Result<NativeResponse>>>>,
+    operation: Operation<NativeResponse>,
+    writer: Option<host::RequestBody>,
 }
 
 #[napi]
@@ -337,49 +302,45 @@ impl FetchCall {
     /// Wait until the request takes `chunk` of a streamed body.
     #[napi]
     pub async fn write(&self, chunk: Buffer) -> napi::Result<()> {
-        let sender = self.writer.lock().unwrap().clone();
-        let sender = sender.ok_or_else(|| unsupported("the request body is finished"))?;
-        sender
-            .send(Ok(Bytes::from(chunk.to_vec())))
+        let writer = self
+            .writer
+            .as_ref()
+            .ok_or_else(|| unsupported("the request body is already finished"))?;
+        writer
+            .write(Bytes::from(chunk.to_vec()))
             .await
-            .map_err(|_| {
-                reject(
-                    ErrorCode::Cancelled,
-                    "the request no longer reads its body",
-                    None,
-                )
-            })
+            .map_err(failure)
     }
 
     /// End a streamed body.
     #[napi]
     pub fn finish(&self) {
-        self.writer.lock().unwrap().take();
+        self.writer.as_ref().inspect(|writer| writer.finish());
     }
 
     /// Fail a streamed body, which fails the fetch.
     #[napi]
     pub fn abort(&self) {
-        if let Some(sender) = self.writer.lock().unwrap().take() {
-            run(async move {
-                let _ = sender
-                    .send(Err(io::Error::other("request body aborted")))
-                    .await;
-            });
-        }
+        self.writer.as_ref().inspect(|writer| writer.abandon());
     }
 
     /// The response, after its headers arrive.
     #[napi]
     pub async fn response(&self) -> napi::Result<NativeResponse> {
-        join(&self.task).await
+        join(&self.operation).await
     }
 
     /// Cancel the fetch unless its headers have arrived.
     #[napi]
     pub fn cancel(&self) {
-        self.token.cancel();
+        self.operation.cancel();
         self.abort();
+    }
+}
+
+impl Drop for FetchCall {
+    fn drop(&mut self) {
+        self.operation.cancel();
     }
 }
 
@@ -389,8 +350,7 @@ pub struct NativeResponse {
     status: u16,
     headers: Vec<Vec<String>>,
     url: String,
-    token: CancellationToken,
-    body: tokio::sync::Mutex<Option<Body>>,
+    body: host::ResponseBody,
     // Dropping a worker's last clone closes it, which fails its unread
     // bodies; a response keeps its worker open for as long as it lives.
     _worker: AnonRpcWorker,
@@ -408,8 +368,7 @@ impl NativeResponse {
                 .map(|(name, value)| vec![name, value])
                 .collect(),
             url: head.url,
-            token: CancellationToken::new(),
-            body: tokio::sync::Mutex::new(Some(body)),
+            body: host::ResponseBody::new(body),
             _worker: worker,
         }
     }
@@ -435,45 +394,13 @@ impl NativeResponse {
     /// The next chunk, or `null` at the end of the body.
     #[napi]
     pub async fn read(&self) -> napi::Result<Option<Buffer>> {
-        let mut body = self.body.lock().await;
-        loop {
-            let Some(current) = body.as_mut() else {
-                return if self.token.is_cancelled() {
-                    Err(cancelled())
-                } else {
-                    Ok(None)
-                };
-            };
-            let frame = tokio::select! {
-                () = self.token.cancelled() => {
-                    *body = None;
-                    return Err(cancelled());
-                }
-                frame = current.frame() => frame,
-            };
-            match frame {
-                None => *body = None,
-                Some(Err(error)) => {
-                    *body = None;
-                    return Err(failure(error));
-                }
-                Some(Ok(frame)) => {
-                    if let Ok(data) = frame.into_data()
-                        && !data.is_empty()
-                    {
-                        return Ok(Some(data.to_vec().into()));
-                    }
-                }
-            }
-        }
+        let chunk = self.body.next().await.map_err(failure)?;
+        Ok(chunk.map(|chunk| chunk.to_vec().into()))
     }
 
     /// Cancel the body's transfer.
     #[napi]
     pub fn cancel(&self) {
-        self.token.cancel();
-        if let Ok(mut body) = self.body.try_lock() {
-            *body = None;
-        }
+        self.body.cancel();
     }
 }

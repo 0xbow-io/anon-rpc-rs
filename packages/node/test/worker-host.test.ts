@@ -84,6 +84,36 @@ test("a Request's body streams to the server before its producer finishes", () =
     worker.fetch(new Request(url, { method: "POST", body, duplex: "half" } as RequestInit)),
   ));
 
+test("an upload's producer learns why its fetch failed", async () => {
+  const server = await localServer(async (connection) => {
+    await connection.readHead();
+    connection.socket.destroy();
+  });
+  const worker = bundleWorker(streaming);
+  try {
+    let producer!: ReadableStreamDefaultController<Uint8Array>;
+    let cancelled!: (reason: unknown) => void;
+    const reason = new Promise<unknown>((resolve) => (cancelled = resolve));
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => void (producer = controller),
+      cancel: cancelled,
+    });
+    producer.enqueue(Buffer.from("hello"));
+    const failure = await worker.fetch(server.url(), { method: "POST", body }).then(
+      () => assert.fail("the fetch succeeded"),
+      (error: unknown) => error,
+    );
+    assert.ok(failure instanceof RpcError && failure.code !== ErrorCode.cancelled);
+    producer.enqueue(Buffer.from("more"));
+    const cause = await within(reason);
+    assert.ok(cause instanceof RpcError);
+    assert.equal(cause.code, failure.code);
+  } finally {
+    worker.close();
+    server.close();
+  }
+});
+
 test("a body outlives the last reference to its worker", async () => {
   setFlagsFromString("--expose-gc");
   const gc = runInNewContext("gc") as () => void;
@@ -318,6 +348,26 @@ test("a guest-defined failure code reaches RpcError.code unchanged", async () =>
       assert.ok(error instanceof RpcError);
       assert.equal(error.code, "unsupported-chain");
       assert.equal(error.name, "RpcError");
+      return true;
+    });
+  } finally {
+    worker.close();
+  }
+});
+
+test("a guest failure's details become own properties of the RpcError", async () => {
+  const worker = bundleWorker(`(async () => {
+    anonRpcWorker.signalReady();
+    const call = await anonRpcWorker.acceptCall();
+    call.respond(Promise.reject(
+      Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
+    ));
+  })();`);
+  try {
+    await assert.rejects(worker.fetch("http://x.invalid/"), (error: unknown) => {
+      assert.ok(error instanceof RpcError);
+      assert.equal(error.code, "network-error");
+      assert.equal(Object.getOwnPropertyDescriptor(error, "torKind")?.value, "RemoteStreamError");
       return true;
     });
   } finally {

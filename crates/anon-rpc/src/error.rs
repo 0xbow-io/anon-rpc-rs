@@ -1,5 +1,7 @@
 use std::{fmt, sync::Arc};
 
+use crate::Value;
+
 /// Why an operation failed: the `KpsErrorCode` strings of the anon-rpc
 /// specification, §12.
 ///
@@ -69,8 +71,8 @@ impl ErrorCode {
     }
 }
 
-/// An `anon-rpc` failure: a machine-readable [`ErrorCode`] and a
-/// human-readable message.
+/// An `anon-rpc` failure: a machine-readable [`ErrorCode`], a
+/// human-readable message, and the details a worker gave with it.
 ///
 /// Messages the host generates never contain request or response content. A
 /// failure a worker reports carries the worker's message, which is untrusted
@@ -80,14 +82,17 @@ pub struct Error {
     code: ErrorCode,
     message: Arc<str>,
     worker_code: Option<Arc<str>>,
+    details: Arc<[(String, Value)]>,
 }
 
 impl Error {
-    pub(crate) fn new(code: ErrorCode, message: impl Into<Arc<str>>) -> Self {
+    /// A failure with `code`, as a binding reports one of its own.
+    pub fn new(code: ErrorCode, message: impl Into<Arc<str>>) -> Self {
         Self {
             code,
             message: message.into(),
             worker_code: None,
+            details: Arc::new([]),
         }
     }
 
@@ -100,7 +105,14 @@ impl Error {
                 .unwrap_or(ErrorCode::InternalError),
             message: message.into(),
             worker_code: code.map(Arc::from),
+            details: Arc::new([]),
         }
+    }
+
+    /// This failure with `details` (§8).
+    pub(crate) fn with_details(mut self, details: Vec<(String, Value)>) -> Self {
+        self.details = details.into();
+        self
     }
 
     /// A failure of an [`RpcProvider`](crate::RpcProvider) request, with code
@@ -124,7 +136,46 @@ impl Error {
     pub fn worker_code(&self) -> Option<&str> {
         self.worker_code.as_deref()
     }
+
+    /// The other properties the failure carried, by name, each a plain value
+    /// (§8, §9.4), such as `torKind`: Arti's kind for a failed Tor stream, as
+    /// tor-js reports it. A worker's details are its own data, which a host
+    /// can branch on as on [`worker_code`](Self::worker_code).
+    pub fn details(&self) -> &[(String, Value)] {
+        &self.details
+    }
+
+    /// Whether the failure's `torKind` detail says the circuit's exit did not
+    /// open the stream. A failed fetch's exit-failure kind comes from that
+    /// attempt's stream failing to open, before any request byte was sent on
+    /// it. Nothing reached the destination, and a new
+    /// `anonOptions.isolationKey` gets a new circuit, where the request may
+    /// succeed. A destination that refused the connection is not one.
+    pub fn is_tor_exit_failure(&self) -> bool {
+        self.details.iter().any(|(name, value)| {
+            name == "torKind"
+                && matches!(value, Value::String(kind) if TOR_EXIT_FAILURE_KINDS.contains(&kind.as_str()))
+        })
+    }
 }
+
+/// The `torKind` values of a Tor exit failure: Arti's `ErrorKind` names, as
+/// `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS` lists them for every lane.
+pub(crate) const TOR_EXIT_FAILURE_KINDS: [&str; 13] = [
+    "RemoteNetworkTimeout",
+    "RemoteNetworkFailed",
+    "RemoteStreamError",
+    "RemoteStreamClosed",
+    "RemoteStreamReset",
+    "ExitTimeout",
+    "ExitPolicyRejected",
+    "RemoteHostNotFound",
+    "RemoteHostResolutionFailed",
+    "CircuitCollapse",
+    "CircuitRefused",
+    "TorNetworkTimeout",
+    "RelayTooBusy",
+];
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -136,7 +187,41 @@ impl std::error::Error for Error {}
 
 #[cfg(test)]
 mod tests {
-    use super::ErrorCode;
+    use super::{ErrorCode, TOR_EXIT_FAILURE_KINDS};
+
+    #[test]
+    fn tor_exit_failure_kinds_are_the_catalogs() {
+        assert_eq!(
+            TOR_EXIT_FAILURE_KINDS,
+            anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS
+        );
+    }
+
+    /// Each name is an Arti `ErrorKind`, by its name as `torKind` spells it.
+    #[cfg(feature = "tor")]
+    #[test]
+    fn tor_exit_failure_kinds_are_artis() {
+        use arti_client::ErrorKind as K;
+        let kinds = [
+            K::RemoteNetworkTimeout,
+            K::RemoteNetworkFailed,
+            K::RemoteStreamError,
+            K::RemoteStreamClosed,
+            K::RemoteStreamReset,
+            K::ExitTimeout,
+            K::ExitPolicyRejected,
+            K::RemoteHostNotFound,
+            K::RemoteHostResolutionFailed,
+            K::CircuitCollapse,
+            K::CircuitRefused,
+            K::TorNetworkTimeout,
+            K::RelayTooBusy,
+        ];
+        assert_eq!(
+            kinds.map(|kind| format!("{kind:?}")),
+            TOR_EXIT_FAILURE_KINDS
+        );
+    }
 
     #[test]
     fn codes_match_the_specification() {

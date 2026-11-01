@@ -25,6 +25,7 @@ internal fun checkStatus(status: Int, error: Array<ByteArray?> = arrayOfNulls(1)
         ErrorCode.fromCode(failure.code) ?: ErrorCode.INTERNAL_ERROR,
         failure.message,
         failure.workerCode,
+        (failure.details as? AnonRpcValue.Map)?.entries?.toMap().orEmpty(),
     )
 }
 

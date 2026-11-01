@@ -1,5 +1,3 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use anon_rpc::ErrorCode;
 use anon_rpc_catalog::ERROR_CODES;
 use anon_rpc_wire::{Failure as FailureJson, WireError};
@@ -16,7 +14,8 @@ pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
 }
 
 /// A failure that crosses the ABI as `{code, message}`, with the
-/// `worker_code` a worker failed with when there is one. A message the
+/// `worker_code` a worker failed with and the failure's `details` (§8) when
+/// it has them. A message the
 /// library writes never contains request or response content; a worker's
 /// message is the worker's own.
 #[derive(Clone, Debug)]
@@ -24,6 +23,7 @@ pub(crate) struct AbiError {
     pub(crate) code: ErrorCode,
     message: String,
     worker_code: Option<String>,
+    details: Option<serde_json::Value>,
 }
 
 impl AbiError {
@@ -32,6 +32,7 @@ impl AbiError {
             code,
             message: message.into(),
             worker_code: None,
+            details: None,
         }
     }
 
@@ -39,16 +40,11 @@ impl AbiError {
         Self::new(ErrorCode::Unsupported, message)
     }
 
-    pub(crate) fn cancelled() -> Self {
-        Self::new(ErrorCode::Cancelled, "operation cancelled")
-    }
-
     pub(crate) fn json(&self) -> Vec<u8> {
-        anon_rpc_wire::render(&FailureJson::new(
-            self.code,
-            self.message.clone(),
-            self.worker_code.as_deref(),
-        ))
+        anon_rpc_wire::render(&FailureJson {
+            details: self.details.clone(),
+            ..FailureJson::new(self.code, self.message.clone(), self.worker_code.as_deref())
+        })
     }
 }
 
@@ -64,6 +60,7 @@ impl From<anon_rpc::Error> for AbiError {
             code: error.code(),
             message: error.to_string(),
             worker_code: error.worker_code().map(str::to_owned),
+            details: FailureJson::from(&error).details,
         }
     }
 }
@@ -81,8 +78,4 @@ impl From<AbiError> for Failure {
     }
 }
 
-/// Lock `mutex`, ignoring poison: a panic is reported as `internal-error`
-/// and leaves the guarded state consistent.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(crate) use anon_rpc_wire::host::lock;

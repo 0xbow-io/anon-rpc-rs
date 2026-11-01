@@ -73,6 +73,32 @@ fn streams_a_request_body_before_its_producer_finishes() {
 }
 
 #[test]
+fn a_write_after_its_fetch_failed_reports_the_failure() {
+    // The server drops the connection once the request head arrives.
+    let port = serve(|_| {});
+    let worker = direct_worker();
+    let head = format!(r#"{{"method":"POST","url":"{}"}}"#, url(port));
+    let (status, operation, writer, error) = start_fetch(worker, &head, ANON_RPC_BODY_STREAM, &[]);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    let (failed, failure) = wait(operation);
+    assert_ne!(failed, ANON_RPC_STATUS_OK);
+    assert_ne!(failure["code"], "cancelled");
+
+    // An empty write too: it reports the failure rather than sending nothing.
+    for data in [&b"more"[..], &b""[..]] {
+        let mut error = empty();
+        let status =
+            unsafe { anon_rpc_request_body_write(writer, data.as_ptr(), data.len(), &mut error) };
+        assert_eq!(status, failed);
+        assert_eq!(json(error)["code"], failure["code"]);
+    }
+
+    anon_rpc_request_body_free(writer);
+    anon_rpc_operation_free(operation);
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
 fn cancel_from_another_thread_wakes_a_blocked_wait_and_read() {
     let worker = direct_worker();
 
@@ -101,6 +127,31 @@ fn cancel_from_another_thread_wakes_a_blocked_wait_and_read() {
         anon_rpc_operation_free(handle);
     }
     anon_rpc_body_free(body);
+    anon_rpc_worker_free(worker);
+}
+
+#[test]
+fn a_cancelled_body_serves_none_of_a_chunk_already_read_in_part() {
+    let (done, on_done) = mpsc::channel::<()>();
+    let port = serve(move |mut stream| {
+        stream.write_all(STREAMING).unwrap();
+        stream.write_all(b"5\r\nfirst\r\n").unwrap();
+        on_done.recv().ok();
+    });
+    let worker = direct_worker();
+    let operation = fetch(worker, &url(port));
+    let body = response_body(operation);
+    let mut byte = [0];
+    let (mut len, mut error) = (0, empty());
+    let status = unsafe { anon_rpc_body_read(body, byte.as_mut_ptr(), 1, &mut len, &mut error) };
+    assert_eq!((status, len, byte), (ANON_RPC_STATUS_OK, 1, *b"f"));
+
+    assert_eq!(anon_rpc_body_cancel(body), ANON_RPC_STATUS_OK);
+    assert_eq!(read(body).0, ANON_RPC_STATUS_CANCELLED);
+
+    done.send(()).unwrap();
+    anon_rpc_body_free(body);
+    anon_rpc_operation_free(operation);
     anon_rpc_worker_free(worker);
 }
 

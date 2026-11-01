@@ -8,6 +8,9 @@
   // mechanism; the page badges the two differently. `id` appears in
   // /demo/?worker=<id>, so renaming one breaks published links. The first entry
   // is the demo's default and the sample the wallet guide shows.
+  // `isolatesByKey` is true when the pinned bundle keeps calls under different
+  // `anonOptions.isolationKey` values (§9.3) on separate routes, so one worker
+  // can carry several identities; absent means false.
   workers: [
     {
       id: "passthrough",
@@ -21,7 +24,8 @@
       label: "tor-js: fetch over Tor",
       specifier: "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e",
       kind: "network",
-      note: "Runs a full Tor client compiled to WebAssembly inside the sandbox, building circuits in the browser. Expect a bootstrap delay before the first response, and higher per-request latency than a direct fetch, since traffic is relayed through multiple hops.",
+      isolatesByKey: true,
+      note: "Runs a full Tor client compiled to WebAssembly inside the sandbox, building circuits in the browser. Expect a bootstrap delay before the first response, and higher per-request latency than a direct fetch, since traffic is relayed through multiple hops. Calls under different isolation keys (anonOptions.isolationKey) never share a circuit or a TLS session, so one worker can keep several identities apart.",
 
       // Optional. ONE config (§7.1) that works, not the config: the field is
       // network-defined and opaque to the harness, so document your own schema
@@ -30,7 +34,7 @@
       exampleConfig: {
         gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
       },
-      exampleConfigNote: "Demonstration gateway only: limited capacity, and it may disappear at any time; run your own for anything real. Browsers cannot open the raw TCP that Tor uses, so gateways act as blind KPS relays into the Tor network.",
+      exampleConfigNote: "Demonstration gateway only: limited capacity, and it may disappear at any time; run your own for anything real. Browsers cannot open the raw TCP that Tor uses, so gateways relay KPS streams into the Tor network. A gateway is blind to content only: it sees the client's IP address, its Tor guards and its traffic timing, and can refuse to reach a relay.",
     },
     {
       id: "nym",

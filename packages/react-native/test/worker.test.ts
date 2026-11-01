@@ -159,6 +159,15 @@ test("an AbortSignal cancels the native operation", async () => {
   });
   expect(mockNative.callsOf("fetch")).toHaveLength(1);
 
+  // Nor does a signal that aborts while the body is read.
+  const reading = new AbortController();
+  const posted = worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }), {
+    signal: reading.signal,
+  });
+  reading.abort();
+  await expect(posted).rejects.toMatchObject({ name: "AbortError" });
+  expect(mockNative.callsOf("fetch")).toHaveLength(1);
+
   // A caller's reason, even null, is the rejection.
   const nulled = new AbortController();
   nulled.abort(null);
@@ -175,6 +184,32 @@ test("a worker-defined failure code reaches RpcError.code unchanged", async () =
   const error = await response.catch((e: unknown) => e);
   expect(error).toBeInstanceOf(RpcError);
   expect(error).toMatchObject({ name: "RpcError", code: "unsupported-chain", message: "chain 7" });
+});
+
+test("a rejection's details become own properties of the RpcError", async () => {
+  const worker = AnonRpcWorker.tor();
+  const reject = async (userInfo: unknown) => {
+    const response = worker.fetch("https://rpc.example/");
+    await tick();
+    mockNative.pending
+      .get(lastCallId("fetch"))!
+      .reject(Object.assign(new Error("x"), { code: "network-error", userInfo }));
+    return response.catch((e: unknown) => e);
+  };
+
+  const details = { map: [["torKind", "RemoteStreamError"], ["code", "shadowed"], ["n", { number: "NaN" }]] };
+  const error = await reject({ details: JSON.stringify(details) });
+  expect(error).toBeInstanceOf(RpcError);
+  expect(error).toMatchObject({ name: "RpcError", code: "network-error", message: "x", torKind: "RemoteStreamError" });
+  expect(Object.getOwnPropertyDescriptor(error, "torKind")).toMatchObject({ enumerable: true });
+  expect((error as { n?: unknown }).n).toBeNaN();
+
+  for (const userInfo of [null, {}, { details: "{" }, { details: '{"map":7}' }, { details: '"text"' }]) {
+    const plain = await reject(userInfo);
+    expect(plain).toBeInstanceOf(RpcError);
+    expect(plain).toMatchObject({ name: "RpcError", code: "network-error", message: "x" });
+    expect(plain).not.toHaveProperty("torKind");
+  }
 });
 
 test("acceptLog decodes tagged arguments and an abort cancels it", async () => {
@@ -300,7 +335,7 @@ test("ReplacingWorker hands the native module its start and deadlines, and fetch
   expect((await response).status).toBe(200);
   expect(mockNative.callsOf("ready")).toHaveLength(0);
   await replacing.ready();
-  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
+  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
   replacing.close();
   await tick();
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
@@ -327,7 +362,7 @@ test("WorkerPool gives each key one group over the native pool", async () => {
   expect(JSON.parse(init as string)).toEqual({ start: { tor: {} }, max_workers: 2, spare: 1 });
   const [groupPool, workerId, request] = mockNative.callsOf("poolGroup")[0]!;
   expect([groupPool, JSON.parse(request as string)]).toEqual([poolId, { key: "a", idle_close_ms: 1_000 }]);
-  expect(mockNative.callsOf("ready")).toEqual([[workerId]]);
+  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
   group.close();
   const again = pool.group("a");
   expect(again).not.toBe(group);
@@ -364,4 +399,18 @@ test("native refusals throw this package's RpcError from the constructor or grou
   const worker = thrown(() => new AnonRpcWorker({ address: "0xaa", preExisting: { rpcProvider: { request: async () => null } } }));
   expect(worker).toBeInstanceOf(RpcError);
   expect(worker).toMatchObject({ code: "unsupported" });
+});
+
+test("closing a pool releases every group's native handle, and each ready is its own call", async () => {
+  const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 2 });
+  const a = pool.group("a");
+  const b = pool.group("b");
+  await Promise.all([a.ready(), a.ready()]);
+  const callIds = mockNative.callsOf("ready").map(([, callId]) => callId);
+  expect(new Set(callIds).size).toBe(2);
+  pool.close();
+  const groups = mockNative.callsOf("poolGroup").map(([, workerId]) => workerId);
+  expect(mockNative.callsOf("close").map(([id]) => id)).toEqual(groups);
+  expect(pool.group("a")).not.toBe(a);
+  void b;
 });

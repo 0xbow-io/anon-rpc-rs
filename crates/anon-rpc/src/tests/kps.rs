@@ -11,6 +11,16 @@ use crate::{
     kps::{self, KpsAddr},
 };
 
+#[test]
+fn wire_codes_follow_the_catalog_order() {
+    for (index, code) in (1..).zip(anon_rpc_catalog::ERROR_CODES) {
+        let code = ErrorCode::parse(code).unwrap();
+        assert_eq!(kps::to_wire(Some(code)), VarInt::from_u32(index));
+        assert_eq!(kps::from_wire(VarInt::from_u32(index)), Some(code));
+    }
+    assert_eq!(kps::to_wire(None), VarInt::from_u32(0));
+}
+
 /// A local KPS listener, which serves until the test ends.
 pub(crate) struct KpsServer {
     pub(crate) addr: String,

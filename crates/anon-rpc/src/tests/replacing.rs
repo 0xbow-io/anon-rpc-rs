@@ -29,7 +29,10 @@ const ROUTE_HEALTH: &str = include_str!("fixtures/route-health.json");
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Ok,
+    /// The exit fails the stream: a Tor exit failure.
     Fail,
+    /// The destination refuses the connection.
+    Refuse,
     Hang,
 }
 
@@ -61,7 +64,7 @@ impl Tor for RouteTor {
         .boxed()
     }
 
-    fn bootstrap_events(&self) -> BoxStream<'static, String> {
+    fn bootstrap_events(&self) -> BoxStream<'static, Result<String, TorError>> {
         futures_util::stream::empty().boxed()
     }
 
@@ -75,7 +78,14 @@ impl Tor for RouteTor {
                         .map_err(|e| TorError::new(ErrorCode::NetworkError, e.to_string()))?;
                     Ok(Box::new(stream) as Box<dyn Io>)
                 }
-                Answer::Fail => Err(TorError::new(ErrorCode::NetworkError, "no route")),
+                Answer::Fail => Err(TorError {
+                    kind: Some("RemoteStreamError".into()),
+                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                }),
+                Answer::Refuse => Err(TorError {
+                    kind: Some("RemoteConnectionRefused".into()),
+                    ..TorError::new(ErrorCode::NetworkError, "refused")
+                }),
                 Answer::Hang => std::future::pending().await,
             }
         }
@@ -155,16 +165,6 @@ impl Workers {
         .await;
         matches!(outcome, Ok(Err(error)) if error.code() == ErrorCode::Closed)
     }
-
-    async fn live(&self, server: &Server) -> usize {
-        let mut live = 0;
-        for n in 0..self.count() {
-            if !self.closed(n, server).await {
-                live += 1;
-            }
-        }
-        live
-    }
 }
 
 fn route(answer: impl Fn(u16) -> Answer + Send + Sync + 'static) -> Route {
@@ -193,25 +193,30 @@ async fn fetch(worker: &AnonRpcWorker, server: &Server) -> Result<String, Error>
 #[test]
 fn route_health_matches_the_shared_cases() {
     let fixture: Value = serde_json::from_str(ROUTE_HEALTH).unwrap();
-    for case in fixture["cases"].as_array().unwrap() {
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    println!("route-health.json: {} cases", cases.len());
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut health = RouteHealth::default();
         let mut sent = Vec::new();
         for step in case["steps"].as_array().unwrap() {
             if let Some(host) = step["send"].as_str() {
-                sent.push((host, health.sent(host)));
+                let key = step["key"].as_str();
+                sent.push((host, key, health.sent(host, key)));
                 continue;
             }
-            let (host, answers) = sent[step["settle"].as_u64().unwrap() as usize];
+            let (host, key, answers) = sent[step["settle"].as_u64().unwrap() as usize];
             let outcome = match step["outcome"].as_str().unwrap() {
                 "answered" => Outcome::Answered,
                 "failed" => Outcome::Failed,
+                "exit-failure" => Outcome::ExitFailure,
                 "timeout" => Outcome::Timeout,
                 "abandoned" => Outcome::Abandoned,
                 other => panic!("{name}: unknown outcome {other}"),
             };
             assert_eq!(
-                health.settled(host, outcome, answers),
+                health.settled(host, outcome, answers, key),
                 step["replace"].as_bool().unwrap(),
                 "{name}: {step}"
             );
@@ -309,6 +314,90 @@ async fn forwarded_entries_the_worker_refuses_count_for_nothing() {
         assert_eq!(refused.code(), ErrorCode::Unsupported);
     }
     assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
+    assert_eq!(workers.count(), 1);
+}
+
+/// A GET of `url` under `anonOptions.isolationKey` `key` (§9.3).
+fn keyed(url: &str, key: &str) -> http::Request<crate::Body> {
+    let mut request = get(url);
+    request.extensions_mut().insert(RequestFields(vec![(
+        "anonOptions".into(),
+        crate::Value::Map(vec![(
+            "isolationKey".into(),
+            crate::Value::String(key.into()),
+        )]),
+    )]));
+    request
+}
+
+#[tokio::test]
+async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_answer() {
+    let good = ok_server().await;
+    let bad = ok_server().await;
+    let bad_port: u16 = bad
+        .url("/")
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .trim_end_matches('/')
+        .parse()
+        .unwrap();
+    let workers = Workers::new(vec![
+        route(move |port| {
+            if port == bad_port {
+                Answer::Refuse
+            } else {
+                Answer::Ok
+            }
+        }),
+        every(Answer::Ok),
+    ]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let call = |url: String, key: &'static str| {
+        let worker = worker.clone();
+        async move {
+            timeout(PROMPTLY, worker.fetch(keyed(&url, key)))
+                .await
+                .expect("the call settles")
+        }
+    };
+    for _ in 0..2 {
+        call(good.url("/"), "answers").await.unwrap();
+        let error = call(bad.url("/"), "stuck").await.unwrap_err();
+        // Arti's kind reaches the host, which can move the key (§9.3).
+        assert_eq!(
+            error.details(),
+            [(
+                "torKind".into(),
+                crate::Value::String("RemoteConnectionRefused".into())
+            )]
+        );
+    }
+    assert!(workers.closed(0, &good).await);
+    call(bad.url("/"), "stuck").await.unwrap();
+    assert_eq!(workers.count(), 2);
+}
+
+#[tokio::test]
+async fn a_keyed_exit_failure_keeps_a_fresh_worker_while_a_new_key_answers() {
+    let server = ok_server().await;
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let workers = Workers::new(vec![route(move |_| {
+        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            Answer::Fail
+        } else {
+            Answer::Ok
+        }
+    })]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let call = |key: &'static str| {
+        timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), key)))
+            .map(|settled| settled.expect("the call settles"))
+    };
+    let error = call("first").await.unwrap_err();
+    assert!(error.is_tor_exit_failure());
+    assert!(!workers.closed(0, &server).await);
+    read_text(call("second").await.unwrap()).await;
     assert_eq!(workers.count(), 1);
 }
 
@@ -440,58 +529,77 @@ fn spawn_fetch(
     tokio::spawn(async move { Ok(read_text(worker.fetch(request).await?).await) })
 }
 
-#[tokio::test]
-async fn a_pool_counts_every_live_worker_and_a_new_group_waits_for_a_place() {
-    let server = ok_server().await;
-    let held = ok_server().await;
-    let workers = Workers::new(vec![holding(&held)]);
-    let pool = pool(&workers, budget(2, 0));
-    let a = spawn_fetch(pool.group("a").unwrap(), &held);
-    sleep(Duration::from_millis(50)).await;
-    let b = spawn_fetch(pool.group("b").unwrap(), &held);
-    sleep(Duration::from_millis(50)).await;
-    let c = spawn_fetch(pool.group("c").unwrap(), &server);
-    sleep(Duration::from_millis(50)).await;
-    assert_eq!(workers.count(), 2, "the third group waits");
-    a.abort();
-    assert_eq!(timeout(PROMPTLY, c).await.unwrap().unwrap().unwrap(), "ok");
-    assert_eq!(workers.count(), 3);
-    assert!(
-        workers.closed(0, &server).await,
-        "the least recently used group gave up its place"
-    );
-    assert!(!workers.closed(1, &server).await);
-    b.abort();
-    pool.close();
-}
+const WORKER_POOL: &str = include_str!("fixtures/worker-pool.json");
 
+/// The shared cases of §5.2 worker pools, which the browser harness runs too.
 #[tokio::test]
-async fn a_group_drained_for_a_waiting_group_takes_no_new_calls_and_the_groups_take_turns() {
+async fn worker_pools_match_the_shared_cases() {
+    let fixture: Value = serde_json::from_str(WORKER_POOL).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    println!("worker-pool.json: {} cases", cases.len());
     let server = ok_server().await;
     let held = ok_server().await;
-    let workers = Workers::new(vec![holding(&held)]);
-    let pool = pool(&workers, budget(1, 0));
-    let a1 = spawn_fetch(pool.group("a").unwrap(), &held);
-    sleep(Duration::from_millis(50)).await;
-    let b = spawn_fetch(pool.group("b").unwrap(), &server);
-    sleep(Duration::from_millis(50)).await;
-    let a2 = spawn_fetch(pool.group("a").unwrap(), &server);
-    sleep(Duration::from_millis(50)).await;
-    assert_eq!(
-        workers.count(),
-        1,
-        "a's next call waits for a place instead of joining the drained worker"
-    );
-    assert_eq!(server.connections(), 0);
-    a1.abort();
-    assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
-    assert_eq!(timeout(PROMPTLY, a2).await.unwrap().unwrap().unwrap(), "ok");
-    assert_eq!(workers.count(), 3);
-    assert!(
-        workers.closed(1, &server).await,
-        "b in turn gave up its place to a"
-    );
-    pool.close();
+    let index = |n: &Value| usize::try_from(n.as_u64().unwrap()).unwrap();
+    let settle = || sleep(Duration::from_millis(50));
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let workers = Workers::new(vec![holding(&held)]);
+        let mut options = budget(
+            index(&case["maxWorkers"]),
+            index(&case.get("spare").cloned().unwrap_or(0.into())),
+        );
+        if let Some(ms) = case["idleCloseMs"].as_u64() {
+            options.idle_close = millis(ms);
+        }
+        let pool = pool(&workers, options);
+        let group = |key: &Value| pool.group(key.as_str().unwrap());
+        let mut calls = Vec::new();
+        for step in case["steps"].as_array().unwrap() {
+            let context = format!("{name}: {step}");
+            if let Some(key) = step.get("call") {
+                let to = if step["hold"] == true { &held } else { &server };
+                let (group, request) = (group(key), get(&to.url("/")));
+                calls.push(tokio::spawn(async move {
+                    Ok::<_, Error>(read_text(group?.fetch(request).await?).await)
+                }));
+                settle().await;
+            } else if let Some(key) = step.get("group") {
+                group(key).unwrap();
+                settle().await;
+            } else if let Some(key) = step.get("ready") {
+                group(key).unwrap().ready().await.unwrap();
+            } else if let Some(n) = step.get("abort") {
+                calls[index(n)].abort();
+                settle().await;
+            } else if let Some(n) = step.get("answers") {
+                let call = timeout(PROMPTLY, &mut calls[index(n)]).await;
+                call.unwrap().unwrap().expect(&context);
+            } else if let Some(n) = step.get("fails") {
+                let call = timeout(PROMPTLY, &mut calls[index(n)]).await;
+                let error = call.unwrap().unwrap().expect_err(&context);
+                assert_eq!(error.code().as_str(), step["code"], "{context}");
+            } else if let Some(fail) = step.get("failStarts") {
+                workers.start_as(Some(fail != true));
+            } else if let Some(ms) = step["idle"].as_u64() {
+                sleep(Duration::from_millis(ms)).await;
+            } else if let Some(key) = step.get("closeGroup") {
+                group(key).unwrap().close();
+                settle().await;
+            } else if step.get("closePool").is_some() {
+                pool.close();
+                settle().await;
+            } else if let Some(n) = step.get("started") {
+                assert_eq!(workers.count(), index(n), "{context}");
+            } else {
+                for (field, closed) in [("closed", true), ("open", false)] {
+                    for n in step[field].as_array().into_iter().flatten() {
+                        assert_eq!(workers.closed(index(n), &server).await, closed, "{context}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A server whose first response streams what the sender sends, ending when
@@ -580,35 +688,6 @@ async fn a_drained_worker_waits_for_no_body_an_ended_response_holds() {
     pool.close();
 }
 
-#[tokio::test]
-async fn a_key_names_one_group_until_it_closes() {
-    let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
-    let pool = pool(&workers, budget(2, 0));
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    assert_eq!(workers.count(), 1, "one group, one worker");
-    pool.group("a").unwrap().close();
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    assert_eq!(workers.count(), 2, "a closed group's key names a new group");
-    pool.close();
-}
-
-#[tokio::test]
-async fn spares_start_with_the_first_group_and_go_to_the_next_group_that_needs_a_worker() {
-    let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
-    let pool = pool(&workers, budget(2, 1));
-    assert_eq!(workers.count(), 0, "nothing starts before the first group");
-    let a = pool.group("a").unwrap();
-    assert_eq!(workers.count(), 1);
-    fetch(&a, &server).await.unwrap();
-    assert_eq!(workers.count(), 2, "a new spare replaces the one taken");
-    fetch(&pool.group("b").unwrap(), &server).await.unwrap();
-    assert_eq!(workers.count(), 2, "no spare past max_workers");
-    pool.close();
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_group_that_waits_while_a_spare_starts_takes_its_place() {
     let workers = Workers::new(vec![every(Answer::Ok)]);
@@ -655,23 +734,6 @@ async fn a_group_that_waits_while_a_spare_starts_takes_its_place() {
 }
 
 #[tokio::test]
-async fn idle_close_closes_an_unused_groups_worker_and_frees_its_place() {
-    let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
-    let mut options = budget(1, 0);
-    options.idle_close = millis(50);
-    let pool = pool(&workers, options);
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    sleep(Duration::from_millis(150)).await;
-    assert!(workers.closed(0, &server).await);
-    fetch(&pool.group("b").unwrap(), &server).await.unwrap();
-    pool.group("b").unwrap().close();
-    fetch(&pool.group("a").unwrap(), &server).await.unwrap();
-    assert_eq!(workers.count(), 3);
-    pool.close();
-}
-
-#[tokio::test]
 async fn a_groups_idle_close_overrides_the_pools() {
     let server = ok_server().await;
     let workers = Workers::new(vec![every(Answer::Ok)]);
@@ -701,60 +763,10 @@ async fn a_worker_retired_from_a_dead_route_frees_its_place_for_the_groups_next_
 }
 
 #[tokio::test]
-async fn a_spare_that_fails_to_start_frees_its_place_and_starts_no_other_until_a_group_needs_one() {
-    let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
-    workers.start_as(Some(false));
-    let pool = pool(&workers, budget(1, 1));
-    let a = pool.group("a").unwrap();
-    sleep(Duration::from_millis(50)).await;
-    assert_eq!(workers.count(), 1);
-    workers.start_as(Some(true));
-    assert_eq!(fetch(&a, &server).await.unwrap(), "ok");
-    assert_eq!(workers.count(), 2);
-    pool.close();
-}
-
-#[tokio::test]
-async fn close_closes_every_group_and_spare_and_fails_waiting_and_later_calls() {
-    let server = ok_server().await;
-    let held = ok_server().await;
-    let workers = Workers::new(vec![holding(&held)]);
-    let pool = pool(&workers, budget(2, 1));
-    let a = spawn_fetch(pool.group("a").unwrap(), &held);
-    let b = spawn_fetch(pool.group("b").unwrap(), &held);
-    sleep(Duration::from_millis(50)).await;
-    let c = spawn_fetch(pool.group("c").unwrap(), &server);
-    sleep(Duration::from_millis(50)).await;
-    pool.close();
-    let error = timeout(PROMPTLY, c).await.unwrap().unwrap().unwrap_err();
-    assert_eq!(error.code(), ErrorCode::Closed);
-    assert_eq!(
-        workers.live(&server).await,
-        0,
-        "a drained worker closes with its pool"
-    );
-    a.abort();
-    b.abort();
-    assert_eq!(pool.group("a").unwrap_err().code(), ErrorCode::Closed);
-}
-
-#[tokio::test]
 async fn a_pool_refuses_a_budget_it_cannot_keep() {
     let workers = Workers::new(vec![every(Answer::Ok)]);
     for options in [budget(0, 0), budget(1, 2)] {
         let error = WorkerPool::new(workers.start(), options).unwrap_err();
         assert_eq!(error.code(), ErrorCode::Unsupported);
     }
-}
-
-#[tokio::test]
-async fn ready_starts_a_groups_worker_without_a_call() {
-    let server = ok_server().await;
-    let workers = Workers::new(vec![every(Answer::Ok)]);
-    let pool = pool(&workers, budget(1, 0));
-    pool.group("a").unwrap().ready().await.unwrap();
-    assert_eq!(workers.count(), 1);
-    assert_eq!(server.connections(), 0);
-    pool.close();
 }

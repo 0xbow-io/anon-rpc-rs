@@ -1,5 +1,6 @@
 package anonrpc
 
+import anonrpc.generated.ErrorCode
 import anonrpc.generated.Native
 import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Call
@@ -75,6 +76,11 @@ private fun intercept(
         if (streamed) upload(body!!, started.requestBody)
         val response = AnonRpcResponse.parse(waitFor(started.operation), worker)
         cancels[call] = { Native.bodyCancel(response.body.handle) }
+        // A cancel that landed as the head arrived fails the call.
+        if (call.isCanceled()) {
+            response.close()
+            throw AnonRpcException(ErrorCode.CANCELLED, "operation cancelled")
+        }
         return response(request, response) { cancels.remove(call) }
     } catch (error: Throwable) {
         cancels.remove(call)

@@ -23,7 +23,10 @@ const out = await build({
     resolveDir: HERE,
     loader: "ts",
   },
-  alias: { "@0xbow/anon-rpc-rs-browser-harness": resolve(HERE, "fake-browser-harness.mjs") },
+  alias: {
+    "@0xbow/anon-rpc-rs-browser-harness/request": resolve(HERE, "../../browser-harness/src/host/request.ts"),
+    "@0xbow/anon-rpc-rs-browser-harness": resolve(HERE, "fake-browser-harness.mjs"),
+  },
   bundle: true,
   format: "esm",
   platform: "neutral",
@@ -83,7 +86,7 @@ const provider = { request: async () => "0x" };
 
 async function offscreenWorker() {
   const before = ports.length;
-  const w = new OffscreenWorker({ address: "0x00", preExisting: { rpcProvider: provider }, offscreenUrl: false });
+  const w = new OffscreenWorker({ address: "0x" + "00".repeat(20), preExisting: { rpcProvider: provider }, offscreenUrl: false });
   for (let i = 0; ports.length === before && i < 200; i++) await new Promise((r) => setTimeout(r, 5));
   return { w, port: ports[ports.length - 1] };
 }
@@ -93,7 +96,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
 /* --- the findings ---------------------------------------------------------- */
 
 test("Firefox mode copies forwarded options when fetch is called (§9.1)", async () => {
-  const w = new PageWorker({ address: "0x00", preExisting: { rpcProvider: provider } });
+  const w = new PageWorker({ address: "0x" + "00".repeat(20), preExisting: { rpcProvider: provider } });
   for (const whenReady of [false, true]) {
     if (whenReady) await w.ready;
     calls.length = 0;
@@ -106,7 +109,7 @@ test("Firefox mode copies forwarded options when fetch is called (§9.1)", async
 });
 
 test("Firefox mode rejects a non-plain option immediately, without reaching the harness", async () => {
-  const w = new PageWorker({ address: "0x00", preExisting: { rpcProvider: provider } });
+  const w = new PageWorker({ address: "0x" + "00".repeat(20), preExisting: { rpcProvider: provider } });
   calls.length = 0;
   await assert.rejects(w.fetch("https://rpc.test/", { anonOptions: { isolationKey: 1n } }), TypeError);
   assert.equal(calls.length, 0);

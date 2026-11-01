@@ -40,7 +40,7 @@ export interface Spec extends TurboModule {
   /** Register the pool's group that `PoolGroup` JSON names as worker `workerId`. */
   poolGroup(poolId: number, workerId: number, groupJson: string): string | null;
   closePool(poolId: number): string | null;
-  ready(workerId: number): Promise<void>;
+  ready(workerId: number, callId: number): Promise<void>;
   /**
    * Sends `BufferedRequest` JSON, `{"head", "body"}` with the body as base64,
    * which the library validates and decodes. Resolves with `BufferedResponse`

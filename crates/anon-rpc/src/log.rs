@@ -68,6 +68,13 @@ impl LogEntry {
         }
     }
 
+    pub(crate) fn warn(message: impl Into<String>) -> Self {
+        Self {
+            level: LogLevel::Warn,
+            args: vec![LogArg::String(message.into())],
+        }
+    }
+
     pub(crate) fn error(message: impl Into<String>) -> Self {
         Self {
             level: LogLevel::Error,

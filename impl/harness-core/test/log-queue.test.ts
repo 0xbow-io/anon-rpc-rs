@@ -52,9 +52,11 @@ test("aborted take is withdrawn without consuming an entry (§13.1)", async () =
   assert.equal(await q.take(), "survivor");
 });
 
-test("pre-aborted signal rejects immediately", async () => {
+test("pre-aborted signal rejects immediately, without consuming an entry (§13.1)", async () => {
   const q = new LogQueue<string>(10);
+  q.push("kept");
   await assert.rejects(q.take(AbortSignal.abort()), (e: Error) => e.name === "AbortError");
+  assert.equal(await q.take(), "kept");
 });
 
 test("entries retained at close stay readable, then take rejects (§13.1)", async () => {

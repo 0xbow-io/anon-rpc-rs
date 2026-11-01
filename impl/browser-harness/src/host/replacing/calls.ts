@@ -2,7 +2,7 @@
 // following its abort, naming its host, tracking its body, and the errors and
 // option checks the crate's pools also apply.
 
-import { MODELED_INIT_KEYS, RpcError, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
+import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
 
 // `response`, calling `done` once its body has been read, has failed, or was
 // cancelled, or at once when it has none: closing a worker would end a body
@@ -59,27 +59,6 @@ export function closedError(): RpcError {
   return new RpcError({ name: "Error", message: "worker closed", code: "closed" });
 }
 
-// The value, or the signal's reason as soon as it aborts, as AnonRpcWorker.fetch
-// rejects: a call stops waiting for a worker or a response that other calls
-// share. An AbortError stands in where the platform gives no reason (React
-// Native's AbortController).
-export function untilAborted<T>(value: Promise<T>, signal?: AbortSignal | null): Promise<T> {
-  if (!signal) return value;
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason === undefined ? abortError() : signal.reason);
-    signal.addEventListener("abort", onAbort);
-    // Settling after an abort is a no-op, and handles a rejection nothing else awaits.
-    value.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-    if (signal.aborted) onAbort();
-  });
-}
-
-function abortError(): Error {
-  const error = new Error("The operation was aborted.");
-  error.name = "AbortError";
-  return error;
-}
-
 // The authority of an absolute URL, without its userinfo: what calls to one
 // endpoint share; the whole URL when it has none, as the crate's host_of
 // takes it. Parsed by hand, since React Native's URL lacks `host`.
@@ -90,16 +69,10 @@ export function hostOf(input: RequestInfo | URL): string {
   return authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
 }
 
-/**
- * `init` as it is now: the members §9.1 models as they are, and §9.4 copies of
- * its forwarded entries, so a call held until its worker is ready is the call
- * the host made. A forwarded entry that is not plain throws a TypeError.
- */
-export function initNow(init: RequestInit): RequestInit {
-  const now: Record<string, unknown> = { ...copyForwardedEntries(init) };
-  for (const key of MODELED_INIT_KEYS) {
-    const value = (init as Record<string, unknown>)[key];
-    if (value !== undefined) now[key] = value;
-  }
-  return now as RequestInit;
+// The route a call goes over, for route health: its `anonOptions.isolationKey`
+// (§9.3) when that is a string, as the crate's route_of takes it, and the
+// route of calls without a key otherwise. The worker judges the key.
+export function isolationKeyOf(init: RequestInit | undefined): string | undefined {
+  const key = (init as { anonOptions?: { isolationKey?: unknown } } | undefined)?.anonOptions?.isolationKey;
+  return typeof key === "string" ? key : undefined;
 }

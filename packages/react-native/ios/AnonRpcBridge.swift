@@ -6,23 +6,27 @@ import Foundation
 @objc(AnonRpcBridge)
 public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     public typealias Resolve = (Any?) -> Void
-    /// Rejects with a code: the error's code, or the worker's own code.
-    public typealias Reject = (String, String) -> Void
+    /// Rejects with a code: the error's code, or the worker's own code; and
+    /// an error whose `userInfo` holds the failure's details (§8), when it
+    /// has any, as JSON under `details`.
+    public typealias Reject = (String, String, NSError?) -> Void
 
     /// Emits a provider request to JavaScript.
     @objc public var emitProviderRequest: ((NSDictionary) -> Void)?
 
     private let lock = NSLock()
     private var workers: [Int: AnonRpcWorker] = [:]
-    /// Workers JavaScript has closed, kept until their retained log entries
-    /// have been read.
-    private var closedWorkers: Set<Int> = []
+    /// Workers with a log, which stay after JavaScript closes them until their
+    /// retained entries have been read; any other worker leaves when it closes.
+    private var logged: Set<Int> = []
     private var pools: [Int: WorkerPool] = [:]
     private var calls: [Int: Task<Void, Never>] = [:]
     /// Provider requests awaiting JavaScript's `ProviderResponse` JSON, with
     /// the worker each belongs to.
     private var providerRequests: [Int: (workerId: Int, continuation: CheckedContinuation<Data, Never>)] = [:]
     private var nextRequest = 1
+    /// Whether JavaScript has gone, after which no provider request waits for it.
+    private var invalidated = false
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -39,18 +43,31 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     private static func fail(_ error: any Error, _ reject: Reject) {
         if let error = error as? AnonRpcError {
-            reject(error.workerCode ?? error.code.rawValue, error.message)
+            let code = error.workerCode ?? error.code.rawValue
+            let details = Self.details(error).flatMap { try? $0.wire() }.map { String(decoding: $0, as: UTF8.self) }
+            reject(code, error.message, details.map {
+                NSError(domain: "AnonRpc", code: 0, userInfo: ["details": $0])
+            })
         } else if error is CancellationError {
-            reject(ErrorCode.cancelled.rawValue, "operation cancelled")
+            reject(ErrorCode.cancelled.rawValue, "operation cancelled", nil)
         } else {
-            reject(ErrorCode.internalError.rawValue, "\(error)")
+            reject(ErrorCode.internalError.rawValue, "\(error)", nil)
         }
+    }
+
+    /// The details of `error` as a plain object, or `nil` without any.
+    private static func details(_ error: AnonRpcError) -> AnonRpcValue? {
+        guard !error.details.isEmpty else { return nil }
+        return .map(error.details.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) })
     }
 
     /// `error` as `Failure` JSON, which a synchronous call returns.
     private static func failure(_ error: any Error) -> String {
         let failure = if let error = error as? AnonRpcError {
-            Failure(code: error.code.rawValue, message: error.message, workerCode: error.workerCode)
+            Failure(
+                code: error.code.rawValue, message: error.message, workerCode: error.workerCode,
+                details: details(error)
+            )
         } else {
             Failure(code: ErrorCode.internalError.rawValue, message: "\(error)")
         }
@@ -58,10 +75,13 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     /// Register the worker `make` returns as `id`: `nil`, or its failure.
-    private func create(_ id: Int, _ make: () throws -> AnonRpcWorker) -> String? {
+    private func create(_ id: Int, logged: Bool = false, _ make: () throws -> AnonRpcWorker) -> String? {
         do {
             let worker = try make()
-            locked { workers[id] = worker }
+            locked {
+                workers[id] = worker
+                if logged { self.logged.insert(id) }
+            }
             return nil
         } catch {
             return Self.failure(error)
@@ -71,24 +91,26 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Run `body` as the call numbered `callId`, which `cancel` cancels.
     private func call(_ callId: Int, _ resolve: @escaping Resolve, _ reject: @escaping Reject,
                       _ body: @escaping @Sendable () async throws -> Any?) {
-        let task = Task {
-            do {
-                let result = try await body()
-                resolve(result)
-            } catch {
-                Self.fail(error, reject)
+        // Registered before the task can finish, which removes it.
+        locked {
+            calls[callId] = Task {
+                do {
+                    let result = try await body()
+                    resolve(result)
+                } catch {
+                    Self.fail(error, reject)
+                }
+                _ = self.locked { self.calls.removeValue(forKey: callId) }
             }
-            _ = self.locked { self.calls.removeValue(forKey: callId) }
         }
-        locked { calls[callId] = task }
     }
 
     @objc public func createTor(_ id: Int, initJson: String) -> String? {
-        create(id) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
+        create(id, logged: true) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
     }
 
     @objc public func createFromAddress(_ id: Int, initJson: String) -> String? {
-        create(id) {
+        create(id, logged: true) {
             try AnonRpcWorker(
                 wire: SpecifierInit(wire: Data(initJson.utf8)),
                 rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
@@ -96,7 +118,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func createFromBundle(_ id: Int, bundleBase64: String, settingsJson: String) -> String? {
-        create(id) {
+        create(id, logged: true) {
             try AnonRpcWorker(
                 wire: WorkerSettings(wire: Data(settingsJson.utf8)), bundle: try Self.bundle(bundleBase64))
         }
@@ -137,10 +159,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         return nil
     }
 
-    @objc public func ready(_ id: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
+    @objc public func ready(_ id: Int, callId: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
         do {
             let worker = try worker(id)
-            call(-id, resolve, reject) {
+            call(callId, resolve, reject) {
                 try await worker.ready()
                 return nil
             }
@@ -172,7 +194,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
                 } catch let error as AnonRpcError where error.code == .closed {
                     // A closed worker's log is drained: forget the worker.
                     self.locked {
-                        if self.closedWorkers.remove(id) != nil { self.workers.removeValue(forKey: id) }
+                        if self.logged.remove(id) != nil { self.workers.removeValue(forKey: id) }
                     }
                     throw error
                 }
@@ -187,11 +209,7 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     }
 
     @objc public func close(_ id: Int) -> String? {
-        locked { () -> AnonRpcWorker? in
-            guard let worker = workers[id] else { return nil }
-            closedWorkers.insert(id)
-            return worker
-        }?.close()
+        locked { logged.contains(id) ? workers[id] : workers.removeValue(forKey: id) }?.close()
         answerProviderRequests(of: id)
         return nil
     }
@@ -199,9 +217,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Close every worker and pool, as when JavaScript reloads.
     @objc public func invalidate() {
         let (closing, closingPools) = locked {
+            invalidated = true
             defer {
                 workers.removeAll()
-                closedWorkers.removeAll()
+                logged.removeAll()
                 pools.removeAll()
             }
             return (Array(workers.values), Array(pools.values))
@@ -230,10 +249,15 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// Ask JavaScript, and wait for its `ProviderResponse` JSON.
     fileprivate func request(workerId: Int, method: String, params: Data) async -> Data {
         await withCheckedContinuation { continuation in
-            let requestId = locked {
+            let requestId: Int? = locked {
+                if invalidated { return nil }
                 defer { nextRequest += 1 }
                 providerRequests[nextRequest] = (workerId, continuation)
                 return nextRequest
+            }
+            guard let requestId else {
+                continuation.resume(returning: Self.closedResponse)
+                return
             }
             guard let emit = emitProviderRequest else {
                 _ = locked { providerRequests.removeValue(forKey: requestId) }

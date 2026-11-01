@@ -12,7 +12,7 @@ use anon_rpc::{
     AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, ReplacingOptions, RpcProvider as _,
     WorkerPool, WorkerPoolOptions,
 };
-use anon_rpc_wire::{Starter, WorkerStart};
+use anon_rpc_wire::{Starter, WorkerStart, host};
 use http_body_util::BodyExt as _;
 
 use crate::{
@@ -220,6 +220,10 @@ fn pool_init(
 /// The starter `start` describes, and for a specifier start the provider
 /// that every worker it starts reads through.
 fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Provider>>), Failure> {
+    #[cfg(target_os = "ios")]
+    for dir in start.data_dirs() {
+        crate::exclude_from_backup(&dir)?;
+    }
     let (provider, bridge) = if start.reads_specifier() {
         let (provider, bridge) = provider::provider();
         (Some(provider), Some(bridge))

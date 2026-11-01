@@ -10,9 +10,24 @@ export class RpcError extends Error {
   }
 }
 
-/** The `RpcError` of a wire failure: its worker's code when it has one. */
+/** The properties details never set, since the error has them (§8). */
+const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set(["name", "message", "code", "stack"]);
+
+/**
+ * The `RpcError` of a wire failure: its worker's code when it has one,
+ * and its details (§8), such as `torKind`, as own properties.
+ */
 export function failureError(failure: Failure): RpcError {
-  return new RpcError({ name: "RpcError", message: failure.message, code: failure.worker_code ?? failure.code });
+  const error = new RpcError({ name: "RpcError", message: failure.message, code: failure.worker_code ?? failure.code });
+  const { details } = failure;
+  if (details === null || typeof details !== "object" || Array.isArray(details) || details instanceof ArrayBuffer || ArrayBuffer.isView(details)) {
+    return error;
+  }
+  for (const [key, value] of Object.entries(details)) {
+    if (RESERVED_DETAIL_KEYS.has(key)) continue;
+    Object.defineProperty(error, key, { value, writable: true, enumerable: true, configurable: true });
+  }
+  return error;
 }
 
 /** An `unsupported` failure. */
@@ -21,7 +36,7 @@ export function unsupported(message: string): RpcError {
 }
 
 /** The Fetch standard's null body statuses: a response with one of them has no body. */
-export const NULL_BODY_STATUSES: readonly number[] = [101, 103, 204, 205, 304];
+export const NULL_BODY_STATUSES: readonly number[] = [204, 205, 304];
 
 /** The redirect mode of a request, as in the Fetch standard. */
 export type Redirect = "follow" | "manual" | "error";
@@ -193,8 +208,8 @@ export type TorInit = {
    */
   cache_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
@@ -234,8 +249,8 @@ export type WorkerSettings = {
    */
   storage_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
@@ -288,8 +303,8 @@ export type SpecifierInit = {
    */
   storage_dir?: string;
   /**
-   * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-   * when absent.
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
    */
   data_root?: string;
   /**
@@ -719,15 +734,18 @@ export type Failure = {
   message: string;
   /** The code an embedded worker failed with, intact, when it gave one. */
   worker_code?: string;
+  /** The failure's other properties (§8), a plain object, such as `torKind`, when it has any. */
+  details?: AnonRpcValue;
 };
 
 export function decodeFailure(json: unknown): Failure {
-  const o = object(json, "Failure", ["code", "message", "worker_code"]);
+  const o = object(json, "Failure", ["code", "message", "worker_code", "details"]);
   const value: Failure = {
     code: string(required(o, "code", "Failure"), "Failure"),
     message: string(required(o, "message", "Failure"), "Failure"),
   };
   if (o.worker_code != null) value.worker_code = string(o.worker_code, "Failure");
+  if (o.details != null) value.details = decodeAnonRpcValue(o.details);
   return value;
 }
 
@@ -736,6 +754,7 @@ export function encodeFailure(value: Failure): unknown {
   o.code = string(value.code, "Failure");
   o.message = string(value.message, "Failure");
   if (value.worker_code !== undefined) o.worker_code = string(value.worker_code, "Failure");
+  if (value.details !== undefined) o.details = encodeAnonRpcValue(value.details);
   return o;
 }
 

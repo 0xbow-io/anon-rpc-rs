@@ -640,6 +640,12 @@ pub const CATALOG: &[Def] = &[
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
+            Field {
+                name: "details",
+                doc: "The failure's other properties (§8), a plain object, such as `torKind`, when it has any.",
+                ty: Ty::Named("AnonRpcValue"),
+                presence: Presence::Optional,
+            },
         ],
     }),
 ];
@@ -660,7 +666,7 @@ const STORAGE_DIR: Field = Field {
 
 const DATA_ROOT: Field = Field {
     name: "data_root",
-    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's data directory when absent.",
+    doc: "The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.",
     ty: Ty::String,
     presence: Presence::Optional,
 };
@@ -735,9 +741,9 @@ const PARAMS: Field = Field {
     presence: Presence::Required,
 };
 
-/// The Fetch standard's null body statuses: a response with one of them
-/// has no body.
-pub const NULL_BODY_STATUSES: &[u16] = &[101, 103, 204, 205, 304];
+/// The Fetch standard's null body statuses from 200 on, the least status a
+/// response can have: a response with one of them has no body.
+pub const NULL_BODY_STATUSES: &[u16] = &[204, 205, 304];
 
 /// The named type `name`.
 pub fn def(name: &str) -> Option<&'static Def> {

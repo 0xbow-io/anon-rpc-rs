@@ -52,45 +52,11 @@
 
   /* --- §9.4 plain values ------------------------------------------------- */
 
-  // The inverse of harness-core's encodePlain (its plain-value.ts defines the
-  // format; a change there is a change here, and in calls.rs `plain_json`):
-  // forwarded fetch-init entries arrive tagged, because JSON alone would lose
-  // undefined, NaN, ±Infinity, -0 and bytes. Keys are defined, not assigned,
-  // so a "__proto__" key stays an own property.
-  function decodePlain(w) {
-    if (!Array.isArray(w)) return w;
-    switch (w[0]) {
-      case "u":
-        return undefined;
-      case "n":
-        return Number(w[1]); // "-0" parses to -0
-      case "b":
-        return fromHex(w[1]);
-      case "ab":
-        return fromHex(w[1]).buffer;
-      case "a":
-        return w.slice(1).map(decodePlain);
-      case "o": {
-        const out = {};
-        for (let i = 1; i < w.length; i += 2) {
-          Object.defineProperty(out, w[i], {
-            value: decodePlain(w[i + 1]),
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          });
-        }
-        return out;
-      }
-    }
-    throw new TypeError("malformed plain value from host");
-  }
-
-  function fromHex(hex) {
-    const out = new Uint8Array(hex.length >> 1);
-    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-    return out;
-  }
+  // `plain`, from 05-plain.g.js: harness-core's own encodePlain, decodePlain
+  // and detailsOf, so the guest and every JavaScript harness share one
+  // implementation. Forwarded fetch-init entries arrive tagged, because JSON
+  // alone would lose undefined, NaN, ±Infinity, -0 and bytes, and a failed
+  // call's details (§8) leave the same way.
 
   /* --- errors ------------------------------------------------------------ */
 
@@ -122,8 +88,8 @@
 
   async function ask(method, args, bytes) {
     const raw = await request(method, JSON.stringify(args === undefined ? null : args), bytes || null);
-    // [json, bytes] — the host always answers with both slots, either may be null.
-    const value = raw[0] === null ? undefined : JSON.parse(raw[0]);
+    // [json, bytes], either of which may be absent.
+    const value = raw[0] === undefined ? undefined : JSON.parse(raw[0]);
     if (value && value.__error) throw reviveError(value.__error);
     return { value, bytes: raw[1] ? new Uint8Array(raw[1]) : undefined };
   }

@@ -7,9 +7,11 @@ mod contract;
 mod copies;
 mod error_code;
 mod ffi;
+mod ffigen;
 mod fixtures;
 mod jni;
 mod notices;
+mod tor_kinds;
 mod version;
 mod wire;
 
@@ -42,11 +44,12 @@ fn main() -> ExitCode {
 /// Every generated file and its contents.
 fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
-    let bindings = ffi::dart_bindings(&header)?;
+    let bindings = ffigen::bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
     let typescript_wire = wire::typescript::render();
     copies::check_error_codes(root)?;
     copies::check_modeled_keys(root)?;
+    copies::check_reserved_keys(root)?;
     let mut outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
@@ -89,6 +92,27 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::typescript(),
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
+        (
+            "packages/swift/Sources/AnonRpc/Generated/TorKinds.swift",
+            tor_kinds::swift(),
+        ),
+        (
+            "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/TorKinds.kt",
+            tor_kinds::kotlin(),
+        ),
+        (
+            "packages/flutter/lib/src/tor_kinds.g.dart",
+            tor_kinds::dart(),
+        ),
+        ("packages/node/src/tor-kinds.g.ts", tor_kinds::typescript()),
+        (
+            "packages/react-native/src/tor-kinds.g.ts",
+            tor_kinds::typescript(),
+        ),
+        (
+            "impl/harness-core/src/tor-kinds.g.ts",
+            tor_kinds::typescript(),
+        ),
     ];
     for (path, source) in copies::COPIES {
         outputs.push((path, copies::copy(root, path, source)?));
@@ -99,6 +123,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     }
     outputs.push((fixtures::MANIFEST, fixtures::manifest(root, &built)?));
     outputs.extend(built);
+    outputs.push((fixtures::PRELUDE_PLAIN, fixtures::prelude_plain(root)?));
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
@@ -141,7 +166,7 @@ fn generate(check: bool) -> Result<bool, String> {
         .parent()
         .expect("xtask lives in the repository root")
         .to_path_buf();
-    let mut current = true;
+    let (mut current, mut wrote) = (true, false);
     for (path, contents) in outputs(&root)? {
         let file = root.join(path);
         if fs::read(&file).ok().as_deref() == Some(contents.as_bytes()) {
@@ -156,7 +181,13 @@ fn generate(check: bool) -> Result<bool, String> {
         } else {
             write(&file, &contents)?;
             println!("wrote {path}");
+            wrote = true;
         }
+    }
+    // A copy can be the source of a bundle built in the same pass, so a pass
+    // that wrote anything is followed by another.
+    if wrote {
+        return generate(check);
     }
     Ok(current)
 }

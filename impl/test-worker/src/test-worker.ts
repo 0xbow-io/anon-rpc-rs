@@ -8,10 +8,11 @@
 // at runtime — it is bundled to a standalone IIFE whose bytes are hashed (§4).
 //
 // Behaviour:
-//   - `kps+echo://<ip>:<port>:<certhash>` URLs are routed over a real KPS stream
-//     (proving the bridged transport): the request body is written, the echoed
-//     bytes are read back, and returned as the response.
-//   - every other URL is fulfilled by a plain `fetch` passthrough — the single
+//   - a call with an `x-kps-addr: <ip>:<port>:<certhash>` header is routed over
+//     a real KPS stream (proving the bridged transport): the request body is
+//     written, the echoed bytes are read back, and returned as the response.
+//     A KPS address is a header, not the URL: its two colons make no URL.
+//   - every other call is fulfilled by a plain `fetch` passthrough — the single
 //     seam a production anon-client would replace with anonymized routing.
 //   - a call counter persisted via the §11 storage capability (backed by the
 //     harness, scoped to this worker's specifier address) is returned on every
@@ -27,8 +28,6 @@ import type {
 } from "./spec-types.js";
 
 declare const anonRpcWorker: AnonRpcWorkerApi;
-
-const KPS_ECHO_PREFIX = "kps+echo://";
 
 (async () => {
   const { log } = anonRpcWorker;
@@ -82,9 +81,8 @@ async function bumpCallCount(): Promise<number> {
 }
 
 async function handleFetch(url: string, init?: AnonRequestInit): Promise<AnonFetchResponse> {
-  if (url.startsWith(KPS_ECHO_PREFIX)) {
-    return kpsEcho(url.slice(KPS_ECHO_PREFIX.length), init);
-  }
+  const kpsAddr = init?.headers?.find(([k]) => k.toLowerCase() === "x-kps-addr")?.[1];
+  if (kpsAddr) return kpsEcho(kpsAddr, init);
   return passthrough(url, init);
 }
 

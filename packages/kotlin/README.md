@@ -15,8 +15,8 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading the library with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the library and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-alpha.8 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-alpha.8.zip'
-unzip vendor/anon-rpc-rs-android-maven-0.4.0-alpha.8.zip -d vendor
+gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-beta.1.zip'
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.1.zip -d vendor
 ```
 
 Add the directory to your build's repositories:
@@ -27,7 +27,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-alpha.8") }
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-beta.1") }
     }
 }
 ```
@@ -37,7 +37,7 @@ Then depend on the library:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs:0.4.0-alpha.8")
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-beta.1")
 }
 ```
 
@@ -102,7 +102,7 @@ The address in this example is the passthrough worker, which fulfills calls with
 
 `fetch` returns when the response headers arrive. The body is read once, as a `Flow<ByteArray>` with `asFlow()` or whole with `bytes()`; closing it before its end cancels the transfer. Canceling the calling coroutine cancels the fetch. `response.url` is the final URL after redirects. `https` URLs are verified inside your process against the Mozilla roots, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
-A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>`, which is sent as it is produced. A redirect other than 303 cannot resend a flow and fails with `unsupported`. To change the default redirect mode, `Redirect.FOLLOW`, pass `Redirect.MANUAL` or `Redirect.ERROR`. `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, and calls with different keys never share a circuit or a connection.
+A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>`, which is sent as it is produced. A redirect other than 303 cannot resend a flow and fails with `unsupported`. To change the default redirect mode, `Redirect.FOLLOW`, pass `Redirect.MANUAL` or `Redirect.ERROR`. `AnonRpcRequest.fields` are forwarded entries (SPEC §9.1), which an embedded worker receives as members of its `requestInit`. A `tor` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
 ## Embedded workers
 
@@ -114,7 +114,7 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 - The `fetch` that the worker calls refuses loopback and private networks unless `allowPrivateNetworks` is set.
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
-- A failure the worker reports keeps its code in `AnonRpcException.workerCode`. Log arguments and messages that a worker writes can contain request content.
+- A failure the worker reports keeps its code in `AnonRpcException.workerCode`. The exception also carries the failure's details (SPEC §8) in `AnonRpcException.details`, plain values keyed by name, such as `torKind` from a Tor worker. Log arguments and messages that a worker writes can contain request content.
 
 ## OkHttp
 
@@ -122,17 +122,12 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 
 ## Replacing workers and pools
 
-A worker keeps the route it picks when it starts, and a route can stop carrying calls without the worker failing. Two types start workers and replace them:
+A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
 - `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` describes (`Tor`, `Specifier`, or `Bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers, spare, idleCloseMillis, callTimeoutMillis, readyTimeoutMillis)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
-A worker is replaced at a failed or timed-out call when both of the following hold:
-
-- The worker has had at least one failed or timed-out call since it started, if it has never answered, or at least two since its last answer, if it has.
-- Either no call to another host is still waiting, or the call timed out with no call to any host answering meanwhile.
-
-Both types run in the Rust crate, by the rule of the specification's §5.1 and §5.2, and their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
 ## Errors, logs, and directories
 

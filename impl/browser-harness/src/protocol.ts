@@ -18,7 +18,12 @@ type Wire =
 
 export type RpcResult = { value: unknown; transfer?: Transferable[] };
 
-export type CallOptions = { transfer?: Transferable[]; signal?: AbortSignal };
+export type CallOptions = {
+  transfer?: Transferable[];
+  signal?: AbortSignal;
+  /** Takes the value of a call the peer answered after `signal` aborted it. */
+  onLate?: (value: unknown) => void;
+};
 
 export type Handler = (
   args: any,
@@ -36,6 +41,8 @@ export class PortRpc {
   >();
   #handlers = new Map<string, Handler>();
   #events = new Map<string, EventHandler>();
+  // What takes a late answer to each aborted call that wants one.
+  #late = new Map<number, (value: unknown) => void>();
   // AbortControllers for in-flight inbound requests, keyed by caller-side id.
   #inbound = new Map<number, AbortController>();
 
@@ -76,6 +83,7 @@ export class PortRpc {
         // is exactly what abort is for). A late "res" is then ignored.
         const onAbort = () => {
           if (!this.#pending.delete(id)) return;
+          if (opts.onLate) this.#late.set(id, opts.onLate);
           this.#post({ t: "abort", id });
           reject(abortError());
         };
@@ -107,7 +115,13 @@ export class PortRpc {
       }
       case "res": {
         const p = this.#pending.get(msg.id);
-        if (!p) return; // late response for an aborted call
+        if (!p) {
+          // A late response for an aborted call.
+          const late = this.#late.get(msg.id);
+          this.#late.delete(msg.id);
+          if (msg.ok) late?.(msg.value);
+          return;
+        }
         this.#pending.delete(msg.id);
         p.cleanup?.();
         if (msg.ok) p.resolve(msg.value);

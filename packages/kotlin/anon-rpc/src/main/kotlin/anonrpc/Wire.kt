@@ -289,8 +289,8 @@ data class TorInit(
      */
     val cacheDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**
@@ -338,8 +338,8 @@ data class WorkerSettings(
      */
     val storageDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**
@@ -401,8 +401,8 @@ data class SpecifierInit(
      */
     val storageDir: String? = null,
     /**
-     * The app's data directory, which anon-rpc keeps its files under; the platform's data directory
-     * when absent.
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
      */
     val dataRoot: String? = null,
     /**
@@ -948,17 +948,20 @@ data class Failure(
     val message: String,
     /** The code an embedded worker failed with, intact, when it gave one. */
     val workerCode: String? = null,
+    /** The failure's other properties (§8), a plain object, such as `torKind`, when it has any. */
+    val details: AnonRpcValue? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun Failure.Companion.fromJson(json: Any?): Failure {
-    val o = Wire.obj(json, "Failure", setOf("code", "message", "worker_code"))
+    val o = Wire.obj(json, "Failure", setOf("code", "message", "worker_code", "details"))
     return Failure(
         code = Wire.string(Wire.required(o, "code", "Failure"), "Failure"),
         message = Wire.string(Wire.required(o, "message", "Failure"), "Failure"),
         workerCode = Wire.present(o, "worker_code")?.let { Wire.string(it, "Failure") },
+        details = Wire.present(o, "details")?.let { AnonRpcValue.fromJson(it) },
     )
 }
 
@@ -967,6 +970,7 @@ fun Failure.toJson(): JSONObject = JSONObject().also { o ->
     o.put("code", code)
     o.put("message", message)
     workerCode?.let { o.put("worker_code", it) }
+    details?.let { o.put("details", it.toJson()) }
 }
 
 @AnonRpcWireApi

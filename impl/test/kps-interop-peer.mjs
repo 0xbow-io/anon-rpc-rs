@@ -4,7 +4,7 @@
 // Takes a directory for the peers' certificates and keys, which its caller
 // owns. Prints one JSON line, {"echo", "bundle", "bundleHex"}, once both
 // listen, and serves until its stdin closes. QUIC is required, so this runs
-// where @infisical/quic has a native build (Linux), after `npm ci` in impl/.
+// where @infisical/quic has a native build (Linux), after `bun install` in impl/.
 
 import { join } from "node:path";
 import { startBundlePeer, startEchoPeer } from "./kps-peer.mjs";

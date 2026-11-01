@@ -5,6 +5,63 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-beta.1 (2026-10-30)
+
+- **The tor-js worker acts on `anonOptions.isolationKey`** (spec §9.3). The
+  tor-js specifier now pins tor-js 0.4.4, which gives each key its own
+  circuits and TLS session cache, so calls under different keys share
+  neither. An empty key, or one over 256 bytes, fails the call. One tor-js
+  worker can carry several identities, where each needed a worker or
+  `WorkerPool` group of its own.
+- **Changed: route health is judged per isolation key** (spec §5.1), as in
+  the native packages, and a Tor exit failure under a key counts for
+  nothing toward it, so the worker stays while the host moves the call to
+  a new key. Without a key it counts as a failure.
+- **Changed: two workers on one storage namespace no longer overwrite each
+  other's state.** The first of an origin's workers for an address, across
+  tabs and pool members, holds the Web Lock `anon-rpc-storage:<lowercase
+  address>` and writes IndexedDB until it closes; any other keeps its own
+  writes and deletions in memory over the stored values, as tor-js's
+  `addLocking` gives a contender. A page without Web Locks persists every
+  worker's writes, as before. Two tabs running tor-js each saved their
+  guards over the other's.
+- **Added: a failed call's details reach the host** (spec §8) as
+  properties of its `RpcError`, such as tor-js's `torKind`.
+  `isTorExitFailure` and `TOR_EXIT_FAILURE_KINDS` tell an exit failure,
+  where a new `isolationKey` gets a new circuit, from a refusal.
+- **Added: `knownWorker(id).isolatesByKey`** says whether a known worker
+  acts on `anonOptions.isolationKey`; tor-js does.
+- **Changed: every request is validated by the platform `Request`**, a
+  string or URL input as well as a `Request`. A forbidden method, a GET or
+  HEAD body (a stream included), an invalid `redirect` or URL rejects with
+  `TypeError` before the call reaches the worker; a method is
+  normalized, header names are lowercased, and a string body gets the
+  content type fetch gives it. Headers a page may not set still reach the
+  worker.
+- **Fixed: a malformed specifier address fails `ready` with
+  `unsupported`** before any provider request, as the native packages
+  refuse it. A specifier read that does not decode fails with
+  `protocol-error`, a boot whose every resolver fails with
+  `network-error`, and a KPS bundle exchange with `too-large`,
+  `protocol-error` or `network-error`; these had no code.
+- **Added: the `./request` export**, the request and response rules the
+  browser extension harness shares.
+- **Fixed: a used `Request` with a replacement stream body is sent.** It
+  was refused with `TypeError`.
+- **Fixed: `ReplacingWorker` removes its listener from the caller's
+  signal** once the response body ends.
+- **Fixed: a KPS stream or connection that closes before its open is
+  answered reports `closed`**, and one the worker stopped waiting for as
+  it opened is closed. Both were left open until the worker closed.
+- **Fixed: a streamed response to a call the host aborted is cancelled.**
+  Its source stayed open.
+- **Fixed: `storage.set` refuses a value that is not a `Uint8Array`**, as
+  the native packages do.
+- **Fixed: KPS dial, transfer and decode failures carry `network-error`
+  or `protocol-error`**, as the crate's do.
+- **Changed: `SpecifierChainError` and `WorkerHashMismatchError` are
+  `RpcError`s.**
+
 ## 0.4.0-alpha.8 (2026-10-26)
 
 No changes to this package. It is released at the workspace version.
