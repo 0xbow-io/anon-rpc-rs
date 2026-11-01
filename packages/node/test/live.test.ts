@@ -22,13 +22,29 @@ const publicNode: RpcProvider = {
   },
 };
 
+/**
+ * Fetch `url`. After a network failure, such as an exit ending the stream,
+ * it tries again under a new isolation key, on a new circuit, as a host
+ * does: up to three attempts.
+ */
+async function fetchOverTor(worker: AnonRpcWorker, url: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await worker.fetch(url, attempt === 1 ? {} : { anonOptions: { isolationKey: `attempt-${attempt}` } });
+    } catch (error) {
+      if (attempt === 3 || (error as { code?: string }).code !== "network-error") throw error;
+      console.error(`attempt ${attempt}: ${(error as Error).message}`);
+    }
+  }
+}
+
 suite("live", { skip: process.env.ANON_RPC_LIVE !== "1" }, () => {
   test("the Tor constructor answers IsTor", async () => {
     const dir = temporaryDir();
     const worker = AnonRpcWorker.tor({ stateDir: join(dir, "state"), cacheDir: join(dir, "cache") });
     try {
       await within(worker.ready, 300_000, "Tor did not bootstrap within five minutes");
-      const response = await worker.fetch(check);
+      const response = await fetchOverTor(worker, check);
       assert.equal(response.status, 200);
       assert.equal(response.url, check);
       assert.equal(((await response.json()) as { IsTor: boolean }).IsTor, true);

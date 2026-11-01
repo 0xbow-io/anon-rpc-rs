@@ -5,9 +5,9 @@
 use std::time::Instant;
 use std::{sync::Arc, time::Duration};
 
-#[cfg(feature = "tor")]
-use anon_rpc::TorConfig;
 use anon_rpc::{AnonRpcWorker, Body, HttpRpcProvider, WorkerInit};
+#[cfg(feature = "tor")]
+use anon_rpc::{ErrorCode, RequestFields, TorConfig, Value};
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 #[cfg(feature = "tor")]
@@ -45,10 +45,29 @@ async fn ready(worker: &AnonRpcWorker) {
     panic!("bootstrap failed: {outcome:?}\n{}", tail.join("\n"));
 }
 
+/// GET `url`. After a network failure, such as an exit ending the stream,
+/// it tries again under a new isolation key, on a new circuit, as a host
+/// does: up to three attempts.
 #[cfg(feature = "tor")]
 async fn get(worker: &AnonRpcWorker, url: &str) -> (StatusCode, String) {
-    let request = Request::get(url).body(Body::empty()).unwrap();
-    let response = worker.fetch(request).await.unwrap();
+    let mut attempt = 1;
+    let response = loop {
+        let mut request = Request::get(url).body(Body::empty()).unwrap();
+        if attempt > 1 {
+            let key = Value::String(format!("attempt-{attempt}"));
+            request.extensions_mut().insert(RequestFields(vec![(
+                "anonOptions".into(),
+                Value::Map(vec![("isolationKey".into(), key)]),
+            )]));
+        }
+        match worker.fetch(request).await {
+            Err(error) if attempt < 3 && error.code() == ErrorCode::NetworkError => {
+                eprintln!("attempt {attempt}: {error}");
+                attempt += 1;
+            }
+            result => break result.unwrap(),
+        }
+    };
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&body).into_owned())
