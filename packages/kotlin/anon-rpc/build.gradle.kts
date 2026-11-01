@@ -184,4 +184,6 @@ val hostJni = tasks.register<Exec>("hostJni") {
 tasks.withType<Test>().configureEach {
     dependsOn(hostJni)
     systemProperty("java.library.path", hostJniDir.path)
+    // The libraries the tests load, so that a Rust change reruns them.
+    inputs.files(hostJniDir, fileTree(cargoTarget.resolve("debug")) { include("libanon_rpc_c_abi.*") })
 }
