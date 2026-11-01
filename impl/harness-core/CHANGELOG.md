@@ -4,7 +4,7 @@ Changes to this package by version. Specification changes are in the
 [specification changelog](../../CHANGELOG.md). Every first-party package
 shares the workspace version.
 
-## 0.4.0-beta.1 (2026-10-30)
+## 0.4.0-beta.1 (2026-11-01)
 
 - **Added: a failed call's details** (spec §8): `serializeError` carries
   an error's plain-valued properties, and `RpcError` sets them. The

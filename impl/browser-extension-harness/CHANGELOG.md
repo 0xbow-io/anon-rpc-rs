@@ -6,7 +6,7 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
-## 0.4.0-beta.1 (2026-10-30)
+## 0.4.0-beta.1 (2026-11-01)
 
 - **Fixed: failures reject with `RpcError`**, as in the browser harness: a
   failed call, a failed boot, `close()`, and a call the offscreen document

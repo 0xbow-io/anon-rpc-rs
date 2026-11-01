@@ -5,7 +5,7 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
-## 0.4.0-beta.1 (2026-10-30)
+## 0.4.0-beta.1 (2026-11-01)
 
 - **The tor-js worker acts on `anonOptions.isolationKey`** (spec §9.3). The
   tor-js specifier now pins tor-js 0.4.4, which gives each key its own

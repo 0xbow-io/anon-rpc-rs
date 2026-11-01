@@ -8,7 +8,7 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
-## 0.4.0-beta.1 (2026-10-30)
+## 0.4.0-beta.1 (2026-11-01)
 
 ### Every native package
 
