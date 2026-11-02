@@ -189,7 +189,7 @@ fn render(audit: &Audit) -> String {
         .iter()
         .filter(|f| !f.needs_action())
         .collect();
-    let mut out = String::from("## Dependency audit\n\n");
+    let mut out = String::from("## Locked packages\n\n");
     let count = action.len() + audit.stale.len();
     let _ = write!(
         out,
