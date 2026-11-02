@@ -137,7 +137,10 @@ jobs:
             title="$title ($severity)"
             severity_label="severity: $severity"
           fi
-          issue=$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')
+          # Anyone with triage access can label an issue, so only issues the
+          # Actions bot opened count.
+          issue=$(gh issue list --label "$label" --author 'github-actions[bot]' --state open \
+            --limit 1 --json number --jq '.[0].number // empty')
           previous="$RUNNER_TEMP/previous.json"
           if [ -n "$issue" ]; then
             gh issue view "$issue" --json body --jq .body > "$RUNNER_TEMP/previous.md"
