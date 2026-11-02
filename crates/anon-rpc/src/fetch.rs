@@ -163,6 +163,17 @@ impl Isolation {
     pub(crate) fn clear(&self) {
         self.keys.lock().expect("isolation lock").clear();
     }
+
+    /// The keys calls have been made under.
+    #[cfg(test)]
+    pub(crate) fn keys(&self) -> Vec<String> {
+        self.keys
+            .lock()
+            .expect("isolation lock")
+            .keys()
+            .cloned()
+            .collect()
+    }
 }
 
 /// `anonOptions.isolationKey` (§9.3) of a request to a Tor worker: a string

@@ -2,7 +2,10 @@
 //! route answers, fails or stops answering per host, as the test chooses.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -36,6 +39,7 @@ enum Answer {
     Hang,
 }
 
+/// How a stream to a port answers.
 type Route = Arc<dyn Fn(u16) -> Answer + Send + Sync>;
 
 /// A Tor client whose streams answer as `route` says for the port, once
@@ -378,27 +382,34 @@ async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_ans
     assert_eq!(workers.count(), 2);
 }
 
+/// A route that answers `answer` and counts the streams asked of it.
+fn counted(answer: Answer) -> (Route, Arc<AtomicUsize>) {
+    let streams = Arc::new(AtomicUsize::new(0));
+    let counter = streams.clone();
+    let route: Route = Arc::new(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        answer
+    });
+    (route, streams)
+}
+
 #[tokio::test]
-async fn a_keyed_exit_failure_keeps_a_fresh_worker_while_a_new_key_answers() {
+async fn a_keyed_exit_failure_reaches_the_host_at_its_first_attempt_and_retires_nothing() {
     let server = ok_server().await;
-    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let workers = Workers::new(vec![route(move |_| {
-        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            Answer::Fail
-        } else {
-            Answer::Ok
-        }
-    })]);
+    let (route, streams) = counted(Answer::Fail);
+    let workers = Workers::new(vec![route]);
     let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
-    let call = |key: &'static str| {
-        timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), key)))
-            .map(|settled| settled.expect("the call settles"))
-    };
-    let error = call("first").await.unwrap_err();
+    let error = timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), "account:0")))
+        .await
+        .unwrap()
+        .unwrap_err();
     assert!(error.is_tor_exit_failure());
-    assert!(!workers.closed(0, &server).await);
-    read_text(call("second").await.unwrap()).await;
-    assert_eq!(workers.count(), 1);
+    assert_eq!(streams.load(Ordering::SeqCst), 1);
+    assert_eq!(workers.worker(0).isolation_keys(), ["account:0"]);
+    assert!(
+        !workers.closed(0, &server).await,
+        "a keyed exit failure counts for nothing"
+    );
 }
 
 #[tokio::test]
@@ -769,4 +780,258 @@ async fn a_pool_refuses_a_budget_it_cannot_keep() {
         let error = WorkerPool::new(workers.start(), options).unwrap_err();
         assert_eq!(error.code(), ErrorCode::Unsupported);
     }
+}
+
+/// Starts workers from a specifier that pins a bundle other than the one
+/// they expect, counting the starts.
+fn refusing() -> (
+    impl Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    Arc<AtomicUsize>,
+) {
+    let starts = Arc::new(AtomicUsize::new(0));
+    let counter = starts.clone();
+    let start = move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        let chain = super::specifier::Chain {
+            hash: [1; 32],
+            resolvers: Vec::new(),
+        };
+        let mut init = crate::WorkerInit::new(
+            "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
+                .parse()
+                .unwrap(),
+            Arc::new(chain),
+        );
+        init.expected_worker_hash = Some([0xab; 32]);
+        init.storage_dir = std::env::temp_dir().join("anon-rpc-replacing-tests");
+        AnonRpcWorker::new(init)
+    };
+    (start, starts)
+}
+
+fn is_refusal(error: &Error) -> bool {
+    error.code() == ErrorCode::ProtocolError
+        && error
+            .to_string()
+            .starts_with("the specifier pins bundle 0x0101")
+}
+
+#[tokio::test]
+async fn a_refused_bundle_hash_starts_no_other_worker_until_close() {
+    let server = ok_server().await;
+    let (start, starts) = refusing();
+    let worker = AnonRpcWorker::replacing(start, ReplacingOptions::default());
+    let mut errors = Vec::new();
+    for _ in 0..3 {
+        errors.push(fetch(&worker, &server).await.unwrap_err());
+    }
+    errors.push(
+        timeout(PROMPTLY, worker.ready())
+            .await
+            .unwrap()
+            .unwrap_err(),
+    );
+    assert!(errors.iter().all(is_refusal), "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .all(|e| e.to_string() == errors[0].to_string())
+    );
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    worker.close();
+    assert_eq!(
+        fetch(&worker, &server).await.unwrap_err().code(),
+        ErrorCode::Closed
+    );
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn another_start_failure_still_starts_the_next_worker() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    workers.start_as(Some(false));
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    assert!(fetch(&worker, &server).await.is_err());
+    workers.start_as(Some(true));
+    assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
+    assert_eq!(workers.count(), 2);
+}
+
+#[tokio::test]
+async fn a_refused_bundle_hash_fails_every_group_and_spare_refill_of_a_pool() {
+    let server = ok_server().await;
+    let (start, starts) = refusing();
+    let mut options = budget(3, 1);
+    options.call_timeout = millis(1000);
+    let pool = WorkerPool::new(start, options).unwrap();
+    // The first group starts the spare, which refuses the hash.
+    let a = pool.group("a").unwrap();
+    let b = pool.group("b").unwrap();
+    let refused = timeout(PROMPTLY, async {
+        loop {
+            match pool.group("c") {
+                Err(error) => break error,
+                Ok(_) => sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(is_refusal(&refused));
+    let errors = [
+        fetch(&a, &server).await.unwrap_err(),
+        fetch(&b, &server).await.unwrap_err(),
+        timeout(PROMPTLY, a.ready()).await.unwrap().unwrap_err(),
+        fetch(&b, &server).await.unwrap_err(),
+    ];
+    assert!(errors.iter().all(is_refusal), "{errors:?}");
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    a.close();
+    assert_eq!(
+        fetch(&a, &server).await.unwrap_err().code(),
+        ErrorCode::Closed
+    );
+    pool.close();
+    assert_eq!(
+        fetch(&b, &server).await.unwrap_err().code(),
+        ErrorCode::Closed
+    );
+}
+
+#[tokio::test]
+async fn a_refused_bundle_hash_leaves_a_running_group_and_fails_later_groups() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let (answer, refuse) = (workers.start(), refusing().0);
+    let first = Arc::new(AtomicUsize::new(0));
+    let start = move || {
+        if first.fetch_add(1, Ordering::SeqCst) == 0 {
+            answer()
+        } else {
+            refuse()
+        }
+    };
+    let pool = WorkerPool::new(start, budget(2, 0)).unwrap();
+    let a = pool.group("a").unwrap();
+    assert_eq!(fetch(&a, &server).await.unwrap(), "ok");
+    let b = pool.group("b").unwrap();
+    assert!(is_refusal(&fetch(&b, &server).await.unwrap_err()));
+    assert!(is_refusal(&pool.group("c").unwrap_err()));
+    // The running group's worker passed its own hash check.
+    assert_eq!(fetch(&a, &server).await.unwrap(), "ok");
+    pool.close();
+}
+
+#[tokio::test]
+async fn a_refused_bundle_hash_fails_a_group_waiting_for_a_place() {
+    let server = ok_server().await;
+    let (start, starts) = refusing();
+    let pool = WorkerPool::new(start, budget(1, 0)).unwrap();
+    let a = spawn_fetch(pool.group("a").unwrap(), &server);
+    let b = spawn_fetch(pool.group("b").unwrap(), &server);
+    for call in [a, b] {
+        let error = timeout(PROMPTLY, call).await.unwrap().unwrap().unwrap_err();
+        assert!(is_refusal(&error), "{error:?}");
+    }
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    pool.close();
+}
+
+#[tokio::test]
+async fn a_body_still_open_at_the_call_deadline_fails_with_timeout_and_the_worker_stays() {
+    let (slow, chunks) = streaming_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let options = ReplacingOptions {
+        call_timeout: millis(300),
+        ..Default::default()
+    };
+    let worker = AnonRpcWorker::replacing(workers.start(), options);
+    let response = timeout(PROMPTLY, worker.fetch(get(&slow.url("/"))))
+        .await
+        .unwrap()
+        .unwrap();
+    chunks.send(Bytes::from_static(b"part")).await.unwrap();
+    let mut body = response.into_body();
+    let first = http_body_util::BodyExt::frame(&mut body)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.into_data().unwrap(), "part");
+    let error = timeout(PROMPTLY, http_body_util::BodyExt::frame(&mut body))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Timeout);
+    assert!(!workers.closed(0, &slow).await);
+    assert_eq!(fetch(&worker, &slow).await.unwrap(), "ok");
+    assert_eq!(workers.count(), 1);
+}
+
+#[tokio::test]
+async fn a_body_read_after_the_call_deadline_fails_with_timeout_though_data_waits() {
+    let (slow, chunks) = streaming_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let options = ReplacingOptions {
+        call_timeout: millis(300),
+        ..Default::default()
+    };
+    let worker = AnonRpcWorker::replacing(workers.start(), options);
+    let response = timeout(PROMPTLY, worker.fetch(get(&slow.url("/"))))
+        .await
+        .unwrap()
+        .unwrap();
+    chunks.send(Bytes::from_static(b"late")).await.unwrap();
+    sleep(Duration::from_millis(400)).await;
+    let mut body = response.into_body();
+    let error = timeout(PROMPTLY, http_body_util::BodyExt::frame(&mut body))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Timeout);
+}
+
+#[tokio::test]
+async fn every_call_carries_one_empty_user_agent_after_the_hosts_headers() {
+    let server = serve(|request| async move {
+        let seen: Vec<String> = request
+            .headers()
+            .iter()
+            .map(|(name, value)| format!("{name}={}", value.to_str().unwrap()))
+            .collect();
+        text(StatusCode::OK, seen.join("\n"))
+    })
+    .await;
+    let workers = Workers::new(vec![every(Answer::Ok)]);
+    let pool = pool(&workers, budget(2, 0));
+    let replacing = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let plain = workers.start()();
+    for worker in [plain, replacing, pool.group("a").unwrap()] {
+        let request = http::Request::get(server.url("/"))
+            .header("x-first", "1")
+            .header("User-Agent", "host/1.0")
+            .header("x-last", "2")
+            .header("user-agent", "again")
+            .body(crate::Body::empty())
+            .unwrap();
+        let seen = read_text(
+            timeout(PROMPTLY, worker.fetch(request))
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .await;
+        let seen: Vec<&str> = seen.lines().collect();
+        let agents: Vec<&&str> = seen
+            .iter()
+            .filter(|line| line.starts_with("user-agent="))
+            .collect();
+        assert_eq!(agents, [&"user-agent="], "{seen:?}");
+        let at = |header: &str| seen.iter().position(|line| *line == header).unwrap();
+        assert!(at("x-first=1") < at("x-last=2"), "{seen:?}");
+        assert!(at("x-last=2") < at("user-agent="), "{seen:?}");
+    }
+    pool.close();
 }

@@ -1,5 +1,6 @@
 use std::{
     fmt,
+    future::Future as _,
     pin::Pin,
     task::{Context, Poll, ready},
 };
@@ -96,6 +97,25 @@ impl Body {
                 Holding {
                     body: self,
                     guard: Some(guard),
+                    ended: false,
+                }
+                .boxed_unsync(),
+            ),
+        }
+    }
+
+    /// This body, failing with [`ErrorCode::Timeout`] if it has not ended by
+    /// `deadline`. A whole buffer, or a body already at its end, is returned
+    /// as it is.
+    pub(crate) fn until(self, deadline: tokio::time::Instant) -> Self {
+        if matches!(self.kind, Kind::Full(_)) || http_body::Body::is_end_stream(&self) {
+            return self;
+        }
+        Self {
+            kind: Kind::Stream(
+                Until {
+                    body: self,
+                    deadline: Box::pin(tokio::time::sleep_until(deadline)),
                     ended: false,
                 }
                 .boxed_unsync(),
@@ -223,6 +243,51 @@ impl<G: Unpin> http_body::Body for Holding<G> {
         if !matches!(frame, Some(Ok(_))) || this.body.is_end_stream() {
             this.ended = true;
             this.guard = None;
+        }
+        Poll::Ready(frame)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.ended || self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// A body that fails with [`ErrorCode::Timeout`] at a deadline, dropping
+/// the transfer.
+struct Until {
+    body: Body,
+    deadline: Pin<Box<tokio::time::Sleep>>,
+    ended: bool,
+}
+
+impl http_body::Body for Until {
+    type Data = Bytes;
+    type Error = Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+        let this = self.get_mut();
+        if this.ended {
+            return Poll::Ready(None);
+        }
+        // The deadline first: a body that always has data ready still ends.
+        if this.deadline.as_mut().poll(cx).is_ready() {
+            this.ended = true;
+            this.body = Body::empty();
+            return Poll::Ready(Some(Err(Error::new(
+                ErrorCode::Timeout,
+                "the response did not finish in time",
+            ))));
+        }
+        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
+        if !matches!(frame, Some(Ok(_))) || this.body.is_end_stream() {
+            this.ended = true;
         }
         Poll::Ready(frame)
     }

@@ -14,7 +14,7 @@ use std::{
 };
 
 use http::{Request, Response, Uri};
-use tokio::sync::watch;
+use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::{AnonRpcWorker, Body, Error, ErrorCode, RequestFields, Value};
@@ -27,16 +27,23 @@ pub(crate) type Start = Arc<
     dyn Fn(CancellationToken) -> BoxFuture<'static, Result<AnonRpcWorker, Error>> + Send + Sync,
 >;
 
+/// Told of a hash refusal before the calls waiting for the worker fail
+/// with it.
+pub(crate) type Refused = Arc<dyn Fn(&Error) + Send + Sync>;
+
 /// The deadlines of a replacing worker, [`AnonRpcWorker::replacing`].
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ReplacingOptions {
-    /// How long a call can wait for its response head once the worker is
-    /// ready. A call still waiting then fails with
+    /// How long a call can take once the worker is ready, to the end of its
+    /// response body. A call with no response head by then fails with
     /// [`ErrorCode::Timeout`] and counts against the route, as a failed call
-    /// does. Allow for a cold route: the first call to a new host can take
-    /// tens of seconds. Without it, only calls that fail count, and a route
-    /// that stops answering is never replaced.
+    /// does; a body still being read then fails with
+    /// [`ErrorCode::Timeout`], and the route counts nothing more. Allow for a
+    /// cold route: the first call to a new host can take tens of seconds.
+    /// Without it, only calls that fail count, and a route that stops
+    /// answering after the worker's first answer is never replaced. A worker
+    /// that is not replacing has no call deadline.
     pub call_timeout: Option<Duration>,
     /// How long starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with
@@ -64,7 +71,14 @@ impl AnonRpcWorker {
     /// the calls still on it with [`ErrorCode::Closed`]. A worker that
     /// fails to start, or is not ready within
     /// [`ready_timeout`](ReplacingOptions::ready_timeout), is closed, and the
-    /// next call starts another. [`accept_log`](Self::accept_log) fails with
+    /// next call starts another, unless it refused a specifier that pins a
+    /// bundle other than its `expected_worker_hash`: that error then fails
+    /// every later call, and no worker starts again, until the replacing
+    /// worker is closed.
+    ///
+    /// No call is sent twice. A host can send a call that failed with a Tor
+    /// exit failure again under a new random key (§9.3).
+    /// [`accept_log`](Self::accept_log) fails with
     /// [`ErrorCode::Unsupported`]. Clones share one replacing worker;
     /// dropping the last clone closes it.
     ///
@@ -82,7 +96,7 @@ impl AnonRpcWorker {
             let worker = start();
             Box::pin(async move { Ok(worker) })
         });
-        AnonRpcWorker::with_replacing(Replacing::new(start, options, runtime))
+        AnonRpcWorker::with_replacing(Replacing::new(start, options, runtime, None))
     }
 }
 
@@ -94,6 +108,7 @@ pub(crate) struct Replacing {
 
 struct Inner {
     start: Start,
+    refused: Option<Refused>,
     options: ReplacingOptions,
     runtime: tokio::runtime::Handle,
     state: Mutex<State>,
@@ -103,6 +118,8 @@ struct Inner {
 struct State {
     current: Option<Arc<Slot>>,
     closed: bool,
+    /// The hash refusal that fails every later call (§5.1).
+    refused: Option<Error>,
 }
 
 /// One worker of a replacing worker, from its start until it is retired.
@@ -120,10 +137,12 @@ impl Replacing {
         start: Start,
         options: ReplacingOptions,
         runtime: tokio::runtime::Handle,
+        refused: Option<Refused>,
     ) -> Replacing {
         Replacing {
             inner: Arc::new(Inner {
                 start,
+                refused,
                 options,
                 runtime,
                 state: Mutex::default(),
@@ -148,17 +167,18 @@ impl Replacing {
             // Forwarded entries the worker refuses say nothing about its route.
             worker.check(&request)?;
             // The deadline runs from here: waiting for a worker to start is
-            // not the route's fault. It ends at the response head.
-            let mut call = Call::sent(slot, host_of(request.uri()), route_of(&request));
-            let response = worker.fetch(request);
-            let outcome = match self.inner.options.call_timeout {
-                Some(deadline) => tokio::time::timeout(deadline, response).await.ok(),
-                None => Some(response.await),
-            };
-            match outcome {
+            // not the route's fault.
+            let sent = Instant::now();
+            let options = &self.inner.options;
+            let deadline = options.call_timeout.map(|timeout| sent + timeout);
+            let mut call = Call::sent(slot.clone(), host_of(request.uri()), route_of(&request));
+            match head(worker.fetch(request), deadline).await {
                 Some(Ok(response)) => {
                     call.settle(Outcome::Answered);
-                    Ok(response)
+                    Ok(match deadline {
+                        Some(deadline) => response.map(|body| body.until(deadline)),
+                        None => response,
+                    })
                 }
                 Some(Err(error)) => {
                     call.settle(if error.is_tor_exit_failure() {
@@ -197,6 +217,9 @@ impl Replacing {
         if state.closed {
             return Err(Error::closed());
         }
+        if let Some(refused) = &state.refused {
+            return Err(refused.clone());
+        }
         if let Some(slot) = &state.current
             && !slot.lifetime.is_cancelled()
         {
@@ -216,6 +239,7 @@ impl Replacing {
         });
         let start = self.inner.start.clone();
         let ready_timeout = self.inner.options.ready_timeout;
+        let inner = Arc::downgrade(&self.inner);
         let task = slot.clone();
         self.inner.runtime.spawn(async move {
             let lifetime = task.lifetime.clone();
@@ -251,7 +275,21 @@ impl Replacing {
                 () = lifetime.cancelled() => Err(Error::closed()),
                 outcome = starting => outcome,
             };
-            if outcome.is_err() {
+            if let Err(error) = &outcome {
+                // A refused hash stays refused: the specifier is not read
+                // again until the replacing worker closes.
+                if error.is_hash_refusal()
+                    && let Some(inner) = inner.upgrade()
+                {
+                    let mut state = inner.state.lock().expect("replacing lock");
+                    if !state.closed {
+                        state.refused.get_or_insert_with(|| error.clone());
+                    }
+                    drop(state);
+                    if let Some(refused) = &inner.refused {
+                        refused(error);
+                    }
+                }
                 task.retire();
             }
             task.started.send_replace(Some(outcome));
@@ -277,6 +315,17 @@ impl Slot {
         if let Some(worker) = self.worker.lock().expect("slot lock").take() {
             worker.close();
         }
+    }
+}
+
+/// The response to `response`, unless `deadline` passes first.
+async fn head(
+    response: impl Future<Output = Result<Response<Body>, Error>>,
+    deadline: Option<Instant>,
+) -> Option<Result<Response<Body>, Error>> {
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, response).await.ok(),
+        None => Some(response.await),
     }
 }
 
@@ -359,8 +408,8 @@ pub(crate) enum Outcome {
 /// still answers.
 ///
 /// An exit failure on a keyed route counts for nothing: the exit failed, not
-/// the route, and the host moves the key (§9.3), as Tor moves a stream to a
-/// new circuit. Without a key it counts as a failure.
+/// the route, and the host can move the call to a new key, as Tor moves a
+/// stream to a new circuit. Without a key it counts as a failure.
 #[derive(Default)]
 pub(crate) struct RouteHealth {
     routes: HashMap<Option<String>, Route>,

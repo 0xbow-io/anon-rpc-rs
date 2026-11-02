@@ -7,7 +7,7 @@ use std::{
 };
 
 use futures_util::StreamExt as _;
-use http::{Request, Response};
+use http::{HeaderMap, HeaderValue, Request, Response, header::USER_AGENT};
 use rustls::ClientConfig;
 use tokio::sync::watch;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -182,12 +182,16 @@ impl AnonRpcWorker {
     /// extension on the request. An embedded worker queues it as a call for
     /// the worker, which can accept it before it is ready. Dropping the
     /// returned future cancels the transfer.
-    pub async fn fetch(&self, request: Request<Body>) -> Result<Response<Body>, Error> {
+    ///
+    /// The request goes with one `user-agent` header, its value empty, after
+    /// its other headers, in place of any it has (SPEC §9.1).
+    pub async fn fetch(&self, mut request: Request<Body>) -> Result<Response<Body>, Error> {
         let shared = match &*self.handle {
             Handle::Own(shared) => shared,
             Handle::Replacing(replacing) => return replacing.fetch(request).await,
             Handle::Group(group) => return group.fetch(request).await,
         };
+        empty_user_agent(request.headers_mut());
         let response = async {
             match &shared.guest {
                 Some(guest) => guest.fetch(shared, request).await,
@@ -198,6 +202,15 @@ impl AnonRpcWorker {
             biased;
             () = shared.terminated.cancelled() => Err(shared.terminal_error()),
             response = response => response,
+        }
+    }
+
+    /// The isolation keys this worker's calls have been made under.
+    #[cfg(test)]
+    pub(crate) fn isolation_keys(&self) -> Vec<String> {
+        match &*self.handle {
+            Handle::Own(shared) => shared.isolation.keys(),
+            Handle::Replacing(_) | Handle::Group(_) => Vec::new(),
         }
     }
 
@@ -248,6 +261,24 @@ impl AnonRpcWorker {
             Handle::Group(group) => group.close(),
         }
     }
+}
+
+/// Replace every `user-agent` header in `headers` with one, its value empty,
+/// after the others, which keep their order.
+fn empty_user_agent(headers: &mut HeaderMap) {
+    if headers.contains_key(USER_AGENT) {
+        let mut name = None;
+        for (next, value) in std::mem::take(headers) {
+            if next.is_some() {
+                name = next;
+            }
+            let name = name.clone().expect("the first header has a name");
+            if name != USER_AGENT {
+                headers.append(name, value);
+            }
+        }
+    }
+    headers.append(USER_AGENT, HeaderValue::from_static(""));
 }
 
 /// [`AnonRpcWorker::fetch`] as a `tower` service, for clients that take one.
