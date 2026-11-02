@@ -1,6 +1,9 @@
-//! `cargo xtask audit [--report <path>]`: check every lockfile against the
-//! OSV database with osv-scanner, and report each advisory with its fix:
-//! whether `cargo update` or `bun audit fix` reaches a fixed release.
+//! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
+//! check every lockfile against the OSV database with osv-scanner, and
+//! report each advisory with its fix: whether `cargo update` or
+//! `bun audit fix` reaches a fixed release. The report ends with a prompt
+//! to hand a coding agent, which `--pinned-actions` extends to the
+//! advisories zizmor reports against the pinned actions.
 //!
 //! An advisory needs action unless dependency-audit.toml accepts it. An
 //! acceptance records the facts it was made on (the locked versions, the
@@ -12,11 +15,15 @@ mod accept;
 mod bun;
 mod cargo;
 mod osv;
+mod prompt;
 mod registry;
+mod slack;
 
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::Path, process::Command};
 
 use sha3::{Digest, Sha3_256};
+
+pub use slack::message;
 
 /// One advisory against one locked package.
 pub struct Finding {
@@ -38,8 +45,9 @@ pub struct Finding {
 }
 
 pub enum Fix {
-    /// `command` moves the package to a fixed release, or drops it.
-    Refresh { command: String },
+    /// `command` moves the package to `to`, a fixed release, or drops it
+    /// when `to` is `None`.
+    Refresh { to: Option<String>, command: String },
     /// `to` fixes it, but a refresh doesn't reach it. `blockers` are the
     /// dependents whose ranges hold it, where the package manager says.
     Blocked { to: String, blockers: Vec<String> },
@@ -93,8 +101,15 @@ impl Finding {
 }
 
 /// Run the audit, print the report, and write it to `report` and to the
-/// GitHub Actions job summary. Returns whether nothing needs action.
-pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
+/// GitHub Actions job summary, and what needs action to `state` as JSON.
+/// `pinned_actions` says zizmor reported advisories against the pinned
+/// actions, for the prompt. Returns whether nothing needs action.
+pub fn run(
+    root: &Path,
+    report: Option<&Path>,
+    state: Option<&Path>,
+    pinned_actions: bool,
+) -> Result<bool, String> {
     let entries = accept::read(root)?;
     let mut audit = Audit::default();
     let mut projects = BTreeMap::new();
@@ -121,6 +136,7 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
         let (fix, via) = if hit.lockfile == "Cargo.lock" {
             let fix = match cargo::refresh(root, &hit.package, &hit.version)? {
                 Some(to) if fixes(to.as_deref()) => Fix::Refresh {
+                    to,
                     command: format!("cargo update -p {}@{}", hit.package, hit.version),
                 },
                 _ => blocked(Vec::new()),
@@ -135,6 +151,7 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
             let key = (hit.package.clone(), hit.version.clone());
             let fix = match (plan.fixes.get(&key), plan.blocked.get(&key)) {
                 (Some(to), _) if fixes(Some(to)) => Fix::Refresh {
+                    to: Some(to.clone()),
                     command: format!("bun audit fix --cwd {project}"),
                 },
                 (_, Some(blockers)) => blocked(blockers.clone()),
@@ -163,7 +180,7 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
     let today = run_ok(root, "date", &["-u", "+%F"])?;
     accept::apply(&entries, today.trim(), &mut audit)?;
 
-    let markdown = render(&audit);
+    let markdown = render(&audit, pinned_actions);
     print!("{markdown}");
     if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
         fs::write(&summary, &markdown).map_err(|e| format!("write {summary}: {e}"))?;
@@ -179,10 +196,14 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
         );
         fs::write(path, contents).map_err(|e| format!("write {}: {e}", path.display()))?;
     }
+    if let Some(path) = state {
+        fs::write(path, slack::state(&audit).to_string())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
     Ok(!audit.findings.iter().any(Finding::needs_action) && audit.stale.is_empty())
 }
 
-fn render(audit: &Audit) -> String {
+fn render(audit: &Audit, pinned_actions: bool) -> String {
     let action: Vec<&Finding> = audit.findings.iter().filter(|f| f.needs_action()).collect();
     let accepted: Vec<&Finding> = audit
         .findings
@@ -236,6 +257,14 @@ fn render(audit: &Audit) -> String {
             let _ = writeln!(out, "- `{}` ({})", stale.id, stale.package);
         }
         out.push('\n');
+    }
+
+    if let Some(prompt) = prompt::prompt(audit, pinned_actions) {
+        let _ = writeln!(
+            out,
+            "<details><summary>Prompt to fix with an agent</summary>\n\n\
+             ```text\n{prompt}```\n\n</details>\n"
+        );
     }
 
     if !accepted.is_empty() {
@@ -297,7 +326,13 @@ fn highest(audit: &Audit) -> Option<&'static str> {
 
 fn fix_text(fix: &Fix) -> String {
     match fix {
-        Fix::Refresh { command } => format!("A lockfile refresh fixes it: `{command}`."),
+        Fix::Refresh {
+            to: Some(to),
+            command,
+        } => format!("Update to {to}: `{command}`."),
+        Fix::Refresh { to: None, command } => {
+            format!("A lockfile refresh drops the package: `{command}`.")
+        }
         Fix::Blocked { to, blockers } if blockers.is_empty() => {
             format!("Fixed in {to}, which a lockfile refresh doesn't reach.")
         }
