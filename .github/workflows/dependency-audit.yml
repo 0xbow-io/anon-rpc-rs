@@ -46,17 +46,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Exit status 1 means an advisory needs action, which the issue
-      # reports. Any other failure means the audit could not run, and fails
-      # this job.
-      - id: audit
-        run: |
-          set +e
-          cargo xtask audit --report "$RUNNER_TEMP/audit.md" --state "$RUNNER_TEMP/state.json"
-          code=$?
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ "$code" -le 1 ]
-
       # zizmor's known-vulnerable-actions audit checks each pinned action
       # release against GitHub's advisory database. Exit status 10 to 14
       # means findings, which the issue reports. Any other nonzero status
@@ -71,6 +60,23 @@ jobs:
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" -eq 0 ] || { [ "$code" -ge 10 ] && [ "$code" -le 14 ]; }
+
+      # Exit status 1 means an advisory needs action, which the issue
+      # reports. Any other failure means the audit could not run, and fails
+      # this job. When zizmor has findings, the report's prompt asks to bump
+      # the flagged actions too.
+      - id: audit
+        env:
+          ACTIONS: ${{ steps.actions.outputs.code }}
+        run: |
+          set +e
+          pinned=""
+          [ "$ACTIONS" = 0 ] || pinned=1
+          cargo xtask audit --report "$RUNNER_TEMP/audit.md" --state "$RUNNER_TEMP/state.json" \
+            ${pinned:+--pinned-actions}
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" -le 1 ]
 
       # The report's first line is a digest of what needs action and the
       # highest severity among it, so the issue changes, and notifies, only

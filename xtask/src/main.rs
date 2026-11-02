@@ -1,8 +1,8 @@
 //! `cargo xtask generate [--check]`: write, or check, every generated file,
 //! copied file, licence copy and synced version.
 //!
-//! `cargo xtask audit [--report <path> --state <path>]`: check the lockfiles
-//! against the advisory databases (see `audit`).
+//! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
+//! check the lockfiles against the advisory databases (see `audit`).
 //!
 //! `cargo xtask audit message <event> <issue-url> <state> [<previous-state>]`:
 //! print the Slack message for a change to the tracking issue.
@@ -33,9 +33,19 @@ fn main() -> ExitCode {
     let check = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["generate"] => false,
         ["generate", "--check"] => true,
-        ["audit"] => return audit(None, None),
+        ["audit"] => return audit(None, None, false),
         ["audit", "--report", report, "--state", state] => {
-            return audit(Some(Path::new(report)), Some(Path::new(state)));
+            return audit(Some(Path::new(report)), Some(Path::new(state)), false);
+        }
+        [
+            "audit",
+            "--report",
+            report,
+            "--state",
+            state,
+            "--pinned-actions",
+        ] => {
+            return audit(Some(Path::new(report)), Some(Path::new(state)), true);
         }
         ["audit", "message", event, issue, state] => return message(event, issue, state, None),
         ["audit", "message", event, issue, state, previous] => {
@@ -44,7 +54,7 @@ fn main() -> ExitCode {
         _ => {
             eprintln!(
                 "usage: cargo xtask generate [--check]\n       \
-                 cargo xtask audit [--report <path> --state <path>]\n       \
+                 cargo xtask audit [--report <path> --state <path> [--pinned-actions]]\n       \
                  cargo xtask audit message <event> <issue-url> <state> [<previous-state>]"
             );
             return ExitCode::FAILURE;
@@ -62,8 +72,8 @@ fn main() -> ExitCode {
 
 /// Exits with 0 when no advisory needs action, 1 when one does, and 2 when
 /// the audit could not run.
-fn audit(report: Option<&Path>, state: Option<&Path>) -> ExitCode {
-    match audit::run(&root(), report, state) {
+fn audit(report: Option<&Path>, state: Option<&Path>, pinned_actions: bool) -> ExitCode {
+    match audit::run(&root(), report, state, pinned_actions) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {

@@ -1,6 +1,9 @@
-//! `cargo xtask audit [--report <path>]`: check every lockfile against the
-//! OSV database with osv-scanner, and report each advisory with its fix:
-//! whether `cargo update` or `bun audit fix` reaches a fixed release.
+//! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
+//! check every lockfile against the OSV database with osv-scanner, and
+//! report each advisory with its fix: whether `cargo update` or
+//! `bun audit fix` reaches a fixed release. The report ends with a prompt
+//! to hand a coding agent, which `--pinned-actions` extends to the
+//! advisories zizmor reports against the pinned actions.
 //!
 //! An advisory needs action unless dependency-audit.toml accepts it. An
 //! acceptance records the facts it was made on (the locked versions, the
@@ -12,6 +15,7 @@ mod accept;
 mod bun;
 mod cargo;
 mod osv;
+mod prompt;
 mod registry;
 mod slack;
 
@@ -98,8 +102,14 @@ impl Finding {
 
 /// Run the audit, print the report, and write it to `report` and to the
 /// GitHub Actions job summary, and what needs action to `state` as JSON.
-/// Returns whether nothing needs action.
-pub fn run(root: &Path, report: Option<&Path>, state: Option<&Path>) -> Result<bool, String> {
+/// `pinned_actions` says zizmor reported advisories against the pinned
+/// actions, for the prompt. Returns whether nothing needs action.
+pub fn run(
+    root: &Path,
+    report: Option<&Path>,
+    state: Option<&Path>,
+    pinned_actions: bool,
+) -> Result<bool, String> {
     let entries = accept::read(root)?;
     let mut audit = Audit::default();
     let mut projects = BTreeMap::new();
@@ -170,7 +180,7 @@ pub fn run(root: &Path, report: Option<&Path>, state: Option<&Path>) -> Result<b
     let today = run_ok(root, "date", &["-u", "+%F"])?;
     accept::apply(&entries, today.trim(), &mut audit)?;
 
-    let markdown = render(&audit);
+    let markdown = render(&audit, pinned_actions);
     print!("{markdown}");
     if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
         fs::write(&summary, &markdown).map_err(|e| format!("write {summary}: {e}"))?;
@@ -193,7 +203,7 @@ pub fn run(root: &Path, report: Option<&Path>, state: Option<&Path>) -> Result<b
     Ok(!audit.findings.iter().any(Finding::needs_action) && audit.stale.is_empty())
 }
 
-fn render(audit: &Audit) -> String {
+fn render(audit: &Audit, pinned_actions: bool) -> String {
     let action: Vec<&Finding> = audit.findings.iter().filter(|f| f.needs_action()).collect();
     let accepted: Vec<&Finding> = audit
         .findings
@@ -249,16 +259,11 @@ fn render(audit: &Audit) -> String {
         out.push('\n');
     }
 
-    if count > 0 {
+    if let Some(prompt) = prompt::prompt(audit, pinned_actions) {
         let _ = writeln!(
             out,
-            "### To resolve\n\n\
-             Apply each fix above, or accept the advisory in `{}` with the \
-             facts and reason its header asks for, and remove each stale \
-             acceptance. The advisory titles quote the advisory databases. \
-             The findings are resolved when `cargo xtask audit` exits with \
-             status 0.\n",
-            accept::FILE
+            "<details><summary>Prompt to fix with an agent</summary>\n\n\
+             ```text\n{prompt}```\n\n</details>\n"
         );
     }
 
