@@ -80,9 +80,11 @@ export type ReplacingWorkerOptions = {
   /** How each worker starts. */
   start: WorkerStart;
   /**
-   * How long a call may wait for its response head once the worker is ready.
-   * A call still waiting then fails with code `timeout` and counts against
-   * the route. Without it, a route that hangs is never replaced.
+   * How long a call may take once the worker is ready, to the end of its
+   * response body. A call with no response head by then fails with code
+   * `timeout` and counts against the route; a body still open then errors
+   * with code `timeout`. Without it, a route that hangs after the worker's
+   * first answer is never replaced.
    */
   callTimeoutMs?: number;
   /** How long starting a worker and its `ready` together may take. */

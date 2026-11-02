@@ -222,11 +222,15 @@ class AnonRpcWorker internal constructor(
          * route answering meanwhile. A call's route is its
          * `anonOptions.isolationKey`, or the one route of calls without a
          * key. Replacing closes the old worker, which fails the calls
-         * still on it with `closed`. A call still waiting [callTimeoutMillis]
-         * after the worker is ready fails with `timeout`; a worker not ready
-         * within [readyTimeoutMillis] is closed, and the next call starts
-         * another. [acceptLog] throws `unsupported`. Throws `unsupported` for
-         * a malformed start or a negative deadline.
+         * still on it with `closed`. A call not done [callTimeoutMillis]
+         * after the worker is ready fails with `timeout`, its response body
+         * included. A worker not ready within [readyTimeoutMillis] is closed,
+         * and the next call starts another. No call is sent twice.
+         * When the bundle hash of a
+         * specifier start is refused, no other worker starts and every call
+         * fails with that error until [close]. [acceptLog] throws
+         * `unsupported`. Throws `unsupported` for a malformed start or a
+         * negative deadline.
          */
         @JvmStatic
         @JvmOverloads

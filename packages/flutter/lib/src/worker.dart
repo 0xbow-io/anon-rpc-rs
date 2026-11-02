@@ -165,11 +165,18 @@ class AnonRpcWorker {
   /// meanwhile. A call's route is its `anonOptions.isolationKey`, or the one
   /// route of calls without a key. Replacing
   /// closes the old worker, which fails the calls still on it with
-  /// [ErrorCode.closed]. A call still waiting [callTimeout] after the worker
-  /// is ready fails with [ErrorCode.timeout]; a worker not ready within
-  /// [readyTimeout] is closed, and the next call starts another.
-  /// [acceptLog] fails with [ErrorCode.unsupported].
-  AnonRpcWorker.replacing(AnonRpcWorkerStart start, {Duration? callTimeout, Duration? readyTimeout}) {
+  /// [ErrorCode.closed]. A call not done [callTimeout] after the worker is
+  /// ready fails with [ErrorCode.timeout], its response body included. A
+  /// worker not ready within [readyTimeout] is closed, and the next call
+  /// starts another. No call is sent twice. When the
+  /// bundle hash of a specifier start is refused, no other worker starts and
+  /// every call fails with that error until [close]. [acceptLog] fails with
+  /// [ErrorCode.unsupported].
+  AnonRpcWorker.replacing(
+    AnonRpcWorkerStart start, {
+    Duration? callTimeout,
+    Duration? readyTimeout,
+  }) {
     ReplacingInit init(WorkerStart wire) => ReplacingInit(
       start: wire,
       callTimeoutMs: _milliseconds(callTimeout),

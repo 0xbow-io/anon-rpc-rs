@@ -17,9 +17,12 @@ import java.io.Closeable
  * pool keeps up to [spare] workers started for groups that have none, and
  * closes a group's worker after [idleCloseMillis] with no call pending. Which
  * traffic shares a group is yours to decide. The pool closes once it and
- * every worker from its groups are collected. Throws `unsupported` when
- * [maxWorkers] is below 1, [spare] is negative or exceeds it, or a deadline
- * is negative.
+ * every worker from its groups are collected. Groups and spares take the
+ * pool's deadlines. When a start refuses the bundle hash of a specifier start, no worker starts again
+ * in any group, and every later start and later [group] fails with that
+ * error until [close]; a group whose worker is already running or starting
+ * keeps it. Throws `unsupported` when [maxWorkers] is below 1, [spare] is
+ * negative or exceeds it, or a deadline is negative.
  */
 class WorkerPool private constructor(
     private val handle: Long,

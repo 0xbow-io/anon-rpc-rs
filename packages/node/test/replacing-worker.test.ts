@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { ErrorCode, ReplacingWorker, RpcError, WorkerPool, type WorkerStart } from "@0xbow/anon-rpc-rs-node";
 
-import { fixture, localServer, temporaryDir } from "./support.ts";
+import { abiStrings, fixture, localServer, temporaryDir } from "./support.ts";
 
 // The behaviour is the anon-rpc crate's, tested there; these tests check that
 // the add-on reaches it and that its failures are this package's RpcError.
@@ -78,6 +78,30 @@ test("a closed group's key names a new group", async (t) => {
   const second = pool.group("a");
   assert.notEqual(second, first);
   assert.equal(await (await second.fetch(server.url())).text(), "ok");
+});
+
+test("a pool that refused a bundle hash fails group() for a key it already has", async (t) => {
+  // Pins bundle 0x01..01 (`workerHash()`) and names one resolver.
+  const pinned = {
+    request: async ({ params }: { params?: unknown }) =>
+      (params as [{ data: string }])[0].data === "0x3898587d" ? `0x${"01".repeat(32)}` : abiStrings(["http://127.0.0.1:9/w.js"]),
+  };
+  const pool = new WorkerPool({
+    start: {
+      specifier: {
+        address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
+        preExisting: { rpcProvider: pinned },
+        expectedWorkerHash: `0x${"ab".repeat(32)}`,
+        storageDir: temporaryDir(),
+      },
+    },
+    maxWorkers: 1,
+  });
+  t.after(() => pool.close());
+  const group = pool.group("a");
+  const refused = (error: unknown) => isCode(ErrorCode.protocolError)(error) && /pins bundle/.test((error as Error).message);
+  await assert.rejects(group.ready(), refused);
+  assert.throws(() => pool.group("a"), refused);
 });
 
 test("a pool refuses a budget it cannot keep", () => {
