@@ -89,6 +89,14 @@ if (!RPC) {
   process.exit(1);
 }
 
+// The endpoint URL can carry an API key in its credentials, path or query, and
+// an error from the provider, a worker or the browser can echo it. Errors reach
+// the uploaded results and summary, which log masking does not cover, so every
+// recorded error has the URL and its path and query replaced.
+const rpcUrl = new URL(RPC);
+const rpcSecrets = [RPC, rpcUrl.href, rpcUrl.pathname + rpcUrl.search].filter((p) => p.length > 1);
+const redact = (s) => (s ? rpcSecrets.reduce((t, p) => t.replaceAll(p, "[redacted]"), s) : s);
+
 const cleanups = [];
 const cleanup = () => cleanups.splice(0).reverse().forEach((f) => { try { f(); } catch {} });
 process.on("exit", cleanup);
@@ -129,7 +137,7 @@ stage("browser launched");
 cleanups.push(() => browser.close());
 const page = await browser.newPage();
 page.on("console", (m) => {
-  if (m.type() === "error") console.error(`  page error: ${m.text()}`);
+  if (m.type() === "error") console.error(`  page error: ${redact(m.text())}`);
 });
 // NOT networkidle: vite dev holds an HMR websocket open, so "no network for
 // 500ms" may never become true and this would sit until the goto timeout.
@@ -151,7 +159,7 @@ for (const armDef of ARMS) {
     page.evaluate(([arms, rpc]) => window.__bench.boot(arms, rpc), [[armDef], RPC]),
     new Promise((r) => setTimeout(() => r([{ id: armDef.id, ok: false, bootMs: BOOT_TIMEOUT_MS, error: `boot timed out after ${BOOT_TIMEOUT_MS}ms` }]), BOOT_TIMEOUT_MS)),
   ]);
-  boots.push(b);
+  boots.push({ ...b, error: redact(b.error) });
 }
 
 for (const b of boots) {
@@ -184,7 +192,7 @@ for (let round = 0; round < N; round++) {
         SAMPLE_TIMEOUT_MS,
       )),
     ]);
-    samples.push({ round, ...s });
+    samples.push({ round, ...s, error: redact(s.error) });
   }
   if ((round + 1) % 10 === 0) process.stdout.write(`  ${round + 1}/${N}\n`);
 }
