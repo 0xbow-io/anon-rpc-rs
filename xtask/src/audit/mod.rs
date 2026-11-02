@@ -38,8 +38,9 @@ pub struct Finding {
 }
 
 pub enum Fix {
-    /// `command` moves the package to a fixed release, or drops it.
-    Refresh { command: String },
+    /// `command` moves the package to `to`, a fixed release, or drops it
+    /// when `to` is `None`.
+    Refresh { to: Option<String>, command: String },
     /// `to` fixes it, but a refresh doesn't reach it. `blockers` are the
     /// dependents whose ranges hold it, where the package manager says.
     Blocked { to: String, blockers: Vec<String> },
@@ -121,6 +122,7 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
         let (fix, via) = if hit.lockfile == "Cargo.lock" {
             let fix = match cargo::refresh(root, &hit.package, &hit.version)? {
                 Some(to) if fixes(to.as_deref()) => Fix::Refresh {
+                    to,
                     command: format!("cargo update -p {}@{}", hit.package, hit.version),
                 },
                 _ => blocked(Vec::new()),
@@ -135,6 +137,7 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
             let key = (hit.package.clone(), hit.version.clone());
             let fix = match (plan.fixes.get(&key), plan.blocked.get(&key)) {
                 (Some(to), _) if fixes(Some(to)) => Fix::Refresh {
+                    to: Some(to.clone()),
                     command: format!("bun audit fix --cwd {project}"),
                 },
                 (_, Some(blockers)) => blocked(blockers.clone()),
@@ -238,6 +241,19 @@ fn render(audit: &Audit) -> String {
         out.push('\n');
     }
 
+    if count > 0 {
+        let _ = writeln!(
+            out,
+            "### To resolve\n\n\
+             Apply each fix above, or accept the advisory in `{}` with the \
+             facts and reason its header asks for, and remove each stale \
+             acceptance. The advisory titles quote the advisory databases. \
+             The findings are resolved when `cargo xtask audit` exits with \
+             status 0.\n",
+            accept::FILE
+        );
+    }
+
     if !accepted.is_empty() {
         out.push_str(
             "### Accepted\n\n\
@@ -297,7 +313,13 @@ fn highest(audit: &Audit) -> Option<&'static str> {
 
 fn fix_text(fix: &Fix) -> String {
     match fix {
-        Fix::Refresh { command } => format!("A lockfile refresh fixes it: `{command}`."),
+        Fix::Refresh {
+            to: Some(to),
+            command,
+        } => format!("Update to {to}: `{command}`."),
+        Fix::Refresh { to: None, command } => {
+            format!("A lockfile refresh drops the package: `{command}`.")
+        }
         Fix::Blocked { to, blockers } if blockers.is_empty() => {
             format!("Fixed in {to}, which a lockfile refresh doesn't reach.")
         }
