@@ -5,7 +5,7 @@ name: dependency-audit
 # without any change to this repository, and after each push to main. While
 # an advisory needs action, one issue labelled dependency-audit holds the
 # report; it is updated when the findings change and closed when none
-# remain.
+# remain. Each of those changes, and a failure to run, posts to Slack.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -29,6 +29,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+    outputs:
+      payload: ${{ steps.issue.outputs.payload }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +52,7 @@ jobs:
       - id: audit
         run: |
           set +e
-          cargo xtask audit --report "$RUNNER_TEMP/audit.md"
+          cargo xtask audit --report "$RUNNER_TEMP/audit.md" --state "$RUNNER_TEMP/state.json"
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" -le 1 ]
@@ -75,8 +77,11 @@ jobs:
       # when the findings do. zizmor's findings follow the report, and a
       # digest of them extends its first line. The issue's title and a
       # "severity: <level>" label carry the higher of the report's severity
-      # and zizmor's, which its exit status 12 to 14 gives.
+      # and zizmor's, which its exit status 12 to 14 gives. The report ends
+      # with the audit's state, so the next change's Slack message can mark
+      # what is new and what was resolved.
       - name: Update the tracking issue
+        id: issue
         env:
           GH_TOKEN: ${{ github.token }}
           CODE: ${{ steps.audit.outputs.code }}
@@ -93,7 +98,19 @@ jobs:
               printf '```\n'
             } >> "$report"
           fi
-          printf '\nFrom [this run](%s) on %s.\n' "$RUN" "$GITHUB_SHA" >> "$report"
+          case "$ACTIONS" in
+            0) actions_severity=none ;;
+            14) actions_severity=high ;;
+            13) actions_severity=moderate ;;
+            12) actions_severity=low ;;
+            *) actions_severity=unrated ;;
+          esac
+          state="$RUNNER_TEMP/current.json"
+          jq -c --arg actions "$actions_severity" \
+            '.actions = (if $actions == "none" then null else $actions end)' \
+            "$RUNNER_TEMP/state.json" > "$state"
+          printf '\nFrom [this run](%s) on %s.\n\n<!-- dependency-audit-state: %s -->\n' \
+            "$RUN" "$GITHUB_SHA" "$(cat "$state")" >> "$report"
           label=dependency-audit
           gh label create "$label" --force --color B60205 \
             --description "An advisory from the dependency audit needs action"
@@ -102,12 +119,6 @@ jobs:
               --description "The most severe advisory the dependency audit reports"
           done
           severity=$(head -n 1 "$report" | awk '{print $4}')
-          case "$ACTIONS" in
-            14) actions_severity=high ;;
-            13) actions_severity=moderate ;;
-            12) actions_severity=low ;;
-            *) actions_severity=none ;;
-          esac
           for level in critical high moderate low; do
             if [ "$severity" = "$level" ] || [ "$actions_severity" = "$level" ]; then
               severity=$level
@@ -121,18 +132,76 @@ jobs:
             severity_label="severity: $severity"
           fi
           issue=$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')
+          previous="$RUNNER_TEMP/previous.json"
+          if [ -n "$issue" ]; then
+            gh issue view "$issue" --json body --jq .body > "$RUNNER_TEMP/previous.md"
+            sed -n 's/^<!-- dependency-audit-state: \(.*\) -->$/\1/p' "$RUNNER_TEMP/previous.md" |
+              head -n 1 > "$previous"
+            # Someone may have edited the body, so unreadable state counts
+            # as none.
+            jq -se 'length == 1' "$previous" > /dev/null 2>&1 || : > "$previous"
+          fi
+          # Prints the Slack message for the change, which the notify job
+          # posts.
+          notify() {
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$2"
+            if [ -s "$previous" ]; then
+              payload=$(cargo xtask audit message "$1" "$url" "$state" "$previous")
+            else
+              payload=$(cargo xtask audit message "$1" "$url" "$state")
+            fi
+            echo "payload=$payload" >> "$GITHUB_OUTPUT"
+          }
           if [ "$CODE" = 0 ] && [ "$ACTIONS" = 0 ]; then
             if [ -n "$issue" ]; then
               gh issue close "$issue" --comment "No advisory needs action as of $GITHUB_SHA ([run]($RUN))."
+              notify closed "$issue"
             fi
           elif [ -z "$issue" ]; then
-            gh issue create --label "$label" ${severity_label:+--label "$severity_label"} \
-              --title "$title" --body-file "$report"
-          elif [ "$(gh issue view "$issue" --json body --jq .body | head -n 1)" != "$(head -n 1 "$report")" ]; then
+            url=$(gh issue create --label "$label" ${severity_label:+--label "$severity_label"} \
+              --title "$title" --body-file "$report")
+            notify opened "${url##*/}"
+          elif [ "$(head -n 1 "$RUNNER_TEMP/previous.md")" != "$(head -n 1 "$report")" ]; then
             stale=$(gh issue view "$issue" --json labels \
               --jq '.labels[].name | select(startswith("severity: "))' |
               { grep -vxF "$severity_label" || true; } | paste -sd , -)
             gh issue edit "$issue" --title "$title" --body-file "$report" \
               ${stale:+--remove-label "$stale"} ${severity_label:+--add-label "$severity_label"}
             gh issue comment "$issue" --body "The findings changed ([run]($RUN))."
+            notify changed "$issue"
           fi
+
+  # Posts each change to the tracking issue to Slack, and a failure to run
+  # the audit. The webhook URL is a secret of the slack environment, which
+  # only main can deploy to. This job holds it alone and runs no third-party
+  # action.
+  notify:
+    needs: track
+    if: always() && (needs.track.result == 'failure' || needs.track.outputs.payload != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: slack
+    permissions: {}
+    steps:
+      - name: Post to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RESULT: ${{ needs.track.result }}
+          PAYLOAD: ${{ needs.track.outputs.payload }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULT" = failure ]; then
+            PAYLOAD=$(jq -cn --arg repository "${GITHUB_REPOSITORY#*/}" --arg run "$RUN" '{
+              attachments: [{
+                color: "#8C959F",
+                fallback: "\($repository): the dependency audit failed to run",
+                text: "*\($repository)* · the dependency audit failed to run · <\($run)|View run>",
+                mrkdwn_in: ["text"]
+              }],
+              unfurl_links: false,
+              unfurl_media: false
+            }')
+          fi
+          printf '%s' "$PAYLOAD" |
+            curl --fail --silent --show-error -H 'Content-Type: application/json' \
+              --data @- "$SLACK_WEBHOOK_URL"

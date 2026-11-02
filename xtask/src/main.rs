@@ -1,8 +1,11 @@
 //! `cargo xtask generate [--check]`: write, or check, every generated file,
 //! copied file, licence copy and synced version.
 //!
-//! `cargo xtask audit [--report <path>]`: check the lockfiles against the
-//! advisory databases (see `audit`).
+//! `cargo xtask audit [--report <path> --state <path>]`: check the lockfiles
+//! against the advisory databases (see `audit`).
+//!
+//! `cargo xtask audit message <event> <issue-url> <state> [<previous-state>]`:
+//! print the Slack message for a change to the tracking issue.
 
 #![forbid(unsafe_code)]
 
@@ -30,11 +33,19 @@ fn main() -> ExitCode {
     let check = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["generate"] => false,
         ["generate", "--check"] => true,
-        ["audit"] => return audit(None),
-        ["audit", "--report", path] => return audit(Some(Path::new(path))),
+        ["audit"] => return audit(None, None),
+        ["audit", "--report", report, "--state", state] => {
+            return audit(Some(Path::new(report)), Some(Path::new(state)));
+        }
+        ["audit", "message", event, issue, state] => return message(event, issue, state, None),
+        ["audit", "message", event, issue, state, previous] => {
+            return message(event, issue, state, Some(previous));
+        }
         _ => {
             eprintln!(
-                "usage: cargo xtask generate [--check]\n       cargo xtask audit [--report <path>]"
+                "usage: cargo xtask generate [--check]\n       \
+                 cargo xtask audit [--report <path> --state <path>]\n       \
+                 cargo xtask audit message <event> <issue-url> <state> [<previous-state>]"
             );
             return ExitCode::FAILURE;
         }
@@ -51,13 +62,36 @@ fn main() -> ExitCode {
 
 /// Exits with 0 when no advisory needs action, 1 when one does, and 2 when
 /// the audit could not run.
-fn audit(report: Option<&Path>) -> ExitCode {
-    match audit::run(&root(), report) {
+fn audit(report: Option<&Path>, state: Option<&Path>) -> ExitCode {
+    match audit::run(&root(), report, state) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Prints the incoming-webhook payload for `event` on the issue at `issue`,
+/// from the state files `cargo xtask audit --state` writes.
+fn message(event: &str, issue: &str, state: &str, previous: Option<&str>) -> ExitCode {
+    let read = |path: &str| -> Result<serde_json::Value, String> {
+        let text = fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("parse {path}: {e}"))
+    };
+    let payload = read(state).and_then(|current| {
+        let previous = previous.map(read).transpose()?;
+        audit::message(event, issue, &current, previous.as_ref())
+    });
+    match payload {
+        Ok(payload) => {
+            println!("{payload}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
         }
     }
 }

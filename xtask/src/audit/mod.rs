@@ -13,10 +13,13 @@ mod bun;
 mod cargo;
 mod osv;
 mod registry;
+mod slack;
 
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::Path, process::Command};
 
 use sha3::{Digest, Sha3_256};
+
+pub use slack::message;
 
 /// One advisory against one locked package.
 pub struct Finding {
@@ -94,8 +97,9 @@ impl Finding {
 }
 
 /// Run the audit, print the report, and write it to `report` and to the
-/// GitHub Actions job summary. Returns whether nothing needs action.
-pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
+/// GitHub Actions job summary, and what needs action to `state` as JSON.
+/// Returns whether nothing needs action.
+pub fn run(root: &Path, report: Option<&Path>, state: Option<&Path>) -> Result<bool, String> {
     let entries = accept::read(root)?;
     let mut audit = Audit::default();
     let mut projects = BTreeMap::new();
@@ -181,6 +185,10 @@ pub fn run(root: &Path, report: Option<&Path>) -> Result<bool, String> {
             highest(&audit).unwrap_or("none")
         );
         fs::write(path, contents).map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
+    if let Some(path) = state {
+        fs::write(path, slack::state(&audit).to_string())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
     }
     Ok(!audit.findings.iter().any(Finding::needs_action) && audit.stale.is_empty())
 }
