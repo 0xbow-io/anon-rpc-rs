@@ -1,0 +1,91 @@
+# Advisories that `cargo xtask audit` accepts, each with the facts it was
+# accepted on. An entry covers the advisory `id` against `package` at
+# `versions` in `lockfiles`, and records:
+#
+# - `via`: what pulls the package in, as the audit reports it: the
+#   workspace crates that compile it, or a Bun project's direct
+#   dependencies.
+# - `blocked_by`: the requirements that hold the fix back, each as
+#   "<package> requires <dependency> <range>", such as the nearest
+#   third-party package whose newest release still excludes the fix. The
+#   audit checks each against the package's newest release on crates.io or
+#   npm. Leave it out when no release fixes the advisory.
+# - `review_by`: the date to look at it again.
+# - `reason`: why the advisory is acceptable until then: what reaches the
+#   vulnerable code here, and why that can't exploit it.
+#
+# The acceptance lapses, and the audit fails, when any of these facts no
+# longer holds (including a newer release that changes a recorded
+# requirement), when the review date passes, or when a lockfile refresh
+# fixes the advisory. An entry that matches no advisory fails the audit
+# too.
+
+[[accept]]
+id = "RUSTSEC-2023-0071"
+package = "rsa"
+versions = ["0.9.10"]
+lockfiles = ["Cargo.lock"]
+via = ["anon-rpc", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-wire"]
+review_by = 2027-02-01
+reason = """
+Marvin: no rsa release fixes it, and Arti's tor-llcrypto, tor-key-forge and
+ssh-key fork require rsa 0.9, in their latest release and on Arti's main.
+The attack times RSA private-key decryption or signing; a Tor client holds
+no RSA private key and only verifies RSA signatures.
+"""
+
+[[accept]]
+id = "RUSTSEC-2026-0387"
+package = "crypto-bigint"
+versions = ["0.5.5"]
+lockfiles = ["Cargo.lock"]
+via = ["anon-rpc-specifier"]
+blocked_by = [
+  "alloy-primitives requires k256 ^0.13",
+  "alloy-signer requires k256 ^0.13",
+  "alloy-signer-local requires k256 ^0.13",
+]
+review_by = 2027-02-01
+reason = """
+The fix is crypto-bigint 0.7, which only elliptic-curve 0.14 and k256 0.14
+take, and alloy's latest releases still require k256 0.13. Only the
+specifier CLI compiles it, to sign its own deployment transactions on the
+operator's machine, where no remote party times the signing.
+"""
+
+[[accept]]
+id = "GHSA-gcqx-w48m-w2h4"
+package = "deepmerge"
+versions = ["4.3.1"]
+lockfiles = [
+  "packages/react-native/bun.lock",
+  "packages/react-native/example/bun.lock",
+  "packages/react-native/example-legacy/bun.lock",
+]
+via = ["expo", "jest (dev)"]
+review_by = 2027-02-01
+reason = """
+No deepmerge release fixes it: 4.3.1 is the latest. The advisory needs an
+attacker's object as a merge source. jest-config calls deepmerge only for a
+preset's `globals` and for configs that call its `mergeConfig`, and the React
+Native package's jest.config.js uses neither. @expo/config merges an example
+app's app.json with the changes an Expo CLI command makes to it. Neither
+input comes from outside this repository, and no published package depends
+on deepmerge.
+"""
+
+[[accept]]
+id = "GHSA-g3hv-75wg-m249"
+package = "minimatch"
+versions = ["3.1.5"]
+lockfiles = ["packages/react-native/example-legacy/bun.lock"]
+via = ["expo", "react-native"]
+blocked_by = ["test-exclude requires minimatch ^10.2.2"]
+review_by = 2027-02-01
+reason = """
+The fix is minimatch 11. The legacy example tests React Native 0.81, whose
+codegen takes glob 7, and test-exclude's newest release still requires
+minimatch 10; glob 7 and test-exclude call minimatch 3 as a function,
+which minimatch 11's exports are not. minimatch 3 has no glob-parts
+preprocessing, the code the advisory describes.
+"""

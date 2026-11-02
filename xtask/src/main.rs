@@ -1,8 +1,12 @@
 //! `cargo xtask generate [--check]`: write, or check, every generated file,
 //! copied file, licence copy and synced version.
+//!
+//! `cargo xtask audit [--report <path>]`: check the lockfiles against the
+//! advisory databases (see `audit`).
 
 #![forbid(unsafe_code)]
 
+mod audit;
 mod contract;
 mod copies;
 mod error_code;
@@ -26,8 +30,12 @@ fn main() -> ExitCode {
     let check = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["generate"] => false,
         ["generate", "--check"] => true,
+        ["audit"] => return audit(None),
+        ["audit", "--report", path] => return audit(Some(Path::new(path))),
         _ => {
-            eprintln!("usage: cargo xtask generate [--check]");
+            eprintln!(
+                "usage: cargo xtask generate [--check]\n       cargo xtask audit [--report <path>]"
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -37,6 +45,19 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Exits with 0 when no advisory needs action, 1 when one does, and 2 when
+/// the audit could not run.
+fn audit(report: Option<&Path>) -> ExitCode {
+    match audit::run(&root(), report) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::from(2)
         }
     }
 }
@@ -162,10 +183,7 @@ fn attributes(root: &Path, generated: &[&str]) -> Result<String, String> {
 /// Render every generated file and write it, or with `check` report each
 /// one that differs. Returns whether everything was current.
 fn generate(check: bool) -> Result<bool, String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask lives in the repository root")
-        .to_path_buf();
+    let root = root();
     let (mut current, mut wrote) = (true, false);
     for (path, contents) in outputs(&root)? {
         let file = root.join(path);
@@ -190,6 +208,13 @@ fn generate(check: bool) -> Result<bool, String> {
         return generate(check);
     }
     Ok(current)
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in the repository root")
+        .to_path_buf()
 }
 
 fn write(file: &PathBuf, contents: &str) -> Result<(), String> {
