@@ -143,7 +143,10 @@ jobs:
             --limit 1 --json number --jq '.[0].number // empty')
           previous="$RUNNER_TEMP/previous.json"
           if [ -n "$issue" ]; then
+            # A body edited in the browser comes back with CRLF line endings,
+            # which would fail the first-line comparison and hide the state.
             gh issue view "$issue" --json body --jq .body > "$RUNNER_TEMP/previous.md"
+            sed -i 's/\r$//' "$RUNNER_TEMP/previous.md"
             sed -n 's/^<!-- dependency-audit-state: \(.*\) -->$/\1/p' "$RUNNER_TEMP/previous.md" |
               head -n 1 > "$previous"
             # Someone may have edited the body, so unreadable state counts
