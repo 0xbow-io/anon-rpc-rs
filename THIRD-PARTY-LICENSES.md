@@ -27,8 +27,8 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | alloy-network-primitives | 2.5.0 | MIT OR Apache-2.0 |
 | alloy-primitives | 1.7.3 | MIT OR Apache-2.0 |
 | alloy-provider | 2.5.0 | MIT OR Apache-2.0 |
-| alloy-rlp | 0.3.16 | MIT OR Apache-2.0 |
-| alloy-rlp-derive | 0.3.16 | MIT OR Apache-2.0 |
+| alloy-rlp | 0.3.17 | MIT OR Apache-2.0 |
+| alloy-rlp-derive | 0.3.17 | MIT OR Apache-2.0 |
 | alloy-rpc-client | 2.5.0 | MIT OR Apache-2.0 |
 | alloy-rpc-types | 2.5.0 | MIT OR Apache-2.0 |
 | alloy-rpc-types-any | 2.5.0 | MIT OR Apache-2.0 |
@@ -42,7 +42,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | alloy-sol-types | 1.7.3 | MIT OR Apache-2.0 |
 | alloy-transport | 2.5.0 | MIT OR Apache-2.0 |
 | alloy-transport-http | 2.5.0 | MIT OR Apache-2.0 |
-| alloy-trie | 0.9.8 | MIT OR Apache-2.0 |
+| alloy-trie | 0.9.9 | MIT OR Apache-2.0 |
 | alloy-tx-macros | 2.5.0 | MIT OR Apache-2.0 |
 | amplify | 4.9.0 | MIT |
 | amplify_derive | 4.0.1 | Apache-2.0 |
@@ -116,7 +116,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc | 3.4.0 | MIT OR Apache-2.0 |
 | crc-catalog | 2.5.0 | MIT OR Apache-2.0 |
-| crc32fast | 1.5.3 | MIT OR Apache-2.0 |
+| crc32fast | 1.5.4 | MIT OR Apache-2.0 |
 | crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-bigint | 0.5.5 | Apache-2.0 OR MIT |
@@ -124,7 +124,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctor | 1.0.13 | Apache-2.0 OR MIT |
 | ctr | 0.10.1 | MIT OR Apache-2.0 |
-| ctutils | 0.4.6 | Apache-2.0 OR MIT |
+| ctutils | 0.4.7 | Apache-2.0 OR MIT |
 | curve25519-dalek | 4.1.3 | BSD-3-Clause |
 | curve25519-dalek-derive | 0.1.1 | MIT OR Apache-2.0 |
 | darling | 0.14.4 | MIT |
@@ -265,7 +265,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
-| log | 0.4.34 | MIT OR Apache-2.0 |
+| log | 0.4.35 | MIT OR Apache-2.0 |
 | lru | 0.18.5 | MIT |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
 | macro-string | 0.2.0 | MIT OR Apache-2.0 |
@@ -276,15 +276,15 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | minimal-lexical | 0.2.1 | MIT OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
-| napi | 3.15.0 | MIT |
-| napi-derive | 3.6.13 | MIT |
-| napi-derive-backend | 6.1.6 | MIT |
+| napi | 3.16.1 | MIT |
+| napi-derive | 3.7.0 | MIT |
+| napi-derive-backend | 7.0.0 | MIT |
 | napi-sys | 3.4.1 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | nom | 7.1.3 | MIT |
 | nonany | 0.3.0 | MIT OR Apache-2.0 |
 | notify | 8.2.1 | CC0-1.0 |
-| notify-types | 2.1.0 | MIT OR Apache-2.0 |
+| notify-types | 2.2.0 | MIT OR Apache-2.0 |
 | ntapi | 0.4.3 | Apache-2.0 OR MIT |
 | nu-ansi-term | 0.50.3 | MIT |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
@@ -295,7 +295,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
-| nybbles | 0.4.8 | MIT OR Apache-2.0 |
+| nybbles | 0.4.9 | MIT OR Apache-2.0 |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
@@ -361,7 +361,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rusqlite | 0.40.2 | MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rusticata-macros | 4.1.0 | MIT OR Apache-2.0 |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.16 | ISC |
@@ -503,8 +503,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | universal-hash | 0.6.1 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
 | url | 2.5.8 | MIT OR Apache-2.0 |
-| utf8_iter | 1.0.4 | Apache-2.0 OR MIT |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | visibility | 0.1.1 | Zlib OR MIT OR Apache-2.0 |
 | void | 1.0.2 | MIT |
 | walkdir | 2.5.0 | Unlicense OR MIT |
@@ -2046,7 +2047,7 @@ Used by: untrusted 0.9.0.
 
 ### MIT License (MIT)
 
-Used by: adler2 2.0.1, allocator-api2 0.2.21, alloy-chains 0.2.39, alloy-trie 0.9.8, async-trait 0.1.92, atomic-waker 1.1.2, const-hex 1.19.3, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, futures-utils-wasm 0.1.0, group 0.13.0, inventory 0.3.25, itoa 1.0.18, lazy_static 1.5.1, linux-raw-sys 0.12.1, macro-string 0.2.0, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, nybbles 0.4.8, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustix 1.1.5, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.154, syn 1.0.109, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
+Used by: adler2 2.0.1, allocator-api2 0.2.21, alloy-chains 0.2.39, alloy-trie 0.9.9, async-trait 0.1.92, atomic-waker 1.1.2, const-hex 1.19.3, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, futures-utils-wasm 0.1.0, group 0.13.0, inventory 0.3.25, itoa 1.0.18, lazy_static 1.5.1, linux-raw-sys 0.12.1, macro-string 0.2.0, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, nybbles 0.4.9, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.154, syn 1.0.109, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -2109,7 +2110,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.16, alloy-rlp-derive 0.3.16, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-beta.1, anon-rpc-catalog 0.4.0-beta.1, anon-rpc-node 0.4.0-beta.1, anon-rpc-specifier 0.4.0-beta.1, anon-rpc-wire 0.4.0-beta.1, arti-client 0.47.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.12.1, fs-mistrust 0.16.0, fslock-guard 0.9.0, libm 0.2.16, napi 3.15.0, napi-derive 3.6.13, napi-derive-backend 6.1.6, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.0, saturating-time 0.5.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.47.0, tor-basic-utils 0.47.0, tor-bytes 0.47.0, tor-cell 0.47.0, tor-cert 0.47.0, tor-chanmgr 0.47.0, tor-checkable 0.47.0, tor-circmgr 0.47.0, tor-config 0.47.0, tor-config-path 0.47.0, tor-consdiff 0.47.0, tor-dirclient 0.47.0, tor-dircommon 0.47.0, tor-dirmgr 0.47.0, tor-error 0.47.0, tor-general-addr 0.47.0, tor-guardmgr 0.47.0, tor-hsclient 0.47.0, tor-hscrypto 0.47.0, tor-key-forge 0.47.0, tor-keymgr 0.47.0, tor-linkspec 0.47.0, tor-llcrypto 0.47.0, tor-log-ratelim 0.47.0, tor-memquota 0.47.0, tor-memquota-cost 0.47.0, tor-netdir 0.47.0, tor-netdoc 0.47.0, tor-persist 0.47.0, tor-proto 0.47.0, tor-protover 0.47.0, tor-relay-selection 0.47.0, tor-rtcompat 0.47.0, tor-rtmock 0.47.0, tor-socksproto 0.47.0, tor-units 0.47.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
+Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-beta.1, anon-rpc-catalog 0.4.0-beta.1, anon-rpc-node 0.4.0-beta.1, anon-rpc-specifier 0.4.0-beta.1, anon-rpc-wire 0.4.0-beta.1, arti-client 0.47.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.12.1, fs-mistrust 0.16.0, fslock-guard 0.9.0, libm 0.2.16, napi 3.16.1, napi-derive 3.7.0, napi-derive-backend 7.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.0, saturating-time 0.5.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.47.0, tor-basic-utils 0.47.0, tor-bytes 0.47.0, tor-cell 0.47.0, tor-cert 0.47.0, tor-chanmgr 0.47.0, tor-checkable 0.47.0, tor-circmgr 0.47.0, tor-config 0.47.0, tor-config-path 0.47.0, tor-consdiff 0.47.0, tor-dirclient 0.47.0, tor-dircommon 0.47.0, tor-dirmgr 0.47.0, tor-error 0.47.0, tor-general-addr 0.47.0, tor-guardmgr 0.47.0, tor-hsclient 0.47.0, tor-hscrypto 0.47.0, tor-key-forge 0.47.0, tor-keymgr 0.47.0, tor-linkspec 0.47.0, tor-llcrypto 0.47.0, tor-log-ratelim 0.47.0, tor-memquota 0.47.0, tor-memquota-cost 0.47.0, tor-netdir 0.47.0, tor-netdoc 0.47.0, tor-persist 0.47.0, tor-proto 0.47.0, tor-protover 0.47.0, tor-relay-selection 0.47.0, tor-rtcompat 0.47.0, tor-rtmock 0.47.0, tor-socksproto 0.47.0, tor-units 0.47.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
 
 ```text
 MIT License
@@ -2636,7 +2637,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: bitflags 2.13.2, log 0.4.34, num-bigint 0.4.8, num-bigint-dig 0.8.6, num-integer 0.1.47, num-iter 0.1.46, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11.
+Used by: bitflags 2.13.2, log 0.4.35, num-bigint 0.4.8, num-bigint-dig 0.8.6, num-integer 0.1.47, num-iter 0.1.46, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -3328,7 +3329,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: crc32fast 1.5.3.
+Used by: crc32fast 1.5.4.
 
 ```text
 MIT License
@@ -3531,7 +3532,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: ctutils 0.4.6.
+Used by: ctutils 0.4.7.
 
 ```text
 Copyright (c) 2025-2026 The RustCrypto Project Developers
@@ -5776,7 +5777,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: notify-types 2.1.0.
+Used by: notify-types 2.2.0.
 
 ```text
 Copyright (c) 2023 Notify Contributors
@@ -7595,7 +7596,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: utf8_iter 1.0.4.
+Used by: utf8_iter 1.1.0, utf_types 1.0.0.
 
 ```text
 Copyright Mozilla Foundation

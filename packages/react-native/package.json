@@ -65,7 +65,9 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
-    "js-yaml": "^4.1.0"
+    "js-yaml": "^4.1.0",
+    "glob": "^14.0.3",
+    "minimatch": "^11.0.3"
   },
   "trustedDependencies": [
     "@parcel/watcher",
