@@ -183,13 +183,25 @@ jobs:
 
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
-          tool: osv-scanner@2.7.0
+          tool: osv-scanner@2.7.0,zizmor@1.31.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: cargo xtask audit
+
+      # Every action is pinned to a commit, with its exact release in a
+      # trailing comment. zizmor fails on a tag or branch reference, a
+      # comment that names another commit's release, a commit outside the
+      # action's repository, and a release with a known advisory. Pins are
+      # bumped by hand: resolve the new release's tag to its commit
+      # (`gh api repos/OWNER/REPO/commits/vX.Y.Z --jq .sha` follows an
+      # annotated tag), then update the SHA and the comment together in
+      # every workflow that uses the action.
+      - run: zizmor .github/workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the
