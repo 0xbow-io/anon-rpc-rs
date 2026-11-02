@@ -245,7 +245,7 @@ test("offscreen mode: a Request input's signal, redirect and headers reach the o
     await settle();
     const fetches = env.record.sent.filter((m) => m.t === "fetch");
     assert.equal(fetches[0].request.redirect, "manual");
-    assert.deepEqual(Object.fromEntries(fetches[1].request.headers), { cookie: "c=1", "x-a": "1" });
+    assert.deepEqual(Object.fromEntries(fetches[1].request.headers), { cookie: "c=1", "x-a": "1", "user-agent": "" });
     ac.abort();
     await assert.rejects(within(call), { name: "AbortError" });
     assert.ok(env.record.sent.some((m) => m.t === "abort" && m.callId === fetches[0].callId));
@@ -335,7 +335,14 @@ test("offscreen mode: a forwarded getter is read once", async () => {
     const [fetch, inherited] = env.record.sent.filter((m) => m.t === "fetch");
     assert.deepEqual(fetch.forwarded, ["o", "anonOptions", ["o", "isolationKey", "account-1"]]);
     assert.equal(reads, 1);
-    assert.deepEqual(inherited.request.headers, [["x-auth", "token"]], "an inherited headers member still counts");
+    assert.deepEqual(
+      inherited.request.headers,
+      [
+        ["x-auth", "token"],
+        ["user-agent", ""],
+      ],
+      "an inherited headers member still counts",
+    );
     worker.close();
   } finally {
     env.restore();

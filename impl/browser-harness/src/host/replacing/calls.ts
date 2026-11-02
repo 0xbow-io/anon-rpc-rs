@@ -6,8 +6,9 @@ import { RpcError } from "@0xbow/anon-rpc-rs-harness-core";
 
 // `response`, calling `done` once its body has been read, has failed, or was
 // cancelled, or at once when it has none: closing a worker would end a body
-// still arriving (§9.2).
-export function readTracked(response: Response, done: () => void): Response {
+// still arriving (§9.2). When `deadline` aborts first, the body errors with
+// its reason.
+export function readTracked(response: Response, done: () => void, deadline?: AbortSignal): Response {
   const source = response.body;
   if (!source) {
     done();
@@ -18,10 +19,22 @@ export function readTracked(response: Response, done: () => void): Response {
   const finish = () => {
     if (open) {
       open = false;
+      deadline?.removeEventListener("abort", onDeadline);
       done();
     }
   };
+  let onDeadline = () => {};
   const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      onDeadline = () => {
+        if (!open) return;
+        finish();
+        controller.error(deadline!.reason);
+        reader.cancel(deadline!.reason).catch(() => {});
+      };
+      deadline?.addEventListener("abort", onDeadline, { once: true });
+      if (deadline?.aborted) onDeadline();
+    },
     pull: async (controller) => {
       try {
         const chunk = await reader.read();
@@ -57,6 +70,10 @@ export function unsupported(message: string): RpcError {
 
 export function closedError(): RpcError {
   return new RpcError({ name: "Error", message: "worker closed", code: "closed" });
+}
+
+export function timeoutError(message: string): RpcError {
+  return new RpcError({ name: "TimeoutError", message, code: "timeout" });
 }
 
 // The authority of an absolute URL, without its userinfo: what calls to one

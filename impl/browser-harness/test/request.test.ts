@@ -10,11 +10,26 @@ async function drain(body: Uint8Array | ReadableStream<Uint8Array> | undefined):
   return dec.decode(new Uint8Array(await new Response(body).arrayBuffer()));
 }
 
-test("bare string URL produces no requestInit", async () => {
+test("bare string URL carries only the empty user-agent", async () => {
   const n = await normalizeRequest("http://x.test/a");
   assert.equal(n.url, "http://x.test/a");
-  assert.equal(n.requestInit, undefined);
+  assert.deepEqual(n.requestInit, { headers: [["user-agent", ""]] });
   assert.equal(n.signal, undefined);
+});
+
+test("a host's user-agent, in any case, becomes one empty user-agent after the other headers", async () => {
+  const n = await normalizeRequest("http://x.test/", {
+    headers: [
+      ["x-first", "1"],
+      ["User-Agent", "host/1.0"],
+      ["x-last", "2"],
+    ],
+  });
+  assert.deepEqual(n.requestInit?.headers, [
+    ["x-first", "1"],
+    ["x-last", "2"],
+    ["user-agent", ""],
+  ]);
 });
 
 test("URL object input", async () => {
@@ -29,7 +44,11 @@ test("init with method/headers/string body", async () => {
     body: "hello",
   });
   assert.equal(n.requestInit?.method, "POST");
-  assert.deepEqual(n.requestInit?.headers, [["content-type", "text/plain;charset=UTF-8"], ["x-a", "1"]]);
+  assert.deepEqual(n.requestInit?.headers, [
+    ["content-type", "text/plain;charset=UTF-8"],
+    ["x-a", "1"],
+    ["user-agent", ""],
+  ]);
   assert.ok(n.requestInit?.body instanceof Uint8Array);
   assert.equal(await drain(n.requestInit?.body), "hello");
   assert.equal(n.requestInit?.hasSignal, undefined);
@@ -37,7 +56,7 @@ test("init with method/headers/string body", async () => {
 
 test("tuple headers become strings, and one that cannot fails the request", async () => {
   const n = await normalizeRequest("http://x.test/", { headers: [[123, 4], ["x-a", true]] as unknown as HeadersInit });
-  assert.deepEqual(n.requestInit?.headers, [["123", "4"], ["x-a", "true"]]);
+  assert.deepEqual(n.requestInit?.headers, [["123", "4"], ["x-a", "true"], ["user-agent", ""]]);
   const unconvertible = { toString: null, valueOf: null };
   await assert.rejects(normalizeRequest("http://x.test/", { headers: [["x-a", unconvertible]] as unknown as HeadersInit }), TypeError);
 });
@@ -225,5 +244,5 @@ test("the platform validates a call as fetch would", async () => {
 
 test("a header a page may not set still reaches the worker", async () => {
   const n = await normalizeRequest("http://x.test/", { headers: { Cookie: "a=1" } });
-  assert.deepEqual(n.requestInit?.headers, [["cookie", "a=1"]]);
+  assert.deepEqual(n.requestInit?.headers, [["cookie", "a=1"], ["user-agent", ""]]);
 });

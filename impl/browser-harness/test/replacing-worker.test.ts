@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { isTorExitFailure } from "@0xbow/anon-rpc-rs-harness-core";
+import { WorkerHashMismatchError, isTorExitFailure } from "@0xbow/anon-rpc-rs-harness-core";
 import {
   ReplacingWorker,
   WorkerPool,
@@ -50,12 +50,13 @@ class FakeWorker implements ReplaceableWorker {
     if (this.closed) return Promise.reject(new Error("worker closed"));
     return new Promise((resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      const answer = this.route(host, (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey);
+      const key = (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey;
+      const answer = this.route(host, key);
+      const exitFailure = () =>
+        Object.assign(new Error(`the exit failed the stream to ${host} under ${key}`), { torKind: "RemoteStreamError" });
       if (answer === "ok") resolve(new Response(`worker ${this.id}`));
       else if (answer === "fail") reject(new Error(`no route to ${host}`));
-      else if (answer === "exit-failure") {
-        reject(Object.assign(new Error(`the exit failed the stream to ${host}`), { torKind: "RemoteStreamError" }));
-      }
+      else if (answer === "exit-failure") reject(exitFailure());
     });
   };
 
@@ -64,7 +65,10 @@ class FakeWorker implements ReplaceableWorker {
   }
 }
 
-function harness(routes: Route[], options: { callTimeoutMs?: number; readyTimeoutMs?: number } = {}) {
+function harness(
+  routes: Route[],
+  options: { callTimeoutMs?: number; readyTimeoutMs?: number } = {},
+) {
   const workers: FakeWorker[] = [];
   const replacing = new ReplacingWorker<FakeWorker>({
     ...options,
@@ -137,13 +141,14 @@ test("a key whose calls keep failing replaces the worker while other keys answer
   assert.equal(await text("https://a.example/", keyed("stuck")), "worker 1");
 });
 
-test("a keyed exit failure keeps a fresh worker while a new key answers", async () => {
-  const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
-  const { workers, text } = harness([(_host, key) => (key === "first" ? "exit-failure" : "ok")]);
-  await assert.rejects(text("https://a.example/", keyed("first")), (error) => isTorExitFailure(error));
-  assert.equal(workers[0].closed, false);
-  assert.equal(await text("https://a.example/", keyed("second")), "worker 0");
-  assert.equal(workers.length, 1);
+const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
+const keyOf = (init: RequestInit | undefined) => (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey;
+
+test("a keyed exit failure reaches the host at its first attempt and retires nothing", async () => {
+  const { workers, text } = harness([() => "exit-failure"]);
+  await assert.rejects(text("https://a.example/", keyed("account:0")), (error) => isTorExitFailure(error));
+  assert.deepEqual(workers[0].inits.map(keyOf), ["account:0"]);
+  assert.equal(workers[0].closed, false, "a keyed exit failure counts for nothing");
 });
 
 test("replaces a worker whose first call fails", async () => {
@@ -318,10 +323,9 @@ test("a start that finishes after close() has its worker closed", async () => {
   assert.equal(late.closed, true);
 });
 
-test("the caller's signal still reaches the call after its response; the deadline does not", async () => {
+test("the caller's signal still reaches the call after its response", async () => {
   let callSignal: AbortSignal | undefined;
   const replacing = new ReplacingWorker({
-    callTimeoutMs: 20,
     start: () => ({
       ready: Promise.resolve(),
       close() {},
@@ -334,7 +338,7 @@ test("the caller's signal still reaches the call after its response; the deadlin
   const ac = new AbortController();
   await replacing.fetch("https://a.example/", { signal: ac.signal });
   await new Promise((r) => setTimeout(r, 40));
-  assert.equal(callSignal?.aborted, false, "the deadline stopped at the response");
+  assert.equal(callSignal?.aborted, false);
   ac.abort();
   assert.equal(callSignal?.aborted, true, "the caller's abort reaches the body");
 
@@ -727,4 +731,142 @@ test("a pool refuses a budget it cannot keep", () => {
   }
   assert.throws(() => new WorkerPool({ start, maxWorkers: 1.5 }), { code: "unsupported" });
   new WorkerPool({ start, maxWorkers: 1, callTimeoutMs: 1.5 }).close();
+});
+
+const PINNED = "0x" + "01".repeat(32);
+const EXPECTED = "0x" + "ab".repeat(32);
+
+// Workers whose ready rejects as a specifier pinning another bundle does,
+// counting the starts.
+function refusing() {
+  const started: FakeWorker[] = [];
+  const start = () => {
+    const worker = new FakeWorker(started.length, ok, false);
+    worker.failReady(new WorkerHashMismatchError(EXPECTED, PINNED));
+    started.push(worker);
+    return worker;
+  };
+  return { start, started };
+}
+
+const isRefusal = (error: unknown) => {
+  assert.ok(error instanceof WorkerHashMismatchError, String(error));
+  assert.equal(error.expectedWorkerHash, EXPECTED);
+  assert.equal(error.actualWorkerHash, PINNED);
+  return true;
+};
+
+test("a refused bundle hash starts no other worker until close()", async () => {
+  const { start, started } = refusing();
+  const replacing = new ReplacingWorker({ start });
+  const errors: unknown[] = [];
+  for (let i = 0; i < 3; i++) errors.push(await replacing.fetch("https://a.example/").catch((e) => e));
+  errors.push(await replacing.ready().catch((e) => e));
+  assert.ok(errors.every(isRefusal));
+  assert.ok(errors.every((error) => error === errors[0]), "the same error");
+  assert.equal(started.length, 1);
+  replacing.close();
+  await assert.rejects(replacing.fetch("https://a.example/"), { code: "closed" });
+  assert.equal(started.length, 1);
+});
+
+test("another start failure still starts the next worker", async () => {
+  let n = 0;
+  const replacing = new ReplacingWorker({
+    start: () => {
+      const worker = new FakeWorker(n++, ok, false);
+      if (n === 1) worker.failReady(new Error("no guard answered"));
+      else worker.becomeReady();
+      return worker;
+    },
+  });
+  await assert.rejects(replacing.fetch("https://a.example/"), /no guard answered/);
+  assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 1");
+  assert.equal(n, 2);
+});
+
+test("a refused bundle hash fails every later start, later group() and spare refill of a pool", async () => {
+  const { start, started } = refusing();
+  const p = new WorkerPool({ start, maxWorkers: 3, spare: 1 });
+  // The first group starts the spare, which refuses the hash.
+  const a = p.group("a");
+  const b = p.group("b");
+  let refused: unknown;
+  while (refused === undefined) {
+    try {
+      p.group("c");
+      await tick(5);
+    } catch (error) {
+      refused = error;
+    }
+  }
+  isRefusal(refused);
+  const errors = [
+    await a.fetch("https://a.example/").catch((e) => e),
+    await b.fetch("https://b.example/").catch((e) => e),
+    await a.ready().catch((e) => e),
+    await b.fetch("https://b.example/").catch((e) => e),
+  ];
+  assert.ok(errors.every(isRefusal));
+  assert.equal(started.length, 1);
+  p.close();
+});
+
+test("a refused bundle hash leaves a running group and fails later groups", async () => {
+  const refused = refusing();
+  let first = true;
+  const start = () => (first ? ((first = false), new FakeWorker(0, ok)) : refused.start());
+  const p = new WorkerPool({ start, maxWorkers: 2 });
+  const a = p.group("a");
+  assert.equal(await (await a.fetch("https://a.example/")).text(), "worker 0");
+  await assert.rejects(p.group("b").fetch("https://b.example/"), isRefusal);
+  assert.throws(() => p.group("c"), isRefusal);
+  // The running group's worker passed its own hash check.
+  assert.equal(await (await a.fetch("https://a.example/")).text(), "worker 0");
+  p.close();
+});
+
+test("a refused bundle hash fails a group waiting for a place", async () => {
+  const { start, started } = refusing();
+  const p = new WorkerPool({ start, maxWorkers: 1 });
+  const calls = [p.group("a").fetch("https://a.example/"), p.group("b").fetch("https://b.example/")];
+  for (const call of calls) await assert.rejects(call, isRefusal);
+  assert.equal(started.length, 1);
+  p.close();
+});
+
+// A replacing worker whose calls answer with a body that sends "part " and
+// then nothing.
+function slowBody(options: { callTimeoutMs?: number } = {}) {
+  const workers: FakeWorker[] = [];
+  const replacing = new ReplacingWorker<FakeWorker>({
+    ...options,
+    start: () => {
+      const w = new FakeWorker(workers.length, ok);
+      const answerAtOnce = w.fetch;
+      w.fetch = (input, init) => {
+        if (!String(input).startsWith("https://slow.")) return answerAtOnce(input, init);
+        w.calls++;
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(new TextEncoder().encode("part "));
+          },
+        });
+        return Promise.resolve(new Response(body));
+      };
+      workers.push(w);
+      return w;
+    },
+  });
+  return { replacing, workers };
+}
+
+test("a body still open at callTimeoutMs errors with code timeout, and the worker stays", { timeout: 5_000 }, async () => {
+  const { replacing, workers } = slowBody({ callTimeoutMs: 50 });
+  const response = await replacing.fetch("https://slow.example/");
+  const reader = response.body!.getReader();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "part ");
+  await assert.rejects(reader.read(), { code: "timeout" });
+  assert.equal(workers[0].closed, false);
+  assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 0");
 });

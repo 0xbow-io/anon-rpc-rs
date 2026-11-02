@@ -16,11 +16,14 @@ export type ReplacingWorkerOptions<W extends ReplaceableWorker> = {
    */
   start: (signal: AbortSignal) => W | Promise<W>;
   /**
-   * How long a call may wait for its response once the worker is ready. A
-   * call still waiting then fails with code `timeout` and counts against the
-   * route, as a failed call does. Allow for a cold route: the first call to
-   * each new host over Nym took 16 to 35 s on Android Chrome. Without it,
-   * only calls that fail count, and a route that hangs is never replaced.
+   * How long a call may take once the worker is ready, to the end of its
+   * response body. A call with no response by then fails with code `timeout`
+   * and counts against the route, as a failed call does; a body still being
+   * read then errors with code `timeout`, and the route counts nothing more.
+   * Allow for a cold route: the first call to each new host over Nym took 16
+   * to 35 s on Android Chrome. Without it, only calls that fail count, and a
+   * route that hangs after the worker's first answer is never replaced. A plain `AnonRpcWorker` has no call
+   * deadline.
    */
   callTimeoutMs?: number;
   /**

@@ -2,9 +2,10 @@
 // a budget of live workers.
 
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
-import { ReplacingWorker } from "./replacing-worker.js";
+import { ReplacingWorker, onRefusal } from "./replacing-worker.js";
 import { checkDeadline, closedError, readTracked, unsupported } from "./calls.js";
 import { initNow } from "../request.js";
+import { WorkerHashMismatchError } from "@0xbow/anon-rpc-rs-harness-core";
 
 export type WorkerPoolOptions<W extends ReplaceableWorker> = ReplacingWorkerOptions<W> & {
   /** The most workers alive at once, over every group and every spare. */
@@ -63,10 +64,15 @@ type Use<W extends ReplaceableWorker> = {
  * are drained: their later calls start a new worker, which waits like any
  * other, and their worker closes once no call or response body is pending on
  * it, or at the call deadline. Which traffic shares a group is the host's
- * policy.
+ * policy. A worker of any group or spare that refuses a specifier pinning a
+ * bundle other than `expectedWorkerHash` fails every later start, and later
+ * `group()` calls, with that error, and the pool starts no worker again
+ * until it is closed; a group's worker already running or starting meets its
+ * own hash check.
  */
 export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
   #options: WorkerPoolOptions<W>;
+  #refused?: WorkerHashMismatchError;
   #groups = new Map<string, WorkerGroup>();
   #spares: Spare<W>[] = [];
   #waiting: Waiter[] = [];
@@ -97,6 +103,7 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
    */
   group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
     if (this.#closed) throw closedError();
+    if (this.#refused) throw this.#refused;
     let group = this.#groups.get(key);
     if (!group) {
       checkDeadline("idleCloseMs", options.idleCloseMs);
@@ -116,6 +123,15 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
     for (const spare of this.#spares.splice(0)) closeSpare(spare);
   }
 
+  // A worker refused its specifier's bundle hash: fail every waiting and
+  // later start with `error`, and start no worker again.
+  #refuse(error: WorkerHashMismatchError): void {
+    if (this.#closed || this.#refused) return;
+    this.#refused = error;
+    for (const waiter of this.#waiting.splice(0)) waiter.grant();
+    for (const spare of this.#spares.splice(0)) closeSpare(spare, () => this.#release(false));
+  }
+
   #makeGroup(key: string, idleCloseMs: number | undefined): WorkerGroup {
     const { callTimeoutMs, readyTimeoutMs } = this.#options;
     let use: Use<W> | undefined;
@@ -126,7 +142,11 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       let bound: ReturnType<typeof setTimeout> | undefined;
       const made: Use<W> = {
         group,
-        replacing: new ReplacingWorker<W>({ start: (signal) => this.#start(signal, made), callTimeoutMs, readyTimeoutMs }),
+        replacing: new ReplacingWorker<W>({
+          start: (signal) => this.#start(signal, made),
+          callTimeoutMs,
+          readyTimeoutMs,
+        }),
         busy: 0,
         reading: 0,
         lastUse: 0,
@@ -149,6 +169,7 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
           made.replacing.close();
         },
       };
+      onRefusal(made.replacing, (error) => this.#refuse(error));
       return (use = made);
     };
     const using = async <T>(run: (worker: ReplacingWorker<W>) => Promise<T>, held = current()): Promise<T> => {
@@ -213,6 +234,7 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
     // A group closed before its start ran takes nothing: a spare claimed
     // with a signal already aborted would never free its place.
     if (this.#closed || signal.aborted) throw closedError();
+    if (this.#refused) throw this.#refused;
     const spare = this.#spares.shift();
     if (spare) {
       spare.claim(signal);
@@ -221,9 +243,9 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
       return spare.worker;
     }
     await this.#acquire(signal);
-    if (this.#closed || signal.aborted) {
+    if (this.#closed || signal.aborted || this.#refused) {
       this.#release();
-      throw closedError();
+      throw this.#refused ?? closedError();
     }
     signal.addEventListener("abort", () => this.#release(), { once: true });
     this.#hold(signal, use);
@@ -288,7 +310,13 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
 
   #refill(): void {
     const { spare: wanted = 0, maxWorkers, readyTimeoutMs } = this.#options;
-    while (!this.#closed && this.#spares.length < wanted && this.#live < maxWorkers && this.#waiting.length === 0) {
+    while (
+      !this.#closed &&
+      !this.#refused &&
+      this.#spares.length < wanted &&
+      this.#live < maxWorkers &&
+      this.#waiting.length === 0
+    ) {
       this.#live++;
       const lifetime = new AbortController();
       let claimed = false;
@@ -306,8 +334,9 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
         if (readyTimeoutMs !== undefined) timer = setTimeout(() => reject(new Error("spare not ready in time")), readyTimeoutMs);
       });
       Promise.race([worker.then((w) => w.ready), late])
-        .catch(() => {
-          if (claimed || this.#closed) return;
+        .catch((error) => {
+          if (error instanceof WorkerHashMismatchError) this.#refuse(error);
+          if (claimed || this.#closed || !this.#spares.includes(spare)) return;
           this.#spares.splice(this.#spares.indexOf(spare), 1);
           closeSpare(spare, () => this.#release(false));
         })
