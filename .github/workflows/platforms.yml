@@ -315,14 +315,18 @@ jobs:
       - run: >-
           xcodebuild -workspace AnonRpcExample.xcworkspace -scheme AnonRpcExample
           -configuration Debug -sdk iphonesimulator
-          -destination "id=${{ steps.simulator.outputs.udid }}"
+          -destination "id=$UDID"
           -derivedDataPath build/DerivedData build
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
         working-directory: packages/react-native/${{ matrix.app }}/ios
 
       - run: >-
           node ../example/check.mjs ios
           ios/build/DerivedData/Build/Products/Debug-iphonesimulator/AnonRpcExample.app
-          ${{ steps.simulator.outputs.udid }}
+          "$UDID"
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
         working-directory: packages/react-native/${{ matrix.app }}
 
   # The Kotlin SDK and its C ABI, which the React Native package bundles,

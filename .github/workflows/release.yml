@@ -118,8 +118,10 @@ jobs:
           echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
 
       - name: Archive the CLI
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          name=anon-rpc-rs-specifier-${{ steps.version.outputs.version }}-${{ matrix.target }}
+          name=anon-rpc-rs-specifier-$VERSION-${{ matrix.target }}
           exe=""
           if [ "${{ runner.os }}" = Windows ]; then exe=.exe; fi
           mkdir -p "dist-cli/$name"
@@ -179,9 +181,11 @@ jobs:
       # the xcframework of every slice build-xcframework.sh builds; describe
       # fails if a target's directory is missing.
       - name: Package the Swift SDK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           packages/swift/build-xcframework.sh
-          name=anon-rpc-rs-swift-${{ steps.version.outputs.version }}
+          name=anon-rpc-rs-swift-$VERSION
           mkdir -p "dist/$name/Artifacts"
           cp -R packages/swift/Package.swift packages/swift/Sources packages/swift/Tests packages/swift/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cp -R packages/swift/Artifacts/AnonRpcC.xcframework "dist/$name/Artifacts/"
@@ -271,10 +275,12 @@ jobs:
 
       # The Maven repository directory that the bundle task writes.
       - name: Package the Android library
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          name=anon-rpc-rs-android-maven-${{ steps.version.outputs.version }}
+          name=anon-rpc-rs-android-maven-$VERSION
           gradle -p packages/kotlin :anon-rpc:publishReleasePublicationToBundleRepository \
-            -PanonRpcVersion="${{ steps.version.outputs.version }}" -PanonRpcRepository="$PWD/dist/$name"
+            -PanonRpcVersion="$VERSION" -PanonRpcRepository="$PWD/dist/$name"
           cp packages/kotlin/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cd dist
           zip -qr "$name.zip" "$name"
