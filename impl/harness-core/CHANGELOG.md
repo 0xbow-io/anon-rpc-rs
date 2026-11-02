@@ -4,6 +4,10 @@ Changes to this package by version. Specification changes are in the
 [specification changelog](../../CHANGELOG.md). Every first-party package
 shares the workspace version.
 
+## 0.4.0-beta.2 (2026-11-02)
+
+No changes to this package. It is released at the workspace version.
+
 ## 0.4.0-beta.1 (2026-11-01)
 
 - **Added: a failed call's details** (spec §8): `serializeError` carries

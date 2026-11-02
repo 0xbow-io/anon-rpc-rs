@@ -13,8 +13,8 @@ The package requires Flutter 3.47.0 or later and Dart 3.13 or a later Dart 3 rel
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz'
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz -C vendor
+gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-beta.2.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.2.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -22,7 +22,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.1
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.2
 ```
 
 ## Build the native library

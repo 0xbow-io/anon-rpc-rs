@@ -8,6 +8,31 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-beta.2 (2026-11-02)
+
+### Every native package
+
+- **Changed: a replacing worker's call deadline runs to the end of the
+  response body** (spec §5.1). A body still open at `call_timeout` fails
+  with `timeout`, and the worker stays; route health counts nothing more
+  for it. The deadline covered the response head only. A plain
+  `AnonRpcWorker` keeps no deadline.
+- **Changed: a refused bundle hash stops every start until `close`**
+  (spec §5.1, §5.2). When the specifier pins a bundle other than
+  `expected_worker_hash`, no other worker starts, and the call, every
+  waiting call, and every later call and `ready` fail with the same error.
+  In a pool, every later `group`, start and spare refill fails with it,
+  and a group whose worker is already running or starting keeps it.
+  The replacing worker started another worker and read the specifier
+  again.
+- **Changed: route health counts only calls without an `isolationKey`**
+  (spec §5.1). A call under a key retires a worker only when the worker
+  has failed. A key whose calls kept failing retired the worker, and closed
+  every other key's calls on it.
+- **Changed: every call carries one empty `user-agent` header** (spec
+  §9.1), after the host's other headers, in place of any the host set.
+  A host's User-Agent reached the destination.
+
 ## 0.4.0-beta.1 (2026-11-01)
 
 ### Every native package

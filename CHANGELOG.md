@@ -2,6 +2,16 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## 0.4.0 (2026-11-02)
+
+Bounds a replacing worker's calls to the end of the response body, stops starts after a refused bundle hash, leaves a live worker that takes keys in place, and gives every call one empty User-Agent.
+
+- §5.1: `callTimeoutMs` runs to the end of the response body. A body still open then errors with `timeout`, and route health counts nothing more for the call. It bounded the wait for the response head only, so a body that stopped held the call. `AnonRpcWorker` keeps no call deadline.
+- §5.1, §5.2: a start or `ready` that fails because the specifier pins a bundle other than `expectedWorkerHash` starts no other worker, and every call fails with that error until `close()`; in a pool, every later `group()`, start and spare refill fails with it, and a group whose worker is already running or starting keeps it. Restarting read the specifier again for a bundle the host had refused.
+- §5.1: route health counts only calls without an `isolationKey`, over the worker's one route. A call under a key counts for nothing, and a worker that has failed is retired at the call it fails, with or without a key. A worker that takes keys is a whole client that builds its routes again: in matched gateway outages, retiring it recovered no sooner and closed the calls in flight. The exit failure definition moves to §9.3, where a host uses it.
+- §9.1: every fetch call carries exactly one `user-agent` header, its value empty, after the host's other headers, in place of any the host set. A User-Agent names the software making the call, which a destination could use to link calls.
+- Breaking for hosts that read a response body past `callTimeoutMs`, that expect a restart after a hash refusal, that rely on a failing key retiring a worker, or that send their own User-Agent.
+
 ## 0.4.0 (2026-10-30)
 
 Adopts the per-call options of upstream anon-rpc 0.4.0, which replace the worker-defined fields of 0.3.5.

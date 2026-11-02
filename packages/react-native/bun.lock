@@ -38,7 +38,7 @@
     "minimatch": "^11.0.3",
   },
   "packages": {
-    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.1", "@kpstreams/core": "^0.2.1", "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
+    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.2", "@kpstreams/core": "^0.2.1", "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
 
     "@babel/code-frame": ["@babel/code-frame@8.0.6", "", { "dependencies": { "@babel/helper-validator-identifier": "^8.0.6", "js-tokens": "^10.0.0" } }, "sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw=="],
 

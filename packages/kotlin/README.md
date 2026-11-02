@@ -15,8 +15,8 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading the library with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the library and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-beta.1.zip'
-unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.1.zip -d vendor
+gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-beta.2.zip'
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.2.zip -d vendor
 ```
 
 Add the directory to your build's repositories:
@@ -27,7 +27,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-beta.1") }
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-beta.2") }
     }
 }
 ```
@@ -37,7 +37,7 @@ Then depend on the library:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs:0.4.0-beta.1")
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-beta.2")
 }
 ```
 
