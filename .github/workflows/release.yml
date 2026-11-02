@@ -52,13 +52,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
 
@@ -70,7 +72,7 @@ jobs:
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
       - run: rustup target add ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
 
@@ -116,8 +118,10 @@ jobs:
           echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
 
       - name: Archive the CLI
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          name=anon-rpc-rs-specifier-${{ steps.version.outputs.version }}-${{ matrix.target }}
+          name=anon-rpc-rs-specifier-$VERSION-${{ matrix.target }}
           exe=""
           if [ "${{ runner.os }}" = Windows ]; then exe=.exe; fi
           mkdir -p "dist-cli/$name"
@@ -131,18 +135,18 @@ jobs:
           fi
           rm -r "$name"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-${{ matrix.platform }}
           path: dist-npm/platform/*.tgz
 
       - if: matrix.platform == 'linux-x64-gnu'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: main
           path: dist-npm/main/*.tgz
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.platform }}
           path: dist-cli/*
@@ -153,16 +157,18 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
 
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: apple
 
@@ -175,9 +181,11 @@ jobs:
       # the xcframework of every slice build-xcframework.sh builds; describe
       # fails if a target's directory is missing.
       - name: Package the Swift SDK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           packages/swift/build-xcframework.sh
-          name=anon-rpc-rs-swift-${{ steps.version.outputs.version }}
+          name=anon-rpc-rs-swift-$VERSION
           mkdir -p "dist/$name/Artifacts"
           cp -R packages/swift/Package.swift packages/swift/Sources packages/swift/Tests packages/swift/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cp -R packages/swift/Artifacts/AnonRpcC.xcframework "dist/$name/Artifacts/"
@@ -207,17 +215,17 @@ jobs:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
           MACOSX_DEPLOYMENT_TARGET: "12.0"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift
           path: dist/*.zip
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: react-native-ios
           path: packages/react-native/native
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flutter-apple
           path: flutter-native
@@ -228,9 +236,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v6.1.0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: "25"
@@ -241,7 +251,7 @@ jobs:
 
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 
-      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: android
 
@@ -249,11 +259,11 @@ jobs:
       # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
       - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 
-      - uses: gradle/actions/setup-gradle@v6.4.0
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           gradle-version: "9.8.2"
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
 
@@ -265,10 +275,12 @@ jobs:
 
       # The Maven repository directory that the bundle task writes.
       - name: Package the Android library
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          name=anon-rpc-rs-android-maven-${{ steps.version.outputs.version }}
+          name=anon-rpc-rs-android-maven-$VERSION
           gradle -p packages/kotlin :anon-rpc:publishReleasePublicationToBundleRepository \
-            -PanonRpcVersion="${{ steps.version.outputs.version }}" -PanonRpcRepository="$PWD/dist/$name"
+            -PanonRpcVersion="$VERSION" -PanonRpcRepository="$PWD/dist/$name"
           cp packages/kotlin/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cd dist
           zip -qr "$name.zip" "$name"
@@ -288,17 +300,17 @@ jobs:
             cp "target/$target/release/libanon_rpc_c_abi.so" "flutter-native/$target/"
           done
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-maven
           path: dist/*.zip
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: react-native-android
           path: packages/react-native/native
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flutter-android
           path: flutter-native
@@ -311,13 +323,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
 
@@ -329,7 +343,7 @@ jobs:
           mkdir dist
           npm pack ./impl/harness-core ./impl/browser-harness ./impl/browser-extension-harness --pack-destination dist
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: react-native-*
           path: packages/react-native/native
@@ -339,7 +353,7 @@ jobs:
           node packages/react-native/scripts/pack.mjs
           mv packages/react-native/*.tgz dist/
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: javascript
           path: dist/*.tgz
@@ -349,9 +363,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: flutter-*
           path: flutter-native
@@ -377,7 +393,7 @@ jobs:
           done
           tar -czf "dist/$name.tar.gz" -C dist "$name"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flutter
           path: dist/*.tar.gz
@@ -391,9 +407,11 @@ jobs:
     outputs:
       tag: ${{ steps.collect.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
 
@@ -437,7 +455,7 @@ jobs:
           (cd release && sha256sum -- * > SHA256SUMS)
           echo "tag=v$workspace" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: release
@@ -451,7 +469,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: release
