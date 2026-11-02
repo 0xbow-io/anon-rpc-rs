@@ -100,6 +100,14 @@ A worker's route can stop carrying calls without the worker failing. Two types s
 
 Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
 
+Both types supervise each call:
+
+- **Call deadline.** `callTimeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout` and counts against its route; a body still open then fails with `timeout`, and the worker stays.
+- **Exit failures.** No call is sent twice: a call with an `isolationKey` that fails with `isTorExitFailure` counts for nothing against its route, and you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expectedWorkerHash`, no other worker starts. That call, every waiting call, and every later call and `ready` fail with the same error until `close()`. In a pool, it also fails later `group()` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+
+A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
+
 ## Errors, logs, and directories
 
 Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the specification, such as `ErrorCode.networkError` or `ErrorCode.closed`. A failure the worker reports keeps the worker's code in `workerCode`. The exception also carries the failure's details (SPEC §8) in `details`, plain values keyed by name, such as `torKind` from a Tor worker. Messages the library writes never contain request or response content. Log arguments and messages that a worker writes can contain request content.

@@ -181,7 +181,7 @@ import { AnonRpcWorker, ReplacingWorker, knownWorkerInit } from "@0xbow/anon-rpc
 const nym = new ReplacingWorker({
   start: () =>
     new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
-  // A cold route took up to 35 s; a call still waiting at 90 s counts as failed.
+  // A cold route took up to 35 s; a call not done at 90 s counts as failed.
   callTimeoutMs: 90_000,
   readyTimeoutMs: 180_000,
 });
@@ -191,8 +191,8 @@ const response = await nym.fetch("https://ethereum-rpc.publicnode.com", { method
 SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
 
 - **Call outcomes.** A call that answers with any status shows that the route
-  works. A call that outlasts `callTimeoutMs` after the worker is ready fails
-  with code `timeout` and counts as failed. A call that its caller cancels
+  works. A call with no response head `callTimeoutMs` after the worker is
+  ready fails with code `timeout` and counts as failed. A call that its caller cancels
   counts as neither, and so does a call whose `init` holds a forwarded entry
   that is not a plain value, which fails with a `TypeError` before it is
   sent.
@@ -210,6 +210,19 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
   to other hosts wait. The route stayed silent for a whole deadline, and
   waiting on hosts first tried during it adds one deadline per host to the
   replacement.
+- **Call deadline.** `callTimeoutMs` runs to the end of the response body. A
+  body still open then errors with code `timeout`, and the worker stays.
+- **Exit failures.** No call is sent twice: a call with an `isolationKey` that
+  fails with `isTorExitFailure(error)` counts for nothing against its route,
+  and you can resend it under a new random key, such as 16 random bytes in hex,
+  which gets a new circuit. A followed redirect is several requests and an
+  earlier one may have arrived, so for a call that is not safe to repeat, set
+  `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Hash refusal.** When a start or `ready` fails because the specifier pins a
+  bundle other than `expectedWorkerHash`, no other worker starts. That call,
+  every waiting call, and every later `fetch` and `ready()` fail with the same
+  `WorkerHashMismatchError`, and nothing reads the specifier again until
+  `close()`. Other start failures still retire the worker and restart.
 - **Retiring.** Replacing closes the old worker, which ends the calls still on
   it. A worker that fails to start, or isn't ready within `readyTimeoutMs`, is
   closed, the calls waiting on it fail, and the next call starts another.
@@ -227,9 +240,8 @@ packages' workers.
 Traffic that must not be linked goes over separate workers, unless the worker
 keeps isolation keys apart (see
 [Pass per-call options](#pass-per-call-options)). Each worker costs memory,
-CPU, and a route. On an Android Chrome emulator each added worker
-took 120 MB to 250 MB, and tor-js workers slowed down past four. `WorkerPool`
-runs one `ReplacingWorker` per isolation group and counts every live worker
+CPU, and a route, and a Nym worker's cover traffic uses CPU whether or not it
+carries a call. `WorkerPool` runs one `ReplacingWorker` per isolation group and counts every live worker
 against one budget:
 
 ```ts
@@ -237,23 +249,24 @@ import { AnonRpcWorker, WorkerPool, knownWorkerInit } from "@0xbow/anon-rpc-rs-b
 
 const pool = new WorkerPool({
   start: () => new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
-  maxWorkers: 2, // every worker alive, spares included
+  maxWorkers: 3, // every worker alive, spares included
   spare: 1, // started ahead for the next group that needs a worker
-  idleCloseMs: 120_000, // close a group's worker unused this long
+  idleCloseMs: 90_000, // close a group's worker unused this long
   callTimeoutMs: 90_000,
   readyTimeoutMs: 180_000,
 });
 
 await pool.group("reads").ready(); // start a long-lived group now
 const operation = pool.group(`withdrawal:${id}`); // takes the spare
-await operation.fetch(relayerUrl, { method: "POST", body });
-operation.close(); // frees its place; the pool starts a new spare
+const receipt = await (await operation.fetch(relayerUrl, { method: "POST", body })).json();
+operation.close(); // after the body is read: closing ends a body still arriving
 ```
 
 SPEC §5.2 defines `WorkerPool`. It follows these rules:
 
 - **Isolation.** Calls in two groups never share a worker. You decide which
   traffic shares a group; when the budget is tight, use fewer groups.
+- **Deadlines.** Groups and spares take the pool's deadlines.
 - **Waiting.** A group that needs a worker when the budget is spent waits,
   first come, first served, until a group closes, an idle worker closes, or a
   worker is retired. The wait counts toward `readyTimeoutMs`, and a caller's
@@ -268,19 +281,20 @@ SPEC §5.2 defines `WorkerPool`. It follows these rules:
   doesn't keep a group busy.
 - **Spares.** A spare that fails to start frees its place, and the next spare
   starts only when a group needs one.
+- **Hash refusal.** A hash refusal from any group's or spare's start stops
+  every later start in the pool: later `group()` calls, starts and spare
+  refills fail with the same `WorkerHashMismatchError` until `pool.close()`.
+  A group whose worker is already running or starting keeps it.
 - **Closing.** `pool.close()` closes every group and spare, and later calls
   fail with code `closed`.
 
-Size a Nym pool by CPU. Each Nym worker runs a full mixnet client whose cover
-traffic never stops, so it uses about a quarter of a 4-core Android device
-whether or not it carries a call. Four of them held a 4-vCPU emulator at 72% to
-96% before the first call, and first calls failed after other load took the
-rest. On phones, start from
-`maxWorkers: Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))`, and
-give Nym groups an `idleCloseMs` of 60 s to 120 s, because an idle Nym worker
-uses as much CPU as a busy one.
-
 ### Pass per-call options
+
+Every call reaches the worker with one empty `user-agent` header in place of
+any you set (SPEC §9.1), so tor-js and Nym send no User-Agent that names your
+browser. The passthrough worker passes the call to the browser's `fetch`:
+Chromium drops the header, and Firefox and Safari ask for it in the CORS
+preflight of a cross-origin call, which the server must allow.
 
 Every key of the `fetch` call's `init` that SPEC §9.1 does not model reaches
 the worker in its `requestInit`. Options that the specification defines go in

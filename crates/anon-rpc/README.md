@@ -125,7 +125,9 @@ One worker is one isolation group. A worker's requests reuse its HTTP connection
 
 A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
 
-`fetch` sets no deadline once the stream to the destination is open: a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the wait for the response head; to bound reading the body as well, put the call and the read under your own timeout, which drops their future.
+`fetch` sets no deadline once the stream to the destination is open: a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the whole call, its response body included; on a plain worker, put the call and the read under your own timeout, which drops their future.
+
+Every call carries exactly one `user-agent` header, its value empty, after your other headers. It replaces any `user-agent` you set, so a call does not name the library or the platform.
 
 On the web, tor-js reaches Tor through a KPS gateway. A gateway is blind to content only: it sees the client's IP address, its Tor guards, and its traffic timing, and it can refuse to reach a relay.
 
@@ -174,6 +176,14 @@ async fn main() -> Result<(), anon_rpc::Error> {
 ```
 
 Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. When the budget is spent, a group that needs a worker waits, first come, first served. The least recently used group gives up its worker to it after that worker's calls and response bodies finish, or `call_timeout` after the group gave up its place. That group's later calls then wait for a place in turn. Which traffic shares a group is yours to decide.
+
+They supervise each call as follows:
+
+- **Call deadline.** `call_timeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout` and counts against its route; a body still open then fails with `timeout`, and the worker stays.
+- **Exit failures.** No call is sent twice: a call with an `isolationKey` that fails with `Error::is_tor_exit_failure` counts for nothing against its route, and you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expected_worker_hash`, no other worker starts. That call, every waiting call, and every later call and `ready` fail with the same error until `close`. In a pool, it also fails later `group` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+
+A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
 ## Directories and runtime
 
