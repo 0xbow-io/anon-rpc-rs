@@ -1,10 +1,11 @@
 name: dependency-audit
 
-# Runs `cargo xtask audit` on main every six hours, because advisories are
-# published without any change to this repository, and after each push to
-# main. While an advisory needs action, one issue labelled dependency-audit
-# holds the report; it is updated when the findings change and closed when
-# none remain.
+# Runs `cargo xtask audit` and zizmor on main every six hours, because
+# advisories against locked packages and pinned actions are published
+# without any change to this repository, and after each push to main. While
+# an advisory needs action, one issue labelled dependency-audit holds the
+# report; it is updated when the findings change and closed when none
+# remain.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -39,7 +40,7 @@ jobs:
 
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
-          tool: osv-scanner@2.7.0
+          tool: osv-scanner@2.7.0,zizmor@1.31.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -54,17 +55,44 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" -le 1 ]
 
+      # zizmor's known-vulnerable-actions audit checks each pinned action
+      # release against GitHub's advisory database. Exit status 10 to 14
+      # means findings, which the issue reports. Any other nonzero status
+      # means zizmor could not run, and fails this job.
+      - id: actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          zizmor --no-progress --color never --render-links never \
+            .github/workflows > "$RUNNER_TEMP/zizmor.txt"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" -eq 0 ] || { [ "$code" -ge 10 ] && [ "$code" -le 14 ]; }
+
       # The report's first line is a digest of what needs action and the
       # highest severity among it, so the issue changes, and notifies, only
-      # when the findings do. The issue's title and a "severity: <level>"
-      # label carry that severity.
+      # when the findings do. zizmor's findings follow the report, and a
+      # digest of them extends its first line. The issue's title and a
+      # "severity: <level>" label carry the higher of the report's severity
+      # and zizmor's, which its exit status 12 to 14 gives.
       - name: Update the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
           CODE: ${{ steps.audit.outputs.code }}
+          ACTIONS: ${{ steps.actions.outputs.code }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           report="$RUNNER_TEMP/audit.md"
+          if [ "$ACTIONS" != 0 ]; then
+            digest=$(sha256sum "$RUNNER_TEMP/zizmor.txt" | cut -c 1-16)
+            sed -i "1s/ -->\$/ $digest -->/" "$report"
+            {
+              printf '## Pinned actions\n\n```text\n'
+              cat "$RUNNER_TEMP/zizmor.txt"
+              printf '```\n'
+            } >> "$report"
+          fi
           printf '\nFrom [this run](%s) on %s.\n' "$RUN" "$GITHUB_SHA" >> "$report"
           label=dependency-audit
           gh label create "$label" --force --color B60205 \
@@ -74,6 +102,18 @@ jobs:
               --description "The most severe advisory the dependency audit reports"
           done
           severity=$(head -n 1 "$report" | awk '{print $4}')
+          case "$ACTIONS" in
+            14) actions_severity=high ;;
+            13) actions_severity=moderate ;;
+            12) actions_severity=low ;;
+            *) actions_severity=none ;;
+          esac
+          for level in critical high moderate low; do
+            if [ "$severity" = "$level" ] || [ "$actions_severity" = "$level" ]; then
+              severity=$level
+              break
+            fi
+          done
           title="Dependency audit: advisories need action"
           severity_label=""
           if [ "$severity" != none ]; then
@@ -81,7 +121,7 @@ jobs:
             severity_label="severity: $severity"
           fi
           issue=$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')
-          if [ "$CODE" = 0 ]; then
+          if [ "$CODE" = 0 ] && [ "$ACTIONS" = 0 ]; then
             if [ -n "$issue" ]; then
               gh issue close "$issue" --comment "No advisory needs action as of $GITHUB_SHA ([run]($RUN))."
             fi
