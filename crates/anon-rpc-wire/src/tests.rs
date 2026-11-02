@@ -406,6 +406,7 @@ fn deadlines_and_counts_are_checked_once_here() {
         Some(std::time::Duration::from_micros(1500))
     );
     assert_eq!(options.spare, 2);
+    assert_eq!(options.max_workers, 2);
     for (json, message) in [
         (
             serde_json::json!({"max_workers": 0}),
