@@ -155,19 +155,29 @@ jobs:
       - run: flutter test
         working-directory: packages/flutter
 
-  # RustSec advisories against Cargo.lock. .cargo/audit.toml records the
-  # exception this repository accepts, and why.
+  # Advisories against every lockfile, from osv-scanner, with whether
+  # `cargo update` or `bun audit fix` reaches each fix. dependency-audit.toml
+  # records the advisories this repository accepts, the facts each was
+  # accepted on, and why. The job summary gives each advisory's fix.
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
+
       - uses: taiki-e/install-action@v2.87.31
         with:
-          tool: cargo-audit@0.22.2
+          tool: osv-scanner@2.7.0
 
-      - run: cargo audit
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: cargo xtask audit
 
   # Every generated file is committed: the C header and the Dart FFI
   # bindings, each lane's error codes and wire codec, the JNI adapter, the

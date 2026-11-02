@@ -1,0 +1,94 @@
+name: dependency-audit
+
+# Runs `cargo xtask audit` on main every six hours, because advisories are
+# published without any change to this repository, and after each push to
+# main. While an advisory needs action, one issue labelled dependency-audit
+# holds the report; it is updated when the findings change and closed when
+# none remain.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+jobs:
+  track:
+    # The issue tracks main, so a run dispatched on another branch skips.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - uses: taiki-e/install-action@v2.87.31
+        with:
+          tool: osv-scanner@2.7.0
+
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      # Exit status 1 means an advisory needs action, which the issue
+      # reports. Any other failure means the audit could not run, and fails
+      # this job.
+      - id: audit
+        run: |
+          set +e
+          cargo xtask audit --report "$RUNNER_TEMP/audit.md"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" -le 1 ]
+
+      # The report's first line is a digest of what needs action and the
+      # highest severity among it, so the issue changes, and notifies, only
+      # when the findings do. The issue's title and a "severity: <level>"
+      # label carry that severity.
+      - name: Update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.audit.outputs.code }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          report="$RUNNER_TEMP/audit.md"
+          printf '\nFrom [this run](%s) on %s.\n' "$RUN" "$GITHUB_SHA" >> "$report"
+          label=dependency-audit
+          gh label create "$label" --force --color B60205 \
+            --description "An advisory from the dependency audit needs action"
+          for level in critical:B60205 high:D93F0B moderate:FBCA04 low:C2E0C6; do
+            gh label create "severity: ${level%%:*}" --force --color "${level##*:}" \
+              --description "The most severe advisory the dependency audit reports"
+          done
+          severity=$(head -n 1 "$report" | awk '{print $4}')
+          title="Dependency audit: advisories need action"
+          severity_label=""
+          if [ "$severity" != none ]; then
+            title="$title ($severity)"
+            severity_label="severity: $severity"
+          fi
+          issue=$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 0 ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "No advisory needs action as of $GITHUB_SHA ([run]($RUN))."
+            fi
+          elif [ -z "$issue" ]; then
+            gh issue create --label "$label" ${severity_label:+--label "$severity_label"} \
+              --title "$title" --body-file "$report"
+          elif [ "$(gh issue view "$issue" --json body --jq .body | head -n 1)" != "$(head -n 1 "$report")" ]; then
+            stale=$(gh issue view "$issue" --json labels \
+              --jq '.labels[].name | select(startswith("severity: "))' |
+              { grep -vxF "$severity_label" || true; } | paste -sd , -)
+            gh issue edit "$issue" --title "$title" --body-file "$report" \
+              ${stale:+--remove-label "$stale"} ${severity_label:+--add-label "$severity_label"}
+            gh issue comment "$issue" --body "The findings changed ([run]($RUN))."
+          fi

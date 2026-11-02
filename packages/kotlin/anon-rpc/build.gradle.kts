@@ -132,6 +132,20 @@ publishing {
     }
 }
 
+// gradle.lockfile pins what the library and its tests resolve, so that
+// `cargo xtask audit` checks those versions against the advisory databases.
+// Refresh it with `gradle -p packages/kotlin :anon-rpc:dependencies
+// --write-locks` after changing a dependency.
+val lockedConfigurations = setOf(
+    "releaseCompileClasspath",
+    "releaseRuntimeClasspath",
+    "debugUnitTestRuntimeClasspath",
+    "debugAndroidTestRuntimeClasspath",
+)
+configurations.matching { it.name in lockedConfigurations }.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}
+
 dependencies {
     api("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
