@@ -298,13 +298,13 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
         for notice in &audit.informational {
             let _ = writeln!(
                 out,
-                "| [{id}](https://rustsec.org/advisories/{id}.html) | {} {} | {} | {} | {} |",
+                "| {} | {} {} | {} | {} | {} |",
+                rustsec(&notice.id),
                 notice.package,
                 notice.version,
                 code(&notice.lockfile),
                 notice.kind,
-                cell(&notice.title),
-                id = notice.id,
+                literal(&notice.title),
             );
         }
         out.push('\n');
@@ -360,11 +360,47 @@ fn action_text(finding: &Finding) -> String {
 
 fn advisory(finding: &Finding) -> String {
     format!(
-        "[{}]({}) {}",
-        finding.ids[0],
-        finding.url(),
-        cell(&finding.title)
+        "{} {}",
+        linked(&finding.ids[0], &finding.url()),
+        literal(&finding.title)
     )
+}
+
+/// The `id` of a RUSTSEC advisory, linked to its page.
+fn rustsec(id: &str) -> String {
+    linked(id, &format!("https://rustsec.org/advisories/{id}.html"))
+}
+
+/// `id` linked to `url`, or as literal text when it holds anything but
+/// letters, digits and `.+_:~-`.
+fn linked(id: &str, url: &str) -> String {
+    let plain = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".+_:~-".contains(c));
+    if plain {
+        format!("[{id}]({url})")
+    } else {
+        literal(id)
+    }
+}
+
+/// Advisory-database text with every ASCII punctuation character escaped
+/// and line breaks folded, so it renders as written and can't add links,
+/// images, HTML or table cells.
+fn literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' | '\r' => out.push(' '),
+            c if c.is_ascii_punctuation() => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn package(finding: &Finding) -> String {
@@ -470,5 +506,45 @@ fn run_ok(dir: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     match output(dir, program, args)? {
         (true, stdout, _) => Ok(stdout),
         (false, _, stderr) => Err(format!("{program} {} failed:\n{stderr}", args.join(" "))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Finding, Fix, advisory};
+
+    fn finding(id: &str, title: &str) -> Finding {
+        Finding {
+            lockfile: "Cargo.lock".to_owned(),
+            package: "a".to_owned(),
+            version: "1.0.0".to_owned(),
+            ids: vec![id.to_owned()],
+            title: title.to_owned(),
+            severity: None,
+            via: Vec::new(),
+            fix: Fix::None,
+            accepted: None,
+            lapsed: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn renders_advisory_text_literally() {
+        let title = "[Fix](https://example.com) ![x](https://example.com/x.png) <b>a</b> | b\nc";
+        assert_eq!(
+            advisory(&finding("GHSA-xxxx-xxxx-xxxx", title)),
+            "[GHSA-xxxx-xxxx-xxxx](https://github.com/advisories/GHSA-xxxx-xxxx-xxxx) \
+             \\[Fix\\]\\(https\\:\\/\\/example\\.com\\) \
+             \\!\\[x\\]\\(https\\:\\/\\/example\\.com\\/x\\.png\\) \
+             \\<b\\>a\\<\\/b\\> \\| b c"
+        );
+    }
+
+    #[test]
+    fn links_only_plain_ids() {
+        let id = "X](https://example.com) [Y";
+        let rendered = advisory(&finding(id, "t"));
+        assert!(!rendered.contains("](https://example.com)"), "{rendered}");
+        assert!(rendered.starts_with("X\\]\\("), "{rendered}");
     }
 }
