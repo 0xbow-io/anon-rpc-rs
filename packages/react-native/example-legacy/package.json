@@ -18,6 +18,7 @@
     "typescript": "~5.9.2"
   },
   "overrides": {
+    "@0xbow/anon-rpc-rs-harness-core": "file:../../../impl/harness-core",
     "metro": "0.83.8",
     "metro-babel-transformer": "0.83.8",
     "metro-cache": "0.83.8",
