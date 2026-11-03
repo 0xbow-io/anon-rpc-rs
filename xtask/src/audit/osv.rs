@@ -147,7 +147,12 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
     }
     let report: Value = serde_json::from_slice(&run.stdout)
         .map_err(|e| format!("parse osv-scanner's output ({e}):\n{stderr}"))?;
+    hits(&report)
+}
 
+/// The hits in osv-scanner's JSON report. A package whose advisories no
+/// group accounts for fails the scan rather than dropping them.
+fn hits(report: &Value) -> Result<Vec<Hit>, String> {
     let mut hits = Vec::new();
     for result in report["results"].as_array().into_iter().flatten() {
         let path = result["source"]["path"].as_str().unwrap_or_default();
@@ -161,7 +166,23 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            for group in package["groups"].as_array().into_iter().flatten() {
+            let groups = package["groups"].as_array().cloned().unwrap_or_default();
+            for vulnerability in &vulnerabilities {
+                let id = vulnerability["id"].as_str().unwrap_or_default();
+                let grouped = groups.iter().any(|group| {
+                    group["ids"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|g| g == id)
+                });
+                if !grouped {
+                    return Err(format!(
+                        "osv-scanner's output lists {id} for {name} in no group"
+                    ));
+                }
+            }
+            for group in &groups {
                 let strings = |key: &str| -> Vec<String> {
                     group[key]
                         .as_array()
@@ -175,7 +196,9 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
                     .iter()
                     .find(|v| ids.iter().any(|id| v["id"] == id.as_str()))
                 else {
-                    continue;
+                    return Err(format!(
+                        "osv-scanner's output groups {ids:?} for {name}, which match none of its advisories"
+                    ));
                 };
                 let id = text(vulnerability, "id")?;
                 ids.retain(|other| *other != id);
@@ -241,7 +264,7 @@ fn text(value: &Value, key: &str) -> Result<String, String> {
 mod tests {
     use serde_json::json;
 
-    use super::{Version, in_range, level};
+    use super::{Version, hits, in_range, level};
 
     #[test]
     fn ranks_cvss_scores() {
@@ -285,5 +308,27 @@ mod tests {
             {"introduced": "0"}, {"limit": "1.0.0"}, {"limit": "*"},
         ]});
         assert!(in_range(&unbounded, &Version::parse("2.0.0").unwrap()));
+    }
+
+    #[test]
+    fn fails_on_advisories_no_group_accounts_for() {
+        let report = |groups: serde_json::Value| {
+            json!({"results": [{"source": {"path": "/repo/Cargo.lock"}, "packages": [{
+                "package": {"name": "a", "version": "1.0.0"},
+                "vulnerabilities": [
+                    {"id": "RUSTSEC-2026-0001", "summary": "s"},
+                    {"id": "GHSA-xxxx-xxxx-xxxx", "summary": "s"},
+                ],
+                "groups": groups,
+            }]}]})
+        };
+        let found = hits(&report(
+            json!([{"ids": ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]}]),
+        ))
+        .unwrap();
+        assert_eq!(found[0].ids, ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]);
+        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0001"]}]))).is_err());
+        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0002"]}]))).is_err());
+        assert!(hits(&report(json!([]))).is_err());
     }
 }
