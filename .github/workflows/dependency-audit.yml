@@ -2,15 +2,13 @@ name: dependency-audit
 
 # Runs `cargo xtask audit` and zizmor on main every six hours, because
 # advisories against locked packages and pinned actions are published
-# without any change to this repository, and after each push to main. While
-# an advisory needs action, one issue labelled dependency-audit holds the
-# report; it is updated when the findings change and closed when none
-# remain. Each of those changes, and a failure to run, posts to Slack.
+# without any change to this repository. While an advisory needs action,
+# one issue labelled dependency-audit holds the report; it is updated when
+# the findings change and closed when none remain. Each of those changes,
+# and a failure to run, posts to Slack.
 on:
   schedule:
     - cron: "17 */6 * * *"
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
