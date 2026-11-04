@@ -73,19 +73,3 @@ app's app.json with the changes an Expo CLI command makes to it. Neither
 input comes from outside this repository, and no published package depends
 on deepmerge.
 """
-
-[[accept]]
-id = "GHSA-g3hv-75wg-m249"
-package = "minimatch"
-versions = ["3.1.5"]
-lockfiles = ["packages/react-native/example-legacy/bun.lock"]
-via = ["expo", "react-native"]
-blocked_by = ["test-exclude requires minimatch ^10.2.2"]
-review_by = 2027-02-01
-reason = """
-The fix is minimatch 11. The legacy example tests React Native 0.81, whose
-codegen takes glob 7, and test-exclude's newest release still requires
-minimatch 10; glob 7 and test-exclude call minimatch 3 as a function,
-which minimatch 11's exports are not. minimatch 3 has no glob-parts
-preprocessing, the code the advisory describes.
-"""
