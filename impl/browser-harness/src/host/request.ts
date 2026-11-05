@@ -9,6 +9,8 @@
 import type { AnonFetchResponse, AnonRequestInit, HeaderList, PlainValue } from "../spec-types.js";
 import { MODELED_INIT_KEYS, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
 
+export { markWorkerFailure } from "./replacing/calls.js";
+
 export type WireRequestInit = {
   method?: string;
   headers?: HeaderList;

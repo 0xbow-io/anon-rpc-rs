@@ -19,7 +19,7 @@
 // specifier read, a bundle fetch and a keccak verification.
 
 import type { AnonFetch, LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
-import { normalizeRequest, toResponse } from "@0xbow/anon-rpc-rs-browser-harness/request";
+import { markWorkerFailure, normalizeRequest, toResponse } from "@0xbow/anon-rpc-rs-browser-harness/request";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
@@ -360,6 +360,7 @@ export class OffscreenWorker {
     if (this.#failed) return; // failure is final (§7)
     this.#failed = true;
     this.#failure = err;
+    markWorkerFailure(err);
     // Released, so the offscreen side drops this connection's claim.
     try {
       this.#port?.disconnect();

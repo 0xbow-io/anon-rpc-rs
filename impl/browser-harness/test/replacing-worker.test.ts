@@ -9,8 +9,9 @@ import {
   type ReplaceableWorker,
   type WorkerPoolOptions,
 } from "../src/host/replacing-worker.js";
+import { markWorkerFailure } from "../src/host/replacing/calls.js";
 
-type Answer = "ok" | "fail" | "exit-failure" | "hang";
+type Answer = "ok" | "fail" | "exit-failure" | "dead" | "hang";
 
 type Route = (host: string, key?: string) => Answer;
 
@@ -57,6 +58,11 @@ class FakeWorker implements ReplaceableWorker {
       if (answer === "ok") resolve(new Response(`worker ${this.id}`));
       else if (answer === "fail") reject(new Error(`no route to ${host}`));
       else if (answer === "exit-failure") reject(exitFailure());
+      else if (answer === "dead") {
+        const failure = new Error("the worker failed");
+        markWorkerFailure(failure);
+        reject(failure);
+      }
     });
   };
 
@@ -95,8 +101,8 @@ function findUp(path: string): URL {
 }
 
 type Step =
-  | { send: string; key?: string }
-  | { settle: number; outcome: "answered" | "failed" | "exit-failure" | "timeout" | "abandoned"; replace: boolean };
+  | { send: string }
+  | { settle: number; outcome: "answered" | "failed" | "timeout" | "abandoned"; replace: boolean };
 
 // The cases the Rust crate's route health runs too, so the two cannot drift.
 const routeHealthCases: { cases: { name: string; steps: Step[] }[] } = JSON.parse(
@@ -107,13 +113,13 @@ assert.ok(routeHealthCases.cases.length > 0);
 for (const { name, steps } of routeHealthCases.cases) {
   test(`route health: ${name}`, () => {
     const health = routeHealth();
-    const sent: { host: string; key?: string; answers: number }[] = [];
+    const sent: { host: string; answers: number }[] = [];
     for (const step of steps) {
       if ("send" in step) {
-        sent.push({ host: step.send, key: step.key, answers: health.sent(step.send, step.key) });
+        sent.push({ host: step.send, answers: health.sent(step.send) });
       } else {
-        const { host, key, answers } = sent[step.settle];
-        assert.equal(health.settled(host, step.outcome, answers, key), step.replace, JSON.stringify(step));
+        const { host, answers } = sent[step.settle];
+        assert.equal(health.settled(host, step.outcome, answers), step.replace, JSON.stringify(step));
       }
     }
   });
@@ -130,18 +136,31 @@ test("starts a worker on the first call and keeps it while calls answer", async 
   assert.equal(workers.length, 1);
 });
 
-test("a key whose calls keep failing replaces the worker while other keys answer", async () => {
-  const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
-  const { workers, text } = harness([(_host, key) => (key === "stuck" ? "fail" : "ok"), ok]);
-  for (let i = 0; i < 2; i++) {
-    assert.equal(await text("https://a.example/", keyed("answers")), "worker 0");
+const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
+
+test("calls under a key that keep failing or timing out keep the worker", async () => {
+  const { workers, text } = harness([(_host, key) => (key === "stuck" ? "fail" : key === "silent" ? "hang" : "ok")], { callTimeoutMs: 10 });
+  for (let i = 0; i < 3; i++) {
     await assert.rejects(text("https://a.example/", keyed("stuck")), /no route/);
+    await assert.rejects(text("https://a.example/", keyed("silent")), (error: { code?: string }) => error.code === "timeout");
   }
-  assert.equal(workers[0].closed, true);
-  assert.equal(await text("https://a.example/", keyed("stuck")), "worker 1");
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].closed, false);
+  assert.equal(await text("https://a.example/", keyed("answers")), "worker 0");
 });
 
-const keyed = (isolationKey: string) => ({ anonOptions: { isolationKey } }) as RequestInit;
+for (const [label, init] of [["under a key", keyed("account:0")], ["without a key", undefined]] as const) {
+  test(`a call ${label} that fails because the worker failed replaces it at once`, async () => {
+    let up = true;
+    const { workers, text } = harness([() => (up ? "ok" : "dead"), ok]);
+    assert.equal(await text("https://a.example/", init), "worker 0");
+    up = false;
+    await assert.rejects(text("https://a.example/", init), /the worker failed/);
+    assert.equal(workers[0].closed, true);
+    assert.equal(await text("https://a.example/", init), "worker 1");
+  });
+}
+
 const keyOf = (init: RequestInit | undefined) => (init as { anonOptions?: { isolationKey?: string } })?.anonOptions?.isolationKey;
 
 test("a keyed exit failure reaches the host at its first attempt and retires nothing", async () => {

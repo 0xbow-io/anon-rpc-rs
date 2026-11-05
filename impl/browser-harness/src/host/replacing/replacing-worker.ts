@@ -3,12 +3,13 @@
 
 import type { ReplaceableWorker, ReplacingWorkerOptions } from "./types.js";
 import { routeHealth } from "./route-health.js";
-import { WorkerHashMismatchError, isTorExitFailure } from "@0xbow/anon-rpc-rs-harness-core";
+import { WorkerHashMismatchError } from "@0xbow/anon-rpc-rs-harness-core";
 import { untilAborted } from "@0xbow/anon-rpc-rs-harness-core";
 import {
   checkDeadline,
   closedError,
   hostOf,
+  isWorkerFailure,
   isolationKeyOf,
   readTracked,
   timeoutError,
@@ -32,10 +33,11 @@ export function onRefusal(replacing: object, listener: (error: WorkerHashMismatc
 
 /**
  * A `fetch` over a worker it starts on first use and replaces when the
- * worker's route stops carrying calls (see routeHealth). A call that answers
- * with any status shows the route works; one that fails, or outlasts
- * `callTimeoutMs`, counts against it; one its caller aborts, or that
- * fails with a Tor exit failure under an isolation key, counts for nothing.
+ * worker has failed, or the route of its calls without an isolation key stops
+ * carrying them (see routeHealth). Among those calls, one that answers with
+ * any status shows the route works; one that fails, or outlasts
+ * `callTimeoutMs`, counts against it; one its caller aborts counts for nothing.
+ * A call under a key counts for nothing unless the worker has failed.
  * Replacing closes the old worker, which ends the calls still on it.
  *
  * No call is sent twice. A host can send a call that failed with a Tor exit
@@ -133,25 +135,21 @@ export class ReplacingWorker<W extends ReplaceableWorker = ReplaceableWorker> {
       signal?.removeEventListener("abort", onAbort);
     };
     const host = hostOf(input);
-    const key = isolationKeyOf(init);
-    const answersAtSend = slot.health.sent(host, key);
+    // A worker that takes keys is a whole client, and builds its own routes
+    // again: only its death replaces it.
+    const counted = isolationKeyOf(init) === undefined;
+    const answersAtSend = counted ? slot.health.sent(host) : 0;
     let response: Response;
     try {
       response = await untilAborted(worker.fetch(input, { ...init, signal: call.signal }), call.signal);
     } catch (error) {
-      const outcome = timedOut
-        ? "timeout"
-        : abandoned
-          ? "abandoned"
-          : isTorExitFailure(error)
-            ? "exit-failure"
-            : "failed";
-      if (slot.health.settled(host, outcome, answersAtSend, key)) this.#retire(slot);
+      const outcome = timedOut ? "timeout" : abandoned ? "abandoned" : "failed";
+      if (isWorkerFailure(error) || (counted && slot.health.settled(host, outcome, answersAtSend))) this.#retire(slot);
       end();
       if (timedOut) throw timeoutError("the worker did not answer in time");
       throw error;
     }
-    slot.health.settled(host, "answered", answersAtSend, key);
+    if (counted) slot.health.settled(host, "answered", answersAtSend);
     return readTracked(response, end, call.signal);
   }
 

@@ -400,6 +400,26 @@ async function bootedWorker(dom: ReturnType<typeof installDom>) {
   return { worker, frame, workerSide };
 }
 
+test("a ReplacingWorker replaces a real worker that failed, through a host's wrapper, at a call under a key", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const next = { ready: Promise.resolve(), fetch: async () => new Response("next"), close: () => {} };
+      const starts = [{ ready: worker.ready, fetch: worker.fetch, close: () => worker.close() }, next];
+      const replacing = new ReplacingWorker({ start: () => starts.shift()! });
+      const init = { anonOptions: { isolationKey: "account:0" } } as RequestInit;
+      const call = replacing.fetch("https://rpc.example/", init);
+      await settle();
+      workerSide.emit("failed", { reason: { code: "E_TEST", message: "gave up" } });
+      await assert.rejects(within(call), /gave up/);
+      assert.equal(await (await replacing.fetch("https://rpc.example/", init)).text(), "next");
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
 for (const [label, fail] of [
   ["signalFailed", (side: PortRpc) => side.emit("failed", { reason: { code: "E_TEST", message: "gave up" } })],
   ["an uncaught worker error", undefined],

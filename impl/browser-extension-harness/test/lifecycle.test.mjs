@@ -393,6 +393,7 @@ test("offscreen mode: a hash refusal arrives as a WorkerHashMismatchError", asyn
       assert.equal(e.code, "protocol-error");
       assert.equal(e.expectedWorkerHash, expected);
       assert.equal(e.actualWorkerHash, actual);
+      assert.ok(Symbol.for("anon-rpc-rs.worker-failure") in e, "a ReplacingWorker reads the failure mark to replace the worker");
       return true;
     });
   } finally {

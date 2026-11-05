@@ -205,6 +205,23 @@ impl AnonRpcWorker {
         }
     }
 
+    /// Whether this worker has failed or closed, so a call on it can only
+    /// fail.
+    pub(crate) fn has_ended(&self) -> bool {
+        match &*self.handle {
+            Handle::Own(shared) => shared.terminated.is_cancelled(),
+            Handle::Replacing(_) | Handle::Group(_) => false,
+        }
+    }
+
+    /// End this worker with `error`, as a failed worker ends.
+    #[cfg(test)]
+    pub(crate) fn fail_for_tests(&self, error: Error) {
+        if let Handle::Own(shared) = &*self.handle {
+            shared.fail(error);
+        }
+    }
+
     /// The isolation keys this worker's calls have been made under.
     #[cfg(test)]
     pub(crate) fn isolation_keys(&self) -> Vec<String> {

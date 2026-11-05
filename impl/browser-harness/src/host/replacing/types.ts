@@ -18,7 +18,8 @@ export type ReplacingWorkerOptions<W extends ReplaceableWorker> = {
   /**
    * How long a call may take once the worker is ready, to the end of its
    * response body. A call with no response by then fails with code `timeout`
-   * and counts against the route, as a failed call does; a body still being
+   * and, without an isolation key, counts against the route, as a failed call
+   * does; a body still being
    * read then errors with code `timeout`, and the route counts nothing more.
    * Allow for a cold route: the first call to each new host over Nym took 16
    * to 35 s on Android Chrome. Without it, only calls that fail count, and a

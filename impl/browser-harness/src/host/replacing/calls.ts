@@ -86,9 +86,24 @@ export function hostOf(input: RequestInfo | URL): string {
   return authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
 }
 
-// The route a call goes over, for route health: its `anonOptions.isolationKey`
-// (§9.3) when that is a string, as the crate's route_of takes it, and the
-// route of calls without a key otherwise. The worker judges the key.
+// The error a failed worker's calls fail with carries this mark, so a
+// ReplacingWorker can tell that worker from one whose call failed, through
+// whatever a host's `start` wraps around it. By Symbol.for, as the harness's
+// bundles each hold a copy of this module.
+const WORKER_FAILURE = Symbol.for("anon-rpc-rs.worker-failure");
+
+export function markWorkerFailure(error: unknown): void {
+  if (typeof error === "object" && error !== null && Object.isExtensible(error)) {
+    Object.defineProperty(error, WORKER_FAILURE, { value: true });
+  }
+}
+
+export function isWorkerFailure(error: unknown): boolean {
+  return typeof error === "object" && error !== null && WORKER_FAILURE in error;
+}
+
+// A call's `anonOptions.isolationKey` (§9.3) when that is a string, as the
+// crate's is_keyed takes it. The worker judges the key.
 export function isolationKeyOf(init: RequestInit | undefined): string | undefined {
   const key = (init as { anonOptions?: { isolationKey?: unknown } } | undefined)?.anonOptions?.isolationKey;
   return typeof key === "string" ? key : undefined;

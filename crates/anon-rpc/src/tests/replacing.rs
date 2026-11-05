@@ -206,21 +206,19 @@ fn route_health_matches_the_shared_cases() {
         let mut sent = Vec::new();
         for step in case["steps"].as_array().unwrap() {
             if let Some(host) = step["send"].as_str() {
-                let key = step["key"].as_str();
-                sent.push((host, key, health.sent(host, key)));
+                sent.push((host, health.sent(host)));
                 continue;
             }
-            let (host, key, answers) = sent[step["settle"].as_u64().unwrap() as usize];
+            let (host, answers) = sent[step["settle"].as_u64().unwrap() as usize];
             let outcome = match step["outcome"].as_str().unwrap() {
                 "answered" => Outcome::Answered,
                 "failed" => Outcome::Failed,
-                "exit-failure" => Outcome::ExitFailure,
                 "timeout" => Outcome::Timeout,
                 "abandoned" => Outcome::Abandoned,
                 other => panic!("{name}: unknown outcome {other}"),
             };
             assert_eq!(
-                health.settled(host, outcome, answers, key),
+                health.settled(host, outcome, answers),
                 step["replace"].as_bool().unwrap(),
                 "{name}: {step}"
             );
@@ -335,39 +333,15 @@ fn keyed(url: &str, key: &str) -> http::Request<crate::Body> {
 }
 
 #[tokio::test]
-async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_answer() {
-    let good = ok_server().await;
-    let bad = ok_server().await;
-    let bad_port: u16 = bad
-        .url("/")
-        .rsplit(':')
-        .next()
-        .unwrap()
-        .trim_end_matches('/')
-        .parse()
-        .unwrap();
-    let workers = Workers::new(vec![
-        route(move |port| {
-            if port == bad_port {
-                Answer::Refuse
-            } else {
-                Answer::Ok
-            }
-        }),
-        every(Answer::Ok),
-    ]);
+async fn calls_under_a_key_that_keep_failing_keep_the_worker() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Refuse)]);
     let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
-    let call = |url: String, key: &'static str| {
-        let worker = worker.clone();
-        async move {
-            timeout(PROMPTLY, worker.fetch(keyed(&url, key)))
-                .await
-                .expect("the call settles")
-        }
-    };
-    for _ in 0..2 {
-        call(good.url("/"), "answers").await.unwrap();
-        let error = call(bad.url("/"), "stuck").await.unwrap_err();
+    for _ in 0..3 {
+        let error = timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), "stuck")))
+            .await
+            .expect("the call settles")
+            .unwrap_err();
         // Arti's kind reaches the host, which can move the key (§9.3).
         assert_eq!(
             error.details(),
@@ -377,8 +351,48 @@ async fn a_key_whose_calls_keep_failing_replaces_the_worker_while_other_keys_ans
             )]
         );
     }
-    assert!(workers.closed(0, &good).await);
-    call(bad.url("/"), "stuck").await.unwrap();
+    assert_eq!(workers.count(), 1);
+    assert!(!workers.closed(0, &server).await);
+}
+
+#[tokio::test]
+async fn calls_under_a_key_that_time_out_keep_the_worker() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Hang)]);
+    let worker = AnonRpcWorker::replacing(
+        workers.start(),
+        ReplacingOptions {
+            call_timeout: millis(20),
+            ..ReplacingOptions::default()
+        },
+    );
+    for _ in 0..3 {
+        let error = timeout(PROMPTLY, worker.fetch(keyed(&server.url("/"), "silent")))
+            .await
+            .expect("the call settles")
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Timeout);
+    }
+    assert_eq!(workers.count(), 1);
+}
+
+#[tokio::test]
+async fn a_call_under_a_key_replaces_a_worker_that_has_failed() {
+    let server = ok_server().await;
+    let workers = Workers::new(vec![every(Answer::Ok), every(Answer::Ok)]);
+    let worker = AnonRpcWorker::replacing(workers.start(), ReplacingOptions::default());
+    let call = |worker: AnonRpcWorker, url: String| async move {
+        timeout(PROMPTLY, worker.fetch(keyed(&url, "account:0")))
+            .await
+            .expect("the call settles")
+    };
+    call(worker.clone(), server.url("/")).await.unwrap();
+    workers
+        .worker(0)
+        .fail_for_tests(Error::new(ErrorCode::InternalError, "the worker failed"));
+    let error = call(worker.clone(), server.url("/")).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::InternalError);
+    call(worker.clone(), server.url("/")).await.unwrap();
     assert_eq!(workers.count(), 2);
 }
 
