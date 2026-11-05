@@ -497,9 +497,10 @@ data class ReplacingInit(
     val start: WorkerStart,
     /**
      * Milliseconds, fractions included, a call can take once the worker is ready, to the end of its
-     * response body. A call with no response head by then fails with `timeout` and counts against
-     * the route; a body still open then fails with `timeout`. No deadline when absent, as a worker
-     * that is not replacing has none; a negative value fails with `unsupported`.
+     * response body. A call with no response head by then fails with `timeout`, and without an
+     * isolation key it counts against the route; a body still open then fails with `timeout`. No
+     * deadline when absent, as a worker that is not replacing has none; a negative value fails with
+     * `unsupported`.
      */
     val callTimeoutMs: Double? = null,
     /**
@@ -557,9 +558,10 @@ data class PoolInit(
     val idleCloseMs: Double? = null,
     /**
      * Milliseconds, fractions included, a call can take once the worker is ready, to the end of its
-     * response body. A call with no response head by then fails with `timeout` and counts against
-     * the route; a body still open then fails with `timeout`. No deadline when absent, as a worker
-     * that is not replacing has none; a negative value fails with `unsupported`.
+     * response body. A call with no response head by then fails with `timeout`, and without an
+     * isolation key it counts against the route; a body still open then fails with `timeout`. No
+     * deadline when absent, as a worker that is not replacing has none; a negative value fails with
+     * `unsupported`.
      */
     val callTimeoutMs: Double? = null,
     /**

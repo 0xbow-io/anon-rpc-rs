@@ -196,25 +196,25 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
   counts as neither, and so does a call whose `init` holds a forwarded entry
   that is not a plain value, which fails with a `TypeError` before it is
   sent.
-- **Routes.** A call's route is its `anonOptions.isolationKey`, and calls
-  without a key share one route. A worker that isolates by key, such as
-  tor-js, keeps a circuit per key, so one key can stop answering while the
-  others work. The rules below apply to each route alone.
-- **Replacement.** The worker is replaced when a call fails with none on its
-  route answered since (the second such failure, once the worker has
-  answered) and every host with a call still waiting on that route has also
-  failed since the route's last answer. One failing endpoint says nothing
+- **Keys.** A call with an `anonOptions.isolationKey` counts for nothing in the
+  rules below. A worker that takes keys, such as tor-js, is a whole client that
+  builds its own routes again, so it is replaced only when it has failed: the
+  call that fails with its failure retires it. Don't send keys to a worker that
+  doesn't isolate by them, or it gets no route health.
+- **Replacement.** The worker is replaced when a call fails with none answered
+  since (the second such failure, once one has answered) and every host with a
+  call still waiting has also failed since the last answer. One failing endpoint says nothing
   about the route while another host can still answer.
 - **Silent route.** When the failure is a call that outlasted `callTimeoutMs`
-  while no call on its route answered, the worker is replaced even while calls
+  while no call answered, the worker is replaced even while calls
   to other hosts wait. The route stayed silent for a whole deadline, and
   waiting on hosts first tried during it adds one deadline per host to the
   replacement.
 - **Call deadline.** `callTimeoutMs` runs to the end of the response body. A
   body still open then errors with code `timeout`, and the worker stays.
-- **Exit failures.** No call is sent twice: a call with an `isolationKey` that
-  fails with `isTorExitFailure(error)` counts for nothing against its route,
-  and you can resend it under a new random key, such as 16 random bytes in hex,
+- **Exit failures.** No call is sent twice. When a call with an
+  `isolationKey` fails with `isTorExitFailure(error)`, you can resend it under
+  a new random key, such as 16 random bytes in hex,
   which gets a new circuit. A followed redirect is several requests and an
   earlier one may have arrived, so for a call that is not safe to repeat, set
   `redirect` to `manual` or `error` on the first attempt and on every resend.
@@ -250,14 +250,14 @@ import { AnonRpcWorker, WorkerPool, knownWorkerInit } from "@0xbow/anon-rpc-rs-b
 const pool = new WorkerPool({
   start: () => new AnonRpcWorker(knownWorkerInit("nym", { rpcProvider: mainnetProvider })),
   maxWorkers: 3, // every worker alive, spares included
-  spare: 1, // started ahead for the next group that needs a worker
+  spare: 0, // a Nym worker kept ready unused often stops answering
   idleCloseMs: 90_000, // close a group's worker unused this long
   callTimeoutMs: 90_000,
   readyTimeoutMs: 180_000,
 });
 
 await pool.group("reads").ready(); // start a long-lived group now
-const operation = pool.group(`withdrawal:${id}`); // takes the spare
+const operation = pool.group(`withdrawal:${id}`); // starts a worker of its own
 const receipt = await (await operation.fetch(relayerUrl, { method: "POST", body })).json();
 operation.close(); // after the body is read: closing ends a body still arriving
 ```
@@ -280,7 +280,9 @@ SPEC §5.2 defines `WorkerPool`. It follows these rules:
   (`pool.group(key, { idleCloseMs })`). A response body still being read
   doesn't keep a group busy.
 - **Spares.** A spare that fails to start frees its place, and the next spare
-  starts only when a group needs one.
+  starts only when a group needs one. A Nym worker that has carried no call
+  often stops answering after it sits ready for a minute or more, so set
+  `spare: 0` for Nym.
 - **Hash refusal.** A hash refusal from any group's or spare's start stops
   every later start in the pool: later `group()` calls, starts and spare
   refills fail with the same `WorkerHashMismatchError` until `pool.close()`.

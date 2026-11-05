@@ -155,15 +155,14 @@ class AnonRpcWorker {
   }
 
   /// A worker that starts a worker as [start] says at its first call, and
-  /// starts a new one when that worker's route stops carrying calls, as the
-  /// anon-rpc specification's `ReplacingWorker` does (§5.1).
+  /// starts a new one when that worker has failed or its route stops carrying
+  /// calls, as the anon-rpc specification's `ReplacingWorker` does (§5.1).
   ///
-  /// A worker is replaced when a call has failed or timed out with none on
-  /// its route answering since (the second such call, once the worker has
-  /// answered), and either no call on its route to another host is still
-  /// waiting or the call timed out with no call on its route answering
-  /// meanwhile. A call's route is its `anonOptions.isolationKey`, or the one
-  /// route of calls without a key. Replacing
+  /// Among calls without an `anonOptions.isolationKey`, a worker is replaced
+  /// when a call has failed or timed out with none answering since (the second
+  /// such call, once one has answered), and either no call to another host is
+  /// still waiting or the call timed out with no call answering meanwhile. A
+  /// call under a key counts for nothing unless the worker has failed. Replacing
   /// closes the old worker, which fails the calls still on it with
   /// [ErrorCode.closed]. A call not done [callTimeout] after the worker is
   /// ready fails with [ErrorCode.timeout], its response body included. A

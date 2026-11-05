@@ -567,9 +567,10 @@ extension WorkerStart {
     /// How each worker starts.
     public var start: WorkerStart
     /// Milliseconds, fractions included, a call can take once the worker is ready, to the end of
-    /// its response body. A call with no response head by then fails with `timeout` and counts
-    /// against the route; a body still open then fails with `timeout`. No deadline when absent, as
-    /// a worker that is not replacing has none; a negative value fails with `unsupported`.
+    /// its response body. A call with no response head by then fails with `timeout`, and without an
+    /// isolation key it counts against the route; a body still open then fails with `timeout`. No
+    /// deadline when absent, as a worker that is not replacing has none; a negative value fails
+    /// with `unsupported`.
     public var callTimeoutMs: Double?
     /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when
@@ -627,9 +628,10 @@ extension ReplacingInit {
     /// closes; no deadline when absent. A negative value fails with `unsupported`.
     public var idleCloseMs: Double?
     /// Milliseconds, fractions included, a call can take once the worker is ready, to the end of
-    /// its response body. A call with no response head by then fails with `timeout` and counts
-    /// against the route; a body still open then fails with `timeout`. No deadline when absent, as
-    /// a worker that is not replacing has none; a negative value fails with `unsupported`.
+    /// its response body. A call with no response head by then fails with `timeout`, and without an
+    /// isolation key it counts against the route; a body still open then fails with `timeout`. No
+    /// deadline when absent, as a worker that is not replacing has none; a negative value fails
+    /// with `unsupported`.
     public var callTimeoutMs: Double?
     /// Milliseconds, fractions included, starting a worker and its `ready` together can take before
     /// the worker is closed and the calls waiting on it fail with `timeout`. No deadline when

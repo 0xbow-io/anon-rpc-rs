@@ -82,9 +82,9 @@ export type ReplacingWorkerOptions = {
   /**
    * How long a call may take once the worker is ready, to the end of its
    * response body. A call with no response head by then fails with code
-   * `timeout` and counts against the route; a body still open then errors
-   * with code `timeout`. Without it, a route that hangs after the worker's
-   * first answer is never replaced.
+   * `timeout`, and without an isolation key it counts against the route; a
+   * body still open then errors with code `timeout`. Without it, a route that
+   * hangs after the worker's first answer is never replaced.
    */
   callTimeoutMs?: number;
   /** How long starting a worker and its `ready` together may take. */
