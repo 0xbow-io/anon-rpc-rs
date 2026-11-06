@@ -101,7 +101,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                         config: &env.config,
                         provider,
                         deadline: load_deadline(provider),
-                        capture: true,
+                        capture: engine != Engine::IosSafari,
                     };
                     let started = Instant::now();
                     let result = load::run(&spec);
@@ -150,7 +150,12 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                 .collect();
             not_allowed.sort();
             not_allowed.dedup();
-            let (verdict, reason) = verdict(provider, &cell.loads, &not_allowed);
+            let (verdict, mut reason) = verdict(provider, &cell.loads, &not_allowed);
+            if engine == Engine::IosSafari {
+                reason.push_str(
+                    "; APYs only, direct traffic and top-document WebAssembly aren't observed here",
+                );
+            }
             outcomes.push(Outcome {
                 lane: "explore".into(),
                 cell: format!("{} {provider} {}", plan.build, engine.name()),

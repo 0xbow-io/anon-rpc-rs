@@ -1,9 +1,10 @@
 //! Stock browsers over their own debugging protocols: Chrome over CDP, Firefox
-//! over WebDriver BiDi.
+//! over WebDriver BiDi, iOS Safari through `safaridriver`.
 
 use crate::conn::Conn;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -15,17 +16,28 @@ const CALL: Duration = Duration::from_secs(30);
 pub enum Engine {
     Chrome,
     Firefox,
+    /// Mobile Safari in the simulator named by `IOS_SIMULATOR`. One session at a
+    /// time, so samples queue for it.
+    IosSafari,
+}
+
+/// The iOS simulator the device lanes use.
+pub fn ios_simulator() -> String {
+    std::env::var("IOS_SIMULATOR").unwrap_or_else(|_| "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67".into())
 }
 
 /// Lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It
 /// changes which candidates a browser offers, so only those lanes turn it on.
 pub static LOOPBACK_ICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static SAFARI: Mutex<()> = Mutex::new(());
+
 impl Engine {
     pub fn parse(name: &str) -> Result<Self, String> {
         match name {
             "chrome" => Ok(Self::Chrome),
             "firefox" => Ok(Self::Firefox),
+            "ios-safari" => Ok(Self::IosSafari),
             other => Err(format!("unknown browser {other}")),
         }
     }
@@ -34,6 +46,7 @@ impl Engine {
         match self {
             Self::Chrome => "chrome",
             Self::Firefox => "firefox",
+            Self::IosSafari => "ios-safari",
         }
     }
 
@@ -41,6 +54,7 @@ impl Engine {
         match self {
             Self::Chrome => "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             Self::Firefox => "/Applications/Firefox.app/Contents/MacOS/firefox",
+            Self::IosSafari => "/usr/bin/safaridriver",
         }
     }
 }
@@ -70,10 +84,12 @@ pub struct Browser {
     profile: PathBuf,
     backend: Backend,
     captured: Arc<Mutex<Captured>>,
+    _turn: Option<std::sync::MutexGuard<'static, ()>>,
 }
 
 enum Backend {
     Debug(Arc<Conn>),
+    Safari(Arc<SafariSession>),
 }
 
 static PROFILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -94,6 +110,7 @@ impl Browser {
     pub fn launch_binary(engine: Engine, binary: Option<&str>) -> Result<Self, String> {
         match engine {
             Engine::Chrome | Engine::Firefox => Self::launch_desktop(engine, binary),
+            Engine::IosSafari => Self::launch_ios_safari(),
         }
     }
 
@@ -164,6 +181,58 @@ impl Browser {
             profile,
             backend: Backend::Debug(conn),
             captured,
+            _turn: None,
+        })
+    }
+
+    fn launch_ios_safari() -> Result<Self, String> {
+        let engine = Engine::IosSafari;
+        let turn = SAFARI
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let port = free_port()?;
+        let child = Command::new(engine.binary())
+            .args(["-p", &port.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("safaridriver: {e}"))?;
+        let mut guard = Guard {
+            child: Some(child),
+            profile: PathBuf::new(),
+        };
+        let capabilities = json!({
+            "browserName": "Safari", "platformName": "iOS",
+            "safari:useSimulator": true, "safari:deviceUDID": ios_simulator(),
+        });
+        let began = Instant::now();
+        let session = loop {
+            match webdriver(
+                port,
+                "POST",
+                "/session",
+                &json!({ "capabilities": { "alwaysMatch": capabilities } }),
+            ) {
+                Ok(value) => break value["sessionId"].as_str().unwrap_or("").to_owned(),
+                Err(error) if began.elapsed() > Duration::from_secs(60) => {
+                    return Err(format!("safaridriver session: {error}"));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+            }
+        };
+        let safari = Arc::new(SafariSession {
+            port,
+            session,
+            focus: Mutex::new(String::new()),
+        });
+        Ok(Self {
+            engine,
+            child: guard.child.take(),
+            profile: PathBuf::new(),
+            backend: Backend::Safari(safari),
+            captured: Arc::new(Mutex::new(Captured::default())),
+            _turn: Some(turn),
         })
     }
 
@@ -171,6 +240,23 @@ impl Browser {
     /// document.
     pub fn new_page(&self, preload: &str, capture: bool) -> Result<Page, String> {
         match (&self.backend, self.engine) {
+            (Backend::Safari(session), _) => {
+                let window = webdriver(
+                    session.port,
+                    "GET",
+                    &format!("/session/{}/window", session.session),
+                    &json!(null),
+                )?;
+                Ok(Page {
+                    captured: self.captured.clone(),
+                    kind: PageKind::Safari {
+                        session: session.clone(),
+                        window: window.as_str().unwrap_or("").to_owned(),
+                        preload: preload.to_owned(),
+                        seeded: Mutex::new(false),
+                    },
+                })
+            }
             (Backend::Debug(conn), Engine::Firefox) => self.new_bidi_page(conn, preload, capture),
             (Backend::Debug(conn), _) => {
                 let context = conn.call("Target.createBrowserContext", json!({}), None, CALL)?
@@ -294,6 +380,14 @@ impl Browser {
 
     /// Ends the browser at once: a sample is over, so nothing it holds matters.
     pub fn close(mut self) {
+        if let Backend::Safari(session) = &self.backend {
+            let _ = webdriver(
+                session.port,
+                "DELETE",
+                &format!("/session/{}", session.session),
+                &json!(null),
+            );
+        }
         if let Some(child) = &mut self.child {
             let _ = child.kill();
             let _ = child.wait();
@@ -344,6 +438,135 @@ fn connect_events(
         }),
     )
     .map_err(|e| format!("connect {url}: {e}"))
+}
+
+fn free_port() -> Result<u16, String> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
+}
+
+fn http(port: u16, method: &str, path: &str, body: &str) -> Result<String, String> {
+    let mut stream =
+        std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(|e| e.to_string())?;
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(|e| e.to_string())?;
+    read_response(&mut stream).map_err(|e| e.to_string())
+}
+
+/// A response's body. Some servers ignore `Connection: close`, so a stated length
+/// ends the read.
+fn read_response(stream: &mut impl Read) -> std::io::Result<String> {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let at = data.windows(4).position(|w| w == b"\r\n\r\n");
+        if let Some(at) = at {
+            let head = String::from_utf8_lossy(&data[..at]).to_ascii_lowercase();
+            let length = head.lines().find_map(|line| {
+                line.strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            });
+            if let Some(length) = length
+                && data.len() >= at + 4 + length
+            {
+                return Ok(String::from_utf8_lossy(&data[at + 4..at + 4 + length]).into_owned());
+            }
+        }
+        let read = stream.read(&mut chunk)?;
+        if read == 0 {
+            let text = String::from_utf8_lossy(&data);
+            let Some((head, rest)) = text.split_once("\r\n\r\n") else {
+                return Err(std::io::Error::other("no HTTP head"));
+            };
+            return Ok(
+                if head
+                    .to_ascii_lowercase()
+                    .contains("transfer-encoding: chunked")
+                {
+                    unchunk(rest)
+                } else {
+                    rest.to_owned()
+                },
+            );
+        }
+        data.extend_from_slice(&chunk[..read]);
+    }
+}
+
+fn unchunk(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((size, after)) = rest.split_once("\r\n") {
+        let Ok(size) = usize::from_str_radix(size.trim(), 16) else {
+            break;
+        };
+        if size == 0 || after.len() < size {
+            break;
+        }
+        out.push_str(&after[..size]);
+        rest = after[size..].trim_start_matches("\r\n");
+    }
+    out
+}
+
+/// A WebDriver classic command, returning its `value`.
+fn webdriver(port: u16, method: &str, path: &str, body: &Value) -> Result<Value, String> {
+    let body = if body.is_null() {
+        String::new()
+    } else {
+        body.to_string()
+    };
+    let text = http(port, method, path, &body)?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}: {text}"))?;
+    let value = value["value"].clone();
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        return Err(format!(
+            "{error}: {}",
+            value["message"].as_str().unwrap_or("")
+        ));
+    }
+    Ok(value)
+}
+
+struct SafariSession {
+    port: u16,
+    session: String,
+    /// The window the session is on. WebDriver has one focus per session.
+    focus: Mutex<String>,
+}
+
+impl SafariSession {
+    fn in_window(
+        &self,
+        window: &str,
+        method: &str,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, String> {
+        let mut focus = self.focus.lock().unwrap();
+        if *focus != window {
+            webdriver(
+                self.port,
+                "POST",
+                &format!("/session/{}/window", self.session),
+                &json!({ "handle": window }),
+            )?;
+            window.clone_into(&mut focus);
+        }
+        webdriver(
+            self.port,
+            method,
+            &format!("/session/{}{path}", self.session),
+            body,
+        )
+    }
 }
 
 /// Stops a browser that never finished starting.
@@ -523,11 +746,24 @@ enum PageKind {
         context: String,
         user: String,
     },
+    Safari {
+        session: Arc<SafariSession>,
+        window: String,
+        preload: String,
+        seeded: Mutex<bool>,
+    },
 }
 
 pub struct Page {
     captured: Arc<Mutex<Captured>>,
     kind: PageKind,
+}
+
+/// The origin of a URL, and whether it has one.
+fn origin_of(url: &str) -> Option<&str> {
+    let start = url.find("://")? + 3;
+    let end = url[start..].find('/').map_or(url.len(), |at| start + at);
+    Some(&url[..end])
 }
 
 impl Page {
@@ -549,6 +785,37 @@ impl Page {
                     CALL,
                 )
                 .map(|_| ()),
+            PageKind::Safari {
+                session,
+                window,
+                preload,
+                seeded,
+            } => {
+                // WebDriver classic has no preload, so the settings go in on a
+                // page with no app, before the app's page loads. A small static
+                // file is on every site: the server serves index.html otherwise,
+                // which would start the app.
+                let mut seeded = seeded.lock().unwrap();
+                if !*seeded {
+                    let origin = origin_of(url).ok_or("no origin")?;
+                    session.in_window(
+                        window,
+                        "POST",
+                        "/url",
+                        &json!({ "url": format!("{origin}/robots.txt") }),
+                    )?;
+                    session.in_window(
+                        window,
+                        "POST",
+                        "/execute/sync",
+                        &json!({ "script": format!("({preload})()"), "args": [] }),
+                    )?;
+                    *seeded = true;
+                }
+                session
+                    .in_window(window, "POST", "/url", &json!({ "url": url }))
+                    .map(|_| ())
+            }
         }
     }
 
@@ -586,6 +853,20 @@ impl Page {
                     return Err(format!("page threw: {}", reply["exceptionDetails"]["text"]));
                 }
                 reply["result"]["value"].as_str().map(str::to_owned)
+            }
+            PageKind::Safari {
+                session, window, ..
+            } => {
+                let script = format!(
+                    "const done = arguments[arguments.length - 1]; {wrapped}.then(done, (e) => done(JSON.stringify({{ __thrown: String(e) }})));"
+                );
+                let value = session.in_window(
+                    window,
+                    "POST",
+                    "/execute/async",
+                    &json!({ "script": script, "args": [] }),
+                )?;
+                value.as_str().map(str::to_owned)
             }
         };
         let Some(text) = text else {
@@ -664,6 +945,29 @@ impl Page {
                     },
                 })
             }
+            PageKind::Safari {
+                session, preload, ..
+            } => {
+                let reply = webdriver(
+                    session.port,
+                    "POST",
+                    &format!("/session/{}/window/new", session.session),
+                    &json!({ "type": "tab" }),
+                )?;
+                let window = reply["handle"]
+                    .as_str()
+                    .ok_or("no window handle")?
+                    .to_owned();
+                Ok(Page {
+                    captured: self.captured.clone(),
+                    kind: PageKind::Safari {
+                        session: session.clone(),
+                        window,
+                        preload: preload.clone(),
+                        seeded: Mutex::new(true),
+                    },
+                })
+            }
         }
     }
 
@@ -722,5 +1026,32 @@ mod tests {
             parse_bidi_line("*** You are running in headless mode.\n"),
             None
         );
+    }
+
+    #[test]
+    fn reads_an_origin() {
+        assert_eq!(
+            origin_of("http://127.0.0.1:9200/explore?x=1"),
+            Some("http://127.0.0.1:9200")
+        );
+        assert_eq!(
+            origin_of("http://127.0.0.1:9200"),
+            Some("http://127.0.0.1:9200")
+        );
+        assert_eq!(origin_of("about:blank"), None);
+    }
+
+    #[test]
+    fn a_stated_length_ends_a_response() {
+        let mut text: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokEXTRA";
+        assert_eq!(read_response(&mut text).unwrap(), "ok");
+        let mut chunked: &[u8] =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+        assert_eq!(read_response(&mut chunked).unwrap(), "ok");
+    }
+
+    #[test]
+    fn joins_chunks() {
+        assert_eq!(unchunk("3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"), "abcde");
     }
 }
