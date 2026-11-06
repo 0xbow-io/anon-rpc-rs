@@ -30,6 +30,7 @@ lanes:
   e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   two-tab --site SITE [--engines ...]
+  target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
   summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
@@ -200,6 +201,31 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 hold: Duration::from_secs(args.num("hold", 20)?),
             };
             Ok(finish(&env, lane, began, &lanes::two_tab::run(&env, &plan)))
+        }
+        "target" => {
+            let target: f64 = args.num("target", 0.99)?;
+            if !(target > 0.0 && target < 1.0) {
+                return Err(format!("--target must be between 0 and 1, not {target}"));
+            }
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::target::Plan {
+                engine: Engine::parse(&args.need("engine")?)?,
+                provider: args.need("provider")?,
+                target,
+                failures: args.num("failures", 1)?,
+                deadline: Duration::from_secs(args.num("deadline", 60)?),
+                at_once: args.num("at-once", 4)?,
+                origin: site(&args.need("site")?)?,
+                build: args.get("build").unwrap_or_else(|| "tip".into()),
+                loads: args.get("loads").and_then(|l| l.parse().ok()),
+            };
+            Ok(finish(
+                &env,
+                lane,
+                began,
+                &[lanes::target::run(&env, &plan)],
+            ))
         }
         _ => Err(USAGE.to_owned()),
     }

@@ -140,3 +140,37 @@ pub fn gateway_failed(console: &[String]) -> bool {
         .iter()
         .any(|line| line.contains("all gateways failed"))
 }
+
+/// Whether Nox's KPS anchors refused or failed this load's worker. Whether the limit
+/// behind this is per address or shared by every user isn't known, so a run reports
+/// these by name and still counts them against the claim.
+pub fn anchors_failed(console: &[String]) -> bool {
+    console
+        .iter()
+        .any(|line| line.contains("anchor.failed") || line.contains("kps.exchange.failed"))
+}
+
+/// Things a run reads from page text when a load failed: an endpoint's rate limit
+/// is not the app's failure.
+pub fn rate_limited(text: &str, console: &[String]) -> bool {
+    let hit = |t: &str| {
+        let t = t.to_ascii_lowercase();
+        t.contains("too many requests")
+            || t.contains("throttler")
+            || t.contains(" 429")
+            || t.contains("rate limit")
+    };
+    hit(text) || console.iter().any(|line| hit(line))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sees_a_rate_limit() {
+        assert!(rate_limited("ThrottlerException: Too Many Requests", &[]));
+        assert!(rate_limited("", &["error: HTTP 429 from host".into()]));
+        assert!(!rate_limited("worker closed", &["warn: slow".into()]));
+    }
+}
