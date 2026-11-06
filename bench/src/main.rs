@@ -18,6 +18,7 @@ mod ws;
 use browser::Engine;
 use config::Frontend;
 use env::Env;
+use lanes::pass::preset;
 use serde_json::json;
 use serve::{Site, serve};
 use std::path::{Path, PathBuf};
@@ -31,6 +32,7 @@ lanes:
   e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   two-tab --site SITE [--engines ...]
+  transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
   summarize --in FILE --by a,b
 
@@ -138,6 +140,10 @@ fn finish(env: &Env, lane: &str, began: Instant, outcomes: &[Outcome]) -> i32 {
     code
 }
 
+fn host_js(frontend: &str) -> PathBuf {
+    Path::new(frontend).join("node_modules/@0xbow/anon-rpc-rs-browser-harness/dist/host.js")
+}
+
 fn dispatch(args: &Args) -> Result<i32, String> {
     let lane = args.0.first().map(String::as_str).unwrap_or("");
     let began = Instant::now();
@@ -202,6 +208,28 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 hold: Duration::from_secs(args.num("hold", 20)?),
             };
             Ok(finish(&env, lane, began, &lanes::two_tab::run(&env, &plan)))
+        }
+        "transport" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let origin = lanes::transport::harness_site(&host_js(&args.need("frontend")?))?;
+            let samples = args.num("samples", 2)?;
+            let mut cells = Vec::new();
+            for name in args.list("preset", "") {
+                cells.extend(preset(&name, samples)?);
+            }
+            if let Some(only) = args.get("providers") {
+                cells.retain(|c| only.split(',').any(|p| p == c.provider));
+            }
+            if let Some(only) = args.get("engines") {
+                cells.retain(|c| only.split(',').any(|e| e == c.engine.name()));
+            }
+            Ok(finish(
+                &env,
+                lane,
+                began,
+                &lanes::transport::run(&env, &origin, &cells),
+            ))
         }
         "target" => {
             let target: f64 = args.num("target", 0.99)?;
