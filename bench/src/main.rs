@@ -29,6 +29,7 @@ use verdict::Outcome;
 const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
 lanes:
+  pass --kind per-change|release --tip SITE --frontend DIR [--base SITE] [--repo DIR] [--providers ...] [--skip-devices]
   explore --site SITE [--providers ...] [--engines ...] [--samples N]
   e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
@@ -167,6 +168,27 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 )
             );
             Ok(0)
+        }
+        "pass" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let serve_site = |path: &str| site(path);
+            let plan = lanes::pass::Plan {
+                release: match args.need("kind")?.as_str() {
+                    "per-change" => false,
+                    "release" => true,
+                    other => return Err(format!("unknown kind {other}")),
+                },
+                tip: serve_site(&args.need("tip")?)?,
+                base: args.get("base").map(|b| serve_site(&b)).transpose()?,
+                harness: lanes::transport::harness_site(&host_js(&args.need("frontend")?))?,
+                allow_shared: args.has("allow-shared"),
+                native: !args.has("providers"),
+                skip_devices: args.has("skip-devices"),
+                providers: providers.clone(),
+            };
+            let outcomes = lanes::pass::run(&env, &plan);
+            Ok(finish(&env, lane, began, &outcomes))
         }
         "explore" => {
             let env = args.env()?;
