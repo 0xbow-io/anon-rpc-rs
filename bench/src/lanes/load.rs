@@ -13,6 +13,9 @@ pub struct Spec<'a> {
     pub provider: &'a str,
     pub deadline: Duration,
     pub capture: bool,
+    /// Slows the page by this much until "worker closed" shows, then lets it run:
+    /// a slow moment that causes the failure and then passes.
+    pub throttle: Option<f64>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -45,6 +48,9 @@ pub fn run(spec: &Spec<'_>) -> Result<Load, String> {
     let result = (|| {
         let preload = spec.config.preload_counting_wasm(spec.provider);
         let page = browser.new_page(&preload, spec.capture)?;
+        if let Some(rate) = spec.throttle {
+            page.throttle_cpu(rate)?;
+        }
         let start_s = began.elapsed().as_secs_f64();
         let sent = Instant::now();
         page.navigate(&format!("{}{}", spec.origin, spec.config.explore_path))?;
@@ -68,6 +74,9 @@ pub fn run(spec: &Spec<'_>) -> Result<Load, String> {
                     }
                     if load.closed_s.is_none() && state["closed"] == true {
                         load.closed_s = Some(now);
+                        if spec.throttle.is_some() {
+                            page.throttle_cpu(1.0)?;
+                        }
                     }
                     if load.fill_s.is_none() && state["filled"] == true {
                         load.fill_s = Some(now);

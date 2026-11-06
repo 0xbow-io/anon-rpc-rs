@@ -102,6 +102,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                         provider,
                         deadline: load_deadline(provider),
                         capture: engine != Engine::IosSafari,
+                        throttle: None,
                     };
                     let started = Instant::now();
                     let result = load::run(&spec);

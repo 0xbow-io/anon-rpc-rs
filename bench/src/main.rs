@@ -33,6 +33,7 @@ lanes:
   e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   two-tab --site SITE [--engines ...]
+  feed --site SITE [--provider P] [--engine E] [--binary PATH] [--throttle N] [--samples N] [--deadline S]
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
   app-drop --site SITE [--engines ...] [--samples N] [--down S] [--after S]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
@@ -210,6 +211,20 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 hold: Duration::from_secs(args.num("hold", 20)?),
             };
             Ok(finish(&env, lane, began, &lanes::two_tab::run(&env, &plan)))
+        }
+        "feed" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::feed::Plan {
+                engine: Engine::parse(&args.get("engine").unwrap_or_else(|| "chrome".into()))?,
+                binary: args.get("binary"),
+                provider: args.get("provider").unwrap_or_else(|| "nox".into()),
+                samples: args.num("samples", 4)?,
+                deadline: Duration::from_secs(args.num("deadline", 240)?),
+                throttle: args.get("throttle").and_then(|t| t.parse().ok()),
+                origin: site(&args.need("site")?)?,
+            };
+            Ok(finish(&env, lane, began, &[lanes::feed::run(&env, &plan)]))
         }
         "transport" => {
             let env = args.env()?;

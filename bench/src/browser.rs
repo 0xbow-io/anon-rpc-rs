@@ -1009,6 +1009,22 @@ impl Page {
         Ok(value)
     }
 
+    /// Slows this page's main thread and workers by `rate`, on Chrome. It stands
+    /// in for a slow device, for one sample.
+    pub fn throttle_cpu(&self, rate: f64) -> Result<(), String> {
+        match &self.kind {
+            PageKind::Cdp { conn, session, .. } => conn
+                .call(
+                    "Emulation.setCPUThrottlingRate",
+                    json!({ "rate": rate }),
+                    Some(session),
+                    CALL,
+                )
+                .map(|_| ()),
+            _ => Err("CPU throttling needs Chrome".into()),
+        }
+    }
+
     /// Another page in the same context, sharing this page's storage.
     pub fn sibling(&self) -> Result<Page, String> {
         match &self.kind {

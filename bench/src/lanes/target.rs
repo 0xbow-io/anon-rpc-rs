@@ -114,6 +114,7 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
                     provider: &plan.provider,
                     deadline: plan.deadline,
                     capture: false,
+                    throttle: None,
                 };
                 let started = Instant::now();
                 let result = load::run(&spec);
