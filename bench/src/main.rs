@@ -37,6 +37,7 @@ lanes:
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
   app-drop --site SITE [--engines ...] [--samples N] [--down S] [--after S]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
+  native --checks ios|android|all [--runs N]; --explore; --drop S [--allow-shared]
   summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
@@ -295,6 +296,35 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 began,
                 &[lanes::target::run(&env, &plan)],
             ))
+        }
+        "native" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let runs = args.num("runs", 1)?;
+            let mut outcomes = Vec::new();
+            match args.get("checks").as_deref() {
+                Some("ios") => outcomes.extend(lanes::native::ios_checks(&env, runs)),
+                Some("android") => outcomes.extend(lanes::native::android_checks(&env, runs)),
+                Some("all") => {
+                    outcomes.extend(lanes::native::ios_checks(&env, runs));
+                    outcomes.extend(lanes::native::android_checks(&env, runs));
+                }
+                _ => {}
+            }
+            if args.has("explore") {
+                outcomes.push(lanes::native::android_explore(
+                    &env,
+                    Duration::from_secs(args.num("explore-limit", 240)?),
+                ));
+            }
+            if let Some(down) = args.get("drop").and_then(|d| d.parse().ok()) {
+                outcomes.push(lanes::native::android_drop(
+                    &env,
+                    down,
+                    args.has("allow-shared"),
+                ));
+            }
+            Ok(finish(&env, lane, began, &outcomes))
         }
         _ => Err(USAGE.to_owned()),
     }

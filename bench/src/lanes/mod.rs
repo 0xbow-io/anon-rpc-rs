@@ -6,6 +6,7 @@ pub mod e2e;
 pub mod explore;
 pub mod feed;
 pub mod load;
+pub mod native;
 pub mod pass;
 pub mod target;
 pub mod transport;
