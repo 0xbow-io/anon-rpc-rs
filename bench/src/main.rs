@@ -2,12 +2,14 @@
 
 mod busy;
 mod config;
+mod conn;
 mod env;
 mod js;
 mod plan;
 mod record;
 mod stats;
 mod verdict;
+mod ws;
 
 use config::Frontend;
 use env::Env;
