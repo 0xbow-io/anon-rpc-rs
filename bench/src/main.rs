@@ -1,5 +1,7 @@
 //! `anon-rpc-bench`: see `README.md`.
 
+mod config;
+mod js;
 mod plan;
 mod stats;
 mod verdict;
