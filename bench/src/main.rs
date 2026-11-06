@@ -8,6 +8,7 @@ mod env;
 mod js;
 mod plan;
 mod record;
+mod serve;
 mod stats;
 mod verdict;
 mod ws;
@@ -16,6 +17,7 @@ use browser::Engine;
 use config::Frontend;
 use env::Env;
 use serde_json::json;
+use serve::{Site, serve};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use verdict::Outcome;
@@ -86,6 +88,16 @@ impl Args {
             self.num("at-once", 10)?,
         )
     }
+}
+
+fn site(path: &str) -> Result<String, String> {
+    serve(
+        Site {
+            dir: Some(PathBuf::from(path)),
+            ..Site::default()
+        },
+        0,
+    )
 }
 
 /// Writes what the run ran on, before the first sample.
