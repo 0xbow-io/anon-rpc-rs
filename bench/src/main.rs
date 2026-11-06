@@ -6,6 +6,7 @@ mod config;
 mod conn;
 mod env;
 mod js;
+mod lanes;
 mod plan;
 mod record;
 mod serve;
@@ -25,6 +26,7 @@ use verdict::Outcome;
 const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
 lanes:
+  explore --site SITE [--providers ...] [--engines ...] [--samples N]
   summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
@@ -133,6 +135,8 @@ fn finish(env: &Env, lane: &str, began: Instant, outcomes: &[Outcome]) -> i32 {
 
 fn dispatch(args: &Args) -> Result<i32, String> {
     let lane = args.0.first().map(String::as_str).unwrap_or("");
+    let began = Instant::now();
+    let providers = args.list("providers", "nox,tor-js,nym");
     match lane {
         "summarize" => {
             let text = std::fs::read_to_string(args.need("in")?).map_err(|e| e.to_string())?;
@@ -148,6 +152,18 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 )
             );
             Ok(0)
+        }
+        "explore" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::explore::Plan {
+                engines: args.engines("chrome,firefox")?,
+                providers,
+                samples: args.num("samples", 4)?,
+                origin: site(&args.need("site")?)?,
+                build: args.get("build").unwrap_or_else(|| "tip".into()),
+            };
+            Ok(finish(&env, lane, began, &lanes::explore::run(&env, &plan)))
         }
         _ => Err(USAGE.to_owned()),
     }
