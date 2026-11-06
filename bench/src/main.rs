@@ -1,10 +1,20 @@
 //! `anon-rpc-bench`: see `README.md`.
 
+mod busy;
 mod config;
+mod env;
 mod js;
 mod plan;
+mod record;
 mod stats;
 mod verdict;
+
+use config::Frontend;
+use env::Env;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+use verdict::Outcome;
 
 const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
@@ -53,6 +63,49 @@ impl Args {
             .map(str::to_owned)
             .collect()
     }
+
+    fn env(&self) -> Result<Env, String> {
+        let config = match self.get("config") {
+            Some(path) => Frontend::read(Path::new(&path))?,
+            None => Frontend::built_in()?,
+        };
+        Env::new(
+            config,
+            PathBuf::from(self.need("out")?),
+            self.num("at-once", 10)?,
+        )
+    }
+}
+
+/// Writes what the run ran on, before the first sample.
+fn manifest(env: &Env, args: &Args, lane: &str) {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let repo = args.get("repo").map_or(cwd, PathBuf::from);
+    let frontend = args.get("frontend").map(PathBuf::from);
+    env.record(
+        "manifest",
+        &json!({
+            "at": env::unix_now(), "lane": lane, "args": args.0,
+            "repo": record::commit(&repo),
+            "frontend": frontend.as_deref().map(record::commit),
+            "tarballs": frontend.as_deref().map(record::tarballs),
+            "browsers": record::browsers(),
+        }),
+    );
+}
+
+fn finish(env: &Env, lane: &str, began: Instant, outcomes: &[Outcome]) -> i32 {
+    for outcome in outcomes {
+        env.record("verdicts", &outcome.to_json());
+    }
+    print!("{}", verdict::table(outcomes));
+    let code = verdict::exit_code(outcomes);
+    println!(
+        "{lane}: exit {code}, {:.1} min, busy cores {:.1}",
+        began.elapsed().as_secs_f64() / 60.0,
+        env.busy.since(began).unwrap_or(f64::NAN)
+    );
+    code
 }
 
 fn dispatch(args: &Args) -> Result<i32, String> {
