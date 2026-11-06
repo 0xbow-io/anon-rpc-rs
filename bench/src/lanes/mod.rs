@@ -1,5 +1,6 @@
 //! The questions the bench answers.
 
+pub mod app_drop;
 pub mod compare;
 pub mod e2e;
 pub mod explore;

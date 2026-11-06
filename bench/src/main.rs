@@ -19,6 +19,7 @@ use browser::Engine;
 use config::Frontend;
 use env::Env;
 use lanes::pass::preset;
+use relay::DropMode;
 use serde_json::json;
 use serve::{Site, serve};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ lanes:
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   two-tab --site SITE [--engines ...]
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
+  app-drop --site SITE [--engines ...] [--samples N] [--down S] [--after S]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
   summarize --in FILE --by a,b
 
@@ -229,6 +231,29 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 lane,
                 began,
                 &lanes::transport::run(&env, &origin, &cells),
+            ))
+        }
+        "app-drop" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::app_drop::Plan {
+                engines: args.engines("chrome")?,
+                samples: args.num("samples", 4)?,
+                origin: site(&args.need("site")?)?,
+                warm: args.num("warm", 30)?,
+                down: args.num("down", 150)?,
+                after: args.num("after", 90)?,
+                mode: if args.has("partition") {
+                    DropMode::Partition
+                } else {
+                    DropMode::Restart
+                },
+            };
+            Ok(finish(
+                &env,
+                lane,
+                began,
+                &lanes::app_drop::run(&env, &plan),
             ))
         }
         "target" => {
