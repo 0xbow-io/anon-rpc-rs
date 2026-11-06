@@ -9,6 +9,7 @@ mod js;
 mod lanes;
 mod plan;
 mod record;
+mod relay;
 mod serve;
 mod stats;
 mod verdict;
