@@ -20,13 +20,14 @@ use env::Env;
 use serde_json::json;
 use serve::{Site, serve};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use verdict::Outcome;
 
 const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
 lanes:
   explore --site SITE [--providers ...] [--engines ...] [--samples N]
+  e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   summarize --in FILE --by a,b
 
@@ -165,6 +166,17 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 build: args.get("build").unwrap_or_else(|| "tip".into()),
             };
             Ok(finish(&env, lane, began, &lanes::explore::run(&env, &plan)))
+        }
+        "e2e" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::e2e::Plan {
+                engines: args.engines("chrome,firefox")?,
+                providers,
+                origin: site(&args.need("site")?)?,
+                deadline: Duration::from_secs(args.num("deadline", 420)?),
+            };
+            Ok(finish(&env, lane, began, &lanes::e2e::run(&env, &plan)))
         }
         "compare" => {
             let env = args.env()?;
