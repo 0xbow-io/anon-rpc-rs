@@ -1,5 +1,6 @@
 //! The questions the bench answers.
 
+pub mod compare;
 pub mod explore;
 pub mod load;
 

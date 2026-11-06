@@ -27,6 +27,7 @@ const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
 lanes:
   explore --site SITE [--providers ...] [--engines ...] [--samples N]
+  compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
   summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
@@ -164,6 +165,18 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 build: args.get("build").unwrap_or_else(|| "tip".into()),
             };
             Ok(finish(&env, lane, began, &lanes::explore::run(&env, &plan)))
+        }
+        "compare" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::compare::Plan {
+                engines: args.engines("chrome")?,
+                providers,
+                pairs: args.num("pairs", 8)?,
+                base: site(&args.need("base")?)?,
+                tip: site(&args.need("tip")?)?,
+            };
+            Ok(finish(&env, lane, began, &lanes::compare::run(&env, &plan)))
         }
         _ => Err(USAGE.to_owned()),
     }
