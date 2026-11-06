@@ -1,5 +1,5 @@
-//! Stock browsers over their own debugging protocols: Chrome over CDP, Firefox
-//! over WebDriver BiDi, iOS Safari through `safaridriver`.
+//! Stock browsers over their own debugging protocols: Chrome and Android Chrome
+//! over CDP, Firefox over WebDriver BiDi, iOS Safari through `safaridriver`.
 
 use crate::conn::Conn;
 use serde_json::{Value, json};
@@ -19,6 +19,9 @@ pub enum Engine {
     /// Mobile Safari in the simulator named by `IOS_SIMULATOR`. One session at a
     /// time, so samples queue for it.
     IosSafari,
+    /// Chrome on the device named by `ANDROID_SERIAL`. One page at a time, so
+    /// samples queue for it.
+    AndroidChrome,
 }
 
 /// The iOS simulator the device lanes use.
@@ -26,11 +29,17 @@ pub fn ios_simulator() -> String {
     std::env::var("IOS_SIMULATOR").unwrap_or_else(|_| "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67".into())
 }
 
+/// The Android device the device lanes use.
+pub fn android_serial() -> String {
+    std::env::var("ANDROID_SERIAL").unwrap_or_else(|_| "emulator-5554".into())
+}
+
 /// Lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It
 /// changes which candidates a browser offers, so only those lanes turn it on.
 pub static LOOPBACK_ICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static SAFARI: Mutex<()> = Mutex::new(());
+static ANDROID: Mutex<()> = Mutex::new(());
 
 impl Engine {
     pub fn parse(name: &str) -> Result<Self, String> {
@@ -38,6 +47,7 @@ impl Engine {
             "chrome" => Ok(Self::Chrome),
             "firefox" => Ok(Self::Firefox),
             "ios-safari" => Ok(Self::IosSafari),
+            "android-chrome" => Ok(Self::AndroidChrome),
             other => Err(format!("unknown browser {other}")),
         }
     }
@@ -47,6 +57,7 @@ impl Engine {
             Self::Chrome => "chrome",
             Self::Firefox => "firefox",
             Self::IosSafari => "ios-safari",
+            Self::AndroidChrome => "android-chrome",
         }
     }
 
@@ -55,6 +66,7 @@ impl Engine {
             Self::Chrome => "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             Self::Firefox => "/Applications/Firefox.app/Contents/MacOS/firefox",
             Self::IosSafari => "/usr/bin/safaridriver",
+            Self::AndroidChrome => "adb",
         }
     }
 }
@@ -111,6 +123,7 @@ impl Browser {
         match engine {
             Engine::Chrome | Engine::Firefox => Self::launch_desktop(engine, binary),
             Engine::IosSafari => Self::launch_ios_safari(),
+            Engine::AndroidChrome => Self::attach_android(),
         }
     }
 
@@ -236,6 +249,68 @@ impl Browser {
         })
     }
 
+    fn attach_android() -> Result<Self, String> {
+        let turn = ANDROID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let serial = android_serial();
+        adb(
+            &serial,
+            &["shell", "am", "force-stop", "com.android.chrome"],
+        )?;
+        adb(
+            &serial,
+            &[
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.VIEW",
+                "-d",
+                "http://127.0.0.1:1/",
+                "com.android.chrome",
+            ],
+        )?;
+        let port = free_port()?;
+        adb(
+            &serial,
+            &[
+                "forward",
+                &format!("tcp:{port}"),
+                "localabstract:chrome_devtools_remote",
+            ],
+        )?;
+        let began = Instant::now();
+        let url = loop {
+            let found = http_get(port, "/json/version").ok().and_then(|text| {
+                let value: Value = serde_json::from_str(&text).ok()?;
+                value["webSocketDebuggerUrl"].as_str().map(str::to_owned)
+            });
+            if let Some(url) = found {
+                break url;
+            }
+            if began.elapsed() > Duration::from_secs(60) {
+                return Err("Android Chrome opened no debugging socket".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        };
+        let path = url.split_once("/devtools").map_or("", |(_, rest)| rest);
+        let captured = Arc::new(Mutex::new(Captured::default()));
+        let conn = connect_events(
+            &format!("ws://127.0.0.1:{port}/devtools{path}"),
+            Engine::Chrome,
+            &captured,
+        )?;
+        Ok(Self {
+            engine: Engine::AndroidChrome,
+            child: None,
+            profile: PathBuf::new(),
+            backend: Backend::Debug(conn),
+            captured,
+            _turn: Some(turn),
+        })
+    }
+
     /// A page in a context of its own, with `preload` set to run in each new
     /// document.
     pub fn new_page(&self, preload: &str, capture: bool) -> Result<Page, String> {
@@ -258,6 +333,9 @@ impl Browser {
                 })
             }
             (Backend::Debug(conn), Engine::Firefox) => self.new_bidi_page(conn, preload, capture),
+            (Backend::Debug(conn), Engine::AndroidChrome) => {
+                self.cdp_page_in(conn, None, preload, capture)
+            }
             (Backend::Debug(conn), _) => {
                 let context = conn.call("Target.createBrowserContext", json!({}), None, CALL)?
                     ["browserContextId"]
@@ -276,17 +354,28 @@ impl Browser {
         preload: &str,
         capture: bool,
     ) -> Result<Page, String> {
-        let mut target = json!({ "url": "about:blank" });
-        if let Some(context) = &context {
-            target["browserContextId"] = json!(context);
-            target["newWindow"] = json!(true);
-            target["width"] = json!(1280);
-            target["height"] = json!(900);
-        }
-        let target = conn.call("Target.createTarget", target, None, CALL)?["targetId"]
-            .as_str()
-            .ok_or("no targetId")?
-            .to_owned();
+        let target = if self.engine == Engine::AndroidChrome {
+            // Android Chrome has one profile and opens with a tab, which this uses.
+            let targets = conn.call("Target.getTargets", json!({}), None, CALL)?;
+            targets["targetInfos"]
+                .as_array()
+                .and_then(|list| list.iter().find(|t| t["type"] == "page"))
+                .and_then(|t| t["targetId"].as_str())
+                .ok_or("no tab open")?
+                .to_owned()
+        } else {
+            let mut target = json!({ "url": "about:blank" });
+            if let Some(context) = &context {
+                target["browserContextId"] = json!(context);
+                target["newWindow"] = json!(true);
+                target["width"] = json!(1280);
+                target["height"] = json!(900);
+            }
+            conn.call("Target.createTarget", target, None, CALL)?["targetId"]
+                .as_str()
+                .ok_or("no targetId")?
+                .to_owned()
+        };
         let session = conn.call(
             "Target.attachToTarget",
             json!({ "targetId": target, "flatten": true }),
@@ -329,6 +418,7 @@ impl Browser {
                 context,
                 capture,
                 preload: preload.to_owned(),
+                reverse: self.engine == Engine::AndroidChrome,
             },
         })
     }
@@ -388,6 +478,12 @@ impl Browser {
                 &json!(null),
             );
         }
+        if self.engine == Engine::AndroidChrome {
+            let _ = adb(
+                &android_serial(),
+                &["shell", "am", "force-stop", "com.android.chrome"],
+            );
+        }
         if let Some(child) = &mut self.child {
             let _ = child.kill();
             let _ = child.wait();
@@ -443,6 +539,22 @@ fn connect_events(
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
+}
+
+pub fn adb(serial: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("adb")
+        .args(["-s", serial])
+        .args(args)
+        .output()
+        .map_err(|e| format!("adb: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "adb {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn http(port: u16, method: &str, path: &str, body: &str) -> Result<String, String> {
@@ -514,6 +626,10 @@ fn unchunk(text: &str) -> String {
         rest = after[size..].trim_start_matches("\r\n");
     }
     out
+}
+
+fn http_get(port: u16, path: &str) -> Result<String, String> {
+    http(port, "GET", path, "")
 }
 
 /// A WebDriver classic command, returning its `value`.
@@ -740,6 +856,8 @@ enum PageKind {
         context: Option<String>,
         capture: bool,
         preload: String,
+        /// Whether the page's loopback is a device's, which needs the port carried over.
+        reverse: bool,
     },
     Bidi {
         conn: Arc<Conn>,
@@ -769,7 +887,19 @@ fn origin_of(url: &str) -> Option<&str> {
 impl Page {
     pub fn navigate(&self, url: &str) -> Result<(), String> {
         match &self.kind {
-            PageKind::Cdp { conn, session, .. } => {
+            PageKind::Cdp {
+                conn,
+                session,
+                reverse,
+                ..
+            } => {
+                if *reverse {
+                    let port = origin_of(url)
+                        .and_then(|origin| origin.rsplit(':').next())
+                        .ok_or("no port")?;
+                    let rule = format!("tcp:{port}");
+                    adb(&android_serial(), &["reverse", &rule, &rule])?;
+                }
                 let reply =
                     conn.call("Page.navigate", json!({ "url": url }), Some(session), CALL)?;
                 match reply["errorText"].as_str() {
@@ -887,6 +1017,7 @@ impl Page {
                 context,
                 capture,
                 preload,
+                reverse,
                 ..
             } => {
                 let mut target = json!({ "url": "about:blank" });
@@ -923,6 +1054,7 @@ impl Page {
                         context: context.clone(),
                         capture: *capture,
                         preload: preload.clone(),
+                        reverse: *reverse,
                     },
                 })
             }
