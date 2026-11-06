@@ -43,20 +43,24 @@ extension AnonRpcWorker {
     }
 
     /// A worker that starts a worker as `start` says at its first call, and
-    /// starts a new one when that worker's route stops carrying calls, as
-    /// the anon-rpc specification's `ReplacingWorker` does (§5.1). Returns at
-    /// once.
+    /// starts a new one when that worker has failed or its route stops
+    /// carrying calls, as the anon-rpc specification's `ReplacingWorker` does
+    /// (§5.1). Returns at once.
     ///
-    /// A worker is replaced when a call has failed or timed out with none on
-    /// its route answering since (the second such call, once the worker has
-    /// answered), and either no call on its route to another host is still
-    /// waiting or the call timed out with no call on its route answering
-    /// meanwhile. A call's route is its `anonOptions.isolationKey`, or the one
-    /// route of calls without a key.
+    /// Among calls without an `anonOptions.isolationKey`, a worker is replaced
+    /// when a call has failed or timed out with none answering since (the
+    /// second such call, once one has answered), and either no call to another
+    /// host is still waiting or the call timed out with no call answering
+    /// meanwhile. A call under a key counts for nothing unless the worker has
+    /// failed.
     /// Replacing closes the old worker, which fails the calls still on it
-    /// with `closed`. A call still waiting `callTimeout` seconds after the
-    /// worker is ready fails with `timeout`; a worker not ready within
-    /// `readyTimeout` seconds is closed, and the next call starts another.
+    /// with `closed`. A call fails with `timeout` when it has no response
+    /// `callTimeout` seconds after the worker is ready; a body still open
+    /// then fails with `timeout`. A worker not ready
+    /// within `readyTimeout` seconds is closed, and the next call starts
+    /// another, unless it refused a specifier pinning a bundle other than its
+    /// `expectedWorkerHash`: that error then fails every later call, and no
+    /// worker starts again, until `close()`. No call is sent twice.
     /// `acceptLog()` throws `unsupported`. Throws `unsupported` for a
     /// malformed start or a negative deadline.
     public static func replacing(
@@ -102,7 +106,10 @@ public final class WorkerPool: Sendable {
 
     /// A pool whose groups start each worker as `start` says, keeping up to
     /// `spare` workers started for groups that have none and closing a
-    /// group's worker after `idleClose` seconds with no call pending. Throws
+    /// group's worker after `idleClose` seconds with no call pending. A
+    /// worker that refuses its specifier's bundle hash fails every later
+    /// start, and later `group(_:idleClose:)` calls, with that error; a group
+    /// whose worker is already running or starting keeps it. Throws
     /// `unsupported` when `maxWorkers` is below 1, `spare` is negative or
     /// exceeds it, or a deadline is negative.
     public convenience init(

@@ -19,7 +19,7 @@ On any other platform, including Linux with musl, importing the package throws a
 The package and its platform packages are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) requires an account with read access to it. To download the package and all five platform packages into the `vendor` directory, run the following command:
 
 ```sh
-gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
+gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-node-*'
 ```
 
 Then depend on the package's tar file, and resolve every platform package from its tar file with the override field your package manager reads. The package lists all five platform packages as optional dependencies, so the package manager looks up any platform package left out of the overrides on the npm registry. npm and Bun read `overrides`:
@@ -27,14 +27,14 @@ Then depend on the package's tar file, and resolve every platform package from i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.1.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.2.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.1.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.2.tgz"
   }
 }
 ```
@@ -44,15 +44,15 @@ pnpm reads the same map under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.1.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.2.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.1.tgz",
-      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.1.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.1.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.1.tgz",
-      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.1.tgz"
+      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.2.tgz",
+      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.2.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.2.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.2.tgz",
+      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.2.tgz"
     }
   }
 }
@@ -63,14 +63,14 @@ Yarn 4 reads the map under `resolutions` and requires `nodeLinker: node-modules`
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.1.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.2.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.1.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.1.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.2.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.2.tgz"
   }
 }
 ```
@@ -159,11 +159,18 @@ Both constructors take the following options:
 | Option | Taken by | Description |
 | --- | --- | --- |
 | `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
-| `callTimeoutMs` | Both | How long a call can wait for its response head after the worker is ready. A call still waiting then fails with `timeout` and counts against the route. Without `callTimeoutMs`, a route that stops responding is never replaced. |
+| `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. |
 | `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
 | `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |
 | `idleCloseMs` | `WorkerPool` | How long a group's worker can go with no call pending before it closes. `pool.group(key, { idleCloseMs })` sets it for one group. |
+
+Both types also supervise each call:
+
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expectedWorkerHash`, no other worker starts. That call, every waiting call, and every later `fetch` and `ready()` fail with the same error until `close()`. In a pool, it also fails later `group()` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+
+A failure whose `torKind`, on the error or its `cause`, is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
 ## Build the add-on
 

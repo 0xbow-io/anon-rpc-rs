@@ -5,6 +5,24 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-beta.2 (2026-11-02)
+
+- **Changed: `callTimeoutMs` runs to the end of the response body** (spec
+  §5.1). A body still open then errors with code `timeout`, and the worker
+  stays. It bounded the wait for the response head only.
+- **Changed: a `WorkerHashMismatchError` stops every start until
+  `close()`** (spec §5.1, §5.2). In a pool, every later `group()`, start
+  and spare refill fails with it, and a group whose worker is already
+  running or starting keeps it. The worker restarted and read the
+  specifier again.
+- **Changed: route health counts only calls without an `isolationKey`**
+  (spec §5.1). A call under a key retires a worker only when the worker
+  has failed. A key whose calls kept failing retired the worker, and closed
+  every other key's calls on it.
+- **Changed: every call carries one empty `user-agent` header** (spec
+  §9.1), in place of any the host set. A host's User-Agent reached the
+  worker.
+
 ## 0.4.0-beta.1 (2026-11-01)
 
 - **The tor-js worker acts on `anonOptions.isolationKey`** (spec §9.3). The

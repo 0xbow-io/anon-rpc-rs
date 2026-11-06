@@ -14,6 +14,11 @@ part of 'worker.dart';
 /// that have none, and closes a group's worker after `idleClose` with no call
 /// pending. Which traffic shares a group is yours to decide.
 ///
+/// Groups and spares take the pool's deadlines. When a start refuses the bundle hash of a specifier start, no worker starts
+/// again in any group, and every later start and later [group] fails with
+/// that error until [close]; a group whose worker is already running or
+/// starting keeps it.
+///
 /// The constructor returns at once, and throws [ErrorCode.unsupported] for
 /// a malformed start or an invalid budget (`maxWorkers` below 1, `spare`
 /// above it, or a negative deadline). The pool closes once it and every

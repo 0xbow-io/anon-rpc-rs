@@ -28,7 +28,7 @@
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": "bin/cli.js" }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],
 
-    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.1", "@kpstreams/core": "^0.2.1", "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
+    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.2", "@kpstreams/core": "^0.2.1", "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 

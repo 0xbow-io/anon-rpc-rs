@@ -111,7 +111,8 @@ pub fn check_hash(pinned: &Specifier, expected: &[u8; 32]) -> Result<(), Error> 
             to_hex(&pinned.hash),
             to_hex(expected)
         ),
-    ))
+    )
+    .hash_refusal())
 }
 
 /// A bundle hash as text: `0x` and 64 hex digits, in either case.

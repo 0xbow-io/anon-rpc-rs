@@ -479,6 +479,7 @@ async function main() {
 
     const server = createServer(async (req, res) => {
       const url = req.url.split("?")[0];
+      if (req.method === "OPTIONS") return send(res, 204, "text/plain", "");
       if (url === "/") return send(res, 200, "text/html", page);
       if (url === "/dist/host.js") return send(res, 200, "text/javascript", hostBundle);
       if (url === "/dist/test-worker.js") return send(res, 200, "text/javascript", testWorkerBytes);
@@ -572,8 +573,14 @@ function check(label, actual, expected) {
 
 function send(res, status, type, body) {
   // The worker fetches /hello from a null origin (sandboxed iframe), so the
-  // response must be CORS-readable or it would come back opaque.
-  res.writeHead(status, { "content-type": type, "access-control-allow-origin": "*" });
+  // response must be CORS-readable or it would come back opaque. Every call
+  // carries an empty user-agent (SPEC §9.1), which Firefox and Safari send
+  // only after a preflight that allows it.
+  res.writeHead(status, {
+    "content-type": type,
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+  });
   res.end(body);
 }
 

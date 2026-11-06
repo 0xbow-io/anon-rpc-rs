@@ -687,7 +687,7 @@ const START: Field = Field {
 
 const CALL_TIMEOUT_MS: Field = Field {
     name: "call_timeout_ms",
-    doc: "Milliseconds, fractions included, a call can wait for its response head once the worker is ready; a call still waiting then fails with `timeout` and counts against the route. No deadline when absent; a negative value fails with `unsupported`.",
+    doc: "Milliseconds, fractions included, a call can take once the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout`, and without an isolation key it counts against the route; a body still open then fails with `timeout`. No deadline when absent, as a worker that is not replacing has none; a negative value fails with `unsupported`.",
     ty: Ty::F64,
     presence: Presence::Optional,
 };

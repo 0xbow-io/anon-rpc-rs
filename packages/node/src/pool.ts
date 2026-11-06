@@ -64,10 +64,11 @@ export class WorkerPool {
    * closed. `idleCloseMs` replaces the pool's for a group this call makes.
    */
   group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
-    let group = this.#groups.get(key);
-    if (group) return group;
+    // Asked of the pool every time, so that a closed or refused pool throws.
     const request = JSON.stringify(encodePoolGroup({ key, idle_close_ms: options.idleCloseMs }));
     const worker = native(() => this.#native.group(request));
+    let group = this.#groups.get(key);
+    if (group) return group;
     // Each group keeps its pool reachable, so a pool closes only once
     // neither it nor any of its groups is referenced.
     const pool = this;

@@ -9,6 +9,7 @@ import { beforeEach, test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
+import { ReplacingWorker, WorkerPool } from "../src/host/replacing-worker.js";
 import { clearBootCache } from "../src/host/boot-cache.js";
 import { fetchAndVerifyBundle, toHex } from "@0xbow/anon-rpc-rs-harness-core";
 import { fetchBundleOverKps } from "../src/host/kps-http.js";
@@ -398,6 +399,26 @@ async function bootedWorker(dom: ReturnType<typeof installDom>) {
   await worker.ready;
   return { worker, frame, workerSide };
 }
+
+test("a ReplacingWorker replaces a real worker that failed, through a host's wrapper, at a call under a key", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const next = { ready: Promise.resolve(), fetch: async () => new Response("next"), close: () => {} };
+      const starts = [{ ready: worker.ready, fetch: worker.fetch, close: () => worker.close() }, next];
+      const replacing = new ReplacingWorker({ start: () => starts.shift()! });
+      const init = { anonOptions: { isolationKey: "account:0" } } as RequestInit;
+      const call = replacing.fetch("https://rpc.example/", init);
+      await settle();
+      workerSide.emit("failed", { reason: { code: "E_TEST", message: "gave up" } });
+      await assert.rejects(within(call), /gave up/);
+      assert.equal(await (await replacing.fetch("https://rpc.example/", init)).text(), "next");
+    });
+  } finally {
+    dom.restore();
+  }
+});
 
 for (const [label, fail] of [
   ["signalFailed", (side: PortRpc) => side.emit("failed", { reason: { code: "E_TEST", message: "gave up" } })],
@@ -876,6 +897,44 @@ test("an expected hash that is not 0x and 64 hex digits fails before anything is
       await assert.rejects(worker.ready, { name: "TypeError", code: "unsupported" });
       assert.deepEqual(reads, [], String(expectedWorkerHash));
     }
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a host's user-agent becomes one empty user-agent, last, through a worker, a replacing worker and a group", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const replacing = new ReplacingWorker({ start: () => worker });
+      const pool = new WorkerPool({ start: () => worker, maxWorkers: 1 });
+      for (const fetch of [worker.fetch, replacing.fetch, pool.group("a").fetch]) {
+        const call = fetch("https://rpc.example/", {
+          headers: [
+            ["x-first", "1"],
+            ["User-Agent", "host/1.0"],
+            ["x-last", "2"],
+          ],
+        });
+        const taken = await within(
+          workerSide.call<{ callId: number; requestInit?: { headers?: [string, string][] } }>("acceptCall"),
+        );
+        assert.deepEqual(taken.requestInit?.headers, [
+          ["x-first", "1"],
+          ["x-last", "2"],
+          ["user-agent", ""],
+        ]);
+        await workerSide.call("respond", {
+          callId: taken.callId,
+          ok: true,
+          response: { status: 200, headers: [], body: new Uint8Array() },
+        });
+        assert.equal((await within(call)).status, 200);
+      }
+      pool.close();
+      replacing.close();
+    });
   } finally {
     dom.restore();
   }

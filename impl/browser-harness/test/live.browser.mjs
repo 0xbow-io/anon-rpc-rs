@@ -9,12 +9,17 @@
 // Sepolia and carries a mainnet call); and that the address an echo service
 // sees through the worker differs from this machine's own, which is the
 // evidence that the call left through the network rather than directly.
+// A header echo must not see the User-Agent the host set (§9.1): tor-js
+// carries the empty one the harness sends, and a network's exit may set its
+// own, as Nox's does. A `WorkerPool` whose later starts expect another bundle hash must
+// refuse them after one specifier read, while the running group still
+// answers (§5.2).
 // For a worker that acts on `anonOptions.isolationKey` (§9.3), calls under
 // two keys must answer and their exits are reported (two keys can draw one
-// exit by chance), an empty key must fail, and a call the exit cannot connect
-// must fail with an exit-failure `torKind` (§8) that a `ReplacingWorker`
-// counts for nothing (§5.1): its next call, under a new key, answers on the
-// worker it started.
+// exit by chance), and an empty key must fail. A `ReplacingWorker` with both
+// deadlines (§5.1) answers a call, then a call the exit cannot connect must
+// fail with an exit-failure `torKind` (§8) that counts for nothing: the
+// host's resend under a new random key answers on the worker it started.
 //
 // Run: npm run test:live (after npm run build). WORKERS (default
 // "nym,nox,tor-js") and BROWSERS (default "chromium") are comma-separated.
@@ -40,6 +45,11 @@ const BOOT_LIMIT_MS = 240_000;
 // specifier read goes through; MAINNET is also what the worker carries calls to.
 const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ethereum-sepolia-rpc.publicnode.com" };
 const ECHO = "https://api.ipify.org?format=json";
+const HEADERS = "https://postman-echo.com/headers";
+// The replacing worker's deadlines: the call deadline outlasts an exit's
+// connect timeout, so the call the exit cannot connect fails as the exit
+// reports it.
+const CALL_TIMEOUT_MS = 180_000;
 
 const hostBundle = (
   await build({
@@ -96,8 +106,8 @@ for (const browserName of BROWSERS) {
       await page.goto(base);
       await page.waitForFunction(() => typeof window.harness?.knownWorkerInit === "function");
       const result = await page.evaluate(
-        async ({ id, RPC, ECHO, BOOT_LIMIT_MS, config, isolating }) => {
-          const { AnonRpcWorker, ReplacingWorker, isTorExitFailure, knownWorker, knownWorkerInit } = window.harness;
+        async ({ id, RPC, ECHO, HEADERS, BOOT_LIMIT_MS, CALL_TIMEOUT_MS, config, isolating }) => {
+          const { AnonRpcWorker, ReplacingWorker, WorkerPool, isTorExitFailure, knownWorker, knownWorkerInit } = window.harness;
           const provider = (url) => {
             const methods = [];
             return {
@@ -139,14 +149,25 @@ for (const browserName of BROWSERS) {
             await Promise.race([worker.ready, timeout]);
             out.bootMs = Math.round(performance.now() - t0);
             out.bootMethods = right.methods;
-            const call = await worker.fetch(RPC[1], {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
-            });
-            out.carriedChainId = (await call.json()).result;
+            const chainId = async (via) => {
+              const r = await via.fetch(RPC[1], {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+              });
+              return (await r.json()).result;
+            };
+            const userAgents = async (via) => {
+              const seen = await (await via.fetch(HEADERS, { headers: { "user-agent": "live-host/1.0" } })).json();
+              return Object.entries(seen.headers ?? {})
+                .filter(([name]) => name.toLowerCase() === "user-agent")
+                .map(([, value]) => value);
+            };
+            const named = (e) => e?.name ?? String(e);
+            out.carriedChainId = await chainId(worker);
             const echo = await worker.fetch(ECHO);
             out.egress = (await echo.json()).ip;
+            out.userAgents = await userAgents(worker);
             if (isolating) {
               const egress = async (fetch, isolationKey) =>
                 (await (await fetch(ECHO, { anonOptions: { isolationKey } })).json()).ip;
@@ -159,15 +180,48 @@ for (const browserName of BROWSERS) {
               // A fresh ReplacingWorker over the booted worker: a failure that
               // counted would replace it, starting a second.
               out.starts = 0;
-              const replacing = new ReplacingWorker({ start: () => (out.starts++, worker) });
+              const replacing = new ReplacingWorker({
+                start: () => (out.starts++, worker),
+                callTimeoutMs: CALL_TIMEOUT_MS,
+                readyTimeoutMs: BOOT_LIMIT_MS,
+              });
+              out.replacingChainId = await chainId(replacing).catch(named);
+              out.replacingUserAgents = await userAgents(replacing).catch(named);
+              out.firstCall = await egress(replacing.fetch, crypto.randomUUID()).catch((e) => `${e.name}: ${e.message}`);
               // A documentation address drops every SYN, so the exit times out.
-              out.exitFailure = await replacing.fetch("https://198.51.100.1/", { anonOptions: { isolationKey: "live-blackhole" } }).then(
+              const t1 = performance.now();
+              out.exitFailure = await replacing.fetch("https://198.51.100.1/", { anonOptions: { isolationKey: crypto.randomUUID() } }).then(
                 () => ({ answered: true }),
                 (e) => ({ code: e.code, torKind: e.torKind, exitFailure: isTorExitFailure(e) }),
               );
-              // The application's remedy: the same call under a new key gets a new circuit.
-              out.rotated = await egress(replacing.fetch, "live-blackhole~1").catch((e) => `${e.name}: ${e.message}`);
+              out.exitFailure.ms = Math.round(performance.now() - t1);
+              // The host's resend: a new random key gets a new circuit.
+              out.rotated = await egress(replacing.fetch, crypto.randomUUID()).catch((e) => `${e.name}: ${e.message}`);
             }
+            // A pool whose first start is the booted worker and whose later
+            // starts expect another bundle: the second group's start reads the
+            // specifier and is refused, and the pool starts nothing more.
+            const counting = provider(RPC[known.specifierChainId]);
+            out.poolStarts = 0;
+            const pool = new WorkerPool({
+              start: () =>
+                out.poolStarts++ === 0
+                  ? worker
+                  : new AnonRpcWorker({ ...knownWorkerInit(id, { rpcProvider: counting, config }), expectedWorkerHash: `0x${"ab".repeat(32)}` }),
+              maxWorkers: 2,
+            });
+            const a = pool.group("a");
+            out.poolA = await chainId(a).catch(named);
+            out.poolB = await chainId(pool.group("b")).catch(named);
+            out.poolReads = counting.methods.length;
+            // Reading a specifier asks its chain first, once.
+            out.poolSpecifierReads = counting.methods.filter((method) => method === "eth_chainId").length;
+            out.poolC = await Promise.resolve()
+              .then(() => chainId(pool.group("c")))
+              .catch(named);
+            out.poolReadsAfter = counting.methods.length;
+            out.poolAAgain = await chainId(a).catch(named);
+            pool.close();
           } catch (e) {
             out.error = `${e.name}: ${e.message}`;
           } finally {
@@ -176,7 +230,7 @@ for (const browserName of BROWSERS) {
           }
           return out;
         },
-        { id, RPC, ECHO, BOOT_LIMIT_MS, config: CONFIG[id], isolating: ISOLATING.has(id) },
+        { id, RPC, ECHO, HEADERS, BOOT_LIMIT_MS, CALL_TIMEOUT_MS, config: CONFIG[id], isolating: ISOLATING.has(id) },
       );
 
       const want = result.specifierChainId === 1 ? "chain 1" : `chain ${result.specifierChainId}`;
@@ -191,17 +245,34 @@ for (const browserName of BROWSERS) {
         else bad(`mainnet call answered ${result.carriedChainId}`);
         if (result.egress && result.egress !== direct) ok("the echo service saw a different address than a direct request");
         else bad("the echo service saw this machine's own address");
+        // Nox's exit sets its own User-Agent; every other route carries the empty one.
+        const agentOk = (agents) => agents?.length === 1 && (id === "nox" ? agents[0] !== "live-host/1.0" : agents[0] === "");
+        if (agentOk(result.userAgents)) {
+          ok(`the header echo saw one User-Agent, not the host's: ${JSON.stringify(result.userAgents[0])}`);
+        } else bad(`the header echo saw User-Agent ${JSON.stringify(result.userAgents)}`);
+        if (result.poolA === "0x1" && result.poolAAgain === "0x1") ok("a running pool group answered before and after another group's refusal");
+        else bad(`running pool group: ${result.poolA}, then ${result.poolAAgain}`);
+        if (result.poolB === "WorkerHashMismatchError" && result.poolC === "WorkerHashMismatchError" && result.poolStarts === 2) {
+          ok(`a refused bundle hash failed the next group, and a later one without a start (${result.poolReads} provider calls, then ${result.poolReadsAfter})`);
+        } else bad(`pool refusal: b ${result.poolB}, c ${result.poolC}, ${result.poolStarts} start(s)`);
+        if (result.poolSpecifierReads !== 1) bad(`the pool read the specifier ${result.poolSpecifierReads} times before the refusal`);
+        if (result.poolReadsAfter !== result.poolReads) bad("the pool read the specifier again after the refusal");
         if (ISOLATING.has(id)) {
           console.log(`  exits by key: live-a ${result.keyed[0]}, live-b ${result.keyed[1]}; live-a again: ${result.reused}`);
           if (result.keyed.every((ip) => /^\d/.test(ip))) ok("calls under two isolation keys answered");
           else bad(`isolation-key calls: ${result.keyed.join(", ")}`);
           if (result.emptyKey !== "answered") ok(`an empty isolation key fails the call (${result.emptyKey})`);
           else bad("a call with an empty isolation key was answered");
+          if (result.replacingChainId === "0x1" && agentOk(result.replacingUserAgents)) {
+            ok(`a replacing worker with both deadlines answered 0x1, and its echo saw User-Agent ${JSON.stringify(result.replacingUserAgents[0])}`);
+          } else bad(`a replacing worker: ${result.replacingChainId}, User-Agent ${JSON.stringify(result.replacingUserAgents)}`);
+          if (/^\d/.test(result.firstCall)) ok(`a replacing worker with a call deadline answered (${result.firstCall})`);
+          else bad(`a replacing worker's first call: ${result.firstCall}`);
           if (result.exitFailure.exitFailure) {
-            ok(`a call the exit could not connect fails with an exit failure (${result.exitFailure.code}, ${result.exitFailure.torKind})`);
+            ok(`a call the exit could not connect fails with an exit failure after ${(result.exitFailure.ms / 1000).toFixed(1)} s (${result.exitFailure.code}, ${result.exitFailure.torKind})`);
           } else bad(`a call the exit could not connect: ${JSON.stringify(result.exitFailure)}`);
           if (/^\d/.test(result.rotated) && result.starts === 1) {
-            ok(`after the exit failure, a new key answered on the same worker (${result.rotated})`);
+            ok(`after the exit failure, a new random key answered on the same worker (${result.rotated})`);
           } else bad(`a new key after the exit failure: ${result.rotated}, ${result.starts} worker start(s)`);
         }
       }

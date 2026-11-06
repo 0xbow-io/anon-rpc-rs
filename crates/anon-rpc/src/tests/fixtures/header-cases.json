@@ -1,40 +1,40 @@
 {
-  "description": "Header cases every lane runs through header-echo-worker.js. A request sends `request`, plus an `x-respond` field holding `response` as JSON. A lane with ordered header fields expects the worker to receive `received` and the response to carry `ordered`: the library keeps each name at its first position and gathers its repeats there, in order. A lane with the Fetch standard's `Headers` expects `fetchReceived` and `fetchResponse`: the standard sorts fields by name and combines repeats, keeping only `set-cookie` fields apart in a response.",
+  "description": "Header cases every lane runs through header-echo-worker.js. A request sends `request`, plus an `x-respond` field holding `response` as JSON. A lane with ordered header fields expects the worker to receive `received` and the response to carry `ordered`: the library keeps each name at its first position and gathers its repeats there, in order. A lane with the Fetch standard's `Headers` expects `fetchReceived` and `fetchResponse`: the standard sorts fields by name and combines repeats, keeping only `set-cookie` fields apart in a response. Every harness delivers one empty `user-agent` field after the host's (§9.1), so both lists end with it.",
   "cases": [
     {
       "name": "order and repeats",
       "request": [["x-b", "2"], ["x-a", "1"], ["x-b", "3"]],
       "response": [["x-z", "1"], ["x-y", "2"], ["x-z", "3"]],
-      "received": [["x-b", "2"], ["x-b", "3"], ["x-a", "1"]],
+      "received": [["x-b", "2"], ["x-b", "3"], ["x-a", "1"], ["user-agent", ""]],
       "ordered": [["x-z", "1"], ["x-z", "3"], ["x-y", "2"]],
-      "fetchReceived": [["x-a", "1"], ["x-b", "2, 3"]],
+      "fetchReceived": [["x-a", "1"], ["x-b", "2, 3"], ["user-agent", ""]],
       "fetchResponse": [["x-y", "2"], ["x-z", "1, 3"]]
     },
     {
       "name": "set-cookie fields stay apart",
       "request": [],
       "response": [["set-cookie", "a=1"], ["x-a", "v"], ["set-cookie", "b=2"]],
-      "received": [],
+      "received": [["user-agent", ""]],
       "ordered": [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-a", "v"]],
-      "fetchReceived": [],
+      "fetchReceived": [["user-agent", ""]],
       "fetchResponse": [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-a", "v"]]
     },
     {
       "name": "names arrive in lowercase",
       "request": [["X-Mixed-Case", "v"]],
       "response": [["X-Reply", "r"]],
-      "received": [["x-mixed-case", "v"]],
+      "received": [["x-mixed-case", "v"], ["user-agent", ""]],
       "ordered": [["x-reply", "r"]],
-      "fetchReceived": [["x-mixed-case", "v"]],
+      "fetchReceived": [["x-mixed-case", "v"], ["user-agent", ""]],
       "fetchResponse": [["x-reply", "r"]]
     },
     {
       "name": "values keep their commas and spaces",
       "request": [["x-list", "a, b"]],
       "response": [["x-list", "c, d"]],
-      "received": [["x-list", "a, b"]],
+      "received": [["x-list", "a, b"], ["user-agent", ""]],
       "ordered": [["x-list", "c, d"]],
-      "fetchReceived": [["x-list", "a, b"]],
+      "fetchReceived": [["x-list", "a, b"], ["user-agent", ""]],
       "fetchResponse": [["x-list", "c, d"]]
     }
   ]

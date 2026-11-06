@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "alloy-json-rpc",
  "alloy-rpc-client",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-bench"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "anon-rpc",
  "http",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-c-abi"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -777,11 +777,11 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-catalog"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 
 [[package]]
 name = "anon-rpc-node"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-specifier"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "alloy",
  "anon-rpc",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-wire"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -8110,7 +8110,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",

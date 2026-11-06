@@ -7,10 +7,11 @@ anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a sta
 The [specification](SPEC.md) adds these to upstream's:
 
 - `WorkerInit.expectedWorkerHash` (§5): a host can require the bundle hash it has reviewed.
-- `ReplacingWorker` (§5.1): a `fetch` that replaces its worker when the worker's route stops carrying calls, by a route-health rule judged per isolation key, under which a keyed Tor exit failure counts for nothing.
+- `ReplacingWorker` (§5.1): a `fetch` that replaces its worker when the worker has failed, or the route of its calls without an isolation key stops carrying them. It bounds each call and its body by one deadline and starts no worker after a refused bundle hash.
 - `WorkerPool` (§5.2): one replacing worker per isolation group, under a budget of live workers.
 - Details of a failed call (§8): the worker error's plain-valued properties, such as tor-js's `torKind`, reach the host.
 - Forwarded entries (§9.1): a harness never logs them, a host API without `init` takes them as a map, and replacing workers and pools pass them on.
+- One empty `user-agent` header on every call (§9.1), replacing any the host set, so a call does not name the library or the platform.
 - A security note that `anonOptions.isolationKey` states an intent, not a guarantee (§14), and the rationale for per-call options (Appendix A).
 
 ## Packages
@@ -34,7 +35,7 @@ The native packages run the worker in an embedded sandbox, or send every request
 Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
 
 ```sh
-gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
+gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
 ```
 
 Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.

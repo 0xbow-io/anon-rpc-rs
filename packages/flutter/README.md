@@ -13,8 +13,8 @@ The package requires Flutter 3.47.0 or later and Dart 3.13 or a later Dart 3 rel
 The package is an asset of this repository's GitHub releases. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.1 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz'
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.1.tar.gz -C vendor
+gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-flutter-0.4.0-beta.2.tar.gz'
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.2.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -22,7 +22,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.1
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.2
 ```
 
 ## Build the native library
@@ -99,6 +99,14 @@ A worker's route can stop carrying calls without the worker failing. Two types s
 - `WorkerPool(start, maxWorkers:, spare:, idleClose:, callTimeout:, readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
 Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
+
+Both types supervise each call:
+
+- **Call deadline.** `callTimeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expectedWorkerHash`, no other worker starts. That call, every waiting call, and every later call and `ready` fail with the same error until `close()`. In a pool, it also fails later `group()` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+
+A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
 ## Errors, logs, and directories
 

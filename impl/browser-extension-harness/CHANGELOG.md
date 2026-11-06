@@ -6,6 +6,13 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-beta.2 (2026-11-02)
+
+- **Changed: every call carries one empty `user-agent` header** (spec
+  §9.1), in place of any the host set, from
+  `@0xbow/anon-rpc-rs-browser-harness` 0.4.0-beta.2, which this package
+  pins.
+
 ## 0.4.0-beta.1 (2026-11-01)
 
 - **Fixed: failures reject with `RpcError`**, as in the browser harness: a

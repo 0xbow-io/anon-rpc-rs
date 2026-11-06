@@ -22,7 +22,8 @@ for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
   manifest.dependencies[name] = dependency.version;
 }
 
-const [{ files }] = JSON.parse(npm(["pack", "--dry-run", "--json"], root));
+// npm 12 keys the report by package name; earlier versions return an array.
+const [{ files }] = Object.values(JSON.parse(npm(["pack", "--dry-run", "--json"], root)));
 if (!files.some(({ path }) => path.startsWith("native/ios/")) || !files.some(({ path }) => path.startsWith("native/android/"))) {
   throw new Error("native/ is incomplete: run scripts/build-native.sh first");
 }

@@ -21,7 +21,7 @@ export type WorkerStart = { tor: TorInit } | { specifier: WorkerInit };
 export type ReplacingWorkerOptions = {
   /** How each worker starts. */
   start: WorkerStart;
-  /** How long a call may wait for its response head once the worker is ready. */
+  /** How long a call may take once the worker is ready, to the end of its response body. */
   callTimeoutMs?: number;
   /** How long starting a worker and its `ready` together may take. */
   readyTimeoutMs?: number;

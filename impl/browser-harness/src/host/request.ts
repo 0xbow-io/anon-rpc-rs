@@ -9,6 +9,8 @@
 import type { AnonFetchResponse, AnonRequestInit, HeaderList, PlainValue } from "../spec-types.js";
 import { MODELED_INIT_KEYS, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
 
+export { markWorkerFailure } from "./replacing/calls.js";
+
 export type WireRequestInit = {
   method?: string;
   headers?: HeaderList;
@@ -84,6 +86,10 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   for (const [k, v] of headersToList(opts?.headers)) {
     if (!req.headers.has(k)) headers.push([k.toLowerCase(), v]);
   }
+  // §9.1: one empty user-agent, after the host's other headers, in place of
+  // any the host set.
+  for (let i = headers.length - 1; i >= 0; i--) if (headers[i][0] === "user-agent") headers.splice(i, 1);
+  headers.push(["user-agent", ""]);
 
   const transfer: Transferable[] = [];
   let body: WireRequestInit["body"];
@@ -104,7 +110,7 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
 
   const requestInit: WireRequestInit = {};
   if (req.method !== "GET") requestInit.method = req.method;
-  if (headers.length) requestInit.headers = headers;
+  requestInit.headers = headers;
   if (body !== undefined) requestInit.body = body;
   if (req.redirect !== "follow") requestInit.redirect = req.redirect;
   if (signal) requestInit.hasSignal = true;

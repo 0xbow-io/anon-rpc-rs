@@ -3,7 +3,7 @@
 //   - iframe-boot.js   IIFE  : harness code that runs in the null-origin iframe
 //   - host.js          ESM   : the published library entry — npm dependencies
 //                              stay external so consumers dedupe/update them
-//   - replacing-worker.js ESM : ReplacingWorker on its own (no dependencies)
+//   - replacing-worker.js ESM : ReplacingWorker on its own, harness-core external
 //   - request.js ESM          : the request and response rules, for the extension harness
 //
 // worker-runtime and iframe-boot sources are inlined into host.js (via
@@ -61,18 +61,25 @@ const { metafile: hostMeta } = await build({
   },
 });
 
-// ReplacingWorker alone, for a package that wants it without the harness:
-// the React Native package's native entry, whose workers are not iframes.
+// ReplacingWorker alone, for a host that wants it without the harness.
+// harness-core stays external, so the WorkerHashMismatchError a worker from
+// host.js throws is the class this entry remembers a refusal by.
+await build({
+  ...common,
+  entryPoints: ["src/host/replacing-worker.ts"],
+  outfile: `${outdir}/replacing-worker.js`,
+  format: "esm",
+  packages: "external",
+  sourcemap: true,
+});
 // The request and response rules alone, for the extension harness.
-for (const name of ["replacing-worker", "request"]) {
-  await build({
-    ...common,
-    entryPoints: [`src/host/${name}.ts`],
-    outfile: `${outdir}/${name}.js`,
-    format: "esm",
-    sourcemap: true,
-  });
-}
+await build({
+  ...common,
+  entryPoints: ["src/host/request.ts"],
+  outfile: `${outdir}/request.js`,
+  format: "esm",
+  sourcemap: true,
+});
 
 const hostInlines = inlinedPackages(".", [runtimeMeta, iframeMeta, hostMeta]);
 writeRecord(".", {

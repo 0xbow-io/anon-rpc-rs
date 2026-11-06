@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Version:** 0.4.0
-- **Date:** 2026-10-30
+- **Date:** 2026-11-02
 
 This document is the normative specification for **anon-rpc**, a standard that lets a wallet or application make anonymized RPC requests by running hash-pinned client code inside a sandboxed worker, and granting that code a small, explicit, transport-neutral capability API.
 
@@ -220,7 +220,8 @@ export class ReplacingWorker {
   constructor(options: {
     // Starts a worker. `signal` aborts when that worker is closed.
     start: (signal: AbortSignal) => AnonRpcWorker | Promise<AnonRpcWorker>;
-    // How long a call may wait for its response head once the worker is ready.
+    // How long a call may take once the worker is ready, to the end of its
+    // response body. AnonRpcWorker (§5) has no call deadline.
     callTimeoutMs?: number;
     // How long `start` and the worker's `ready` together may take.
     readyTimeoutMs?: number;
@@ -240,14 +241,15 @@ export class ReplacingWorker {
 
 A harness whose host API cannot take a function, such as a C ABI, MAY take `start` as a description of the worker instead, in the form its worker constructors take. Each worker is then constructed from that description. A worker started from a specifier reads it again, through the same host-served provider.
 
-- **Starting.** The first `fetch` or `ready()`, and the first after the worker in use was retired, starts a worker, which concurrent calls share. If `start` fails, the worker's `ready` rejects, or the two together take longer than `readyTimeoutMs`, the harness MUST retire the worker and fail the calls waiting for it with that error (code `timeout` for the deadline). The next call starts another worker.
-- **Call deadline.** `callTimeoutMs` runs from when the worker is ready to when the response head arrives; waiting for a worker does not count. A call still waiting then MUST fail with code `timeout`. Without `callTimeoutMs`, no call times out.
-- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* as the preceding items describe; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. A failed call is an *exit failure* when its error's `torKind` detail (§8) names a Tor failure in which the circuit's exit did not open the stream, before any byte of the request was sent on it, such as Arti's `RemoteStreamError` or `ExitTimeout`. An abandoned call rejects with its caller's abort reason. A call whose forwarded entries (§9.1, §9.4) or `anonOptions` (§9.3) the harness rejects fails before it is sent and counts for nothing, because the fault lies in its request.
-- **Route health.** A call's *host* is the authority of its URL without any userinfo, in lowercase. A call's *route* is its `anonOptions.isolationKey` (§9.3) when that is a string; calls without one share a single route. For each route of a worker the harness counts the calls waiting per host, the answered calls, and the failed and timed-out calls since the last answer, and keeps the set of hosts that failed or timed out since then. An answered call clears its route's count and set. When a call fails or times out, other than a keyed exit failure (below), the harness MUST retire the worker if both of these hold for the call's route, and MUST NOT retire it for a call otherwise:
-  1. the count since the last answer is at least 1 while no call on any route of the worker has been answered, or at least 2 once one has;
-  2. either the call timed out and no call on its route was answered between its sending and its timeout, or every host with a call still waiting on its route is in the set.
+- **Starting.** The first `fetch` or `ready()`, and the first after the worker in use was retired, starts a worker, which concurrent calls share. If `start` fails, the worker's `ready` rejects, or the two together take longer than `readyTimeoutMs`, the harness MUST retire the worker and fail the calls waiting for it with that error (code `timeout` for the deadline). The next call starts another worker, except after a hash refusal: when `start` fails, or `ready` rejects, because the specifier pins a bundle other than `expectedWorkerHash` (§5), the harness MUST NOT start another worker. That call, every call waiting for the worker, and every later `fetch` and `ready()` MUST fail with that same error, and the harness MUST NOT read the specifier again, until `close()`, after which they fail with `closed`. The pinned bundle stays the same until the specifier changes, so another start would only read the specifier and refuse again.
+- **Call deadline.** `callTimeoutMs` runs from when the worker is ready to the end of the response body; waiting for a worker does not count. A call with no response head by then MUST fail with code `timeout`. A call whose head has arrived MUST error its body with code `timeout` at the deadline, and route health counts nothing more for it. Without `callTimeoutMs`, no call times out.
+- **Outcomes.** A call is *answered* when a response arrives, whatever its status; *timed out* when the call deadline fails it; *abandoned* when its caller aborts it; and otherwise *failed* when the worker's `fetch` rejects. An abandoned call rejects with its caller's abort reason. A call whose forwarded entries (§9.1, §9.4) or `anonOptions` (§9.3) the harness rejects fails before it is sent and counts for nothing, because the fault lies in its request.
+- **Failed worker.** When a call fails because its worker has failed (§5), the harness MUST retire the worker, whether or not the call has an `isolationKey`.
+- **Route health.** Route health counts calls without an `anonOptions.isolationKey` (§9.3) that is a string, which share the worker's one route. A call under a key counts for nothing: a worker that takes keys is a whole client, it builds its own routes again, and a host can move a call that fails to a new key (§9.3). A host that sends keys to a worker that does not isolate by them gives up route health. A call's *host* is the authority of its URL without any userinfo, in lowercase. The harness counts the calls waiting per host, the answered calls, and the failed and timed-out calls since the last answer, and keeps the set of hosts that failed or timed out since then. An answered call clears the count and set. When a counted call fails or times out, the harness MUST retire the worker if both of these hold, and MUST NOT retire it for that call otherwise, unless the worker has failed:
+  1. the count since the last answer is at least 1 while no call has been answered, or at least 2 once one has;
+  2. either the call timed out and no call was answered between its sending and its timeout, or every host with a call still waiting is in the set.
 
-  Route health ignores abandoned calls, and an exit failure on a route that is an `isolationKey`: the call leaves its route's waiting calls but changes no count, no set, and whether the worker has answered, and never retires the worker. The exit failed, not the route, and the host moves the key (§9.3), as Tor moves a stream whose exit failed to a new circuit. An exit failure on the route of calls without a key counts as a failed call. When one host fails while another might still answer, the fault lies with that endpoint, and replacing the worker cuts off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers. A worker that isolates by key keeps a route per key, and one key's route can stop carrying calls while the others answer, so answers on one route say nothing about another. Retiring the worker is the harness's only remedy for a dead route; a host can instead move the calls to a new key (§9.3).
+  Route health ignores abandoned calls: the call leaves the waiting calls but changes no count and no set. When one host fails while another might still answer, the fault lies with that endpoint, and replacing the worker cuts off the calls that work. A route that answered nothing for a whole call deadline has shown that no host still answers.
 - **Retiring** closes the worker, which ends the calls still on it as §5 specifies for a closed worker; their outcomes count for nothing.
 - **Logs.** `ReplacingWorker` offers no `acceptLog`. A harness that presents it as an `AnonRpcWorker`, such as through a C ABI worker handle, MUST fail `acceptLog` with `unsupported`.
 
@@ -287,6 +289,7 @@ export type WorkerGroup = {
 
 - **Options.** The harness MUST refuse, with `unsupported`, a `maxWorkers` that is not a positive integer, a `spare` that is not an integer from 0 to `maxWorkers`, and a negative `idleCloseMs`, the pool's or a group's. It refuses them at construction. A harness whose construction cannot finish synchronously, because its host API must first await something such as a platform directory, MAY instead fail the pool's first `group()`, `fetch` or `ready()` with that error.
 - **Groups.** Each group MUST behave as a `ReplacingWorker` (§5.1) with the pool's `start`, `callTimeoutMs` and `readyTimeoutMs`, and two groups MUST NOT share a worker. After a group closes, its key refers to a new group. Which calls share a group is the host's policy.
+- **Hash refusal.** A hash refusal (§5.1, Starting) from any group's or spare's start applies to the pool's later starts: until `close()`, the pool MUST NOT start another worker or spare, and every later `group()`, and every group start that has not yet started a worker, MUST fail with that same error. A group whose worker is already running or starting keeps it, and that worker meets its own hash check (§5.1, Starting).
 - **Budget.** A worker is alive from when the pool starts it until it is closed, whether a group or a spare holds it. A start still pending when its worker is retired frees its place at once, so that a start that never settles cannot hold one. A worker that such a start returns later is closed when it arrives. The pool MUST NOT have more than `maxWorkers` alive.
 - **Waiting.** A group that needs a worker while none is spare and the budget is spent MUST wait, first come first served, until a place frees: a group closes, a worker idles out, a worker is retired, or a drained worker closes. A freed place goes to the longest-waiting group before any spare. The wait counts toward that group's `readyTimeoutMs`. A caller's abort ends the wait for that call only.
 - **Turnover.** While groups wait, the pool MUST drain groups that hold a worker, least recently used first (the group whose most recent `fetch` or `ready()` began longest ago), until each waiting group has a drained worker to take the place of. A drained group's later calls start its next worker, which waits for a place like any other. The drained worker closes, freeing its place, after every `fetch` and `ready()` on it has settled and every response body from it has ended, or `callTimeoutMs` after it was drained, whichever comes first. With `callTimeoutMs` set, a group that keeps its worker busy therefore cannot starve a group that waits.
@@ -408,6 +411,7 @@ The harness builds `method`, `headers`, `body`, `redirect` and `signal` from the
 - The harness MUST treat forwarded entries as opaque and MUST NOT log their values.
 - A harness whose host API has no `init`, such as a C ABI, MUST take forwarded entries as a map from name to plain value beside the request, and apply the same rules to it. Where such an API has no `TypeError`, a map that holds a value that is not plain, or a name this section models, MUST fail the call with `unsupported` (§12).
 - `ReplacingWorker` (§5.1) and each `WorkerPool` group (§5.2) MUST pass a call's forwarded entries to the worker in use unchanged.
+- The harness MUST deliver every fetch call with exactly one `user-agent` header, its value empty, after the host's other headers, in place of any `User-Agent` header the host set, in any letter case. A platform's or host's User-Agent names the software making the call, which the destination could otherwise use to link calls that carry it. A worker that builds its own HTTP request sends the empty value; one that passes the call to a browser's `fetch` makes the browser drop the header or, for a cross-origin call, ask for it in a CORS preflight, which the destination must allow.
 
 ### 9.2 Responses
 
@@ -436,6 +440,8 @@ export type AnonOptions = {
 `isolationKey` expresses the host's intent that calls made under different keys not be linkable to one another: that they appear as if made by unrelated clients. Calls without an `isolationKey` are treated as sharing one further key, distinct from every other. Calls under the same key carry no such intent.
 
 Whether and how a worker acts on this intent, and how much separation it achieves, is up to the worker.
+
+A failed call is an *exit failure* when its error's `torKind` detail (§8) names a Tor failure in which the circuit's exit did not open the stream, before any byte of the request was sent on it, such as Arti's `RemoteStreamError` or `ExitTimeout`. A host can send it again under a new key, as Tor moves a stream whose exit failed to a new circuit.
 
 ### 9.4 Plain values
 

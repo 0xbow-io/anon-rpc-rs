@@ -12,6 +12,7 @@ import { openStorageBackend, privateOverlay, type StorageBackend } from "./idb-s
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { sharedBundle, sharedRead } from "./boot-cache.js";
 import { knownWorkerInit } from "./known-workers.js";
+import { markWorkerFailure } from "./replacing/calls.js";
 import { applyRequestQuirks, workerQuirks, type WorkerQuirks } from "./worker-quirks.js";
 import { isStreamRef, streamRelay } from "../stream-relay.js";
 import {
@@ -138,6 +139,7 @@ export class AnonRpcWorker {
     if (this.#failed) return;
     this.#failed = true;
     this.#failure = err;
+    markWorkerFailure(err);
     this.#lifetime.abort(err);
     this.#teardown();
     this.#readyReject(err);
