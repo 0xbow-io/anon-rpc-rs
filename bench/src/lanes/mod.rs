@@ -1,6 +1,8 @@
 //! The questions the bench answers.
 
 pub mod app_drop;
+#[cfg(feature = "arti")]
+pub mod arti;
 pub mod compare;
 pub mod e2e;
 pub mod explore;

@@ -38,6 +38,7 @@ lanes:
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
   app-drop --site SITE [--engines ...] [--samples N] [--down S] [--after S]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
+  arti --samples N --at-once N [--rounds N] (needs --features arti)
   native --checks ios|android|all [--runs N]; --explore; --drop S [--allow-shared]
   summarize --in FILE --by a,b
 
@@ -318,6 +319,18 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 began,
                 &[lanes::target::run(&env, &plan)],
             ))
+        }
+        #[cfg(feature = "arti")]
+        "arti" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::arti::Plan {
+                samples: args.num("samples", 8)?,
+                at_once: args.num("at-once", 4)?,
+                rounds: args.num("rounds", 3)?,
+                asp: env.config.asp.clone(),
+            };
+            Ok(finish(&env, lane, began, &[lanes::arti::run(&env, &plan)]))
         }
         "native" => {
             let env = args.env()?;

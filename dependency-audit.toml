@@ -25,7 +25,7 @@ id = "RUSTSEC-2023-0071"
 package = "rsa"
 versions = ["0.9.10"]
 lockfiles = ["Cargo.lock"]
-via = ["anon-rpc", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-wire"]
+via = ["anon-rpc", "anon-rpc-bench", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-wire"]
 review_by = 2027-02-01
 reason = """
 Marvin: no rsa release fixes it, and Arti's tor-llcrypto, tor-key-forge and
