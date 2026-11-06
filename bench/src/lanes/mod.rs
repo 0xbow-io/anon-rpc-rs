@@ -4,6 +4,7 @@ pub mod compare;
 pub mod e2e;
 pub mod explore;
 pub mod load;
+pub mod two_tab;
 
 use std::time::Duration;
 

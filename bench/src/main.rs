@@ -29,6 +29,7 @@ lanes:
   explore --site SITE [--providers ...] [--engines ...] [--samples N]
   e2e --site SITE [--providers ...] [--engines ...]
   compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
+  two-tab --site SITE [--engines ...]
   summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
@@ -189,6 +190,16 @@ fn dispatch(args: &Args) -> Result<i32, String> {
                 tip: site(&args.need("tip")?)?,
             };
             Ok(finish(&env, lane, began, &lanes::compare::run(&env, &plan)))
+        }
+        "two-tab" => {
+            let env = args.env()?;
+            manifest(&env, args, lane);
+            let plan = lanes::two_tab::Plan {
+                engines: args.engines("chrome,firefox")?,
+                origin: site(&args.need("site")?)?,
+                hold: Duration::from_secs(args.num("hold", 20)?),
+            };
+            Ok(finish(&env, lane, began, &lanes::two_tab::run(&env, &plan)))
         }
         _ => Err(USAGE.to_owned()),
     }
