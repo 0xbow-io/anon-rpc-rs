@@ -1,10 +1,13 @@
 //! `anon-rpc-bench`: see `README.md`.
 
+mod plan;
+mod stats;
 mod verdict;
 
 const USAGE: &str = "usage: anon-rpc-bench <lane> --out DIR [options]
 
 lanes:
+  summarize --in FILE --by a,b
 
 common: --config FILE (default the built-in bench/frontend.json), --out DIR, --at-once N (samples running in all, default 10)
 exit: 0 pass, 1 fail, 2 bench-broken";
@@ -53,6 +56,21 @@ impl Args {
 fn dispatch(args: &Args) -> Result<i32, String> {
     let lane = args.0.first().map(String::as_str).unwrap_or("");
     match lane {
+        "summarize" => {
+            let text = std::fs::read_to_string(args.need("in")?).map_err(|e| e.to_string())?;
+            print!(
+                "{}",
+                stats::summarize(
+                    &text,
+                    &args
+                        .list("by", "provider")
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                )
+            );
+            Ok(0)
+        }
         _ => Err(USAGE.to_owned()),
     }
 }
