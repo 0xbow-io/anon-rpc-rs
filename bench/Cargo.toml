@@ -1,0 +1,11 @@
+[package]
+name = "anon-rpc-bench"
+version.workspace = true
+description = "Measures anon-rpc on stock browsers, devices and the live networks"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"
