@@ -1,0 +1,13 @@
+{
+  "storage_key": "ppv2_tor_v1",
+  "gateway": "152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ",
+  "filled": "/APY/i.test(document.body.innerText) && /\\d%/.test(document.body.innerText)",
+  "closed": "/worker closed/.test(document.body.innerText)",
+  "full": "(document.body.innerText.match(/\\d%\\s*APY/g) ?? []).length >= 3",
+  "explore_path": "/explore",
+  "asp": "https://api-v2.0xbow.io",
+  "direct_hosts": ["cdn.jsdelivr.net", "unpkg.com", "raw.githubusercontent.com", "github.com", "validator.nymtech.net"],
+  "direct_ports": ["9001"],
+  "direct_rpc_hosts": ["ethereum-rpc.publicnode.com", "ethereum-sepolia-rpc.publicnode.com"],
+  "direct_rpc_methods": ["eth_chainId", "eth_call"]
+}

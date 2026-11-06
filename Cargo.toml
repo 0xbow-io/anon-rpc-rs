@@ -7,6 +7,7 @@ members = [
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-wire",
+    "bench",
     "xtask",
 ]
 exclude = ["third_party/arti-client", "third_party/saturating-time"]
