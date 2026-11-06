@@ -1,5 +1,6 @@
 //! `anon-rpc-bench`: see `README.md`.
 
+mod browser;
 mod busy;
 mod config;
 mod conn;
@@ -11,6 +12,7 @@ mod stats;
 mod verdict;
 mod ws;
 
+use browser::Engine;
 use config::Frontend;
 use env::Env;
 use serde_json::json;
@@ -63,6 +65,13 @@ impl Args {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
+            .collect()
+    }
+
+    fn engines(&self, fallback: &str) -> Result<Vec<Engine>, String> {
+        self.list("engines", fallback)
+            .iter()
+            .map(|e| Engine::parse(e))
             .collect()
     }
 
@@ -135,6 +144,7 @@ fn dispatch(args: &Args) -> Result<i32, String> {
 fn main() {
     let args = Args(std::env::args().skip(1).collect());
     let result = dispatch(&args);
+    browser::sweep_profiles();
     match result {
         Ok(code) => std::process::exit(code),
         Err(error) => {
