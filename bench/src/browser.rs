@@ -1,4 +1,5 @@
-//! Stock browsers over their own debugging protocols: Chrome over CDP.
+//! Stock browsers over their own debugging protocols: Chrome over CDP, Firefox
+//! over WebDriver BiDi.
 
 use crate::conn::Conn;
 use serde_json::{Value, json};
@@ -13,6 +14,7 @@ const CALL: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Engine {
     Chrome,
+    Firefox,
 }
 
 /// Lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It
@@ -23,6 +25,7 @@ impl Engine {
     pub fn parse(name: &str) -> Result<Self, String> {
         match name {
             "chrome" => Ok(Self::Chrome),
+            "firefox" => Ok(Self::Firefox),
             other => Err(format!("unknown browser {other}")),
         }
     }
@@ -30,12 +33,14 @@ impl Engine {
     pub fn name(self) -> &'static str {
         match self {
             Self::Chrome => "chrome",
+            Self::Firefox => "firefox",
         }
     }
 
     fn binary(self) -> &'static str {
         match self {
             Self::Chrome => "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            Self::Firefox => "/Applications/Firefox.app/Contents/MacOS/firefox",
         }
     }
 }
@@ -88,7 +93,7 @@ impl Browser {
     /// `binary` replaces the stock build, for a lane that needs another one.
     pub fn launch_binary(engine: Engine, binary: Option<&str>) -> Result<Self, String> {
         match engine {
-            Engine::Chrome => Self::launch_desktop(engine, binary),
+            Engine::Chrome | Engine::Firefox => Self::launch_desktop(engine, binary),
         }
     }
 
@@ -118,6 +123,21 @@ impl Browser {
                     command.arg("--allow-loopback-in-peer-connection");
                 }
             }
+            _ => {
+                let mut prefs = FIREFOX_PREFS.to_owned();
+                if LOOPBACK_ICE.load(std::sync::atomic::Ordering::SeqCst) {
+                    prefs.push_str("user_pref(\"media.peerconnection.ice.loopback\", true);\nuser_pref(\"media.peerconnection.ice.obfuscate_host_addresses\", false);\n");
+                }
+                std::fs::write(profile.join("user.js"), prefs)
+                    .map_err(|e| format!("user.js: {e}"))?;
+                command.args(["--headless", "--no-remote", "--profile"]);
+                command.arg(&profile);
+                command.arg("--remote-debugging-port=0");
+                // A Playwright build looks for its profile folder here on macOS.
+                if binary.is_some() {
+                    command.env("MOZ_APP_DATA", &profile);
+                }
+            }
         }
         let log = std::fs::File::create(profile.join("bench-stderr.log"))
             .map_err(|e| format!("log: {e}"))?;
@@ -135,6 +155,9 @@ impl Browser {
         let url = wait_for_endpoint(engine, &profile)?;
         let captured = Arc::new(Mutex::new(Captured::default()));
         let conn = connect_events(&url, engine, &captured)?;
+        if engine == Engine::Firefox {
+            conn.call("session.new", json!({ "capabilities": {} }), None, CALL)?;
+        }
         Ok(Self {
             engine,
             child: guard.child.take(),
@@ -148,6 +171,7 @@ impl Browser {
     /// document.
     pub fn new_page(&self, preload: &str, capture: bool) -> Result<Page, String> {
         match (&self.backend, self.engine) {
+            (Backend::Debug(conn), Engine::Firefox) => self.new_bidi_page(conn, preload, capture),
             (Backend::Debug(conn), _) => {
                 let context = conn.call("Target.createBrowserContext", json!({}), None, CALL)?
                     ["browserContextId"]
@@ -223,6 +247,51 @@ impl Browser {
         })
     }
 
+    fn new_bidi_page(
+        &self,
+        conn: &Arc<Conn>,
+        preload: &str,
+        capture: bool,
+    ) -> Result<Page, String> {
+        let user = conn.call("browser.createUserContext", json!({}), None, CALL)?["userContext"]
+            .as_str()
+            .ok_or("no userContext")?
+            .to_owned();
+        conn.call(
+            "script.addPreloadScript",
+            json!({ "functionDeclaration": preload, "userContexts": [user] }),
+            None,
+            CALL,
+        )?;
+        let context = conn.call(
+            "browsingContext.create",
+            json!({ "type": "window", "userContext": user }),
+            None,
+            CALL,
+        )?["context"]
+            .as_str()
+            .ok_or("no context")?
+            .to_owned();
+        let mut events = vec!["log.entryAdded"];
+        if capture {
+            events.push("network.beforeRequestSent");
+        }
+        conn.call(
+            "session.subscribe",
+            json!({ "events": events, "userContexts": [user] }),
+            None,
+            CALL,
+        )?;
+        Ok(Page {
+            captured: self.captured.clone(),
+            kind: PageKind::Bidi {
+                conn: conn.clone(),
+                context,
+                user,
+            },
+        })
+    }
+
     /// Ends the browser at once: a sample is over, so nothing it holds matters.
     pub fn close(mut self) {
         if let Some(child) = &mut self.child {
@@ -270,6 +339,7 @@ fn connect_events(
     Conn::connect(
         url,
         Box::new(move |conn, event| match engine {
+            Engine::Firefox => bidi_event(&sink, event),
             _ => cdp_event(conn, &sink, event),
         }),
     )
@@ -292,6 +362,12 @@ impl Drop for Guard {
     }
 }
 
+const FIREFOX_PREFS: &str = r#"user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("app.update.enabled", false);
+user_pref("browser.aboutwelcome.enabled", false);
+"#;
+
 fn wait_for_endpoint(engine: Engine, profile: &std::path::Path) -> Result<String, String> {
     let began = Instant::now();
     while began.elapsed() < Duration::from_secs(60) {
@@ -299,6 +375,9 @@ fn wait_for_endpoint(engine: Engine, profile: &std::path::Path) -> Result<String
             Engine::Chrome => std::fs::read_to_string(profile.join("DevToolsActivePort"))
                 .ok()
                 .and_then(|text| parse_devtools_port(&text)),
+            _ => std::fs::read_to_string(profile.join("bench-stderr.log"))
+                .ok()
+                .and_then(|text| parse_bidi_line(&text)),
         };
         if let Some(url) = found {
             return Ok(url);
@@ -313,6 +392,13 @@ fn parse_devtools_port(text: &str) -> Option<String> {
     let port = lines.next()?.trim();
     let path = lines.next()?.trim();
     (!port.is_empty() && !path.is_empty()).then(|| format!("ws://127.0.0.1:{port}{path}"))
+}
+
+fn parse_bidi_line(text: &str) -> Option<String> {
+    let at = text.find("WebDriver BiDi listening on ")?;
+    let rest = &text[at + "WebDriver BiDi listening on ".len()..];
+    let url = rest.split_whitespace().next()?;
+    Some(format!("{url}/session"))
 }
 
 fn cdp_event(conn: &Conn, captured: &Mutex<Captured>, event: Value) {
@@ -396,6 +482,34 @@ fn keep_console(captured: &Mutex<Captured>, session: &str, text: &str) {
     }
 }
 
+fn bidi_event(captured: &Mutex<Captured>, event: Value) {
+    match event["method"].as_str() {
+        Some("network.beforeRequestSent") => {
+            let request = &event["params"]["request"];
+            let direct = Direct {
+                method: request["method"].as_str().unwrap_or("").to_owned(),
+                url: request["url"].as_str().unwrap_or("").to_owned(),
+                body: None,
+            };
+            captured
+                .lock()
+                .unwrap()
+                .requests
+                .entry(String::new())
+                .or_default()
+                .push(direct);
+        }
+        Some("log.entryAdded") => {
+            let level = event["params"]["level"].as_str().unwrap_or("");
+            if matches!(level, "error" | "warn") {
+                let text = event["params"]["text"].as_str().unwrap_or("");
+                keep_console(captured, "", &format!("{level}: {text}"));
+            }
+        }
+        _ => {}
+    }
+}
+
 enum PageKind {
     Cdp {
         conn: Arc<Conn>,
@@ -403,6 +517,11 @@ enum PageKind {
         context: Option<String>,
         capture: bool,
         preload: String,
+    },
+    Bidi {
+        conn: Arc<Conn>,
+        context: String,
+        user: String,
     },
 }
 
@@ -422,6 +541,14 @@ impl Page {
                     None => Ok(()),
                 }
             }
+            PageKind::Bidi { conn, context, .. } => conn
+                .call(
+                    "browsingContext.navigate",
+                    json!({ "context": context, "url": url, "wait": "none" }),
+                    None,
+                    CALL,
+                )
+                .map(|_| ()),
         }
     }
 
@@ -445,6 +572,18 @@ impl Page {
                             .or(detail["text"].as_str())
                             .unwrap_or("?")
                     ));
+                }
+                reply["result"]["value"].as_str().map(str::to_owned)
+            }
+            PageKind::Bidi { conn, context, .. } => {
+                let reply = conn.call(
+                    "script.evaluate",
+                    json!({ "expression": wrapped, "target": { "context": context }, "awaitPromise": true, "resultOwnership": "none" }),
+                    None,
+                    CALL,
+                )?;
+                if reply["type"].as_str() == Some("exception") {
+                    return Err(format!("page threw: {}", reply["exceptionDetails"]["text"]));
                 }
                 reply["result"]["value"].as_str().map(str::to_owned)
             }
@@ -506,6 +645,25 @@ impl Page {
                     },
                 })
             }
+            PageKind::Bidi { conn, user, .. } => {
+                let context = conn.call(
+                    "browsingContext.create",
+                    json!({ "type": "window", "userContext": user }),
+                    None,
+                    CALL,
+                )?["context"]
+                    .as_str()
+                    .ok_or("no context")?
+                    .to_owned();
+                Ok(Page {
+                    captured: self.captured.clone(),
+                    kind: PageKind::Bidi {
+                        conn: conn.clone(),
+                        context,
+                        user: user.clone(),
+                    },
+                })
+            }
         }
     }
 
@@ -534,6 +692,7 @@ impl Page {
     fn capture_key(&self) -> &str {
         match &self.kind {
             PageKind::Cdp { session, .. } => session,
+            _ => "",
         }
     }
 }
@@ -550,5 +709,18 @@ mod tests {
             "ws://127.0.0.1:60123/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10"
         );
         assert_eq!(parse_devtools_port("60123\n"), None);
+    }
+
+    #[test]
+    fn reads_firefoxs_listening_line() {
+        let text = "*** You are running in headless mode.\nWebDriver BiDi listening on ws://127.0.0.1:60503\n";
+        assert_eq!(
+            parse_bidi_line(text).unwrap(),
+            "ws://127.0.0.1:60503/session"
+        );
+        assert_eq!(
+            parse_bidi_line("*** You are running in headless mode.\n"),
+            None
+        );
     }
 }
