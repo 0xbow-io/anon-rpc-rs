@@ -26,11 +26,16 @@ package = "rsa"
 versions = ["0.9.10"]
 lockfiles = ["Cargo.lock"]
 via = ["anon-rpc", "anon-rpc-bench", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-wire"]
+blocked_by = [
+  "tor-llcrypto requires rsa ^0.9.10",
+  "tor-key-forge requires rsa ^0.9.10",
+  "ssh-key-fork-arti requires rsa ^0.9",
+]
 review_by = 2027-02-01
 reason = """
-Marvin: no rsa release fixes it, and Arti's tor-llcrypto, tor-key-forge and
-ssh-key fork require rsa 0.9, in their latest release and on Arti's main.
-The attack times RSA private-key decryption or signing; a Tor client holds
+Marvin: the fix is rsa 0.10, and Arti's tor-llcrypto and tor-key-forge and
+its ssh-key fork still require rsa 0.9 in their latest releases (0.48.0 and
+0.6.7). The attack times RSA private-key decryption or signing; a Tor client holds
 no RSA private key and only verifies RSA signatures.
 """
 
