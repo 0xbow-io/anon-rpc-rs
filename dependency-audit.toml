@@ -79,24 +79,3 @@ Neither sets write-ahead logging, so neither writes a `-wal`, and anyone
 who can plant one beside them can already replace the database itself.
 Workers reach storage only through its key-value calls.
 """
-
-[[accept]]
-id = "GHSA-gcqx-w48m-w2h4"
-package = "deepmerge"
-versions = ["4.3.1"]
-lockfiles = [
-  "packages/react-native/bun.lock",
-  "packages/react-native/example/bun.lock",
-  "packages/react-native/example-legacy/bun.lock",
-]
-via = ["expo", "jest (dev)"]
-review_by = 2027-02-01
-reason = """
-No deepmerge release fixes it: 4.3.1 is the latest. The advisory needs an
-attacker's object as a merge source. jest-config calls deepmerge only for a
-preset's `globals` and for configs that call its `mergeConfig`, and the React
-Native package's jest.config.js uses neither. @expo/config merges an example
-app's app.json with the changes an Expo CLI command makes to it. Neither
-input comes from outside this repository, and no published package depends
-on deepmerge.
-"""
