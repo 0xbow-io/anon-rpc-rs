@@ -38,10 +38,14 @@
     "js-yaml": "^4.1.0",
     "glob@^13.0.0": "^15.0.0",
     "minimatch@^9.0.0": "^11.0.10",
-    "minimatch@^10.2.2": "^11.0.10"
+    "minimatch@^10.2.2": "^11.0.10",
+    "tar": "^8.0.4"
   },
   "version": "1.0.0",
   "trustedDependencies": [
     "fsevents"
-  ]
+  ],
+  "patchedDependencies": {
+    "@expo/cli@54.0.28": "patches/@expo%2Fcli@54.0.28.patch"
+  }
 }

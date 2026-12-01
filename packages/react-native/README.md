@@ -225,6 +225,6 @@ Replace the following:
 - `SIMULATOR_ID`: the UDID of the iOS simulator.
 - `EMULATOR_SERIAL`: the serial number of the Android emulator.
 
-To run `example-legacy`, install it with `npm --prefix packages/react-native/example-legacy install`, then run the same commands from its directory, with `node ../example/check.mjs` in place of `node check.mjs`.
+To run `example-legacy`, install it with `bun install --frozen-lockfile --cwd packages/react-native/example-legacy`, which applies its patch to Expo CLI, then run the same commands from its directory, with `node ../example/check.mjs` in place of `node check.mjs`.
 
 The case that fetches over the live Tor network runs only with `ANON_RPC_LIVE=1` in the environment of `check.mjs`.
