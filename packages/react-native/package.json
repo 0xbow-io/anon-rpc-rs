@@ -67,8 +67,8 @@
   "overrides": {
     "@0xbow/anon-rpc-rs-harness-core": "file:../../impl/harness-core",
     "js-yaml": "^4.1.0",
-    "glob": "^14.0.3",
-    "minimatch": "^11.0.3"
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.5"
   },
   "trustedDependencies": [
     "@parcel/watcher",
