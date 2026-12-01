@@ -53,6 +53,8 @@
       // it from. Not the chain the anonymized fetch can reach.
       chainId: 11155111,
       kind: "network",
+      // No isolatesByKey: the worker keeps keys apart, but serves eight at once
+      // by default and fails a call under another while all are busy.
       url: "https://demo.nox.hisoka.io/anon-rpc",
       note: "Wraps each request in Sphinx packets routed through entry, mix and exit nodes, dialled over KPS. TLS to an https RPC runs inside the worker, so the exit node relays the request without reading it. Mixing adds per-hop delay, so expect slower responses than a direct fetch.",
     },
