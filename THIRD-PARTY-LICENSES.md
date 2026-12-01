@@ -214,7 +214,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | hmac | 0.12.1 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
 | hostname-validator | 1.1.1 | MIT |
-| http | 1.5.0 | MIT OR Apache-2.0 |
+| http | 1.6.0 | MIT OR Apache-2.0 |
 | http-body | 1.1.0 | MIT |
 | http-body-util | 0.1.5 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
@@ -4876,7 +4876,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: http 1.5.0.
+Used by: http 1.6.0.
 
 ```text
 Copyright (c) 2017 http-rs authors
