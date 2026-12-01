@@ -4,6 +4,12 @@ Changes to this package by version. Specification changes are in the
 [specification changelog](../../CHANGELOG.md). Every first-party package
 shares the workspace version.
 
+## 0.4.0-beta.3 (2026-12-01)
+
+- **Changed: `untilAborted` settles in as many steps without a signal as
+  with one**, so calls that wait for a worker go on in the order they were
+  made.
+
 ## 0.4.0-beta.2 (2026-11-02)
 
 No changes to this package. It is released at the workspace version.

@@ -13,10 +13,10 @@
     },
     "browser-extension-harness": {
       "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
-      "version": "0.4.0-beta.2",
+      "version": "0.4.0-beta.3",
       "dependencies": {
-        "@0xbow/anon-rpc-rs-browser-harness": "0.4.0-beta.2",
-        "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.2",
+        "@0xbow/anon-rpc-rs-browser-harness": "0.4.0-beta.3",
+        "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.3",
       },
       "devDependencies": {
         "@noble/hashes": "^2.4.0",
@@ -27,9 +27,9 @@
     },
     "browser-harness": {
       "name": "@0xbow/anon-rpc-rs-browser-harness",
-      "version": "0.4.0-beta.2",
+      "version": "0.4.0-beta.3",
       "dependencies": {
-        "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.2",
+        "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.3",
         "@kpstreams/core": "^0.2.1",
         "@noble/hashes": "^1.8.0 || ^2.0.0",
       },
@@ -56,7 +56,7 @@
     },
     "harness-core": {
       "name": "@0xbow/anon-rpc-rs-harness-core",
-      "version": "0.4.0-beta.2",
+      "version": "0.4.0-beta.3",
       "dependencies": {
         "@noble/hashes": "^1.8.0 || ^2.0.0",
       },
