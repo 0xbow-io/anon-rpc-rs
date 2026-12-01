@@ -60,12 +60,11 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | anstyle-query | 1.1.5 | MIT OR Apache-2.0 |
 | anstyle-wincon | 3.0.11 | MIT OR Apache-2.0 |
 | arrayvec | 0.7.8 | MIT OR Apache-2.0 |
-| arti-client | 0.47.0 | MIT OR Apache-2.0 |
+| arti-client | 0.49.0 | MIT OR Apache-2.0 |
 | ascii | 1.1.0 | Apache-2.0 OR MIT |
 | asn1-rs | 0.7.2 | MIT OR Apache-2.0 |
 | asn1-rs-derive | 0.6.0 | MIT OR Apache-2.0 |
 | asn1-rs-impl | 0.2.0 | MIT OR Apache-2.0 |
-| assert_matches | 1.5.0 | MIT OR Apache-2.0 |
 | async-compression | 0.4.51 | MIT OR Apache-2.0 |
 | async-stream | 0.3.6 | MIT |
 | async-stream-impl | 0.3.6 | MIT |
@@ -125,7 +124,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | ctor | 1.0.13 | Apache-2.0 OR MIT |
 | ctr | 0.10.1 | MIT OR Apache-2.0 |
 | ctutils | 0.4.7 | Apache-2.0 OR MIT |
-| curve25519-dalek | 4.1.3 | BSD-3-Clause |
+| curve25519-dalek | 5.1.0 | BSD-3-Clause |
 | curve25519-dalek-derive | 0.1.1 | MIT OR Apache-2.0 |
 | darling | 0.14.4 | MIT |
 | darling | 0.21.3 | MIT |
@@ -144,8 +143,8 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | der | 0.7.10 | Apache-2.0 OR MIT |
 | der-parser | 10.0.0 | MIT OR Apache-2.0 |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
-| derive-deftly | 1.12.1 | MIT |
-| derive-deftly-macros | 1.12.1 | MIT |
+| derive-deftly | 1.14.0 | MIT |
+| derive-deftly-macros | 1.14.0 | MIT |
 | derive_builder_core_fork_arti | 0.11.2 | MIT OR Apache-2.0 |
 | derive_builder_fork_arti | 0.11.2 | MIT OR Apache-2.0 |
 | derive_builder_macro_fork_arti | 0.11.2 | MIT OR Apache-2.0 |
@@ -162,8 +161,8 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | ecdsa | 0.16.9 | Apache-2.0 OR MIT |
-| ed25519 | 2.2.3 | Apache-2.0 OR MIT |
-| ed25519-dalek | 2.2.0 | BSD-3-Clause |
+| ed25519 | 3.0.0 | Apache-2.0 OR MIT |
+| ed25519-dalek | 3.0.0 | BSD-3-Clause |
 | educe | 0.4.23 | MIT |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | elliptic-curve | 0.13.8 | Apache-2.0 OR MIT |
@@ -186,8 +185,8 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | fnv | 1.0.7 | Apache-2.0  OR  MIT |
 | foldhash | 0.1.5 | Zlib |
 | foldhash | 0.2.0 | Zlib |
-| form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
-| fs-mistrust | 0.16.0 | MIT OR Apache-2.0 |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
+| fs-mistrust | 0.16.2 | MIT OR Apache-2.0 |
 | fslock-guard | 0.9.0 | MIT OR Apache-2.0 |
 | funty | 2.0.0 | MIT |
 | futures | 0.3.34 | MIT OR Apache-2.0 |
@@ -214,8 +213,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | hashlink | 0.12.2 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
-| hkdf | 0.12.4 | MIT OR Apache-2.0 |
+| hkdf | 0.13.0 | MIT OR Apache-2.0 |
 | hmac | 0.12.1 | MIT OR Apache-2.0 |
+| hmac | 0.13.0 | MIT OR Apache-2.0 |
 | hostname-validator | 1.1.1 | MIT |
 | http | 1.5.0 | MIT OR Apache-2.0 |
 | http-body | 1.1.0 | MIT |
@@ -251,7 +251,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.18 | MIT OR Apache-2.0 |
 | k256 | 0.13.4 | Apache-2.0 OR MIT |
-| keccak | 0.1.6 | Apache-2.0 OR MIT |
 | keccak | 0.2.2 | Apache-2.0 OR MIT |
 | kqueue | 1.2.1 | MIT |
 | kqueue-sys | 1.1.2 | MIT |
@@ -261,18 +260,16 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | liblzma | 0.4.9 | MIT OR Apache-2.0 |
 | liblzma-sys | 0.4.9 | (MIT OR Apache-2.0) AND 0BSD |
 | libm | 0.2.16 | MIT |
-| libsqlite3-sys | 0.38.2 | MIT |
-| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| libsqlite3-sys | 0.40.0 | MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | lru | 0.18.5 | MIT |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
 | macro-string | 0.2.0 | MIT OR Apache-2.0 |
-| matchers | 0.2.0 | MIT |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
-| merlin | 3.0.0 | MIT |
+| metrics | 0.24.6 | MIT |
 | minimal-lexical | 0.2.1 | MIT OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
@@ -286,7 +283,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | notify | 8.2.1 | CC0-1.0 |
 | notify-types | 2.2.0 | MIT OR Apache-2.0 |
 | ntapi | 0.4.3 | Apache-2.0 OR MIT |
-| nu-ansi-term | 0.50.3 | MIT |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-bigint-dig | 0.8.6 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
@@ -320,11 +316,11 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | pkcs1 | 0.7.5 | Apache-2.0 OR MIT |
 | pkcs8 | 0.10.2 | Apache-2.0 OR MIT |
 | polyval | 0.7.3 | Apache-2.0 OR MIT |
+| portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
 | postage | 0.5.0 | MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
-| priority-queue | 2.7.0 | LGPL-3.0-or-later OR MPL-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro-error-attr3 | 3.0.1 | MIT OR Apache-2.0 |
 | proc-macro-error3 | 3.0.1 | MIT OR Apache-2.0 |
@@ -344,6 +340,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rand_jitter | 0.6.1 | MIT OR Apache-2.0 |
 | rand_pcg | 0.10.2 | MIT OR Apache-2.0 |
 | rangemap | 1.8.0 | MIT OR Apache-2.0 |
+| rapidhash | 4.5.1 | MIT OR Apache-2.0 |
 | rdrand | 0.9.0 | ISC |
 | regex | 1.13.1 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 |
@@ -358,18 +355,17 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rsa | 0.9.10 | MIT OR Apache-2.0 |
 | ruint | 1.21.1 | MIT |
 | ruint-macro | 1.2.1 | MIT |
-| rusqlite | 0.40.2 | MIT |
+| rusqlite | 0.42.0 | MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rusticata-macros | 4.1.0 | MIT OR Apache-2.0 |
-| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.16 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
-| safelog | 0.10.0 | MIT OR Apache-2.0 |
+| safelog | 0.10.2 | MIT OR Apache-2.0 |
 | same-file | 1.0.6 | Unlicense OR MIT |
 | sanitize-filename | 0.6.0 | MIT |
-| saturating-time | 0.5.0 | MIT OR Apache-2.0 |
+| saturating-time | 0.6.0 | MIT OR Apache-2.0 |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | sec1 | 0.7.3 | Apache-2.0 OR MIT |
 | semver | 1.0.28 | MIT OR Apache-2.0 |
@@ -383,16 +379,16 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 |
 | serde_with | 3.24.0 | MIT OR Apache-2.0 |
 | serde_with_macros | 3.24.0 | MIT OR Apache-2.0 |
-| sha1 | 0.10.7 | MIT OR Apache-2.0 |
+| sha1 | 0.11.0 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 |
-| sha3 | 0.10.9 | MIT OR Apache-2.0 |
 | sha3 | 0.11.0 | MIT OR Apache-2.0 |
 | sha3 | 0.12.0 | MIT OR Apache-2.0 |
-| sharded-slab | 0.1.7 | MIT |
+| shake | 0.1.0 | MIT OR Apache-2.0 |
 | shellexpand | 3.1.2 | MIT OR Apache-2.0 |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | signature | 2.2.0 | Apache-2.0 OR MIT |
+| signature | 3.0.0 | Apache-2.0 OR MIT |
 | simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
@@ -408,6 +404,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | ssh-key-fork-arti | 0.6.7 | Apache-2.0 OR MIT |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
+| strobe-rs | 0.13.0 | MIT OR Apache-2.0 |
 | strsim | 0.10.0 | MIT |
 | strsim | 0.11.1 | MIT |
 | strum | 0.28.0 | MIT |
@@ -422,12 +419,10 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | synstructure | 0.14.0 | MIT |
 | sysinfo | 0.38.4 | MIT |
 | tap | 1.0.1 | MIT |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
-| thread_local | 1.1.10 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 |
@@ -447,52 +442,47 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_write | 0.1.2 | MIT OR Apache-2.0 |
 | toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
-| tor-async-utils | 0.47.0 | MIT OR Apache-2.0 |
-| tor-basic-utils | 0.47.0 | MIT OR Apache-2.0 |
-| tor-bytes | 0.47.0 | MIT OR Apache-2.0 |
-| tor-cell | 0.47.0 | MIT OR Apache-2.0 |
-| tor-cert | 0.47.0 | MIT OR Apache-2.0 |
-| tor-chanmgr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-checkable | 0.47.0 | MIT OR Apache-2.0 |
-| tor-circmgr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-config | 0.47.0 | MIT OR Apache-2.0 |
-| tor-config-path | 0.47.0 | MIT OR Apache-2.0 |
-| tor-consdiff | 0.47.0 | MIT OR Apache-2.0 |
-| tor-dirclient | 0.47.0 | MIT OR Apache-2.0 |
-| tor-dircommon | 0.47.0 | MIT OR Apache-2.0 |
-| tor-dirmgr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-error | 0.47.0 | MIT OR Apache-2.0 |
-| tor-general-addr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-guardmgr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-hsclient | 0.47.0 | MIT OR Apache-2.0 |
-| tor-hscrypto | 0.47.0 | MIT OR Apache-2.0 |
-| tor-key-forge | 0.47.0 | MIT OR Apache-2.0 |
-| tor-keymgr | 0.47.0 | MIT OR Apache-2.0 |
-| tor-linkspec | 0.47.0 | MIT OR Apache-2.0 |
-| tor-llcrypto | 0.47.0 | MIT OR Apache-2.0 |
-| tor-log-ratelim | 0.47.0 | MIT OR Apache-2.0 |
-| tor-memquota | 0.47.0 | MIT OR Apache-2.0 |
-| tor-memquota-cost | 0.47.0 | MIT OR Apache-2.0 |
-| tor-netdir | 0.47.0 | MIT OR Apache-2.0 |
-| tor-netdoc | 0.47.0 | MIT OR Apache-2.0 |
-| tor-persist | 0.47.0 | MIT OR Apache-2.0 |
-| tor-proto | 0.47.0 | MIT OR Apache-2.0 |
-| tor-protover | 0.47.0 | MIT OR Apache-2.0 |
-| tor-relay-selection | 0.47.0 | MIT OR Apache-2.0 |
-| tor-rtcompat | 0.47.0 | MIT OR Apache-2.0 |
-| tor-rtmock | 0.47.0 | MIT OR Apache-2.0 |
-| tor-socksproto | 0.47.0 | MIT OR Apache-2.0 |
-| tor-units | 0.47.0 | MIT OR Apache-2.0 |
+| tor-async-utils | 0.49.0 | MIT OR Apache-2.0 |
+| tor-basic-utils | 0.49.0 | MIT OR Apache-2.0 |
+| tor-bytes | 0.49.0 | MIT OR Apache-2.0 |
+| tor-cell | 0.49.0 | MIT OR Apache-2.0 |
+| tor-cert | 0.49.0 | MIT OR Apache-2.0 |
+| tor-chanmgr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-checkable | 0.49.0 | MIT OR Apache-2.0 |
+| tor-circmgr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-config | 0.49.0 | MIT OR Apache-2.0 |
+| tor-config-path | 0.49.0 | MIT OR Apache-2.0 |
+| tor-consdiff | 0.49.0 | MIT OR Apache-2.0 |
+| tor-dirclient | 0.49.0 | MIT OR Apache-2.0 |
+| tor-dircommon | 0.49.0 | MIT OR Apache-2.0 |
+| tor-dirmgr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-error | 0.49.0 | MIT OR Apache-2.0 |
+| tor-general-addr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-guardmgr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-hsclient | 0.49.0 | MIT OR Apache-2.0 |
+| tor-hscrypto | 0.49.0 | MIT OR Apache-2.0 |
+| tor-key-forge | 0.49.0 | MIT OR Apache-2.0 |
+| tor-keymgr | 0.49.0 | MIT OR Apache-2.0 |
+| tor-linkspec | 0.49.0 | MIT OR Apache-2.0 |
+| tor-llcrypto | 0.49.0 | MIT OR Apache-2.0 |
+| tor-log-ratelim | 0.49.0 | MIT OR Apache-2.0 |
+| tor-memquota | 0.49.0 | MIT OR Apache-2.0 |
+| tor-memquota-cost | 0.49.0 | MIT OR Apache-2.0 |
+| tor-netdir | 0.49.0 | MIT OR Apache-2.0 |
+| tor-netdoc | 0.49.0 | MIT OR Apache-2.0 |
+| tor-persist | 0.49.0 | MIT OR Apache-2.0 |
+| tor-proto | 0.49.0 | MIT OR Apache-2.0 |
+| tor-protover | 0.49.0 | MIT OR Apache-2.0 |
+| tor-relay-selection | 0.49.0 | MIT OR Apache-2.0 |
+| tor-rtcompat | 0.49.0 | MIT OR Apache-2.0 |
+| tor-socksproto | 0.49.0 | MIT OR Apache-2.0 |
+| tor-units | 0.49.0 | MIT OR Apache-2.0 |
 | tower | 0.5.3 | MIT |
 | tower-layer | 0.3.3 | MIT |
 | tower-service | 0.3.3 | MIT |
 | tracing | 0.1.44 | MIT |
 | tracing-attributes | 0.1.31 | MIT |
 | tracing-core | 0.1.36 | MIT |
-| tracing-log | 0.2.0 | MIT |
-| tracing-subscriber | 0.3.23 | MIT |
-| tracing-test | 0.2.6 | MIT |
-| tracing-test-macro | 0.2.6 | MIT |
 | try-lock | 0.2.5 | MIT |
 | typed-index-collections | 3.5.0 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
@@ -502,7 +492,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | unicode-xid | 0.2.6 | MIT OR Apache-2.0 |
 | universal-hash | 0.6.1 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
-| url | 2.5.8 | MIT OR Apache-2.0 |
+| url | 2.5.9 | MIT OR Apache-2.0 |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
@@ -535,7 +525,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | winnow | 1.0.4 | MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
 | wyz | 0.5.1 | MIT |
-| x25519-dalek | 2.0.1 | BSD-3-Clause |
+| x25519-dalek | 3.0.0 | BSD-3-Clause |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT |
@@ -1610,25 +1600,44 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
-Used by: curve25519-dalek 4.1.3.
+Used by: curve25519-dalek 5.1.0.
 
 ```text
-Copyright (c) <year> <owner>. 
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
 
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
 
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
 
-3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ### BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
-Used by: ed25519-dalek 2.2.0.
+Used by: ed25519-dalek 3.0.0.
 
 ```text
 Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
@@ -1699,7 +1708,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
-Used by: x25519-dalek 2.0.1.
+Used by: x25519-dalek 3.0.0.
 
 ```text
 Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.
@@ -2047,7 +2056,7 @@ Used by: untrusted 0.9.0.
 
 ### MIT License (MIT)
 
-Used by: adler2 2.0.1, allocator-api2 0.2.21, alloy-chains 0.2.39, alloy-trie 0.9.9, async-trait 0.1.92, atomic-waker 1.1.2, const-hex 1.19.3, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, futures-utils-wasm 0.1.0, group 0.13.0, inventory 0.3.25, itoa 1.0.18, lazy_static 1.5.1, linux-raw-sys 0.12.1, macro-string 0.2.0, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, nybbles 0.4.9, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.154, syn 1.0.109, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
+Used by: adler2 2.0.1, allocator-api2 0.2.21, alloy-chains 0.2.39, alloy-trie 0.9.9, async-trait 0.1.92, atomic-waker 1.1.2, const-hex 1.19.3, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, futures-utils-wasm 0.1.0, group 0.13.0, inventory 0.3.25, itoa 1.0.18, lazy_static 1.5.1, macro-string 0.2.0, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, nybbles 0.4.9, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.154, syn 1.0.109, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -2110,7 +2119,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-beta.2, anon-rpc-catalog 0.4.0-beta.2, anon-rpc-node 0.4.0-beta.2, anon-rpc-specifier 0.4.0-beta.2, anon-rpc-wire 0.4.0-beta.2, arti-client 0.47.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.12.1, fs-mistrust 0.16.0, fslock-guard 0.9.0, libm 0.2.16, napi 3.16.1, napi-derive 3.7.0, napi-derive-backend 7.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.0, saturating-time 0.5.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.47.0, tor-basic-utils 0.47.0, tor-bytes 0.47.0, tor-cell 0.47.0, tor-cert 0.47.0, tor-chanmgr 0.47.0, tor-checkable 0.47.0, tor-circmgr 0.47.0, tor-config 0.47.0, tor-config-path 0.47.0, tor-consdiff 0.47.0, tor-dirclient 0.47.0, tor-dircommon 0.47.0, tor-dirmgr 0.47.0, tor-error 0.47.0, tor-general-addr 0.47.0, tor-guardmgr 0.47.0, tor-hsclient 0.47.0, tor-hscrypto 0.47.0, tor-key-forge 0.47.0, tor-keymgr 0.47.0, tor-linkspec 0.47.0, tor-llcrypto 0.47.0, tor-log-ratelim 0.47.0, tor-memquota 0.47.0, tor-memquota-cost 0.47.0, tor-netdir 0.47.0, tor-netdoc 0.47.0, tor-persist 0.47.0, tor-proto 0.47.0, tor-protover 0.47.0, tor-relay-selection 0.47.0, tor-rtcompat 0.47.0, tor-rtmock 0.47.0, tor-socksproto 0.47.0, tor-units 0.47.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
+Used by: alloy 2.5.0, alloy-consensus 2.5.0, alloy-consensus-any 2.5.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.3, alloy-eip7928 0.4.11, alloy-eip8141 0.1.1, alloy-eips 2.5.0, alloy-json-rpc 2.5.0, alloy-network 2.5.0, alloy-network-primitives 2.5.0, alloy-primitives 1.7.3, alloy-provider 2.5.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.5.0, alloy-rpc-types 2.5.0, alloy-rpc-types-any 2.5.0, alloy-rpc-types-eth 2.5.0, alloy-serde 2.5.0, alloy-signer 2.5.0, alloy-signer-local 2.5.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.5.0, alloy-transport-http 2.5.0, alloy-tx-macros 2.5.0, anon-rpc-c-abi 0.4.0-beta.2, anon-rpc-catalog 0.4.0-beta.2, anon-rpc-node 0.4.0-beta.2, anon-rpc-specifier 0.4.0-beta.2, anon-rpc-wire 0.4.0-beta.2, arti-client 0.49.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.0, cookie-factory 0.3.3, derive-deftly-macros 1.14.0, fs-mistrust 0.16.2, fslock-guard 0.9.0, libm 0.2.16, napi 3.16.1, napi-derive 3.7.0, napi-derive-backend 7.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.0, retry-error 0.14.0, rquickjs-core 0.14.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.2, saturating-time 0.6.0, slotmap-careful 0.9.0, syn-solidity 1.7.3, tor-async-utils 0.49.0, tor-basic-utils 0.49.0, tor-bytes 0.49.0, tor-cell 0.49.0, tor-cert 0.49.0, tor-chanmgr 0.49.0, tor-checkable 0.49.0, tor-circmgr 0.49.0, tor-config 0.49.0, tor-config-path 0.49.0, tor-consdiff 0.49.0, tor-dirclient 0.49.0, tor-dircommon 0.49.0, tor-dirmgr 0.49.0, tor-error 0.49.0, tor-general-addr 0.49.0, tor-guardmgr 0.49.0, tor-hsclient 0.49.0, tor-hscrypto 0.49.0, tor-key-forge 0.49.0, tor-keymgr 0.49.0, tor-linkspec 0.49.0, tor-llcrypto 0.49.0, tor-log-ratelim 0.49.0, tor-memquota 0.49.0, tor-memquota-cost 0.49.0, tor-netdir 0.49.0, tor-netdoc 0.49.0, tor-persist 0.49.0, tor-proto 0.49.0, tor-protover 0.49.0, tor-relay-selection 0.49.0, tor-rtcompat 0.49.0, tor-socksproto 0.49.0, tor-units 0.49.0, void 1.0.2, web-time-compat 0.3.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
 
 ```text
 MIT License
@@ -2310,38 +2319,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: assert_matches 1.5.0.
-
-```text
-Copyright (c) 2016 Murarth
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: async-compression 0.4.51, compression-codecs 0.4.46, compression-core 0.4.34.
 
 ```text
@@ -2399,7 +2376,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: atomic 0.5.3, atomic 0.6.1, lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, thread_local 1.1.10.
+Used by: atomic 0.5.3, atomic 0.6.1, lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12.
 
 ```text
 Copyright (c) 2016 The Rust Project Developers
@@ -3707,7 +3684,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: derive-deftly 1.12.1.
+Used by: derive-deftly 1.14.0.
 
 ```text
 Copyright (C) 2022 onwards, Ian Jackson, Tor Project Inc, and contributors
@@ -3789,7 +3766,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: digest 0.10.7, hmac 0.12.1.
+Used by: digest 0.10.7, hmac 0.12.1, hmac 0.13.0.
 
 ```text
 Copyright (c) 2017 Artyom Pavlov
@@ -3938,7 +3915,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: ecdsa 0.16.9, keccak 0.1.6, rfc6979 0.4.0.
+Used by: ecdsa 0.16.9, rfc6979 0.4.0.
 
 ```text
 Copyright (c) 2018-2022 RustCrypto Developers
@@ -3970,10 +3947,10 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: ed25519 2.2.3, signature 2.2.0.
+Used by: ed25519 3.0.0, signature 3.0.0.
 
 ```text
-Copyright (c) 2018-2023 RustCrypto Developers
+Copyright (c) 2018-2026 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -4440,7 +4417,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: form_urlencoded 1.2.2.
+Used by: form_urlencoded 1.2.3.
 
 ```text
 Copyright (c) 2013-2016 The rust-url developers
@@ -4839,7 +4816,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: hkdf 0.12.4.
+Used by: hkdf 0.13.0.
 
 ```text
 Copyright (c) 2015-2018 Vlad Filippov
@@ -5155,7 +5132,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: idna 1.1.0, percent-encoding 2.3.2, url 2.5.8.
+Used by: idna 1.1.0, percent-encoding 2.3.2, url 2.5.9.
 
 ```text
 Copyright (c) 2013-2025 The rust-url developers
@@ -5513,7 +5490,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: libsqlite3-sys 0.38.2, rusqlite 0.40.2.
+Used by: libsqlite3-sys 0.40.0, rusqlite 0.42.0.
 
 ```text
 Copyright (c) 2014 The rusqlite developers
@@ -5581,32 +5558,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### MIT License (MIT)
 
-Used by: matchers 0.2.0.
-
-```text
-Copyright (c) 2019 Eliza Weisman
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: memmap2 0.9.12.
 
 ```text
@@ -5640,12 +5591,10 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: merlin 3.0.0.
+Used by: metrics 0.24.6.
 
 ```text
-MIT License
-
-Copyright (c) 2018 Henry de Valence.
+Copyright (c) 2021 Metrics Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -5828,35 +5777,6 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
 THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE 
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: nu-ansi-term 0.50.3.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2014 Benjamin Sago
-Copyright (c) 2021-2022 The Nushell Project Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
@@ -6330,6 +6250,32 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### MIT License (MIT)
 
+Used by: rapidhash 4.5.1.
+
+```text
+Copyright (c) 2024 Liam Gray <gmail@liamg.me>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (MIT)
+
 Used by: rquickjs 0.14.0.
 
 ```text
@@ -6586,41 +6532,7 @@ THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: sha1 0.10.7, sha2 0.10.9.
-
-```text
-Copyright (c) 2006-2009 Graydon Hoare
-Copyright (c) 2009-2013 Mozilla Foundation
-Copyright (c) 2016 Artyom Pavlov
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: sha2 0.11.1.
+Used by: sha1 0.11.0, sha2 0.11.1.
 
 ```text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -6655,13 +6567,12 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: sha3 0.10.9.
+Used by: sha2 0.10.9.
 
 ```text
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation
-Copyright (c) 2014 Sébastien Martini
-Copyright (c) 2016-2023 Artyom Pavlov, Marek Kotewicz
+Copyright (c) 2016 Artyom Pavlov
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6726,28 +6637,34 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: sharded-slab 0.1.7.
+Used by: shake 0.1.0, sponge-cursor 0.1.0.
 
 ```text
-Copyright (c) 2019 Eliza Weisman
+Copyright (c) 2026 The RustCrypto Project Developers
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
 
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -6784,6 +6701,38 @@ Used by: signal-hook-registry 1.4.8.
 
 ```text
 Copyright (c) 2017 tokio-jsonrpc developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### MIT License (MIT)
+
+Used by: signature 2.2.0.
+
+```text
+Copyright (c) 2018-2023 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6956,38 +6905,6 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: sponge-cursor 0.1.0.
-
-```text
-Copyright (c) 2026 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: ssh-cipher-fork-arti 0.2.0.
 
 ```text
@@ -7108,6 +7025,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### MIT License (MIT)
+
+Used by: strobe-rs 0.13.0.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2018 Michael Rosenberg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -7236,38 +7178,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: tempfile 3.27.0.
-
-```text
-Copyright (c) 2015 Steven Allen
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -7419,7 +7329,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36, tracing-log 0.2.0, tracing-subscriber 0.3.23.
+Used by: tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36.
 
 ```text
 Copyright (c) 2019 Tokio Contributors
@@ -7447,32 +7357,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: tracing-test 0.2.6, tracing-test-macro 0.2.6.
-
-```text
-Copyright (C) 2020-2023 Threema GmbH, Danilo Bargen
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -8202,325 +8086,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
-```
-
-### Mozilla Public License 2.0 (MPL-2.0)
-
-Used by: priority-queue 2.7.0.
-
-```text
-Mozilla Public License Version 2.0
-
-   1. Definitions
-
-1.1. "Contributor" means each individual or legal entity that creates, contributes
-to the creation of, or owns Covered Software.
-
-1.2. "Contributor Version" means the combination of the Contributions of others
-(if any) used by a Contributor and that particular Contributor's Contribution.
-
-      1.3. "Contribution" means Covered Software of a particular Contributor.
-
-1.4. "Covered Software" means Source Code Form to which the initial Contributor
-has attached the notice in Exhibit A, the Executable Form of such Source Code
-Form, and Modifications of such Source Code Form, in each case including portions
-thereof.
-
-      1.5. "Incompatible With Secondary Licenses" means
-
-(a) that the initial Contributor has attached the notice described in Exhibit
-B to the Covered Software; or
-
-(b) that the Covered Software was made available under the terms of version
-1.1 or earlier of the License, but not also under the terms of a Secondary
-License.
-
-1.6. "Executable Form" means any form of the work other than Source Code Form.
-
-1.7. "Larger Work" means a work that combines Covered Software with other
-material, in a separate file or files, that is not Covered Software.
-
-      1.8. "License" means this document.
-
-1.9. "Licensable" means having the right to grant, to the maximum extent possible,
-whether at the time of the initial grant or subsequently, any and all of the
-rights conveyed by this License.
-
-      1.10. "Modifications" means any of the following:
-
-(a) any file in Source Code Form that results from an addition to, deletion
-from, or modification of the contents of Covered Software; or
-
-(b) any new file in Source Code Form that contains any Covered Software.
-
-1.11. "Patent Claims" of a Contributor means any patent claim(s), including
-without limitation, method, process, and apparatus claims, in any patent Licensable
-by such Contributor that would be infringed, but for the grant of the License,
-by the making, using, selling, offering for sale, having made, import, or
-transfer of either its Contributions or its Contributor Version.
-
-1.12. "Secondary License" means either the GNU General Public License, Version
-2.0, the GNU Lesser General Public License, Version 2.1, the GNU Affero General
-Public License, Version 3.0, or any later versions of those licenses.
-
-1.13. "Source Code Form" means the form of the work preferred for making modifications.
-
-1.14. "You" (or "Your") means an individual or a legal entity exercising rights
-under this License. For legal entities, "You" includes any entity that controls,
-is controlled by, or is under common control with You. For purposes of this
-definition, "control" means (a) the power, direct or indirect, to cause the
-direction or management of such entity, whether by contract or otherwise,
-or (b) ownership of more than fifty percent (50%) of the outstanding shares
-or beneficial ownership of such entity.
-
-   2. License Grants and Conditions
-
-      2.1. Grants
-
-Each Contributor hereby grants You a world-wide, royalty-free, non-exclusive
-license:
-
-(a) under intellectual property rights (other than patent or trademark) Licensable
-by such Contributor to use, reproduce, make available, modify, display, perform,
-distribute, and otherwise exploit its Contributions, either on an unmodified
-basis, with Modifications, or as part of a Larger Work; and
-
-(b) under Patent Claims of such Contributor to make, use, sell, offer for
-sale, have made, import, and otherwise transfer either its Contributions or
-its Contributor Version.
-
-      2.2. Effective Date
-
-The licenses granted in Section 2.1 with respect to any Contribution become
-effective for each Contribution on the date the Contributor first distributes
-such Contribution.
-
-      2.3. Limitations on Grant Scope
-
-The licenses granted in this Section 2 are the only rights granted under this
-License. No additional rights or licenses will be implied from the distribution
-or licensing of Covered Software under this License. Notwithstanding Section
-2.1(b) above, no patent license is granted by a Contributor:
-
-(a) for any code that a Contributor has removed from Covered Software; or
-
-(b) for infringements caused by: (i) Your and any other third party's modifications
-of Covered Software, or (ii) the combination of its Contributions with other
-software (except as part of its Contributor Version); or
-
-(c) under Patent Claims infringed by Covered Software in the absence of its
-Contributions.
-
-This License does not grant any rights in the trademarks, service marks, or
-logos of any Contributor (except as may be necessary to comply with the notice
-requirements in Section 3.4).
-
-      2.4. Subsequent Licenses
-
-No Contributor makes additional grants as a result of Your choice to distribute
-the Covered Software under a subsequent version of this License (see Section
-10.2) or under the terms of a Secondary License (if permitted under the terms
-of Section 3.3).
-
-      2.5. Representation
-
-Each Contributor represents that the Contributor believes its Contributions
-are its original creation(s) or it has sufficient rights to grant the rights
-to its Contributions conveyed by this License.
-
-      2.6. Fair Use
-
-This License is not intended to limit any rights You have under applicable
-copyright doctrines of fair use, fair dealing, or other equivalents.
-
-      2.7. Conditions
-
-Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted in
-Section 2.1.
-
-   3. Responsibilities
-
-      3.1. Distribution of Source Form
-
-All distribution of Covered Software in Source Code Form, including any Modifications
-that You create or to which You contribute, must be under the terms of this
-License. You must inform recipients that the Source Code Form of the Covered
-Software is governed by the terms of this License, and how they can obtain
-a copy of this License. You may not attempt to alter or restrict the recipients'
-rights in the Source Code Form.
-
-      3.2. Distribution of Executable Form
-
-      If You distribute Covered Software in Executable Form then:
-
-(a) such Covered Software must also be made available in Source Code Form,
-as described in Section 3.1, and You must inform recipients of the Executable
-Form how they can obtain a copy of such Source Code Form by reasonable means
-in a timely manner, at a charge no more than the cost of distribution to the
-recipient; and
-
-(b) You may distribute such Executable Form under the terms of this License,
-or sublicense it under different terms, provided that the license for the
-Executable Form does not attempt to limit or alter the recipients' rights
-in the Source Code Form under this License.
-
-      3.3. Distribution of a Larger Work
-
-You may create and distribute a Larger Work under terms of Your choice, provided
-that You also comply with the requirements of this License for the Covered
-Software. If the Larger Work is a combination of Covered Software with a work
-governed by one or more Secondary Licenses, and the Covered Software is not
-Incompatible With Secondary Licenses, this License permits You to additionally
-distribute such Covered Software under the terms of such Secondary License(s),
-so that the recipient of the Larger Work may, at their option, further distribute
-the Covered Software under the terms of either this License or such Secondary
-License(s).
-
-      3.4. Notices
-
-You may not remove or alter the substance of any license notices (including
-copyright notices, patent notices, disclaimers of warranty, or limitations
-of liability) contained within the Source Code Form of the Covered Software,
-except that You may alter any license notices to the extent required to remedy
-known factual inaccuracies.
-
-      3.5. Application of Additional Terms
-
-You may choose to offer, and to charge a fee for, warranty, support, indemnity
-or liability obligations to one or more recipients of Covered Software. However,
-You may do so only on Your own behalf, and not on behalf of any Contributor.
-You must make it absolutely clear that any such warranty, support, indemnity,
-or liability obligation is offered by You alone, and You hereby agree to indemnify
-every Contributor for any liability incurred by such Contributor as a result
-of warranty, support, indemnity or liability terms You offer. You may include
-additional disclaimers of warranty and limitations of liability specific to
-any jurisdiction.
-
-   4. Inability to Comply Due to Statute or Regulation
-
-If it is impossible for You to comply with any of the terms of this License
-with respect to some or all of the Covered Software due to statute, judicial
-order, or regulation then You must: (a) comply with the terms of this License
-to the maximum extent possible; and (b) describe the limitations and the code
-they affect. Such description must be placed in a text file included with
-all distributions of the Covered Software under this License. Except to the
-extent prohibited by statute or regulation, such description must be sufficiently
-detailed for a recipient of ordinary skill to be able to understand it.
-
-   5. Termination
-
-5.1. The rights granted under this License will terminate automatically if
-You fail to comply with any of its terms. However, if You become compliant,
-then the rights granted under this License from a particular Contributor are
-reinstated (a) provisionally, unless and until such Contributor explicitly
-and finally terminates Your grants, and (b) on an ongoing basis, if such Contributor
-fails to notify You of the non-compliance by some reasonable means prior to
-60 days after You have come back into compliance. Moreover, Your grants from
-a particular Contributor are reinstated on an ongoing basis if such Contributor
-notifies You of the non-compliance by some reasonable means, this is the first
-time You have received notice of non-compliance with this License from such
-Contributor, and You become compliant prior to 30 days after Your receipt
-of the notice.
-
-5.2. If You initiate litigation against any entity by asserting a patent infringement
-claim (excluding declaratory judgment actions, counter-claims, and cross-claims)
-alleging that a Contributor Version directly or indirectly infringes any patent,
-then the rights granted to You by any and all Contributors for the Covered
-Software under Section 2.1 of this License shall terminate.
-
-5.3. In the event of termination under Sections 5.1 or 5.2 above, all end
-user license agreements (excluding distributors and resellers) which have
-been validly granted by You or Your distributors under this License prior
-to termination shall survive termination.
-
-   6. Disclaimer of Warranty
-
-Covered Software is provided under this License on an "as is" basis, without
-warranty of any kind, either expressed, implied, or statutory, including,
-without limitation, warranties that the Covered Software is free of defects,
-merchantable, fit for a particular purpose or non-infringing. The entire risk
-as to the quality and performance of the Covered Software is with You. Should
-any Covered Software prove defective in any respect, You (not any Contributor)
-assume the cost of any necessary servicing, repair, or correction. This disclaimer
-of warranty constitutes an essential part of this License. No use of any Covered
-Software is authorized under this License except under this disclaimer.
-
-   7. Limitation of Liability
-
-Under no circumstances and under no legal theory, whether tort (including
-negligence), contract, or otherwise, shall any Contributor, or anyone who
-distributes Covered Software as permitted above, be liable to You for any
-direct, indirect, special, incidental, or consequential damages of any character
-including, without limitation, damages for lost profits, loss of goodwill,
-work stoppage, computer failure or malfunction, or any and all other commercial
-damages or losses, even if such party shall have been informed of the possibility
-of such damages. This limitation of liability shall not apply to liability
-for death or personal injury resulting from such party's negligence to the
-extent applicable law prohibits such limitation. Some jurisdictions do not
-allow the exclusion or limitation of incidental or consequential damages,
-so this exclusion and limitation may not apply to You.
-
-   8. Litigation
-
-Any litigation relating to this License may be brought only in the courts
-of a jurisdiction where the defendant maintains its principal place of business
-and such litigation shall be governed by laws of that jurisdiction, without
-reference to its conflict-of-law provisions. Nothing in this Section shall
-prevent a party's ability to bring cross-claims or counter-claims.
-
-   9. Miscellaneous
-
-This License represents the complete agreement concerning the subject matter
-hereof. If any provision of this License is held to be unenforceable, such
-provision shall be reformed only to the extent necessary to make it enforceable.
-Any law or regulation which provides that the language of a contract shall
-be construed against the drafter shall not be used to construe this License
-against a Contributor.
-
-   10. Versions of the License
-
-      10.1. New Versions
-
-Mozilla Foundation is the license steward. Except as provided in Section 10.3,
-no one other than the license steward has the right to modify or publish new
-versions of this License. Each version will be given a distinguishing version
-number.
-
-      10.2. Effect of New Versions
-
-You may distribute the Covered Software under the terms of the version of
-the License under which You originally received the Covered Software, or under
-the terms of any subsequent version published by the license steward.
-
-      10.3. Modified Versions
-
-If you create software not governed by this License, and you want to create
-a new license for such software, you may create and use a modified version
-of this License if you rename the license and remove any references to the
-name of the license steward (except to note that such modified license differs
-from this License).
-
-10.4. Distributing Source Code Form that is Incompatible With Secondary Licenses
-
-If You choose to distribute Source Code Form that is Incompatible With Secondary
-Licenses under the terms of this version of the License, the notice described
-in Exhibit B of this License must be attached. Exhibit A - Source Code Form
-License Notice
-
-This Source Code Form is subject to the terms of the Mozilla Public License,
-v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain
-one at http://mozilla.org/MPL/2.0/.
-
-If it is not possible or desirable to put the notice in a particular file,
-then You may include the notice in a location (such as a LICENSE file in a
-relevant directory) where a recipient would be likely to look for such a notice.
-
-You may add additional accurate notices of copyright ownership.
-
-Exhibit B - "Incompatible With Secondary Licenses" Notice
-
-This Source Code Form is "Incompatible With Secondary Licenses", as defined
-by the Mozilla Public License, v. 2.0.
 ```
 
 ### Unicode License v3 (Unicode-3.0)

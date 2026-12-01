@@ -34,7 +34,7 @@ blocked_by = [
 review_by = 2027-02-01
 reason = """
 Marvin: the fix is rsa 0.10, and Arti's tor-llcrypto and tor-key-forge and
-its ssh-key fork still require rsa 0.9 in their latest releases (0.48.0 and
+its ssh-key fork still require rsa 0.9 in their latest releases (0.49.0 and
 0.6.7). The attack times RSA private-key decryption or signing; a Tor client holds
 no RSA private key and only verifies RSA signatures.
 """
@@ -56,26 +56,4 @@ The fix is crypto-bigint 0.7, which only elliptic-curve 0.14 and k256 0.14
 take, and alloy's latest releases still require k256 0.13. Only the
 specifier CLI compiles it, to sign its own deployment transactions on the
 operator's machine, where no remote party times the signing.
-"""
-
-[[accept]]
-id = "RUSTSEC-2026-0459"
-package = "libsqlite3-sys"
-versions = ["0.38.2"]
-lockfiles = ["Cargo.lock"]
-via = ["anon-rpc", "anon-rpc-bench", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-specifier", "anon-rpc-wire"]
-blocked_by = [
-  "tor-dirmgr requires rusqlite >=0.36.0, <0.41.0",
-]
-review_by = 2027-02-01
-reason = """
-The fix is libsqlite3-sys 0.39, which only rusqlite 0.41 takes, and Arti's
-tor-dirmgr still requires rusqlite below 0.41 in its latest release
-(0.48.0). The bug needs the process to open a database together with a
-crafted `-wal` file. anon-rpc opens two databases: Arti's directory cache,
-in a cache directory whose permissions Arti checks so that no other user
-can write it, and worker storage, in the app's local data directory.
-Neither sets write-ahead logging, so neither writes a `-wal`, and anyone
-who can plant one beside them can already replace the database itself.
-Workers reach storage only through its key-value calls.
 """
