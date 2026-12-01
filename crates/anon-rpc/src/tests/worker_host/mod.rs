@@ -201,6 +201,11 @@ async fn a_hostile_guest_fails_only_its_own_worker() {
         ),
         ("for (;;) {}", ErrorCode::Timeout, "without yielding"),
         (
+            "(function f() { Promise.resolve().then(f); })();",
+            ErrorCode::Timeout,
+            "without yielding",
+        ),
+        (
             "(function f() { return f(); })();",
             ErrorCode::InternalError,
             "RangeError",
@@ -235,4 +240,24 @@ async fn a_hostile_guest_fails_only_its_own_worker() {
         assert!(error.to_string().contains(reason), "{error}");
     }
     assert_eq!(ask(&healthy.worker, &server.url("/")).await, "alive");
+}
+
+#[tokio::test]
+async fn closing_a_worker_ends_a_guest_that_keeps_queueing_jobs() {
+    let guest = guest(
+        "anonRpcWorker.signalReady();\nconsole.log('flooding');\n(function f() { Promise.resolve().then(f); })();",
+    );
+    promptly(guest.worker.ready()).await.unwrap();
+    assert_eq!(next_log(&guest.worker).await, "flooding");
+    let held = guest.worker.liveness();
+    guest.worker.close();
+    drop(guest.worker);
+    // The guest's deadline is 5 seconds, so only the close can end it sooner.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while held() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the guest outlived its worker");
 }

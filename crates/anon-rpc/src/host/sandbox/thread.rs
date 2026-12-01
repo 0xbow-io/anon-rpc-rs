@@ -139,7 +139,6 @@ fn run(
         Err(e) => return shared.fail(internal(e)),
     };
     let sandbox = Sandbox {
-        runtime,
         context,
         clock,
         host: Rc::new(host),
@@ -159,7 +158,6 @@ fn run(
 }
 
 struct Sandbox {
-    runtime: Runtime,
     context: Context,
     clock: Rc<Clock>,
     host: Rc<Host>,
@@ -236,13 +234,14 @@ impl Sandbox {
                 }
                 continue;
             }
-            match self.runtime.execute_pending_job() {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(job) => {
-                    let message = job.0.with(|ctx| describe(&ctx, rquickjs::Error::Exception));
-                    self.uncaught(message);
-                }
+            let drained = self.context.with(|ctx| {
+                ctx.drain_jobs()
+                    .map_err(|job| job.into_value(&ctx).map_or_else(|e| e.to_string(), thrown))
+            });
+            match drained {
+                Ok(()) if self.host.ready.borrow().is_empty() => break,
+                Ok(()) => {}
+                Err(message) => self.uncaught(message),
             }
         }
         self.clock.deadline.set(None);
@@ -272,7 +271,11 @@ fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
     if !matches!(error, rquickjs::Error::Exception) {
         return error.to_string();
     }
-    let thrown = ctx.catch();
+    thrown(ctx.catch())
+}
+
+/// Describe a value the guest threw.
+fn thrown(thrown: rquickjs::Value<'_>) -> String {
     if let Some(object) = thrown.as_object() {
         let name: String = object.get("name").unwrap_or_else(|_| "Error".to_owned());
         let message: String = object.get("message").unwrap_or_default();
