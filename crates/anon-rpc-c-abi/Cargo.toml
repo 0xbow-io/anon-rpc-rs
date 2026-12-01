@@ -31,5 +31,5 @@ core-foundation-sys = { version = "0.8", features = ["mac_os_10_8_features"] }
 
 [dev-dependencies]
 anon-rpc = { path = "../anon-rpc", features = ["test-route"] }
-object = "0.40"
+object = "0.41"
 sha3 = "0.12"

@@ -14,8 +14,8 @@
     "react-native": "0.81.5"
   },
   "devDependencies": {
-    "@types/react": "~19.1.10",
-    "typescript": "~5.9.2"
+    "@types/react": "~19.1.17",
+    "typescript": "~5.9.3"
   },
   "overrides": {
     "@0xbow/anon-rpc-rs-harness-core": "file:../../../impl/harness-core",
@@ -36,9 +36,9 @@
     "postcss": "^8.5.31",
     "uuid": "^14.0.2",
     "js-yaml": "^4.1.0",
-    "glob@^13.0.0": "^14.0.6",
-    "minimatch@^9.0.0": "^11.0.5",
-    "minimatch@^10.2.2": "^11.0.5"
+    "glob@^13.0.0": "^15.0.0",
+    "minimatch@^9.0.0": "^11.0.10",
+    "minimatch@^10.2.2": "^11.0.10"
   },
   "version": "1.0.0",
   "trustedDependencies": [

@@ -52,8 +52,13 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "3.10.9",
-    "@types/node": "^22",
+    "@types/node": "^22.20.7",
     "typescript": "^7.0.2",
-    "viem": "^2.57.11"
+    "viem": "^2.58.8"
+  },
+  "overrides": {
+    "viem": {
+      "ws": "8.23.1"
+    }
   }
 }

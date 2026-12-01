@@ -54,21 +54,21 @@
     "@0xbow/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
   },
   "devDependencies": {
-    "@babel/core": "^8.0.9",
-    "@babel/preset-env": "^8.0.7",
+    "@babel/core": "^8.1.4",
+    "@babel/preset-env": "^8.1.4",
     "@babel/preset-typescript": "^8.0.7",
     "@types/jest": "^30.0.0",
     "@types/node": "^24",
-    "babel-jest": "^30.0.0",
-    "jest": "^30.0.0",
-    "react-native": "0.88.0",
+    "babel-jest": "^30.5.2",
+    "jest": "^30.5.2",
+    "react-native": "0.88.1",
     "typescript": "^7.0.2"
   },
   "overrides": {
     "@0xbow/anon-rpc-rs-harness-core": "file:../../impl/harness-core",
     "js-yaml": "^4.1.0",
-    "glob": "^14.0.6",
-    "minimatch": "^11.0.5"
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10"
   },
   "trustedDependencies": [
     "@parcel/watcher",

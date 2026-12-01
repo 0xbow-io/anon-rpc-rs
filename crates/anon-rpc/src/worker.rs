@@ -43,6 +43,19 @@ impl fmt::Debug for AnonRpcWorker {
     }
 }
 
+#[cfg(test)]
+impl AnonRpcWorker {
+    /// Whether a standalone worker's state is still held, as its sandbox
+    /// thread holds it until the thread ends.
+    pub(crate) fn liveness(&self) -> impl Fn() -> bool + use<> {
+        let shared = match &*self.handle {
+            Handle::Own(shared) => Arc::downgrade(shared),
+            _ => unreachable!("a pooled worker"),
+        };
+        move || shared.strong_count() > 0
+    }
+}
+
 enum Handle {
     /// A standalone worker.
     Own(Arc<Shared>),
