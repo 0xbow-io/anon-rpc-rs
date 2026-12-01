@@ -132,6 +132,50 @@ test("a rejected streaming upload cancels and releases the caller's stream", asy
   w.close();
 });
 
+test("calls cross to the offscreen document in the order the host made them (§8)", async () => {
+  const { w, port } = await offscreenWorker();
+  const calls = [
+    w.fetch("https://rpc.test/a", { method: "POST", body: new Blob(["{}"]) }),
+    w.fetch("https://rpc.test/b"),
+  ];
+  for (const call of calls) call.catch(() => {}); // closed below, unanswered
+  assert.equal((await port.next((m) => m.t === "fetch")).url, "https://rpc.test/a");
+  assert.equal((await port.next((m) => m.t === "fetch")).url, "https://rpc.test/b");
+  w.close();
+});
+
+test("a call aborted before its turn is never sent", async () => {
+  const { w, port } = await offscreenWorker();
+  const slow = new Request("https://rpc.test/slow", { method: "POST", body: "{}" });
+  Object.defineProperty(slow, "body", { value: undefined }); // read whole, as in Firefox
+  let read;
+  slow.arrayBuffer = () => new Promise((resolve) => (read = resolve));
+  const first = w.fetch(slow);
+  const ac = new AbortController();
+  const aborted = w.fetch("https://rpc.test/aborted", { signal: ac.signal });
+  const next = w.fetch("https://rpc.test/next");
+  for (const call of [first, next]) call.catch(() => {}); // closed below, unanswered
+  await tick();
+  ac.abort();
+  await assert.rejects(aborted, { name: "AbortError" });
+  read(new ArrayBuffer(2));
+  assert.equal((await port.next((m) => m.t === "fetch")).url, "https://rpc.test/slow");
+  assert.equal((await port.next((m) => m.t === "fetch")).url, "https://rpc.test/next");
+  assert.ok(!port.sent.some((m) => m.t === "fetch" || m.t === "abort"));
+  w.close();
+});
+
+test("a body stream locked before its call's turn fails that call, not the next", async () => {
+  const { w, port } = await offscreenWorker();
+  const body = new ReadableStream();
+  const locked = w.fetch("https://rpc.test/a", { method: "POST", body, duplex: "half" });
+  w.fetch("https://rpc.test/b").catch(() => {}); // closed below, unanswered
+  body.getReader(); // after fetch(), before the call's turn
+  await assert.rejects(locked, /locked before the worker took the call/);
+  assert.equal((await port.next((m) => m.t === "fetch")).url, "https://rpc.test/b");
+  w.close();
+});
+
 test("a streamed response removes its abort listener once the body is done", async () => {
   const { w, port } = await offscreenWorker();
   const ac = new AbortController();

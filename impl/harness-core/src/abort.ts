@@ -11,7 +11,9 @@ export { abortReason };
  * already been told to stop.
  */
 export function untilAborted<T>(value: Promise<T>, signal?: AbortSignal | null): Promise<T> {
-  if (!signal) return value;
+  // As many steps as with a signal, so calls that wait here for a worker go on
+  // in the order they were made (§8).
+  if (!signal) return value.then((v) => v);
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(abortReason(signal));
     signal.addEventListener("abort", onAbort);

@@ -7,7 +7,7 @@
 import type { WorkerInit, AnonFetch, AnonFetchResponse, LogEntry, PlainValue, RpcProvider } from "../spec-types.js";
 import { PortRpc, RpcError, type SerializedError } from "../protocol.js";
 import { registerKpsBridge } from "./kps-bridge-host.js";
-import { normalizeRequest, toResponse, type WireRequestInit } from "./request.js";
+import { IssueOrder, normalizeRequest, toResponse, type Place, type WireRequestInit } from "./request.js";
 import { openStorageBackend, privateOverlay, type StorageBackend } from "./idb-storage.js";
 import { READ_AHEAD_MAX } from "../worker/anon-rpc-worker-api.js";
 import { sharedBundle, sharedRead } from "./boot-cache.js";
@@ -76,6 +76,7 @@ export class AnonRpcWorker {
 
   // Calls awaiting acceptCall (§8: ordered, no drop, backpressured).
   #queue = new CallQueue<CallRecord>();
+  #order = new IssueOrder();
   // Log entries awaiting acceptLog (§13.1: ordered, bounded, lossy).
   #logs = new LogQueue<LogEntry>();
   // Set once the host has shown it is collecting logs, which is what stops
@@ -418,6 +419,13 @@ export class AnonRpcWorker {
 
   async #fetch(input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     if (this.#failed) throw this.#failure;
+    // The place is taken before the body is read. Only delivery waits for its
+    // turn, and a call that settles before then gives the place up.
+    const place = this.#order.take();
+    return this.#call(place, input, init).finally(place.done);
+  }
+
+  async #call(place: Place, input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     const { url, requestInit, transfer, signal: hostSignal } = await normalizeRequest(input, init);
     // Normalizing awaits, and the worker may have failed or been closed
     // meanwhile; a call queued after that would never be taken or rejected.
@@ -435,12 +443,13 @@ export class AnonRpcWorker {
         reject,
       };
       this.#calls.set(callId, rec);
+      let queued = false;
 
       if (hostSignal) {
         const onAbort = () => {
           // Not yet delivered: withdraw it from the queue so the worker never
           // sees a dead call. Already delivered: tell the worker to abort it.
-          if (!this.#queue.remove(rec)) this.#rpc?.emit("call-abort", { callId });
+          if (queued && !this.#queue.remove(rec)) this.#rpc?.emit("call-abort", { callId });
           if (this.#calls.delete(callId)) {
             reject(abortReason(hostSignal));
           }
@@ -453,7 +462,11 @@ export class AnonRpcWorker {
         hostSignal.addEventListener("abort", onAbort, { once: true });
         rec.cleanup = () => hostSignal.removeEventListener("abort", onAbort);
       }
-      this.#queue.push(rec);
+      void place.turn.then(() => {
+        queued = this.#calls.has(callId);
+        if (queued) this.#queue.push(rec);
+        place.done();
+      });
     });
   }
 

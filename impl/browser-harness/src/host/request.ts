@@ -123,6 +123,22 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   };
 }
 
+/** A call's place in line: its `turn` comes once every earlier place is `done`. */
+export type Place = { turn: Promise<void>; done: () => void };
+
+/** Puts calls in line, so they reach the worker in the order the host made them (§8). */
+export class IssueOrder {
+  #last: Promise<void> = Promise.resolve();
+
+  take(): Place {
+    const turn = this.#last;
+    let done!: () => void;
+    const left = new Promise<void>((resolve) => (done = resolve));
+    this.#last = turn.then(() => left);
+    return { turn, done };
+  }
+}
+
 /** Header entries from any `HeadersInit`, converted as Headers converts them, unfiltered. */
 export function headersToList(h: HeadersInit | undefined): HeaderList {
   const out: HeaderList = [];

@@ -889,3 +889,20 @@ test("a body still open at callTimeoutMs errors with code timeout, and the worke
   assert.equal(workers[0].closed, false);
   assert.equal(await (await replacing.fetch("https://a.example/")).text(), "worker 0");
 });
+
+test("a replacing worker sends calls in the order they were made, with a signal or without (§8)", async () => {
+  const sent: string[] = [];
+  const worker: ReplaceableWorker = {
+    ready: Promise.resolve(),
+    fetch: async (input) => (sent.push(String(input)), new Response("ok")),
+    close: () => {},
+  };
+  const replacing = new ReplacingWorker({ start: () => worker });
+  const signal = new AbortController().signal;
+  const made = ["https://a.example/", "https://b.example/", "https://c.example/"];
+  await Promise.all(made.map((url, i) => replacing.fetch(url, i % 2 ? undefined : { signal })));
+  assert.deepEqual(sent, made);
+  sent.length = 0;
+  await Promise.all(made.map((url, i) => replacing.fetch(url, i % 2 ? undefined : { signal })));
+  assert.deepEqual(sent, made);
+});

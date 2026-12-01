@@ -19,7 +19,7 @@
 // specifier read, a bundle fetch and a keccak verification.
 
 import type { AnonFetch, LogEntry, RpcProvider, WorkerInit } from "@0xbow/anon-rpc-rs-browser-harness";
-import { markWorkerFailure, normalizeRequest, toResponse } from "@0xbow/anon-rpc-rs-browser-harness/request";
+import { IssueOrder, markWorkerFailure, normalizeRequest, toResponse, type Place } from "@0xbow/anon-rpc-rs-browser-harness/request";
 import { ensureOffscreenDocument } from "./offscreen.js";
 import { chromeApi, type RuntimePort } from "../chrome-types.js";
 import {
@@ -107,6 +107,7 @@ export class OffscreenWorker {
   #provider?: RpcProvider;
   #calls = new Map<number, Pending>();
   #nextCallId = 1;
+  #order = new IssueOrder();
   #readyResolve!: () => void;
   #readyReject!: (e: unknown) => void;
   #failed = false;
@@ -272,6 +273,13 @@ export class OffscreenWorker {
 
   async #fetch(input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     if (this.#failed) throw this.#failure;
+    // The place is taken before the body is read. Only sending waits for its
+    // turn, and a call that settles before then gives the place up.
+    const place = this.#order.take();
+    return this.#call(place, input, init).finally(place.done);
+  }
+
+  async #call(place: Place, input: RequestInfo | URL, init?: Parameters<AnonFetch>[1]): Promise<Response> {
     const { url, requestInit: wire = {}, signal } = await normalizeRequest(input, init);
     // Closed or failed while the body was read: a call registered now would
     // never be answered or rejected.
@@ -294,6 +302,7 @@ export class OffscreenWorker {
       }
       const pending: Pending = { resolve, reject };
       this.#calls.set(callId, pending);
+      let sent = false;
 
       if (signal) {
         const onAbort = () => {
@@ -301,7 +310,7 @@ export class OffscreenWorker {
           // fail locally regardless — an unresponsive worker must not keep the
           // caller blocked.
           const reason = abortReason(signal);
-          this.#send({ t: "abort", callId });
+          if (sent) this.#send({ t: "abort", callId });
           // After the headers, the abort lands on the bodies instead.
           this.#bodies.abort(callId, reason);
           if (this.#calls.delete(callId)) reject(reason);
@@ -310,18 +319,30 @@ export class OffscreenWorker {
         pending.cleanup = () => signal.removeEventListener("abort", onAbort);
       }
 
-      this.#send({
-        t: "fetch",
-        callId,
-        url,
-        request,
-        body: toB64(body),
-        ...(streamBody ? { bodyStream: true as const } : {}),
-        ...(forwarded ? { forwarded } : {}),
+      void place.turn.then(() => {
+        if (!this.#calls.has(callId)) return;
+        // Locked by the caller since fetch: it cannot be read for the worker.
+        if (streamBody?.locked) {
+          this.#calls.delete(callId);
+          pending.cleanup?.();
+          reject(new TypeError("the body stream was locked before the worker took the call"));
+          return;
+        }
+        sent = true;
+        this.#send({
+          t: "fetch",
+          callId,
+          url,
+          request,
+          body: toB64(body),
+          ...(streamBody ? { bodyStream: true as const } : {}),
+          ...(forwarded ? { forwarded } : {}),
+        });
+        // After the fetch message, so the offscreen side knows the call before
+        // its first pull arrives (port messages are delivered in order).
+        if (streamBody) this.#bodies.send("request", callId, streamBody);
+        place.done();
       });
-      // After the fetch message, so the offscreen side knows the call before
-      // its first pull arrives (port messages are delivered in order).
-      if (streamBody) this.#bodies.send("request", callId, streamBody);
     });
   }
 
