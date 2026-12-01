@@ -146,7 +146,8 @@ const cases: [string, () => Promise<string>][] = [
           });
           // What the facade hands the native module, and what the worker
           // host's ordered response fields become in a React Native Response.
-          const sent = JSON.stringify([...(new Headers(request) as unknown as Iterable<[string, string]>)]);
+          // The harness adds the empty user-agent (§9.1).
+          const sent = JSON.stringify([...(new Headers(request) as unknown as Iterable<[string, string]>), ["user-agent", ""]]);
           const received = JSON.stringify(await reply.json());
           if (received !== sent) throw new Error(`${name}: the worker received ${received}, not ${sent}`);
           const expected = JSON.stringify([...(new Headers(ordered) as unknown as Iterable<[string, string]>)]);

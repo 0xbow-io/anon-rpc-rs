@@ -117,7 +117,8 @@ let bundleFetchesForFirstWorker = -1;
 const server = createServer((req, res) => {
   const cors = {
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": "content-type",
+    // Firefox asks for the empty user-agent every call carries (§9.1).
+    "access-control-allow-headers": "content-type, user-agent",
     "access-control-allow-methods": "POST, GET, OPTIONS",
   };
   if (req.method === "OPTIONS") {
