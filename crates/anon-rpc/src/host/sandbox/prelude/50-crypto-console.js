@@ -8,6 +8,12 @@
   const cryptoObj = {
     getRandomValues(view) {
       if (!ArrayBuffer.isView(view)) throw new TypeError("getRandomValues: not a TypedArray");
+      // Web Crypto's limit, which is also the most hostRandom returns.
+      if (view.byteLength > 65536) {
+        const e = new Error("getRandomValues: more than 65536 bytes requested");
+        e.name = "QuotaExceededError";
+        throw e;
+      }
       const bytes = new Uint8Array(hostRandom(view.byteLength));
       new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(bytes);
       return view;
