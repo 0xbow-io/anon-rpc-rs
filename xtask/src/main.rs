@@ -4,8 +4,8 @@
 //! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
 //! check the lockfiles against the advisory databases (see `audit`).
 //!
-//! `cargo xtask audit message <event> <issue-url> <state> [<previous-state>]`:
-//! print the Slack message for a change to the tracking issue.
+//! `cargo xtask audit message <event> <issue-url> <state>`: print the Slack
+//! message for a change to the tracking issue.
 
 #![forbid(unsafe_code)]
 
@@ -47,15 +47,12 @@ fn main() -> ExitCode {
         ] => {
             return audit(Some(Path::new(report)), Some(Path::new(state)), true);
         }
-        ["audit", "message", event, issue, state] => return message(event, issue, state, None),
-        ["audit", "message", event, issue, state, previous] => {
-            return message(event, issue, state, Some(previous));
-        }
+        ["audit", "message", event, issue, state] => return message(event, issue, state),
         _ => {
             eprintln!(
                 "usage: cargo xtask generate [--check]\n       \
                  cargo xtask audit [--report <path> --state <path> [--pinned-actions]]\n       \
-                 cargo xtask audit message <event> <issue-url> <state> [<previous-state>]"
+                 cargo xtask audit message <event> <issue-url> <state>"
             );
             return ExitCode::FAILURE;
         }
@@ -84,16 +81,12 @@ fn audit(report: Option<&Path>, state: Option<&Path>, pinned_actions: bool) -> E
 }
 
 /// Prints the incoming-webhook payload for `event` on the issue at `issue`,
-/// from the state files `cargo xtask audit --state` writes.
-fn message(event: &str, issue: &str, state: &str, previous: Option<&str>) -> ExitCode {
-    let read = |path: &str| -> Result<serde_json::Value, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
-        serde_json::from_str(&text).map_err(|e| format!("parse {path}: {e}"))
-    };
-    let payload = read(state).and_then(|current| {
-        let previous = previous.map(read).transpose()?;
-        audit::message(event, issue, &current, previous.as_ref())
-    });
+/// from the state file `cargo xtask audit --state` writes.
+fn message(event: &str, issue: &str, state: &str) -> ExitCode {
+    let payload = fs::read_to_string(state)
+        .map_err(|e| format!("read {state}: {e}"))
+        .and_then(|text| serde_json::from_str(&text).map_err(|e| format!("parse {state}: {e}")))
+        .and_then(|current| audit::message(event, issue, &current));
     match payload {
         Ok(payload) => {
             println!("{payload}");

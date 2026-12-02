@@ -81,9 +81,7 @@ jobs:
       # when the findings do. zizmor's findings follow the report, and a
       # digest of them extends its first line. The issue's title and a
       # "severity: <level>" label carry the higher of the report's severity
-      # and zizmor's, which its exit status 12 to 14 gives. The report ends
-      # with the audit's state, so the next change's Slack message can mark
-      # what is new and what was resolved.
+      # and zizmor's, which its exit status 12 to 14 gives.
       - name: Update the tracking issue
         id: issue
         env:
@@ -113,8 +111,7 @@ jobs:
           jq -c --arg actions "$actions_severity" \
             '.actions = (if $actions == "none" then null else $actions end)' \
             "$RUNNER_TEMP/state.json" > "$state"
-          printf '\nFrom [this run](%s) on %s.\n\n<!-- dependency-audit-state: %s -->\n' \
-            "$RUN" "$GITHUB_SHA" "$(cat "$state")" >> "$report"
+          printf '\nFrom [this run](%s) on %s.\n' "$RUN" "$GITHUB_SHA" >> "$report"
           label=dependency-audit
           gh label create "$label" --force --color B60205 \
             --description "An advisory from the dependency audit needs action"
@@ -139,27 +136,17 @@ jobs:
           # Actions bot opened count.
           issue=$(gh issue list --label "$label" --author 'github-actions[bot]' --state open \
             --limit 1 --json number --jq '.[0].number // empty')
-          previous="$RUNNER_TEMP/previous.json"
           if [ -n "$issue" ]; then
             # A body edited in the browser comes back with CRLF line endings,
-            # which would fail the first-line comparison and hide the state.
+            # which would fail the first-line comparison.
             gh issue view "$issue" --json body --jq .body > "$RUNNER_TEMP/previous.md"
             sed -i 's/\r$//' "$RUNNER_TEMP/previous.md"
-            sed -n 's/^<!-- dependency-audit-state: \(.*\) -->$/\1/p' "$RUNNER_TEMP/previous.md" |
-              head -n 1 > "$previous"
-            # Someone may have edited the body, so unreadable state counts
-            # as none.
-            jq -se 'length == 1' "$previous" > /dev/null 2>&1 || : > "$previous"
           fi
           # Prints the Slack message for the change, which the notify job
           # posts.
           notify() {
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$2"
-            if [ -s "$previous" ]; then
-              payload=$(cargo xtask audit message "$1" "$url" "$state" "$previous")
-            else
-              payload=$(cargo xtask audit message "$1" "$url" "$state")
-            fi
+            payload=$(cargo xtask audit message "$1" "$url" "$state")
             echo "payload=$payload" >> "$GITHUB_OUTPUT"
           }
           if [ "$CODE" = 0 ] && [ "$ACTIONS" = 0 ]; then
