@@ -1,8 +1,4 @@
-//! The Slack message for a change to the tracking issue. The issue keeps the
-//! audit's state, so each message can mark what is new since the last one
-//! and what was resolved.
-
-use std::collections::BTreeSet;
+//! The Slack message for a change to the tracking issue.
 
 use serde_json::{Value, json};
 
@@ -62,13 +58,8 @@ pub fn state(audit: &Audit) -> Value {
 }
 
 /// The incoming-webhook payload for `event` (opened, changed or closed) on
-/// the issue at `issue`, given the state now and the state the issue held.
-pub fn message(
-    event: &str,
-    issue: &str,
-    current: &Value,
-    previous: Option<&Value>,
-) -> Result<Value, String> {
+/// the issue at `issue`, given what needs action now.
+pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, String> {
     let parts: Vec<&str> = issue.trim_end_matches('/').rsplit('/').collect();
     let [number, "issues", repository, ..] = parts[..] else {
         return Err(format!("not an issue URL: {issue}"));
@@ -90,13 +81,7 @@ pub fn message(
 
     let (headline, fallback) = match event {
         "opened" | "changed" => {
-            let mut level = severity.map(|s| format!(" · {s}")).unwrap_or_default();
-            let was = previous.and_then(overall);
-            if event == "changed"
-                && let Some(was) = was.filter(|was| Some(*was) != severity)
-            {
-                level.push_str(&format!(" (was {was})"));
-            }
+            let level = severity.map(|s| format!(" · {s}")).unwrap_or_default();
             let changed = if event == "changed" {
                 "findings changed · "
             } else {
@@ -114,14 +99,8 @@ pub fn message(
         _ => return Err(format!("unknown event {event}")),
     };
 
-    let before: BTreeSet<String> = previous
-        .map(|p| list(p, "findings").iter().map(key).collect())
-        .unwrap_or_default();
-    let after: BTreeSet<String> = findings.iter().map(key).collect();
-    let fresh = |f: &Value| previous.is_some() && !before.contains(&key(f));
-
     let mut ordered: Vec<&Value> = findings.iter().collect();
-    ordered.sort_by_key(|f| (!fresh(f), rank(f["severity"].as_str())));
+    ordered.sort_by_key(|f| rank(f["severity"].as_str()));
     let mut lines: Vec<String> = ordered
         .into_iter()
         .map(|f| {
@@ -139,9 +118,6 @@ pub fn message(
             if let Some(note) = f["note"].as_str() {
                 line.push_str(&format!(" · {}", escape(note)));
             }
-            if fresh(f) {
-                line.push_str(" · *new*");
-            }
             line
         })
         .collect();
@@ -152,27 +128,8 @@ pub fn message(
             text(&s["package"])
         )
     }));
-    let had_actions = previous.and_then(|p| p["actions"].as_str()).is_some();
     if let Some(level) = actions {
-        let new = if previous.is_some() && !had_actions {
-            " · *new*"
-        } else {
-            ""
-        };
-        lines.push(format!("Pinned actions · {level}{new}"));
-    }
-    for f in previous.map(|p| list(p, "findings")).unwrap_or_default() {
-        if !after.contains(&key(&f)) {
-            lines.push(format!(
-                "~{} · {} {}~ · resolved",
-                text(&f["id"]),
-                text(&f["package"]),
-                text(&f["version"])
-            ));
-        }
-    }
-    if had_actions && actions.is_none() {
-        lines.push("~Pinned actions~ · resolved".to_owned());
+        lines.push(format!("Pinned actions · {level}"));
     }
     if lines.len() > LINES {
         let more = lines.len() - (LINES - 1);
@@ -205,9 +162,8 @@ fn list(state: &Value, field: &str) -> Vec<Value> {
     state[field].as_array().cloned().unwrap_or_default()
 }
 
-/// The most severe of the advisories and the pinned actions. The previous
-/// state comes from the issue body, so anything but a known level is
-/// ignored.
+/// The most severe of the advisories and the pinned actions; anything but a
+/// known level is ignored.
 fn overall(state: &Value) -> Option<&str> {
     [state["severity"].as_str(), state["actions"].as_str()]
         .into_iter()
@@ -221,13 +177,6 @@ fn rank(level: Option<&str>) -> usize {
         .iter()
         .position(|s| Some(*s) == level)
         .unwrap_or(SEVERITIES.len())
-}
-
-/// One advisory against one locked package.
-fn key(finding: &Value) -> String {
-    ["lockfile", "package", "version", "id"]
-        .map(|field| finding[field].as_str().unwrap_or_default())
-        .join(" ")
 }
 
 fn text(value: &Value) -> String {
@@ -281,7 +230,7 @@ mod tests {
             "stale": [],
             "actions": null,
         });
-        let payload = message("opened", ISSUE, &current, None).unwrap();
+        let payload = message("opened", ISSUE, &current).unwrap();
         assert_eq!(payload["attachments"][0]["color"], "#D93F0B");
         assert_eq!(
             payload["attachments"][0]["fallback"],
@@ -298,60 +247,59 @@ mod tests {
     }
 
     #[test]
-    fn marks_what_changed() {
-        let previous = json!({
-            "severity": "high",
-            "findings": [
-                finding("RUSTSEC-2026-0001", "tokio", "high", Some("1.0.3")),
-                finding("RUSTSEC-2026-0002", "url", "moderate", None),
-            ],
-            "stale": [],
-            "actions": null,
-        });
-        let current = json!({
-            "severity": "critical",
-            "findings": [
-                finding("RUSTSEC-2026-0001", "tokio", "high", Some("1.0.3")),
-                finding("RUSTSEC-2026-0003", "ring", "critical", Some("1.0.1")),
-            ],
-            "stale": [],
-            "actions": "low",
-        });
-        let payload = message("changed", ISSUE, &current, Some(&previous)).unwrap();
-        assert_eq!(payload["attachments"][0]["color"], "#B60205");
-        let lines = body(&payload);
-        assert!(
-            lines[0]
-                .ends_with("· findings changed · 2 advisories need action · critical (was high)")
-        );
-        assert!(lines[1].contains("RUSTSEC-2026-0003") && lines[1].ends_with("· *new*"));
-        assert!(lines[2].contains("RUSTSEC-2026-0001") && !lines[2].contains("new"));
-        assert_eq!(lines[3], "Pinned actions · low · *new*");
-        assert_eq!(lines[4], "~RUSTSEC-2026-0002 · url 1.0.0~ · resolved");
-
-        let edited =
-            json!({"severity": "<!channel>", "findings": [], "stale": [], "actions": null});
-        let payload = message("changed", ISSUE, &current, Some(&edited)).unwrap();
-        assert!(!body(&payload)[0].contains("channel"));
-    }
-
-    #[test]
     fn clears_and_collapses() {
-        let previous = json!({
+        let cleared = json!({"severity": null, "findings": [], "stale": [], "actions": null});
+        let payload = message("closed", ISSUE, &cleared).unwrap();
+        assert_eq!(payload["attachments"][0]["color"], "#2DA44E");
+        assert_eq!(
+            body(&payload),
+            [
+                "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · clear, no advisory needs action"
+            ]
+        );
+        let many = json!({
             "severity": "low",
             "findings": (0..8)
                 .map(|n| finding(&format!("RUSTSEC-2026-{n:04}"), "a", "low", None))
                 .collect::<Vec<_>>(),
             "stale": [],
+            "actions": "low",
+        });
+        let payload = message("changed", ISSUE, &many).unwrap();
+        let lines = body(&payload);
+        assert!(lines[0].ends_with("· findings changed · 8 advisories need action · low"));
+        assert_eq!(lines.len(), 7);
+        assert_eq!(lines[6], format!("<{ISSUE}|+4 more in the issue>"));
+        assert!(message("closed", "https://github.com/x", &cleared).is_err());
+    }
+
+    #[test]
+    fn escapes_slack_markup() {
+        let mut marked = finding(
+            "RUSTSEC-2026-0001",
+            "a<!channel>&b",
+            "high",
+            Some("<2.0.0>"),
+        );
+        marked["note"] = json!("<@U123> & co");
+        let current = json!({
+            "severity": "high",
+            "findings": [marked],
+            "stale": [{"id": "<!here>", "package": "c&d"}],
             "actions": null,
         });
-        let current = json!({"severity": null, "findings": [], "stale": [], "actions": null});
-        let payload = message("closed", ISSUE, &current, Some(&previous)).unwrap();
-        assert_eq!(payload["attachments"][0]["color"], "#2DA44E");
+        let payload = message("changed", ISSUE, &current).unwrap();
         let lines = body(&payload);
-        assert!(lines[0].ends_with("· clear, no advisory needs action"));
-        assert_eq!(lines.len(), 7);
-        assert_eq!(lines[6], format!("<{ISSUE}|+3 more in the issue>"));
-        assert!(message("closed", "https://github.com/x", &current, None).is_err());
+        assert_eq!(
+            lines[1],
+            "<https://rustsec.org/advisories/RUSTSEC-2026-0001.html|RUSTSEC-2026-0001> · \
+             a&lt;!channel&gt;&amp;b 1.0.0 → &lt;2.0.0&gt; · high · &lt;@U123&gt; &amp; co"
+        );
+        assert_eq!(lines[2], "&lt;!here&gt; · c&amp;d · stale acceptance");
+
+        let unknown =
+            json!({"severity": "<!channel>", "findings": [], "stale": [], "actions": null});
+        let payload = message("changed", ISSUE, &unknown).unwrap();
+        assert!(!body(&payload)[0].contains("channel"));
     }
 }
