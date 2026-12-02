@@ -8,6 +8,30 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-beta.3 (2026-12-01)
+
+### Every native package
+
+- **Security: Tor runs on Arti 2.9.0** (arti-client 0.49.0). It drops the
+  `bastet` directory authority, which the Tor Project removed over a
+  possible network compromise, adds `sekhmet` in its place, and fixes a
+  panic on a consensus's validity times (TROVE-2026-073). Beta.2 ran Arti
+  2.7.0, which trusts `bastet`.
+- **Fixed: a worker's `crypto.getRandomValues` refuses more than 65,536
+  bytes** with `QuotaExceededError`, as Web Crypto does. It filled the
+  first 65,536 and returned the rest of the buffer as it was, with no
+  error.
+
+### Rust
+
+- **Removed: the patched `saturating-time`.** Arti uses saturating-time
+  0.6.0, whose search for the earliest time ends on Windows. A dependent
+  removes its `saturating-time` entry from `[patch.crates-io]` and keeps
+  the `arti-client` one.
+- **Changed: rquickjs 0.15 and Alloy 2.7.** The sandbox drains its job
+  queue in one step, and the interrupt handler ends a guest that keeps
+  queueing jobs past its deadline.
+
 ## 0.4.0-beta.2 (2026-11-02)
 
 ### Every native package

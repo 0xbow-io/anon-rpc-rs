@@ -34,3 +34,13 @@ This repository carries patched copies of the following third-party packages. Ea
 **Files touched.** `dist/stun-rewrite.js` and its declarations (added), `dist/demux.js`, `dist/demux.d.ts`, `dist/listener.js`, `dist/listener.d.ts`, `package.json`; `test/stun-rewrite.test.mjs` and `test/demux.test.mjs` (added). Each change is marked "anon-rpc-rs patch".
 
 **Removal.** Delete the directory, this entry, its entry in the `workspaces` list of the `impl/package.json` file and the negation in `.gitignore`, and depend on `@kpstreams/server` from npm again, after a release reports each client's real address in binding responses and loads QUIC only when used.
+
+## @expo/cli 54.0.28
+
+`packages/react-native/example-legacy/patches/` holds a Bun patch to `@expo/cli` 54.0.28 from npm (integrity `sha512-lql0oETgps4OZaewYb11jYvTu7K30CyVZqggPUMRX4sQU7nrnFdOnDgpWIj2TWnZBWgau5MftjwANVgSjJHjrg==`), which the legacy example's `patchedDependencies` applies at install. The example is unpublished, and nothing published depends on this package.
+
+**Purpose.** `@expo/cli` 54 requires tar 7, whose synchronous stream extraction never completes after an entry fails ([GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm)). Only tar 8 has the fix, and tar 8 replaces the stream that `extract()` returned with a promise. The example overrides tar to 8, and the patch passes the archive to `extract()` as its input.
+
+**Files touched.** `build/src/utils/npm.js` (`extractNpmTarballAsync`, marked "anon-rpc-rs patch").
+
+**Removal.** Delete the patch, its `patchedDependencies` entry, the `tar` override and this entry when the legacy example's `@expo/cli` no longer requires tar 7, or when a tar 7 release fixes the advisory.

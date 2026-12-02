@@ -5,6 +5,17 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## 0.4.0-beta.3 (2026-12-01)
+
+- **Fixed: calls through Nym's worker 0.1.3 carry their request headers.**
+  The Nym specifier pins a bundle that drops them, so an endpoint that
+  requires `Content-Type` answered 415.
+- **Fixed: calls reach the worker in the order the host made them** (spec
+  §8). A call with no body overtook an earlier one whose body was still
+  being read, and in a `ReplacingWorker`, a call without a signal overtook
+  an earlier one with a signal. Only delivery waits: an abort, a failure
+  or an invalid request settles a call at once.
+
 ## 0.4.0-beta.2 (2026-11-02)
 
 - **Changed: `callTimeoutMs` runs to the end of the response body** (spec

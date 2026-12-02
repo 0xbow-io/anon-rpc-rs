@@ -12,15 +12,15 @@ The crate installs from the git tag of a release of this repository. The reposit
 git-fetch-with-cli = true
 ```
 
-Cargo ignores a dependency's `[patch]` section, so add this repository's patched `arti-client`, from the same tag, to the `[patch.crates-io]` section of your `Cargo.toml` file (see [Obsolete Tor software](#obsolete-tor-software) and [Windows](#windows)):
+Cargo ignores a dependency's `[patch]` section, so add this repository's patched `arti-client`, from the same tag, to the `[patch.crates-io]` section of your `Cargo.toml` file (see [Obsolete Tor software](#obsolete-tor-software)):
 
 ```toml
 # Cargo.toml
 [dependencies]
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.2" }
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.3" }
 
 [patch.crates-io]
-arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.2" }
+arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.3" }
 ```
 
 ## Quick start
@@ -221,10 +221,6 @@ opt-level = 1
 When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update, and so does every Tor worker your process starts later, whatever its directories. Your process keeps running.
 
 That guarantee comes from a patched arti-client that this repository builds against. Without the `[patch.crates-io]` entry that [Install](#install) shows, a dependent links unpatched upstream arti-client 0.49.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)).
-
-## Windows
-
-With the `tor` feature, v0.4.0-beta.2 and earlier also need the repository's patched `saturating-time`, from the same tag, in `[patch.crates-io]`. Their Arti release uses saturating-time 0.5.0, which loops forever on Windows, where `SystemTime` counts 100 ns intervals, so a Tor worker never becomes ready.
 
 ## iOS
 

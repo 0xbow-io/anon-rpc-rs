@@ -48,12 +48,12 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | amplify_derive | 4.0.1 | Apache-2.0 |
 | amplify_num | 0.5.4 | Apache-2.0 |
 | amplify_syn | 2.0.1 | Apache-2.0 |
-| anon-rpc | 0.4.0-beta.2 | MIT |
-| anon-rpc-c-abi | 0.4.0-beta.2 | MIT |
-| anon-rpc-catalog | 0.4.0-beta.2 | MIT |
-| anon-rpc-node | 0.4.0-beta.2 | MIT |
-| anon-rpc-specifier | 0.4.0-beta.2 | MIT |
-| anon-rpc-wire | 0.4.0-beta.2 | MIT |
+| anon-rpc | 0.4.0-beta.3 | MIT |
+| anon-rpc-c-abi | 0.4.0-beta.3 | MIT |
+| anon-rpc-catalog | 0.4.0-beta.3 | MIT |
+| anon-rpc-node | 0.4.0-beta.3 | MIT |
+| anon-rpc-specifier | 0.4.0-beta.3 | MIT |
+| anon-rpc-wire | 0.4.0-beta.3 | MIT |
 | anstream | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle | 1.0.14 | MIT OR Apache-2.0 |
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
@@ -214,7 +214,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | hmac | 0.12.1 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
 | hostname-validator | 1.1.1 | MIT |
-| http | 1.5.0 | MIT OR Apache-2.0 |
+| http | 1.6.0 | MIT OR Apache-2.0 |
 | http-body | 1.1.0 | MIT |
 | http-body-util | 0.1.5 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
@@ -2118,7 +2118,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: alloy 2.7.0, alloy-consensus 2.7.0, alloy-consensus-any 2.7.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.4, alloy-eip7928 0.4.13, alloy-eip8141 0.2.0, alloy-eips 2.7.0, alloy-json-rpc 2.7.0, alloy-network 2.7.0, alloy-network-primitives 2.7.0, alloy-primitives 1.7.3, alloy-provider 2.7.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.7.0, alloy-rpc-types 2.7.0, alloy-rpc-types-any 2.7.0, alloy-rpc-types-eth 2.7.0, alloy-serde 2.7.0, alloy-signer 2.7.0, alloy-signer-local 2.7.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.7.0, alloy-transport-http 2.7.0, alloy-tx-macros 2.7.0, anon-rpc-c-abi 0.4.0-beta.2, anon-rpc-catalog 0.4.0-beta.2, anon-rpc-node 0.4.0-beta.2, anon-rpc-specifier 0.4.0-beta.2, anon-rpc-wire 0.4.0-beta.2, arti-client 0.49.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.2, cookie-factory 0.3.3, derive-deftly-macros 1.14.0, fs-mistrust 0.16.2, fslock-guard 0.9.2, libm 0.2.16, napi 3.16.3, napi-derive 3.7.2, napi-derive-backend 8.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.2, retry-error 0.14.2, rquickjs-core 0.15.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.2, saturating-time 0.6.0, slotmap-careful 0.9.2, syn-solidity 1.7.3, tor-async-utils 0.49.0, tor-basic-utils 0.49.0, tor-bytes 0.49.0, tor-cell 0.49.0, tor-cert 0.49.0, tor-chanmgr 0.49.0, tor-checkable 0.49.0, tor-circmgr 0.49.0, tor-config 0.49.0, tor-config-path 0.49.0, tor-consdiff 0.49.0, tor-dirclient 0.49.0, tor-dircommon 0.49.0, tor-dirmgr 0.49.0, tor-error 0.49.0, tor-general-addr 0.49.0, tor-guardmgr 0.49.0, tor-hsclient 0.49.0, tor-hscrypto 0.49.0, tor-key-forge 0.49.0, tor-keymgr 0.49.0, tor-linkspec 0.49.0, tor-llcrypto 0.49.0, tor-log-ratelim 0.49.0, tor-memquota 0.49.0, tor-memquota-cost 0.49.0, tor-netdir 0.49.0, tor-netdoc 0.49.0, tor-persist 0.49.0, tor-proto 0.49.0, tor-protover 0.49.0, tor-relay-selection 0.49.0, tor-rtcompat 0.49.0, tor-socksproto 0.49.0, tor-units 0.49.0, void 1.0.2, web-time-compat 0.3.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
+Used by: alloy 2.7.0, alloy-consensus 2.7.0, alloy-consensus-any 2.7.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.4, alloy-eip7928 0.4.13, alloy-eip8141 0.2.0, alloy-eips 2.7.0, alloy-json-rpc 2.7.0, alloy-network 2.7.0, alloy-network-primitives 2.7.0, alloy-primitives 1.7.3, alloy-provider 2.7.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.7.0, alloy-rpc-types 2.7.0, alloy-rpc-types-any 2.7.0, alloy-rpc-types-eth 2.7.0, alloy-serde 2.7.0, alloy-signer 2.7.0, alloy-signer-local 2.7.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.7.0, alloy-transport-http 2.7.0, alloy-tx-macros 2.7.0, anon-rpc-c-abi 0.4.0-beta.3, anon-rpc-catalog 0.4.0-beta.3, anon-rpc-node 0.4.0-beta.3, anon-rpc-specifier 0.4.0-beta.3, anon-rpc-wire 0.4.0-beta.3, arti-client 0.49.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.2, cookie-factory 0.3.3, derive-deftly-macros 1.14.0, fs-mistrust 0.16.2, fslock-guard 0.9.2, libm 0.2.16, napi 3.16.3, napi-derive 3.7.2, napi-derive-backend 8.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.2, retry-error 0.14.2, rquickjs-core 0.15.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.2, saturating-time 0.6.0, slotmap-careful 0.9.2, syn-solidity 1.7.3, tor-async-utils 0.49.0, tor-basic-utils 0.49.0, tor-bytes 0.49.0, tor-cell 0.49.0, tor-cert 0.49.0, tor-chanmgr 0.49.0, tor-checkable 0.49.0, tor-circmgr 0.49.0, tor-config 0.49.0, tor-config-path 0.49.0, tor-consdiff 0.49.0, tor-dirclient 0.49.0, tor-dircommon 0.49.0, tor-dirmgr 0.49.0, tor-error 0.49.0, tor-general-addr 0.49.0, tor-guardmgr 0.49.0, tor-hsclient 0.49.0, tor-hscrypto 0.49.0, tor-key-forge 0.49.0, tor-keymgr 0.49.0, tor-linkspec 0.49.0, tor-llcrypto 0.49.0, tor-log-ratelim 0.49.0, tor-memquota 0.49.0, tor-memquota-cost 0.49.0, tor-netdir 0.49.0, tor-netdoc 0.49.0, tor-persist 0.49.0, tor-proto 0.49.0, tor-protover 0.49.0, tor-relay-selection 0.49.0, tor-rtcompat 0.49.0, tor-socksproto 0.49.0, tor-units 0.49.0, void 1.0.2, web-time-compat 0.3.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
 
 ```text
 MIT License
@@ -2171,7 +2171,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc 0.4.0-beta.2.
+Used by: anon-rpc 0.4.0-beta.3.
 
 ```text
 MIT License
@@ -4876,7 +4876,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: http 1.5.0.
+Used by: http 1.6.0.
 
 ```text
 Copyright (c) 2017 http-rs authors

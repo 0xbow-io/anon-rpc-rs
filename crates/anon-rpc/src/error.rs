@@ -166,9 +166,10 @@ impl Error {
     /// Whether the failure's `torKind` detail says the circuit's exit did not
     /// open the stream. A failed fetch's exit-failure kind comes from that
     /// attempt's stream failing to open, before any request byte was sent on
-    /// it. Nothing reached the destination, and a new
-    /// `anonOptions.isolationKey` gets a new circuit, where the request may
-    /// succeed. A destination that refused the connection is not one.
+    /// it. A redirect followed before that attempt did reach its
+    /// destination. A new `anonOptions.isolationKey` gets a new circuit,
+    /// where the request may succeed. A destination that refused the
+    /// connection is not one.
     pub fn is_tor_exit_failure(&self) -> bool {
         self.details.iter().any(|(name, value)| {
             name == "torKind"

@@ -7,6 +7,6 @@ const torExitFailureKinds = <String>{'RemoteNetworkTimeout', 'RemoteNetworkFaile
 
 /// A test for a Tor exit failure.
 extension TorExitFailure on AnonRpcException {
-  /// Whether the failure's `torKind` detail (§8) says the circuit's exit did not open the stream. A failed fetch's exit-failure kind comes from that attempt's stream failing to open, before any request byte was sent on it. Nothing reached the destination, and a new `anonOptions.isolationKey` gets a new circuit, where the request may succeed. A destination that refused the connection is not one.
+  /// Whether the failure's `torKind` detail (§8) says the circuit's exit did not open the stream. A failed fetch's exit-failure kind comes from that attempt's stream failing to open, before any request byte was sent on it. A redirect followed before that attempt did reach its destination. A new `anonOptions.isolationKey` gets a new circuit, where the request may succeed. A destination that refused the connection is not one.
   bool get isTorExitFailure => torExitFailureKinds.contains(details['torKind']);
 }

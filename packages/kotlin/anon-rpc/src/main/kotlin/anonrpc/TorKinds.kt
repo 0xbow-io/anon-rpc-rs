@@ -5,6 +5,6 @@ package anonrpc
 /** The `torKind` values of a Tor exit failure: Arti's `ErrorKind` names. */
 val TOR_EXIT_FAILURE_KINDS: Set<String> = setOf("RemoteNetworkTimeout", "RemoteNetworkFailed", "RemoteStreamError", "RemoteStreamClosed", "RemoteStreamReset", "ExitTimeout", "ExitPolicyRejected", "RemoteHostNotFound", "RemoteHostResolutionFailed", "CircuitCollapse", "CircuitRefused", "TorNetworkTimeout", "RelayTooBusy")
 
-/** Whether the failure's `torKind` detail (§8) says the circuit's exit did not open the stream. A failed fetch's exit-failure kind comes from that attempt's stream failing to open, before any request byte was sent on it. Nothing reached the destination, and a new `anonOptions.isolationKey` gets a new circuit, where the request may succeed. A destination that refused the connection is not one. */
+/** Whether the failure's `torKind` detail (§8) says the circuit's exit did not open the stream. A failed fetch's exit-failure kind comes from that attempt's stream failing to open, before any request byte was sent on it. A redirect followed before that attempt did reach its destination. A new `anonOptions.isolationKey` gets a new circuit, where the request may succeed. A destination that refused the connection is not one. */
 val AnonRpcException.isTorExitFailure: Boolean
     get() = (details["torKind"] as? AnonRpcValue.Text)?.value in TOR_EXIT_FAILURE_KINDS

@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { applyRequestQuirks, headersWithFields, workerQuirks } from "../src/host/worker-quirks.js";
 import type { HeaderList } from "../src/spec-types.js";
 
-const NYM_0_1_0 = "0xf13a448a8721b9d0b20da3d5b80ffe00bf4c5bb3aae812a38d3d1e3bc81fceb8";
+const NYM_0_1_3 = "0xa1a1eb87e3afdc86f98224b89b9a3854a25d1f6e39bf662132bf9db62bedc3d7";
 
 test("quirks apply to the listed bundle hash only, in any case", () => {
-  assert.deepEqual(workerQuirks(NYM_0_1_0), { headerFields: true });
-  assert.deepEqual(workerQuirks(NYM_0_1_0.toUpperCase().replace("0X", "0x")), { headerFields: true });
-  assert.deepEqual(workerQuirks(`0x${"ab".repeat(32)}`), {});
-  assert.ok(Object.isFrozen(workerQuirks(NYM_0_1_0)));
+  assert.deepEqual(workerQuirks(NYM_0_1_3), { headerFields: true });
+  assert.deepEqual(workerQuirks(NYM_0_1_3.toUpperCase().replace("0X", "0x")), { headerFields: true });
+  // Nym 0.1.0, which its specifier no longer pins.
+  assert.deepEqual(workerQuirks("0xf13a448a8721b9d0b20da3d5b80ffe00bf4c5bb3aae812a38d3d1e3bc81fceb8"), {});
+  assert.ok(Object.isFrozen(workerQuirks(NYM_0_1_3)));
   assert.ok(Object.isFrozen(workerQuirks("")));
 });
 

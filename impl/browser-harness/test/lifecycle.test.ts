@@ -463,6 +463,66 @@ test("a fetch still normalizing its request when the worker closes settles with 
   }
 });
 
+test("calls reach the worker in the order the host made them, whatever their bodies take to read (§8)", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const invalid = worker.fetch("not a url");
+      const calls = [
+        worker.fetch("https://rpc.example/a", { method: "POST", body: new Blob(["{}"]) }),
+        worker.fetch("https://rpc.example/b"),
+        worker.fetch("https://rpc.example/c", { method: "POST", body: "{}" }),
+      ];
+      for (const call of calls) call.catch(() => {}); // closed below, unanswered
+      await assert.rejects(within(invalid), TypeError);
+      for (const path of ["a", "b", "c"]) {
+        const taken = await within(workerSide.call<{ url: string }>("acceptCall"));
+        assert.equal(taken.url, `https://rpc.example/${path}`);
+      }
+      worker.close();
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a call waiting behind a body still being read settles at once when aborted, invalid or closed", async () => {
+  const dom = installDom();
+  try {
+    await withFetch((async () => new Response(BUNDLE)) as typeof fetch, async () => {
+      const { worker, workerSide } = await bootedWorker(dom);
+      const read = deferred<ArrayBuffer>();
+      const slow = new Request("https://rpc.example/slow", { method: "POST", body: "{}" });
+      Object.defineProperty(slow, "body", { value: undefined }); // read whole, as in Firefox
+      slow.arrayBuffer = () => read.promise;
+      const first = worker.fetch(slow);
+      const ac = new AbortController();
+      const aborted = worker.fetch("https://rpc.example/aborted", { signal: ac.signal });
+      const next = worker.fetch("https://rpc.example/next");
+      await assert.rejects(within(worker.fetch("not a url")), TypeError);
+      await settle();
+      ac.abort();
+      await assert.rejects(within(aborted), { name: "AbortError" });
+      read.resolve(new ArrayBuffer(2));
+      for (const path of ["slow", "next"]) {
+        const taken = await within(workerSide.call<{ url: string }>("acceptCall"));
+        assert.equal(taken.url, `https://rpc.example/${path}`);
+      }
+      const slower = new Request(slow.url, { method: "POST", body: "{}" });
+      Object.defineProperty(slower, "body", { value: undefined });
+      slower.arrayBuffer = () => new Promise(() => {});
+      worker.fetch(slower).catch(() => {});
+      const waiting = worker.fetch("https://rpc.example/waiting");
+      await settle();
+      worker.close();
+      for (const call of [first, next, waiting]) await assert.rejects(within(call), /worker closed/);
+    });
+  } finally {
+    dom.restore();
+  }
+});
+
 test("repeated close() is a no-op", async () => {
   const dom = installDom();
   try {

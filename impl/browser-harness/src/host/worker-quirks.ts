@@ -23,13 +23,14 @@ export type WorkerQuirks = {
 const NONE: WorkerQuirks = Object.freeze({});
 
 const BY_HASH: ReadonlyMap<string, WorkerQuirks> = new Map([
-  // Nym's anon-rpc-worker 0.1.0, as its specifier pinned it on 2026-10-15.
+  // Nym's anon-rpc-worker 0.1.3, as its specifier pinned it on 2026-12-01.
+  // Its source has the fix (nymtech/anon-rpc-worker#1), which 0.1.3 predates.
   // It passes `requestInit.headers` unchanged to @nymproject/mix-fetch, and
   // smolmix's `extract_headers` reads `headers` with `Object.keys`, keeping
   // string values only. A `HeaderList`'s keys are indices whose values are
   // arrays, so every header was dropped: a JSON-RPC POST arrived without
   // `Content-Type`, and endpoints that require it answered 415.
-  ["0xf13a448a8721b9d0b20da3d5b80ffe00bf4c5bb3aae812a38d3d1e3bc81fceb8", Object.freeze({ headerFields: true as const })],
+  ["0xa1a1eb87e3afdc86f98224b89b9a3854a25d1f6e39bf662132bf9db62bedc3d7", Object.freeze({ headerFields: true as const })],
 ]);
 
 /** The quirks for a verified bundle hash; none for any hash not listed. */

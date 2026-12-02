@@ -26,9 +26,9 @@ harness README.
 The package, the browser harness it depends on, and the harness core both depend on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download all three into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.2.tgz'
-gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.2.tgz'
-gh release download v0.4.0-beta.2 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.2.tgz'
+gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz'
+gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz'
+gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz'
 ```
 
 Then depend on the package's tar file, and resolve its browser harness and harness core dependencies from their tar files. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:
@@ -36,11 +36,11 @@ Then depend on the package's tar file, and resolve its browser harness and harne
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.2.tgz"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.2.tgz",
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.2.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz",
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz"
   }
 }
 ```

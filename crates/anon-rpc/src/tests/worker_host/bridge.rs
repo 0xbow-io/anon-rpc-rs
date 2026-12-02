@@ -135,3 +135,24 @@ anonRpcWorker.signalReady();
         ]
     );
 }
+
+#[tokio::test]
+async fn get_random_values_refuses_more_than_web_crypto_allows() {
+    let probe = serving(
+        r#"() => {
+  const most = crypto.getRandomValues(new Uint8Array(65536));
+  const filled = [0, 32768, 65536 - 64].every((at) => most.subarray(at, at + 64).some((b) => b !== 0));
+  try {
+    crypto.getRandomValues(new Uint32Array(16385));
+    return "accepted";
+  } catch (e) {
+    return `${filled} ${e.name}`;
+  }
+}"#,
+    );
+    let worker = guest(&probe);
+    assert_eq!(
+        ask(&worker.worker, "http://x.invalid/").await,
+        "true QuotaExceededError"
+    );
+}

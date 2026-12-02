@@ -6,6 +6,15 @@ spec version named in its README. Every first-party package shares the
 workspace version, and this one pins `@0xbow/anon-rpc-rs-browser-harness`
 to exactly that version.
 
+## 0.4.0-beta.3 (2026-12-01)
+
+- **Fixed: calls reach the worker in the order the host made them** (spec
+  §8), in the offscreen mode too. A call with no body overtook an earlier
+  one whose body was still being read.
+- **Fixed: calls through Nym's worker 0.1.3 carry their request headers**,
+  from `@0xbow/anon-rpc-rs-browser-harness` 0.4.0-beta.3, which this
+  package pins.
+
 ## 0.4.0-beta.2 (2026-11-02)
 
 - **Changed: every call carries one empty `user-agent` header** (spec
