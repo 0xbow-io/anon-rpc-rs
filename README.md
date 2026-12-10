@@ -4,6 +4,8 @@
 
 anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork extends the specification, keeps the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
 
+The [documentation site](https://0xbow-io.github.io/anon-rpc-rs/) covers installing and using each package, and has a [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) that reads an ETH balance through a hash-pinned worker in your browser.
+
 The [specification](SPEC.md) adds these to upstream's:
 
 - `WorkerInit.expectedWorkerHash` (§5): a host can require the bundle hash it has reviewed.
@@ -51,7 +53,7 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 
 ### Documentation site
 
-The `pages` workflow deploys the site and its live demo to GitHub Pages only from a public repository. To run the site locally, build the workspace and start the development server:
+On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspace and start the development server:
 
 ```sh
 bun install --frozen-lockfile --cwd impl
