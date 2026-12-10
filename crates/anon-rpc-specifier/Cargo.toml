@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage = "https://0xbow-io.github.io/anon-rpc-rs/crates/anon-rpc-specifier/"
 
 [dependencies]
 alloy = { version = "2", default-features = false, features = ["std", "json-rpc", "network", "providers", "rpc-types", "signer-local", "sol-types"] }

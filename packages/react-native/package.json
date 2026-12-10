@@ -8,6 +8,7 @@
     "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
     "directory": "packages/react-native"
   },
+  "homepage": "https://0xbow-io.github.io/anon-rpc-rs/packages/react-native/",
   "main": "./src/index",
   "types": "./src/index.ts",
   "react-native": "./src/index",

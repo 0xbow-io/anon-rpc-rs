@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage = "https://0xbow-io.github.io/anon-rpc-rs/crates/anon-rpc/"
 
 [features]
 default = ["tor"]
