@@ -10,7 +10,7 @@
     "url": "git+https://github.com/0xbow-io/anon-rpc-rs.git",
     "directory": "impl/browser-harness"
   },
-  "homepage": "https://github.com/0xbow-io/anon-rpc-rs",
+  "homepage": "https://0xbow-io.github.io/anon-rpc-rs/impl/browser-harness/",
   "keywords": [
     "anon-rpc",
     "ethereum",

@@ -12,10 +12,11 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 
 ## Install
 
-The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. The repository is private, so downloading the library with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the library and extract it into `vendor/`:
+The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. Download the library and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-android-maven-0.4.0-beta.3.zip'
+curl -fL --create-dirs --output-dir vendor --remote-name-all \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-android-maven-0.4.0-beta.3.zip
 unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.3.zip -d vendor
 ```
 

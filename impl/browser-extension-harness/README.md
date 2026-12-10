@@ -23,12 +23,13 @@ harness README.
 
 ## Install
 
-The package, the browser harness it depends on, and the harness core both depend on are assets of this repository's GitHub releases. The repository is private, so downloading them with [`gh`](https://cli.github.com/) needs an account with read access to it. Download all three into `vendor/`:
+The package, the browser harness it depends on, and the harness core both depend on are assets of this repository's GitHub releases. Download all three into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz'
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz'
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern '0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz'
+curl -fL --create-dirs --output-dir vendor --remote-name-all \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz
 ```
 
 Then depend on the package's tar file, and resolve its browser harness and harness core dependencies from their tar files. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:

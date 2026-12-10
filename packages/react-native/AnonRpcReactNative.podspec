@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.name = "AnonRpcReactNative"
   s.version = package["version"]
   s.summary = package["description"]
-  s.homepage = "https://github.com/0xbow-io/anon-rpc-rs"
+  s.homepage = "https://0xbow-io.github.io/anon-rpc-rs/packages/react-native/"
   s.license = package["license"]
   s.authors = "anon-rpc contributors"
   s.source = { :git => "https://github.com/0xbow-io/anon-rpc-rs.git" }

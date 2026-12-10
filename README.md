@@ -4,6 +4,8 @@
 
 anon-rpc-rs is a fork of [anon-rpc](https://github.com/ethereum/anon-rpc), a standard for making anonymized RPC requests from a wallet or application. The application runs hash-pinned client code, the worker, in a sandbox with a small capability API. This fork extends the specification, keeps the JavaScript browser harness, and adds a native host written in Rust, with packages for Node, iOS, macOS, Android, React Native, and Flutter.
 
+The [documentation site](https://0xbow-io.github.io/anon-rpc-rs/) covers installing and using each package, and has a [live demo](https://0xbow-io.github.io/anon-rpc-rs/demo/) that reads an ETH balance through a hash-pinned worker in your browser.
+
 The [specification](SPEC.md) adds these to upstream's:
 
 - `WorkerInit.expectedWorkerHash` (§5): a host can require the bundle hash it has reviewed.
@@ -32,10 +34,10 @@ The native packages run the worker in an embedded sandbox, or send every request
 
 ## Install
 
-Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. The repository is private, so download assets with the [GitHub CLI](https://cli.github.com/), signed in to an account that can read it:
+Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. To download an asset, run the following command:
 
 ```sh
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --pattern 'ASSET_NAME'
+curl -fLO https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/ASSET_NAME
 ```
 
 Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.
@@ -51,7 +53,7 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 
 ### Documentation site
 
-The `pages` workflow deploys the site and its live demo to GitHub Pages only from a public repository. To run the site locally, build the workspace and start the development server:
+On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspace and start the development server:
 
 ```sh
 bun install --frozen-lockfile --cwd impl

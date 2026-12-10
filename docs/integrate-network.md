@@ -155,7 +155,7 @@ Tell wallets which model you run.
 or a Tor client. To install it and publish a bundle, run:
 
 ```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked \
+cargo install --locked \
   --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-beta.3 anon-rpc-specifier
 # RPC_URL and PRIVATE_KEY from the environment or ./.env
 anon-rpc-specifier publish --bundle dist/worker.js \

@@ -4,15 +4,7 @@ Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScrip
 
 ## Install
 
-The crate installs from the git tag of a release of this repository. The repository is private, so let Cargo fetch it with your git credentials:
-
-```toml
-# .cargo/config.toml
-[net]
-git-fetch-with-cli = true
-```
-
-Cargo ignores a dependency's `[patch]` section, so add this repository's patched `arti-client`, from the same tag, to the `[patch.crates-io]` section of your `Cargo.toml` file (see [Obsolete Tor software](#obsolete-tor-software)):
+The crate installs from the git tag of a release of this repository. Cargo ignores a dependency's `[patch]` section, so add this repository's patched `arti-client`, from the same tag, to the `[patch.crates-io]` section of your `Cargo.toml` file (see [Obsolete Tor software](#obsolete-tor-software)):
 
 ```toml
 # Cargo.toml

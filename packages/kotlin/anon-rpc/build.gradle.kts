@@ -115,6 +115,7 @@ publishing {
             version = findProperty("anonRpcVersion") as String?
             afterEvaluate { from(components["release"]) }
             pom {
+                url = "https://0xbow-io.github.io/anon-rpc-rs/packages/kotlin/"
                 licenses {
                     license {
                         name = "MIT License"

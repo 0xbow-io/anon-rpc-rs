@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.name = "AnonRpc"
   s.version = "0.4.0-beta.3"
   s.summary = "Anonymized HTTP for iOS over the anon-rpc native library."
-  s.homepage = "https://github.com/0xbow-io/anon-rpc-rs"
+  s.homepage = "https://0xbow-io.github.io/anon-rpc-rs/packages/swift/"
   s.license = "MIT"
   s.authors = "anon-rpc contributors"
   s.source = { :git => "https://github.com/0xbow-io/anon-rpc-rs.git" }
