@@ -9,14 +9,15 @@ Every command runs unattended: nothing reads stdin or waits on a prompt. With `-
 With the Rust toolchain:
 
 ```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-beta.3 anon-rpc-specifier
+cargo install --locked --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-beta.3 anon-rpc-specifier
 ```
 
-To install a prebuilt binary, download the archive for your target from the repository's `v<version>` release, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`. The repository is private, so the download needs an account with read access to it:
+To install a prebuilt binary, download the archive for your target from the repository's `v<version>` release, check it against the release's `SHA256SUMS`, and put the `anon-rpc-specifier` binary on your `PATH`. The following commands download and check the archive for an Apple silicon Mac:
 
 ```sh
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-specifier-0.4.0-beta.3-aarch64-apple-darwin.tar.gz'
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'SHA256SUMS'
+curl -fL --create-dirs --output-dir vendor --remote-name-all \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-specifier-0.4.0-beta.3-aarch64-apple-darwin.tar.gz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/SHA256SUMS
 (cd vendor && shasum -a 256 --check --ignore-missing SHA256SUMS)
 ```
 

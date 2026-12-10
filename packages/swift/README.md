@@ -6,10 +6,11 @@ The package requires iOS 15 or later or macOS 13 or later, and Swift 6.0 or late
 
 ## Install
 
-The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. The repository is private, so downloading the package with [`gh`](https://cli.github.com/) needs a GitHub account with read access. Download the package and extract it into `vendor/`:
+The package is an asset of this repository's GitHub releases, with its xcframework prebuilt. Download the package and extract it into `vendor/`:
 
 ```sh
-gh release download v0.4.0-beta.3 --repo 0xbow-io/anon-rpc-rs --dir vendor --pattern 'anon-rpc-rs-swift-0.4.0-beta.3.zip'
+curl -fL --create-dirs --output-dir vendor --remote-name-all \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-swift-0.4.0-beta.3.zip
 unzip vendor/anon-rpc-rs-swift-0.4.0-beta.3.zip -d vendor
 ```
 
