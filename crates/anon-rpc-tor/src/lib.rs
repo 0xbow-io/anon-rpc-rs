@@ -41,6 +41,7 @@ pub mod crypt;
 pub mod dirclient;
 pub mod handshake;
 pub mod link;
+pub mod path;
 pub mod relay;
 pub mod rng;
 #[cfg(feature = "sim")]
