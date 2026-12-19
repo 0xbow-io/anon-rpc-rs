@@ -189,7 +189,19 @@ impl Connected {
 }
 
 pub const END_REASON_MISC: u8 = 1;
+pub const END_REASON_RESOLVEFAILED: u8 = 2;
+pub const END_REASON_CONNECTREFUSED: u8 = 3;
+pub const END_REASON_EXITPOLICY: u8 = 4;
+pub const END_REASON_DESTROY: u8 = 5;
 pub const END_REASON_DONE: u8 = 6;
+pub const END_REASON_TIMEOUT: u8 = 7;
+pub const END_REASON_NOROUTE: u8 = 8;
+pub const END_REASON_HIBERNATING: u8 = 9;
+pub const END_REASON_INTERNAL: u8 = 10;
+pub const END_REASON_RESOURCELIMIT: u8 = 11;
+pub const END_REASON_CONNRESET: u8 = 12;
+pub const END_REASON_TORPROTOCOL: u8 = 13;
+pub const END_REASON_NOTDIRECTORY: u8 = 14;
 
 pub fn end_reason(data: &[u8]) -> u8 {
     data.first().copied().unwrap_or(END_REASON_MISC)

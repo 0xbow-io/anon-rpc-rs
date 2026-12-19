@@ -40,6 +40,7 @@ pub mod circuit;
 pub mod crypt;
 pub mod dirclient;
 pub mod handshake;
+pub mod kind;
 pub mod link;
 pub mod relay;
 pub mod rng;
