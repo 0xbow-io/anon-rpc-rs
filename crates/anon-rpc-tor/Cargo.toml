@@ -36,4 +36,5 @@ sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }
 x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", default-features = false }
 keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", default-features = false }
 ct-choice = { path = "../../libs/ct/crates/choice" }
+x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
