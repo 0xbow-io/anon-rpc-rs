@@ -1,0 +1,15 @@
+# XON and XOFF message known answers (torspec congestion-control "XON/XOFF relay cell
+# formats"; Arti 0.49 tor-cell relaycell/flow_ctrl.rs): version 0, then for XON a 32-bit
+# rate in kilobytes per second where 0 means unlimited. Other versions are refused, and
+# bytes after the fields are ignored as Arti's relay message decoding ignores them.
+xon rate=unlimited message=0000000000
+xon rate=1 message=0000000001
+xon rate=4294967295 message=00ffffffff
+xon-parse message=0000000000ff rate=unlimited
+xon-parse message=0100000001 err=UnknownVersion
+xon-parse message=00000000 err=MalformedXon
+xon-parse message= err=MalformedXon
+xoff message=00
+xoff-parse message=00ff
+xoff-parse message=01 err=UnknownVersion
+xoff-parse message= err=MalformedXoff

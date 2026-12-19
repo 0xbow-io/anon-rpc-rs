@@ -37,6 +37,7 @@ pub mod cell;
 pub mod cert;
 pub mod channel;
 pub mod circuit;
+pub mod congestion;
 pub mod conn;
 pub mod crypt;
 pub mod dirclient;

@@ -1,0 +1,21 @@
+# Fixed-window known answers. The `circuit` runs are Arti 0.49 tor-proto congestion/sendme.rs
+# `sendwindow_basic` and `sendwindow_erroring`, driven through a circuit whose consensus asks
+# for no congestion control (cc_alg=0), so a SENDME has to carry the tag of the cell it
+# acknowledges. The tag checks follow tor-spec "SENDME Message Format": a SENDME with no tag,
+# with the wrong tag or with nothing to acknowledge is refused. The `stream` runs follow
+# `recvwindow` and the stream window rules of tor-spec "Legacy Stream-level flow control".
+# `send n` sends n DATA cells, `sendme oldest|wrong|untagged` receives a circuit SENDME,
+# `receive n` takes n DATA cells and counts the SENDMEs owed, and `window`, `expected` and
+# `sendmes` check the send window, the tags awaiting a SENDME and the SENDMEs owed.
+params cc_alg=0
+circuit send 1 ; window 999 ; send 98 ; window 901 ; expected 0 ; send 1 ; window 900 ; expected 1 ; send 1 ; window 899 ; sendme oldest ; window 999 ; expected 0 ; send 300 ; window 699 ; expected 3 ; sendme oldest ; window 799 ; expected 2
+circuit send 1000 ; window 0 ; expected 10 ; send 1 err=SendWindowEmpty
+circuit sendme oldest err=UnexpectedSendme
+circuit send 100 ; sendme wrong err=SendmeTagMismatch
+circuit send 100 ; sendme untagged err=UntaggedSendme
+circuit receive 99 ; sendmes 0 ; receive 1 ; sendmes 1 ; receive 1000 ; sendmes 11
+stream send 500 ; window 0 ; send 1 err=SendWindowEmpty ; sendme ; window 50 ; sendme ; window 100
+stream sendme err=UnexpectedSendme
+stream receive 49 ; sendmes 0 ; receive 1 ; sendmes 1 ; receive 500 ; sendmes 11
+stream xon err=XonUnderWindow
+stream xoff err=XoffUnderWindow

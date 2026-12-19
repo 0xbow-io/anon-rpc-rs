@@ -21,8 +21,26 @@ tor-checkable = "=0.49.0"
 tor-llcrypto = "=0.49.0"
 tor-proto = { version = "=0.49.0", features = ["bench"] }
 keccak-kmac = { path = "../../../libs/keccak/crates/keccak-kmac" }
+# Arti 0.49 congestion and stream flow control, copied because tor-proto keeps
+# them private. See oracle/README.md.
+anon-rpc-tor-cc-oracle = { path = "oracle" }
+
+[dev-dependencies]
+tor-basic-utils = "=0.49.0"
+tor-netdoc = "=0.49.0"
 
 [workspace]
+
+# The congestion oracle is Arti's u32 arithmetic; fuzzed parameters can
+# overflow it. Overflow panics there mark the input inconclusive.
+[profile.release.package.anon-rpc-tor-cc-oracle]
+overflow-checks = true
+debug-assertions = true
+
+# The benchmark times the oracle as Arti ships it, without the checks above.
+[profile.bench.package.anon-rpc-tor-cc-oracle]
+overflow-checks = false
+debug-assertions = false
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
@@ -59,3 +77,29 @@ path = "fuzz_targets/dirclient.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "congestion"
+path = "fuzz_targets/congestion.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "congestion_negotiate"
+path = "fuzz_targets/congestion_negotiate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "congestion_flow"
+path = "fuzz_targets/congestion_flow.rs"
+test = false
+doc = false
+bench = false
+
+[[bench]]
+name = "congestion"
+path = "benches/congestion.rs"
+harness = false

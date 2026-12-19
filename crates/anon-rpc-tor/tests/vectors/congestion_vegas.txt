@@ -1,0 +1,71 @@
+# Tor Vegas known answers from C tor's src/test/test_congestion_control.c, as Arti 0.49
+# tor-proto congestion/vegas.rs `test_vectors` carries them. The parameters are the ones
+# Arti's test builds (prop324's defaults with cc_cwnd_inc=1 and cc_cwnd_inc_rate=31), given
+# as consensus parameters. Each run starts a fresh exit circuit. Each step sets the
+# inflight count and the channel-blocked flag, measures one RTT sample from sent_us to
+# sendme_us, processes one SENDME, and checks the estimator and the window after it.
+params cc_cwnd_init=124 cc_cwnd_inc_pct_ss=100 cc_cwnd_inc=1 cc_cwnd_inc_rate=31 cc_cwnd_min=124 cc_sendme_inc=31 cc_ewma_cwnd_pct=50 cc_ewma_max=10 cc_ewma_ss=2 cc_rtt_reset_pct=100 cc_vegas_alpha_exit=186 cc_vegas_beta_exit=248 cc_vegas_delta_exit=310 cc_vegas_gamma_exit=186 cc_sscap_exit=600 cc_ss_max=5000 cc_cwnd_full_gap=4 cc_cwnd_full_minpct=25 cc_cwnd_full_per_cwnd=1
+run id=1
+step sent_us=100000 sendme_us=200000 blocked=0 inflight=124 ewma_us=100000 min_us=100000 cwnd=155 slow_start=1 full=0 blocked_after=0
+step sent_us=200000 sendme_us=300000 blocked=0 inflight=155 ewma_us=100000 min_us=100000 cwnd=186 slow_start=1 full=1 blocked_after=0
+step sent_us=350000 sendme_us=500000 blocked=0 inflight=186 ewma_us=133333 min_us=100000 cwnd=217 slow_start=1 full=1 blocked_after=0
+step sent_us=500000 sendme_us=550000 blocked=0 inflight=217 ewma_us=77777 min_us=77777 cwnd=248 slow_start=1 full=1 blocked_after=0
+step sent_us=600000 sendme_us=700000 blocked=0 inflight=248 ewma_us=92592 min_us=77777 cwnd=279 slow_start=1 full=1 blocked_after=0
+step sent_us=700000 sendme_us=750000 blocked=0 inflight=279 ewma_us=64197 min_us=64197 cwnd=310 slow_start=1 full=0 blocked_after=0
+step sent_us=750000 sendme_us=875000 blocked=0 inflight=310 ewma_us=104732 min_us=64197 cwnd=341 slow_start=1 full=1 blocked_after=0
+step sent_us=875000 sendme_us=900000 blocked=0 inflight=341 ewma_us=51577 min_us=51577 cwnd=372 slow_start=1 full=1 blocked_after=0
+step sent_us=900000 sendme_us=950000 blocked=0 inflight=279 ewma_us=50525 min_us=50525 cwnd=403 slow_start=1 full=1 blocked_after=0
+step sent_us=950000 sendme_us=1000000 blocked=0 inflight=279 ewma_us=50175 min_us=50175 cwnd=434 slow_start=1 full=1 blocked_after=0
+step sent_us=1000000 sendme_us=1050000 blocked=0 inflight=279 ewma_us=50058 min_us=50058 cwnd=465 slow_start=1 full=1 blocked_after=0
+step sent_us=1050000 sendme_us=1100000 blocked=0 inflight=279 ewma_us=50019 min_us=50019 cwnd=496 slow_start=1 full=1 blocked_after=0
+step sent_us=1100000 sendme_us=1150000 blocked=0 inflight=279 ewma_us=50006 min_us=50006 cwnd=527 slow_start=1 full=1 blocked_after=0
+step sent_us=1150000 sendme_us=1200000 blocked=0 inflight=279 ewma_us=50002 min_us=50002 cwnd=558 slow_start=1 full=1 blocked_after=0
+step sent_us=1200000 sendme_us=1250000 blocked=0 inflight=550 ewma_us=50000 min_us=50000 cwnd=589 slow_start=1 full=1 blocked_after=0
+step sent_us=1250000 sendme_us=1300000 blocked=0 inflight=550 ewma_us=50000 min_us=50000 cwnd=620 slow_start=1 full=0 blocked_after=0
+step sent_us=1300000 sendme_us=1350000 blocked=0 inflight=550 ewma_us=50000 min_us=50000 cwnd=635 slow_start=1 full=1 blocked_after=0
+step sent_us=1350000 sendme_us=1400000 blocked=0 inflight=550 ewma_us=50000 min_us=50000 cwnd=650 slow_start=1 full=1 blocked_after=0
+step sent_us=1400000 sendme_us=1450000 blocked=0 inflight=150 ewma_us=50000 min_us=50000 cwnd=650 slow_start=1 full=0 blocked_after=0
+step sent_us=1450000 sendme_us=1500000 blocked=0 inflight=150 ewma_us=50000 min_us=50000 cwnd=650 slow_start=1 full=0 blocked_after=0
+step sent_us=1500000 sendme_us=1550000 blocked=0 inflight=550 ewma_us=50000 min_us=50000 cwnd=664 slow_start=1 full=1 blocked_after=0
+step sent_us=1500000 sendme_us=1600000 blocked=0 inflight=550 ewma_us=83333 min_us=50000 cwnd=584 slow_start=0 full=1 blocked_after=0
+step sent_us=1600000 sendme_us=1650000 blocked=0 inflight=550 ewma_us=61111 min_us=50000 cwnd=585 slow_start=0 full=1 blocked_after=0
+step sent_us=1650000 sendme_us=1700000 blocked=0 inflight=550 ewma_us=53703 min_us=50000 cwnd=586 slow_start=0 full=1 blocked_after=0
+step sent_us=1700000 sendme_us=1750000 blocked=0 inflight=100 ewma_us=51234 min_us=50000 cwnd=586 slow_start=0 full=0 blocked_after=0
+step sent_us=1750000 sendme_us=1900000 blocked=0 inflight=100 ewma_us=117078 min_us=50000 cwnd=559 slow_start=0 full=0 blocked_after=0
+step sent_us=1900000 sendme_us=2000000 blocked=0 inflight=100 ewma_us=105692 min_us=50000 cwnd=558 slow_start=0 full=0 blocked_after=0
+step sent_us=2000000 sendme_us=2075000 blocked=0 inflight=500 ewma_us=85230 min_us=50000 cwnd=558 slow_start=0 full=1 blocked_after=0
+step sent_us=2075000 sendme_us=2125000 blocked=1 inflight=500 ewma_us=61743 min_us=50000 cwnd=557 slow_start=0 full=1 blocked_after=1
+step sent_us=2125000 sendme_us=2150000 blocked=0 inflight=500 ewma_us=37247 min_us=37247 cwnd=558 slow_start=0 full=1 blocked_after=0
+step sent_us=2150000 sendme_us=2350000 blocked=0 inflight=500 ewma_us=145749 min_us=37247 cwnd=451 slow_start=0 full=1 blocked_after=0
+run id=2
+step sent_us=100000 sendme_us=200000 blocked=0 inflight=124 ewma_us=100000 min_us=100000 cwnd=155 slow_start=1 full=0 blocked_after=0
+step sent_us=200000 sendme_us=300000 blocked=0 inflight=155 ewma_us=100000 min_us=100000 cwnd=186 slow_start=1 full=1 blocked_after=0
+step sent_us=350000 sendme_us=500000 blocked=0 inflight=186 ewma_us=133333 min_us=100000 cwnd=217 slow_start=1 full=1 blocked_after=0
+step sent_us=500000 sendme_us=550000 blocked=1 inflight=217 ewma_us=77777 min_us=77777 cwnd=403 slow_start=0 full=1 blocked_after=1
+step sent_us=600000 sendme_us=700000 blocked=0 inflight=248 ewma_us=92592 min_us=77777 cwnd=404 slow_start=0 full=1 blocked_after=0
+step sent_us=700000 sendme_us=750000 blocked=1 inflight=404 ewma_us=64197 min_us=64197 cwnd=403 slow_start=0 full=0 blocked_after=1
+step sent_us=750000 sendme_us=875000 blocked=0 inflight=403 ewma_us=104732 min_us=64197 cwnd=404 slow_start=0 full=1 blocked_after=0
+run id=3
+step sent_us=18258527 sendme_us=19002938 blocked=0 inflight=83 ewma_us=744411 min_us=744411 cwnd=155 slow_start=1 full=0 blocked_after=0
+step sent_us=18258580 sendme_us=19254257 blocked=0 inflight=52 ewma_us=911921 min_us=744411 cwnd=186 slow_start=1 full=1 blocked_after=0
+step sent_us=20003224 sendme_us=20645298 blocked=0 inflight=164 ewma_us=732023 min_us=732023 cwnd=217 slow_start=1 full=1 blocked_after=0
+step sent_us=20003367 sendme_us=21021444 blocked=0 inflight=133 ewma_us=922725 min_us=732023 cwnd=248 slow_start=1 full=1 blocked_after=0
+step sent_us=20003845 sendme_us=21265508 blocked=0 inflight=102 ewma_us=1148683 min_us=732023 cwnd=279 slow_start=1 full=1 blocked_after=0
+step sent_us=20003975 sendme_us=21429157 blocked=0 inflight=71 ewma_us=1333015 min_us=732023 cwnd=310 slow_start=1 full=0 blocked_after=0
+step sent_us=20004309 sendme_us=21707677 blocked=0 inflight=40 ewma_us=1579917 min_us=732023 cwnd=310 slow_start=1 full=0 blocked_after=0
+run id=4
+step sent_us=358297091 sendme_us=358854163 blocked=0 inflight=83 ewma_us=557072 min_us=557072 cwnd=155 slow_start=1 full=0 blocked_after=0
+step sent_us=358297649 sendme_us=359123845 blocked=0 inflight=52 ewma_us=736488 min_us=557072 cwnd=186 slow_start=1 full=1 blocked_after=0
+step sent_us=359492879 sendme_us=359995330 blocked=0 inflight=186 ewma_us=580463 min_us=557072 cwnd=217 slow_start=1 full=1 blocked_after=0
+step sent_us=359493043 sendme_us=360489243 blocked=0 inflight=217 ewma_us=857621 min_us=557072 cwnd=248 slow_start=1 full=1 blocked_after=0
+step sent_us=359493232 sendme_us=360489673 blocked=0 inflight=248 ewma_us=950167 min_us=557072 cwnd=279 slow_start=1 full=1 blocked_after=0
+step sent_us=359493795 sendme_us=360489971 blocked=0 inflight=279 ewma_us=980839 min_us=557072 cwnd=310 slow_start=1 full=0 blocked_after=0
+step sent_us=359493918 sendme_us=360490248 blocked=0 inflight=310 ewma_us=991166 min_us=557072 cwnd=341 slow_start=1 full=1 blocked_after=0
+step sent_us=359494029 sendme_us=360716465 blocked=0 inflight=341 ewma_us=1145346 min_us=557072 cwnd=372 slow_start=1 full=1 blocked_after=0
+step sent_us=359996888 sendme_us=360948867 blocked=0 inflight=372 ewma_us=1016434 min_us=557072 cwnd=403 slow_start=1 full=1 blocked_after=0
+step sent_us=359996979 sendme_us=360949330 blocked=0 inflight=403 ewma_us=973712 min_us=557072 cwnd=434 slow_start=1 full=1 blocked_after=0
+step sent_us=360489528 sendme_us=361113615 blocked=0 inflight=434 ewma_us=740628 min_us=557072 cwnd=465 slow_start=1 full=1 blocked_after=0
+step sent_us=360489656 sendme_us=361281604 blocked=0 inflight=465 ewma_us=774841 min_us=557072 cwnd=496 slow_start=1 full=1 blocked_after=0
+step sent_us=360489837 sendme_us=361500461 blocked=0 inflight=496 ewma_us=932029 min_us=557072 cwnd=482 slow_start=0 full=1 blocked_after=0
+step sent_us=360489963 sendme_us=361500631 blocked=0 inflight=482 ewma_us=984455 min_us=557072 cwnd=482 slow_start=0 full=1 blocked_after=0
+step sent_us=360490117 sendme_us=361842481 blocked=0 inflight=482 ewma_us=1229727 min_us=557072 cwnd=481 slow_start=0 full=1 blocked_after=0
