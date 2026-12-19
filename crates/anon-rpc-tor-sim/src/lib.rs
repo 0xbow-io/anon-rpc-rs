@@ -1,3 +1,5 @@
+#[cfg(feature = "arti")]
+pub mod arti;
 pub mod identity;
 pub mod keys;
 pub mod relay;

@@ -27,11 +27,11 @@ pub struct Relay {
     pub behavior: Behavior,
 }
 
-struct Hop {
+pub(crate) struct Hop {
     relay: usize,
-    layer: RelayLayer,
+    pub(crate) layer: RelayLayer,
     prev: Option<usize>,
-    next: Option<usize>,
+    pub(crate) next: Option<usize>,
     circ_id: u32,
     streams: Vec<u16>,
 }
@@ -40,8 +40,8 @@ pub struct Link {
     pub relay: usize,
     pub from_client: Vec<u8>,
     pub to_client: Vec<u8>,
-    open: bool,
-    circuits: BTreeMap<u32, usize>,
+    pub(crate) open: bool,
+    pub(crate) circuits: BTreeMap<u32, usize>,
 }
 
 impl Link {
@@ -58,12 +58,12 @@ impl Link {
 
 pub struct Network {
     pub relays: Vec<Relay>,
-    hops: Vec<Option<Hop>>,
+    pub(crate) hops: Vec<Option<Hop>>,
     pub rng: Drbg,
     pub now_s: u64,
 }
 
-const CELLS_PER_STEP_MAX: usize = 1_024;
+pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
 
 impl Network {
     pub fn new(relays: Vec<Relay>, rng: Drbg, now_s: u64) -> Self {
@@ -111,7 +111,7 @@ impl Network {
         panic!("more than {CELLS_PER_STEP_MAX} cells in one step");
     }
 
-    fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
+    pub(crate) fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
         match raw.command {
             Command::Versions => self.open_link(link),
             Command::CreateFast | Command::Create2 => self.create(link, raw),
@@ -232,7 +232,7 @@ impl Network {
         self.hops.len() - 1
     }
 
-    fn hop(&mut self, index: usize) -> &mut Hop {
+    pub(crate) fn hop(&mut self, index: usize) -> &mut Hop {
         self.hops[index].as_mut().expect("a live hop")
     }
 
@@ -252,7 +252,7 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
+    pub(crate) fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
         let circ_id = self.hop(first).circ_id;
         link.circuits.remove(&circ_id);
         self.drop_chain(first);
@@ -272,7 +272,7 @@ impl Network {
         }
     }
 
-    fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
+    pub(crate) fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
         let cell = RelayCell::decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
         match RelayCommand::from_u8(command) {
