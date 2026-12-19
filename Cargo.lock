@@ -9,6 +9,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead-ciphers"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+]
+
+[[package]]
 name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -819,6 +830,16 @@ dependencies = [
  "tower",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "anon-rpc-tor"
+version = "0.4.0-beta.3"
+dependencies = [
+ "provisional-ed25519",
+ "rsa-verify",
+ "sha1-digest",
+ "sha2-hmac",
 ]
 
 [[package]]
@@ -2010,6 +2031,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "ct-choice"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
+name = "ct-hex"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+]
+
+[[package]]
+name = "ct-wipe"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ecc-k256",
+ "ecc-p256",
+ "ecc-p384",
+ "keccak-kmac",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+ "provisional-ed25519",
+ "provisional-hkdf",
+ "provisional-ml-kem",
+ "provisional-pbkdf2",
+ "provisional-scrypt",
+ "sha2-hmac",
+ "tls-client",
+ "tls-client-floor",
+ "xwing-mlkem",
+]
+
+[[package]]
 name = "ctor"
 version = "1.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2427,6 +2483,71 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "ecc-25519"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
+ "ecc-field",
+ "provisional-ed25519",
+ "provisional-x25519",
+]
+
+[[package]]
+name = "ecc-ecdsa"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "ecc-field"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+]
+
+[[package]]
+name = "ecc-k256"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "ecc-ecdsa",
+ "ecc-field",
+ "keccak-kmac",
+ "serde_json",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "ecc-p256"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "ecc-ecdsa",
+ "ecc-field",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "ecc-p384"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "ecc-ecdsa",
+ "ecc-field",
+ "keccak-kmac",
+ "serde_json",
+ "sha2-hmac",
+]
 
 [[package]]
 name = "ecdsa"
@@ -3694,6 +3815,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak-kmac"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
 name = "konst"
 version = "0.2.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3919,6 +4047,16 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ml-dsa-verify"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "keccak-kmac",
+ "ml-dsa-verify",
+ "sha2-hmac",
 ]
 
 [[package]]
@@ -4651,6 +4789,82 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-aes-gcm"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "ct-wipe",
+]
+
+[[package]]
+name = "provisional-chacha20-poly1305"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "ct-wipe",
+]
+
+[[package]]
+name = "provisional-ed25519"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-hkdf"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-ml-kem"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
+ "keccak-kmac",
+]
+
+[[package]]
+name = "provisional-pbkdf2"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-scrypt"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
+ "provisional-pbkdf2",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-x25519"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+]
+
+[[package]]
 name = "psm"
 version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5141,6 +5355,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsa-verify"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ecc-field",
+ "sha2-hmac",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5591,6 +5814,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1-digest"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5610,6 +5837,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2-hmac"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
 ]
 
 [[package]]
@@ -6149,6 +6385,38 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "tls-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-hex",
+ "ct-wipe",
+ "provisional-ml-kem",
+ "rsa-verify",
+ "tls-client-floor",
+ "x509-verify",
+]
+
+[[package]]
+name = "tls-client-floor"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "ecc-p256",
+ "ecc-p384",
+ "ml-dsa-verify",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+ "provisional-ed25519",
+ "provisional-ml-kem",
+ "provisional-x25519",
+ "rsa-verify",
+ "sha2-hmac",
+ "tls-client",
+ "x509-verify",
+]
 
 [[package]]
 name = "tokio"
@@ -8101,6 +8369,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "x509-verify"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "rsa-verify",
+ "sha2-hmac",
+ "tls-client-floor",
+]
+
+[[package]]
 name = "xtask"
 version = "0.4.0-beta.3"
 dependencies = [
@@ -8110,6 +8388,17 @@ dependencies = [
  "serde_json",
  "sha3 0.12.0",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "xwing-mlkem"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "ecc-p384",
+ "provisional-ml-kem",
+ "provisional-x25519",
 ]
 
 [[package]]

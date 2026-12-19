@@ -1,0 +1,173 @@
+use alloc::vec::Vec;
+
+use crate::wire::{Reader, Truncated};
+
+pub const LINK_VERSIONS: [u16; 2] = [4, 5];
+
+const _: () = assert!(LINK_VERSIONS[0] < LINK_VERSIONS[1]);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkError {
+    Truncated,
+    VersionsOddLength,
+    NoCommonVersion,
+    MissingCert(u8),
+    DuplicateCert(u8),
+}
+
+impl From<Truncated> for LinkError {
+    fn from(_: Truncated) -> Self {
+        Self::Truncated
+    }
+}
+
+pub fn versions_body() -> Vec<u8> {
+    let mut body = Vec::new();
+    for version in LINK_VERSIONS {
+        body.extend_from_slice(&version.to_be_bytes());
+    }
+    assert_eq!(body.len(), LINK_VERSIONS.len() * 2);
+    body
+}
+
+pub fn negotiate(body: &[u8]) -> Result<u16, LinkError> {
+    if !body.len().is_multiple_of(2) {
+        return Err(LinkError::VersionsOddLength);
+    }
+    let mut best = None;
+    for pair in body.as_chunks::<2>().0 {
+        let version = u16::from_be_bytes(*pair);
+        if LINK_VERSIONS.contains(&version) && best.is_none_or(|best| version > best) {
+            best = Some(version);
+        }
+    }
+    best.ok_or(LinkError::NoCommonVersion)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CertEntry<'a> {
+    pub cert_type: u8,
+    pub body: &'a [u8],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Certs<'a> {
+    count: u8,
+    entries: &'a [u8],
+}
+
+impl<'a> Certs<'a> {
+    pub fn parse(body: &'a [u8]) -> Result<Self, LinkError> {
+        let mut reader = Reader::new(body);
+        let count = reader.u8()?;
+        let start = body.len() - reader.remaining();
+        for _ in 0..count {
+            read_cert(&mut reader)?;
+        }
+        let end = body.len() - reader.remaining();
+        let entries = body.get(start..end).ok_or(LinkError::Truncated)?;
+        Ok(Self { count, entries })
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = CertEntry<'a>> + use<'a> {
+        let mut reader = Reader::new(self.entries);
+        (0..self.count).map_while(move |_| read_cert(&mut reader).ok())
+    }
+
+    pub fn get(&self, cert_type: u8) -> Option<&'a [u8]> {
+        self.iter()
+            .find(|entry| entry.cert_type == cert_type)
+            .map(|entry| entry.body)
+    }
+
+    pub fn only(&self, cert_type: u8) -> Result<&'a [u8], LinkError> {
+        let mut found = self.iter().filter(|entry| entry.cert_type == cert_type);
+        match (found.next(), found.next()) {
+            (Some(entry), None) => Ok(entry.body),
+            (None, _) => Err(LinkError::MissingCert(cert_type)),
+            (Some(_), Some(_)) => Err(LinkError::DuplicateCert(cert_type)),
+        }
+    }
+}
+
+fn read_cert<'a>(reader: &mut Reader<'a>) -> Result<CertEntry<'a>, Truncated> {
+    let cert_type = reader.u8()?;
+    let len = reader.u16()?;
+    let body = reader.take(usize::from(len))?;
+    Ok(CertEntry { cert_type, body })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthChallenge {
+    pub challenge: [u8; 32],
+    pub methods: u16,
+}
+
+impl AuthChallenge {
+    pub fn parse(body: &[u8]) -> Result<Self, LinkError> {
+        let mut reader = Reader::new(body);
+        let challenge = reader.array::<32>()?;
+        let methods = reader.u16()?;
+        reader.take(usize::from(methods) * 2)?;
+        Ok(Self { challenge, methods })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetAddress {
+    V4([u8; 4]),
+    V6([u8; 16]),
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Netinfo {
+    pub time_s: u32,
+    pub other: NetAddress,
+}
+
+impl Netinfo {
+    pub fn parse(body: &[u8]) -> Result<Self, LinkError> {
+        let mut reader = Reader::new(body);
+        let time_s = reader.u32()?;
+        let other = read_address(&mut reader)?;
+        let count = reader.u8()?;
+        for _ in 0..count {
+            read_address(&mut reader)?;
+        }
+        Ok(Self { time_s, other })
+    }
+
+    pub fn client_body(relay: NetAddress) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&0u32.to_be_bytes());
+        write_address(relay, &mut body);
+        body.push(0);
+        body
+    }
+}
+
+fn read_address(reader: &mut Reader<'_>) -> Result<NetAddress, LinkError> {
+    let kind = reader.u8()?;
+    let len = reader.u8()?;
+    let value = reader.take(usize::from(len))?;
+    Ok(match (kind, value.len()) {
+        (4, 4) => NetAddress::V4(value.try_into().map_err(|_| LinkError::Truncated)?),
+        (6, 16) => NetAddress::V6(value.try_into().map_err(|_| LinkError::Truncated)?),
+        _ => NetAddress::Other,
+    })
+}
+
+fn write_address(address: NetAddress, out: &mut Vec<u8>) {
+    match address {
+        NetAddress::V4(octets) => {
+            out.extend_from_slice(&[4, 4]);
+            out.extend_from_slice(&octets);
+        }
+        NetAddress::V6(octets) => {
+            out.extend_from_slice(&[6, 16]);
+            out.extend_from_slice(&octets);
+        }
+        NetAddress::Other => out.extend_from_slice(&[0, 0]),
+    }
+}
