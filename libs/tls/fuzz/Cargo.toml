@@ -18,7 +18,7 @@ libfuzzer-sys = "0.4"
 # Expands the ML-KEM differential's seeds to the encoded keys both providers decode.
 ml-kem = { package = "provisional-ml-kem", path = "../../xwing-mlkem/crates/ml-kem" }
 # The oracle: the rustls client on its default aws-lc-rs provider.
-rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 tls-client = { path = "../crates/tls-client" }
 tls-client-aws-lc = { path = "../crates/tls-client-aws-lc" }
 tls-client-floor = { path = "../crates/tls-client-floor" }

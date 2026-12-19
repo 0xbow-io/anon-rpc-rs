@@ -66,7 +66,10 @@ fn netinfo(body: &[u8]) {
             NetAddress::V6(octets) => Some(std::net::IpAddr::from(octets)),
             NetAddress::Other => None,
         };
-        assert_eq!(other.filter(|a| !a.is_unspecified()).as_ref(), arti.their_addr());
+        assert_eq!(
+            other.filter(|a| !a.is_unspecified()).as_ref(),
+            arti.their_addr()
+        );
     }
 }
 
@@ -82,7 +85,9 @@ fn ed_cert(body: &[u8]) {
         assert!(arti.should_have_signing_key().is_err());
         return;
     };
-    let unchecked = arti.should_have_signing_key().expect("Arti finds the included key");
+    let unchecked = arti
+        .should_have_signing_key()
+        .expect("Arti finds the included key");
     assert_eq!(&signer, unchecked.peek_signing_key().as_bytes());
     let Ok((cert, signature)) = unchecked.dangerously_split() else {
         assert!(ours.verify(&signer, 0).is_err());
@@ -106,7 +111,9 @@ fn cross_cert(body: &[u8]) {
     let arti = tor_cert::rsa::RsaCrosscert::decode(body);
     assert_eq!(ours.is_ok(), arti.is_ok(), "{ours:?}");
     if let (Ok(ours), Ok(arti)) = (ours, arti) {
-        let arti = arti.dangerously_assume_wellsigned().dangerously_assume_timely();
+        let arti = arti
+            .dangerously_assume_wellsigned()
+            .dangerously_assume_timely();
         assert_eq!(&ours.digest(), arti.digest());
         assert!(arti.subject_key_matches(&ours.ed25519_key.into()));
     }

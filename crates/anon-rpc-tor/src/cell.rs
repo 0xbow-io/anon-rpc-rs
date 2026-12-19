@@ -161,7 +161,13 @@ pub fn encode_fixed(circ_id: u32, command: Command, body: &[u8], out: &mut Vec<u
     assert_eq!(out.len() - start, FIXED_CELL_LEN);
 }
 
-pub fn encode_var(circ_id: u32, command: Command, body: &[u8], circ_id_len: usize, out: &mut Vec<u8>) {
+pub fn encode_var(
+    circ_id: u32,
+    command: Command,
+    body: &[u8],
+    circ_id_len: usize,
+    out: &mut Vec<u8>,
+) {
     assert!(Command::is_variable(command as u8));
     assert!(body.len() <= VAR_BODY_LEN_MAX);
     let start = out.len();

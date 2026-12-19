@@ -23,7 +23,11 @@ fn messages(name: &str) -> usize {
             "Len" => length = value.parse::<usize>().unwrap() / 8,
             "Msg" => message = hex(&value)[..length].to_vec(),
             "MD" => {
-                assert_eq!(sha1(&message).to_vec(), hex(&value), "{name} length {length}");
+                assert_eq!(
+                    sha1(&message).to_vec(),
+                    hex(&value),
+                    "{name} length {length}"
+                );
                 let mut split = sha1::Sha1::new();
                 for piece in message.chunks(7) {
                     split.update(piece);

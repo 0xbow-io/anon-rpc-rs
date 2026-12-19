@@ -1,7 +1,7 @@
-use ct_base64::{Alphabet, Base64, Base64UrlUnpadded, Encoding, Error};
+use ct_base64::{Alphabet, Base64, Base64Unpadded, Base64UrlUnpadded, Encoding, Error};
 
 const VECTORS: &str = include_str!("../../../vectors/base64.txt");
-const VECTOR_COUNT: usize = 6308;
+const VECTOR_COUNT: usize = 12598;
 
 fn octets(text: &str) -> Vec<u8> {
     if text == "-" {
@@ -17,6 +17,7 @@ fn alphabet(text: &str) -> Alphabet {
     match text {
         "S" => Alphabet::Standard,
         "U" => Alphabet::UrlUnpadded,
+        "N" => Alphabet::StandardUnpadded,
         _ => panic!("{text} is not an alphabet"),
     }
 }
@@ -32,6 +33,11 @@ fn check_encode(alphabet: Alphabet, bytes: &[u8], text: &[u8]) {
             Base64UrlUnpadded::encode_string(bytes),
             Base64UrlUnpadded::encoded_len(bytes.len()),
             into::<Base64UrlUnpadded>(bytes),
+        ),
+        Alphabet::StandardUnpadded => (
+            Base64Unpadded::encode_string(bytes),
+            Base64Unpadded::encoded_len(bytes.len()),
+            into::<Base64Unpadded>(bytes),
         ),
     };
     assert_eq!(string.as_bytes(), text, "encode {bytes:02x?}");
@@ -62,6 +68,7 @@ fn check_decode(alphabet: Alphabet, text: &[u8], want: &Result<Vec<u8>, Error>) 
         let got = match alphabet {
             Alphabet::Standard => Base64::decode_vec(text),
             Alphabet::UrlUnpadded => Base64UrlUnpadded::decode_vec(text),
+            Alphabet::StandardUnpadded => Base64Unpadded::decode_vec(text),
         };
         assert_eq!(&got, want, "decode_vec {text:?}");
     }
@@ -84,6 +91,18 @@ fn every_known_answer_holds() {
                     bytes => Ok(octets(bytes)),
                 };
                 check_decode(alphabet, &octets(input), &want);
+            }
+            "opt" => {
+                assert_eq!(alphabet, Alphabet::Standard, "{line}");
+                let want = match *expected {
+                    "bad" => Err(Error::InvalidEncoding),
+                    bytes => Ok(octets(bytes)),
+                };
+                assert_eq!(
+                    ct_base64::decode_padding_optional(&octets(input)),
+                    want,
+                    "{line}"
+                );
             }
             _ => panic!("unknown op in {line}"),
         }

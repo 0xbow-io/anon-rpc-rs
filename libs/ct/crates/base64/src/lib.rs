@@ -54,6 +54,7 @@ impl core::error::Error for Error {}
 pub enum Alphabet {
     Standard,
     UrlUnpadded,
+    StandardUnpadded,
 }
 
 impl Alphabet {
@@ -61,7 +62,7 @@ impl Alphabet {
     #[inline]
     pub const fn symbol_62(self) -> u8 {
         match self {
-            Self::Standard => b'+',
+            Self::Standard | Self::StandardUnpadded => b'+',
             Self::UrlUnpadded => b'-',
         }
     }
@@ -70,7 +71,7 @@ impl Alphabet {
     #[inline]
     pub const fn symbol_63(self) -> u8 {
         match self {
-            Self::Standard => b'/',
+            Self::Standard | Self::StandardUnpadded => b'/',
             Self::UrlUnpadded => b'_',
         }
     }
@@ -80,7 +81,7 @@ impl Alphabet {
     pub const fn padded(self) -> bool {
         match self {
             Self::Standard => true,
-            Self::UrlUnpadded => false,
+            Self::UrlUnpadded | Self::StandardUnpadded => false,
         }
     }
 }
@@ -167,6 +168,17 @@ pub fn decode(text: &[u8], alphabet: Alphabet) -> Result<alloc::vec::Vec<u8>, Er
     Ok(bytes)
 }
 
+#[cfg(feature = "alloc")]
+#[inline]
+pub fn decode_padding_optional(text: &[u8]) -> Result<alloc::vec::Vec<u8>, Error> {
+    let alphabet = if 4 * (text.len() / 4) == text.len() {
+        Alphabet::Standard
+    } else {
+        Alphabet::StandardUnpadded
+    };
+    decode(text, alphabet)
+}
+
 pub trait Encoding {
     const ALPHABET: Alphabet;
 
@@ -208,4 +220,11 @@ pub struct Base64UrlUnpadded;
 
 impl Encoding for Base64UrlUnpadded {
     const ALPHABET: Alphabet = Alphabet::UrlUnpadded;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Base64Unpadded;
+
+impl Encoding for Base64Unpadded {
+    const ALPHABET: Alphabet = Alphabet::StandardUnpadded;
 }

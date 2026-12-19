@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes base64.txt: known answers for ct-base64's encodes and decodes in both alphabets,
+"""Writes base64.txt: known answers for ct-base64's encodes and decodes in its three alphabets,
 computed with Python's own base64 module, which shares no code with the crate. Python's decoder
 is lenient (it accepts non-zero bits past the last byte), so a text counts as valid only when it
 is in the alphabet and re-encoding what Python decodes gives the text back: RFC 4648's canonical
@@ -8,8 +8,11 @@ encoding, section 3.5.
 Each line is `op alphabet args expected`; byte strings are written as hex ("-" for empty), so
 any byte, a space or a non-ASCII one included, can be an input:
   enc  A IN OUT       encode of bytes IN in alphabet A (S standard padded, U URL-safe
-                      unpadded): the text OUT, as hex
+                      unpadded, N standard unpadded): the text OUT, as hex
   dec  A IN OUT       decode of text IN: the bytes OUT, or "bad"
+  opt  S IN OUT       decode of text IN in the standard alphabet with padding optional, as
+                      Tor's directory documents carry it: the bytes of the text's padded or
+                      unpadded canonical encoding, or "bad" when it is neither
 Inputs are edge cases and a fixed pseudo-random sample (seed 1), so the file is reproducible:
 `python3 generate_base64.py > base64.txt`.
 """
@@ -28,6 +31,8 @@ def h(data):
 def encode(data, alphabet):
     if alphabet == "S":
         return base64.b64encode(data)
+    if alphabet == "N":
+        return base64.b64encode(data).rstrip(b"=")
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
@@ -40,7 +45,8 @@ def decode(text, alphabet):
         except binascii.Error:
             return "bad"
     else:
-        if any(c not in URL for c in text) or len(text) % 4 == 1:
+        symbols = URL if alphabet == "U" else STANDARD
+        if any(c not in symbols for c in text) or len(text) % 4 == 1:
             return "bad"
         padded = text.translate(bytes.maketrans(b"-_", b"+/")) + b"=" * (-len(text) % 4)
         try:
@@ -52,6 +58,11 @@ def decode(text, alphabet):
     return h(data)
 
 
+def decode_padding_optional(text):
+    padded = decode(text, "S")
+    return padded if padded != "bad" else decode(text, "N")
+
+
 def main():
     rng = random.Random(1)
     lines = []
@@ -60,7 +71,7 @@ def main():
     inputs += [bytes([0xfb, 0xff, 0xbf]), bytes([0xf8]), bytes([0x03, 0xe0])]
     inputs += [bytes(rng.randrange(256) for _ in range(rng.randrange(1, 200))) for _ in range(40)]
     for data in inputs:
-        for alphabet in "SU":
+        for alphabet in "SUN":
             lines.append(f"enc {alphabet} {h(data)} {h(encode(data, alphabet))}")
     texts = [b""]
     symbols = b"AQgw+/-_=9a\x00\xff "
@@ -84,9 +95,23 @@ def main():
         if text:
             text[rng.randrange(len(text))] = rng.choice(STANDARD + b"=-_ \x80")
         texts.append(bytes(text))
+    texts += [
+        b"fhhP23UKD4L2jehA5gopAo5b6NSoB+kZN5Q4ULv3Zww",
+        b"fhhP23UKD4L2jehA5gopAo5b6NSoB+kZN5Q4ULv3Zww=",
+        b"fhhP23UKD4L2jehA5gopAo5b6NSoB+kZN5Q4ULv3Zwx",
+        b"fhhP23UKD4L2jehA5gopAo5b6NSoB+kZN5Q4ULv3Zwx=",
+        b"fhhP23UKD4L2jehA5gopAo5b6NSoB+kZN5Q4ULv3Zww==",
+        b"b54cKgML0ykRyhdIRcq1xtW19iEVsMYnGNbdY+vvcas",
+        b"b54cKgML0ykRyhdIRcq1xtW19iEVsMYnGNbdY+vvcas=",
+        b"b54cKgML0ykRyhdIRcq1xtW19iEVsMYnGNbdY-vvcas",
+        b"qpL/LxLYVEXghU76iG3LsSI/UW7MBpIROZK0AB18560",
+        b"qpL/LxLYVEXghU76iG3LsSI/UW7MBpIROZK0AB18561",
+        b"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BB",
+    ]
     for text in texts:
-        for alphabet in "SU":
+        for alphabet in "SUN":
             lines.append(f"dec {alphabet} {h(text)} {decode(text, alphabet)}")
+        lines.append(f"opt S {h(text)} {decode_padding_optional(text)}")
     print(f"# {len(lines)} vectors, written by generate_base64.py")
     print("\n".join(lines))
 

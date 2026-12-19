@@ -21,8 +21,9 @@ const SLICE_EQ_COMMON_PREFIX: usize = 3;
 const WIPE_SKIPS_LAST: usize = 4;
 const HEX_LOWER_ACCEPTS_UPPER: usize = 5;
 const B64_PADDING_OPTIONAL: usize = 6;
+const B64_OPTIONAL_ALWAYS_PADDED: usize = 7;
 
-const _: () = assert!(CANARIES.len() == 7, "every canary has an index above");
+const _: () = assert!(CANARIES.len() == 8, "every canary has an index above");
 
 pub fn run(input: &Input, counts: &mut Counts) {
     select_inverted(input, counts);
@@ -32,6 +33,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
     wipe_skips_last(input, counts);
     hex_lower_accepts_upper(input, counts);
     b64_padding_optional(input, counts);
+    b64_optional_always_padded(input, counts);
 }
 
 fn select_inverted(input: &Input, counts: &mut Counts) {
@@ -125,6 +127,18 @@ fn b64_padding_optional(input: &Input, counts: &mut Counts) {
     counts.canary(
         B64_PADDING_OPTIONAL,
         stripped.len() < encoded.len(),
+        &planted,
+        &right,
+    );
+}
+
+fn b64_optional_always_padded(input: &Input, counts: &mut Counts) {
+    let unpadded = ct_base64::Base64Unpadded::encode_string(&input.first);
+    let planted = crate::base64::verdict(&ct_base64::Base64::decode_vec(&unpadded));
+    let right = crate::base64::verdict(&ct_base64::decode_padding_optional(unpadded.as_bytes()));
+    counts.canary(
+        B64_OPTIONAL_ALWAYS_PADDED,
+        !unpadded.len().is_multiple_of(4),
         &planted,
         &right,
     );

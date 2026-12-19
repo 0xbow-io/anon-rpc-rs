@@ -15,5 +15,5 @@ ml-kem = "=0.3.4"
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "std"] }
 p384 = { version = "=0.14.0", default-features = false, features = ["ecdh", "std"] }
 ring = "=0.17.14"
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }

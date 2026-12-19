@@ -3,7 +3,7 @@ The kernel's per-symbol functions (`src/kernel.rs`), proven on the extracted cod
 `symbol_of` gives the symbol of a 6-bit value, and `value_of` the value of a symbol, or all ones
 for any byte outside the alphabet. Each is first proven equal to a function on `Nat` that repeats
 its arithmetic step for step; `decide +kernel` then checks that function on all 64 values or 256
-bytes of both alphabets against the alphabet written out in `sym` and `valueOf`.
+bytes of each alphabet against the alphabet written out in `sym` and `valueOf`.
 -/
 import CtBase64.Funs
 
@@ -18,16 +18,19 @@ theorem u16_size : U16.size = 65536 := by simp [U16.size, U16.numBits]
 def Alphabet.s62 : Alphabet → Nat
   | .Standard => 43
   | .UrlUnpadded => 45
+  | .StandardUnpadded => 43
 
 /-- The symbol for 63. -/
 def Alphabet.s63 : Alphabet → Nat
   | .Standard => 47
   | .UrlUnpadded => 95
+  | .StandardUnpadded => 47
 
 /-- Whether the alphabet pads its text with `=`. -/
 def Alphabet.pad : Alphabet → Bool
   | .Standard => true
   | .UrlUnpadded => false
+  | .StandardUnpadded => false
 
 /-- RFC 4648's table: the symbol of a value below 64, `A` to `Z`, `a` to `z`, `0` to `9`, then
 the alphabet's symbols for 62 and 63. -/

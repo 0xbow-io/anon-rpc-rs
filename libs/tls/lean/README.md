@@ -2,8 +2,10 @@
 
 `tls_lean` is an executable Lean specification of a TLS 1.3 client. It covers the key schedule,
 the record layer, the handshake messages and the client's checks on the server's flight. It also
-covers the client state machine of RFC 9846 appendix A.1 and the hybrid ML-KEM key shares. The
-`tls-vectors` runner evaluates it on the traces and refusal vectors under `vectors/`.
+covers the client state machine of RFC 9846 appendix A.1 and the hybrid ML-KEM key shares.
+`Tls.Spec.Tls12` adds the TLS 1.2 key schedule: RFC 5246's PRF, key block and verify_data, and RFC
+7627's extended master secret. The `tls-vectors` runner evaluates the specification on the traces,
+refusal vectors and TLS 1.2 key schedules under `vectors/`.
 
 ```sh
 lake build

@@ -836,11 +836,33 @@ dependencies = [
 name = "anon-rpc-tor"
 version = "0.4.0-beta.3"
 dependencies = [
+ "ct-choice",
+ "keccak-kmac",
+ "provisional-aes-gcm",
  "provisional-ed25519",
+ "provisional-x25519",
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",
+ "tls-client",
+ "tor-cell",
+ "tor-error",
+ "x509-verify",
  "zstd-decoder",
+]
+
+[[package]]
+name = "anon-rpc-tor-sim"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor",
+ "keccak-kmac",
+ "provisional-aes-gcm",
+ "provisional-ed25519",
+ "provisional-x25519",
+ "rsa",
+ "sha1-digest",
+ "sha2-hmac",
 ]
 
 [[package]]
@@ -2029,6 +2051,13 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ct-base64"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
 ]
 
 [[package]]
@@ -3544,6 +3573,10 @@ dependencies = [
  "serde",
  "serde_core",
 ]
+
+[[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "inotify"
