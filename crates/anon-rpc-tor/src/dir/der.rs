@@ -69,6 +69,9 @@ fn parse(der: &[u8]) -> Option<(usize, usize)> {
     if !(MODULUS_BITS_MIN..=MODULUS_BITS_MAX).contains(&bits) {
         return None;
     }
+    if modulus.last().is_none_or(|low| low & 1 == 0) {
+        return None;
+    }
     let modulus_end = der.len() - after_modulus.len();
     Some((modulus_end - modulus.len(), modulus.len()))
 }

@@ -1,0 +1,27 @@
+dir-key-certificate-version 3
+fingerprint ED03BB616EB2F60BEC80151114BB25CEF515B226
+dir-key-publgshed 2026-01-09 23:22:35
+dir-key-expires 2027-01-09 23:22:35
+dir-id2026-11-12 19:44:28
+dir-key-expires 2027-11-12 19:44:28
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----
+MIIBigKCAYEAvHEIBWCftksOeYckhTEJ4pvjEQVkwdWf5EQwÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿjW941orN+OeXVwkz
+By+78XbjPnk3Bwbcy/nbq4y2jfLcxCN5FkQgjtiU4aiL1SMgDsW075m75WqG6vLn
+pgysujMJKpI+DL7eS+qk+bVqYV+8ELdGF07k1I7UxY8EJZc09iIzgVxnYVeDW+NC
+3m7zEYAFfFNmb76SruhVzEMBv2DLiORxY9yVAW74NvpOq5AfeOVkRJZ9x5aUQbTh
+WYNHdEGIqTVr9KJ9FLl+m9YEM6IUBJqrb1yDPS2o94HrOTLtZX7xc4NMwop9NBv1
+5r/dJE/f2k4uAPUpFHL4FIBJLBAMKbQTXd2pQfCeX
+DKICMhCc7Kj7/TZU48yAbI+f59ZbA/r1+EtzkhQedg9OEfCJCQZ97stahF2mUuEO
+nVIc/sn0+DntZXlpJlt8LNvqvL4GsaSoeyWq1Q9IKMPy/FyVnl4X+w3X7aHL75aw
+WtgvOGQh3GBOme5dCe1GsP66lGgB3EWslH++XWK+WeMGViwL2Yl3xlF/Dt6roCxz
+Vd5spYGxt4RyR9ZUlvfJZ/YPUqoC3Ii6/1hJOuYotXgpcg7mFTl0rlfxDZ2VHVg0
+gMVTouFKQbYEOfPVuWNbRw==
+-----END ID SIGNATURE-----
+dir-key-certification
+-----BEGIN SIGNATURE-----
+DQFr1F3PYUVIq2G6B51KVYMkvzR85cOibQQU2hbk/ZjOO9ZRUSvL/pd/bFgxQaeP
+yVsjDU4Twa2B5X8h9nkfBmXmGvh3fH1lrVHLign1rJZ5A16Xt34auIFGf0af/3xh
+hp8WGtviOdBW7n5mM1RE6oQCQgUBu9OGrhWKjazmKrG3kkKKfE1nSYWLCL4N+3FP
+jq8ihwjxsPY574F5u/RAwoLBK7o/WOo5/9k0As/BEtz0UkIhJnhy9UcnZseI2SzG
+AR1PxY0zTMij/X9CY5lglZiQROsAsHpahMfiX8myS6mOKWBvE-----

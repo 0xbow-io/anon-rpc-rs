@@ -131,3 +131,20 @@ fn every_microdescriptor_matches_a_consensus_digest() {
     }
     assert_eq!(found, wanted);
 }
+
+#[test]
+fn even_rsa_modulus_is_refused() {
+    let microdescs_text = inflate(MICRODESCS_ZST, MICRODESCS_LEN);
+    let first = microdescs(&microdescs_text)
+        .next()
+        .expect("fixture has a microdescriptor")
+        .text;
+    assert!(Microdesc::parse(first).is_ok());
+    let odd_tail = "LjCvAgMBAAE=";
+    assert!(first.contains(odd_tail));
+    let even = first.replace(odd_tail, "LjCuAgMBAAE=");
+    assert_eq!(
+        Microdesc::parse(&even),
+        Err(ParseError::ObjectData("onion-key"))
+    );
+}

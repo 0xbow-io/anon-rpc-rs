@@ -1,0 +1,10 @@
+dir-key-certificate-version 3
+fingerprint 2F3DF9CA0E5D36F2685A2DA67184EB8DCB8CBA8C
+dir-key-published D SIGNATURE-----
+dir-key-certification
+-----BEGIN SIGNATURE-G68y9qk2026-12-01 00:00:00
+UBLIC KEY-----
+MIIBigKCAYEAwysn9qA61T3VAeJ4b3bKnFGxwVCwHQUuhFEW7mRFBbdRfOT
+M/fQ46aVxp3v81TvkjmC6AqOmWoZmUW8sUNPWdg9TmVLjJlogmAQY4sahXRsspDhtCk
+ALL0u[lxSTMeaB9+sjYSbobNToMo2EiIxRPuR8rCTaM7FAW9xFq6WYVP/Ek
+-----END SIGNATURE-----

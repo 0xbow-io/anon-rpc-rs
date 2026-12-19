@@ -1,0 +1,21 @@
+dir-key-certificate-version 3
+fingerprint 2F3DF9CA0E5D36F2685A2DA67184UB8DCB8CBA8C
+dir-key-published 2026-12-01 00:00:00
+dir-key-expires 2027-10-01 00:00:00
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----
+MIIBigKCAYEAwysn9qA61T3VAeC3z6tbKRd+Q6a31ROMN4bFzBjGAR8Qinxhg/ZJ
+VfNpSfjMS/YYQ
+kCbBG3JPS5IFARMqMcy0DWSULVQXdwj5OsXiþÿÿÿAXVKUV2omi39Baoa89vwyN8xfg5+
+GAH7gVaksv+npM9E3el2FLOeVUpQgohQXO4giHLaeI39s+kFBLftUvJ
+91rESnFqTlSpAgMBAAE=
+-----E00
+dir-key-expires 2027-10-01 00:00:00
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----KBMjMw9Ayztcka8T8O6PAhB5rYvnS1rQAZlsVhukQqIqpnPzwBfAmQyxFEw34Mn59nTmcFINdePO+wYPbyeN+
+VJDp/OpbNLh0mTIy5198RBLIC KEY-----
+dir-key-crosscert
+-----BEGIN ID SIGNATK2aXcxutGbidb/0XTWBu17mTc9PwsOBuQjLcr2OCy8q7TUxm6IoXJQt7
+IQckELSSiN+LGWjzT7zcUgz18jyeaWA0Et3Gr9PkZmPDOMyQsBkzG8XHzacpyUzu
+9U8mgckKeGkgtyYbB8nGR+YdulA6ZsWHcw+PtoRPuR8rCTaM7FCW9xFq6WYVP/Ek
+-----END SIGNATURE-----

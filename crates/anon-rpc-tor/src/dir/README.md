@@ -65,4 +65,4 @@ Netdoc objects use padded base64 and some arguments use unpadded base64. `base64
 
 `fixtures/dir-2026-12-19` holds a microdescriptor consensus, the authority certificates and the microdescriptors that consensus names, fetched on 19 December 2026 from the directory port of an authority, and compressed with zstd. `SHA256SUMS` lists the digests of the decompressed files. `fixtures/fetch-microdescs.py` fetched the microdescriptors.
 
-The known-answer checks in `tests/dir_known_answers.rs` verify the real consensus with the real certificates inside its lifetime and refuse it outside, after a changed byte, and with four signatures. They also check that every microdescriptor's digest names a relay of the consensus.
+The known-answer checks in `tests/dir_known_answers.rs` verify the real consensus with the real certificates inside its lifetime and refuse it outside, after a changed byte, and with four signatures. They also check that an RSA key with an even modulus is refused, as Arti refuses it, and that every microdescriptor's digest names a relay of the consensus.
