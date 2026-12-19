@@ -1,0 +1,380 @@
+use alloc::vec::Vec;
+
+use crate::cell::{self, CELL_BODY_LEN, Command, RawCell};
+use crate::crypt::{
+    Body, ClientCrypt, CryptError, HOPS_MAX, SendmeTag, TOR1_MATERIAL_LEN, Tor1Layer,
+};
+use crate::handshake::{
+    FAST_KEY_LEN, FastClient, HandshakeError, KEY_LEN, NTOR3_CIRCUIT_VERIFICATION, Ntor3Client,
+    Ntor3Key, NtorClient, NtorKey,
+};
+use crate::relay::{
+    self, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, LinkSpecifier, RelayCommand, RelayError,
+};
+use crate::rng::Drbg;
+use crate::wire::Reader;
+
+pub const RELAY_EARLY_MAX: u8 = 8;
+pub const CIRC_ID_INITIATOR_BIT: u32 = 0x8000_0000;
+pub const DESTROY_REASON_NONE: u8 = 0;
+pub const DESTROY_REASON_PROTOCOL: u8 = 1;
+pub const DESTROY_REASON_FINISHED: u8 = 9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CircuitError {
+    Handshake(HandshakeError),
+    Relay(RelayError),
+    Crypt(CryptError),
+    UnexpectedCell(u8),
+    UnexpectedRelay(u8),
+    Unrecognized,
+    NotOpen,
+    Busy,
+    RelayEarlyExhausted,
+    Destroyed(u8),
+    Truncated(u8),
+}
+
+impl From<HandshakeError> for CircuitError {
+    fn from(error: HandshakeError) -> Self {
+        Self::Handshake(error)
+    }
+}
+
+impl From<RelayError> for CircuitError {
+    fn from(error: RelayError) -> Self {
+        Self::Relay(error)
+    }
+}
+
+impl From<CryptError> for CircuitError {
+    fn from(error: CryptError) -> Self {
+        Self::Crypt(error)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HopKey {
+    Fast,
+    Ntor(NtorKey),
+    Ntor3(Ntor3Key),
+}
+
+enum Pending {
+    Fast(FastClient),
+    Ntor(NtorClient),
+    Ntor3(Ntor3Client),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event<'a> {
+    Extended {
+        hop: usize,
+        server_message: Vec<u8>,
+    },
+    Relay {
+        hop: usize,
+        tag: SendmeTag,
+        cell: relay::RelayCell<'a>,
+    },
+    Destroyed {
+        reason: u8,
+    },
+}
+
+pub struct Circuit {
+    id: u32,
+    crypt: ClientCrypt,
+    pending: Option<Pending>,
+    relay_early_sent: u8,
+    closed: Option<u8>,
+    body: Body,
+}
+
+pub fn initiator_circ_id(rng: &mut Drbg) -> u32 {
+    u32::from_be_bytes(rng.array()) | CIRC_ID_INITIATOR_BIT
+}
+
+impl Circuit {
+    pub fn create(
+        id: u32,
+        key: HopKey,
+        message: &[u8],
+        rng: &mut Drbg,
+        out: &mut Vec<u8>,
+    ) -> Result<Self, CircuitError> {
+        assert!(id & CIRC_ID_INITIATOR_BIT != 0);
+        let mut circuit = Self {
+            id,
+            crypt: ClientCrypt::new(),
+            pending: None,
+            relay_early_sent: 0,
+            closed: None,
+            body: [0; CELL_BODY_LEN],
+        };
+        let mut onionskin = Vec::new();
+        let (pending, handshake_type) = start(key, message, rng, &mut onionskin)?;
+        circuit.pending = Some(pending);
+        match handshake_type {
+            None => cell::encode_fixed(id, Command::CreateFast, &onionskin, out),
+            Some(handshake_type) => {
+                let mut body = Vec::new();
+                body.extend_from_slice(&handshake_type.to_be_bytes());
+                body.extend_from_slice(&onionskin_len(&onionskin).to_be_bytes());
+                body.extend_from_slice(&onionskin);
+                cell::encode_fixed(id, Command::Create2, &body, out);
+            }
+        }
+        Ok(circuit)
+    }
+
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    pub fn hops(&self) -> usize {
+        self.crypt.hops()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.pending.is_none() && self.closed.is_none() && self.crypt.hops() > 0
+    }
+
+    pub fn closed(&self) -> Option<u8> {
+        self.closed
+    }
+
+    pub fn extend(
+        &mut self,
+        specifiers: &[LinkSpecifier],
+        key: HopKey,
+        message: &[u8],
+        rng: &mut Drbg,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CircuitError> {
+        if !self.is_open() {
+            return Err(CircuitError::NotOpen);
+        }
+        if self.crypt.hops() >= HOPS_MAX {
+            return Err(CircuitError::Crypt(CryptError::TooManyHops));
+        }
+        if self.relay_early_sent >= RELAY_EARLY_MAX {
+            return Err(CircuitError::RelayEarlyExhausted);
+        }
+        let mut onionskin = Vec::new();
+        let (pending, handshake_type) = start(key, message, rng, &mut onionskin)?;
+        let handshake_type =
+            handshake_type.ok_or(CircuitError::UnexpectedCell(Command::CreateFast as u8))?;
+        let data = relay::extend2(specifiers, handshake_type, &onionskin);
+        let last = self.crypt.hops() - 1;
+        self.send_on(
+            Command::RelayEarly,
+            last,
+            RelayCommand::Extend2,
+            0,
+            &data,
+            rng,
+            out,
+        )?;
+        self.relay_early_sent += 1;
+        self.pending = Some(pending);
+        Ok(())
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "one relay cell's every field")]
+    fn send_on(
+        &mut self,
+        link_command: Command,
+        hop: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+        rng: &mut Drbg,
+        out: &mut Vec<u8>,
+    ) -> Result<SendmeTag, CircuitError> {
+        if data.len() > relay::RELAY_DATA_MAX {
+            return Err(CircuitError::Relay(RelayError::LengthTooLarge));
+        }
+        let mut body = relay::encode(command, stream_id, data, rng);
+        let tag = self.crypt.encrypt(hop, &mut body)?;
+        cell::encode_fixed(self.id, link_command, &body, out);
+        Ok(tag)
+    }
+
+    pub fn send(
+        &mut self,
+        hop: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+        rng: &mut Drbg,
+        out: &mut Vec<u8>,
+    ) -> Result<SendmeTag, CircuitError> {
+        if !self.is_open() {
+            return Err(CircuitError::NotOpen);
+        }
+        self.send_on(Command::Relay, hop, command, stream_id, data, rng, out)
+    }
+
+    pub fn destroy(&mut self, reason: u8, out: &mut Vec<u8>) {
+        if self.closed.is_none() {
+            cell::encode_fixed(self.id, Command::Destroy, &[reason], out);
+            self.closed = Some(reason);
+        }
+    }
+
+    pub fn on_cell(&mut self, raw: &RawCell<'_>) -> Result<Event<'_>, CircuitError> {
+        assert_eq!(raw.circ_id, self.id);
+        if let Some(reason) = self.closed {
+            return Err(CircuitError::Destroyed(reason));
+        }
+        let result = match raw.command {
+            Command::CreatedFast | Command::Created2 => self.on_created(raw),
+            Command::Relay => self.on_relay(raw.body),
+            Command::Destroy => {
+                let reason = raw.body.first().copied().unwrap_or(DESTROY_REASON_NONE);
+                self.closed = Some(reason);
+                Ok(Inbound::Destroyed { reason })
+            }
+            other => Err(CircuitError::UnexpectedCell(other as u8)),
+        };
+        match result {
+            Err(error) => {
+                self.closed = Some(DESTROY_REASON_PROTOCOL);
+                Err(error)
+            }
+            Ok(Inbound::Extended {
+                hop,
+                server_message,
+            }) => Ok(Event::Extended {
+                hop,
+                server_message,
+            }),
+            Ok(Inbound::Destroyed { reason }) => Ok(Event::Destroyed { reason }),
+            Ok(Inbound::Relay { hop, tag }) => Ok(Event::Relay {
+                hop,
+                tag,
+                cell: relay::RelayCell::decode(&self.body)?,
+            }),
+        }
+    }
+
+    fn on_created(&mut self, raw: &RawCell<'_>) -> Result<Inbound, CircuitError> {
+        if self.crypt.hops() != 0 {
+            return Err(CircuitError::UnexpectedCell(raw.command as u8));
+        }
+        let reply = match (raw.command, &self.pending) {
+            (Command::CreatedFast, Some(Pending::Fast(_))) => raw.body,
+            (Command::Created2, Some(Pending::Ntor(_) | Pending::Ntor3(_))) => {
+                length_prefixed(raw.body)?
+            }
+            _ => return Err(CircuitError::UnexpectedCell(raw.command as u8)),
+        };
+        let server_message = self.finish(reply)?;
+        Ok(Inbound::Extended {
+            hop: 0,
+            server_message,
+        })
+    }
+
+    fn finish(&mut self, reply: &[u8]) -> Result<Vec<u8>, CircuitError> {
+        let pending = self.pending.take().ok_or(CircuitError::Unrecognized)?;
+        let mut material = [0u8; TOR1_MATERIAL_LEN];
+        let mut server_message = Vec::new();
+        match pending {
+            Pending::Fast(client) => client.finish(reply, &mut material)?,
+            Pending::Ntor(client) => client.finish(reply, &mut material)?,
+            Pending::Ntor3(client) => {
+                let mut stream =
+                    client.finish(reply, NTOR3_CIRCUIT_VERIFICATION, &mut server_message)?;
+                stream.squeeze(&mut material);
+            }
+        }
+        let (layer, _binding) = Tor1Layer::new(&material);
+        material.fill(0);
+        self.crypt.push(layer)?;
+        Ok(server_message)
+    }
+
+    fn on_relay(&mut self, body: &[u8]) -> Result<Inbound, CircuitError> {
+        if self.crypt.hops() == 0 {
+            return Err(CircuitError::UnexpectedCell(Command::Relay as u8));
+        }
+        self.body.copy_from_slice(
+            body.get(..CELL_BODY_LEN)
+                .ok_or(CircuitError::Unrecognized)?,
+        );
+        let (hop, tag) = self
+            .crypt
+            .decrypt(&mut self.body)
+            .ok_or(CircuitError::Unrecognized)?;
+        let parsed = relay::RelayCell::decode(&self.body)?;
+        match parsed.command() {
+            Ok(RelayCommand::Extended2) => {
+                if self.pending.is_none() || hop + 1 != self.crypt.hops() {
+                    return Err(CircuitError::UnexpectedRelay(parsed.command));
+                }
+                let reply = relay::parse_extended2(parsed.data)?.to_vec();
+                let server_message = self.finish(&reply)?;
+                Ok(Inbound::Extended {
+                    hop: hop + 1,
+                    server_message,
+                })
+            }
+            Ok(RelayCommand::Truncated) => Err(CircuitError::Truncated(
+                parsed.data.first().copied().unwrap_or(DESTROY_REASON_NONE),
+            )),
+            _ => Ok(Inbound::Relay { hop, tag }),
+        }
+    }
+}
+
+enum Inbound {
+    Extended { hop: usize, server_message: Vec<u8> },
+    Relay { hop: usize, tag: SendmeTag },
+    Destroyed { reason: u8 },
+}
+
+fn start(
+    key: HopKey,
+    message: &[u8],
+    rng: &mut Drbg,
+    onionskin: &mut Vec<u8>,
+) -> Result<(Pending, Option<u16>), CircuitError> {
+    Ok(match key {
+        HopKey::Fast => {
+            let (client, x) = FastClient::start(rng.array::<FAST_KEY_LEN>());
+            onionskin.extend_from_slice(&x);
+            (Pending::Fast(client), None)
+        }
+        HopKey::Ntor(relay) => {
+            let (client, skin) = NtorClient::start(relay, rng.array::<KEY_LEN>());
+            onionskin.extend_from_slice(&skin);
+            (Pending::Ntor(client), Some(HANDSHAKE_NTOR))
+        }
+        HopKey::Ntor3(relay) => {
+            let client = Ntor3Client::start(
+                relay,
+                rng.array::<KEY_LEN>(),
+                message,
+                NTOR3_CIRCUIT_VERIFICATION,
+                onionskin,
+            )?;
+            (Pending::Ntor3(client), Some(HANDSHAKE_NTOR_V3))
+        }
+    })
+}
+
+fn onionskin_len(onionskin: &[u8]) -> u16 {
+    u16::try_from(onionskin.len()).unwrap_or(u16::MAX)
+}
+
+fn length_prefixed(body: &[u8]) -> Result<&[u8], CircuitError> {
+    let mut reader = Reader::new(body);
+    let len = reader
+        .u16()
+        .map_err(|_| CircuitError::Relay(RelayError::Truncated))?;
+    reader
+        .take(usize::from(len))
+        .map_err(|_| CircuitError::Relay(RelayError::Truncated))
+}

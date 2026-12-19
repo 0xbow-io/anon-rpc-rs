@@ -146,6 +146,9 @@ impl ClientCrypt {
                 return Some((hop, tag));
             }
         }
+        sim_canary!("crypt-last-hop-wins", {
+            return Some((self.layers.len().saturating_sub(1), [0; SENDME_TAG_LEN]));
+        });
         None
     }
 }

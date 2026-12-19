@@ -848,6 +848,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-tor-sim"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor",
+ "keccak-kmac",
+ "provisional-aes-gcm",
+ "provisional-ed25519",
+ "provisional-x25519",
+ "rsa",
+ "sha1-digest",
+ "sha2-hmac",
+]
+
+[[package]]
 name = "anon-rpc-wire"
 version = "0.4.0-beta.3"
 dependencies = [

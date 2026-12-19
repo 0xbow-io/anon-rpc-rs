@@ -326,7 +326,11 @@ fn verify(
         EdCert::parse(certs.only(CERT_TYPE_SIGNING_V_TLS)?)?.of_type(CertType::SigningVTlsCert)?;
     let signing_key = signing.certified;
     tls.signer(Some(&signing_key))?;
-    if &tls.certified != tls_cert_sha256 {
+    let mut tls_matches = &tls.certified == tls_cert_sha256;
+    sim_canary!("channel-skip-tls", {
+        tls_matches = true;
+    });
+    if !tls_matches {
         return Err(ChannelError::TlsCertMismatch);
     }
     tls.verify(&signing_key, TIME_CHECKED_LATER_S)
@@ -342,6 +346,10 @@ fn verify(
     };
     let ed_ok = target.ed_id.is_none_or(|id| id == ids.ed_id);
     let rsa_ok = target.rsa_id.is_none_or(|id| id == ids.rsa_id);
+    let (mut ed_ok, mut rsa_ok) = (ed_ok, rsa_ok);
+    sim_canary!("channel-skip-identity", {
+        (ed_ok, rsa_ok) = (true, true);
+    });
     if ed_ok && rsa_ok {
         Ok(ids)
     } else {
@@ -350,6 +358,9 @@ fn verify(
 }
 
 fn timely(expiries_s: &[u64], now_s: u64, skew: Skew) -> Result<(), ChannelError> {
+    sim_canary!("channel-skip-expiry", {
+        return Ok(());
+    });
     for &expires_s in expiries_s {
         if now_s > expires_s {
             let expired_by_ms = (now_s - expires_s).saturating_mul(MS_PER_S);

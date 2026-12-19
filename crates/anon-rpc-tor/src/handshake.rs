@@ -112,6 +112,10 @@ impl NtorClient {
             .ct_eq(&auth)
             .and(is_contributory(&shared_y))
             .and(is_contributory(&shared_b));
+        #[cfg(feature = "sim")]
+        let okay = okay.or(ct_choice::Choice::from_bool(crate::sim::armed(
+            "ntor-skip-auth",
+        )));
         if !okay.to_bool() {
             return Err(HandshakeError::Refused);
         }
@@ -184,6 +188,8 @@ impl FastClient {
         seed.fill(0);
         let (check, keys) = wanted.split_at(FAST_KEY_LEN);
         let okay = check.ct_eq(&derivative[..]).to_bool();
+        #[cfg(feature = "sim")]
+        let okay = okay || crate::sim::armed("fast-skip-check");
         out.copy_from_slice(keys);
         material.fill(0);
         if okay {
@@ -336,6 +342,10 @@ impl Ntor3Client {
             .ct_eq(&auth)
             .and(is_contributory(&shared_y))
             .and(is_contributory(&self.shared_b));
+        #[cfg(feature = "sim")]
+        let okay = okay.or(ct_choice::Choice::from_bool(crate::sim::armed(
+            "ntor3-skip-auth",
+        )));
         if !okay.to_bool() {
             return Err(HandshakeError::Refused);
         }

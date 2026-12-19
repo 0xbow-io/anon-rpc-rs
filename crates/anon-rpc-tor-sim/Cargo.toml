@@ -1,0 +1,35 @@
+[package]
+name = "anon-rpc-tor-sim"
+version.workspace = true
+description = "The deterministic simulator: anon-rpc-tor against a simulated Tor network."
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[dependencies]
+anon-rpc-tor = { path = "../anon-rpc-tor", features = ["sim"] }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm" }
+ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519" }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
+sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }
+sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac" }
+x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519" }
+# Oracle: simulated relays and authorities sign with RSA, which the client only verifies.
+rsa = { version = "=0.9.10", default-features = false, features = ["std"] }
