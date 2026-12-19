@@ -828,3 +828,5 @@ fn application_secrets<P: Provider>(p: &P, k: &Keys<P>) -> Connected {
         key_updates_sent: 0,
     }
 }
+
+pub(crate) mod resume;

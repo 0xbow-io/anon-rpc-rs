@@ -17,8 +17,11 @@ readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcrip
 # ct-choice's slice compare, which FunsExternal.lean writes with that crate's extraction.
 # `drop_front` is one `Vec::drain`, which Aeneas's library doesn't model.
 # No extracted function calls the derived `Hash` and `Debug` impls, or the `Clone` of a `Config`.
+# The `resume` modules only hand the Tor link client's buffered hello to a handshake state and a
+# connection; the specification's client never reaches them.
 readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::schedule::ct_equal
   --opaque tls_client::connection::drop_front
+  --exclude 'tls_client::handshake::resume' --exclude 'tls_client::connection::resume'
   --exclude '{impl core::clone::Clone for tls_client::client::Config}'
   --exclude '{impl core::hash::Hash for _}' --exclude '{impl core::fmt::Debug for _}')
 # TlsClient/TypesExternal.lean takes `MtcCa` from x509-verify's own extraction and defines `Arc`.

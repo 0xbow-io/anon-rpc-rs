@@ -26,13 +26,16 @@ mod connection;
 pub mod error;
 pub mod group;
 mod handshake;
+pub mod link;
 pub mod machine;
 pub mod messages;
+pub mod prf;
 pub mod provider;
 pub mod record;
 pub mod roots;
 pub mod schedule;
 pub mod suite;
+mod tls12;
 pub mod transcript;
 pub mod verify;
 
@@ -43,5 +46,6 @@ pub use connection::{
 };
 pub use error::{AlertDescription, Error, Reason};
 pub use group::NamedGroup;
+pub use link::{LinkClient, LinkConfig, LinkVerifier};
 pub use provider::Provider;
 pub use suite::CipherSuite;

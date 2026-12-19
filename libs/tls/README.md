@@ -39,6 +39,31 @@ Every refusal is an `Error` that carries the alert the client sends: `Error::Loc
 
 A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` include its CA: build it with `MtcCa::from_certificate`, give it the subtree hashes it trusts, and wrap it in `TrustAnchor::from_mtc_ca`. `Roots`, the trust store a client consults before the system's trust, accepts only root certificates, so a client that takes its extra roots as DER certificates can't be configured to trust a Merkle Tree CA. `verify_server` builds paths only through the roots that a certificate of the chain names as its issuer, so the client decodes only those of a system's hundred or more, and the other roots can't change the answer.
 
+## The Tor link client
+
+`LinkClient` is the client for Tor's link protocol: the TLS connection to a relay's ORPort. Its ClientHello is the one Arti 0.49 sends through rustls 0.23.46 on ring 0.17.14, octet for octet. It offers TLS 1.3 and 1.2 and the groups X25519, P-256 and P-384, with an X25519 share and no ML-KEM. It offers the three TLS 1.3 suites and the six TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305, and the `status_request`, `extended_master_secret` and `ec_point_formats` extensions. rustls draws a 16-bit seed for each connection and orders the extensions by a hash of each type and that seed. `LinkClient` draws the seed from the provider and orders them the same way. The caller passes the server name. Arti sends a random one, `www.` and 8 to 20 random letters and digits followed by `.com`, `.net` or `.org`, and a caller that wants the same hello does too.
+
+A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key `x509-verify` decodes, and keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key.
+
+The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client` and its default hello stay as they are.
+
+```rust
+use tls_client::{LinkClient, LinkConfig, LinkVerifier};
+use tls_client_aws_lc::AwsLc;
+use x509_verify::DateTime;
+
+fn link(name: &[u8], now: DateTime) -> Result<(), tls_client::Error> {
+    let config = LinkConfig { verifier: LinkVerifier::new(), time: now };
+    let mut client = LinkClient::new(&AwsLc, config, name)?;
+    // Move bytes as with Client. Once client.is_connected(), compare
+    // client.verifier().leaf_sha256() with the relay's CERTS cell.
+    client.close();
+    Ok(())
+}
+```
+
+`TlsClientFloor.shipped` covers `Client`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+
 ## Specifications
 
 Each module of `tls-client` names the parts of the specifications it implements. Section numbers without an RFC are RFC 9846's.
@@ -58,6 +83,9 @@ Each module of `tls-client` names the parts of the specifications it implements.
 | `connection` | Sections 4.7.1, 4.7.3, 5.1 and 5.5, and appendix E.4's compatibility records. |
 | `error` | Section 6 and appendix B.2. |
 | `roots` | RFC 5280 section 6.1's name chaining. |
+| `prf` | RFC 5246 section 5's PRF, section 6.3's key block and section 7.4.9's verify_data; RFC 7627 section 4's extended master secret. |
+| `tls12` | RFC 5246 sections 6.2.3.3, 7.4 and 8.1, RFC 8422 section 5, RFC 7627, the suites of RFC 5289 and RFC 7905, and RFC 5746 section 3.4's empty `renegotiation_info`. |
+| `link` | tor-spec's TLS handshake, and the `SIGNING_V_TLS_CERT` whose subject is the SHA-256 of the relay's TLS certificate; the ClientHello is Arti's, captured under `lean/vectors/arti`. |
 | `tls-client-floor` | X25519 (RFC 7748), ML-KEM (FIPS 203), P-256 and P-384 ECDH (SP 800-56A), ECDSA (FIPS 186-5), Ed25519 (RFC 8032), RSA (RFC 8017) and ML-DSA (FIPS 204). |
 
 Some choices follow from these texts:
@@ -94,9 +122,13 @@ The tests compare the client with RFC 8448's traces, with traces that rustls gen
 - The same test replays the 15 traces under `lean/vectors/generated`, which rustls 0.23.46 wrote with a key log: SecP384r1MLKEM1024, X25519MLKEM768 and SecP256r1MLKEM768 with each cipher suite and with a HelloRetryRequest, and the three classical groups. The client's key shares, key schedule and record layer must reach rustls's secrets and record octets. The 9 resumed traces then resume with the pre-shared key derived from each base trace's NewSessionTicket.
 - The refusal vectors under `lean/vectors/refusals` must draw the same alert from the client as from the Lean specification: 125 lines on decoding, record protection, key exchange, the exporter's lengths, ServerHello, HelloRetryRequest and EncryptedExtensions. The 303 lines about the server's side of the protocol and about decoding a NewSessionTicket, which the client ignores, don't apply to a client and are counted but skipped. So are the 9 lines on the client's limit of 2^48 - 1 KeyUpdates, which no test can reach: `TlsClient.Proofs.Post` and `TlsClient.Proofs.Public` prove the client's `post_handshake` and `refresh_write_key` equal to the specification's `postHandshake` and `updateClient` that these lines check, and `MAX_KEY_UPDATES` equal to its limit.
 
+- `crates/tls-client/tests/link_hello.rs` builds the hello of `LinkClient` with each of the 8 seeds under `lean/vectors/arti/link-hello.txt` and compares it with Arti's hello for that seed. It does the same for the second ClientHello after a HelloRetryRequest for P-256, with 8 more seeds. Only the random, the session ID and the key share are blanked. It also hashes the extension order for all 65,536 seeds and compares the hash with rustls's, which the generator took by forcing rustls's random source to give each seed.
+- `crates/tls-client/tests/tls12.rs` recomputes the 9 TLS 1.2 key schedules under `lean/vectors/tls12`, one for each TLS 1.2 ECDSA suite with each of X25519, P-256 and P-384. From the premaster secret and session hash it must reach rustls's master secret, its write keys and IVs, and the verify_data that each side's Finished carried.
+
 The comparisons with third-party code live in the fuzz workspace, which has its own lock, so rustls and aws-lc-rs stay out of the root workspace's test build. The handshake tests run once on each provider. `cargo xtask libs tls oracles` runs them, and `cargo xtask release` runs that as the `libs-oracles` gate:
 
 - `fuzz/tests/kat.rs` runs the same known answers on the aws-lc-rs provider.
+- `fuzz/tests/link.rs` connects `LinkClient` to a rustls 0.23.46 server that offers only the version under test. Over TLS 1.2, it connects 81 times: each suite with each group and each signature scheme. The schemes are ECDSA on P-256 and P-384, Ed25519, and RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 and SHA-512. Over TLS 1.3 it connects 54 times, with a HelloRetryRequest for P-256 and P-384. Each echoes 20,000 octets and checks the end entity's hash. A TLS 1.2 server that staples an OCSP response connects too. The client must refuse, each with its alert, a server without the extended master secret, a suite it didn't offer, a bad ServerKeyExchange or CertificateVerify signature, and a server Finished re-sealed with one bit flipped. It must answer a HelloRequest with `no_renegotiation`, in a record whose explicit nonce is the one rustls would send: the key block's 8 octets after the IVs, XORed with the sequence number.
 - `fuzz/tests/interop.rs` runs handshakes in process against a rustls 0.23.46 server. With one key share, each of the six groups connects with and without a HelloRetryRequest, and again with the cached choice, which saves the retry. With the default key shares, a server that takes SecP384r1MLKEM1024, X25519MLKEM768 or X25519 connects without one. Each cipher suite echoes 40,000 octets on the four default groups. A chain connects for each of the seven key kinds: Ed25519, ECDSA P-256 and P-384, RSA-PSS, and ML-DSA-44, -65 and -87. A Merkle Tree Certificate with an ECDSA P-256 or ML-DSA-44 key connects when the client trusts the hash of its subtree and is refused with `bad_certificate` when it doesn't. Key updates run in both directions, and the client refuses an untrusted root with `unknown_ca` and a wrong name with `bad_certificate`.
 
 ## Proofs

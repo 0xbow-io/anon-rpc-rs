@@ -1,5 +1,6 @@
 import Tls.Vectors.Suites
 import Tls.Vectors.Refusals
+import Tls.Vectors.Tls12
 import TlsOfficialVectors
 
 /-!
@@ -49,7 +50,10 @@ def suites : List TraceSuite :=
       files := [("codec.txt", 32), ("server-hello.txt", 24), ("record.txt", 36),
         ("key-share.txt", 37), ("key-schedule.txt", 14),
         ("state-machine.txt", 295)]
-      eval := fun lines _ => do evalRefusals lines; pure [] } ]
+      eval := fun lines _ => do evalRefusals lines; pure [] },
+    { dir := "tls12"
+      files := [("key-schedule.txt", 36)]
+      eval := fun lines _ => do evalTls12 lines; pure [] } ]
 
 /-- The `.txt` files in a directory. -/
 def txtFiles (dir : System.FilePath) : IO (List String) := do

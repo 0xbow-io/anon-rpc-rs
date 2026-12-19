@@ -4,6 +4,7 @@ import Tls.Spec.Codec
 import Tls.Spec.Suite
 import Tls.Spec.Transcript
 import Tls.Spec.KeySchedule
+import Tls.Spec.Tls12
 import Tls.Spec.Record
 import Tls.Spec.KeyShare
 import Tls.Spec.Extensions

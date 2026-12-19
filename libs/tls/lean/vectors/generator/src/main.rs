@@ -1,6 +1,8 @@
+mod arti;
 mod cert;
 mod kx;
 mod rand;
+mod tls12;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -722,10 +724,12 @@ fn main() {
         ["write", dir] => write(std::path::Path::new(dir)),
         ["interop", openssl, dir] => interop(openssl, std::path::Path::new(dir)),
         ["seal", version, key, iv, seq, inner] => seal(version, key, iv, seq, inner),
+        ["arti-hello", path] => arti::write(std::path::Path::new(path)),
+        ["tls12", path] => tls12::write(std::path::Path::new(path)),
         _ => {
             eprintln!(
                 "usage: tls-vectors-generator write <dir> | interop <openssl> <scratch-dir> \
-                 | seal <version> <key> <iv> <seq> <inner>"
+                 | seal <version> <key> <iv> <seq> <inner> | arti-hello <file> | tls12 <file>"
             );
             std::process::exit(2);
         }
