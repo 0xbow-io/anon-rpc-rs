@@ -44,3 +44,10 @@ path = "fuzz_targets/crypt.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "relay"
+path = "fuzz_targets/relay.rs"
+test = false
+doc = false
+bench = false

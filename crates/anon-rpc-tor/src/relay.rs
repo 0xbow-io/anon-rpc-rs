@@ -1,0 +1,320 @@
+use alloc::vec::Vec;
+
+use crate::crypt::Body;
+use crate::rng::Drbg;
+use crate::wire::{Reader, Truncated};
+
+pub const RELAY_HEADER_LEN: usize = 11;
+pub const RELAY_DATA_MAX: usize = 498;
+pub const PADDING_ZEROS: usize = 4;
+pub const SENDME_V1_TAG_LEN: usize = 20;
+
+pub const LINK_SPECIFIERS_MAX: usize = 8;
+
+const _: () = assert!(RELAY_HEADER_LEN + RELAY_DATA_MAX == crate::cell::CELL_BODY_LEN);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RelayCommand {
+    Begin = 1,
+    Data = 2,
+    End = 3,
+    Connected = 4,
+    Sendme = 5,
+    Extended = 7,
+    Truncate = 8,
+    Truncated = 9,
+    Drop = 10,
+    Resolve = 11,
+    Resolved = 12,
+    BeginDir = 13,
+    Extend2 = 14,
+    Extended2 = 15,
+    EstablishRendezvous = 33,
+    Introduce1 = 34,
+    Rendezvous2 = 37,
+    RendezvousEstablished = 39,
+    IntroduceAck = 40,
+    Xoff = 43,
+    Xon = 44,
+}
+
+impl RelayCommand {
+    pub fn from_u8(value: u8) -> Option<Self> {
+        Some(match value {
+            1 => Self::Begin,
+            2 => Self::Data,
+            3 => Self::End,
+            4 => Self::Connected,
+            5 => Self::Sendme,
+            7 => Self::Extended,
+            8 => Self::Truncate,
+            9 => Self::Truncated,
+            10 => Self::Drop,
+            11 => Self::Resolve,
+            12 => Self::Resolved,
+            13 => Self::BeginDir,
+            14 => Self::Extend2,
+            15 => Self::Extended2,
+            33 => Self::EstablishRendezvous,
+            34 => Self::Introduce1,
+            37 => Self::Rendezvous2,
+            39 => Self::RendezvousEstablished,
+            40 => Self::IntroduceAck,
+            43 => Self::Xoff,
+            44 => Self::Xon,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayError {
+    Truncated,
+    LengthTooLarge,
+    UnknownCommand(u8),
+    EmptyData,
+    UnknownSendmeVersion(u8),
+    BadAddressType,
+}
+
+impl From<Truncated> for RelayError {
+    fn from(_: Truncated) -> Self {
+        Self::Truncated
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelayCell<'a> {
+    pub command: u8,
+    pub stream_id: u16,
+    pub data: &'a [u8],
+}
+
+impl<'a> RelayCell<'a> {
+    pub fn decode(body: &'a Body) -> Result<Self, RelayError> {
+        let mut reader = Reader::new(body);
+        let command = reader.u8()?;
+        reader.take(2)?;
+        let stream_id = reader.u16()?;
+        reader.take(4)?;
+        let len = reader.u16()?;
+        if usize::from(len) > RELAY_DATA_MAX {
+            return Err(RelayError::LengthTooLarge);
+        }
+        let data = reader.take(usize::from(len))?;
+        Ok(Self {
+            command,
+            stream_id,
+            data,
+        })
+    }
+
+    pub fn command(&self) -> Result<RelayCommand, RelayError> {
+        RelayCommand::from_u8(self.command).ok_or(RelayError::UnknownCommand(self.command))
+    }
+}
+
+pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], rng: &mut Drbg) -> Body {
+    assert!(data.len() <= RELAY_DATA_MAX);
+    let [stream_high, stream_low] = stream_id.to_be_bytes();
+    let [len_high, len_low] = u16::try_from(data.len()).unwrap_or(0).to_be_bytes();
+    let header: [u8; RELAY_HEADER_LEN] = [
+        command as u8,
+        0,
+        0,
+        stream_high,
+        stream_low,
+        0,
+        0,
+        0,
+        0,
+        len_high,
+        len_low,
+    ];
+    let mut body = [0u8; crate::cell::CELL_BODY_LEN];
+    let (head, rest) = body.split_at_mut(RELAY_HEADER_LEN);
+    head.copy_from_slice(&header);
+    let (payload, padding) = rest.split_at_mut(data.len());
+    payload.copy_from_slice(data);
+    if let Some(random) = padding.get_mut(PADDING_ZEROS..) {
+        rng.fill(random);
+    }
+    body
+}
+
+pub fn begin(host: &[u8], port: u16, flags: u32) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.extend_from_slice(host);
+    data.push(b':');
+    data.extend_from_slice(alloc::string::ToString::to_string(&port).as_bytes());
+    data.push(0);
+    if flags != 0 {
+        data.extend_from_slice(&flags.to_be_bytes());
+    }
+    data
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Address {
+    V4([u8; 4]),
+    V6([u8; 16]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Connected {
+    pub address: Option<(Address, u32)>,
+}
+
+impl Connected {
+    pub fn parse(data: &[u8]) -> Result<Self, RelayError> {
+        if data.is_empty() {
+            return Ok(Self { address: None });
+        }
+        let mut reader = Reader::new(data);
+        let v4 = reader.array::<4>()?;
+        let address = if v4 == [0; 4] {
+            if reader.u8()? != 6 {
+                return Err(RelayError::BadAddressType);
+            }
+            Address::V6(reader.array::<16>()?)
+        } else {
+            Address::V4(v4)
+        };
+        let ttl = reader.u32()?;
+        Ok(Self {
+            address: Some((address, ttl)),
+        })
+    }
+}
+
+pub const END_REASON_MISC: u8 = 1;
+pub const END_REASON_DONE: u8 = 6;
+
+pub fn end_reason(data: &[u8]) -> u8 {
+    data.first().copied().unwrap_or(END_REASON_MISC)
+}
+
+pub fn sendme_v1(tag: &[u8; SENDME_V1_TAG_LEN]) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.push(1);
+    data.extend_from_slice(&[0, 20]);
+    data.extend_from_slice(tag);
+    data
+}
+
+pub fn parse_sendme(data: &[u8]) -> Result<Option<&[u8]>, RelayError> {
+    let mut reader = Reader::new(data);
+    if reader.is_empty() {
+        return Ok(None);
+    }
+    match reader.u8()? {
+        0 => Ok(None),
+        1 => {
+            let len = reader.u16()?;
+            Ok(Some(reader.take(usize::from(len))?))
+        }
+        version => Err(RelayError::UnknownSendmeVersion(version)),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkSpecifier {
+    Ipv4([u8; 4], u16),
+    Ipv6([u8; 16], u16),
+    RsaId([u8; 20]),
+    Ed25519Id([u8; 32]),
+}
+
+impl LinkSpecifier {
+    fn kind(&self) -> u8 {
+        match self {
+            Self::Ipv4(..) => 0,
+            Self::Ipv6(..) => 1,
+            Self::RsaId(_) => 2,
+            Self::Ed25519Id(_) => 3,
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        let start = out.len();
+        out.extend_from_slice(&[self.kind(), 0]);
+        match self {
+            Self::Ipv4(address, port) => {
+                out.extend_from_slice(address);
+                out.extend_from_slice(&port.to_be_bytes());
+            }
+            Self::Ipv6(address, port) => {
+                out.extend_from_slice(address);
+                out.extend_from_slice(&port.to_be_bytes());
+            }
+            Self::RsaId(id) => out.extend_from_slice(id),
+            Self::Ed25519Id(id) => out.extend_from_slice(id),
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "at most 18 bytes")]
+        let len = (out.len() - start - 2) as u8;
+        if let Some(slot) = out.get_mut(start + 1) {
+            *slot = len;
+        }
+    }
+}
+
+pub const HANDSHAKE_NTOR: u16 = 2;
+pub const HANDSHAKE_NTOR_V3: u16 = 3;
+
+pub fn extend2(specifiers: &[LinkSpecifier], handshake_type: u16, onionskin: &[u8]) -> Vec<u8> {
+    assert!(specifiers.len() <= LINK_SPECIFIERS_MAX);
+    let mut data = Vec::new();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "asserted at most LINK_SPECIFIERS_MAX"
+    )]
+    data.push(specifiers.len() as u8);
+    for specifier in specifiers {
+        specifier.write(&mut data);
+    }
+    data.extend_from_slice(&handshake_type.to_be_bytes());
+    let len = u16::try_from(onionskin.len()).unwrap_or(u16::MAX);
+    data.extend_from_slice(&len.to_be_bytes());
+    data.extend_from_slice(onionskin);
+    data
+}
+
+pub fn parse_extended2(data: &[u8]) -> Result<&[u8], RelayError> {
+    let mut reader = Reader::new(data);
+    let len = reader.u16()?;
+    Ok(reader.take(usize::from(len))?)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer<'a> {
+    Hostname(&'a [u8]),
+    V4([u8; 4]),
+    V6([u8; 16]),
+    TransientError,
+    NontransientError,
+    Unknown,
+}
+
+pub fn parse_resolved(data: &[u8]) -> Result<Vec<(Answer<'_>, u32)>, RelayError> {
+    let mut reader = Reader::new(data);
+    let mut answers = Vec::new();
+    // Bound: each answer consumes at least six bytes of `data`.
+    while !reader.is_empty() {
+        let kind = reader.u8()?;
+        let len = reader.u8()?;
+        let value = reader.take(usize::from(len))?;
+        let ttl = reader.u32()?;
+        let answer = match (kind, value.len()) {
+            (0, _) => Answer::Hostname(value),
+            (4, 4) => Answer::V4(value.try_into().map_err(|_| RelayError::BadAddressType)?),
+            (6, 16) => Answer::V6(value.try_into().map_err(|_| RelayError::BadAddressType)?),
+            (4 | 6, _) => return Err(RelayError::BadAddressType),
+            (0xF0, _) => Answer::TransientError,
+            (0xF1, _) => Answer::NontransientError,
+            _ => Answer::Unknown,
+        };
+        answers.push((answer, ttl));
+    }
+    Ok(answers)
+}

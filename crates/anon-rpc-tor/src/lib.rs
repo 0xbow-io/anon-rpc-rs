@@ -20,4 +20,6 @@ pub mod cert;
 pub mod crypt;
 pub mod handshake;
 pub mod link;
+pub mod relay;
+pub mod rng;
 pub mod wire;
