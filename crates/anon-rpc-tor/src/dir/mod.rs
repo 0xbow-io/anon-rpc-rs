@@ -15,7 +15,7 @@ pub use consensus::{
     Authority as ConsensusAuthority, Consensus, DigestAlgorithm, DirSource, RouterStatus,
     SharedRandom, Signature, Weight, flags,
 };
-pub use lex::{Document, Documents};
+pub use lex::{Document, Documents, Item, Lexer};
 pub use microdesc::{FamilyId, MD_DIGEST_LEN, Microdesc, PortPolicy, microdesc_digest, microdescs};
 pub use protover::{ProtoKind, Protocols};
 

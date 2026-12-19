@@ -61,6 +61,19 @@ The fuzz targets assert that the tables equal Arti's.
 
 Netdoc objects use padded base64 and some arguments use unpadded base64. The module decodes both with the ct library's `ct-base64`. `decode_padding_optional` reads arguments the way Arti's `B64` does, padded when the length is a multiple of four and unpadded otherwise. Objects lose their newlines and then decode as padded base64, as in Arti. Before decoding a fixed-length argument, the module refuses text longer than that length's encoding.
 
+## Benchmark
+
+`bench` is a separate cargo workspace that times this module and Arti's `tor-netdoc` 0.49 on the fixtures and counts each one's peak heap. It covers the tokenizer, authority certificates, the consensus with its signature checks, and microdescriptors with their digests. Arti doesn't build for wasm32, so the wasm32 run times this module alone.
+
+```sh
+cd crates/anon-rpc-tor/bench
+cargo run --release
+cargo build --release --target wasm32-wasip1
+node ../../../libs/sha2/scripts/wasi_run.mjs target/wasm32-wasip1/release/dir.wasm
+```
+
+`Lexer` is public so the benchmark can time the tokenizer alone. The tokenizer finds each line once and reads the keyword in one pass over its bytes. The consensus parser counts the router lines in the text before it reads them, so the relay list is allocated once, at most `RELAYS_MAX` entries.
+
 ## Fixtures
 
 `fixtures/dir-2026-12-19` holds a microdescriptor consensus, the authority certificates and the microdescriptors that consensus names, fetched on 19 December 2026 from the directory port of an authority, and compressed with zstd. `SHA256SUMS` lists the digests of the decompressed files. `fixtures/fetch-microdescs.py` fetched the microdescriptors.

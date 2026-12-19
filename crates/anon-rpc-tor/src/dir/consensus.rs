@@ -687,6 +687,7 @@ fn valid_hostname(hostname: &str) -> bool {
 
 fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseError> {
     let mut relays: Vec<RouterStatus<'a>> = Vec::new();
+    relays.reserve_exact(router_lines(lexer.rest()));
     // Bound: RELAYS_MAX entries, then a typed error.
     while lexer.peek_keyword()? == Some(ROUTER) {
         if relays.len() >= RELAYS_MAX {
@@ -702,6 +703,12 @@ fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseErro
         relays.push(relay);
     }
     Ok(relays)
+}
+
+fn router_lines(rest: &str) -> usize {
+    let first = usize::from(rest.starts_with("r "));
+    let later = rest.matches("\nr ").take(RELAYS_MAX).count();
+    (first + later).min(RELAYS_MAX)
 }
 
 #[derive(Default)]

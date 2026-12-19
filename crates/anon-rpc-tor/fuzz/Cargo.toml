@@ -93,10 +93,3 @@ path = "fuzz_targets/dir_microdesc.rs"
 test = false
 doc = false
 bench = false
-
-[[bin]]
-name = "dir_bench"
-path = "fuzz_targets/dir_bench.rs"
-test = false
-doc = false
-bench = false

@@ -13,7 +13,7 @@ pub(crate) struct Object<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Item<'a> {
+pub struct Item<'a> {
     pub(crate) keyword: &'a str,
     pub(crate) line: &'a str,
     args: &'a str,
@@ -21,6 +21,14 @@ pub(crate) struct Item<'a> {
 }
 
 impl<'a> Item<'a> {
+    pub fn keyword(&self) -> &'a str {
+        self.keyword
+    }
+
+    pub fn has_object(&self) -> bool {
+        self.object.is_some()
+    }
+
     pub(crate) fn args(&self) -> Args<'a> {
         Args { rest: self.args }
     }
@@ -76,13 +84,13 @@ impl<'a> Args<'a> {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Lexer<'a> {
+pub struct Lexer<'a> {
     text: &'a str,
     position: usize,
 }
 
 impl<'a> Lexer<'a> {
-    pub(crate) fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str) -> Self {
         Self { text, position: 0 }
     }
 
@@ -94,25 +102,25 @@ impl<'a> Lexer<'a> {
         self.text.get(self.position..).unwrap_or("")
     }
 
-    fn peek_line(&self) -> Option<&'a str> {
+    fn peek_line(&self) -> Option<(&'a str, usize)> {
         let rest = self.rest();
         if rest.is_empty() {
             return None;
         }
-        Some(rest.split_once('\n').map_or(rest, |(line, _)| line))
+        Some(match rest.find('\n') {
+            Some(end) => (rest.get(..end).unwrap_or(rest), end + 1),
+            None => (rest, rest.len()),
+        })
     }
 
     fn take_line(&mut self) -> Option<&'a str> {
-        let line = self.peek_line()?;
-        self.position += line.len();
-        if self.position < self.text.len() {
-            self.position += 1;
-        }
+        let (line, consumed) = self.peek_line()?;
+        self.position += consumed;
         Some(line)
     }
 
     pub(crate) fn peek_line_text(&self) -> Option<&'a str> {
-        self.peek_line()
+        self.peek_line().map(|(line, _)| line)
     }
 
     pub(crate) fn text_since(&self, start: usize) -> &'a str {
@@ -120,21 +128,15 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn peek_keyword(&self) -> Result<Option<&'a str>, ParseError> {
-        let Some(line) = self.peek_line() else {
-            return Ok(None);
-        };
-        let keyword = line.split_once(WS).map_or(line, |(keyword, _)| keyword);
-        if keyword.is_empty() || keyword.len() > KEYWORD_LEN_MAX || keyword.contains('\0') {
-            return Err(ParseError::Keyword);
-        }
-        Ok(Some(keyword))
+        self.peek_line().map(|(line, _)| keyword(line)).transpose()
     }
 
-    pub(crate) fn next_item(&mut self) -> Result<Option<Item<'a>>, ParseError> {
-        let Some(keyword) = self.peek_keyword()? else {
+    pub fn next_item(&mut self) -> Result<Option<Item<'a>>, ParseError> {
+        let Some((line, consumed)) = self.peek_line() else {
             return Ok(None);
         };
-        let line = self.take_line().ok_or(ParseError::Keyword)?;
+        let keyword = keyword(line)?;
+        self.position += consumed;
         let args = line.get(keyword.len() + 1..).unwrap_or("");
         let object = if self.rest().starts_with('-') {
             match self.object() {
@@ -161,7 +163,8 @@ impl<'a> Lexer<'a> {
         let data_start = self.position;
         // Bound: each pass consumes one line of the input, which is finite.
         while !self.rest().starts_with('-') {
-            self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
+            let end = self.rest().find('\n').ok_or(ParseError::ObjectMissingFooter)?;
+            self.position += end + 1;
         }
         let data = self.text.get(data_start..self.position).unwrap_or("");
         let end = self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
@@ -170,6 +173,21 @@ impl<'a> Lexer<'a> {
         }
         Ok(Object { label, data })
     }
+}
+
+fn keyword(line: &str) -> Result<&str, ParseError> {
+    let bytes = line.as_bytes();
+    let window = bytes.get(..=KEYWORD_LEN_MAX).unwrap_or(bytes);
+    let end = window
+        .iter()
+        .position(|byte| matches!(byte, b' ' | b'\t' | 0))
+        .unwrap_or(window.len());
+    let keyword = line.get(..end).unwrap_or(line);
+    let stop = bytes.get(end).copied();
+    if keyword.is_empty() || keyword.len() > KEYWORD_LEN_MAX || stop == Some(0) {
+        return Err(ParseError::Keyword);
+    }
+    Ok(keyword)
 }
 
 fn delimiter<'a>(line: &'a str, start: &str) -> Result<&'a str, ParseError> {
