@@ -1,19 +1,17 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, UNIX_EPOCH};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
-use anon_rpc_tor::channel::{Clock, Handshake, Progress, Target};
 use anon_rpc_tor::crypt::Body;
-use anon_rpc_tor::link::NetAddress;
-use anon_rpc_tor::mux::{Mux, Note, Tunnel};
-use anon_rpc_tor::relay::{END_REASON_DONE, RELAY_DATA_MAX, RelayCell, RelayCommand};
+use anon_rpc_tor::relay::RelayCell;
 use anon_rpc_tor::rng::Drbg;
-use anon_rpc_tor::stream::Kind as StreamKind;
 use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use safelog::MaybeSensitive;
 use sha2_hmac::Sha256;
@@ -34,8 +32,7 @@ use tor_rtmock::simple_time::SimpleMockTimeProvider;
 
 use crate::relay::{CELLS_PER_STEP_MAX, Link, Network};
 use crate::world::{
-    self, Failure, Fault, Kind as HopKind, NOW_S, Plan, STEP_MS, STEPS_MAX, closed, hop_key,
-    seeded, specifiers,
+    self, Failure, Fault, Kind as HopKind, NOW_S, Observer, Plan, STEP_MS, STEPS_MAX, seeded,
 };
 
 const RELAY_PORT: u16 = 9001;
@@ -53,62 +50,46 @@ pub enum Sent {
     },
 }
 
-pub(crate) struct Wire {
-    real: Network,
-    real_link: Link,
-    tap: Network,
-    tap_link: Link,
+struct Tap {
+    network: Network,
+    link: Link,
     sent: Vec<Sent>,
+    data: Vec<Vec<u8>>,
     diverged: Option<usize>,
 }
 
-impl Wire {
-    fn new(real: Network, tap: Network) -> Self {
+impl Tap {
+    fn new(network: Network) -> Self {
         Self {
-            real,
-            real_link: Link::new(0),
-            tap,
-            tap_link: Link::new(0),
+            network,
+            link: Link::new(0),
             sent: Vec::new(),
+            data: Vec::new(),
             diverged: None,
         }
     }
 
-    fn serve(&mut self, bytes: &[u8]) {
-        let before = self.real_link.to_client.len();
-        self.real_link.from_client.extend_from_slice(bytes);
-        self.real.serve(&mut self.real_link);
-        self.tap_link.from_client.extend_from_slice(bytes);
+    fn observe(&mut self, sent: &[u8], replied: &[u8]) {
+        self.link.from_client.extend_from_slice(sent);
         self.tap_serve();
-        let fresh = self.real_link.to_client.get(before..).unwrap_or_default();
-        if self.diverged.is_none() && fresh != self.tap_link.to_client.as_slice() {
+        if self.diverged.is_none() && replied != self.link.to_client.as_slice() {
             self.diverged = Some(self.sent.len());
         }
-        self.tap_link.to_client.clear();
-    }
-
-    fn deliver(&mut self, rng: &mut Drbg) -> Vec<u8> {
-        let available = self.real_link.to_client.len();
-        let take = if available == 0 {
-            0
-        } else {
-            1 + usize::try_from(rng.below(available as u64)).expect("fits")
-        };
-        self.real_link.to_client.drain(..take).collect()
+        self.link.to_client.clear();
     }
 
     fn tap_serve(&mut self) {
         for _ in 0..CELLS_PER_STEP_MAX {
-            let circ_id_len = if self.tap_link.open {
+            let circ_id_len = if self.link.open {
                 CIRC_ID_LEN
             } else {
                 CIRC_ID_LEN_VERSIONS
             };
-            let decoded = cell::decode(&self.tap_link.from_client, circ_id_len)
+            let decoded = cell::decode(&self.link.from_client, circ_id_len)
                 .expect("the client sends cells the codec reads");
             let Some((raw, used)) = decoded else { return };
             let (circ_id, command, body) = (raw.circ_id, raw.command, raw.body.to_owned());
-            self.tap_link.from_client.drain(..used);
+            self.link.from_client.drain(..used);
             let raw = RawCell {
                 circ_id,
                 command,
@@ -122,7 +103,7 @@ impl Wire {
                     command: relay_command,
                 }
             } else {
-                self.tap.on_cell(&mut self.tap_link, &raw);
+                self.network.on_cell(&mut self.link, &raw);
                 Sent::Link(command as u8)
             };
             self.sent.push(sent);
@@ -131,24 +112,68 @@ impl Wire {
     }
 
     fn tap_relay(&mut self, raw: &RawCell<'_>) -> (Option<usize>, Option<u8>) {
-        let Some(&first) = self.tap_link.circuits.get(&raw.circ_id) else {
+        let Some(&first) = self.link.circuits.get(&raw.circ_id) else {
             return (None, None);
         };
         let mut body: Body = raw.body.try_into().expect("a fixed cell body");
         let mut at = first;
-        for depth in 0..self.tap.hops.len() {
-            if self.tap.hop(at).layer.decrypt_forward(&mut body).is_some() {
+        for depth in 0..self.network.hops.len() {
+            if self
+                .network
+                .hop(at)
+                .layer
+                .decrypt_forward(&mut body)
+                .is_some()
+            {
                 let command = RelayCell::decode(&body).ok().map(|cell| cell.command);
-                self.tap.handle(&mut self.tap_link, at, &body);
+                self.network.handle(&mut self.link, at, &body);
                 return (Some(depth), command);
             }
-            let Some(next) = self.tap.hop(at).next else {
-                self.tap.destroy_from_first(&mut self.tap_link, first);
+            let Some(next) = self.network.hop(at).next else {
+                self.network.destroy_from_first(&mut self.link, first);
                 return (None, None);
             };
             at = next;
         }
         panic!("a hop chain longer than every hop");
+    }
+}
+
+struct Shared(Rc<RefCell<Tap>>);
+
+impl Observer for Shared {
+    fn served(&mut self, sent: &[u8], replied: &[u8]) {
+        self.0.borrow_mut().observe(sent, replied);
+    }
+
+    fn data(&mut self, data: &[u8]) {
+        self.0.borrow_mut().data.push(data.to_vec());
+    }
+}
+
+struct Wire {
+    real: Network,
+    link: Link,
+    tap: Tap,
+}
+
+impl Wire {
+    fn serve(&mut self, bytes: &[u8]) {
+        let before = self.link.to_client.len();
+        self.link.from_client.extend_from_slice(bytes);
+        self.real.serve(&mut self.link);
+        let replied = self.link.to_client.get(before..).unwrap_or_default();
+        self.tap.observe(bytes, replied);
+    }
+
+    fn deliver(&mut self, rng: &mut Drbg) -> Vec<u8> {
+        let available = self.link.to_client.len();
+        let take = if available == 0 {
+            0
+        } else {
+            1 + usize::try_from(rng.below(available as u64)).expect("fits")
+        };
+        self.link.to_client.drain(..take).collect()
     }
 }
 
@@ -161,280 +186,21 @@ pub struct Observed {
     pub result: Result<Vec<u8>, Failure>,
 }
 
-struct Ours {
-    wire: Wire,
-    mux: Mux,
-    input: Vec<u8>,
-    out: Vec<u8>,
-    rng: Drbg,
-    transcript: Sha256,
-    step: u32,
-    data: Vec<Vec<u8>>,
-}
-
-impl Ours {
-    fn clock(&self) -> Clock {
-        let elapsed_ms = u64::from(self.step) * STEP_MS;
-        Clock {
-            monotonic_ms: elapsed_ms,
-            wall_ms: NOW_S * 1_000 + elapsed_ms,
-        }
-    }
-
-    fn exchange(&mut self) -> bool {
-        self.step += 1;
-        if self.step > STEPS_MAX {
-            return false;
-        }
-        self.transcript.update(&[0]);
-        self.transcript.update(&self.out);
-        let out = core::mem::take(&mut self.out);
-        self.wire.serve(&out);
-        let chunk = self.wire.deliver(&mut self.rng);
-        self.transcript.update(&[1]);
-        self.transcript.update(&chunk);
-        self.input.extend_from_slice(&chunk);
-        true
-    }
-
-    fn tunnel(&mut self, circ_id: u32) -> Result<&mut Tunnel, Failure> {
-        self.mux
-            .tunnel(circ_id)
-            .ok_or(Failure::Violated("the circuit left the mux without a note"))
-    }
-
-    fn feed(&mut self) -> Result<(), Failure> {
-        let input = core::mem::take(&mut self.input);
-        self.mux.receive(&input).map_err(Failure::Mux)
-    }
-
-    fn pump(&mut self) -> Result<Note, Failure> {
-        // Bound: `exchange` stops after `STEPS_MAX` steps.
-        loop {
-            self.feed()?;
-            if let Some(note) = self.mux.next(&mut self.out).map_err(Failure::Mux)? {
-                return match note {
-                    Note::Closed { hops, cause, .. } => Err(closed(hops, cause)),
-                    note => Ok(note),
-                };
-            }
-            if !self.exchange() {
-                return Err(Failure::Stalled);
-            }
-        }
-    }
-
-    fn send(
-        &mut self,
-        circ_id: u32,
-        hop: usize,
-        command: RelayCommand,
-        stream_id: u16,
-        data: &[u8],
-    ) -> Result<(), Failure> {
-        let tunnel = self
-            .mux
-            .tunnel(circ_id)
-            .ok_or(Failure::Violated("the circuit left the mux without a note"))?;
-        tunnel
-            .circuit
-            .send(hop, command, stream_id, data, &mut self.rng, &mut self.out)
-            .map(|_| ())
-            .map_err(|error| Failure::Circuit {
-                hops: hop + 1,
-                error,
-            })
-    }
-}
-
 pub fn ours(seed: u64) -> Observed {
     let plan = world::plan(seed);
-    let mut driver = Ours {
-        wire: Wire::new(world::world(seed, &plan), world::world(seed, &plan)),
-        mux: Mux::new(),
-        input: Vec::new(),
-        out: Vec::new(),
-        rng: seeded(seed, b"client"),
-        transcript: Sha256::new(),
-        step: 0,
-        data: Vec::new(),
-    };
-    let result = ours_drive(&mut driver, &plan);
+    let tap = Rc::new(RefCell::new(Tap::new(world::world(seed, &plan))));
+    let outcome = world::run_observed(seed, Box::new(Shared(Rc::clone(&tap))));
+    let tap = Rc::into_inner(tap)
+        .expect("the driver drops its observer when the run ends")
+        .into_inner();
     Observed {
         plan,
-        digest: driver.transcript.finalize(),
-        sent: driver.wire.sent,
-        data: driver.data,
-        diverged: driver.wire.diverged,
-        result,
+        digest: outcome.digest,
+        sent: tap.sent,
+        data: tap.data,
+        diverged: tap.diverged,
+        result: outcome.result,
     }
-}
-
-fn ours_drive(driver: &mut Ours, plan: &Plan) -> Result<Vec<u8>, Failure> {
-    ours_channel(driver, plan)?;
-    let circ_id = ours_build(driver, plan)?;
-    ours_echo(driver, circ_id, plan)
-}
-
-fn ours_channel(driver: &mut Ours, plan: &Plan) -> Result<(), Failure> {
-    let guard = &driver.wire.real.relays[0];
-    let mut target = Target {
-        ed_id: Some(guard.identity.ed_id()),
-        rsa_id: Some(guard.identity.rsa_id()),
-        address: NetAddress::V4(guard.address),
-    };
-    let mut tls_digest = guard.identity.tls_digest;
-    match plan.fault {
-        Fault::MitmTls => tls_digest = driver.rng.array(),
-        Fault::WrongIdentity => target.ed_id = Some(driver.rng.array()),
-        _ => {}
-    }
-    let mut handshake = Handshake::start(target, driver.clock(), &mut driver.out);
-    while driver.exchange() {
-        let now = driver.clock();
-        match handshake.consume(&mut driver.input, &tls_digest, now, &mut driver.out) {
-            Ok(Progress::Pending(next)) => handshake = next,
-            Ok(Progress::Open(_)) => return Ok(()),
-            Err(error) => return Err(Failure::Channel(error)),
-        }
-    }
-    Err(Failure::Stalled)
-}
-
-fn ours_build(driver: &mut Ours, plan: &Plan) -> Result<u32, Failure> {
-    let key = hop_key(&driver.wire.real.relays[0].identity, plan.kinds[0]);
-    let circ_id = driver
-        .mux
-        .create(key, &[], &mut driver.rng, &mut driver.out)
-        .map_err(Failure::Mux)?
-        .map_err(|error| Failure::Circuit { hops: 0, error })?;
-    // Bound: `exchange` stops after `STEPS_MAX` steps.
-    while driver.tunnel(circ_id)?.circuit.hops() < plan.kinds.len() {
-        let Note::Extended { hop, .. } = driver.pump()? else {
-            return Err(Failure::Violated(
-                "a relay message before the circuit was built",
-            ));
-        };
-        let Some(&kind) = plan.kinds.get(hop + 1) else {
-            continue;
-        };
-        let relay = &driver.wire.real.relays[hop + 1];
-        let specs = specifiers(&relay.identity, relay.address);
-        let key = hop_key(&relay.identity, kind);
-        let tunnel = driver
-            .mux
-            .tunnel(circ_id)
-            .ok_or(Failure::Violated("the circuit left the mux without a note"))?;
-        tunnel
-            .circuit
-            .extend(&specs, key, &[], &mut driver.rng, &mut driver.out)
-            .map_err(|error| Failure::Circuit {
-                hops: hop + 1,
-                error,
-            })?;
-    }
-    Ok(circ_id)
-}
-
-fn ours_deliver(driver: &mut Ours) -> Result<(), Failure> {
-    match driver.pump()? {
-        Note::Connected { .. } | Note::Data { .. } | Note::Ended { .. } => Ok(()),
-        Note::Extended { .. } => Err(Failure::Violated("an extension after the build")),
-        Note::Resolved { .. } | Note::Relay { .. } | Note::Closed { .. } => {
-            Err(Failure::Violated("a relay message the exit never sends"))
-        }
-    }
-}
-
-fn ours_echo(driver: &mut Ours, circ_id: u32, plan: &Plan) -> Result<Vec<u8>, Failure> {
-    let exit = plan.kinds.len() - 1;
-    let mut ids = Vec::new();
-    for _ in 0..plan.streams {
-        let id = driver
-            .tunnel(circ_id)?
-            .streams
-            .open(StreamKind::Data, exit)
-            .map_err(Failure::Stream)?;
-        let begin = anon_rpc_tor::relay::begin(ECHO_HOST.as_bytes(), ECHO_PORT, 0);
-        driver.send(circ_id, exit, RelayCommand::Begin, id, &begin)?;
-        ids.push(id);
-    }
-    // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
-    while !ours_connected(driver, circ_id, &ids)? {
-        ours_deliver(driver)?;
-    }
-    let mut sent = vec![Vec::new(); ids.len()];
-    for (index, &len) in plan.echo_lens.iter().enumerate() {
-        let which = index % ids.len();
-        let data: Vec<u8> = driver.rng.array::<RELAY_DATA_MAX>()[..len].to_vec();
-        driver.send(circ_id, exit, RelayCommand::Data, ids[which], &data)?;
-        sent[which].extend_from_slice(&data);
-        driver.data.push(data);
-    }
-    // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
-    while ours_waiting(driver, circ_id, &ids, &sent)? {
-        ours_deliver(driver)?;
-    }
-    ours_finish(driver, circ_id, exit, &ids, &sent)
-}
-
-fn ours_finish(
-    driver: &mut Ours,
-    circ_id: u32,
-    exit: usize,
-    ids: &[u16],
-    sent: &[Vec<u8>],
-) -> Result<Vec<u8>, Failure> {
-    let mut echoed = Vec::new();
-    for (&id, sent) in ids.iter().zip(sent) {
-        let mut received = Vec::new();
-        let streams = &mut driver.tunnel(circ_id)?.streams;
-        streams.read(id, &mut received, usize::MAX);
-        if &received != sent {
-            return Err(Failure::Violated("the echo differs from what was sent"));
-        }
-        if streams.close(id) {
-            driver.send(circ_id, exit, RelayCommand::End, id, &[END_REASON_DONE])?;
-        }
-        echoed.extend_from_slice(&received);
-    }
-    ours_settle(driver)?;
-    Ok(echoed)
-}
-
-fn ours_connected(driver: &mut Ours, circ_id: u32, ids: &[u16]) -> Result<bool, Failure> {
-    let streams = &driver.tunnel(circ_id)?.streams;
-    Ok(ids.iter().all(|&id| streams.is_connected(id)))
-}
-
-fn ours_waiting(
-    driver: &mut Ours,
-    circ_id: u32,
-    ids: &[u16],
-    sent: &[Vec<u8>],
-) -> Result<bool, Failure> {
-    let streams = &driver.tunnel(circ_id)?.streams;
-    Ok(ids
-        .iter()
-        .zip(sent)
-        .any(|(&id, sent)| streams.buffered(id) < sent.len()))
-}
-
-fn ours_settle(driver: &mut Ours) -> Result<(), Failure> {
-    // Bound: `exchange` stops after `STEPS_MAX` steps.
-    while driver.exchange() {
-        driver.feed()?;
-        // Bound: each turn removes one cell from the mux's input.
-        while let Some(note) = driver.mux.next(&mut driver.out).map_err(Failure::Mux)? {
-            if let Note::Closed { hops, cause, .. } = note {
-                return Err(closed(hops, cause));
-            }
-        }
-        if driver.mux.buffered() == 0 && driver.wire.real_link.to_client.is_empty() {
-            return Ok(());
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -661,7 +427,11 @@ pub fn run(seed: u64) -> ArtiOutcome {
     let observed = ours(seed);
     let plan = observed.plan;
     let (real, guard_cert) = arti_world(seed, &plan);
-    let mut wire = Wire::new(real, arti_world(seed, &plan).0);
+    let mut wire = Wire {
+        real,
+        link: Link::new(0),
+        tap: Tap::new(arti_world(seed, &plan).0),
+    };
     let mut rng = seeded(seed, b"arti");
     let script = script(&wire.real, guard_cert, &plan, observed.data, &mut rng);
     let wallclock = UNIX_EPOCH + Duration::from_secs(NOW_S);
@@ -672,8 +442,8 @@ pub fn run(seed: u64) -> ArtiOutcome {
     let (result, exits) = rt.block_on(drive(rt.clone(), &mut wire, &mut rng, script, &reactors));
     ArtiOutcome {
         plan,
-        sent: wire.sent,
-        diverged: wire.diverged,
+        sent: wire.tap.sent,
+        diverged: wire.tap.diverged,
         exits,
         result,
     }

@@ -109,6 +109,18 @@ pub fn plan(seed: u64) -> Plan {
     }
 }
 
+pub(crate) trait Observer {
+    fn served(&mut self, sent: &[u8], replied: &[u8]);
+    fn data(&mut self, data: &[u8]);
+}
+
+struct Unobserved;
+
+impl Observer for Unobserved {
+    fn served(&mut self, _sent: &[u8], _replied: &[u8]) {}
+    fn data(&mut self, _data: &[u8]) {}
+}
+
 struct Driver {
     net: Network,
     link: Link,
@@ -117,6 +129,7 @@ struct Driver {
     rng: Drbg,
     transcript: Sha256,
     step: u32,
+    observer: Box<dyn Observer>,
 }
 
 impl Driver {
@@ -143,8 +156,11 @@ impl Driver {
         });
         self.transcript.update(&[0]);
         self.transcript.update(&out);
+        let before = self.link.to_client.len();
         self.link.from_client.extend_from_slice(&out);
         self.net.serve(&mut self.link);
+        self.observer
+            .served(&out, self.link.to_client.get(before..).unwrap_or_default());
         let available = self.link.to_client.len();
         let take = if available == 0 {
             0
@@ -198,6 +214,10 @@ pub(crate) fn hop_key(identity: &Identity, kind: Kind) -> HopKey {
 }
 
 pub fn run(seed: u64) -> Outcome {
+    run_observed(seed, Box::new(Unobserved))
+}
+
+pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
     let plan = plan(seed);
     let net = world(seed, &plan);
     let mut driver = Driver {
@@ -208,6 +228,7 @@ pub fn run(seed: u64) -> Outcome {
         rng: seeded(seed, b"client"),
         transcript: Sha256::new(),
         step: 0,
+        observer,
     };
     let result = drive(&mut driver, &plan);
     Outcome {
@@ -400,6 +421,7 @@ fn echo(driver: &mut Driver, circ_id: u32, plan: &Plan) -> Result<Vec<u8>, Failu
         let which = index % ids.len();
         let data: Vec<u8> = driver.rng.array::<498>()[..len].to_vec();
         send(driver, circ_id, exit, RelayCommand::Data, ids[which], &data)?;
+        driver.observer.data(&data);
         sent[which].extend_from_slice(&data);
     }
     // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
