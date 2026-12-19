@@ -3,6 +3,7 @@
 ## Commands
 
 - `cargo clippy -p <crate> --all-targets` and `cargo test -p <crate> --locked` check one crate. Run only the checks for the crate you change while planned work remains, and the full validation once, on the final commit.
+- `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, recursion, debug assertions, lint suppressions and copies of code with one home. `xtask/README.md` describes each check and the allowlist, which only shrinks.
 - Each library under `libs/` keeps its own checks: `libs/<lib>/lean/check.sh` and `libs/<lib>/crates/<crate>/lean/check.sh` run its Lean specification and proofs through `lean/harness/check.sh`, and `libs/<lib>/fuzz` is a separate cargo workspace for `cargo +nightly fuzz run <target>`.
 - `crates/anon-rpc-tor/fuzz` runs the Tor client's parsers beside Arti 0.49's: `cargo +nightly fuzz run link`.
 - `libs/rsa/lean/vectors/tor.py` rewrites `tor-unprefixed.txt` from a saved consensus and authority certificates; its docstring names the inputs.

@@ -1,7 +1,3 @@
-//! `Generated/Wire.swift`: the wire's types and their codecs over the JSON
-//! trees of `JSONSerialization`. The codecs are SPI, `@_spi(AnonRpcWire)`,
-//! for the React Native module; applications see only the public types.
-
 use std::{collections::HashSet, fmt::Write as _};
 
 use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, Visibility};
@@ -30,7 +26,6 @@ fn doc(out: &mut String, text: &str, indent: &str) {
     out.push_str(&comment(text, &format!("{indent}/// "), 100));
 }
 
-/// `public` or the SPI attribute, for a type's declaration.
 fn access(visibility: Visibility) -> &'static str {
     match visibility {
         Visibility::Public => "public",
@@ -38,12 +33,10 @@ fn access(visibility: Visibility) -> &'static str {
     }
 }
 
-/// `try ` when `name`'s encoding can fail.
 fn try_encode(fallible: &HashSet<&str>, name: &str) -> &'static str {
     if fallible.contains(name) { "try " } else { "" }
 }
 
-/// The codec members every type has: from and to the JSON's bytes.
 fn codec_members(out: &mut String, name: &str) {
     let _ = write!(
         out,
@@ -83,7 +76,6 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     out.push_str("}\n");
 }
 
-/// The Swift type of a variant's payload, if it carries one.
 fn payload(union: &Union, form: Form) -> Option<String> {
     let name = union.name;
     Some(match form {
@@ -149,7 +141,6 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
         out.push_str("        default: return false\n        }\n    }\n}\n\n");
     }
 
-    // Decoding.
     let _ = write!(
         out,
         "extension {name} {{\n    {SPI} init(json: Any) throws {{\n"
@@ -239,7 +230,6 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
     }
     out.push_str("    }\n\n");
 
-    // Encoding.
     let (throws_kw, try_) = if throws {
         ("throws ", "try ")
     } else {
@@ -280,7 +270,6 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
     out.push_str("}\n");
 }
 
-/// The Swift type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "String".into(),
@@ -295,7 +284,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON tree `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("try Wire.string({value}, \"{what}\")"),
@@ -311,7 +299,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as a JSON tree.
 fn encode(ty: Ty, value: &str, fallible: &HashSet<&str>) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
@@ -394,7 +381,6 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
     }
     out.push_str("}\n\n");
 
-    // Decoding.
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -411,7 +397,6 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
         let key = field.name;
         let line = match field.presence {
             Presence::Required => {
-                // A JSON value carried as it is may be `null`.
                 let present = if field.ty == Ty::Json {
                     format!("object[\"{key}\"]")
                 } else {
@@ -436,7 +421,6 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
     }
     out.push_str("    }\n\n");
 
-    // Encoding.
     let throws_kw = if throws { "throws " } else { "" };
     let _ = write!(
         out,
