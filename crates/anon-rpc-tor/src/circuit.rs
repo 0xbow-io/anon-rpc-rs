@@ -33,6 +33,8 @@ pub enum CircuitError {
     RelayEarlyExhausted,
     Destroyed(u8),
     Truncated(u8),
+    BadExtensions,
+    BadRequestExtensions,
 }
 
 impl From<HandshakeError> for CircuitError {
@@ -287,6 +289,9 @@ impl Circuit {
             Pending::Ntor3(client) => {
                 let mut stream =
                     client.finish(reply, NTOR3_CIRCUIT_VERIFICATION, &mut server_message)?;
+                if !extensions_well_formed(&server_message) {
+                    return Err(CircuitError::BadExtensions);
+                }
                 stream.squeeze(&mut material);
             }
         }
@@ -353,6 +358,9 @@ fn start(
             (Pending::Ntor(client), Some(HANDSHAKE_NTOR))
         }
         HopKey::Ntor3(relay) => {
+            if !extensions_well_formed(message) {
+                return Err(CircuitError::BadRequestExtensions);
+            }
             let client = Ntor3Client::start(
                 relay,
                 rng.array::<KEY_LEN>(),
@@ -363,6 +371,23 @@ fn start(
             (Pending::Ntor3(client), Some(HANDSHAKE_NTOR_V3))
         }
     })
+}
+
+fn extensions_well_formed(message: &[u8]) -> bool {
+    let mut reader = Reader::new(message);
+    let Ok(count) = reader.u8() else {
+        return false;
+    };
+    for _ in 0..count {
+        let framed = reader
+            .u8()
+            .and_then(|_| reader.u8())
+            .and_then(|len| reader.take(usize::from(len)));
+        if framed.is_err() {
+            return false;
+        }
+    }
+    reader.is_empty()
 }
 
 fn onionskin_len(onionskin: &[u8]) -> u16 {

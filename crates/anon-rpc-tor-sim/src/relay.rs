@@ -19,6 +19,26 @@ pub enum Behavior {
     CorruptBackward,
     DataBeforeConnected,
     StrayStream,
+    BadExtensions,
+}
+
+const NO_EXTENSIONS: [u8; 1] = [0];
+const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
+
+fn extensions_ok(message: &[u8]) -> bool {
+    let Some((&count, mut rest)) = message.split_first() else {
+        return false;
+    };
+    for _ in 0..count {
+        let Some(&[_, len]) = rest.get(..2) else {
+            return false;
+        };
+        let Some(after) = rest.get(2 + usize::from(len)..) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
 }
 
 pub struct Relay {
@@ -167,13 +187,18 @@ impl Network {
             None => server::fast(onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR) => server::ntor(identity, onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR_V3) => {
-                server::ntor3(identity, onionskin, &|_| Vec::new(), &mut self.rng)
+                let reply = if self.relays[relay].behavior == Behavior::BadExtensions {
+                    TRUNCATED_EXTENSIONS
+                } else {
+                    NO_EXTENSIONS
+                };
+                let answer = |client: &[u8]| extensions_ok(client).then(|| reply.to_vec());
+                server::ntor3(identity, onionskin, &answer, &mut self.rng)
             }
             Some(_) => None,
         }?;
         if self.relays[relay].behavior == Behavior::LieOnCreate {
-            let last = created.reply.len() - 1;
-            created.reply[last] ^= 1;
+            created.reply[0] ^= 1;
         }
         Some(created)
     }

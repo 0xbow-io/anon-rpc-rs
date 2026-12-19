@@ -113,7 +113,7 @@ fn ctr(key: &[u8; 32], data: &mut [u8]) {
 pub fn ntor3(
     identity: &Identity,
     onionskin: &[u8],
-    reply_message: &dyn Fn(&[u8]) -> Vec<u8>,
+    reply_message: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
     rng: &mut Drbg,
 ) -> Option<Created> {
     let id: [u8; 32] = onionskin.get(..32)?.try_into().ok()?;
@@ -178,7 +178,7 @@ pub fn ntor3(
     let mut stream = xof.finalize();
     let mut server_key = [0u8; 32];
     stream.squeeze(&mut server_key);
-    let mut server_message = reply_message(&client_message);
+    let mut server_message = reply_message(&client_message)?;
     ctr(&server_key, &mut server_message);
     let auth = sha3(
         NTOR3_T_AUTH,

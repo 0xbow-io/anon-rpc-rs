@@ -5,31 +5,12 @@ use anon_rpc_tor::sim::{CANARIES, arm};
 use anon_rpc_tor_sim::arti::{self, ArtiFailure, ArtiOutcome, Observed, Sent};
 use anon_rpc_tor_sim::world;
 
-const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30];
-const CANARY_SEEDS: &[u64] = &[25, 48];
-
-const NTOR3_MESSAGE: &str = "the simulated relay's ntor v3 reply carries an empty message and our client takes it; \
-     tor-spec (\"Sending extensions in the circuit extension handshake\") makes the message an extension list \
-     that every party MUST reject when malformed, and Arti refuses it (\"Error while parsing ntor v3 extensions\")";
-
-const KNOWN: &[(u64, &str)] = &[
-    (2, NTOR3_MESSAGE),
-    (3, NTOR3_MESSAGE),
-    (7, NTOR3_MESSAGE),
-    (13, NTOR3_MESSAGE),
-    (14, NTOR3_MESSAGE),
+const SEEDS: &[u64] = &[
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 30, 33, 52,
 ];
+const CANARY_SEEDS: &[u64] = &[206];
 
-fn known_cause(theirs: &ArtiOutcome) -> Option<&'static str> {
-    match theirs.cause() {
-        Some(ArtiFailure::Error { detail, .. })
-            if detail.contains("Error while parsing ntor v3 extensions") =>
-        {
-            Some(NTOR3_MESSAGE)
-        }
-        _ => None,
-    }
-}
+const KNOWN: &[(u64, &str)] = &[];
 
 fn observe(seed: u64) -> (Observed, ArtiOutcome) {
     let reference = world::run(seed);
@@ -198,8 +179,8 @@ fn hunt() {
             *table.entry(row(&ours, &theirs)).or_default() += 1;
             continue;
         };
-        match known_cause(&theirs) {
-            Some(reason) => explained.entry(reason).or_default().push(seed),
+        match KNOWN.iter().find(|(known, _)| *known == seed) {
+            Some(&(_, reason)) => explained.entry(reason).or_default().push(seed),
             None => unexplained.push(format!("seed {seed}: {report}")),
         }
     }

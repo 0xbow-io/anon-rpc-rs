@@ -21,6 +21,7 @@ const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 pub(crate) const STEPS_MAX: u32 = 4_096;
 pub(crate) const STEP_MS: u64 = 7;
 const ECHO_CELLS_MAX: u64 = 12;
+const NO_EXTENSIONS: [u8; 1] = [0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -32,6 +33,7 @@ pub enum Fault {
     WrongIdentity,
     DataBeforeConnected,
     StrayStream,
+    BadExtensions { hop: usize },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,14 +78,15 @@ pub(crate) fn seeded(seed: u64, label: &[u8]) -> Drbg {
 pub fn plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"plan");
     let hops = 1 + usize::try_from(rng.below(3)).expect("small");
-    let kinds = (0..hops)
+    let kinds: Vec<Kind> = (0..hops)
         .map(|hop| match rng.below(if hop == 0 { 3 } else { 2 }) {
             0 => Kind::Ntor3,
             1 => Kind::Ntor,
             _ => Kind::Fast,
         })
         .collect();
-    let fault = match rng.below(10) {
+    let ntor3_hops: Vec<usize> = (0..hops).filter(|&hop| kinds[hop] == Kind::Ntor3).collect();
+    let fault = match rng.below(11) {
         0 | 1 => Fault::LieOnCreate {
             hop: usize::try_from(rng.below(hops as u64)).expect("small"),
         },
@@ -95,6 +98,9 @@ pub fn plan(seed: u64) -> Plan {
         5 => Fault::WrongIdentity,
         6 => Fault::DataBeforeConnected,
         7 => Fault::StrayStream,
+        8 if !ntor3_hops.is_empty() => Fault::BadExtensions {
+            hop: ntor3_hops[usize::try_from(rng.below(ntor3_hops.len() as u64)).expect("small")],
+        },
         _ => Fault::None,
     };
     let streams = 1 + usize::try_from(rng.below(3)).expect("small");
@@ -185,6 +191,7 @@ pub(crate) fn world(seed: u64, plan: &Plan) -> Network {
             let exit = index + 1 == plan.kinds.len();
             let behavior = match plan.fault {
                 Fault::LieOnCreate { hop } if hop == index => Behavior::LieOnCreate,
+                Fault::BadExtensions { hop } if hop == index => Behavior::BadExtensions,
                 Fault::CorruptBackward { hop } if hop == index => Behavior::CorruptBackward,
                 Fault::DataBeforeConnected if exit => Behavior::DataBeforeConnected,
                 Fault::StrayStream if exit => Behavior::StrayStream,
@@ -362,7 +369,7 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
         .and_then(Conn::split)
         .ok_or(Failure::Violated("the channel is not open"))?;
     let circ_id = mux
-        .create(key, &[], rng, out)
+        .create(key, &NO_EXTENSIONS, rng, out)
         .map_err(Failure::Mux)?
         .map_err(|error| Failure::Circuit { hops: 0, error })?;
     // Bound: `exchange` stops after `STEPS_MAX` steps.
@@ -381,7 +388,7 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
         let (tunnel, out, rng) = open_tunnel(driver, circ_id)?;
         tunnel
             .circuit
-            .extend(&specs, key, &[], rng, out)
+            .extend(&specs, key, &NO_EXTENSIONS, rng, out)
             .map_err(|error| Failure::Circuit {
                 hops: hop + 1,
                 error,
@@ -526,6 +533,13 @@ pub fn holds(plan: &Plan, result: &Result<Vec<u8>, Failure>) -> bool {
                     error: CircuitError::Handshake(HandshakeError::Refused),
                 })
         }
+        Fault::BadExtensions { hop } => {
+            failure
+                == Some(&Failure::Circuit {
+                    hops: hop,
+                    error: CircuitError::BadExtensions,
+                })
+        }
         Fault::MitmTls => failure == Some(&Failure::Channel(ChannelError::TlsCertMismatch)),
         Fault::ExpiredCerts => {
             failure == Some(&Failure::Channel(ChannelError::Cert(CertError::Expired)))
@@ -553,6 +567,7 @@ pub fn expected_kind(fault: Fault) -> Option<TorKind> {
     match fault {
         Fault::None => None,
         Fault::LieOnCreate { .. }
+        | Fault::BadExtensions { .. }
         | Fault::CorruptBackward { .. }
         | Fault::DataBeforeConnected
         | Fault::StrayStream => Some(TorKind::TorProtocolViolation),

@@ -163,7 +163,10 @@ impl<'a> Lexer<'a> {
         let data_start = self.position;
         // Bound: each pass consumes one line of the input, which is finite.
         while !self.rest().starts_with('-') {
-            let end = self.rest().find('\n').ok_or(ParseError::ObjectMissingFooter)?;
+            let end = self
+                .rest()
+                .find('\n')
+                .ok_or(ParseError::ObjectMissingFooter)?;
             self.position += end + 1;
         }
         let data = self.text.get(data_start..self.position).unwrap_or("");

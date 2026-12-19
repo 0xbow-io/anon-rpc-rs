@@ -117,9 +117,10 @@ impl CircuitError {
             | Self::Crypt(_)
             | Self::UnexpectedCell(_)
             | Self::UnexpectedRelay(_)
-            | Self::Unrecognized => Kind::TorProtocolViolation,
+            | Self::Unrecognized
+            | Self::BadExtensions => Kind::TorProtocolViolation,
             Self::NotOpen | Self::Destroyed(_) | Self::Truncated(_) => Kind::CircuitCollapse,
-            Self::Busy => Kind::BadApiUsage,
+            Self::Busy | Self::BadRequestExtensions => Kind::BadApiUsage,
             Self::RelayEarlyExhausted => Kind::Internal,
         }
     }
