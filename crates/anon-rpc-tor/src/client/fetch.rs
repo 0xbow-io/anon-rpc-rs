@@ -17,7 +17,7 @@ use crate::stream::Kind as StreamKind;
 pub(crate) const FETCHES_MAX: usize = 32;
 pub(crate) const DIR_REQUEST_TIMEOUT_MS: u64 = 60_000;
 pub(crate) const RESPONSE_LEN_MAX: usize = crate::dir::CONSENSUS_LEN_MAX;
-pub(crate) const DECODED_LEN_MAX: usize = crate::dir::DOCUMENTS_LEN_MAX;
+pub const DECODED_LEN_MAX: usize = crate::dir::DOCUMENTS_LEN_MAX;
 pub(crate) const DEFLATE_MEMBERS_MAX: u32 = 64;
 pub(crate) const ZSTD_ATTEMPTS_MAX: u32 = 4;
 pub(crate) const ZSTD_WINDOW_MAX: u64 = 8 << 20;
@@ -249,6 +249,10 @@ fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
         }
     }
     Err(FetchError::Decode)
+}
+
+pub fn decode_dir_response(response: &[u8]) -> Result<Vec<u8>, Kind> {
+    decode_response(response).map_err(FetchError::kind)
 }
 
 pub(crate) fn decode_response(response: &[u8]) -> Result<Vec<u8>, FetchError> {

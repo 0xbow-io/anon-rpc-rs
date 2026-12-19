@@ -20,6 +20,7 @@ use crate::path::manager::GuardMgr;
 use crate::rng::{Drbg, SEED_LEN};
 
 pub use boot::process_directory;
+pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use transport::{LinkTransport, Transport};
 
