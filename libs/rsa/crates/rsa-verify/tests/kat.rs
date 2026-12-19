@@ -10,10 +10,10 @@ use rsa_verify::x509::{
 };
 use rsa_verify::{
     DIGEST_PARTS, HashId, Hashes, Inconsistent, KeyError, PssParams, PublicKey, Refusal, Sha2, tls,
-    verify_pkcs1v15, verify_pss,
+    verify_pkcs1v15, verify_pkcs1v15_unprefixed, verify_pss,
 };
 
-const SUITES: [(&str, usize); 15] = [
+const SUITES: [(&str, usize); 16] = [
     ("digest-info.txt", 7),
     ("sha1.txt", 134),
     ("keys.txt", 28),
@@ -29,6 +29,7 @@ const SUITES: [(&str, usize); 15] = [
     ("crafted-pkcs1.txt", 328),
     ("crafted-tls.txt", 120),
     ("crafted-x509.txt", 488),
+    ("tor-unprefixed.txt", 112),
 ];
 
 const HASH_NAMES: [(&str, HashId); 7] = [
@@ -604,6 +605,10 @@ fn eval_line(line: &str) -> Result<Option<Outcome>, String> {
             check(kind, field(&fields, "der")?, &hex(id.digest_info_prefix()))
         }
         "pss" | "pkcs1" => signature_line(kind, &fields)?,
+        "unprefixed" => {
+            let got = verify_line(&fields, verify_pkcs1v15_unprefixed)?;
+            check_verify(kind, field(&fields, "result")?, &got)
+        }
         "tls" => tls_line(&fields)?,
         "x509" => x509_line(&fields)?,
         "tlskey" => tlskey_line(&fields)?,

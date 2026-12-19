@@ -65,7 +65,8 @@ def suites : String → List (String × Nat)
   ("crafted-pss.txt", 628),
   ("crafted-pkcs1.txt", 328),
   ("crafted-tls.txt", 120),
-  ("crafted-x509.txt", 488)]
+  ("crafted-x509.txt", 488),
+  ("tor-unprefixed.txt", 112)]
 
 structure Line where
   number : Nat

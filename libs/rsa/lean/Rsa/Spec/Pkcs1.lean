@@ -52,4 +52,16 @@ def emsaPkcs1v15Encode (Hf : Hash) (M : ByteArray) (emLen : Nat) :
   -- Step 5.
   pure (⟨#[0x00, 0x01]⟩ ++ PS ++ ⟨#[0x00]⟩ ++ T)
 
+/-- The encoding of section 9.2 from step 3 on, with the data `D` in place of `T`: `D` is
+not a DigestInfo but the bare value the signer chose. Tor's directory documents are signed this
+way: dir-spec's netdoc.md says "the signature does not include the algorithmIdentifier specified in
+PKCS #1". Step 3's bound on `emLen` reads `D.size` for `tLen`. -/
+def emsaPkcs1v15EncodeUnprefixed (D : ByteArray) (emLen : Nat) : Except EncodeError ByteArray := do
+  -- Step 3.
+  if emLen < D.size + 11 then throw .emLenTooShort
+  -- Step 4.
+  let PS := repeatByte 0xff (emLen - D.size - 3)
+  -- Step 5.
+  pure (⟨#[0x00, 0x01]⟩ ++ PS ++ ⟨#[0x00]⟩ ++ D)
+
 end Rsa.Spec

@@ -112,4 +112,20 @@ def rsassaPkcs1v15Verify (H : Hash) (K : PublicKey) (M S : ByteArray) : Except R
   -- Step 4.
   if EM.data == EM'.data then pure () else throw .encodingMismatch
 
+/-- `RSASSA-PKCS1-V1_5-VERIFY` (section 8.2.2) with `emsaPkcs1v15EncodeUnprefixed` in step 3:
+the signature covers the data `D` itself, padded but not wrapped in a DigestInfo. -/
+def rsassaPkcs1v15VerifyUnprefixed (K : PublicKey) (D S : ByteArray) : Except Refusal Unit := do
+  K.check.mapError .invalidKey
+  -- Step 1.
+  if S.size ≠ K.k then throw .signatureLength
+  -- Step 2.
+  let m ← representative K S
+  let some EM := i2osp m K.k | throw .integerTooLarge
+  -- Step 3.
+  let EM' ← (emsaPkcs1v15EncodeUnprefixed D K.k).mapError fun
+    | .messageTooLong => .messageTooLong
+    | .emLenTooShort => .modulusTooShort
+  -- Step 4.
+  if EM.data == EM'.data then pure () else throw .encodingMismatch
+
 end Rsa.Spec

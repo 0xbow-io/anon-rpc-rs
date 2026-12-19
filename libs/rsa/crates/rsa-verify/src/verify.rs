@@ -2,7 +2,7 @@ use core::fmt;
 
 use crate::hash_id::{HashId, Hashes};
 use crate::integer::MAX_MODULUS_OCTETS;
-use crate::pkcs1::{EncodeError, emsa_pkcs1v15_matches};
+use crate::pkcs1::{EncodeError, emsa_pkcs1v15_matches, emsa_pkcs1v15_unprefixed_matches};
 use crate::primitive::rsavp1;
 use crate::pss::{Inconsistent, PssParams, emsa_pss_verify};
 use crate::public_key::PublicKey;
@@ -96,6 +96,21 @@ pub fn verify_pkcs1v15<H: Hashes>(
     let mut buffer = [0u8; MAX_MODULUS_OCTETS];
     let em = representative(key, signature, &mut buffer)?;
     match emsa_pkcs1v15_matches(hashes, hash, message, em) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Refusal::EncodingMismatch),
+        Err(EncodeError::MessageTooLong) => Err(Refusal::MessageTooLong),
+        Err(EncodeError::EmLenTooShort) => Err(Refusal::ModulusTooShort),
+    }
+}
+
+pub fn verify_pkcs1v15_unprefixed(
+    key: &PublicKey<'_>,
+    data: &[u8],
+    signature: &[u8],
+) -> Result<(), Refusal> {
+    let mut buffer = [0u8; MAX_MODULUS_OCTETS];
+    let em = representative(key, signature, &mut buffer)?;
+    match emsa_pkcs1v15_unprefixed_matches(data, em) {
         Ok(true) => Ok(()),
         Ok(false) => Err(Refusal::EncodingMismatch),
         Err(EncodeError::MessageTooLong) => Err(Refusal::MessageTooLong),

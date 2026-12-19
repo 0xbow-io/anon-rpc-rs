@@ -312,6 +312,9 @@ def evalLine (line : String) : Except String (Option Outcome) := do
       let got := rsassaPkcs1v15Verify (← fs.hash "hash") (← fs.key) (← fs.hex "msg")
         (← fs.hex "sig")
       return some (checkVerify kind (← fs.str "result") got)
+    | "unprefixed" =>
+      let got := rsassaPkcs1v15VerifyUnprefixed (← fs.key) (← fs.hex "msg") (← fs.hex "sig")
+      return some (checkVerify kind (← fs.str "result") got)
     | "tls" =>
       let name ← fs.str "scheme"
       let some s := schemeOf name | throw s!"unknown scheme '{name}'"

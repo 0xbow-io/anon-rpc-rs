@@ -42,3 +42,27 @@ pub(crate) fn emsa_pkcs1v15_matches<H: Hashes>(
     let t = &em[3 + ps_len..];
     Ok(head && padding && &t[..prefix.len()] == prefix && t[prefix.len()..] == digest[..h_len])
 }
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `em.len()`, checked against `data.len() + MIN_OVERHEAD` first"
+)]
+pub(crate) fn emsa_pkcs1v15_unprefixed_matches(
+    data: &[u8],
+    em: &[u8],
+) -> Result<bool, EncodeError> {
+    let em_len = em.len();
+    if em_len < data.len() + MIN_OVERHEAD {
+        return Err(EncodeError::EmLenTooShort);
+    }
+    let ps_len = em_len - data.len() - 3;
+    let head = em[0] == 0x00 && em[1] == 0x01 && em[2 + ps_len] == 0x00;
+    let mut padding = true;
+    let mut i = 0;
+    // Bound: `i` rises by one to `ps_len`, below `em.len()`.
+    while i < ps_len {
+        padding &= em[2 + i] == 0xff;
+        i += 1;
+    }
+    Ok(head && padding && &em[3 + ps_len..] == data)
+}
