@@ -323,13 +323,13 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
 }
 
 fn start<P: PrfProvider>(p: &P, server_name: &[u8]) -> Result<Hello<P>, Error> {
-    let mut random = [0u8; 32];
-    let mut session_id = [0u8; 32];
-    let mut seed = [0u8; 2];
-    p.fill_random(&mut random).map_err(|_| Error::Provider)?;
-    p.fill_random(&mut session_id)
-        .map_err(|_| Error::Provider)?;
-    p.fill_random(&mut seed).map_err(|_| Error::Provider)?;
+    let mut drawn = [0u8; 66];
+    p.fill_random(&mut drawn).map_err(|_| Error::Provider)?;
+    let (random, rest) = drawn.split_at(32);
+    let (session_id, seed) = rest.split_at(32);
+    let random: [u8; 32] = random.try_into().map_err(|_| Error::Provider)?;
+    let session_id: [u8; 32] = session_id.try_into().map_err(|_| Error::Provider)?;
+    let seed: [u8; 2] = seed.try_into().map_err(|_| Error::Provider)?;
     let mut public = [0u8; MAX_CLIENT_SHARE];
     let (share, public_len) = KeyShare::generate(p, NamedGroup::X25519, &mut public)?;
     let order_seed = u16::from_be_bytes(seed);
