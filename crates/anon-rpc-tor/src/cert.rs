@@ -84,7 +84,10 @@ impl<'a> EdCert<'a> {
         }
     }
 
-    pub fn signer(&self, signer: Option<&[u8; ED25519_KEY_LEN]>) -> Result<[u8; ED25519_KEY_LEN], CertError> {
+    pub fn signer(
+        &self,
+        signer: Option<&[u8; ED25519_KEY_LEN]>,
+    ) -> Result<[u8; ED25519_KEY_LEN], CertError> {
         match (signer, &self.signed_with) {
             (Some(known), Some(included)) if known != included => Err(CertError::SignerMismatch),
             (Some(known), _) => Ok(*known),
@@ -97,7 +100,8 @@ impl<'a> EdCert<'a> {
         if now_s > self.expires_s() {
             return Err(CertError::Expired);
         }
-        ed25519::verify_strict(signer, self.signed, &self.signature).map_err(|_| CertError::BadSignature)
+        ed25519::verify_strict(signer, self.signed, &self.signature)
+            .map_err(|_| CertError::BadSignature)
     }
 
     pub fn expires_s(&self) -> u64 {

@@ -15,7 +15,6 @@ pub const NTOR_ONIONSKIN_LEN: usize = RSA_ID_LEN + 2 * KEY_LEN;
 pub const NTOR_REPLY_LEN: usize = 2 * KEY_LEN;
 pub const NTOR3_MAC_LEN: usize = 32;
 pub const NTOR3_MESSAGE_MAX: usize = 256;
-pub const TOR1_KEY_MATERIAL_LEN: usize = 2 * sha1::DIGEST_LEN + 2 * 16;
 pub const KEY_MATERIAL_MAX: usize = 128;
 
 const NTOR_PROTOID: &[u8] = b"ntor-curve25519-sha256-1";
@@ -33,8 +32,7 @@ const NTOR3_T_FINAL: &[u8] = b"ntor3-curve25519-sha3_256-1:kdf_final";
 const NTOR3_T_AUTH: &[u8] = b"ntor3-curve25519-sha3_256-1:auth_final";
 pub const NTOR3_CIRCUIT_VERIFICATION: &[u8] = b"circuit extend";
 
-const _: () = assert!(TOR1_KEY_MATERIAL_LEN == 72);
-const _: () = assert!(TOR1_KEY_MATERIAL_LEN <= KEY_MATERIAL_MAX);
+const _: () = assert!(crate::crypt::TOR1_MATERIAL_LEN <= KEY_MATERIAL_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandshakeError {
@@ -81,8 +79,12 @@ impl NtorClient {
 
     pub fn finish(self, reply: &[u8], out: &mut [u8]) -> Result<(), HandshakeError> {
         let mut reader = Reader::new(reply);
-        let server_key = reader.array::<KEY_LEN>().map_err(|_| HandshakeError::Malformed)?;
-        let auth = reader.array::<KEY_LEN>().map_err(|_| HandshakeError::Malformed)?;
+        let server_key = reader
+            .array::<KEY_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
+        let auth = reader
+            .array::<KEY_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
         let shared_y = x25519(&self.secret, &server_key);
         let shared_b = x25519(&self.secret, &self.relay.onion_key);
         let parts: [&[u8]; 7] = [
@@ -163,22 +165,32 @@ impl FastClient {
 
     pub fn finish(self, reply: &[u8], out: &mut [u8]) -> Result<(), HandshakeError> {
         let mut reader = Reader::new(reply);
-        let server = reader.array::<FAST_KEY_LEN>().map_err(|_| HandshakeError::Malformed)?;
-        let derivative = reader.array::<FAST_KEY_LEN>().map_err(|_| HandshakeError::Malformed)?;
+        let server = reader
+            .array::<FAST_KEY_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
+        let derivative = reader
+            .array::<FAST_KEY_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
         let mut seed = [0u8; 2 * FAST_KEY_LEN];
         let (client_half, server_half) = seed.split_at_mut(FAST_KEY_LEN);
         client_half.copy_from_slice(&self.entropy);
         server_half.copy_from_slice(&server);
         let mut material = [0u8; FAST_KEY_LEN + KEY_MATERIAL_MAX];
         let total = FAST_KEY_LEN + out.len();
-        let wanted = material.get_mut(..total).ok_or(HandshakeError::KeyMaterialTooLong)?;
+        let wanted = material
+            .get_mut(..total)
+            .ok_or(HandshakeError::KeyMaterialTooLong)?;
         kdf_tor(&seed, wanted);
         seed.fill(0);
         let (check, keys) = wanted.split_at(FAST_KEY_LEN);
         let okay = check.ct_eq(&derivative[..]).to_bool();
         out.copy_from_slice(keys);
         material.fill(0);
-        if okay { Ok(()) } else { Err(HandshakeError::Refused) }
+        if okay {
+            Ok(())
+        } else {
+            Err(HandshakeError::Refused)
+        }
     }
 }
 
@@ -255,12 +267,17 @@ impl Ntor3Client {
         onionskin.extend_from_slice(&public);
         let encrypted_start = onionskin.len();
         onionskin.extend_from_slice(message);
-        let encrypted = onionskin.get_mut(encrypted_start..).ok_or(HandshakeError::Malformed)?;
+        let encrypted = onionskin
+            .get_mut(encrypted_start..)
+            .ok_or(HandshakeError::Malformed)?;
         aes256_ctr_zero_iv(&enc_key, encrypted);
         mac.update(encrypted);
         let message_mac = mac.finalize();
         onionskin.extend_from_slice(&message_mac);
-        assert_eq!(onionskin.len() - start, ED_ID_LEN + 2 * KEY_LEN + message.len() + NTOR3_MAC_LEN);
+        assert_eq!(
+            onionskin.len() - start,
+            ED_ID_LEN + 2 * KEY_LEN + message.len() + NTOR3_MAC_LEN
+        );
         Ok(Self {
             relay,
             secret: entropy,
@@ -277,8 +294,12 @@ impl Ntor3Client {
         message: &mut Vec<u8>,
     ) -> Result<Shake256Reader, HandshakeError> {
         let mut reader = Reader::new(reply);
-        let server_key = reader.array::<KEY_LEN>().map_err(|_| HandshakeError::Malformed)?;
-        let auth = reader.array::<NTOR3_MAC_LEN>().map_err(|_| HandshakeError::Malformed)?;
+        let server_key = reader
+            .array::<KEY_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
+        let auth = reader
+            .array::<NTOR3_MAC_LEN>()
+            .map_err(|_| HandshakeError::Malformed)?;
         let encrypted = reader.rest();
         if encrypted.len() > NTOR3_MESSAGE_MAX {
             return Err(HandshakeError::MessageTooLong);

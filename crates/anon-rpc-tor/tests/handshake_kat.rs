@@ -71,7 +71,10 @@ fn handshakes_match_known_answers() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/handshake.txt");
     let text = std::fs::read_to_string(path).unwrap();
     let mut counts = BTreeMap::new();
-    for line in text.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
         let mut words = line.split(' ');
         let kind = words.next().unwrap();
         let fields: BTreeMap<&str, &str> = words.map(|w| w.split_once('=').unwrap()).collect();
@@ -83,5 +86,8 @@ fn handshakes_match_known_answers() {
         }
         *counts.entry(kind).or_insert(0) += 1;
     }
-    assert_eq!(counts, BTreeMap::from([("fast", 2), ("ntor", 1), ("ntor3", 1)]));
+    assert_eq!(
+        counts,
+        BTreeMap::from([("fast", 2), ("ntor", 1), ("ntor3", 1)])
+    );
 }
