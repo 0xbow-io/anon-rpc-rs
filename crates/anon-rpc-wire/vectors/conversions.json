@@ -280,5 +280,42 @@
       },
       "storage_dir": "/data/anon-rpc/worker-storage"
     }
+  ],
+  "nesting": [
+    {
+      "name": "a plain value of 128 nested arrays",
+      "kind": "value",
+      "wrap": "array",
+      "depth": 128,
+      "accepted": true
+    },
+    {
+      "name": "a plain value of 129 nested arrays",
+      "kind": "value",
+      "wrap": "array",
+      "depth": 129,
+      "accepted": false
+    },
+    {
+      "name": "a plain value of 129 nested maps",
+      "kind": "value",
+      "wrap": "map",
+      "depth": 129,
+      "accepted": false
+    },
+    {
+      "name": "a log argument of 128 nested objects",
+      "kind": "log_arg",
+      "wrap": "object",
+      "depth": 128,
+      "accepted": true
+    },
+    {
+      "name": "a log argument of 129 nested arrays",
+      "kind": "log_arg",
+      "wrap": "array",
+      "depth": 129,
+      "accepted": false
+    }
   ]
 }

@@ -7,7 +7,7 @@ The crate's serde types are the reference codec. The C ABI and the Node add-on p
 ## Checks
 
 - `tests/conformance.rs` holds the serde types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
-- `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, and default directories.
+- `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
 
 ## Errors
@@ -27,7 +27,7 @@ A plain value (`AnonRpcValue`) and a log argument (`LogArg`) are JSON scalars an
 | `{"map": [[key, value], ...]}` | a map, in insertion order | refused |
 | `{"object": [[key, value], ...]}` | refused | an object's properties, in order |
 
-The codec writes a number as a JSON number when it's finite and not `-0`, and as a `number` tag otherwise.
+The codec writes a number as a JSON number when it's finite and not `-0`, and as a `number` tag otherwise. A value nested deeper than `NESTING_MAX` arrays and maps is `unsupported`, as SPEC.md §9.4 allows.
 
 ## Requests
 

@@ -3,12 +3,12 @@ use std::{path::Path, time::Duration};
 use anon_rpc::{Body, RequestFields};
 use anon_rpc_wire::{
     BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, TorInit, WireError,
-    WorkerSettings, value,
+    WorkerSettings, log_arg, value,
 };
 use http::Request;
 use http_body_util::BodyExt as _;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn vectors() -> Value {
     serde_json::from_str(include_str!("../vectors/conversions.json")).unwrap()
@@ -155,5 +155,39 @@ fn default_directories() {
             "{}",
             case["name"]
         );
+    }
+}
+
+fn nested(wrap: &str, depth: u64) -> Value {
+    let mut nested = Value::Null;
+    for _ in 0..depth {
+        nested = match wrap {
+            "array" => json!([nested]),
+            tag => json!({ tag: [["k", nested]] }),
+        };
+    }
+    nested
+}
+
+#[test]
+fn nesting() {
+    let vectors = vectors();
+    for case in cases(&vectors, "nesting") {
+        let json = nested(
+            case["wrap"].as_str().unwrap(),
+            case["depth"].as_u64().unwrap(),
+        );
+        let outcome = match case["kind"].as_str() {
+            Some("value") => value(&json).map(|_| ()),
+            Some("log_arg") => log_arg(&json).map(|_| ()),
+            _ => panic!("{}: unknown kind", case["name"]),
+        };
+        match outcome {
+            Ok(()) => assert_eq!(case["accepted"], true, "{}", case["name"]),
+            Err(error) => {
+                assert_eq!(case["accepted"], false, "{}", case["name"]);
+                assert_eq!(error.code().as_str(), "unsupported", "{}", case["name"]);
+            }
+        }
     }
 }
