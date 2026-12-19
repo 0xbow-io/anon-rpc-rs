@@ -18,6 +18,7 @@ extern crate alloc;
 pub mod cell;
 pub mod cert;
 pub mod channel;
+pub mod congestion;
 pub mod crypt;
 pub mod handshake;
 pub mod link;
