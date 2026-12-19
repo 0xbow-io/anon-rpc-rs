@@ -42,6 +42,7 @@ pub mod dirclient;
 pub mod handshake;
 pub mod kind;
 pub mod link;
+pub mod mux;
 pub mod relay;
 pub mod rng;
 #[cfg(feature = "sim")]
