@@ -1,9 +1,0 @@
-HTTP/1.0 200 OK
-Conen: /1.0.0 210 OK
-Conen: n  200 OK
-Conen: /1.01.0 210 OK
-Conen: n 202 OK
-Conen: /202: / n 202 OK
-Conen: /1.0OK
-Conen:  202: / n 203 OK
-Conen: /1.0n HTTP/1.02 OK
