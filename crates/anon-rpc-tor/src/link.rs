@@ -3,8 +3,24 @@ use alloc::vec::Vec;
 use crate::wire::{Reader, Truncated};
 
 pub const LINK_VERSIONS: [u16; 2] = [4, 5];
+const VERSION_LEN: usize = 2;
+const AUTH_CHALLENGE_LEN: usize = 32;
+const AUTH_METHOD_LEN: usize = 2;
+const NETINFO_TIME_LEN: usize = 4;
+const ADDRESS_HEADER_LEN: usize = 2;
+const ADDRESS_TYPE_IPV4: u8 = 4;
+const ADDRESS_TYPE_IPV6: u8 = 6;
+const IPV4_LEN: u8 = 4;
+const IPV6_LEN: u8 = 16;
+const ADDRESS_COUNT_LEN: usize = 1;
 
 const _: () = assert!(LINK_VERSIONS[0] < LINK_VERSIONS[1]);
+const _: () = assert!(VERSION_LEN == u16::BITS as usize / 8);
+const _: () = assert!(NETINFO_TIME_LEN == u32::BITS as usize / 8);
+const _: () = assert!(
+    NETINFO_TIME_LEN + 2 * (ADDRESS_HEADER_LEN + IPV6_LEN as usize) + ADDRESS_COUNT_LEN
+        <= crate::cell::CELL_BODY_LEN
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkError {
@@ -26,7 +42,7 @@ pub(crate) fn versions_body() -> Vec<u8> {
     for version in LINK_VERSIONS {
         body.extend_from_slice(&version.to_be_bytes());
     }
-    assert_eq!(body.len(), LINK_VERSIONS.len() * 2);
+    assert_eq!(body.len(), LINK_VERSIONS.len() * VERSION_LEN);
     body
 }
 
@@ -35,7 +51,7 @@ pub fn negotiate(body: &[u8]) -> Result<u16, LinkError> {
         return Err(LinkError::VersionsOddLength);
     }
     let mut best = None;
-    for pair in body.as_chunks::<2>().0 {
+    for pair in body.as_chunks::<VERSION_LEN>().0 {
         let version = u16::from_be_bytes(*pair);
         if LINK_VERSIONS.contains(&version) && best.is_none_or(|best| version > best) {
             best = Some(version);
@@ -99,24 +115,24 @@ fn read_cert<'a>(reader: &mut Reader<'a>) -> Result<CertEntry<'a>, Truncated> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuthChallenge {
-    pub challenge: [u8; 32],
+    pub challenge: [u8; AUTH_CHALLENGE_LEN],
     pub methods: u16,
 }
 
 impl AuthChallenge {
     pub fn parse(body: &[u8]) -> Result<Self, LinkError> {
         let mut reader = Reader::new(body);
-        let challenge = reader.array::<32>()?;
+        let challenge = reader.array::<AUTH_CHALLENGE_LEN>()?;
         let methods = reader.u16()?;
-        reader.take(usize::from(methods) * 2)?;
+        reader.take(usize::from(methods) * AUTH_METHOD_LEN)?;
         Ok(Self { challenge, methods })
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetAddress {
-    V4([u8; 4]),
-    V6([u8; 16]),
+    V4([u8; IPV4_LEN as usize]),
+    V6([u8; IPV6_LEN as usize]),
     Other,
 }
 
@@ -143,6 +159,8 @@ impl Netinfo {
         body.extend_from_slice(&0u32.to_be_bytes());
         write_address(relay, &mut body);
         body.push(0);
+        assert!(body.len() >= NETINFO_TIME_LEN + ADDRESS_HEADER_LEN + ADDRESS_COUNT_LEN);
+        assert!(body.len() <= crate::cell::CELL_BODY_LEN);
         body
     }
 }
@@ -151,9 +169,13 @@ fn read_address(reader: &mut Reader<'_>) -> Result<NetAddress, LinkError> {
     let kind = reader.u8()?;
     let len = reader.u8()?;
     let value = reader.take(usize::from(len))?;
-    Ok(match (kind, value.len()) {
-        (4, 4) => NetAddress::V4(value.try_into().map_err(|_| LinkError::Truncated)?),
-        (6, 16) => NetAddress::V6(value.try_into().map_err(|_| LinkError::Truncated)?),
+    Ok(match (kind, len) {
+        (ADDRESS_TYPE_IPV4, IPV4_LEN) => {
+            NetAddress::V4(value.try_into().map_err(|_| LinkError::Truncated)?)
+        }
+        (ADDRESS_TYPE_IPV6, IPV6_LEN) => {
+            NetAddress::V6(value.try_into().map_err(|_| LinkError::Truncated)?)
+        }
         _ => NetAddress::Other,
     })
 }
@@ -161,11 +183,11 @@ fn read_address(reader: &mut Reader<'_>) -> Result<NetAddress, LinkError> {
 fn write_address(address: NetAddress, out: &mut Vec<u8>) {
     match address {
         NetAddress::V4(octets) => {
-            out.extend_from_slice(&[4, 4]);
+            out.extend_from_slice(&[ADDRESS_TYPE_IPV4, IPV4_LEN]);
             out.extend_from_slice(&octets);
         }
         NetAddress::V6(octets) => {
-            out.extend_from_slice(&[6, 16]);
+            out.extend_from_slice(&[ADDRESS_TYPE_IPV6, IPV6_LEN]);
             out.extend_from_slice(&octets);
         }
         NetAddress::Other => out.extend_from_slice(&[0, 0]),
