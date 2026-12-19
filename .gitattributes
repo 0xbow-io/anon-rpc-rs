@@ -2,6 +2,10 @@
 # their hash, and tests compare files byte for byte.
 * text=auto eol=lf
 
+# Fuzz corpora are inputs, kept byte for byte.
+crates/*/fuzz/corpus/** -text
+libs/*/fuzz/corpus/** -text
+
 crates/anon-rpc-c-abi/include/anon_rpc.h linguist-generated=true
 packages/flutter/lib/src/bindings.g.dart linguist-generated=true
 packages/swift/Sources/AnonRpc/Generated/ErrorCode.swift linguist-generated=true

@@ -69,3 +69,11 @@ Three fuzz targets in `fuzz/` compare this module with a copy of Arti's code in 
 - `congestion_flow` runs stream sends, SENDMEs, XON and XOFF messages, XON and XOFF decisions, and rate-limited writes, and compares each result with Arti's stream flow control and its rate-limited writer.
 
 An input that makes Arti's copy panic on integer overflow proves nothing about this module, so the targets stop comparing at that point.
+
+## Benchmark
+
+The `congestion` benchmark in the fuzz workspace times this module and the copy of Arti's code on the same inputs: fixed-window and Vegas sends with their SENDMEs, cell arrivals, round-trip samples, the consensus `params` line from `tests/vectors/congestion_params.txt` turned into circuit settings, and token bucket writes. It reports nanoseconds and allocations per operation for each side. To run it, run this command in `crates/anon-rpc-tor/fuzz`:
+
+```sh
+cargo bench --bench congestion
+```
