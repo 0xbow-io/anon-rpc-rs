@@ -37,6 +37,7 @@ x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519"
 keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", default-features = false }
 ct-choice = { path = "../../libs/ct/crates/choice" }
 x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
+tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
 
 [dev-dependencies]

@@ -844,6 +844,7 @@ dependencies = [
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",
+ "tls-client",
  "tor-cell",
  "tor-error",
  "x509-verify",

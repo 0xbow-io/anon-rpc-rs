@@ -1,6 +1,7 @@
 use anon_rpc_tor::cert::CertError;
-use anon_rpc_tor::channel::{ChannelError, Clock, Handshake, Progress, Target};
+use anon_rpc_tor::channel::{ChannelError, Clock, Target};
 use anon_rpc_tor::circuit::{CircuitError, HopKey};
+use anon_rpc_tor::conn::{Conn, ConnError};
 use anon_rpc_tor::handshake::HandshakeError;
 use anon_rpc_tor::kind::Kind as TorKind;
 use anon_rpc_tor::link::NetAddress;
@@ -13,6 +14,7 @@ use sha2_hmac::Sha256;
 use crate::identity::Identity;
 use crate::keys;
 use crate::relay::{Behavior, Link, Network, Relay};
+use crate::tls::SimTls;
 
 pub const NOW_S: u64 = 1_798_000_000;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
@@ -54,6 +56,7 @@ pub enum Failure {
     Stalled,
     Stream(StreamError),
     Mux(MuxError),
+    Conn(ConnError),
     Violated(&'static str),
 }
 
@@ -109,9 +112,8 @@ pub fn plan(seed: u64) -> Plan {
 struct Driver {
     net: Network,
     link: Link,
-    mux: Mux,
+    conn: Option<Conn<SimTls>>,
     input: Vec<u8>,
-    out: Vec<u8>,
     rng: Drbg,
     transcript: Sha256,
     step: u32,
@@ -131,9 +133,17 @@ impl Driver {
         if self.step > STEPS_MAX {
             return false;
         }
+        let out = self.conn.as_mut().map_or_else(Vec::new, |conn| {
+            if conn.flush().is_err() {
+                return Vec::new();
+            }
+            let out = conn.output().to_vec();
+            conn.consume_output(out.len());
+            out
+        });
         self.transcript.update(&[0]);
-        self.transcript.update(&self.out);
-        self.link.from_client.append(&mut self.out);
+        self.transcript.update(&out);
+        self.link.from_client.extend_from_slice(&out);
         self.net.serve(&mut self.link);
         let available = self.link.to_client.len();
         let take = if available == 0 {
@@ -193,9 +203,8 @@ pub fn run(seed: u64) -> Outcome {
     let mut driver = Driver {
         net,
         link: Link::new(0),
-        mux: Mux::new(),
+        conn: None,
         input: Vec::new(),
-        out: Vec::new(),
         rng: seeded(seed, b"client"),
         transcript: Sha256::new(),
         step: 0,
@@ -227,13 +236,12 @@ fn open_channel(driver: &mut Driver, plan: &Plan) -> Result<(), Failure> {
         Fault::WrongIdentity => target.ed_id = Some(driver.rng.array()),
         _ => {}
     }
-    let mut handshake = Handshake::start(target, driver.clock(), &mut driver.out);
+    driver.conn = Some(Conn::new(SimTls::new(tls_digest), target));
+    // Bound: `exchange` stops after `STEPS_MAX` steps.
     while driver.exchange() {
-        let now = driver.clock();
-        match handshake.consume(&mut driver.input, &tls_digest, now, &mut driver.out) {
-            Ok(Progress::Pending(next)) => handshake = next,
-            Ok(Progress::Open(_)) => return Ok(()),
-            Err(error) => return Err(Failure::Channel(error)),
+        feed(driver)?;
+        if conn(driver)?.opened().is_some() {
+            return Ok(());
         }
     }
     Err(Failure::Stalled)
@@ -247,16 +255,32 @@ fn specifiers(identity: &Identity, address: [u8; 4]) -> Vec<LinkSpecifier> {
     ]
 }
 
+fn conn(driver: &mut Driver) -> Result<&mut Conn<SimTls>, Failure> {
+    driver
+        .conn
+        .as_mut()
+        .ok_or(Failure::Violated("no connection to the guard"))
+}
+
+fn conn_failure(error: ConnError) -> Failure {
+    match error {
+        ConnError::Channel(error) => Failure::Channel(error),
+        ConnError::Mux(error) => Failure::Mux(error),
+        error => Failure::Conn(error),
+    }
+}
+
 fn feed(driver: &mut Driver) -> Result<(), Failure> {
     let input = core::mem::take(&mut driver.input);
-    driver.mux.receive(&input).map_err(Failure::Mux)
+    let now = driver.clock();
+    conn(driver)?.receive(&input, now).map_err(conn_failure)
 }
 
 fn pump(driver: &mut Driver) -> Result<Note, Failure> {
     // Bound: `exchange` stops after `STEPS_MAX` steps.
     loop {
         feed(driver)?;
-        if let Some(note) = driver.mux.next(&mut driver.out).map_err(Failure::Mux)? {
+        if let Some(note) = conn(driver)?.next_note().map_err(conn_failure)? {
             return match note {
                 Note::Closed { hops, cause, .. } => Err(closed(hops, cause)),
                 note => Ok(note),
@@ -279,18 +303,45 @@ fn closed(hops: usize, cause: Cause) -> Failure {
     }
 }
 
+fn open(driver: &mut Driver) -> Result<(&mut Mux, &mut Vec<u8>), Failure> {
+    conn(driver)?
+        .split()
+        .ok_or(Failure::Violated("the channel is not open"))
+}
+
 fn tunnel(driver: &mut Driver, circ_id: u32) -> Result<&mut Tunnel, Failure> {
-    driver
-        .mux
+    open(driver)?
+        .0
         .tunnel(circ_id)
         .ok_or(Failure::Violated("the circuit left the mux without a note"))
 }
 
+fn open_tunnel(
+    driver: &mut Driver,
+    circ_id: u32,
+) -> Result<(&mut Tunnel, &mut Vec<u8>, &mut Drbg), Failure> {
+    let rng = &mut driver.rng;
+    let (mux, out) = driver
+        .conn
+        .as_mut()
+        .and_then(Conn::split)
+        .ok_or(Failure::Violated("the channel is not open"))?;
+    let tunnel = mux
+        .tunnel(circ_id)
+        .ok_or(Failure::Violated("the circuit left the mux without a note"))?;
+    Ok((tunnel, out, rng))
+}
+
 fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
     let key = hop_key(&driver.net.relays[0].identity, plan.kinds[0]);
-    let circ_id = driver
-        .mux
-        .create(key, &[], &mut driver.rng, &mut driver.out)
+    let rng = &mut driver.rng;
+    let (mux, out) = driver
+        .conn
+        .as_mut()
+        .and_then(Conn::split)
+        .ok_or(Failure::Violated("the channel is not open"))?;
+    let circ_id = mux
+        .create(key, &[], rng, out)
         .map_err(Failure::Mux)?
         .map_err(|error| Failure::Circuit { hops: 0, error })?;
     // Bound: `exchange` stops after `STEPS_MAX` steps.
@@ -306,13 +357,10 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
         let relay = &driver.net.relays[hop + 1];
         let specs = specifiers(&relay.identity, relay.address);
         let key = hop_key(&relay.identity, kind);
-        let tunnel = driver
-            .mux
-            .tunnel(circ_id)
-            .ok_or(Failure::Violated("the circuit left the mux without a note"))?;
+        let (tunnel, out, rng) = open_tunnel(driver, circ_id)?;
         tunnel
             .circuit
-            .extend(&specs, key, &[], &mut driver.rng, &mut driver.out)
+            .extend(&specs, key, &[], rng, out)
             .map_err(|error| Failure::Circuit {
                 hops: hop + 1,
                 error,
@@ -398,12 +446,13 @@ fn settle(driver: &mut Driver) -> Result<(), Failure> {
     while driver.exchange() {
         feed(driver)?;
         // Bound: each turn removes one cell from the mux's input.
-        while let Some(note) = driver.mux.next(&mut driver.out).map_err(Failure::Mux)? {
+        while let Some(note) = conn(driver)?.next_note().map_err(conn_failure)? {
             if let Note::Closed { hops, cause, .. } = note {
                 return Err(closed(hops, cause));
             }
         }
-        if driver.mux.buffered() == 0 && driver.link.to_client.is_empty() {
+        let buffered = open(driver)?.0.buffered();
+        if buffered == 0 && driver.link.to_client.is_empty() {
             return Ok(());
         }
     }
@@ -418,20 +467,10 @@ fn send(
     stream_id: u16,
     data: &[u8],
 ) -> Result<(), Failure> {
-    let tunnel = driver
-        .mux
-        .tunnel(circ_id)
-        .ok_or(Failure::Violated("the circuit left the mux without a note"))?;
+    let (tunnel, out, rng) = open_tunnel(driver, circ_id)?;
     tunnel
         .circuit
-        .send(
-            hop,
-            command,
-            stream_id,
-            data,
-            &mut driver.rng,
-            &mut driver.out,
-        )
+        .send(hop, command, stream_id, data, rng, out)
         .map(|_| ())
         .map_err(|error| Failure::Circuit {
             hops: hop + 1,
@@ -483,6 +522,7 @@ pub fn kind(failure: &Failure) -> Option<TorKind> {
         Failure::Circuit { error, .. } => Some(error.kind()),
         Failure::Stream(error) => Some(error.kind()),
         Failure::Mux(error) => Some(error.kind()),
+        Failure::Conn(error) => Some(error.kind()),
         Failure::Stalled | Failure::Violated(_) => None,
     }
 }
