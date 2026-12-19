@@ -11,10 +11,8 @@ use crate::{
     provider::Provider,
 };
 
-/// What a handle refers to.
 pub(crate) enum Object {
     Worker(AnonRpcWorker),
-    /// A pool's group, which freeing its handle leaves open.
     Group(AnonRpcWorker),
     Pool(WorkerPool),
     Operation(Arc<Operation>),
@@ -32,8 +30,6 @@ struct Table {
 
 static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
 
-/// Register `object` and return its handle, which is never 0 and never
-/// reused.
 pub(crate) fn insert(object: Object) -> u64 {
     let mut table = lock(&TABLE);
     table.last += 1;
@@ -42,7 +38,6 @@ pub(crate) fn insert(object: Object) -> u64 {
     handle
 }
 
-/// What `handle` refers to, if `pick` accepts its kind.
 pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
     lock(&TABLE)
         .objects
@@ -51,8 +46,6 @@ pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, F
         .ok_or(Failure::InvalidHandle)
 }
 
-/// Unregister `handle`, if `pick` accepts its kind, and return what it
-/// referred to.
 pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
     let mut table = lock(&TABLE);
     let value = table
@@ -61,7 +54,6 @@ pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T
         .and_then(pick)
         .ok_or(Failure::InvalidHandle)?;
     let removed = table.objects.remove(&handle);
-    // Dropping a worker or a pool closes it; do that outside the lock.
     drop(table);
     drop(removed);
     Ok(value)
@@ -74,7 +66,6 @@ pub(crate) fn worker(object: &Object) -> Option<AnonRpcWorker> {
     }
 }
 
-/// A worker, and whether it is a pool's group.
 pub(crate) fn worker_or_group(object: &Object) -> Option<(AnonRpcWorker, bool)> {
     match object {
         Object::Worker(worker) => Some((worker.clone(), false)),

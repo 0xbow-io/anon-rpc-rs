@@ -1,6 +1,3 @@
-//! A minimal HTTP/1.1 client for the verifiers' APIs, over the same rustls
-//! and Mozilla roots as `anon-rpc`.
-
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
@@ -14,7 +11,6 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// The longest response body accepted.
 const MAX_BODY: usize = 16 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -31,7 +27,6 @@ static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
     Arc::new(config)
 });
 
-/// Send one request and return the response's status and body.
 pub async fn send(
     method: Method,
     url: &str,

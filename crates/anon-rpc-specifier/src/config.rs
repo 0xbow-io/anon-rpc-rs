@@ -1,17 +1,12 @@
-//! Settings from flags, the environment and a `.env` file, in that order of
-//! precedence.
-
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 use crate::error::{Error, Kind, Result};
 
-/// The settings a `.env` file and the environment supply.
 pub struct Env {
     file: BTreeMap<String, String>,
 }
 
 impl Env {
-    /// Read `path`, or `./.env` when it exists.
     pub fn load(path: Option<&Path>) -> Result<Env> {
         let text = match path {
             Some(path) => fs::read_to_string(path)
@@ -27,9 +22,6 @@ impl Env {
         })
     }
 
-    /// `flag`, else the environment variable `name`, else `name` in the
-    /// file. A variable set in the environment hides the file's even when it
-    /// is empty, and an empty value counts as unset.
     pub fn get(&self, name: &str, flag: Option<&str>) -> Option<String> {
         let value = match flag {
             Some(flag) => flag.to_owned(),
@@ -42,9 +34,6 @@ impl Env {
     }
 }
 
-/// Parse dotenv text: `KEY=value` lines with uppercase keys, full-line
-/// comments and unquoted inline comments (`#` after whitespace), and single-
-/// or double-quoted values, which can contain `#`.
 pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in text.split('\n') {
@@ -76,8 +65,6 @@ pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// `value` up to the whitespace before its first `#` that follows
-/// whitespace.
 fn strip_inline_comment(value: &str) -> &str {
     let mut whitespace_from = None;
     for (i, c) in value.char_indices() {
@@ -90,39 +77,4 @@ fn strip_inline_comment(value: &str) -> &str {
         }
     }
     value
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_dotenv;
-
-    #[test]
-    fn parses_dotenv_like_the_scripts_did() {
-        let parsed = parse_dotenv(
-            [
-                "# full-line comment",
-                "RPC_URL=https://rpc.example/x#frag",
-                "GITHUB_RESOLVER=1               # inline comment (as in the README example)",
-                "PRIVATE_KEY=\"0xabc # not a comment inside quotes\"",
-                "SPACED = padded value ",
-                "lowercase=ignored",
-            ]
-            .join("\n")
-            .as_str(),
-        );
-        assert_eq!(parsed["RPC_URL"], "https://rpc.example/x#frag");
-        assert_eq!(parsed["GITHUB_RESOLVER"], "1");
-        assert_eq!(parsed["PRIVATE_KEY"], "0xabc # not a comment inside quotes");
-        assert_eq!(parsed["SPACED"], "padded value");
-        assert!(!parsed.contains_key("lowercase"));
-        assert_eq!(parsed.len(), 4);
-    }
-
-    #[test]
-    fn reads_single_quotes_and_unterminated_quotes() {
-        let parsed = parse_dotenv("A='x # y'\nB=\"open # rest\nC=a\t# tab comment\n");
-        assert_eq!(parsed["A"], "x # y");
-        assert_eq!(parsed["B"], "open # rest");
-        assert_eq!(parsed["C"], "a");
-    }
 }

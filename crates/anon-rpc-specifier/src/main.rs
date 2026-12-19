@@ -1,7 +1,3 @@
-//! `anon-rpc-specifier`: publish and manage SPEC.md §4 worker specifier
-//! contracts. Every command runs unattended; with `--json`, stdout carries
-//! exactly one JSON object.
-
 #![forbid(unsafe_code)]
 
 mod chain;
@@ -26,7 +22,6 @@ use crate::{
     error::{Error, Kind},
 };
 
-/// `bytes` as `0x`-prefixed lowercase hex.
 pub fn hex(bytes: &[u8]) -> String {
     format!("0x{}", alloy::hex::encode(bytes))
 }
@@ -79,8 +74,6 @@ fn main() -> ExitCode {
     report(cli.json, outcome, &secrets)
 }
 
-/// Print `outcome` and return its exit code. No output contains a value of
-/// `secrets`.
 fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> ExitCode {
     let redact = |text: String| redact(text, secrets);
     match outcome {
@@ -89,7 +82,7 @@ fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> Exit
             ExitCode::SUCCESS
         }
         Ok(result) => {
-            print!("{}", redact(render(&result, 0)));
+            print!("{}", redact(render(&result)));
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -103,7 +96,7 @@ fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> Exit
                 println!("{}", redact(out.to_string()));
             } else {
                 if let Some(result) = &error.result {
-                    print!("{}", redact(render(result, 0)));
+                    print!("{}", redact(render(result)));
                 }
                 eprintln!("error: {}", redact(error.message.clone()));
             }
@@ -112,7 +105,6 @@ fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> Exit
     }
 }
 
-/// `text` with every secret, and a private key's bare hex, replaced.
 fn redact(mut text: String, secrets: &[String]) -> String {
     for secret in secrets {
         for form in [secret.as_str(), secret.trim_start_matches("0x")] {
@@ -124,36 +116,42 @@ fn redact(mut text: String, secrets: &[String]) -> String {
     text
 }
 
-/// `value` as indented `key: value` lines.
-fn render(value: &Value, indent: usize) -> String {
-    let pad = "  ".repeat(indent);
+fn members(value: &Value) -> std::vec::IntoIter<(Option<&str>, &Value)> {
+    let members: Vec<_> = match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, item)| (Some(key.as_str()), item))
+            .collect(),
+        Value::Array(items) => items.iter().map(|item| (None, item)).collect(),
+        _ => Vec::new(),
+    };
+    members.into_iter()
+}
+
+fn render(value: &Value) -> String {
     let scalar = |value: &Value| match value {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     };
+    if !matches!(value, Value::Object(_) | Value::Array(_)) {
+        return format!("{}\n", scalar(value));
+    }
     let mut out = String::new();
-    match value {
-        Value::Object(map) => {
-            for (key, value) in map {
-                match value {
-                    Value::Object(_) | Value::Array(_) => {
-                        out.push_str(&format!("{pad}{key}:\n{}", render(value, indent + 1)));
-                    }
-                    _ => out.push_str(&format!("{pad}{key}: {}\n", scalar(value))),
-                }
-            }
+    let mut open = vec![members(value)];
+    // Bound: each pass writes one line of the finite value or closes one of its containers.
+    while let Some(top) = open.last_mut() {
+        let Some((key, item)) = top.next() else {
+            open.pop();
+            continue;
+        };
+        let pad = "  ".repeat(open.len() - 1);
+        let label = key.map_or_else(|| "-".to_owned(), |key| format!("{key}:"));
+        if matches!(item, Value::Object(_) | Value::Array(_)) {
+            out.push_str(&format!("{pad}{label}\n"));
+            open.push(members(item));
+        } else {
+            out.push_str(&format!("{pad}{label} {}\n", scalar(item)));
         }
-        Value::Array(items) => {
-            for item in items {
-                match item {
-                    Value::Object(_) | Value::Array(_) => {
-                        out.push_str(&format!("{pad}-\n{}", render(item, indent + 1)));
-                    }
-                    _ => out.push_str(&format!("{pad}- {}\n", scalar(item))),
-                }
-            }
-        }
-        _ => out.push_str(&format!("{pad}{}\n", scalar(value))),
     }
     out
 }

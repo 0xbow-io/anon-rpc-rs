@@ -1,5 +1,3 @@
-//! Each command: its checks, its transaction or push, and its result.
-
 use std::path::{Path, PathBuf};
 
 use alloy::{
@@ -19,7 +17,6 @@ use crate::{
     verify::{self, Verifier},
 };
 
-/// The settings every command reads.
 pub struct Ctx {
     pub env: Env,
     pub rpc_url: Option<String>,
@@ -44,8 +41,6 @@ impl Ctx {
             .transpose()
     }
 
-    /// The chain and sender of a state-changing command, after the checks
-    /// that run before any transaction: the settings, and the chain id.
     async fn sender(&self, tx: &Tx) -> Result<Sender> {
         let chain_id = match tx.chain_id {
             Some(id) => id,
@@ -85,8 +80,6 @@ impl Ctx {
     }
 }
 
-/// Who sends a transaction, and on which chain. Without a signer, nothing is
-/// sent.
 struct Sender {
     chain: Chain,
     chain_id: u64,
@@ -95,15 +88,11 @@ struct Sender {
 }
 
 enum Outcome {
-    /// A dry run's plan.
     Planned(Value),
-    /// The transaction hash and the contract a creation made.
     Sent(B256, Option<Address>),
 }
 
 impl Sender {
-    /// Estimate `tx` and check that the balance covers it, then send it
-    /// with the signer, or return the plan in a dry run.
     async fn execute(&self, tx: TransactionRequest) -> Result<Outcome> {
         let (tx, plan) = self.chain.plan(self.address, tx).await?;
         match &self.signer {
@@ -139,7 +128,6 @@ fn readback(message: String, address: Address, hash: B256) -> Error {
     }))
 }
 
-/// Fail unless the specifier at `address` pins `hash` at `resolvers`.
 async fn read_back_worker(
     chain: &Chain,
     address: Address,
@@ -175,8 +163,6 @@ async fn read_back_owner(chain: &Chain, address: Address, tx: B256, owner: Addre
     Ok(())
 }
 
-/// Check `resolvers` against `hash`, and defer those in `pending`, which
-/// await their upload.
 async fn check_resolvers(
     hash: [u8; 32],
     resolvers: &[String],

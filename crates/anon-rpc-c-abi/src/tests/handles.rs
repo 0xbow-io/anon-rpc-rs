@@ -1,5 +1,3 @@
-//! Statuses, handles and the panic boundary.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -67,8 +65,6 @@ fn a_panic_inside_an_export_returns_internal_error() {
     let mut operation = 0;
     unsafe { anon_rpc_worker_ready(worker, &mut operation) };
 
-    // A blocking wait on a thread that runs a Tokio runtime panics inside
-    // the library.
     let mut out = empty();
     let status = tokio::runtime::Builder::new_current_thread()
         .build()

@@ -1,5 +1,3 @@
-//! Streamed bodies, cancellation, close and logs.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -17,7 +15,6 @@ fn reads_a_streamed_response_before_it_ends() {
     let body = response_body(operation);
     assert_eq!(anon_rpc_operation_free(operation), ANON_RPC_STATUS_OK);
 
-    // The server sends the rest only after this first chunk is read.
     assert_eq!(read(body).1, b"first");
     rest.send(()).unwrap();
     assert_eq!(read(body).1, b"rest");
@@ -58,7 +55,6 @@ fn streams_a_request_body_before_its_producer_finishes() {
     let status =
         unsafe { anon_rpc_request_body_write(writer, hello.as_ptr(), hello.len(), &mut error) };
     assert_eq!(status, ANON_RPC_STATUS_OK, "{}", json(error));
-    // The server has the first bytes while the body is still open.
     on_arrived.recv_timeout(PROMPTLY).unwrap();
 
     assert_eq!(anon_rpc_request_body_finish(writer), ANON_RPC_STATUS_OK);
@@ -74,7 +70,6 @@ fn streams_a_request_body_before_its_producer_finishes() {
 
 #[test]
 fn a_write_after_its_fetch_failed_reports_the_failure() {
-    // The server drops the connection once the request head arrives.
     let port = serve(|_| {});
     let worker = direct_worker();
     let head = format!(r#"{{"method":"POST","url":"{}"}}"#, url(port));
@@ -84,7 +79,6 @@ fn a_write_after_its_fetch_failed_reports_the_failure() {
     assert_ne!(failed, ANON_RPC_STATUS_OK);
     assert_ne!(failure["code"], "cancelled");
 
-    // An empty write too: it reports the failure rather than sending nothing.
     for data in [&b"more"[..], &b""[..]] {
         let mut error = empty();
         let status =
@@ -174,7 +168,6 @@ fn close_fails_in_flight_operations_and_unread_bodies() {
     assert_eq!(status, ANON_RPC_STATUS_CLOSED, "{error}");
     assert_eq!(closer.join().unwrap(), ANON_RPC_STATUS_OK);
 
-    // A fetch after close fails too.
     let (status, error) = wait(fetch(worker, "http://127.0.0.1:1/"));
     assert_eq!(status, ANON_RPC_STATUS_CLOSED, "{error}");
 
@@ -196,7 +189,6 @@ fn accepts_logs_in_order_and_drains_them_after_close() {
         serde_json::json!({"level": "info", "args": ["Tor is ready"]})
     );
 
-    // A cancelled take consumes nothing.
     let cancelled = accept_log(worker);
     let canceller = thread::spawn(move || {
         thread::sleep(SHORTLY);
