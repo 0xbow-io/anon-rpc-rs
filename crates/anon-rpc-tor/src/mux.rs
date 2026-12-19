@@ -85,6 +85,8 @@ pub enum Note {
     Data {
         circ_id: u32,
         stream_id: u16,
+        hop: usize,
+        tag: SendmeTag,
         len: usize,
     },
     Ended {
@@ -104,6 +106,7 @@ pub enum Note {
         command: u8,
         stream_id: u16,
         tag: SendmeTag,
+        data: Vec<u8>,
     },
     Closed {
         circ_id: u32,
@@ -347,13 +350,14 @@ fn route(circ_id: u32, tunnel: &mut Tunnel, raw: &RawCell<'_>) -> Result<Option<
                     command: command as u8,
                     stream_id: cell.stream_id,
                     tag,
+                    data: cell.data.to_vec(),
                 }));
             }
             let event = tunnel
                 .streams
                 .on_message(hop, command, cell.stream_id, cell.data)
                 .map_err(Cause::Stream)?;
-            Ok(stream_note(circ_id, event))
+            Ok(stream_note(circ_id, hop, tag, event))
         }
     }
 }
@@ -365,7 +369,7 @@ fn is_stream_command(command: RelayCommand) -> bool {
     )
 }
 
-fn stream_note(circ_id: u32, event: StreamEvent<'_>) -> Option<Note> {
+fn stream_note(circ_id: u32, hop: usize, tag: SendmeTag, event: StreamEvent<'_>) -> Option<Note> {
     match event {
         StreamEvent::Connected {
             stream_id,
@@ -378,6 +382,8 @@ fn stream_note(circ_id: u32, event: StreamEvent<'_>) -> Option<Note> {
         StreamEvent::Data { stream_id, len } => Some(Note::Data {
             circ_id,
             stream_id,
+            hop,
+            tag,
             len,
         }),
         StreamEvent::Ended { stream_id, reason } => Some(Note::Ended {
