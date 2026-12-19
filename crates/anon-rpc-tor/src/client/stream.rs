@@ -7,11 +7,12 @@ use super::{Client, ConnId, IsolationKey, Output, RequestId, StreamId, Target, T
 use crate::congestion::bucket::Admission;
 use crate::congestion::flow::StreamFlow;
 use crate::kind::Kind;
-use crate::path::build::{ExitRequest, exit_path};
+use crate::path::build::{ExitRequest, PathError, exit_path};
 use crate::path::guard::{GuardUsage, GuardUsageKind};
 use crate::path::manager::PickError;
 use crate::path::select::TargetPort;
 use crate::relay::{self, RELAY_DATA_MAX, RelayCommand};
+use crate::rng::RetriesExhausted;
 use crate::stream::Kind as StreamKind;
 
 pub(crate) const STREAMS_MAX: usize = 1_024;
@@ -231,7 +232,9 @@ impl<T: Transport> Client<T> {
         let rng = &mut self.rng;
         let chosen = net
             .with_directory(|dir| {
-                guards.update(rng, Some(dir), now);
+                guards
+                    .update(rng, Some(dir), now)
+                    .map_err(RetriesExhausted::kind)?;
                 let usage = GuardUsage {
                     kind: GuardUsageKind::Data,
                     avoid: &[],
@@ -243,11 +246,17 @@ impl<T: Transport> Client<T> {
                             Kind::TransientFailure
                         }
                         PickError::NeedFallback => Kind::NoPath,
+                        PickError::RetriesExhausted => Kind::Internal,
                     })?;
                 let guard = dir.by_ids(&pick.ids).ok_or(Kind::NoPath)?;
                 let ports = [TargetPort { ipv6: false, port }];
-                let path = exit_path(rng, dir, guard, ExitRequest::Ports(&ports))
-                    .map_err(|_| Kind::NoPath)?;
+                let path =
+                    exit_path(rng, dir, guard, ExitRequest::Ports(&ports)).map_err(|error| {
+                        match error {
+                            PathError::RetriesExhausted => Kind::Internal,
+                            _ => Kind::NoPath,
+                        }
+                    })?;
                 Ok::<_, Kind>((path, pick.request))
             })
             .map_err(|_| Kind::TorDirectoryError)??;

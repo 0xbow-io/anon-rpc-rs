@@ -1,7 +1,7 @@
 use crate::path::relay::RelayIds;
 use crate::path::select::{Directory, Exclusion, Selector, SubnetConfig, TargetPort, Usage};
 use crate::path::vanguard::VanguardSet;
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathError {
@@ -10,6 +10,13 @@ pub enum PathError {
     NoMiddle,
     VanguardsEmpty,
     NoVanguard,
+    RetriesExhausted,
+}
+
+impl From<RetriesExhausted> for PathError {
+    fn from(RetriesExhausted: RetriesExhausted) -> Self {
+        Self::RetriesExhausted
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,14 +98,14 @@ fn three_hop(
     let mut exclusion = guard_family.clone();
     exclusion.extend(&target_exclusion(target));
     last.push_exclusion(exclusion);
-    let exit = last.select_relay(rng, dir).ok_or(PathError::NoExit)?;
+    let exit = last.select_relay(rng, dir)?.ok_or(PathError::NoExit)?;
     let mut middle_exclusion =
         Exclusion::same_family(&[exit], SubnetConfig::DEFAULT, use_family_ids);
     middle_exclusion.extend(&guard_family);
     middle_exclusion.extend(&target_exclusion(target));
     let middle_usage = Usage::middle(Some(last.usage()));
     let middle = Selector::new(middle_usage, middle_exclusion)
-        .select_relay(rng, dir)
+        .select_relay(rng, dir)?
         .ok_or(PathError::NoMiddle)?;
     let hops = [guard, middle, exit];
     assert_unique(dir, &hops);
@@ -130,7 +137,7 @@ pub fn hs_path(
     let mut middle_selector = Selector::new(hs_terminal_usage(terminal), target_exclusion(target));
     middle_selector.push_exclusion(Exclusion::identities([l2_ids, guard_ids]));
     let middle = middle_selector
-        .select_relay(rng, dir)
+        .select_relay(rng, dir)?
         .ok_or(PathError::NoMiddle)?;
     let hops = [guard, l2, middle];
     assert_unique(dir, &hops);

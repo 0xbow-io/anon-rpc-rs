@@ -6,7 +6,7 @@ use tls_client::prf::PrfProvider;
 use crate::channel::{ChannelError, Clock, Handshake, Opened, Progress, Target};
 use crate::kind::Kind;
 use crate::mux::{Mux, MuxError, Note};
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 pub const READ_CHUNK_LEN: usize = 4_096;
 pub const CIPHER_INBOX_MAX: usize = 1 << 20;
@@ -67,21 +67,21 @@ impl<P: PrfProvider> Tls for LinkClient<'_, P, LinkVerifier> {
     }
 }
 
-pub fn random_hostname(rng: &mut Drbg) -> Vec<u8> {
-    let suffix_index = usize::try_from(rng.below(HOSTNAME_SUFFIXES.len() as u64)).unwrap_or(0);
+pub fn random_hostname(rng: &mut Drbg) -> Result<Vec<u8>, RetriesExhausted> {
+    let suffix_index = usize::try_from(rng.below(HOSTNAME_SUFFIXES.len() as u64)?).unwrap_or(0);
     let suffix = HOSTNAME_SUFFIXES
         .get(suffix_index)
         .copied()
         .unwrap_or(b".com");
-    let len = HOSTNAME_LEN_MIN + rng.below(HOSTNAME_LEN_MAX - HOSTNAME_LEN_MIN + 1);
+    let len = HOSTNAME_LEN_MIN + rng.below(HOSTNAME_LEN_MAX - HOSTNAME_LEN_MIN + 1)?;
     let center = len - (HOSTNAME_PREFIX.len() + suffix.len()) as u64;
     let mut name = HOSTNAME_PREFIX.to_vec();
     for _ in 0..center {
-        let index = usize::try_from(rng.below(HOSTNAME_CHARSET.len() as u64)).unwrap_or(0);
+        let index = usize::try_from(rng.below(HOSTNAME_CHARSET.len() as u64)?).unwrap_or(0);
         name.push(HOSTNAME_CHARSET.get(index).copied().unwrap_or(b'a'));
     }
     name.extend_from_slice(suffix);
-    name
+    Ok(name)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

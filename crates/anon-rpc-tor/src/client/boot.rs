@@ -13,6 +13,7 @@ use crate::dir::{
 };
 use crate::kind::Kind;
 use crate::path::relay::RelayIds;
+use crate::rng::RetriesExhausted;
 
 pub(crate) const DIR_ATTEMPTS_MAX: u32 = 8;
 pub(crate) const MD_BATCH_MAX: usize = 500;
@@ -433,7 +434,7 @@ impl<T: Transport> Client<T> {
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn pick_source(&mut self) -> Option<Source> {
+    fn pick_source(&mut self) -> Result<Option<Source>, RetriesExhausted> {
         let tried = &self.boot.tried;
         let candidates: Vec<&super::Fallback> = self
             .config
@@ -441,18 +442,23 @@ impl<T: Transport> Client<T> {
             .iter()
             .filter(|fallback| !tried.contains(&fallback.rsa_id))
             .collect();
-        let count = u64::try_from(candidates.len())
+        let Some(count) = u64::try_from(candidates.len())
             .ok()
-            .filter(|count| *count > 0)?;
-        let index = usize::try_from(self.rng.below(count)).ok()?;
-        let fallback = candidates.get(index)?;
-        Some(Source {
+            .filter(|count| *count > 0)
+        else {
+            return Ok(None);
+        };
+        let index = self.rng.below(count)?;
+        let fallback = usize::try_from(index)
+            .ok()
+            .and_then(|index| candidates.get(index));
+        Ok(fallback.map(|fallback| Source {
             ids: RelayIds {
                 ed25519: fallback.ed_id,
                 rsa: fallback.rsa_id,
             },
             address: fallback.address,
-        })
+        }))
     }
 
     fn fetch_doc(&mut self, doc: Doc) {
@@ -460,8 +466,10 @@ impl<T: Transport> Client<T> {
             return self.boot_block(Kind::TorDirectoryError, "no directory cache answered");
         }
         self.boot.attempts += 1;
-        let Some(source) = self.pick_source() else {
-            return self.boot_block(Kind::TorDirectoryError, "no directory cache left");
+        let source = match self.pick_source() {
+            Ok(Some(source)) => source,
+            Ok(None) => return self.boot_block(Kind::TorDirectoryError, "no directory cache left"),
+            Err(error) => return self.boot_block(error.kind(), "the random source gave no draw"),
         };
         if let Err(kind) = self.start_fetch(doc, source) {
             self.boot_block(kind, "cannot reach a directory cache");
@@ -696,7 +704,10 @@ impl<T: Transport> Client<T> {
         if let Some(net) = self.boot.net.as_ref() {
             let guards = &mut self.guards;
             let rng = &mut self.rng;
-            let _ = net.with_directory(|dir| guards.update(rng, Some(dir), now));
+            let updated = net.with_directory(|dir| guards.update(rng, Some(dir), now));
+            if let Ok(Err(error)) = updated {
+                self.span(Component::Boot, "guards", error.kind().name());
+            }
         }
         self.store_guards();
         self.enter("microdescs", elapsed_ms, Phase::Ready(ready));

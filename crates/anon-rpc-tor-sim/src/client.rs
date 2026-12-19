@@ -11,6 +11,7 @@ use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::Drbg;
 use sha2_hmac::Sha256;
 
+use crate::Draw;
 use crate::compress::Encoding;
 use crate::dirauth::{self, Authority, ConsensusPlan, OR_PORT, RelayDesc};
 use crate::identity::Identity;
@@ -99,13 +100,13 @@ pub struct Outcome {
 }
 
 fn pick(rng: &mut Drbg, below: u64) -> usize {
-    usize::try_from(rng.below(below)).expect("small")
+    usize::try_from(rng.draw(below)).expect("small")
 }
 
 fn fault(rng: &mut Drbg) -> Fault {
     let fallback = pick(rng, FALLBACKS as u64);
     let middle = GUARDS + pick(rng, (RELAYS - GUARDS) as u64);
-    match rng.below(24) {
+    match rng.draw(24) {
         0 => Fault::RefuseConnect { relay: fallback },
         1 => Fault::GuardsDown,
         2 => Fault::SlowCache { relay: fallback },
@@ -128,7 +129,7 @@ fn fault(rng: &mut Drbg) -> Fault {
 pub fn plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"client-plan");
     let encodings = (0..RELAYS)
-        .map(|_| match rng.below(4) {
+        .map(|_| match rng.draw(4) {
             0 => Encoding::Identity,
             1 => Encoding::Deflate,
             2 => Encoding::Zstd { content_size: true },
@@ -137,18 +138,18 @@ pub fn plan(seed: u64) -> Plan {
             },
         })
         .collect();
-    let opens = (0..=rng.below(OPENS_MAX))
+    let opens = (0..=rng.draw(OPENS_MAX))
         .map(|_| OpenPlan {
-            isolation: rng.below(3),
+            isolation: rng.draw(3),
             payload_len: 1 + pick(&mut rng, PAYLOAD_LEN_MAX),
         })
         .collect();
     Plan {
-        congestion_control: rng.below(2) == 0,
+        congestion_control: rng.draw(2) == 0,
         encodings,
         fault: fault(&mut rng),
         opens,
-        warm: rng.below(4) == 0,
+        warm: rng.draw(4) == 0,
     }
 }
 
@@ -580,7 +581,7 @@ impl Driver {
         for (index, open) in plan.opens.iter().enumerate() {
             let request = u64::try_from(index).expect("few opens");
             let payload: Vec<u8> = (0..open.payload_len)
-                .map(|_| u8::try_from(self.rng.below(256)).expect("a byte"))
+                .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
                 .collect();
             self.observed.sent.insert(request, payload);
             let target = Target {

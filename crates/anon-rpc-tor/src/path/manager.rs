@@ -6,7 +6,7 @@ use crate::path::params::{GuardParams, NetParams, SAMPLE_MAX};
 use crate::path::random;
 use crate::path::relay::RelayIds;
 use crate::path::select::{Directory, RelayId};
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 pub(crate) const PENDING_MAX: usize = 1_024;
 const MS_PER_S: u64 = 1_000;
@@ -27,6 +27,7 @@ pub enum PickError {
     AllGuardsDown { retry_at_ms: Option<u64> },
     NeedFallback,
     TooManyPending,
+    RetriesExhausted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +86,12 @@ impl GuardMgr {
         core::mem::take(&mut self.answers)
     }
 
-    pub fn update(&mut self, rng: &mut Drbg, dir: Option<&Directory<'_>>, now: Now) -> bool {
+    pub fn update(
+        &mut self,
+        rng: &mut Drbg,
+        dir: Option<&Directory<'_>>,
+        now: Now,
+    ) -> Result<bool, RetriesExhausted> {
         if let Some(dir) = dir {
             self.params = dir.params().guard;
         }
@@ -94,22 +100,31 @@ impl GuardMgr {
         extended
     }
 
-    fn update_set(&mut self, rng: &mut Drbg, dir: Option<&Directory<'_>>, now_s: u64) -> bool {
+    fn update_set(
+        &mut self,
+        rng: &mut Drbg,
+        dir: Option<&Directory<'_>>,
+        now_s: u64,
+    ) -> Result<bool, RetriesExhausted> {
         self.set.expire(&self.params, now_s);
         let Some(dir) = dir else {
             self.set.select_primary(&self.params);
-            return false;
+            return Ok(false);
         };
         if self.set.primary_missing_info(dir) {
-            return false;
+            return Ok(false);
         }
         self.set.update_from(dir);
-        let mut extended = false;
+        let mut extended = Ok(false);
         for _ in 0..=SAMPLE_MAX {
-            if !self.set.extend(rng, dir, &self.params, now_s) {
-                break;
+            match self.set.extend(rng, dir, &self.params, now_s) {
+                Ok(true) => extended = Ok(true),
+                Ok(false) => break,
+                Err(error) => {
+                    extended = Err(error);
+                    break;
+                }
             }
-            extended = true;
         }
         self.set.select_primary(&self.params);
         extended
@@ -167,7 +182,9 @@ impl GuardMgr {
             Err(error) => error,
         };
         if dir.is_some()
-            && self.update_set(rng, dir, now.wall_s)
+            && self
+                .update_set(rng, dir, now.wall_s)
+                .map_err(|RetriesExhausted| PickError::RetriesExhausted)?
             && let Ok(pick) = self.pick(rng, usage, now.mono_ms)
         {
             return Ok(pick);
@@ -226,7 +243,14 @@ impl GuardMgr {
             .ok_or(PickError::AllGuardsDown { retry_at_ms: None })
     }
 
-    pub fn report(&mut self, rng: &mut Drbg, request: RequestId, status: GuardStatus, now: Now) {
+    pub fn report(
+        &mut self,
+        rng: &mut Drbg,
+        request: RequestId,
+        status: GuardStatus,
+        now: Now,
+    ) -> Result<(), RetriesExhausted> {
+        let mut recorded = Ok(());
         if let Some(pending) = self.pending.remove(&request) {
             let ids = pending.ids;
             match status {
@@ -234,7 +258,7 @@ impl GuardMgr {
                     if pending.net_has_been_down {
                         self.maybe_retry_primaries(now.mono_ms);
                     }
-                    self.set.record_success(rng, &ids, &self.params, now.wall_s);
+                    recorded = self.set.record_success(rng, &ids, &self.params, now.wall_s);
                     if let Some(usable) = self.usability(&pending, now.mono_ms) {
                         self.answer(request, &pending, usable);
                     } else {
@@ -257,6 +281,7 @@ impl GuardMgr {
         }
         self.set.select_primary(&self.params);
         self.answer_waiting(now.mono_ms);
+        recorded
     }
 
     pub fn note_dir_cache_result(&mut self, rng: &mut Drbg, ids: &RelayIds, ok: bool, now: Now) {

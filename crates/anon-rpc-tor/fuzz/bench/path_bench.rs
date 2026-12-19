@@ -290,7 +290,7 @@ fn select_exit(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let selector = Selector::new(Usage::exit_to_all_ports(&ports), Exclusion::none());
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
-            black_box(selector.select_relay(&mut rng, &ctx.dir));
+            black_box(selector.select_relay(&mut rng, &ctx.dir).ok());
         })
     } else {
         let cfg = ctx.cfg();
@@ -315,7 +315,7 @@ fn select_middle_family(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         );
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
-            black_box(selector.select_relay(&mut rng, &ctx.dir));
+            black_box(selector.select_relay(&mut rng, &ctx.dir).ok());
         })
     } else {
         let cfg = ctx.cfg();
@@ -370,7 +370,7 @@ fn select_n_guards(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let selector = Selector::new(Usage::guard(), Exclusion::none());
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
-            black_box(selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS));
+            black_box(selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS).ok());
         })
     } else {
         let selector = RelaySelector::new(RelayUsage::new_guard(), RelayExclusion::no_relays_excluded());
@@ -388,7 +388,7 @@ fn inclusion(ctx: &Ctx<'_>, ours: bool, seed: u8, draws: u64) -> BTreeMap<[u8; 2
         let selector = Selector::new(Usage::guard(), Exclusion::none());
         let mut rng = Drbg::new(&seed);
         for _ in 0..draws {
-            for index in selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS) {
+            for index in selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS).expect("draws end within RETRIES_MAX") {
                 *counts.entry(ctx.dir.relays()[index].rsa_id).or_insert(0) += 1;
             }
         }
@@ -456,7 +456,7 @@ fn guard_sample(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
             let mut mgr = GuardMgr::new(GuardSet::default(), now);
-            mgr.update(&mut rng, Some(&ctx.dir), now);
+            mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
             black_box(mgr.guards().sample().len());
         })
     } else {
@@ -475,11 +475,11 @@ fn guard_select(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
     if ours {
         let mut rng = Drbg::new(&SEED);
         let mut mgr = GuardMgr::new(GuardSet::default(), now);
-        mgr.update(&mut rng, Some(&ctx.dir), now);
+        mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
         let usage = GuardUsage { kind: GuardUsageKind::Data, avoid: &[] };
         timed(n, || {
             let pick = mgr.select_guard(&mut rng, Some(&ctx.dir), &usage, None, now).expect("a guard");
-            mgr.report(&mut rng, pick.request, GuardStatus::Success, now);
+            mgr.report(&mut rng, pick.request, GuardStatus::Success, now).expect("draws end within RETRIES_MAX");
             black_box(mgr.drain_answers());
         })
     } else {
@@ -543,10 +543,10 @@ fn warmed_ours(ctx: &Ctx<'_>) -> GuardSet {
     let now = ctx.now();
     let mut rng = Drbg::new(&SEED);
     let mut mgr = GuardMgr::new(GuardSet::default(), now);
-    mgr.update(&mut rng, Some(&ctx.dir), now);
+    mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
     let usage = GuardUsage { kind: GuardUsageKind::Data, avoid: &[] };
     let pick = mgr.select_guard(&mut rng, Some(&ctx.dir), &usage, None, now).expect("a guard");
-    mgr.report(&mut rng, pick.request, GuardStatus::Success, now);
+    mgr.report(&mut rng, pick.request, GuardStatus::Success, now).expect("draws end within RETRIES_MAX");
     mgr.guards().clone()
 }
 

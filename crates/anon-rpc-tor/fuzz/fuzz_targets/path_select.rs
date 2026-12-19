@@ -213,7 +213,7 @@ fn select_one(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
         theirs.mark_usage_flexible();
     }
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let picked = ours.select_relay(&mut our_rng, &ctx.ours).map(|i| ctx.ours.relays()[i].rsa_id);
+    let picked = ours.select_relay(&mut our_rng, &ctx.ours).expect("draws end within RETRIES_MAX").map(|i| ctx.ours.relays()[i].rsa_id);
     let (arti, _) = theirs.select_relay(&mut arti_rng, &ctx.netdir);
     assert_eq!(picked, arti.map(|r| rsa(&r)));
     assert_same_stream(&mut our_rng, &mut arti_rng);
@@ -350,7 +350,7 @@ fn select_many(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
     let ours = Selector::new(usage, Exclusion::none());
     let theirs = RelaySelector::new(arti_usage, RelayExclusion::no_relays_excluded());
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let picked = ours.select_n_relays(&mut our_rng, &ctx.ours, n);
+    let picked = ours.select_n_relays(&mut our_rng, &ctx.ours, n).expect("draws end within RETRIES_MAX");
     let (arti, _) = theirs.select_n_relays(&mut arti_rng, n, &ctx.netdir);
     assert_eq!(picked.len(), arti.len(), "pick_n_relays draws differ by design; the counts must not");
     let eligible: Vec<(usize, u64)> = ctx
@@ -395,7 +395,7 @@ fn randomize(b: &mut Bytes<'_>) {
     let now_s = u64::from(b.u32()) * u64::from(b.u8() % 4 + 1);
     let lifetime_s = u64::from(b.u16() % 3650 + 1) * 86_400;
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let ours = randomize_time_s(&mut our_rng, now_s, lifetime_s);
+    let ours = randomize_time_s(&mut our_rng, now_s, lifetime_s).expect("draws end within RETRIES_MAX");
     let when = SystemTime::UNIX_EPOCH + Duration::from_secs(now_s);
     let arti = arti_randomize(&mut arti_rng, when, Duration::from_secs(lifetime_s) / 10);
     assert_eq!(SystemTime::UNIX_EPOCH + Duration::from_secs(ours), arti);
@@ -411,7 +411,7 @@ fn lifetime(b: &mut Bytes<'_>) {
         l2_lifetime_max_s: high,
     };
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let ours = vanguard::lifetime_ns(&mut our_rng, &params);
+    let ours = vanguard::lifetime_ns(&mut our_rng, &params).expect("draws end within RETRIES_MAX");
     let range = Duration::from_secs(low)..=Duration::from_secs(high);
     let first = arti_rng.gen_range_checked(range.clone()).expect("low <= high");
     let second = arti_rng.gen_range_checked(range).expect("low <= high");

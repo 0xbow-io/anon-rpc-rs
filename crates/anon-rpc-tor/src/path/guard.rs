@@ -5,7 +5,7 @@ use crate::path::random::{self, NANOS_PER_SEC};
 use crate::path::relay::{Relay, RelayIds};
 use crate::path::select::{Directory, Exclusion, RelayId, Selector, Usage};
 use crate::path::weights::WeightRole;
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 pub(crate) const PRIMARY_RETRY_MS_FLOOR: u32 = 30_000;
 pub(crate) const NONPRIMARY_RETRY_MS_FLOOR: u32 = 150_000;
@@ -52,10 +52,14 @@ impl RetryDelay {
     }
 }
 
-pub fn randomize_time_s(rng: &mut Drbg, now_s: u64, lifetime_s: u64) -> u64 {
-    let offset_ns = random::duration_ns_inclusive(rng, 0, lifetime_s / LIFETIME_JITTER_DIVISOR);
+pub fn randomize_time_s(
+    rng: &mut Drbg,
+    now_s: u64,
+    lifetime_s: u64,
+) -> Result<u64, RetriesExhausted> {
+    let offset_ns = random::duration_ns_inclusive(rng, 0, lifetime_s / LIFETIME_JITTER_DIVISOR)?;
     let earlier_s = now_s.saturating_sub(offset_ns.div_ceil(NANOS_PER_SEC));
-    earlier_s - earlier_s % TIME_ROUND_S
+    Ok(earlier_s - earlier_s % TIME_ROUND_S)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,15 +250,15 @@ impl Guard {
         rng: &mut Drbg,
         now_s: u64,
         params: &GuardParams,
-    ) -> bool {
+    ) -> Result<bool, RetriesExhausted> {
         self.status = Status::Reachable;
         self.exploratory_pending = false;
         if self.confirmed_at_s.is_some() {
-            return false;
+            return Ok(false);
         }
-        let confirmed_s = randomize_time_s(rng, now_s, params.lifetime_unconfirmed_s);
+        let confirmed_s = randomize_time_s(rng, now_s, params.lifetime_unconfirmed_s)?;
         self.confirmed_at_s = Some(confirmed_s.max(self.added_at_s));
-        true
+        Ok(true)
     }
 
     pub(crate) fn exploratory_attempt_after(&self, cutoff_ms: u64) -> bool {
@@ -430,7 +434,7 @@ impl GuardSet {
         dir: &Directory<'_>,
         params: &GuardParams,
         now_s: u64,
-    ) -> bool {
+    ) -> Result<bool, RetriesExhausted> {
         let filtered_usable = self
             .sample
             .iter()
@@ -439,13 +443,13 @@ impl GuardSet {
         let size_max = usize::try_from(params.sample_size_max).unwrap_or(0);
         let filtered_min = usize::try_from(params.filtered_sample_size_min).unwrap_or(0);
         if filtered_usable >= filtered_min || self.sample.len() >= size_max {
-            return false;
+            return Ok(false);
         }
         let n_to_add = (size_max - self.sample.len()).min(filtered_min - filtered_usable);
         let (mut current_weight, maximum_weight) = self.weight_threshold(dir, params);
         let exclusion = Exclusion::identities(self.sample.iter().map(|g| g.ids));
         let candidates =
-            Selector::new(Usage::guard(), exclusion).select_n_relays(rng, dir, n_to_add);
+            Selector::new(Usage::guard(), exclusion).select_n_relays(rng, dir, n_to_add)?;
         let mut filtered_usable = filtered_usable;
         let mut any_added = false;
         for index in candidates {
@@ -466,12 +470,12 @@ impl GuardSet {
             if self.sample.iter().any(|g| overlaps(&g.ids, &ids)) {
                 continue;
             }
-            let added_at_s = randomize_time_s(rng, now_s, params.lifetime_unconfirmed_s);
+            let added_at_s = randomize_time_s(rng, now_s, params.lifetime_unconfirmed_s)?;
             self.sample
                 .push(Guard::new(ids, OrAddrs::of(relay), added_at_s));
             any_added = true;
         }
-        any_added
+        Ok(any_added)
     }
 
     #[expect(
@@ -557,13 +561,14 @@ impl GuardSet {
         ids: &RelayIds,
         params: &GuardParams,
         now_s: u64,
-    ) {
-        let newly_confirmed = self
-            .get_mut(ids)
-            .is_some_and(|guard| guard.record_success(rng, now_s, params));
-        if newly_confirmed {
+    ) -> Result<(), RetriesExhausted> {
+        let Some(guard) = self.get_mut(ids) else {
+            return Ok(());
+        };
+        if guard.record_success(rng, now_s, params)? {
             self.confirmed.push(*ids);
         }
+        Ok(())
     }
 
     pub(crate) fn record_failure(&mut self, rng: &mut Drbg, ids: &RelayIds, now_ms: u64) {

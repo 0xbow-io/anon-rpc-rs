@@ -30,6 +30,7 @@ use tor_rtcompat::{SleepProvider, StreamOps, ToplevelBlockOn};
 use tor_rtmock::MockRuntime;
 use tor_rtmock::simple_time::SimpleMockTimeProvider;
 
+use crate::Draw;
 use crate::relay::{CELLS_PER_STEP_MAX, Link, Network};
 use crate::world::{
     self, Failure, Fault, Kind as HopKind, NOW_S, Observer, Plan, STEP_MS, STEPS_MAX, seeded,
@@ -171,7 +172,7 @@ impl Wire {
         let take = if available == 0 {
             0
         } else {
-            1 + usize::try_from(rng.below(available as u64)).expect("fits")
+            1 + usize::try_from(rng.draw(available as u64)).expect("fits")
         };
         self.link.to_client.drain(..take).collect()
     }
