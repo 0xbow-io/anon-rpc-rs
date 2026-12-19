@@ -895,7 +895,6 @@ comment	crates/anon-rpc-specifier/tests/support/mod.rs	e9233bc8975f213e
 comment	crates/anon-rpc-specifier/tests/support/mod.rs	fec2b475b4939ecd
 comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	90442e53f8c72912
 comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	b5acdb68364fdcee
-owned-code	crates/anon-rpc-tor/src/onion/base64.rs	dcaf6fae868644bc
 loop-bound	crates/anon-rpc-tor/src/path/cbt.rs	1f46f5305b3fae9d
 comment	crates/anon-rpc-wire/src/host.rs	0e2340f3d889a1fb
 comment	crates/anon-rpc-wire/src/host.rs	1190436b9969bb59
