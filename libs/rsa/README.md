@@ -109,6 +109,13 @@ On an Apple M5 Max, an RSASSA-PSS verification takes these instructions and cycl
 
 An RSASSA-PKCS1-v1_5 verification retires within 3% of the instructions of an RSASSA-PSS one in each library. `aws-lc-rs` multiplies in ARMv8 assembly and takes 0.43 to 0.52 times the cycles of `rsa-verify`. `rsa-verify` and `aws-lc-rs` allocate nothing on the heap, and `rsa` allocates 45 to 72 times per verification. A stripped program that verifies one signature with `rsa-verify` is 352,304 bytes, against 352,336 with `rsa` and 1,034,800 with `aws-lc-rs`.
 
+`unprefixed-1024` and `unprefixed-2048` verify a signature from `tor-unprefixed.txt` over 32 octets of data, as a Tor client checks an RSA-to-Ed25519 cross-certificate or a consensus signature, against `rsa` with `Pkcs1v15Sign::new_unprefixed`. `aws-lc-rs` has no verification without a `DigestInfo`. On the same machine in December 2026, under a load average of 25 to 35:
+
+| Modulus | `rsa-verify` | `rsa` |
+|---|---|---|
+| 1,024 bits | 115,214 instructions, 22,766 cycles, no allocations | 280,917 instructions, 45,523 cycles, 41 allocations |
+| 2,048 bits | 431,445 instructions, 82,095 cycles, no allocations | 891,978 instructions, 160,694 cycles, 43 allocations |
+
 The benchmark also counts the parts of a verification by `rsa-verify`. `key` is the checks of `PublicKey::new`, `modulus` the Montgomery constants, and `power` the exponentiation. What remains is the conversions, the encoding and the hashes:
 
 | Modulus | `key` | `modulus` | `power` | RSASSA-PSS verification |
