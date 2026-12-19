@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use ct_wipe::Wipe;
 
-use super::messages::{self as m12, handshake_type as ht12};
+use super::messages::{self as m12, HANDSHAKE_HEADER_LEN, handshake_type as ht12};
 use super::{CipherSuite12, MAX_KEY_BLOCK, server_key_exchange_scheme, signer_of};
 use crate::checks::DOWNGRADE_SENTINELS;
 use crate::error::{AlertDescription, Error, Reason};
@@ -133,7 +133,7 @@ impl KeyBlock {
 
 pub(crate) struct Flight {
     pub before_ccs: Vec<u8>,
-    pub finished: [u8; 4 + VERIFY_DATA_LEN],
+    pub finished: [u8; HANDSHAKE_HEADER_LEN + VERIFY_DATA_LEN],
     pub keys: KeyBlock,
 }
 
@@ -385,9 +385,9 @@ pub(crate) fn server_hello_done<P: PrfProvider>(
     ))
 }
 
-fn finished_message(vd: &[u8; VERIFY_DATA_LEN]) -> [u8; 4 + VERIFY_DATA_LEN] {
-    let mut m = [0u8; 4 + VERIFY_DATA_LEN];
-    let (head, body) = m.split_at_mut(4);
+fn finished_message(vd: &[u8; VERIFY_DATA_LEN]) -> [u8; HANDSHAKE_HEADER_LEN + VERIFY_DATA_LEN] {
+    let mut m = [0u8; HANDSHAKE_HEADER_LEN + VERIFY_DATA_LEN];
+    let (head, body) = m.split_at_mut(HANDSHAKE_HEADER_LEN);
     head.copy_from_slice(&[ht::FINISHED, 0, 0, 12]);
     body.copy_from_slice(vd);
     m

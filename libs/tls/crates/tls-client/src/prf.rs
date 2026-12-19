@@ -9,11 +9,11 @@ pub const RANDOM_LEN: usize = 32;
 pub const MAX_LABEL: usize = 22;
 pub const MAX_SEED: usize = 2 * RANDOM_LEN;
 pub const MAX_PRF_OUTPUT: usize = 2 * 32 + 2 * 12;
-pub const MAX_PRF_BLOCKS: usize = MAX_PRF_OUTPUT.div_ceil(32);
-pub const MAX_HASH_BLOCK: usize = 128;
+pub(crate) const MAX_PRF_BLOCKS: usize = MAX_PRF_OUTPUT.div_ceil(32);
+pub(crate) const MAX_HASH_BLOCK: usize = 128;
 
 pub const EXTENDED_MASTER_SECRET: &[u8] = b"extended master secret";
-pub const KEY_EXPANSION: &[u8] = b"key expansion";
+pub(crate) const KEY_EXPANSION: &[u8] = b"key expansion";
 pub const CLIENT_FINISHED: &[u8] = b"client finished";
 pub const SERVER_FINISHED: &[u8] = b"server finished";
 

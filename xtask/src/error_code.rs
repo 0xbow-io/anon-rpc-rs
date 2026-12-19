@@ -1,7 +1,3 @@
-//! Each lane's `ErrorCode`, rendered from `anon_rpc_catalog::ERROR_CODES` in
-//! the order of the C ABI's statuses: the status of `ERROR_CODES[i]` is
-//! `i + 1`.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::ERROR_CODES;

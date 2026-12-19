@@ -1,7 +1,3 @@
-//! THIRD-PARTY-LICENSES.md: the licences of every crate compiled into the
-//! release's native libraries and CLI, with the licence files of the native
-//! sources they vendor, rendered with cargo-about from about.toml.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -14,22 +10,16 @@ use serde_json::Value;
 
 pub const PATH: &str = "THIRD-PARTY-LICENSES.md";
 
-/// Why the notices can be stale on one host and current on another.
 pub const STALE: &str = "If `cargo xtask generate` on another host leaves it unchanged, \
      a crate holds one licence in two files, which cargo-about picks between in \
      directory order: pin the crate's files in about.toml.";
 
-/// The cargo-about release the notices are rendered with.
 const CARGO_ABOUT: &str = "0.9.3";
 
-/// The crates whose builds the release packages.
 const CRATES: &[&str] = &["anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-specifier"];
 
-/// A crate of the release graph: its name and version.
 type Crate = (String, String);
 
-/// The notices for the dependency graphs of `CRATES`, over the targets
-/// about.toml names.
 pub fn render(root: &Path) -> Result<String, String> {
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let version = run(root, &cargo, &["about", "--version"])?;
@@ -40,8 +30,6 @@ pub fn render(root: &Path) -> Result<String, String> {
             version.trim()
         ));
     }
-    // Every crate's sources, so that cargo-about reads licence files from
-    // them alone and the output does not depend on the network.
     run(root, &cargo, &["fetch", "--locked"])?;
 
     let mut crates: BTreeMap<Crate, String> = BTreeMap::new();
@@ -99,7 +87,6 @@ pub fn render(root: &Path) -> Result<String, String> {
         let _ = writeln!(out, "| {name} | {version} | {license} |");
     }
     out.push_str("\n## License texts\n");
-    // Each text under its licence, in the order of the first crate it covers.
     let mut sections: Vec<_> = texts.into_iter().collect();
     sections.sort_by(|((id, _, a), users_a), ((other, _, b), users_b)| {
         (id, users_a.first(), a).cmp(&(other, users_b.first(), b))
@@ -119,7 +106,6 @@ pub fn render(root: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-/// `text` with Unix line endings and no trailing blank lines.
 fn normalized(text: &str) -> String {
     text.replace("\r\n", "\n").trim_end().to_owned()
 }
@@ -147,7 +133,6 @@ fn array<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
         .ok_or_else(|| format!("cargo-about's output has no {key}"))
 }
 
-/// The standard output of `program args` in `root`.
 fn run(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     let run = Command::new(program)
         .args(args)
