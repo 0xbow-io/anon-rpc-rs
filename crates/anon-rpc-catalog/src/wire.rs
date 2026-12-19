@@ -1,21 +1,11 @@
-//! Every JSON document that crosses a native binding, described once.
-//! `cargo xtask generate` renders each lane's types and codecs from
-//! [`CATALOG`], and the tests of the `anon-rpc-wire` crate hold its serde
-//! types to it.
-
-/// A named type of the wire.
 #[derive(Clone, Copy, Debug)]
 pub enum Def {
-    /// A JSON object with fixed fields.
     Record(Record),
-    /// A string from a fixed set.
     Enum(Enum),
-    /// A recursive value whose JSON objects are tags.
     Union(Union),
 }
 
 impl Def {
-    /// The type's name, in `PascalCase`.
     pub fn name(&self) -> &'static str {
         match self {
             Def::Record(record) => record.name,
@@ -24,7 +14,6 @@ impl Def {
         }
     }
 
-    /// Who may use the type.
     pub fn visibility(&self) -> Visibility {
         match self {
             Def::Record(record) => record.visibility,
@@ -34,17 +23,12 @@ impl Def {
     }
 }
 
-/// Who may use a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
-    /// Applications, as part of each lane's public API.
     Public,
-    /// The bindings only, including the React Native module built on the
-    /// Swift and Kotlin packages.
     Binding,
 }
 
-/// A JSON object with fixed fields. Unknown fields are refused.
 #[derive(Clone, Copy, Debug)]
 pub struct Record {
     pub name: &'static str,
@@ -53,56 +37,35 @@ pub struct Record {
     pub fields: &'static [Field],
 }
 
-/// One field of a [`Record`].
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
-    /// The field's JSON name, in `snake_case`.
     pub name: &'static str,
     pub doc: &'static str,
     pub ty: Ty,
     pub presence: Presence,
 }
 
-/// Whether a field may be absent or null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
-    /// Present, and not null.
     Required,
-    /// May be absent. An encoder omits it; a decoder reads `null` as
-    /// absent.
     Optional,
-    /// May be null. An encoder always writes it; a decoder reads an absent
-    /// field as `null`.
     Nullable,
-    /// May be absent, which differs from `null`: absence is JavaScript's
-    /// `undefined`.
     Undefinable,
 }
 
-/// The type of a [`Field`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
     String,
     Bool,
     U16,
-    /// A handle or an id: an integer below 2^53, which every lane's JSON
-    /// numbers hold exactly.
     U64,
-    /// A finite number, fractions included. NaN and the infinities, which
-    /// JSON cannot carry, are refused when encoded.
     F64,
-    /// Any JSON value, carried as it is.
     Json,
-    /// `[[name, value], ...]` of strings: header fields in order, with
-    /// repeats kept apart.
     Pairs,
-    /// An array of the named type.
     List(&'static str),
-    /// The named type.
     Named(&'static str),
 }
 
-/// A string from a fixed set.
 #[derive(Clone, Copy, Debug)]
 pub struct Enum {
     pub name: &'static str,
@@ -111,17 +74,12 @@ pub struct Enum {
     pub variants: &'static [EnumVariant],
 }
 
-/// One member of an [`Enum`].
 #[derive(Clone, Copy, Debug)]
 pub struct EnumVariant {
-    /// The member's JSON spelling, in lowercase.
     pub name: &'static str,
     pub doc: &'static str,
 }
 
-/// A recursive value. JSON scalars and arrays stand for themselves, and
-/// every JSON object is a tag: an object with one field, whose name says
-/// what its content is, so that no map key is reserved.
 #[derive(Clone, Copy, Debug)]
 pub struct Union {
     pub name: &'static str,
@@ -130,46 +88,29 @@ pub struct Union {
     pub variants: &'static [Variant],
 }
 
-/// One alternative of a [`Union`].
 #[derive(Clone, Copy, Debug)]
 pub struct Variant {
-    /// The alternative's name, in lowercase.
     pub name: &'static str,
     pub doc: &'static str,
     pub form: Form,
 }
 
-/// How a [`Variant`] is written in JSON.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// `null`.
     Null,
-    /// A JSON boolean.
     Bool,
-    /// A JSON string.
     String,
-    /// A finite number is a JSON number; NaN, the infinities and negative
-    /// zero are `{tag: "NaN"}`, `"Infinity"`, `"-Infinity"` or `"-0"`.
     Number(&'static str),
-    /// A JSON array of the union.
     List,
-    /// `{tag: true}`, which carries nothing.
     Unit(&'static str),
-    /// `{tag: base64}`.
     Bytes(&'static str),
-    /// `{tag: base64}`, bytes that stand for a buffer rather than a view of
-    /// one: an `ArrayBuffer` in JavaScript.
     Buffer(&'static str),
-    /// `{tag: [[key, value], ...]}`, values of the union in order.
     Entries(&'static str),
-    /// `{tag: string}`.
     Text(&'static str),
-    /// `{tag: value}`, any JSON value carried as it is.
     Json(&'static str),
 }
 
 impl Form {
-    /// The tag of a tagged form.
     pub fn tag(self) -> Option<&'static str> {
         match self {
             Form::Unit(tag)
@@ -184,7 +125,6 @@ impl Form {
     }
 }
 
-/// The wire's named types, each defined before any type that names it.
 pub const CATALOG: &[Def] = &[
     Def::Enum(Enum {
         name: "Redirect",
@@ -741,11 +681,8 @@ const PARAMS: Field = Field {
     presence: Presence::Required,
 };
 
-/// The Fetch standard's null body statuses from 200 on, the least status a
-/// response can have: a response with one of them has no body.
 pub const NULL_BODY_STATUSES: &[u16] = &[204, 205, 304];
 
-/// The named type `name`.
 pub fn def(name: &str) -> Option<&'static Def> {
     CATALOG.iter().find(|def| def.name() == name)
 }
