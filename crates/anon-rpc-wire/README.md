@@ -41,7 +41,7 @@ The codec writes a number as a JSON number when it's finite and not `-0`, and as
 The library checks deadlines and counts once, here, for every binding:
 
 - A deadline in milliseconds is finite and not negative, and keeps its fraction.
-- `max_workers` is a whole number of at least 1, and `spare` a whole number of at least 0.
+- `max_workers` is a whole number from 1 to `u32::MAX`, and `spare` a whole number from 0 to `u32::MAX`.
 - A group's `idle_close_ms` replaces the pool's.
 
 ## Directories
