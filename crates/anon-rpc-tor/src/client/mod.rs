@@ -25,6 +25,16 @@ pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use transport::{LinkTransport, Transport};
 
 pub const OUTPUTS_MAX: usize = 65_536;
+pub const WORK_MAX: usize = 4_096;
+
+pub(crate) enum Work {
+    FetchDone(
+        fetch::Doc,
+        fetch::Source,
+        Result<Vec<u8>, fetch::FetchError>,
+    ),
+    CircuitLost(circ::CircId, Kind),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConnId(pub u32);
@@ -242,6 +252,7 @@ pub struct Client<T: Transport> {
     store: store::Store,
     guards: GuardMgr,
     cbt: crate::path::cbt::Cbt,
+    work: VecDeque<Work>,
 }
 
 impl<T: Transport> Client<T> {
@@ -278,6 +289,7 @@ impl<T: Transport> Client<T> {
             store: store::Store::new(),
             guards: GuardMgr::new(crate::path::guard::GuardSet::default(), now),
             cbt: crate::path::cbt::Cbt::default(),
+            work: VecDeque::new(),
         })
     }
 
@@ -303,7 +315,30 @@ impl<T: Transport> Client<T> {
             Input::Shutdown { stream } => self.shutdown(stream),
             Input::Release { stream } => self.release(stream),
         }
+        self.run_work();
         self.settle();
+    }
+
+    fn defer(&mut self, work: Work) {
+        assert!(self.work.len() < WORK_MAX);
+        self.work.push_back(work);
+    }
+
+    fn run_work(&mut self) {
+        for _ in 0..WORK_MAX {
+            let Some(work) = self.work.pop_front() else {
+                return;
+            };
+            match work {
+                Work::FetchDone(doc, source, result) => self.fetch_done(doc, source, result),
+                Work::CircuitLost(id, kind) => {
+                    self.fetches_lost(id, kind);
+                    self.streams_lost(id, kind);
+                    self.serve_pending();
+                }
+            }
+        }
+        assert!(self.work.is_empty());
     }
 
     fn emit(&mut self, output: Output) {

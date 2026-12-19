@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use super::netdir::{HopKind, HopSpec};
 use super::span::Component;
-use super::{Client, ConnId, IsolationKey, Transport};
+use super::{Client, ConnId, IsolationKey, Transport, Work};
 use crate::circuit::HopKey;
 use crate::congestion::CongestionControl;
 use crate::congestion::negotiate;
@@ -448,9 +448,7 @@ impl<T: Transport> Client<T> {
             self.guards.report(&mut self.rng, request, status, now);
             self.store_guards();
         }
-        self.fetches_lost(id, kind);
-        self.streams_lost(id, kind);
-        self.serve_pending();
+        self.defer(Work::CircuitLost(id, kind));
     }
 
     pub(crate) fn circuits_lost(&mut self, conn: ConnId, kind: Kind) {

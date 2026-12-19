@@ -6,7 +6,7 @@ use core::net::SocketAddr;
 use super::circ::{CircId, Launch, Purpose, circuit_params};
 use super::netdir::{HopKind, HopSpec};
 use super::span::Component;
-use super::{Client, Transport};
+use super::{Client, Transport, Work};
 use crate::congestion::flow::StreamFlow;
 use crate::dirclient::{self, Encoding};
 use crate::kind::Kind;
@@ -423,17 +423,25 @@ impl<T: Transport> Client<T> {
             return true;
         };
         let FetchPhase::Reading(reading) = &fetch.phase else {
-            self.fetch_done(fetch.doc, fetch.source, Err(FetchError::Ended(reason)));
+            self.defer(Work::FetchDone(
+                fetch.doc,
+                fetch.source,
+                Err(FetchError::Ended(reason)),
+            ));
             return true;
         };
         if reason != crate::relay::END_REASON_DONE {
-            self.fetch_done(fetch.doc, fetch.source, Err(FetchError::Ended(reason)));
+            self.defer(Work::FetchDone(
+                fetch.doc,
+                fetch.source,
+                Err(FetchError::Ended(reason)),
+            ));
             return true;
         }
         let fetched_ms = self.now.mono_ms.saturating_sub(reading.started_ms);
         self.span_elapsed(Component::Fetch, fetch.doc.name(), fetched_ms, "");
         let decoded = decode_response(&fetch.body);
-        self.fetch_done(fetch.doc, fetch.source, decoded);
+        self.defer(Work::FetchDone(fetch.doc, fetch.source, decoded));
         true
     }
 
@@ -445,7 +453,7 @@ impl<T: Transport> Client<T> {
             self.forget_stream(fetch.circ, stream_id);
         }
         self.span(Component::Fetch, "failed", error.kind().name());
-        self.fetch_done(fetch.doc, fetch.source, Err(error));
+        self.defer(Work::FetchDone(fetch.doc, fetch.source, Err(error)));
     }
 
     pub(crate) fn fetches_lost(&mut self, circ: CircId, kind: Kind) {
@@ -458,7 +466,11 @@ impl<T: Transport> Client<T> {
             .collect();
         for id in lost {
             if let Some(fetch) = self.fetches.map.remove(&id) {
-                self.fetch_done(fetch.doc, fetch.source, Err(FetchError::Circuit(kind)));
+                self.defer(Work::FetchDone(
+                    fetch.doc,
+                    fetch.source,
+                    Err(FetchError::Circuit(kind)),
+                ));
             }
         }
     }
