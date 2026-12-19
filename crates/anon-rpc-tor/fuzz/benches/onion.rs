@@ -7,8 +7,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use anon_rpc_tor::crypt::Body;
 use anon_rpc_tor::onion::address::OnionAddress;
 use anon_rpc_tor::onion::crypt::{HsLayer, MATERIAL_LEN};
-use anon_rpc_tor::onion::desc::decode;
+use anon_rpc_tor::onion::desc::{Middle, Outer, decode};
 use anon_rpc_tor::onion::hsdir::{HsDirParams, HsDirRing};
+use anon_rpc_tor::onion::inner::Inner;
 use anon_rpc_tor::onion::keys::{Blinded, TimePeriod, blind};
 use anon_rpc_tor::onion::ntor::{HsNtorClient, ServiceKeys};
 use anon_rpc_tor::onion::rend::introduce1_header;
@@ -361,6 +362,49 @@ fn descriptor() {
         },
     );
     report("descriptor decode", &ours, &arti);
+    let outer = Outer::parse(HSDESC1).expect("outer");
+    let verified = outer.verify().expect("signed");
+    let middle_text = verified.decrypt(&HSDESC1_SUBCREDENTIAL).expect("middle");
+    let middle_text = std::str::from_utf8(&middle_text).expect("UTF-8");
+    let middle = Middle::parse(middle_text).expect("middle");
+    let inner_text = middle
+        .decrypt(verified, &HSDESC1_SUBCREDENTIAL)
+        .expect("inner");
+    let inner_text = std::str::from_utf8(&inner_text).expect("UTF-8");
+    let inner = Inner::parse(inner_text).expect("inner");
+    let parts = [
+        (
+            "outer parse",
+            measure(200, || drop(black_box(Outer::parse(HSDESC1)))),
+        ),
+        (
+            "both layers decrypt",
+            measure(200, || {
+                black_box(verified.decrypt(&HSDESC1_SUBCREDENTIAL));
+                black_box(middle.decrypt(verified, &HSDESC1_SUBCREDENTIAL));
+            }),
+        ),
+        (
+            "middle parse",
+            measure(200, || drop(black_box(Middle::parse(middle_text)))),
+        ),
+        (
+            "inner parse",
+            measure(200, || drop(black_box(Inner::parse(inner_text)))),
+        ),
+        (
+            "signatures",
+            measure(200, || {
+                black_box(outer.verify().is_some() && inner.certs_verify());
+            }),
+        ),
+    ];
+    for (name, part) in &parts {
+        println!(
+            "  descriptor {name:<20} ours {:>10.0} ns {:>8} B peak",
+            part.nanos_per_op, part.peak_bytes
+        );
+    }
 }
 
 fn hs_ntor() {

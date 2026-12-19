@@ -1,11 +1,13 @@
 use alloc::vec::Vec;
 
-use crate::onion::base64;
+use ct_base64::Alphabet;
+
+use crate::dir::Lexer;
 
 const BEGIN: &str = "-----BEGIN ";
-const END: &str = "-----END ";
-const TAG_END: &str = "-----";
 const OPT: &str = "opt ";
+const B64_GROUP_CHARS: usize = 4;
+const B64_GROUP_BYTES: usize = 3;
 const BYTE_ORDER_MARKS: [char; 2] = ['\u{feff}', '\u{fffe}'];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,8 +18,7 @@ pub enum NetdocError {
     EmptyLine,
     BadKeyword,
     BadObjectBeginTag,
-    BadObjectEndTag,
-    MismatchedObjectTag,
+    BadObject,
     BadObjectBase64,
     UnexpectedItem,
     DuplicateItem,
@@ -38,6 +39,14 @@ pub enum NetdocError {
 pub(crate) struct Object<'a> {
     pub(crate) tag: &'a str,
     pub(crate) data: &'a str,
+}
+
+impl Object<'_> {
+    fn bytes(&self) -> Result<Vec<u8>, NetdocError> {
+        let text = self.data.replace('\n', "");
+        ct_base64::decode(text.as_bytes(), Alphabet::Standard)
+            .map_err(|_| NetdocError::BadObjectBase64)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +73,7 @@ impl<'a> Item<'a> {
 
     pub(crate) fn object_bytes(&self, tag: &str) -> Result<Vec<u8>, NetdocError> {
         let object = self.object.ok_or(NetdocError::MissingObject)?;
-        let bytes = base64::decode_object(object.data).map_err(|_| NetdocError::BadObjectBase64)?;
+        let bytes = object.bytes()?;
         if object.tag == tag {
             Ok(bytes)
         } else {
@@ -94,13 +103,33 @@ fn tag_ok(tag: &str) -> bool {
     tag.split(' ').all(|word| keyword_ok(word, false))
 }
 
-fn base64_line_ok(line: &str) -> bool {
-    line.bytes().all(base64::object_char_ok)
+const OBJECT_BYTES: [bool; 256] = object_bytes();
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index out of range fails the build"
+)]
+const fn object_bytes() -> [bool; 256] {
+    let mut table = [false; 256];
+    let mut byte: u8 = 0;
+    // Bound: the 255 byte values below `u8::MAX`, which the last line covers.
+    while byte < u8::MAX {
+        table[byte as usize] =
+            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=' | b'\n');
+        byte += 1;
+    }
+    table
+}
+
+fn object_byte_ok(byte: u8) -> bool {
+    OBJECT_BYTES
+        .get(usize::from(byte))
+        .copied()
+        .unwrap_or(false)
 }
 
 pub(crate) struct Items<'a> {
-    text: &'a str,
-    offset: usize,
+    lexer: Lexer<'a>,
     failed: bool,
 }
 
@@ -116,30 +145,18 @@ impl<'a> Items<'a> {
         if text.as_bytes().contains(&0) {
             return Err(NetdocError::Nul);
         }
+        if !text.is_empty() && !text.ends_with('\n') {
+            return Err(NetdocError::TruncatedLine);
+        }
         Ok(Self {
-            text,
-            offset: 0,
+            lexer: Lexer::new(text),
             failed: false,
         })
     }
 
-    fn rest(&self) -> &'a str {
-        self.text.get(self.offset..).unwrap_or("")
-    }
-
-    fn line(&mut self) -> Result<(usize, &'a str), NetdocError> {
-        let start = self.offset;
-        let rest = self.rest();
-        let Some(newline) = rest.find('\n') else {
-            self.offset = self.text.len();
-            return Err(NetdocError::TruncatedLine);
-        };
-        self.offset = start + newline + 1;
-        Ok((start, rest.get(..newline).unwrap_or("")))
-    }
-
     fn item(&mut self) -> Result<Item<'a>, NetdocError> {
-        let (start, line) = self.line()?;
+        let start = self.lexer.position();
+        let line = self.lexer.take_line().ok_or(NetdocError::TruncatedLine)?;
         if line.is_empty() {
             return Err(NetdocError::EmptyLine);
         }
@@ -154,53 +171,31 @@ impl<'a> Items<'a> {
         if !keyword_ok(keyword, annotation_ok) {
             return Err(NetdocError::BadKeyword);
         }
-        let keyword_offset = start + (line.len() - body.len());
-        let args_end = start + line.len();
         let object = self.object()?;
         Ok(Item {
             keyword,
-            keyword_offset,
+            keyword_offset: start + (line.len() - body.len()),
             args,
-            args_end,
+            args_end: start + line.len(),
             object,
         })
     }
 
     fn object(&mut self) -> Result<Option<Object<'a>>, NetdocError> {
-        if !self.rest().starts_with(BEGIN) {
+        if !self.lexer.rest().starts_with(BEGIN) {
             return Ok(None);
         }
-        let (_, line) = self.line()?;
-        let tag = line
-            .strip_prefix(BEGIN)
-            .and_then(|rest| rest.strip_suffix(TAG_END))
-            .filter(|tag| line.ends_with(TAG_END) && tag_ok(tag))
-            .ok_or(NetdocError::BadObjectBeginTag)?;
-        let data_start = self.offset;
-        // Bound: each pass consumes one line of the text, and `line` fails at its end.
-        let (data_end, end_line) = loop {
-            let (start, line) = self.line()?;
-            if line.starts_with(END) {
-                break (start, line);
-            }
-            if !base64_line_ok(line) {
-                return Err(NetdocError::BadObjectBase64);
-            }
-        };
-        if !end_line.ends_with(TAG_END) {
-            return Err(NetdocError::BadObjectEndTag);
+        let object = self.lexer.object().map_err(|_| NetdocError::BadObject)?;
+        if !tag_ok(object.label) {
+            return Err(NetdocError::BadObjectBeginTag);
         }
-        let end_tag = end_line
-            .get(END.len()..end_line.len() - TAG_END.len())
-            .ok_or(NetdocError::BadObjectEndTag)?;
-        if end_tag != tag {
-            return Err(NetdocError::MismatchedObjectTag);
+        if !object.data.bytes().all(object_byte_ok) {
+            return Err(NetdocError::BadObjectBase64);
         }
-        let data = self
-            .text
-            .get(data_start..data_end)
-            .ok_or(NetdocError::BadObjectBase64)?;
-        Ok(Some(Object { tag, data }))
+        Ok(Some(Object {
+            tag: object.label,
+            data: object.data,
+        }))
     }
 }
 
@@ -208,7 +203,7 @@ impl<'a> Iterator for Items<'a> {
     type Item = Result<Item<'a>, NetdocError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.failed || self.offset >= self.text.len() {
+        if self.failed || self.lexer.rest().is_empty() {
             return None;
         }
         let item = self.item();
@@ -309,7 +304,7 @@ impl<'a, const N: usize> Section<'a, N> {
                 return Err(NetdocError::UnexpectedItem);
             }
             if let Some(object) = item.object {
-                base64::decode_object(object.data).map_err(|_| NetdocError::BadObjectBase64)?;
+                object.bytes()?;
             }
             return Ok(());
         };
@@ -350,6 +345,16 @@ impl<'a, const N: usize> Section<'a, N> {
     pub(crate) fn required(&self, index: usize) -> Result<&Item<'a>, NetdocError> {
         self.get(index).ok_or(NetdocError::MissingItem)
     }
+}
+
+pub(crate) fn b64_array<const N: usize>(text: &str) -> Result<[u8; N], NetdocError> {
+    if text.len() > N.div_ceil(B64_GROUP_BYTES) * B64_GROUP_CHARS {
+        return Err(NetdocError::BadArgument);
+    }
+    ct_base64::decode_padding_optional(text.as_bytes())
+        .map_err(|_| NetdocError::BadArgument)?
+        .try_into()
+        .map_err(|_| NetdocError::BadArgument)
 }
 
 pub(crate) fn parse_unsigned(text: &str) -> Option<u64> {

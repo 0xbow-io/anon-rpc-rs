@@ -12,8 +12,7 @@ circuit state machine that drives these pieces lives elsewhere.
 | `address` | `rend-spec` encoding onion addresses              | Parses `<56 base32 chars>.onion` with its own base32 decoder.                    |
 | `keys`    | `rend-spec` deriving keys, key blinding           | Time periods, the blinded key and the subcredential.                             |
 | `hsdir`   | `rend-spec` HSDir hash ring                       | Time-period parameters from the consensus, HSDir indexes, ring fetch order.      |
-| `netdoc`  | `dir-spec` netdoc meta-format                     | The line parser the three descriptor layers need.                                |
-| `base64`  | `dir-spec` objects and base64 arguments           | Strict base64, padded and unpadded, as Arti's `base64ct` decodes it.             |
+| `rules`   | `dir-spec` netdoc meta-format                     | Keywords, objects and item rules for the three descriptor layers.                |
 | `desc`    | `rend-spec` hidden-service descriptor             | The outer document, both encryption layers and the full `decode` pipeline.       |
 | `inner`   | `rend-spec` second layer plaintext                | The inner document, its introduction points and their certificates.             |
 | `ntor`    | `rend-spec` introduction handshake (hs-ntor)      | The client half of hs-ntor and the INTRODUCE1 encryption.                        |
@@ -24,16 +23,26 @@ circuit state machine that drives these pieces lives elsewhere.
 
 ## Choices
 
-- The descriptor layers are parsed by a small netdoc line parser kept in
-  this module. When this code was written, the shared tokenizer in
-  `src/dir/` had not been committed. It can move onto that tokenizer at
-  merge; the fuzz target `onion_desc` checks that the move keeps Arti's
-  accept and reject decisions.
-- Base32 and base64 are decoded here, not by a shared library. Each
-  decoder implements only the strictness rules Arti applies to these
-  documents. Both look characters up in a table built at compile time,
-  and base64 objects are decoded line by line without first joining the
-  lines into a copy.
+- The descriptor layers split lines and find objects with the
+  directory module's tokenizer, `dir::Lexer`. Arti parses descriptors
+  with its older tokenizer, not the one its directory documents use. So
+  `rules` applies that tokenizer's rules on top of the lines: no byte
+  order mark, NUL or unterminated last line, and the `opt` prefix.
+  Keywords hold letters, digits and hyphens with no length limit, object
+  tags are made of keywords, and object lines hold base64 characters.
+  The fuzz target `onion_desc` checks that the layers keep Arti's accept
+  and refuse decisions.
+- Base64 decodes with the ct library's `ct-base64`, as the directory
+  module does. Arguments decode with `decode_padding_optional`, padded
+  when the length is a multiple of four and unpadded otherwise, as
+  Arti's `B64` does. Objects lose their newlines and decode as padded
+  base64. A fixed-length argument longer than that length's encoding is
+  refused before decoding. Base32 is decoded in `address`, because
+  only onion addresses use it.
+- The descriptor signing key certifies every introduction-point key, so
+  `inner` decompresses it once. The encryption key's Edwards form is
+  compared with the certificate's subject, which `inner` has already
+  decompressed.
 - The HSDir ring hashes relay indexes four at a time through the
   four-way sponge in `keccak-kmac`, because every index is one SHA3-256
   block over public values. The ring sorts by index and position
@@ -58,6 +67,9 @@ circuit state machine that drives these pieces lives elsewhere.
   3. both encryption layers and client authorization;
   4. the inner document and its certificates;
   5. the validity period and the flow-control parameters.
+- Only `Outer::verify` returns a `VerifiedOuter`, and both encryption
+  layers decrypt through one, so no code can decrypt a descriptor whose
+  outer signature it hasn't checked.
 - Validity ends at the earlier of the outer and inner certificate
   expiries, inclusive.
 - Client authorization is never configured, so a descriptor that requires

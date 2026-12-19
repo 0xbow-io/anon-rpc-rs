@@ -113,7 +113,7 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn take_line(&mut self) -> Option<&'a str> {
+    pub(crate) fn take_line(&mut self) -> Option<&'a str> {
         let (line, consumed) = self.peek_line()?;
         self.position += consumed;
         Some(line)
@@ -157,7 +157,7 @@ impl<'a> Lexer<'a> {
         }))
     }
 
-    fn object(&mut self) -> Result<Object<'a>, ParseError> {
+    pub(crate) fn object(&mut self) -> Result<Object<'a>, ParseError> {
         let begin = self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
         let label = delimiter(begin, BEGIN)?;
         let data_start = self.position;
