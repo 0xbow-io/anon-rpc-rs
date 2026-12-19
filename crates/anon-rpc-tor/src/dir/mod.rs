@@ -37,6 +37,9 @@ pub(crate) const PORT_RANGES_MAX: usize = 4096;
 pub(crate) const PRE_VALID_TOLERANCE_S: i64 = 86_400;
 pub(crate) const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
 
+const _: () = assert!(CONSENSUS_LEN_MAX <= DOCUMENTS_LEN_MAX);
+const _: () = assert!(RELAYS_MAX <= u32::MAX as usize);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParseError {
     Keyword,
