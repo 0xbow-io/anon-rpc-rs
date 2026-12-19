@@ -111,6 +111,7 @@ dependencies = [
  "keccak-kmac",
  "libfuzzer-sys",
  "rand_core 0.10.1",
+ "sha3",
  "tor-bytes",
  "tor-cell",
  "tor-cert",
