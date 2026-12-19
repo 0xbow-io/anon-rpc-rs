@@ -27,7 +27,7 @@ use crate::transcript::{self, HELLO_RETRY_REQUEST_RANDOM};
 use crate::verify::Authenticator;
 use hello::{GROUPS, LinkHello, SCHEMES, SUITES_12, SUITES_13, encode_link_hello};
 
-pub const MAX_HELLO_INPUT: usize = 4 * MAX_RECORD;
+pub(crate) const MAX_HELLO_INPUT: usize = 4 * MAX_RECORD;
 
 const CONFIG_SUITES: [CipherSuite; 3] = [
     CipherSuite::Aes256GcmSha384,
@@ -141,7 +141,7 @@ fn peek_version(body: &[u8]) -> Version {
 fn first_message(hs: &[u8]) -> Option<&[u8]> {
     let [_, a, b, c, ..] = *hs else { return None };
     let len = (usize::from(a) << 16) | (usize::from(b) << 8) | usize::from(c);
-    hs.get(..4 + len)
+    hs.get(..crate::tls12::messages::HANDSHAKE_HEADER_LEN + len)
 }
 
 impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
