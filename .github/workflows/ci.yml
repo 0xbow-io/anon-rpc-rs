@@ -80,6 +80,11 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+      # The static checks on the Rust code: comments, loop bounds,
+      # recursion, debug assertions, lint suppressions and copies of code
+      # with one home. xtask/README.md describes each and the allowlist.
+      - run: cargo xtask hygiene
+
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2

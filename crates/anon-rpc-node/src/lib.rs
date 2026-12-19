@@ -1,10 +1,3 @@
-//! The Node-API add-on behind `@0xbow/anon-rpc-rs-node`: `anon-rpc` workers
-//! for the package's JavaScript facade, which owns the public API.
-//!
-//! A failure rejects with an `Error` whose message is a wire `Failure`, which
-//! the facade turns into an `RpcError`. Config values, request heads and log
-//! entries are the wire's JSON, parsed and rendered by `anon-rpc-wire`.
-
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 use std::{future::Future, sync::Arc};
@@ -40,9 +33,6 @@ fn unsupported(message: impl Into<String>) -> napi::Error {
     reject(ErrorCode::Unsupported, message, None)
 }
 
-/// The facade's provider: `(requestJson) => Promise<resultJson>`, where the
-/// request is `{"method", "params"}`.
-/// Weak, so a worker alone doesn't keep the Node process alive.
 type ProviderFn = ThreadsafeFunction<String, Promise<String>, String, napi::Status, false, true>;
 
 struct JsProvider(ProviderFn);
@@ -69,8 +59,6 @@ impl RpcProvider for JsProvider {
     }
 }
 
-/// The starter `start` describes, with the bundle bytes of a bundle start and
-/// the provider a specifier start reads through.
 fn starter(
     start: WorkerStart,
     bundle: Option<Buffer>,
@@ -83,7 +71,6 @@ fn starter(
 
 type Operation<T> = Arc<host::Operation<T, Error>>;
 
-/// Run `work` on the add-on's runtime.
 fn start<T: Send + 'static>(
     work: impl Future<Output = Result<T, Error>> + Send + 'static,
 ) -> Operation<T> {
@@ -95,7 +82,6 @@ fn start<T: Send + 'static>(
     )
 }
 
-/// The result of `operation` once it finishes, the first time.
 async fn join<T: Send + 'static>(operation: &Operation<T>) -> napi::Result<T> {
     operation.finished().await;
     let result = operation.take();
@@ -111,7 +97,6 @@ pub struct NativeWorker {
 
 #[napi]
 impl NativeWorker {
-    /// A Tor worker from a `TorInit` document.
     #[napi(factory)]
     pub fn tor(init_json: String) -> napi::Result<Self> {
         let init: TorInit = parse(init_json.as_bytes(), "Tor configuration").map_err(wire)?;
@@ -121,7 +106,6 @@ impl NativeWorker {
         })
     }
 
-    /// A worker from a `SpecifierInit` document, reading through `provider`.
     #[napi(factory)]
     pub fn from_address(
         init_json: String,
@@ -135,7 +119,6 @@ impl NativeWorker {
         })
     }
 
-    /// A worker from `bundle` and a `WorkerSettings` document.
     #[napi(factory)]
     pub fn from_bundle(bundle: Buffer, settings_json: String) -> napi::Result<Self> {
         let init = parse::<WorkerSettings>(settings_json.as_bytes(), "bundle init")
@@ -147,7 +130,6 @@ impl NativeWorker {
         })
     }
 
-    /// A replacing worker (SPEC §5.1) from a `ReplacingInit` document.
     #[napi(factory)]
     pub fn replacing(
         init_json: String,
@@ -171,15 +153,12 @@ impl NativeWorker {
         self.worker.ready().await.map_err(failure)
     }
 
-    /// Take the next log entry.
     #[napi]
     pub fn accept_log(&self) -> LogCall {
         let worker = self.worker.clone();
         LogCall(start(async move { worker.accept_log().await }))
     }
 
-    /// Start a fetch. `head` is `{"method", "url", "headers", "redirect"}`;
-    /// the body is `bytes`, or with `streamed` the chunks the caller writes.
     #[napi]
     pub fn fetch(
         &self,
@@ -220,7 +199,6 @@ fn request(head: &str, body: Body) -> napi::Result<Request<Body>> {
         .map_err(wire)
 }
 
-/// A worker pool (SPEC §5.2).
 #[napi]
 pub struct NativePool {
     pool: WorkerPool,
@@ -228,7 +206,6 @@ pub struct NativePool {
 
 #[napi]
 impl NativePool {
-    /// A pool from a `PoolInit` document.
     #[napi(factory)]
     pub fn create(
         init_json: String,
@@ -244,7 +221,6 @@ impl NativePool {
         Ok(Self { pool })
     }
 
-    /// The group a `PoolGroup` document selects.
     #[napi]
     pub fn group(&self, group_json: String) -> napi::Result<NativeWorker> {
         let group: PoolGroup = parse(group_json.as_bytes(), "pool group").map_err(wire)?;
@@ -263,20 +239,17 @@ impl NativePool {
     }
 }
 
-/// A pending log take. Dropping it cancels the take.
 #[napi]
 pub struct LogCall(Operation<anon_rpc::LogEntry>);
 
 #[napi]
 impl LogCall {
-    /// The entry as JSON, `{"level", "args"}`.
     #[napi]
     pub async fn entry(&self) -> napi::Result<String> {
         let entry = LogEntry::new(&join(&self.0).await?);
         Ok(String::from_utf8_lossy(&anon_rpc_wire::render(&entry)).into_owned())
     }
 
-    /// Cancel the take, which then consumes no entry.
     #[napi]
     pub fn cancel(&self) {
         self.0.cancel();
@@ -289,8 +262,6 @@ impl Drop for LogCall {
     }
 }
 
-/// A fetch in flight. Dropping it cancels the fetch and fails an unfinished
-/// streamed body.
 #[napi]
 pub struct FetchCall {
     operation: Operation<NativeResponse>,
@@ -299,7 +270,6 @@ pub struct FetchCall {
 
 #[napi]
 impl FetchCall {
-    /// Wait until the request takes `chunk` of a streamed body.
     #[napi]
     pub async fn write(&self, chunk: Buffer) -> napi::Result<()> {
         let writer = self
@@ -312,25 +282,21 @@ impl FetchCall {
             .map_err(failure)
     }
 
-    /// End a streamed body.
     #[napi]
     pub fn finish(&self) {
         self.writer.as_ref().inspect(|writer| writer.finish());
     }
 
-    /// Fail a streamed body, which fails the fetch.
     #[napi]
     pub fn abort(&self) {
         self.writer.as_ref().inspect(|writer| writer.abandon());
     }
 
-    /// The response, after its headers arrive.
     #[napi]
     pub async fn response(&self) -> napi::Result<NativeResponse> {
         join(&self.operation).await
     }
 
-    /// Cancel the fetch unless its headers have arrived.
     #[napi]
     pub fn cancel(&self) {
         self.operation.cancel();
@@ -344,15 +310,12 @@ impl Drop for FetchCall {
     }
 }
 
-/// A response whose body the facade reads chunk by chunk.
 #[napi]
 pub struct NativeResponse {
     status: u16,
     headers: Vec<Vec<String>>,
     url: String,
     body: host::ResponseBody,
-    // Dropping a worker's last clone closes it, which fails its unread
-    // bodies; a response keeps its worker open for as long as it lives.
     _worker: AnonRpcWorker,
 }
 
@@ -391,14 +354,12 @@ impl NativeResponse {
         self.url.clone()
     }
 
-    /// The next chunk, or `null` at the end of the body.
     #[napi]
     pub async fn read(&self) -> napi::Result<Option<Buffer>> {
         let chunk = self.body.next().await.map_err(failure)?;
         Ok(chunk.map(|chunk| chunk.to_vec().into()))
     }
 
-    /// Cancel the body's transfer.
     #[napi]
     pub fn cancel(&self) {
         self.body.cancel();
