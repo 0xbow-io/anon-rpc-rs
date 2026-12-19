@@ -28,6 +28,7 @@ extern crate alloc;
 extern crate std;
 
 mod aes;
+pub mod ctr;
 pub mod gcm;
 mod ghash;
 #[cfg(kani)]
