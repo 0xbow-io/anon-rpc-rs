@@ -317,5 +317,42 @@
       "depth": 129,
       "accepted": false
     }
+  ],
+  "specifier_init": [
+    {
+      "name": "a zero specifier chain id",
+      "init": {
+        "address": "0x00000000000000000000000000000000000000aa",
+        "specifier_chain_id": 0
+      },
+      "error": "unsupported",
+      "message": "specifier_chain_id must be a positive integer"
+    },
+    {
+      "name": "an expected worker hash that is too short",
+      "init": {
+        "address": "0x00000000000000000000000000000000000000aa",
+        "expected_worker_hash": "0x1234"
+      },
+      "error": "unsupported",
+      "message": "expected_worker_hash must be 0x and 64 hex digits"
+    },
+    {
+      "name": "an expected worker hash without 0x",
+      "init": {
+        "address": "0x00000000000000000000000000000000000000aa",
+        "expected_worker_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "error": "unsupported",
+      "message": "expected_worker_hash must be 0x and 64 hex digits"
+    },
+    {
+      "name": "a chain id and a worker hash",
+      "init": {
+        "address": "0x00000000000000000000000000000000000000aa",
+        "specifier_chain_id": 11155111,
+        "expected_worker_hash": "0xabababababababababababababababababababababababababababababababab"
+      }
+    }
   ]
 }
