@@ -897,7 +897,8 @@ struct Run {
 
 impl Run {
     fn drop_entry(&mut self, entry: u32) {
-        debug_assert!(entry_used(entry) <= self.bits, "a code takes held bits");
+        #[cfg(feature = "fuzz")]
+        assert!(entry_used(entry) <= self.bits, "a code takes held bits");
         self.hold = self.hold.wrapping_shr(entry);
         self.bits -= entry_used(entry);
     }

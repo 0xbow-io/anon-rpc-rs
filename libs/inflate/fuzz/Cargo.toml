@@ -13,7 +13,7 @@ cargo-fuzz = true
 path = "src/lib.rs"
 
 [dependencies]
-inflate-decoder = { path = "..", features = ["checksums"] }
+inflate-decoder = { path = "..", features = ["checksums", "fuzz"] }
 # The oracle: zlib-rs, a port of zlib's inflate with its checks and messages, through flate2.
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 

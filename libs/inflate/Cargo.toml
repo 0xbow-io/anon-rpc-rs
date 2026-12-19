@@ -26,6 +26,8 @@ default = ["std"]
 std = []
 # Exposes the checksums, with and without the CPU kernels, to the fuzz targets.
 checksums = []
+# Turns on the per-code assertion in the fast loop, too costly for release builds.
+fuzz = []
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
