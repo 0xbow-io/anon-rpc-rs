@@ -38,6 +38,7 @@ pub mod cert;
 pub mod channel;
 pub mod circuit;
 pub mod crypt;
+pub mod dirclient;
 pub mod handshake;
 pub mod link;
 pub mod relay;
