@@ -879,6 +879,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-tor-wasm"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor",
+ "provisional-json",
+ "provisional-wasm-abi",
+ "zstd-decoder",
+]
+
+[[package]]
 name = "anon-rpc-wire"
 version = "0.4.0-beta.3"
 dependencies = [
@@ -4889,6 +4899,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-json"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "provisional-ml-kem"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -4916,6 +4936,13 @@ dependencies = [
  "ct-wipe",
  "provisional-pbkdf2",
  "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-wasm-abi"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
 ]
 
 [[package]]
