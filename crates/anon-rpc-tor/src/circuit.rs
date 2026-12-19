@@ -167,7 +167,7 @@ impl Circuit {
         let (pending, handshake_type) = start(key, message, rng, &mut onionskin)?;
         let handshake_type =
             handshake_type.ok_or(CircuitError::UnexpectedCell(Command::CreateFast as u8))?;
-        let data = relay::extend2(specifiers, handshake_type, &onionskin);
+        let data = relay::extend2(specifiers, handshake_type, &onionskin)?;
         let last = self.crypt.hops() - 1;
         self.send_on(
             Command::RelayEarly,

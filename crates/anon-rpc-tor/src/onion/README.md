@@ -74,6 +74,11 @@ circuit state machine that drives these pieces lives elsewhere.
   expiries, inclusive.
 - Client authorization is never configured, so a descriptor that requires
   it fails with `OnionServiceMissingClientAuth`.
+- `intro_target` keeps every link specifier of an introduction point in
+  the descriptor's order, an unknown type as
+  `LinkSpecifier::Unrecognized` with its bytes, so the EXTEND2 to it
+  carries them as the descriptor gave them, as Arti's does. The `relay`
+  fuzz target compares the EXTEND2 bytes with Arti's.
 - INTRODUCE1 carries no extensions and is padded to Arti's target length,
   as Arti sends it with `negotiate-extensions` off. Proof-of-work
   parameters are parsed as Arti's stub parses them without `hs-pow-full`.
@@ -98,6 +103,3 @@ circuit state machine that drives these pieces lives elsewhere.
 - `intro_target` can't check the introduction point's identities against
   the network directory, which Arti does to detect impossible identity
   pairs. The caller holds the directory.
-- `circuit.rs` extends only to link specifier types it knows, so an
-  unknown link specifier type in a descriptor is dropped instead of being
-  sent on verbatim.

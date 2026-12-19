@@ -33,6 +33,7 @@ const _: () = assert!(INTRODUCE1_TARGET_LEN <= RELAY_DATA_MAX);
 pub enum RendError {
     Malformed,
     TooManyLinkSpecifiers,
+    LinkSpecifierTooLong,
     MissingEd25519Id,
     DuplicateEd25519Id,
     MissingRsaId,
@@ -81,6 +82,7 @@ fn link_specifier_order(specifier: &LinkSpecifier) -> u8 {
         LinkSpecifier::RsaId(_) => 1,
         LinkSpecifier::Ed25519Id(_) => 2,
         LinkSpecifier::Ipv6(..) => 3,
+        LinkSpecifier::Unrecognized(..) => 4,
     }
 }
 
@@ -90,6 +92,7 @@ fn write_link_specifier(specifier: &LinkSpecifier, out: &mut Vec<u8>) {
         LinkSpecifier::Ipv6(address, port) => (IPV6, address, Some(*port)),
         LinkSpecifier::RsaId(id) => (RSA_ID, id, None),
         LinkSpecifier::Ed25519Id(id) => (ED25519_ID, id, None),
+        LinkSpecifier::Unrecognized(kind, body) => (*kind, body, None),
     };
     let port = port.map(u16::to_be_bytes);
     let body_len = address.len() + port.map_or(0, |port| port.len());
@@ -113,6 +116,13 @@ pub fn introduce1_plaintext(
     let mut ordered: [Option<&LinkSpecifier>; LINK_SPECIFIERS_MAX] = [None; LINK_SPECIFIERS_MAX];
     for (slot, specifier) in ordered.iter_mut().zip(rendezvous.link_specifiers) {
         *slot = Some(specifier);
+    }
+    if rendezvous
+        .link_specifiers
+        .iter()
+        .any(|specifier| matches!(specifier, LinkSpecifier::Unrecognized(_, body) if 2 + body.len() > LINK_SPECIFIER_LEN_MAX))
+    {
+        return Err(RendError::LinkSpecifierTooLong);
     }
     ordered.sort_by_key(|slot| slot.map_or(u8::MAX, link_specifier_order));
     out.extend_from_slice(cookie);
@@ -177,9 +187,7 @@ pub fn intro_target(link_specifiers: &[u8]) -> Result<IntroTarget, RendError> {
         let body = reader
             .take(usize::from(len))
             .map_err(|_| RendError::Malformed)?;
-        if let Some(specifier) = link_specifier(kind, body)? {
-            specifiers.push(specifier);
-        }
+        specifiers.push(link_specifier(kind, body)?);
     }
     if !reader.is_empty() {
         return Err(RendError::Malformed);
@@ -215,7 +223,7 @@ pub fn intro_target(link_specifiers: &[u8]) -> Result<IntroTarget, RendError> {
     })
 }
 
-fn link_specifier(kind: u8, body: &[u8]) -> Result<Option<LinkSpecifier>, RendError> {
+fn link_specifier(kind: u8, body: &[u8]) -> Result<LinkSpecifier, RendError> {
     let port = |bytes: &[u8]| -> Result<u16, RendError> {
         let pair: [u8; 2] = bytes.try_into().map_err(|_| RendError::Malformed)?;
         Ok(u16::from_be_bytes(pair))
@@ -223,18 +231,14 @@ fn link_specifier(kind: u8, body: &[u8]) -> Result<Option<LinkSpecifier>, RendEr
     Ok(match kind {
         IPV4 => {
             let (address, rest) = body.split_first_chunk::<4>().ok_or(RendError::Malformed)?;
-            Some(LinkSpecifier::Ipv4(*address, port(rest)?))
+            LinkSpecifier::Ipv4(*address, port(rest)?)
         }
         IPV6 => {
             let (address, rest) = body.split_first_chunk::<16>().ok_or(RendError::Malformed)?;
-            Some(LinkSpecifier::Ipv6(*address, port(rest)?))
+            LinkSpecifier::Ipv6(*address, port(rest)?)
         }
-        RSA_ID => Some(LinkSpecifier::RsaId(
-            body.try_into().map_err(|_| RendError::Malformed)?,
-        )),
-        ED25519_ID => Some(LinkSpecifier::Ed25519Id(
-            body.try_into().map_err(|_| RendError::Malformed)?,
-        )),
-        _ => None,
+        RSA_ID => LinkSpecifier::RsaId(body.try_into().map_err(|_| RendError::Malformed)?),
+        ED25519_ID => LinkSpecifier::Ed25519Id(body.try_into().map_err(|_| RendError::Malformed)?),
+        _ => LinkSpecifier::Unrecognized(kind, body.to_vec()),
     })
 }
