@@ -1,0 +1,490 @@
+# RFC 4055 and RFC 8017 algorithm identifier constraints: every key identifier against
+# every signature identifier, then RFC 8446's key OID per scheme (tlskey).
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=rsaEncryption sig-result=pss:sha256,sha256,32 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=rsaEncryption sig-result=pss:sha256,sha256,48 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=rsaEncryption sig-result=pss:sha256,sha256,20 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=rsaEncryption sig-result=pss:sha384,sha384,48 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=rsaEncryption sig-result=pss:sha256,sha512,32 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10 key-result=rsaEncryption sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:null key-result=rsaEncryption sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=rsaEncryption sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.11:null key-result=rsaEncryption sig-result=pkcs1:sha256 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.11 key-result=rsaEncryption sig-result=pkcs1:sha256 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.11:other key-result=rsaEncryption sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.12:null key-result=rsaEncryption sig-result=pkcs1:sha384 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.13 key-result=rsaEncryption sig-result=pkcs1:sha512 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.14 key-result=rsaEncryption sig-result=pkcs1:sha224 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.5:null key-result=rsaEncryption sig-result=pkcs1:sha1 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.5 key-result=rsaEncryption sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.15:null key-result=rsaEncryption sig-result=pkcs1:sha512-224 use=ok
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.16 key-result=rsaEncryption sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.113549.1.1.4:null key-result=rsaEncryption sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.1:null sig-alg=1.2.840.10045.4.3.2 key-result=rsaEncryption sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:null key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.11:null key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.11 key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.11:other key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.12:null key-result=error:parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.13 key-result=error:parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.14 key-result=error:parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.5:null key-result=error:parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.5 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.15:null key-result=error:parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.16 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.113549.1.1.4:null key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.1 sig-alg=1.2.840.10045.4.3.2 key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:null key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.11:null key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.11 key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.11:other key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.12:null key-result=error:parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.13 key-result=error:parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.14 key-result=error:parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.5:null key-result=error:parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.5 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.15:null key-result=error:parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.16 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.113549.1.1.4:null key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.1:other sig-alg=1.2.840.10045.4.3.2 key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss sig-result=pss:sha256,sha256,32 use=ok
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss sig-result=pss:sha256,sha256,48 use=ok
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss sig-result=pss:sha256,sha256,20 use=ok
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss sig-result=pss:sha384,sha384,48 use=ok
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss sig-result=pss:sha256,sha512,32 use=ok
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10 key-result=pss sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:null key-result=pss sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.11:null key-result=pss sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.11 key-result=pss sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.11:other key-result=pss sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.12:null key-result=pss sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.13 key-result=pss sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.14 key-result=pss sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.5:null key-result=pss sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.5 key-result=pss sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.15:null key-result=pss sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.16 key-result=pss sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.113549.1.1.4:null key-result=pss sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10 sig-alg=1.2.840.10045.4.3.2 key-result=pss sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:null key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.11:null key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.11 key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.11:other key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.12:null key-result=error:parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.13 key-result=error:parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.14 key-result=error:parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.5:null key-result=error:parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.5 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.15:null key-result=error:parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.16 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.113549.1.1.4:null key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:null sig-alg=1.2.840.10045.4.3.2 key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:null key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.11:null key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.11 key-result=error:parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.11:other key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.12:null key-result=error:parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.13 key-result=error:parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.14 key-result=error:parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.5:null key-result=error:parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.5 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.15:null key-result=error:parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.16 key-result=error:parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.113549.1.1.4:null key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:other sig-alg=1.2.840.10045.4.3.2 key-result=error:parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,32 use=ok
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,48 use=ok
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,20 use=salt-shorter
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha384,sha384,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha512,32 use=mgf-hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss:sha256,sha256,32 sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=pss:sha256,sha256,32 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=pss:sha256,sha256,32 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,32 use=ok
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,48 use=ok
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha256,20 use=salt-shorter
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha384,sha384,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss:sha256,sha256,32 sig-result=pss:sha256,sha512,32 use=mgf-hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:null key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss:sha256,sha256,32 sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.11:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.11 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.11:other key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.12:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.13 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.14 key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.5:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.5 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.15:null key-result=pss:sha256,sha256,32 sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.16 key-result=pss:sha256,sha256,32 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.113549.1.1.4:null key-result=pss:sha256,sha256,32 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;1} sig-alg=1.2.840.10045.4.3.2 key-result=pss:sha256,sha256,32 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss:sha1,sha1,20 sig-result=pss:sha256,sha256,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss:sha1,sha1,20 sig-result=pss:sha256,sha256,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss:sha1,sha1,20 sig-result=pss:sha256,sha256,20 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss:sha1,sha1,20 sig-result=pss:sha384,sha384,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss:sha1,sha1,20 sig-result=pss:sha256,sha512,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10 key-result=pss:sha1,sha1,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:null key-result=pss:sha1,sha1,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss:sha1,sha1,20 sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.11:null key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.11 key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.11:other key-result=pss:sha1,sha1,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.12:null key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.13 key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.14 key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.5:null key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.5 key-result=pss:sha1,sha1,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.15:null key-result=pss:sha1,sha1,20 sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.16 key-result=pss:sha1,sha1,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.113549.1.1.4:null key-result=pss:sha1,sha1,20 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{-;-;-;-} sig-alg=1.2.840.10045.4.3.2 key-result=pss:sha1,sha1,20 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss:sha384,sha384,20 sig-result=pss:sha256,sha256,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss:sha384,sha384,20 sig-result=pss:sha256,sha256,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss:sha384,sha384,20 sig-result=pss:sha256,sha256,20 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss:sha384,sha384,20 sig-result=pss:sha384,sha384,48 use=ok
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss:sha384,sha384,20 sig-result=pss:sha256,sha512,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10 key-result=pss:sha384,sha384,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:null key-result=pss:sha384,sha384,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss:sha384,sha384,20 sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.11:null key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.11 key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.11:other key-result=pss:sha384,sha384,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.12:null key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.13 key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.14 key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.5:null key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.5 key-result=pss:sha384,sha384,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.15:null key-result=pss:sha384,sha384,20 sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.16 key-result=pss:sha384,sha384,20 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.113549.1.1.4:null key-result=pss:sha384,sha384,20 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;-;-} sig-alg=1.2.840.10045.4.3.2 key-result=pss:sha384,sha384,20 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=pss:sha512,sha256,0 sig-result=pss:sha256,sha256,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=pss:sha512,sha256,0 sig-result=pss:sha256,sha256,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=pss:sha512,sha256,0 sig-result=pss:sha256,sha256,20 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=pss:sha512,sha256,0 sig-result=pss:sha384,sha384,48 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=pss:sha512,sha256,0 sig-result=pss:sha256,sha512,32 use=hash-differs
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10 key-result=pss:sha512,sha256,0 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:null key-result=pss:sha512,sha256,0 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=pss:sha512,sha256,0 sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.11:null key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.11 key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha256 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.11:other key-result=pss:sha512,sha256,0 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.12:null key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha384 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.13 key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha512 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.14 key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.5:null key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha1 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.5 key-result=pss:sha512,sha256,0 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.15:null key-result=pss:sha512,sha256,0 sig-result=pkcs1:sha512-224 use=pss-key-only
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.16 key-result=pss:sha512,sha256,0 sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.113549.1.1.4:null key-result=pss:sha512,sha256,0 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;0;-} sig-alg=1.2.840.10045.4.3.2 key-result=pss:sha512,sha256,0 sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:trailer-field sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:trailer-field sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:null key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:trailer-field sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.11:null key-result=error:trailer-field sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.11 key-result=error:trailer-field sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.11:other key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.12:null key-result=error:trailer-field sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.13 key-result=error:trailer-field sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.14 key-result=error:trailer-field sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.5:null key-result=error:trailer-field sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.5 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.15:null key-result=error:trailer-field sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.16 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.113549.1.1.4:null key-result=error:trailer-field sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} sig-alg=1.2.840.10045.4.3.2 key-result=error:trailer-field sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:trailer-field sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:trailer-field sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:trailer-field sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:null key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:trailer-field sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.11:null key-result=error:trailer-field sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.11 key-result=error:trailer-field sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.11:other key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.12:null key-result=error:trailer-field sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.13 key-result=error:trailer-field sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.14 key-result=error:trailer-field sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.5:null key-result=error:trailer-field sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.5 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.15:null key-result=error:trailer-field sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.16 key-result=error:trailer-field sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.113549.1.1.4:null key-result=error:trailer-field sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;0} sig-alg=1.2.840.10045.4.3.2 key-result=error:trailer-field sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:hash-unknown sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:hash-unknown sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:hash-unknown sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:hash-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:hash-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:hash-unknown sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:hash-unknown sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:hash-unknown sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:hash-unknown sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:hash-unknown sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:hash-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{1.2.840.113549.2.5;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:hash-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:hash-parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:hash-parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:hash-parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:hash-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:hash-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:hash-parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:hash-parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:hash-parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:hash-parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:hash-parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:hash-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:other;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:hash-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:hash-unknown sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:hash-unknown sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:hash-unknown sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:hash-unknown sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:hash-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:hash-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:hash-unknown sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:hash-unknown sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:hash-unknown sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:hash-unknown sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:hash-unknown sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:hash-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:hash-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/1.2.840.113549.2.5;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:hash-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:hash-parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:hash-parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:hash-parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:hash-parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:hash-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:hash-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:hash-parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:hash-parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:hash-parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:hash-parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:hash-parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:hash-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:hash-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:other;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:hash-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:mgf-unknown sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:mgf-unknown sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:mgf-unknown sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:mgf-unknown sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:mgf-unknown sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:mgf-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:mgf-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:mgf-unknown sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:mgf-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:mgf-unknown sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:mgf-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:mgf-unknown sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:mgf-unknown sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:mgf-unknown sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:mgf-unknown sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:mgf-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:mgf-unknown sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:mgf-unknown sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:mgf-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.9/2.16.840.1.101.3.4.2.1;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:mgf-unknown sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:mgf-parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:mgf-parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:mgf-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:mgf-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:mgf-parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:mgf-parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:mgf-parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:mgf-parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:mgf-parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:mgf-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/-;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:mgf-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:mgf-parameters sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:mgf-parameters sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:mgf-parameters sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:mgf-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:mgf-parameters sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:mgf-parameters sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:mgf-parameters sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:mgf-parameters sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:mgf-parameters sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:mgf-parameters sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:mgf-parameters sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:mgf-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/other;32;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:mgf-parameters sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:salt-negative sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:salt-negative sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:salt-negative sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:salt-negative sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:salt-negative sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10 key-result=error:salt-negative sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:null key-result=error:salt-negative sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:salt-negative sig-result=error:trailer-field use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.11:null key-result=error:salt-negative sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.11 key-result=error:salt-negative sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.11:other key-result=error:salt-negative sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.12:null key-result=error:salt-negative sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.13 key-result=error:salt-negative sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.14 key-result=error:salt-negative sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.5:null key-result=error:salt-negative sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.5 key-result=error:salt-negative sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.15:null key-result=error:salt-negative sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.16 key-result=error:salt-negative sig-result=error:parameters use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.113549.1.1.4:null key-result=error:salt-negative sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;-1;-} sig-alg=1.2.840.10045.4.3.2 key-result=error:salt-negative sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1:null;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1:null;32;-} key-result=error:unknown-algorithm sig-result=pss:sha256,sha256,32 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;48;-} key-result=error:unknown-algorithm sig-result=pss:sha256,sha256,48 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} key-result=error:unknown-algorithm sig-result=pss:sha256,sha256,20 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} key-result=error:unknown-algorithm sig-result=pss:sha384,sha384,48 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} key-result=error:unknown-algorithm sig-result=pss:sha256,sha512,32 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10 key-result=error:unknown-algorithm sig-result=error:parameters use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:null key-result=error:unknown-algorithm sig-result=error:parameters use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;2} key-result=error:unknown-algorithm sig-result=error:trailer-field use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.11:null key-result=error:unknown-algorithm sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.11 key-result=error:unknown-algorithm sig-result=pkcs1:sha256 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.11:other key-result=error:unknown-algorithm sig-result=error:parameters use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.12:null key-result=error:unknown-algorithm sig-result=pkcs1:sha384 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.13 key-result=error:unknown-algorithm sig-result=pkcs1:sha512 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.14 key-result=error:unknown-algorithm sig-result=pkcs1:sha224 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.5:null key-result=error:unknown-algorithm sig-result=pkcs1:sha1 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.5 key-result=error:unknown-algorithm sig-result=error:parameters use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.15:null key-result=error:unknown-algorithm sig-result=pkcs1:sha512-224 use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.16 key-result=error:unknown-algorithm sig-result=error:parameters use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.113549.1.1.4:null key-result=error:unknown-algorithm sig-result=error:unknown-algorithm use=-
+x509 key=1.2.840.10045.2.1:other sig-alg=1.2.840.10045.4.3.2 key-result=error:unknown-algorithm sig-result=error:unknown-algorithm use=-
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.1:null allowed=1
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.1:null allowed=1
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.1:null allowed=1
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.1:null allowed=0
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.1:null allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.1:null allowed=0
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10 allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10 allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10 allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10 allowed=1
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10 allowed=1
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10 allowed=1
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=1
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;32;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=1
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.2;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.2;48;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.3;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;64;-} allowed=1
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=1
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;20;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.1;33;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0
+tlskey scheme=rsa_pss_rsae_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha256 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha384 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0
+tlskey scheme=rsa_pss_pss_sha512 key=1.2.840.113549.1.1.10:pss{2.16.840.1.101.3.4.2.1;1.2.840.113549.1.1.8/2.16.840.1.101.3.4.2.3;32;-} allowed=0

@@ -1,0 +1,59 @@
+[package]
+name = "ml-dsa-verify-fuzz"
+version = "0.0.0"
+description = "A libFuzzer target comparing ml-dsa-verify with RustCrypto's ml-dsa, libcrux-ml-dsa and fips204."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+# The comparisons with the oracles. The test-tier replay builds without them and checks the
+# committed digests of the first-party verdicts alone; the release replay and the fuzz runs keep
+# them. RustCrypto's ml-dsa stays: it makes the keys and signs every input.
+[features]
+default = ["oracle"]
+oracle = ["dep:libcrux-ml-dsa", "dep:fips204"]
+
+[dependencies]
+ml-dsa-verify = { path = "../crates/ml-dsa-verify", features = ["kat"] }
+libfuzzer-sys = "0.4"
+# The oracles. RustCrypto's ml-dsa also generates the keys and signs every input.
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+libcrux-ml-dsa = { version = "=0.0.12", features = ["acvp"], optional = true }
+fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"], optional = true }
+# ml-dsa's array type, for its 64-byte message representative.
+hybrid-array = "0.4"
+# The pre-hashes of HashML-DSA, from implementations other than ml-dsa-verify's.
+sha2 = "0.11"
+sha3 = "0.11"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

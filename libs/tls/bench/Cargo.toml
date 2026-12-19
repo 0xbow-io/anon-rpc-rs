@@ -1,0 +1,47 @@
+[package]
+name = "tls-client-bench"
+version = "0.0.0"
+description = "Counts the instructions, cycles and heap of tls-client's handshakes and records against the rustls client on the same provider."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../ct/crates/hex" }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+tls-client = { path = "../crates/tls-client" }
+tls-client-aws-lc = { path = "../crates/tls-client-aws-lc" }
+tls-testkit = { path = "../crates/tls-testkit" }
+x509-verify = { path = "../../x509/crates/x509-verify" }
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = "line-tables-only"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

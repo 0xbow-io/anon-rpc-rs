@@ -1,0 +1,165 @@
+/-
+The axiom audit. `#audit_axioms` walks every declaration of every `TlsClient` module, the generated
+`Types` and `Funs` included, collects the axioms each depends on transitively, and fails the
+compile when any is not one of Lean's three standard axioms. The `#print axioms` lines below are
+the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom is
+a visible change.
+-/
+import TlsClient.Funs
+import TlsClient.Proofs.Schedule
+import TlsClient.Proofs.Record
+import TlsClient.Proofs.Codec
+import TlsClient.Proofs.Machine
+import TlsClient.Proofs.Hello
+import TlsClient.Proofs.Protect
+import TlsClient.Proofs.Agree
+import TlsClient.Proofs.Steps
+import TlsClient.Proofs.Client
+import TlsClient.Proofs.Authentication
+import TlsClient.Proofs.Cache
+
+open Lean Elab Command
+
+/-- The axioms a proof here may rest on: Lean's standard three. -/
+private def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+elab "#audit_axioms" : command => do
+  let env ← getEnv
+  let mut audited : Nat := 0
+  let mut offending : Array (Name × Name) := #[]
+  for h : index in [0:env.header.moduleNames.size] do
+    let moduleName := env.header.moduleNames[index]
+    unless (`TlsClient).isPrefixOf moduleName do
+      continue
+    for constant in env.header.moduleData[index]!.constNames do
+      audited := audited + 1
+      for axiomName in ← liftCoreM (collectAxioms constant) do
+        unless allowedAxioms.contains axiomName do
+          offending := offending.push (constant, axiomName)
+  if audited == 0 then
+    throwError "axiom-audit: no TlsClient declaration found"
+  unless offending.isEmpty do
+    throwError "axiom-audit: declarations depend on axioms beyond the standard three: {offending}"
+  logInfo m!"axiom-audit: {audited} declarations, none beyond propext, Classical.choice, Quot.sound"
+
+#audit_axioms
+
+#print axioms TlsClient.LabelP.hkdf_label_spec
+#print axioms TlsClient.HkdfP.expand_spec
+#print axioms TlsClient.ScheduleP.extract_spec
+#print axioms TlsClient.ScheduleP.expand_label_spec
+#print axioms TlsClient.ScheduleP.expand_label_secret_spec
+#print axioms TlsClient.ScheduleP.derive_secret_from_hash_spec
+#print axioms TlsClient.ScheduleP.empty_hash_spec
+#print axioms TlsClient.ScheduleP.derived_secret_spec
+#print axioms TlsClient.ScheduleP.early_secret_spec
+#print axioms TlsClient.ScheduleP.handshake_secret_spec
+#print axioms TlsClient.ScheduleP.master_secret_spec
+#print axioms TlsClient.ScheduleP.next_application_traffic_secret_spec
+#print axioms TlsClient.ScheduleP.finished_key_spec
+#print axioms TlsClient.ScheduleP.verify_data_from_hash_spec
+#print axioms TlsClient.ScheduleP.traffic_keys_spec
+#print axioms TlsClient.ScheduleP.exporter_spec
+#print axioms TlsClient.ScheduleP.ct_equal_spec
+#print axioms TlsClient.RecordP.from_code_spec
+#print axioms TlsClient.RecordP.check_plaintext_record_spec
+#print axioms TlsClient.RecordP.parse_inner_plaintext_spec
+#print axioms TlsClient.RecordP.nonce_spec
+#print axioms TlsClient.RecordP.header_bytes_spec
+#print axioms TlsClient.RecordP.next_nonce_spec
+#print axioms TlsClient.CodecP.take_spec
+#print axioms TlsClient.CodecP.uint_spec
+#print axioms TlsClient.CodecP.u8_spec
+#print axioms TlsClient.CodecP.u16_spec
+#print axioms TlsClient.CodecP.vector_spec
+#print axioms TlsClient.CodecP.finish_spec
+#print axioms TlsClient.CodecP.bytes_spec
+#print axioms TlsClient.CodecP.w_u8_spec
+#print axioms TlsClient.CodecP.w_u16_spec
+#print axioms TlsClient.CodecP.w_uint_spec
+#print axioms TlsClient.CodecP.w_vector_spec
+#print axioms TlsClient.MachineP.next_spec
+#print axioms TlsClient.MachineP.is_hrr_spec
+#print axioms TlsClient.MachineP.received_spec
+#print axioms TlsClient.CodecP.many_loop
+#print axioms TlsClient.MessageP.allowed_in_spec
+#print axioms TlsClient.MessageP.check_extension_data_spec
+#print axioms TlsClient.MessageP.find_spec
+#print axioms TlsClient.MessageP.decode_extension_spec
+#print axioms TlsClient.MessageP.decode_extensions_spec
+#print axioms TlsClient.MessageP.decode_server_hello_spec
+#print axioms TlsClient.MessageP.decode_encrypted_extensions_spec
+#print axioms TlsClient.MessageP.decode_certificate_request_spec
+#print axioms TlsClient.MessageP.decode_certificate_spec
+#print axioms TlsClient.MessageP.decode_certificate_verify_spec
+#print axioms TlsClient.MessageP.decode_finished_spec
+#print axioms TlsClient.MessageP.decode_key_update_spec
+#print axioms TlsClient.ChecksP.check_server_hello_common_spec
+#print axioms TlsClient.ChecksP.check_hello_retry_request_spec
+#print axioms TlsClient.ChecksP.check_server_hello_spec
+#print axioms TlsClient.ChecksP.check_encrypted_extensions_spec
+#print axioms TlsClient.EncodeP.encode_client_hello_ok
+#print axioms TlsClient.EncodeP.offered_spec
+#print axioms TlsClient.EncodeP.room_spec
+#print axioms TlsClient.EncodeP.room_enough
+#print axioms TlsClient.ProtectP.open_spec
+#print axioms TlsClient.ProtectP.seal_spec
+#print axioms TlsClient.AgreeP.agree_spec
+#print axioms TlsClient.SessionP.update_spec
+#print axioms TlsClient.SessionP.current_spec
+#print axioms TlsClient.SessionP.encrypted_extensions_spec
+#print axioms TlsClient.SessionP.certificate_request_spec
+#print axioms TlsClient.SessionP.certificate_spec
+#print axioms TlsClient.SessionP.certificate_verify_spec
+#print axioms TlsClient.SessionP.plaintext_record_spec
+#print axioms TlsClient.SessionP.seal_io_spec
+#print axioms TlsClient.SessionP.send_handshake_spec
+#print axioms TlsClient.SessionP.protection_spec
+#print axioms TlsClient.SessionP.application_secrets_spec
+#print axioms TlsClient.SessionP.finished_spec
+#print axioms TlsClient.SessionP.server_hello_plain_spec
+#print axioms TlsClient.EncodeP.hello_fwd
+#print axioms TlsClient.EncodeP.client_hello_back
+#print axioms TlsClient.SessionP.generate_shares_spec
+#print axioms TlsClient.SessionP.copy_publics_spec
+#print axioms TlsClient.SessionP.encode_hello_spec
+#print axioms TlsClient.SessionP.hello_retry_request_spec
+#print axioms TlsClient.SessionP.step_refuses
+#print axioms TlsClient.SessionP.step_state
+#print axioms TlsClient.SessionP.handle_spec
+#print axioms TlsClient.SessionP.state_start_spec
+#print axioms TlsClient.SessionP.message_len_spec
+#print axioms TlsClient.SessionP.send_alert_spec
+#print axioms TlsClient.SessionP.post_handshake_spec
+#print axioms TlsClient.SessionP.message_spec
+#print axioms TlsClient.SessionP.messages_spec
+#print axioms TlsClient.SessionP.record_spec
+#print axioms TlsClient.SessionP.input_spec
+#print axioms TlsClient.SessionP.write_spec
+#print axioms TlsClient.SessionP.read_spec
+#print axioms TlsClient.SessionP.close_spec
+#print axioms TlsClient.SessionP.consume_output_spec
+#print axioms TlsClient.SessionP.run_authentic
+#print axioms TlsClient.SessionP.run_received
+#print axioms TlsClient.SessionP.new_spec
+#print axioms TlsClient.SessionP.client_input_spec
+#print axioms TlsClient.SessionP.client_write_spec
+#print axioms TlsClient.SessionP.client_read_spec
+#print axioms TlsClient.SessionP.client_close_spec
+#print axioms TlsClient.SessionP.client_consume_spec
+#print axioms TlsClient.SessionP.failed_spec
+#print axioms TlsClient.SessionP.unconnected_spec
+#print axioms TlsClient.SessionP.export_spec
+#print axioms TlsClient.SessionP.connected_iff
+#print axioms TlsClient.SessionP.connected_spec
+#print axioms TlsClient.TrustP.verifyServer_filter
+#print axioms TlsClient.TrustP.roots_built
+#print axioms TlsClient.TrustP.roots_law
+#print axioms TlsClient.TrustP.web_pki_law
+#print axioms TlsClient.TrustP.either_law
+#print axioms TlsClient.TrustP.arc_law
+#print axioms TlsClient.TrustP.auth_law
+#print axioms TlsClient.CacheP.default_spec
+#print axioms TlsClient.CacheP.get_spec
+#print axioms TlsClient.CacheP.put_refused
+#print axioms TlsClient.CacheP.put_spec

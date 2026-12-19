@@ -1,0 +1,216 @@
+# tls
+
+A TLS 1.3 client (RFC 9846) in the `no_std` crate `tls-client`, which needs `alloc` and leaves I/O to the caller: the caller moves bytes between the client and a transport. It offers:
+
+- The hybrid key shares of RFC 10024, SecP384r1MLKEM1024 first and X25519MLKEM768 second, then P-384 and X25519, with SecP256r1MLKEM768 and P-256 available. `Config::key_shares` names the groups the first ClientHello shares, at most `group::MAX_KEY_SHARES`. With `NamedGroup::DEFAULT_SHARES` it shares SecP384r1MLKEM1024, X25519MLKEM768 and X25519 in a ClientHello of about 3.1 KB, so a server that takes any of them answers without a HelloRetryRequest. A HelloRetryRequest moves the client to the server's choice. `cache::FixedGroupCache` keeps the group each endpoint chose, and the next connection shares that group alone.
+- TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 by default, and TLS_AES_256_GCM_SHA384.
+- Certificates through `x509-verify`: Ed25519, ECDSA on P-256 and P-384, RSA-PSS, ML-DSA and Merkle Tree Certificates, with ML-DSA in CertificateVerify (draft-ietf-tls-mldsa-06).
+- ALPN (RFC 7301), KeyUpdate in both directions, and the exporter (RFC 9846 section 7.5).
+
+Each handshake state of RFC 9846 appendix A.1 is its own type, and a state's method consumes it and returns the next, so a message out of order has no method to call. The `machine` module gives appendix A.1's transitions as one function, `machine::next`, and the handshake asserts each transition it takes against it. The primitives sit behind the `Provider` trait: hashing, HMAC, the AEAD, ECDH, ML-KEM, randomness and signature verification. The `tls-client-aws-lc` crate fills it with aws-lc-rs, the primitives of rustls's default crypto provider. The `tls-client-floor` crate fills it with the first-party libraries: SHA-2 and HMAC from sha2-hmac, AES-GCM from aes-gcm, ChaCha20-Poly1305 from chacha20-poly1305, X25519 from x25519, ML-KEM from xwing-mlkem, P-256 and P-384 from ecc-p256 and ecc-p384, and signature verification from ed25519, ecc-p256, ecc-p384, rsa-verify and ml-dsa-verify. It is `no_std` and draws its randomness from a function the caller passes to `Floor::new`. HKDF and the key schedule are the crate's own, over the provider's HMAC, and follow the Lean specification under `lean/` (`Tls.Spec`).
+
+```rust
+use tls_client::verify::WebPkiVerifier;
+use tls_client::{CipherSuite, Client, Config, NamedGroup, ServerName};
+use tls_client_aws_lc::AwsLc;
+use x509_verify::DateTime;
+use x509_verify::path::TrustAnchor;
+
+fn connect(anchors: &[TrustAnchor<'_>], now: DateTime) -> Result<(), tls_client::Error> {
+    let verifier = WebPkiVerifier { anchors };
+    let config = Config {
+        cipher_suites: &CipherSuite::DEFAULT,
+        groups: &NamedGroup::DEFAULT,
+        key_shares: &NamedGroup::DEFAULT_SHARES,
+        alpn: &[b"http/1.1"],
+        verifier: &verifier,
+        time: now,
+    };
+    let mut client = Client::new(&AwsLc, config, ServerName::Dns(b"example.com"), None)?;
+    // Send client.output() to the server, call client.consume_output(n) for what was sent, and
+    // pass what the server sends to client.input(). Once client.is_connected(), client.write()
+    // and client.read() carry application data.
+    client.close();
+    Ok(())
+}
+```
+
+Every refusal is an `Error` that carries the alert the client sends: `Error::Local` with the RFC's alert and the reason, `Error::Peer` for an alert the server sent, `Error::Certificate` with the refusal from `x509-verify`, and `Error::Bound` for one of the limits in the next section.
+
+A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` include its CA: build it with `MtcCa::from_certificate`, give it the subtree hashes it trusts, and wrap it in `TrustAnchor::from_mtc_ca`. `Roots`, the trust store a client consults before the system's trust, accepts only root certificates, so a client that takes its extra roots as DER certificates can't be configured to trust a Merkle Tree CA. `verify_server` builds paths only through the roots that a certificate of the chain names as its issuer, so the client decodes only those of a system's hundred or more, and the other roots can't change the answer.
+
+## Specifications
+
+Each module of `tls-client` names the parts of the specifications it implements. Section numbers without an RFC are RFC 9846's.
+
+| Module | Specification |
+|---|---|
+| `codec` | Section 3, the presentation language. |
+| `messages` | Sections 4 and 4.3 and appendix B.3; `server_name` from RFC 6066 section 3; ALPN's `protocol_name_list` from RFC 7301 section 3.1. |
+| `checks` | The checks on the server's first flight in sections 4.2.3, 4.2.4, 4.3, 4.3.1, 4.3.8 and 4.3.11, with the alert each names; ALPN's from RFC 7301 section 3.2. |
+| `group` | Key shares in sections 4.3.8, 4.3.8.2 and 7.4.2; the hybrid groups of RFC 10024 sections 4.1 to 4.3; ML-KEM's shared secret length from FIPS 203 section 8. |
+| `record` | The record layer of sections 5.1 to 5.4. |
+| `suite` | Appendix B.4; the AEADs of RFC 5116 sections 5.1 and 5.2 and RFC 8439 section 2.8. |
+| `transcript` | Section 4.1. |
+| `schedule` | Sections 7.1 to 7.3, 7.5 and 4.5.3, over HKDF (RFC 5869 sections 2.2 and 2.3). |
+| `verify` | CertificateVerify, section 4.5.2, and ML-DSA in it, draft-ietf-tls-mldsa-06. |
+| `handshake`, `machine` | Appendix A.1's client states, with section 6.2's `unexpected_message`. |
+| `connection` | Sections 4.7.1, 4.7.3, 5.1 and 5.5, and appendix E.4's compatibility records. |
+| `error` | Section 6 and appendix B.2. |
+| `roots` | RFC 5280 section 6.1's name chaining. |
+| `tls-client-floor` | X25519 (RFC 7748), ML-KEM (FIPS 203), P-256 and P-384 ECDH (SP 800-56A), ECDSA (FIPS 186-5), Ed25519 (RFC 8032), RSA (RFC 8017) and ML-DSA (FIPS 204). |
+
+Some choices follow from these texts:
+
+- A CertificateRequest's extension block can be empty. RFC 9846 section 1.2 corrects RFC 8446's lower bound of 2 to 0, so an empty block reaches the handshake's `missing_extension` check.
+- A hybrid group's share and shared secret put the ML-KEM part first for X25519MLKEM768, which RFC 10024 keeps "for historical reasons", and the ECDHE part first for SecP256r1MLKEM768 and SecP384r1MLKEM1024. The length of a hybrid share is the client's only check on its ML-KEM part (RFC 10024 section 4.2). An ECDHE part that fails section 4.3.8.2 or 7.4.2 is `illegal_parameter`, and any other decapsulation failure is `internal_error`.
+- CertificateVerify takes ECDSA only on its own curve, RSASSA-PSS only on an rsaEncryption key (the `rsa_pss_rsae` schemes), and each ML-DSA set only on its own key, and never RSASSA-PKCS1-v1_5. A scheme the client didn't offer, or one that doesn't fit the end entity's key, is `illegal_parameter`: section 4.5.2 sets no alert for it, and section 6's note does.
+
+## Limits
+
+The client refuses input past these bounds, each a named constant:
+
+| Constant | Value | Refusal |
+|---|---|---|
+| `record::MAX_PLAINTEXT` | 2^14 octets of content per record | `record_overflow` |
+| `record::MAX_CIPHERTEXT` | 2^14 + 256 octets of protected record | `record_overflow` |
+| `record::MAX_SEQUENCE` | 2^64 - 1, the last record under one key | `Bound::Sequence` |
+| `messages::MAX_HANDSHAKE_MESSAGE` | 65,535 octets of handshake message body | `Bound::HandshakeMessage` |
+| `messages::MAX_CERTIFICATES` | 17 certificates: the end entity and the 16 presented intermediates that `x509-verify` accepts | `Bound::Certificates` |
+| `messages::MAX_EXTENSIONS` | 32 extensions in one message | `Bound::Extensions` |
+| `MAX_CHANGE_CIPHER_SPEC` | 2 compatibility records, one after each `ClientHello` (appendix E.4) | `Bound::ChangeCipherSpec` |
+| `MAX_EMPTY_RECORDS` | 32 empty application data records in a row, which make no progress and could otherwise keep the client busy without end | `Bound::EmptyRecords` |
+| `MAX_POST_HANDSHAKE_PER_RECORD` | 64 handshake messages in one record | `Bound::PostHandshakeMessages` |
+| `MAX_KEY_UPDATES` | 2^48 - 1 KeyUpdates the client sends (section 4.7.3) | `Bound::KeyUpdates`, when the write key is due for another |
+| `schedule::MAX_HKDF_BLOCKS` | 255 HKDF-Expand blocks (RFC 5869 section 2.3) | an assertion: the schedule's lengths stay below it; the exporter's length comes from the caller and is refused instead |
+
+A second HelloRetryRequest is `unexpected_message` (section 4.2.4). A close_notify from the server after the handshake closes only its side: `Client::peer_closed` reports it, and the client can still write. During the handshake it fails the connection with `Error::Peer`. The client writes at most one record of 2^14 octets per `write` call and sends a KeyUpdate after `KEY_UPDATE_AFTER`, 2^24 records under one key. It answers a KeyUpdate with `update_requested` while it has one of its `MAX_KEY_UPDATES` left, and ignores the request after that, as section 4.7.3 advises. A write that finds the key due for an update with none left fails with `Bound::KeyUpdates` and sends `internal_error`, closing the connection as section 5.5 requires. The client doesn't count the server's KeyUpdates: section 4.7.3 has a receiver not enforce the sender's limit.
+
+## Tests
+
+The tests compare the client with RFC 8448's traces, with traces that rustls generated, and with a rustls server. The known answers run on the first-party provider in the root workspace's test build, `cargo test -p tls-client --locked --test kat`:
+
+- `crates/tls-client/tests/kat.rs` replays the five traces of RFC 8448, 187 steps in all: key pairs, HKDF-Extract and HKDF-Expand with each `HkdfLabel`, transcript hashes, traffic keys, and Finished and PSK binder values. The record layer must seal each record to the trace's octets and open it again.
+- The same test replays the 15 traces under `lean/vectors/generated`, which rustls 0.23.46 wrote with a key log: SecP384r1MLKEM1024, X25519MLKEM768 and SecP256r1MLKEM768 with each cipher suite and with a HelloRetryRequest, and the three classical groups. The client's key shares, key schedule and record layer must reach rustls's secrets and record octets. The 9 resumed traces then resume with the pre-shared key derived from each base trace's NewSessionTicket.
+- The refusal vectors under `lean/vectors/refusals` must draw the same alert from the client as from the Lean specification: 125 lines on decoding, record protection, key exchange, the exporter's lengths, ServerHello, HelloRetryRequest and EncryptedExtensions. The 303 lines about the server's side of the protocol and about decoding a NewSessionTicket, which the client ignores, don't apply to a client and are counted but skipped. So are the 9 lines on the client's limit of 2^48 - 1 KeyUpdates, which no test can reach: `TlsClient.Proofs.Post` and `TlsClient.Proofs.Public` prove the client's `post_handshake` and `refresh_write_key` equal to the specification's `postHandshake` and `updateClient` that these lines check, and `MAX_KEY_UPDATES` equal to its limit.
+
+The comparisons with third-party code live in the fuzz workspace, which has its own lock, so rustls and aws-lc-rs stay out of the root workspace's test build. The handshake tests run once on each provider. `cargo xtask libs tls oracles` runs them, and `cargo xtask release` runs that as the `libs-oracles` gate:
+
+- `fuzz/tests/kat.rs` runs the same known answers on the aws-lc-rs provider.
+- `fuzz/tests/interop.rs` runs handshakes in process against a rustls 0.23.46 server. With one key share, each of the six groups connects with and without a HelloRetryRequest, and again with the cached choice, which saves the retry. With the default key shares, a server that takes SecP384r1MLKEM1024, X25519MLKEM768 or X25519 connects without one. Each cipher suite echoes 40,000 octets on the four default groups. A chain connects for each of the seven key kinds: Ed25519, ECDSA P-256 and P-384, RSA-PSS, and ML-DSA-44, -65 and -87. A Merkle Tree Certificate with an ECDSA P-256 or ML-DSA-44 key connects when the client trusts the hash of its subtree and is refused with `bad_certificate` when it doesn't. Key updates run in both directions, and the client refuses an untrusted root with `unknown_ca` and a wrong name with `bad_certificate`.
+
+## Proofs
+
+The Lean package `crates/tls-client/lean` extracts the client, its trust store and its cache of groups with Charon and Aeneas, and proves them against the specifications `Tls.Spec` and `X509.Spec`. These theorems take laws for the provider's primitives. The package `crates/tls-client-floor/lean` extracts the first-party provider, proves those laws from the proofs of each primitive library, and states the result for the two crates together. The extracted code keeps to the shapes Charon and Aeneas translate. Loops carry their error out instead of returning from inside, and take their element as a type parameter instead of looping over a slice of borrows. Messages keep offsets instead of borrows read out of a borrowed array. Each `Connection` call takes the `Env` it reads instead of holding it, because Aeneas can't extract a mutable borrow of a value that holds borrows of borrows. Closures and `Drain` stay out. Each package's `check.sh` checks its proofs, and `cargo xtask test` runs them as the `tls-client-lean` and `tls-client-floor-lean` gates. The theorems use Lean's three standard axioms only.
+
+The main theorem is `TlsClientFloor.shipped`. It covers every client that `Client::new` and then any calls to `input`, `write`, `read` and `consume_output` return. When such a client reports that it's connected:
+
+- RFC 9846's client, given the same octets from the server, is connected too. Both use the same traffic secrets.
+- The server signed the transcript with the key of its certificate, and its Finished authenticates the whole handshake.
+- RFC 5280's path validation accepts the server's chain under the trust anchors of `Roots` for the server's name, or the second trust store accepts it.
+
+Until then, `read` returns no application data. The theorem assumes three things:
+
+- `EntropyLaw`: the entropy source returns and fills its buffer, and each ML-KEM seed it gives lets FIPS 203's SampleNTT finish within 280 iterations, where `ml-kem` stops. A uniform seed fails the second part with probability below 2^-256.5: its 25 SampleNTT runs, for the ML-KEM-768 and ML-KEM-1024 matrices, each fail with probability 2^-261.2 (`libs/xwing-mlkem/README.md`).
+- `RootsRep`: the `Roots` value stands for the listed anchors. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
+- `TrustLaw` for the second trust store of an `Either`. `Roots` meets it.
+
+These modules hold the proofs for each part of the client:
+
+| Module | What it proves |
+| --- | --- |
+| `TlsClient.Proofs.Schedule` | The key schedule, the traffic keys, the Finished key and the exporter are section 7's. |
+| `TlsClient.Proofs.Record`, `Protect` | The record layer follows sections 5.1 to 5.4, and each refusal sends the specification's alert. |
+| `TlsClient.Proofs.Codec`, `Messages`, `Encode` | Each message decodes and encodes as section 4 says, with the same refusals. |
+| `TlsClient.Proofs.Machine`, `Handle` | Each handshake message moves the client as appendix A.1 says. |
+| `TlsClient.Proofs.Authentic` | Every state the specification's client reaches has made the checks of the states before it. |
+| `TlsClient.Proofs.Trust`, `Authentication` | `Roots` and `Either` answer as path validation does, and CertificateVerify is checked with the key of the validated chain. |
+| `TlsClient.Proofs.Cache` | A lookup returns the last group stored for the server's name, until that entry's slot goes to another server. |
+
+## Differential fuzzing
+
+The fuzz target in `fuzz/` builds a server flight from RFC 9846 for each input, applies one of 58 changes to it, and gives the same flight to `tls-client` and to the rustls 0.23.46 client. Both clients must connect with the same group, cipher suite and protocol, or refuse at the same stage; the server decrypts each client's alert with the keys it derived. The changes cover the ServerHello, HelloRetryRequest, EncryptedExtensions, the certificate chain and its validity at the client's time, CertificateVerify, Finished, record framing, the compatibility `change_cipher_spec` up to and past `MAX_CHANGE_CIPHER_SPEC`, alerts, data after close_notify, and the post-handshake NewSessionTicket and KeyUpdate. For the changes RFC 9846 gives one answer to, `tls-client` must also give that answer whatever rustls does: a ServerHello whose `legacy_version` is 0x0301 connects, or fails on the transcript if the server hashed 0x0303; an expired or not yet valid certificate is `certificate_expired`; a HelloRetryRequest that shares its record with another message is `unexpected_message`, with no second ClientHello; a `user_canceled` warning is ignored and a following close_notify closes the server's side; data and octets after a close_notify are dropped; and one `change_cipher_spec` past `MAX_CHANGE_CIPHER_SPEC` is `unexpected_message`. On every changed CertificateVerify signature, a client whose verifier accepts every signature must connect where rustls refuses, which shows the target catches a client that skips the check.
+
+Seven classes of disagreement are expected, each from the RFC or from a limit of rustls:
+
+| Class | tls-client | rustls | Why |
+|---|---|---|---|
+| `AlertChoice` | refuses | refuses at the same stage, with another alert | Each client reports the first check its order of checks fails, and RFC 9846 fixes the alert for some checks only. |
+| `SessionIdEcho` | `illegal_parameter` | connects | Section 4.2.3: a client that receives a `legacy_session_id_echo` that differs from its session ID "MUST abort the handshake". rustls checks the echo in a HelloRetryRequest only. |
+| `OuterType` | `unexpected_message` | connects | Section 5.2 sets a protected record's outer type to application data. rustls builds the additional data with type 23 whatever the record says, so a protected record marked as handshake opens. |
+| `EmptyHandshake` | `unexpected_message` | connects | Section 5.1 forbids zero-length handshake fragments; rustls drops them. |
+| `FragmentBuffer` | connects | refuses | A flight in records of a few octets: rustls holds a message's records until the message is whole and refuses with "message buffer full" once they pass its buffer. `tls-client` opens each record as it arrives. |
+| `IgnoredTicket` | connects | `decode_error` | A NewSessionTicket with an empty ticket. Section 4.7.1: a client that doesn't support resumption "MUST silently ignore" a NewSessionTicket, so `tls-client` drops it unread. rustls resumes, so it decodes the ticket. |
+| `LegacyVersion` | connects | `protocol_version` | A ServerHello with `legacy_version` 0x0301 and `supported_versions` 0x0304. Section 4.3.1: a client that receives `supported_versions` "MUST ignore the ServerHello.legacy_version value". rustls reads `supported_versions` only when `legacy_version` is 0x0303. |
+
+Every call on `tls-client` is also checked as a step, from what the caller sees before it, what it returns, and what the caller sees after it:
+
+- At any time, the client holds no application data during the handshake. It reports an error only when it failed, and a group and a suite only while it's connected.
+- A step connects the client only through `input`, adds to the output without changing what is queued, and leaves a closed or failed client as it was.
+- Eventually, the flight of an unchanged server connects the client, and application data crosses both ways.
+- Finally, a closed client takes no input and sends nothing.
+
+Each step that passes is checked again with each of six planted faults that applies to it, such as a suite without a connection or lost output. The check must refuse every one.
+
+The replay runs the checked-in corpus and then 2,000 inputs from a seed, twice. Every change must be made, every class and every change of status reached, every fault planted and the canary fired. Its digest covers each client's decision, whether it connects and where it stops, so a change to either client fails the replay. Alerts are left out of the digest because the fixtures' keys and every signature are fresh in each process. An ECDSA signature's length varies, so a change at a fixed offset can land in another field and fail another check first. To replay the committed seeds, run:
+
+```sh
+cargo xtask libs tls replay
+```
+
+Over seeds 1 to 4 with 5,000 inputs each, every disagreement fell in one of the seven classes.
+
+Each input also runs `tls-client` on the first-party provider, and its verdict must equal the one on aws-lc-rs. The client's code is the same on both, so a difference is a primitive that refuses or accepts what the other doesn't.
+
+A second target, `provider`, compares the two providers primitive by primitive. Each input picks one operation and its operands:
+
+- The transcript hash and HMAC.
+- An AEAD seal, then an open of the ciphertext with one bit changed or none.
+- ECDH from given private keys, against a valid or changed peer share.
+- ML-KEM decapsulation of a valid or changed ciphertext.
+- Verification of a valid or changed signature under 12 of the 14 schemes in `x509-verify`. ECDSA with the other curve's hash is left out because aws-lc-rs can't sign it.
+
+Both results must be equal, and an unchanged signature or ciphertext must verify or open. The replay runs 50,000 inputs from each of two seeds; seeds 2 to 5 with 200,000 inputs each found no difference. Before that, the target found one: aws-lc-rs takes a P-256 or P-384 share in SEC 1's hybrid form, whose first octet is 0x06 or 0x07. RFC 9846 section 4.3.8.2 allows the uncompressed form only, so `tls-client-aws-lc` refuses any other.
+
+## Benchmarks
+
+The bench in `bench/` measures `tls-client` on each provider and the rustls 0.23.46 client on aws-lc-rs 1.19.0, against the same in-process rustls server with an ECDSA P-256 chain. A handshake case counts one full handshake on both sides, so the server's work is in every row. A record case sends or receives one 16 KiB record on an open connection, and a receive case includes the server's one allocation for the record it writes. The table gives the least of three repetitions on an Apple M5 Max, with `measure --reps 3`:
+
+| client | op | instructions/op | cycles/op | heap allocations/op | heap bytes/op | peak footprint bytes |
+|---|---|---:|---:|---:|---:|---:|
+| tls-client, aws-lc-rs | handshake-secp384r1mlkem1024 | 6,400,290 | 1,770,544 | 98 | 43,300 | 2,523,544 |
+| tls-client, first-party | handshake-secp384r1mlkem1024 | 11,355,840 | 3,426,762 | 94 | 53,905 | 2,556,312 |
+| rustls | handshake-secp384r1mlkem1024 | 6,412,115 | 1,824,300 | 170 | 67,675 | 2,769,304 |
+| tls-client, aws-lc-rs | handshake-x25519mlkem768 | 3,239,325 | 764,056 | 101 | 36,839 | 2,539,928 |
+| tls-client, first-party | handshake-x25519mlkem768 | 5,420,996 | 1,320,653 | 97 | 43,287 | 2,589,080 |
+| rustls | handshake-x25519mlkem768 | 3,236,044 | 791,242 | 177 | 59,636 | 2,720,152 |
+| tls-client, aws-lc-rs | handshake-secp384r1 | 5,881,441 | 1,632,380 | 93 | 21,228 | 2,539,928 |
+| tls-client, first-party | handshake-secp384r1 | 10,849,536 | 2,929,108 | 91 | 21,083 | 2,539,928 |
+| rustls | handshake-secp384r1 | 5,861,790 | 1,418,520 | 158 | 32,989 | 2,687,384 |
+| tls-client, aws-lc-rs | handshake-x25519 | 2,854,953 | 644,287 | 92 | 20,130 | 2,441,624 |
+| tls-client, first-party | handshake-x25519 | 5,050,338 | 1,195,959 | 90 | 20,073 | 2,441,624 |
+| rustls | handshake-x25519 | 2,837,325 | 682,226 | 157 | 31,747 | 2,572,696 |
+| tls-client, aws-lc-rs | send-aes128gcm | 40,664 | 7,088 | 0 | 0 | 1,933,720 |
+| tls-client, first-party | send-aes128gcm | 51,403 | 10,308 | 0 | 0 | 1,982,872 |
+| rustls | send-aes128gcm | 40,250 | 6,613 | 0 | 16,405 | 1,950,104 |
+| tls-client, aws-lc-rs | send-chacha20poly1305 | 119,766 | 33,445 | 0 | 0 | 1,917,336 |
+| tls-client, first-party | send-chacha20poly1305 | 157,823 | 62,514 | 0 | 0 | 1,966,488 |
+| rustls | send-chacha20poly1305 | 119,536 | 33,059 | 1 | 16,406 | 1,982,872 |
+| tls-client, aws-lc-rs | recv-aes128gcm | 83,010 | 15,116 | 1 | 16,406 | 1,999,256 |
+| tls-client, first-party | recv-aes128gcm | 94,166 | 18,242 | 1 | 16,406 | 1,999,256 |
+| rustls | recv-aes128gcm | 102,597 | 22,288 | 5 | 94,229 | 2,097,560 |
+| tls-client, aws-lc-rs | recv-chacha20poly1305 | 241,073 | 68,867 | 1 | 16,406 | 1,999,256 |
+| tls-client, first-party | recv-chacha20poly1305 | 279,813 | 97,599 | 1 | 16,406 | 2,015,640 |
+| rustls | recv-chacha20poly1305 | 260,974 | 74,983 | 6 | 94,229 | 2,097,560 |
+
+On aws-lc-rs, a handshake costs within 0.8% of rustls's instructions, with fewer allocations and fewer heap bytes, and the record path allocates nothing after the connection opens. On the first-party provider, a handshake takes 1.6 to 1.8 times rustls's instructions, server included. Sending a record takes 1.3 times, and receiving an AES-GCM record 8% fewer. The difference is in the primitives: the client's code is the same on both providers. The machine was under a load average of 44 to 68 during the run, so the cycle counts carry that noise; the instruction and heap counts don't depend on load.
+
+To build and run the bench, run:
+
+```sh
+cd libs/tls/bench && cargo build --release && ./target/release/measure --reps 3
+```
+
+## License
+
+MIT or Apache-2.0, at your option.

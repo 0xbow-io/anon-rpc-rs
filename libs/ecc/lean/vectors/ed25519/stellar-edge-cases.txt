@@ -1,0 +1,47 @@
+# Ed25519 edge cases for Stellar's verification rule against RFC 8032 §5.1.7.
+#
+# case <name> <public key> <message, "-" if empty> <signature> <RFC 8032 verdict> <Stellar verdict>
+#
+# Verdicts. "Stellar" is ed25519-dalek's `VerifyingKey::from_bytes` followed by `verify_strict`,
+# which stellar-core (src/rust/src/ed25519_verify.rs) and soroban-env-host 25.2.2
+# (src/crypto/mod.rs) both apply; ed25519-dalek 2.2.0 (curve25519-dalek 4.1.3) and 3.0.0
+# (curve25519-dalek 5.1.0) gave the same verdict on every case. "RFC 8032" is §5.1.7 with
+# §5.1.3's strict decoding, S < L and the cofactored equation, evaluated with curve25519-dalek
+# 4.1.3's group arithmetic. Each case was built to have the verdicts its comment states, and the
+# generator refused to write a case whose computed verdicts differed from the construction.
+#
+# Construction: a and r are fixed scalars, A = [a]B, R = [r]B, k = SHA-512(R || A || M) mod L, and
+# T is a point of order 8 (the torsion part [L]P of a decompressed point). The generator is the
+# curves-spec lane's scratch oracle (plans/first-party-floor-bench/curves-spec/oracle), not part of
+# the repository.
+#
+# an ed25519-dalek signature
+case valid 258126d0a8a3f66cad0f3e3fe204cbfa1ef8fbac65da2051c56eec0c5c4c321d 5374656c6c617220656467652063617365 27cab5dc14ec784c80673a78ef47f7882fd97769d2a5321930db5cb2e9685066f73bee9a06063cb96bfdf672bfa2d5d7ac2011b847ec906159e5de71ae2cfc01 accept accept
+# the same signature on another message
+case wrong-message 258126d0a8a3f66cad0f3e3fe204cbfa1ef8fbac65da2051c56eec0c5c4c321d 5274656c6c617220656467652063617365 27cab5dc14ec784c80673a78ef47f7882fd97769d2a5321930db5cb2e9685066f73bee9a06063cb96bfdf672bfa2d5d7ac2011b847ec906159e5de71ae2cfc01 reject reject
+# S + L, which RFC 8032 and Stellar both refuse as non-canonical
+case s-plus-l 258126d0a8a3f66cad0f3e3fe204cbfa1ef8fbac65da2051c56eec0c5c4c321d 5374656c6c617220656467652063617365 27cab5dc14ec784c80673a78ef47f7882fd97769d2a5321930db5cb2e9685066e40fe4f720694e11429aee159e9cb4ecac2011b847ec906159e5de71ae2cfc11 reject reject
+# R of order 8 and S = k a: the cofactored equation holds; Stellar refuses small-order R
+case r-small-order 3b1c95f073624d1671844a8e36cba9b928ec54086c80277140c098bae68cf8c4 5374656c6c617220656467652063617365 c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a09620d55f9daab0ca5b89674c196eacbbfe64ad17d649ff6c6db8a5df8e33c0a accept reject
+# A of order 8, R = [r]B, S = r: the cofactored equation holds; Stellar refuses small-order A
+case a-small-order c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c accept reject
+# A the identity (0, 1), R = [r]B, S = r
+case a-identity 0100000000000000000000000000000000000000000000000000000000000000 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c accept reject
+# A = [a]B + T, S = r + k a, k mod L not divisible by 8: only the cofactored equation holds
+case a-mixed-order 27dcdd723981c4a2f76c392b98f49037c1c8b2e8e7cd64323bc0c1aa00c6ff45 6d697865642d6f7264657220412030 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c1b3393e54150e8a585703ea977eb7f19eb2fbfef6e62a1e0373a43850da55770d accept reject
+# A = [a]B + T, S = r + k a, k mod L divisible by 8: both equations hold
+case a-mixed-order-k-0-mod-8 27dcdd723981c4a2f76c392b98f49037c1c8b2e8e7cd64323bc0c1aa00c6ff45 6d697865642d6f726465722041203134 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c1a8e7fba0cf608f5067d50d16eb58630cac198a5d279088c8ee3b8601fb6a8d0c accept accept
+# R = [r]B + T, S = r + k a: only the cofactored equation holds
+case r-mixed-order 3b1c95f073624d1671844a8e36cba9b928ec54086c80277140c098bae68cf8c4 5374656c6c617220656467652063617365 337a070266b6c5d11bf787cf01267cb55fdebaeaa10b5c6d6b9ed3ba42d51cb2e038a129d0ef7cf94b576c4d65f8a2e2678e22fa7ec64a3ea6fed98f14cb250f accept reject
+# A encoded as (x = 0, sign 1): RFC 8032 decoding fails, dalek decodes the identity
+case a-identity-negative-zero 0100000000000000000000000000000000000000000000000000000000000080 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c reject reject
+# A with y = p + 1, the identity's non-canonical y
+case a-identity-y-plus-p eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c reject reject
+# R with y = p + 1 and S = k a
+case r-identity-y-plus-p 3b1c95f073624d1671844a8e36cba9b928ec54086c80277140c098bae68cf8c4 5374656c6c617220656467652063617365 eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f5abc7c32b20ace656e9bc3cb538921b491079162db2e0454e83636d94f69d90c reject reject
+# A with y = p + y0 of large order: dalek decodes it, RFC 8032 refuses; no signature exists without its logarithm
+case a-y-plus-p-3 f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c reject reject
+# A's y has no x on the curve
+case a-off-curve 0200000000000000000000000000000000000000000000000000000000000000 5374656c6c617220656467652063617365 d84a422007e3f3673cd151a5b9fb678e1342f60813b790d59712ab30b0ff32c13bc56851dfb45c72af67f4a3735a345420863c17d082027b968bcbdaa6eab60c reject reject
+# R's y has no x on the curve
+case r-off-curve 3b1c95f073624d1671844a8e36cba9b928ec54086c80277140c098bae68cf8c4 5374656c6c617220656467652063617365 0200000000000000000000000000000000000000000000000000000000000000a227c8a8e3f064b228a3f817f4b7c19da211d4759ea2a5749f244d34bea8e60d reject reject

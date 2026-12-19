@@ -1,0 +1,98 @@
+/-
+The axiom audit. `#audit_axioms` walks every declaration of every `Json` module, the generated
+`Types` and `Funs` included, collects the axioms each depends on transitively, and fails the
+compile when any is not one of Lean's three standard axioms. The `#print axioms` lines below are
+the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom is
+a visible change.
+-/
+import Json.Proofs.Digits
+import Json.Proofs.Stack
+import Json.Proofs.Value
+import Json.Proofs.Whole
+import Json.Proofs.Unique
+import Json.Proofs.Slots
+import Json.Proofs.Members
+import Json.Proofs.Derived
+
+open Lean Elab Command
+
+/-- The axioms a proof here may rest on: Lean's standard three. -/
+private def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+elab "#audit_axioms" : command => do
+  let env ← getEnv
+  let mut audited : Nat := 0
+  let mut offending : Array (Name × Name) := #[]
+  for h : index in [0:env.header.moduleNames.size] do
+    let moduleName := env.header.moduleNames[index]
+    unless (`Json).isPrefixOf moduleName do
+      continue
+    for constant in env.header.moduleData[index]!.constNames do
+      audited := audited + 1
+      for axiomName in ← liftCoreM (collectAxioms constant) do
+        unless allowedAxioms.contains axiomName do
+          offending := offending.push (constant, axiomName)
+  if audited == 0 then
+    throwError "axiom-audit: no Json declaration found"
+  unless offending.isEmpty do
+    throwError "axiom-audit: declarations depend on axioms beyond the standard three: {offending}"
+  logInfo m!"axiom-audit: {audited} declarations, none beyond propext, Classical.choice, Quot.sound"
+
+#audit_axioms
+
+#print axioms json.stack.default_spec
+#print axioms json.stack.is_full_spec
+#print axioms json.stack.push_spec
+#print axioms json.stack.push_full
+#print axioms json.stack.pop_spec
+#print axioms json.stack.last_mut_spec
+#print axioms json.stack.depth_spec
+#print axioms json.stack.run_spec
+#print axioms json.stack.fills_at_exactly_its_bound
+#print axioms json.stack.refuses_the_push_past_its_bound
+#print axioms json.scan.number_complete
+#print axioms json.scan.number_sound
+#print axioms json.scan.string_complete
+#print axioms json.scan.string_sound
+#print axioms json.scan.escape_complete
+#print axioms json.scan.escape_sound
+#print axioms json.scan.value_complete
+#print axioms json.scan.value_sound
+#print axioms json.scan.text_iff
+#print axioms json.scan.digits_spec
+#print axioms json.scan.decimal_spec
+#print axioms json.read.text_string_ok
+#print axioms json.read.skip_value_ok
+#print axioms json.read.text_next_element_ok
+#print axioms json.read.text_string_sound
+#print axioms json.read.string_sound
+#print axioms json.read.option_sound
+#print axioms json.read.seq_read_sound
+#print axioms json.read.read_tuple_sound
+#print axioms json.read.vec_sound
+#print axioms json.read.array_sound
+#print axioms json.read.struct_sound
+#print axioms json.read.tuple_into_sound
+#print axioms json.read.text_number_sound
+#print axioms json.read.u64_sound
+#print axioms json.read.from_slice_sound
+#print axioms json.rfc8259.Den.unique
+#print axioms json.read.Document.unique
+#print axioms json.read.from_slice_sound_unique
+#print axioms json.rfc8259.Unescapes.unique
+#print axioms json.read.slots_sound
+#print axioms json.read.take_ok
+#print axioms json.read.absent_default_refuses
+#print axioms json.read.word_spells
+#print axioms json.read.quoted_is_ok
+#print axioms json.read.text_predicted_ok
+#print axioms json.read.text_key_is_ok
+#print axioms json.read.members_sound
+#print axioms json.read.members_slots_sound
+#print axioms json.read.index_spec
+#print axioms json.read.TableSpec.of_scan
+#print axioms json.read.unit_variant_text_sound
+#print axioms json.read.decode_slots_sound
+#print axioms json.read.tableSpec_of_ok
+#print axioms json.read.names_of_ok
+#print axioms json.read.slotOut_named

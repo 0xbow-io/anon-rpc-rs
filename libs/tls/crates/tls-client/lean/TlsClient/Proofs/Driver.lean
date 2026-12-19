@@ -1,0 +1,379 @@
+import TlsClient.Proofs.Records
+
+/-!
+# The client's input (RFC 9846 sections 5 and 6)
+
+`Connection::input` takes the server's octets in pieces of any length. The connection after them is
+the one that `Tls.Spec.Run` gives, and a refusal carries the alert that `Tls.Spec.Rejects` gives.
+-/
+
+open Aeneas Aeneas.Std Result ControlFlow
+open tls_client
+
+namespace TlsClient.SessionP
+
+open TlsClient.CodecP TlsClient.RecordP TlsClient.MessageP TlsClient.ChecksP TlsClient.SuiteP
+  TlsClient.ProtectP TlsClient.AgreeP TlsClient.ScheduleP TlsClient.EncodeP TlsClient.MachineP
+  TlsClient.HkdfP
+
+variable {P V H K E D Pk : Type}
+
+/-! ## The connection after some octets -/
+
+/-- `x` is the specification's client `c` after the server's octets `rcv`, of which the caller has
+read the application data `dlv`. Either `rx` holds the start of the next record, or it holds
+application data that waits to be read. -/
+structure Driven (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (rcv dlv : ByteArray) :
+    Prop where
+  between : Between inst Abs env x c
+  run : (x.plain_at = x.plain_end ∧ Started x.rx.val ∧ (c.closed = true → x.rx.val = []) ∧
+      c.received = dlv ∧ ∃ b, Tls.Spec.Run cfg h b c ∧ rcv = b ++ bs x.rx.val) ∨
+    (Tls.Spec.Run cfg h rcv c ∧ ∃ data, c.received = dlv ++ data ∧
+      x.plain_at.val < x.plain_end.val ∧ x.plain_end.val ≤ x.rx.val.length ∧
+      data = bs ((x.rx.val.take x.plain_end.val).drop x.plain_at.val))
+
+/-- `Receives` closes a connection only with `close_notify`, which leaves no octets. -/
+theorem started_nil : Started [] := Or.inl (by simp)
+
+/-- Why the octets `rcv` failed the connection: the specification refuses them and the connection
+still writes under the keys of the session that refuses, the server ended the connection, or an
+error of the client's own. -/
+def Failing (inst : provider.Provider P H K E D)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
+  io.out.val.length ≤ outCap ∧ Keyed inst io ∧
+    ((∃ a s ws o, errAlert e = some a ∧ Tls.Spec.Rejects cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
+        WriteRep inst s ws io ∧ bs io.out.val = out ++ o) ∨
+      (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧
+        Tls.Spec.Ends cfg h rcv code.val) ∨ Own e)
+
+theorem take_spec {inst : provider.Provider P H K E D}
+    {vinst : verify.Authenticator V P H K E D}
+    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {cfg : Tls.Spec.ClientConfig Pk}
+    (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
+    (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
+    (hx : Driven inst Abs env cfg h x c rcv dlv) (hidle : x.plain_at = x.plain_end)
+    (data : Slice Std.U8) (h0 : 0 < data.val.length) :
+    connection.Connection.take inst vinst x env data ⦃ y => match y.1 with
+      | .Ok n => 0 < n.val ∧ n.val ≤ data.val.length ∧ y.2.io.out.val.length ≤ outCap ∧
+          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
+      | .Err e => ∃ n, n ≤ data.val.length ∧
+          Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+  obtain ⟨hb, hr⟩ := hx
+  have hcap := hb.cap
+  have hself : ∃ o, bs x.io.out.val = bs x.io.out.val ++ o := ⟨ByteArray.empty, by simp⟩
+  have hlv : (Slice.len data).val = data.val.length := by rw [Slice.len_val]
+  rcases hr with ⟨-, hst, hcl, hrec, b, hrun, hrcv⟩ | ⟨-, _, -, hlt, -⟩
+  swap
+  · rw [hidle] at hlt; omega
+  unfold connection.Connection.take
+  by_cases hc : x.peer_closed = true
+  · rw [ite_of_pos hc, WP.spec_ok]
+    have hcc : c.closed = true := by rw [← hb.closed]; exact hc
+    have hnil := hcl hcc
+    refine ⟨by rw [hlv]; exact h0, by rw [hlv], hcap, ⟨c, hb, Or.inl ⟨hidle, hst, hcl, hrec, _,
+      .ignored hrun hcc (bs data.val), ?_⟩⟩, hself⟩
+    rw [hrcv, hnil, hlv, List.take_length]; simp [bs_nil]
+  rw [ite_of_neg hc]
+  have hopen : c.closed = false := by rw [← hb.closed]; simpa using hc
+  have hd : (alloc.vec.Vec.deref x.rx).val = x.rx.val := deref_val _
+  dsimp only
+  step with wanted_spec (alloc.vec.Vec.deref x.rx) (by rw [hd]; exact hst) as ⟨want, w1, w2, w3⟩
+  rw [hd] at w3
+  rw [(massert_ok _).mpr (show want > 0#usize from by show (0#usize : Std.Usize).val < want.val; simpa using w1)]
+  simp only [bind_ok]
+  step with shorter_spec want (Slice.len data) as ⟨n, hn⟩
+  rw [hlv] at hn
+  have hn1 : 0 < n.val := by omega
+  have hn2 : n.val ≤ data.val.length := by omega
+  step as ⟨s1, hs1, _⟩
+  have hs1 : s1.val = data.val.take n.val := by rw [hs1]; simp [List.slice]
+  have hum : 81923 ≤ Usize.max := by scalar_tac
+  have hrxl : x.rx.val.length ≤ 5 + (2 ^ 14 + 256) := by rcases hst with h | ⟨h, h'⟩ <;> omega
+  have hsl : s1.val.length = n.val := by rw [hs1]; simp; omega
+  step with extend_max x.rx s1 (by omega) as ⟨v, hv⟩
+  have hvl : v.val.length = x.rx.val.length + n.val := by rw [hv]; simp; omega
+  have hdv : (alloc.vec.Vec.deref v).val = v.val := deref_val _
+  step with is_whole_spec (alloc.vec.Vec.deref v) as ⟨r, hw⟩
+  rw [hdv] at hw
+  have hbytes : rcv ++ bs (data.val.take n.val) = b ++ bs v.val := by
+    rw [hrcv, hv, hs1, bs_append, ByteArray.append_assoc]
+  -- Once the header is there, its length is the record's.
+  have hsame : 5 ≤ x.rx.val.length → recordLen v.val = recordLen x.rx.val := by
+    intro h5
+    unfold recordLen
+    rw [hv, getElem!_pos _ 3 (by simp; omega), getElem!_pos _ 4 (by simp; omega),
+      List.getElem_append_left (by omega), List.getElem_append_left (by omega),
+      getElem!_pos x.rx.val 3 (by omega), getElem!_pos x.rx.val 4 (by omega)]
+  have hrl : 5 ≤ v.val.length → v.val.length ≤ recordLen v.val := by
+    intro h5
+    by_cases h5' : 5 ≤ x.rx.val.length
+    · rw [hsame h5']; omega
+    · have : 5 ≤ recordLen v.val := by unfold recordLen; omega
+      omega
+  cases r with
+  | Err e =>
+    obtain ⟨g1, g2, g3⟩ := hw
+    question
+    obtain ⟨st, ws, hph, hws, hh⟩ := hb.live
+    refine ⟨n.val, hn2, hcap, holds_keyed hh, Or.inl ⟨_, c.session, ws, ByteArray.empty, g3, ?_,
+      hws, holds_write hh, by simp⟩⟩
+    have h5 : v.val.length = 5 := by
+      by_contra hne
+      have h5' : 5 ≤ x.rx.val.length := by omega
+      rcases hst with h | ⟨-, h⟩
+      · omega
+      · rw [hsame h5'] at g2; omega
+    rw [hbytes]
+    have hhead : bs v.val = Tls.Spec.u8 v.val[0]!.val ++
+        Tls.Spec.u16 (v.val[1]!.val * 256 + v.val[2]!.val) ++
+        Tls.Spec.u16 (v.val[3]!.val * 256 + v.val[4]!.val) := by
+      obtain ⟨o1, o2, o3, o4, o5, hv5⟩ : ∃ a b c d e, v.val = [a, b, c, d, e] := by
+        match v.val, h5 with
+        | [a, b, c, d, e], _ => exact ⟨a, b, c, d, e, rfl⟩
+      rw [hv5]
+      simp only [List.getElem!_cons_zero, List.getElem!_cons_succ, u8_octet, u16_octets]
+      rw [← bs_append, ← bs_append]; rfl
+    rw [hhead]
+    exact .overflow hrun hopen (by unfold recordLen at g2; omega)
+  | Ok w =>
+  obtain ⟨g1, g2⟩ := hw
+  question
+  cases w with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+    refine ⟨hn1, hn2, hcap, ⟨c, { hb with }, Or.inl ⟨hidle, ?_, ?_, hrec, b, hrun, hbytes⟩⟩, hself⟩
+    · show Started v.val
+      by_cases h5 : 5 ≤ v.val.length
+      · have : ¬ (5 ≤ v.val.length ∧ v.val.length = recordLen v.val) := fun h => by
+          have := g1.mpr h; cases this
+        have := hrl h5
+        exact Or.inr ⟨by omega, g2 h5⟩
+      · exact Or.inl (by omega)
+    · rw [hopen]; intro h; cases h
+  | true =>
+    simp only [ite_true]
+    obtain ⟨h5, hlen⟩ := g1.mp rfl
+    step with record_spec law { x with rx := v } c { hb with } h5 hlen hidle as ⟨r1, y, hy⟩
+    obtain ⟨k1, k2⟩ := hy
+    have henc : Tls.Spec.encodeRecord (recordOf v.val).type (recordOf v.val).version
+        (recordOf v.val).fragment = bs v.val :=
+      record_octets v.val h5 (by unfold recordLen at hlen; omega)
+    cases r1 with
+    | Err e =>
+      question
+      obtain ⟨k2, k3⟩ := k2
+      refine ⟨n.val, hn2, k1, k2, ?_⟩
+      rw [hbytes, ← henc]
+      rcases k3 with ⟨a, s, ws, o, m1, m2, m3, m4, m5⟩ | ⟨d, code, m1, m2, m3⟩ | k3
+      · exact Or.inl ⟨a, s, ws, o, m1, .record hrun hopen m2, m3, m4, m5⟩
+      · exact Or.inr (Or.inl ⟨d, code, m1, m2, .record hrun hopen m3⟩)
+      · exact Or.inr (Or.inr k3)
+    | Ok u =>
+      question
+      obtain ⟨c', dat, m1, m2, m3, m4, m5⟩ := k2
+      refine ⟨hn1, hn2, k1, ⟨c', m2, ?_⟩, m5⟩
+      rw [hbytes, ← henc]
+      have hrun' := Tls.Spec.Run.record hrun hopen m1
+      rw [hrec] at m4
+      rcases m3 with ⟨rfl, m6, m7⟩ | ⟨m6, m7, m8⟩
+      · have m6 : y.rx.val = [] := m6
+        exact Or.inl ⟨m7, by rw [m6]; exact started_nil, fun _ => m6, by rw [m4]; simp, _, hrun',
+          by rw [m6]; simp [bs_nil]⟩
+      · exact Or.inr ⟨hrun', dat, m4, m6, m7, m8⟩
+
+/-- `pieces`: the octets taken, up to application data that the caller has to read first. -/
+theorem pieces_spec {inst : provider.Provider P H K E D}
+    {vinst : verify.Authenticator V P H K E D}
+    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {cfg : Tls.Spec.ClientConfig Pk}
+    (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
+    (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
+    (hx : Driven inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
+    connection.Connection.pieces inst
+      (handshake.Env.Insts.Tls_clientConnectionOnPieceConnection inst vinst) x env data ⦃ y =>
+      match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧
+          (n.val = data.val.length ∨ y.2.plain_at ≠ y.2.plain_end) ∧
+          y.2.io.out.val.length ≤ outCap ∧
+          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
+      | .Err e => ∃ n, n ≤ data.val.length ∧
+          Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+  unfold connection.Connection.pieces connection.Connection.pieces_loop
+  have hlv : (Slice.len data).val = data.val.length := by rw [Slice.len_val]
+  apply WP.spec_bind (Pₘ := fun y : connection.Connection P H K E D × Std.Usize ×
+      Option error.Error => match y.2.2 with
+    | none => y.2.1.val ≤ data.val.length ∧
+        (y.2.1.val = data.val.length ∨ y.1.plain_at ≠ y.1.plain_end) ∧
+        y.1.io.out.val.length ≤ outCap ∧
+        (∃ c', Driven inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
+        ∃ o, bs y.1.io.out.val = bs x.io.out.val ++ o
+    | some e => ∃ n, n ≤ data.val.length ∧
+        Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
+  · apply loop.spec_decr_nat
+      (fun y : connection.Connection P H K E D × Std.Usize × Option error.Error =>
+        if y.2.2.isNone then data.val.length - y.2.1.val + 1 else 0)
+      (fun y => match y.2.2 with
+        | none => y.2.1.val ≤ data.val.length ∧ y.1.io.out.val.length ≤ outCap ∧
+            (∃ c', Driven inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
+            ∃ o, bs y.1.io.out.val = bs x.io.out.val ++ o
+        | some e => ∃ n, n ≤ data.val.length ∧
+            Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
+    · rintro ⟨x1, used, failed⟩ hinv
+      dsimp only at hinv ⊢
+      unfold connection.Connection.pieces_loop.body
+      cases failed with
+      | some e =>
+        simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false,
+          WP.spec_ok]
+        exact hinv
+      | none =>
+      obtain ⟨hu, hc1, ⟨c1, hd⟩, o, ho⟩ := hinv
+      simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
+      by_cases hlt : used < Slice.len data
+      swap
+      · rw [ite_of_neg hlt, WP.spec_ok]
+        have hlt : ¬ used.val < (Slice.len data).val := hlt
+        exact ⟨hu, Or.inl (by dsimp only; omega), hc1, ⟨c1, hd⟩, o, ho⟩
+      rw [ite_of_pos hlt]
+      have hlt : used.val < (Slice.len data).val := hlt
+      by_cases hidle : x1.plain_at = x1.plain_end
+      swap
+      · rw [ite_of_neg hidle, WP.spec_ok]
+        exact ⟨hu, Or.inr hidle, hc1, ⟨c1, hd⟩, o, ho⟩
+      rw [ite_of_pos hidle]
+      step as ⟨s, hs, _⟩
+      have hs : s.val = data.val.drop used.val := by rw [hs]
+      have hsl : s.val.length = data.val.length - used.val := by rw [hs, List.length_drop]
+      have hjoin : ∀ n, rcv ++ bs (data.val.take used.val) ++ bs (s.val.take n) =
+          rcv ++ bs (data.val.take (used.val + n)) := by
+        intro n
+        rw [hs, ByteArray.append_assoc, ← bs_append, List.take_add]
+      show (do
+        let (r, self1) ← connection.Connection.take inst vinst x1 env s
+        match r with
+        | core.result.Result.Ok n =>
+          let used1 ← used + n
+          ok (cont (self1, used1, none))
+        | core.result.Result.Err e => ok (cont (self1, used, some e))) ⦃ _ ⦄
+      step with take_spec law x1 hd hidle s (by omega) as ⟨r, x2, hy⟩
+      cases r with
+      | Err e =>
+        obtain ⟨n, hn, hf⟩ := hy
+        simp only [WP.spec_ok]
+        refine ⟨⟨used.val + n, by omega, ?_⟩, by simp⟩
+        rw [← hjoin]
+        obtain ⟨f1, f2, f3⟩ := hf
+        refine ⟨f1, f2, ?_⟩
+        rcases f3 with ⟨a, s, ws, o', m1, m2, m3, m4, m5⟩ | f3
+        · exact Or.inl ⟨a, s, ws, o ++ o', m1, m2, m3, m4, by rw [m5, ho, ByteArray.append_assoc]⟩
+        · exact Or.inr f3
+      | Ok n =>
+        obtain ⟨m1, m2, m3, ⟨c2, m4⟩, o', m5⟩ := hy
+        dsimp only
+        step as ⟨used1, hu1⟩
+        rw [hjoin, ← hu1] at m4
+        exact ⟨by omega, m3, ⟨c2, m4⟩, ⟨o ++ o', by rw [m5, ho, ByteArray.append_assoc]⟩,
+          by simp; omega⟩
+    · exact ⟨by simp, hx.between.cap, ⟨c, by simpa [bs_nil] using hx⟩, ByteArray.empty, by simp⟩
+  · rintro ⟨x1, used, failed⟩ hy
+    cases failed with
+    | none => simp only [uncurry_apply_pair, WP.spec_ok]; exact hy
+    | some e => simp only [uncurry_apply_pair, WP.spec_ok]; exact hy
+
+/-! ## Failing -/
+
+theorem alert_of {e : error.Error} {a : Tls.Spec.AlertDescription} (h : errAlert e = some a) :
+    ∃ d, error.Error.alert e = ok (some d) ∧ specAlert d = some a := by
+  cases e <;> simp only [errAlert, reduceCtorEq] at h <;>
+    first | exact ⟨_, rfl, h⟩ | (cases h; exact ⟨_, rfl, rfl⟩)
+
+theorem own_alert {e : error.Error} (h : Own e) :
+    error.Error.alert e = ok none ∨ ∃ a, errAlert e = some a := by
+  rcases h with ((rfl | rfl) | rfl | rfl | rfl | rfl | rfl) | ⟨b, rfl⟩ <;>
+    first | exact Or.inl rfl | exact Or.inr ⟨_, rfl⟩
+
+/-- What a failed connection has queued: the specification's alert under the keys of the session
+that refuses, nothing after the server's own alert, or the alert of an error of the client's
+own. -/
+def Failed (inst : provider.Provider P H K E D)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
+  io.out.val.length ≤ outCap ∧
+    ((∃ a s ws o, errAlert e = some a ∧ Tls.Spec.Rejects cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
+        Alerted s ws a (out ++ o) (bs io.out.val)) ∨
+      (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧
+        Tls.Spec.Ends cfg h rcv code.val) ∨ Own e)
+
+theorem fail_spec {inst : provider.Provider P H K E D}
+    {cfg : Tls.Spec.ClientConfig Pk} {h : Tls.Spec.Hello}
+    {rcv out : ByteArray} (x : connection.Connection P H K E D) (e : error.Error)
+    (hf : Failing inst cfg h rcv out x.io e) :
+    connection.Connection.fail inst x e ⦃ y => y.1 = e ∧ y.2.phase = .Failed e ∧
+      y.2 = { x with phase := y.2.phase, io := y.2.io } ∧
+      Failed inst cfg h rcv out y.2.io e ⦄ := by
+  obtain ⟨hcap, hkey, hf⟩ := hf
+  unfold connection.Connection.fail
+  rcases hf with ⟨a, s, ws, o, h1, h2, h3, h4, h5⟩ | ⟨d, code, rfl, h1, h2⟩ | ho
+  · obtain ⟨d, h6, h7⟩ := alert_of h1
+    rw [h6]
+    simp only [bind_ok]
+    step with send_alert_spec h4 hcap (update_seq h3) d a h7 as ⟨io', i1, i2⟩
+    rw [h5] at i2
+    exact ⟨i1, Or.inl ⟨a, s, ws, o, h1, h2, h3, i2⟩⟩
+  · simp only [error.Error.alert, bind_ok, WP.spec_ok]
+    exact ⟨trivial, trivial, trivial, hcap, Or.inr (Or.inl ⟨d, code, rfl, h1, h2⟩)⟩
+  · rcases own_alert ho with h6 | ⟨a, h6⟩
+    · rw [h6]
+      simp only [bind_ok, WP.spec_ok]
+      exact ⟨trivial, trivial, trivial, hcap, Or.inr (Or.inr ho)⟩
+    · obtain ⟨d, h7, h8⟩ := alert_of h6
+      rw [h7]
+      simp only [bind_ok]
+      step with send_alert_any hkey hcap d a h8 as ⟨io', i1⟩
+      exact ⟨i1, Or.inr (Or.inr ho)⟩
+
+theorem live_spec (inst : provider.Provider P H K E D) (x : connection.Connection P H K E D)
+    {st : handshake.State P H K E D} (h : x.phase = .Live st) :
+    connection.Connection.live inst x = ok (.Ok ()) := by
+  unfold connection.Connection.live; rw [h]
+
+/-- `Connection::input`: the connection after the octets taken is the specification's, and a
+refusal is the specification's with its alert. -/
+theorem input_spec {inst : provider.Provider P H K E D}
+    {vinst : verify.Authenticator V P H K E D}
+    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {cfg : Tls.Spec.ClientConfig Pk}
+    (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
+    (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
+    (hx : Driven inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
+    connection.Connection.input inst vinst x env data ⦃ y => match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧
+          (n.val = data.val.length ∨ y.2.plain_at ≠ y.2.plain_end) ∧
+          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
+      | .Err e => y.2.phase = .Failed e ∧ ∃ n, n ≤ data.val.length ∧
+          Failed inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+  obtain ⟨st, ws, hph, -⟩ := hx.between.live
+  unfold connection.Connection.input
+  rw [live_spec inst x hph]
+  simp only [bind_ok]
+  question
+  step with pieces_spec law x hx data as ⟨r, x1, hy⟩
+  cases r with
+  | Ok n =>
+    simp only [WP.spec_ok]
+    exact ⟨hy.1, hy.2.1, hy.2.2.2⟩
+  | Err e =>
+    obtain ⟨n, hn, hf⟩ := hy
+    dsimp only
+    step with fail_spec x1 e hf as ⟨e1, x2, f1, f2, f3, f4⟩
+    exact ⟨by rw [f1]; exact f2, n, hn, by rw [f1]; exact f4⟩
+
+end TlsClient.SessionP

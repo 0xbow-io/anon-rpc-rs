@@ -1,0 +1,175 @@
+# aead
+
+Authenticated encryption with associated data in two `no_std` crates, whose only dependencies are the ct library's `ct-choice` and `ct-wipe`:
+
+- `chacha20-poly1305` (package `provisional-chacha20-poly1305`): ChaCha20-Poly1305 (`AEAD_CHACHA20_POLY1305`, RFC 8439) and XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha-03), with ChaCha20 and Poly1305 on their own.
+- `aes-gcm` (package `provisional-aes-gcm`): AES-128-GCM and AES-256-GCM (`AEAD_AES_128_GCM` and `AEAD_AES_256_GCM`, FIPS 197 and SP 800-38D) with a 96-bit nonce and a 128-bit tag, the AEADs of TLS 1.3.
+
+Both build on `aead-ciphers`, which holds the `Error` type they return, the constant-time tag compare and the buffers of the vector-returning forms. Each AEAD crate re-exports `Error` and `TAG_BYTES`, so a caller depends on the AEAD crate alone. The other public items of `aead-ciphers`, and each crate's `kat` module, exist for the AEAD crates and the test vectors and aren't a stable API.
+
+This implementation is unaudited.
+
+```rust
+use aes_gcm::gcm::Aes128Gcm;
+
+let cipher = Aes128Gcm::new(&[0x42; 16]);
+let nonce = [0x24; 12];
+let sealed = cipher.seal(&nonce, b"header", b"a record")?;
+assert_eq!(cipher.open(&nonce, b"header", &sealed)?, b"a record");
+# Ok::<(), aes_gcm::Error>(())
+```
+
+Each AEAD seals and opens in place over the caller's buffer with a detached 16-octet tag, and with the `alloc` feature also returns a new vector. Keys and every expanded key or Poly1305 state are wiped on drop.
+
+With ChaCha20-Poly1305 and AES-GCM, never use a nonce twice with one key. XChaCha20-Poly1305's 192-bit nonce can be drawn at random. A Poly1305 key from `poly1305::mac` authenticates one message only, because two tags under one key give `r` away.
+
+## Specifications
+
+Each module follows these specifications:
+
+| Module | Specification |
+|---|---|
+| `chacha20` | RFC 8439 sections 2.1 to 2.4; `HChaCha20` from draft-irtf-cfrg-xchacha-03 section 2.2 |
+| `poly1305` | RFC 8439 section 2.5. `Limbs64` uses the radix-`2^64` layout of OpenSSL's 64-bit `poly1305_blocks`, and `Limbs26` the 32-bit layout of poly1305-donna. |
+| `chacha20poly1305` | RFC 8439 sections 2.6 and 2.8; XChaCha20-Poly1305 from draft-irtf-cfrg-xchacha-03 section 2.3 |
+| `aes` | FIPS 197 sections 5.1 and 5.2; the S-box is the circuit of Boyar and Peralta, "A depth-16 circuit for the AES S-box" (2012) |
+| `ghash` | SP 800-38D sections 6.3 and 6.4 |
+| `gcm` | SP 800-38D sections 6.2, 6.5, 7.1 and 7.2, as RFC 5116 section 5 uses them |
+
+## Opening
+
+Opening computes the tag over the ciphertext and associated data first and compares it with the given tag in constant time. Only a matching tag lets it decrypt. A bad tag returns `Error::Unauthentic` and zeroes the buffer, so a caller that ignores the error reads neither plaintext nor ciphertext as plaintext. The vector-returning `open` also returns `Error::Unauthentic` for input shorter than a tag. The incumbents leave the ciphertext in the buffer instead.
+
+## Limits
+
+Lengths past the standards' limits are typed errors:
+
+| Limit | ChaCha20-Poly1305 | AES-GCM |
+|---|---|---|
+| Plaintext | `P_MAX = 274,877,906,880` octets (RFC 8439 section 2.8): keystream blocks 1 to `2^32 - 1` | `2^36 - 32` octets (SP 800-38D section 5.2.1.1), `Error::TooLong` |
+| Associated data | `2^64 - 1` octets, more than any buffer | `2^61 - 1` octets, `Error::AadTooLong` |
+| ChaCha20 keystream | The last block is number `2^32 - 1`; `apply_keystream` refuses a buffer past it with `Error::CounterExhausted` | n/a |
+
+Two of the limits differ from what other implementations enforce:
+
+- RFC 5116 sections 5.1 and 5.2 give `AEAD_AES_*_GCM` a `P_MAX` of `2^36 - 31` octets, one octet more than SP 800-38D's `2^39 - 256` bits. `aes-gcm` enforces GCM's bound.
+- RustCrypto's `chacha20` 0.10.2 refuses keystream block `2^32 - 1`, so `chacha20poly1305` 0.11.0 refuses a plaintext of exactly `P_MAX` octets. RFC 8439 allows it, and so does `chacha20-poly1305`.
+
+## Constant time
+
+Every path runs in time that depends only on the lengths of its inputs, and reads no memory at an address that depends on a key, a nonce or a message. ChaCha20 is additions, XORs and rotations. On aarch64 it runs up to four blocks at once in NEON registers. On WebAssembly built with `+simd128` it runs each whole four-block run in 128-bit SIMD registers and fewer blocks on 32-bit words, because in V8 a lone block's rounds take longer in SIMD. Elsewhere, and for `HChaCha20` on aarch64, it runs on 32-bit words. Poly1305 reduces by carries and selects its final reduction by mask, with its accumulator in two 64-bit limbs on 64-bit targets and five 26-bit limbs elsewhere. The portable AES is bitsliced: four blocks in eight 64-bit words, with Boyar and Peralta's S-box circuit, so it has no table. The portable GHASH multiplies with integer multiplications of operands masked to every fourth bit, so it has no table either. Where the CPU has them, AES and GHASH run on the ARMv8 `AESE`, `AESMC` and `PMULL` instructions or on x86-64 AES-NI and `PCLMULQDQ`. On ARMv8, GCM encrypts eight counter blocks at a time and GHASH reduces once per eight blocks, through `H` to `H^8` computed with the key. With the `std` feature (on by default) the crate detects those at run time, so a build for iOS or Android, which doesn't enable them for the whole crate, still uses them.
+
+The vector backends' sizes follow from the 32 vector registers of aarch64. NEON ChaCha20 interleaves at most four blocks, whose sixteen rows fill half the registers and leave room for the input rows and the rotation table. ARMv8 GCM encrypts eight counter blocks per pass, because eight states and fifteen round keys fit the registers. GHASH sums the products of eight blocks before one reduction, which is linear, so each block waits on a shorter chain of reductions. HChaCha20 runs on 32-bit words on every target, because on aarch64 and in V8 its single block leaves the vector code's longer latency nothing to overlap with.
+
+The bitsliced AES puts the octet in row `r` and column `c` of block `k` (FIPS 197 section 3.4) at bit `16r + 4c + k` of each word, so `ShiftRows` rotates 16-bit fields and `MixColumns` reaches the next row by rotating the word by 16. GHASH holds a block as the big-endian integer of its octets, so coefficient `i` is bit `127 - i` and multiplying by `x` shifts right by one. `Limbs64` keeps `h2` at most 4 between blocks and below 8 within one, and `s1 = r1 + r1 / 4` is exactly `5 r1 / 4` because the clamp clears the two low bits of `r1`. With `r0` and `r1` below `2^60` and `s1` below `2^61`, each 128-bit sum stays below `2^127`.
+
+The constant-time review page of the documentation site lists every branch, loop bound and table lookup and the data that decides it. `scripts/ct_asm.sh` lists the conditional branches and selects that release builds emit for five targets, and `crates/aead-ciphers/examples/aead_ciphers_dudect.rs` times the secret paths with the dudect method.
+
+## Test vectors
+
+`crates/aead-ciphers/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the two crates, 13,537 of them: the RFC 8439, FIPS 197 and SP 800-38D texts with their intermediate values, the GCM paper, RFC 8448's TLS records, the vector files of ring, RustCrypto and Go, the boundary cases of `vectors/oracle`, and the refusals the texts require. Each successful authenticated decryption runs again with one tag bit flipped and must then fail. RustCrypto computes the oracle's lines, ring must agree on each ChaCha20-Poly1305 and AES-GCM line with a 12-octet nonce and a 16-octet tag, and `generate.py` checks the rest against Go, OpenSSL and its own Poly1305. To regenerate `oracle.txt`, run `cargo run --release --locked --manifest-path libs/aead/lean/vectors/oracle/Cargo.toml`, which writes into the directory given as its first argument, by default `libs/aead/lean/vectors`. The test composes the TLS 1.3 record functions of RFC 8446 sections 5.2 and 5.3 from the AEADs; the record layer belongs to the TLS library. It checks each file's count against the Lean runner's. AES runs bitsliced and on the AES instructions, Poly1305 in both accumulator widths, and ChaCha20 on its vector backend and on 32-bit words, and each must give the expected value.
+
+`aes-gcm` has no AES inverse cipher, because GCM needs none. A vector of the inverse cipher is checked through the forward cipher, because `INVCIPHER(K, C) = P` exactly when `CIPHER(K, P) = C`. Each state of an inverse-cipher trace is checked by finishing the forward cipher from it.
+
+```sh
+cargo test -p aead-ciphers --test kat
+```
+
+On WebAssembly, the test checks the files one after another, because WASI has no threads. To check the SIMD backend, build the test for `wasm32-wasip1` with `CARGO_ENCODED_RUSTFLAGS=-Ctarget-feature=+simd128` and run it under a WASI runtime with the library directory preopened.
+
+## Differences from the incumbents
+
+The differential fuzz target in `fuzz/` compares `chacha20-poly1305` and `aes-gcm` with the RustCrypto releases they replace: `chacha20poly1305` 0.11.0, RustCrypto's `aes-gcm` 0.11.1, `chacha20` 0.10.2 for the ChaCha20 and XChaCha20 keystreams and HChaCha20, and `poly1305` 0.9.1. Each input seals one message with every AEAD, then opens the seal after flipping a bit of the ciphertext, tag, associated data, nonce or key, or dropping the last ciphertext octet. Every implementation must give the same ciphertext, tag, verdict and plaintext. An input holds up to 64 octets of associated data, four GHASH blocks, so every padding length runs. Its message holds up to 16,385 octets, so GCM's one-pass ARMv8 kernel, which runs from 512 octets, runs on messages of every length up to a 16 KiB record and one octet past it. Half the replay's inputs, and the short seeds, keep the message to 340 octets: five ChaCha20 blocks and part of a sixth, so a counter up to seven blocks from the end of its range runs into it, and 21 AES blocks, so the four-block CTR batches and their tail both run. A keystream canary arms only from 16 octets, because two shorter keystreams can agree by chance. GCM runs on the bitsliced AES and portable GHASH and on the detected instructions, and Poly1305 runs in both accumulator widths. ChaCha20's keystream runs on its vector backend and on 32-bit words.
+
+The outputs agree everywhere except the last keystream block. `chacha20-poly1305` produces a keystream that ends exactly at block `2^32 - 1`, which `chacha20` refuses. On a bad tag, both crates zero the buffer, which the target checks after every refused open.
+
+The replay runs the target on 2,000 inputs generated from each of two seeds and on three messages of 16 KiB less one octet, 16 KiB and 16 KiB and one, twice per seed. The corpus holds seeds of those three lengths too, so libFuzzer's length bound reaches them. It requires the two runs to agree on every count, every planted bug to be caught, the last-block class and refused opens to be reached, and each seed's digest of the outputs to equal the committed one. The digest covers the first-party outputs only. The `libs-fuzz-check` gate replays without the fuzz crate's `oracle` feature, so it builds none of the four crates. Each output is then checked against the other first-party outputs and the committed digest, and each canary against the first-party answer:
+
+```sh
+cargo xtask libs aead replay
+```
+
+The release gate `libs-fuzz-oracles` replays the same seeds with the oracles and the same digests:
+
+```sh
+cargo xtask libs aead replay --oracle
+```
+
+## Proofs
+
+The Lean specification is under `lean/`. The Rust is written so that Charon and Aeneas can extract it: loops are `while` loops with their bounds named, and the portable code has no trait objects. Aeneas also can't extract a closure that takes a mutable borrow, a store through a borrow of an array element in a loop, a loop that writes through a `&mut` parameter, or a tuple bound from a `match`, and it reads a local named like a module (`aes`) as that module. So the vector forms split around the in-place call, loops write to a local array, and each `match` arm finishes its own work.
+
+Each crate's `lean/check.sh` extracts it to Lean with Charon and Aeneas, checks that the committed extraction matches the source, and compiles it with the proofs against the specification in `lean/`. `crates/chacha20-poly1305/lean/check.sh` extracts ChaCha20, Poly1305 in both accumulator widths, ChaCha20-Poly1305 and XChaCha20-Poly1305 with the aarch64 NEON backend, and `crates/aes-gcm/lean/check.sh` extracts bitsliced AES, GHASH and AES-GCM with the aarch64 AES and PMULL backends. `crates/aead-ciphers/lean/check.sh` extracts the error, the tag compare and the vector forms' buffers, and holds the models of the loads and stores both aarch64 backends run; the other two packages take those names from its extraction. Each intrinsic the aarch64 backends call is defined as its model in `lean/arm-a64`. The AES-NI and PCLMULQDQ backends' intrinsics are the models in `lean/x86-64`. The examples `aes_gcm_arm_kat` and `aes_gcm_x86_kat` of `aes-gcm` and `chacha20_poly1305_arm_kat` and `chacha20_poly1305_wasm_kat` of `chacha20-poly1305` run each intrinsic their backends call over a fixed xorshift64 stream of operands and print the results, which the runners of `lean/arm-a64`, `lean/x86-64` and `lean/wasm-simd128` compare with the models. Among them, `chacha20_poly1305_arm_kat` checks the TBL and 16-bit REV32 models of `lean/arm-a64` on the CPU. `lean/x86-64/kat.sh` and `lean/wasm-simd128/kat.sh` build and run theirs. The `--cfg chacha20_poly1305_extraction` build compiles the portable ChaCha20 keystream and both Poly1305 widths beside the aarch64 code, so one extraction holds every backend. Each AEAD crate has a second extraction, for x86_64, that holds the same public functions with AES-GCM on the AES-NI and PCLMULQDQ backends and ChaCha20 on the portable keystream, and a third, for wasm32 with `+simd128`, that holds them with the SIMD keystream, Poly1305 on the five-limb accumulator, and AES-GCM on the portable backend, the only one there. In both, the names of the functions that don't depend on the target resolve to the host extraction's. The simd128 intrinsics are the models in `lean/wasm-simd128`. The `aead-ciphers-lean`, `aes-gcm-lean` and `chacha20-poly1305-lean` gates of `cargo xtask test` run the checks.
+
+The proofs in `crates/chacha20-poly1305/lean/Chacha20Poly1305/Proofs/`, `crates/aes-gcm/lean/AesGcm/Proofs/` and `crates/aead-ciphers/lean/AeadCiphers/Proofs/` use only Lean's three standard axioms, which the check's audit confirms:
+
+- `Poly1305.mac_spec`: `poly1305::mac` returns `Aead.Spec.Poly1305.mac` for every key and message, through `Limbs64`.
+- `Limbs64.block_spec`: a block keeps `h2` at most 4, so the `h2 <= H2_MAX` assertion in `block` holds on every call, and returns `(h + n) r` modulo `2^130 - 5`.
+- `Limbs26.new_spec`, `Limbs26.block_spec` and `Limbs26.tag_spec`: the accumulator of 32-bit targets sets up the clamped `r`, returns `(h + n) r` modulo `2^130 - 5` from every block with each limb within its bound, so nothing wraps, and returns `(h + s) mod 2^128` as the tag.
+- `ChaCha20.block_state_spec`: the scalar block function returns section 2.3's twenty rounds plus the input state.
+- `Ct.tags_equal_spec`: `tags_equal` returns whether the first `len` octets of the two tags are equal.
+- `Keystream.xor_keystream_portable_spec`: when the buffer fits in the blocks the 32-bit counter has left, the portable keystream XORs octet `k` of the buffer with octet `k mod 64` of block `counter + k / 64`.
+- `Encrypt.encrypt_bytes`: with the key and nonce words that `KeyWords::new` and `nonce_words` return, that buffer is `Aead.Spec.ChaCha20.encrypt` of the input (RFC 8439 section 2.4.1).
+- `Encrypt.hchacha20_spec`: `hchacha20` returns the words of `Aead.Spec.XChaCha20.hchacha20`, the subkey of draft-irtf-cfrg-xchacha-03 section 2.2.
+- `Neon.neon_rounds_spec`: the NEON `rounds` leaves each interleaved block's four rows holding section 2.3's twenty rounds of that block's state, row `r` holding words `4 r` to `4 r + 3`.
+- `Neon.xor_keystream_spec`: when the buffer fits in the blocks the 32-bit counter has left, `xor_keystream`, which runs the NEON keystream on aarch64, XORs the same keystream as the portable one.
+- `Neon.first_half_block_spec`: `first_half_block` returns octets 0 to 31 of block `counter`, the one-time key of RFC 8439 section 2.6.
+- `Neon.apply_keystream_spec`: `apply_keystream` returns `Aead.Spec.ChaCha20.encrypt` of the buffer, and `CounterExhausted` with the buffer unchanged where the spec has no encryption.
+- `X86.xor_keystream_spec` and `X86.first_half_block_spec`: on x86_64, `xor_keystream` and `first_half_block` meet the same statements as on aarch64, through the portable keystream and `first_half_block_portable`.
+- `Wasm32.simd_rounds_spec`: the simd128 `rounds` meets the statement of `Neon.neon_rounds_spec`.
+- `Wasm32.xor_keystream_spec` and `Wasm32.first_half_block_spec`: on wasm32 with `+simd128`, `xor_keystream` and `first_half_block` meet the same statements as on aarch64. The keystream's proof takes `usize` to have 32 bits, as it has on wasm32.
+- `Wasm32Mac.mac_spec` and `Wasm32Mac.tag_spec`: on wasm32, `poly1305::mac` and ChaCha20-Poly1305's `tag`, on the five-limb accumulator, meet the same statements as on 64-bit targets.
+- `Aead.absorb_padded_spec`: `absorb_padded` runs section 2.5.1's steps over the data and its `pad16`.
+- `Aead.tag_spec`: `tag` returns `Poly1305.mac` of section 2.8.1's `mac_data` under the one-time key.
+- `Aead.seal_spec` and `Aead.open_spec`: `seal` and `open` are section 2.8's AEAD_CHACHA20_POLY1305 encryption and decryption. On a tag mismatch `open` returns `Unauthentic` and zeroes the buffer, and past `P_MAX` both return `TooLong` with the buffer untouched.
+- `Aead.chacha_seal_spec` and `Aead.chacha_open_spec`: the detached methods of `ChaCha20Poly1305`, from `new(key)`, are the same functions of the key's octets.
+- `Aead.xchacha_seal_spec` and `Aead.xchacha_open_spec`: the detached methods of `XChaCha20Poly1305`, from `new(key)`, are the XChaCha draft's AEAD_XChaCha20_Poly1305, through HChaCha20's subkey and the 12-octet nonce.
+- `Aead.chacha_seal_vec_spec`, `Aead.chacha_open_vec_spec`, `Aead.xchacha_seal_vec_spec` and `Aead.xchacha_open_vec_spec`: the vector-returning `seal` returns the ciphertext followed by its tag for a plaintext at least 32 octets short of `usize::MAX`, and `open` takes the last 16 octets as the tag and returns the plaintext, or `Unauthentic` for fewer than 16 octets.
+- `X86Aead` and `Wasm32Aead` hold the x86_64 and wasm32 forms of these theorems under the same names (`chacha_seal_spec` to `xchacha_open_vec_spec`), with `apply_keystream_spec`. The wasm32 ones take `usize` to have 32 bits.
+- `GcmAead.aes128_seal`, `aes128_open`, `aes256_seal` and `aes256_open`: a cipher built with `new` seals and opens in place as SP 800-38D's authenticated encryption and decryption do under AES with that key, for every key, nonce, associated data and text, including the lengths GCM refuses. A text too long returns `TooLong` and associated data too long returns `AadTooLong`, both with the buffer untouched, and a bad tag returns `Unauthentic` with the buffer zeroed. The theorems hold for whichever of the portable and Armv8 backends `new` picks.
+- `X86.aes128_seal`, `aes128_open`, `aes256_seal` and `aes256_open`: the same on x86_64, for the portable, AES-NI and PCLMULQDQ backends.
+- `Wasm32Gcm.aes128_seal`, `aes128_open`, `aes256_seal` and `aes256_open`: the same on wasm32, whose only backend is the portable one.
+- `aes128_seal_vec`, `aes128_open_vec`, `aes256_seal_vec` and `aes256_open_vec`, in each of `GcmAead`, `X86` and `Wasm32Gcm`: the vector-returning `seal` and `open` on a cipher built with `new` are the same functions, with the tag appended to the ciphertext. `seal` takes a plaintext at least 32 octets short of `usize::MAX`, and `open` returns `Unauthentic` for fewer than 16 octets.
+- `Armv8.gcm_aes_spec`, `GcmFused.fused_seal_spec` and `GcmFused.fused_open_spec`: from 512 octets, on the Armv8 AES and PMULL backends, the one-pass kernel leaves `GCTR_K(inc_32(J0), X)` in the buffer. It returns the tag over the associated data and the ciphertext. It hashes with the powers of `H` divided by `x` and reduces each run of eight blocks with two carry-less multiplies. When sealing, it hashes each run one run after encrypting it. The `GcmAead` theorems in the preceding items cover this path.
+- `aes128_is_accelerated` and `aes256_is_accelerated`, in the same three: `is_accelerated` returns whether the CPU has the AES instructions, and `false` on wasm32.
+
+The proofs assume that the instruction models match the CPU and that Charon, Aeneas, `std::arch` and the compiler are correct. The models transcribe the manuals' pseudocode, and recorded known answers check them: the aarch64 ones come from an Apple M5 Max, the x86_64 ones from Rosetta 2 on that machine, not from an Intel or AMD CPU, and the simd128 ones from Node.js on it. On aarch64, the functions that load and store through a pointer are defined by hand. On x86_64 and wasm32, the code builds registers from integers without a pointer, so the extraction covers its loads and stores. The result of the CPU feature check is left unknown, so the theorems cover both answers.
+
+Kani proves the length and counter arithmetic for every input: a ChaCha20 keystream that `fits` stays within the 32-bit block counter, ChaCha20-Poly1305 accepts exactly the plaintexts whose keystream from block 1 fits, and every length GCM accepts keeps its counter blocks from reaching `J0` and its bit lengths within 64 bits. It also proves that the bound the NEON row loads and stores assert is exact for every offset, and that the NEON keystream, over every length up to 321 octets, and the NEON first half block stay in their buffers. The NEON harnesses fix the key, nonce and counter and leave the buffer symbolic, because every offset depends only on the length. Kani has no model of the TBL and SRI intrinsics and reports the wrapping of `vaddq_u32` as an overflow, so the harnesses stub the three with Arm's pseudocode:
+
+```sh
+cargo xtask kani --package provisional-chacha20-poly1305
+cargo xtask kani --package provisional-aes-gcm
+```
+
+On an aarch64 host the `provisional-aes-gcm` run checks the `unsafe` blocks of the AES and PMULL backends. For both key sizes, for `gctr` up to 159 octets and for GHASH up to 159 octets of each input, the calls into the instruction kernels neither panic nor leave their buffers, whatever the instructions return. These bounds reach every loop and the partial block. They don't reach the one-pass kernel, which runs from 512 octets; its loads and stores go through the same asserted `load_at` and `store_at`, `Armv8.gcm_aes_spec` proves that no assertion fails, and the differential fuzz target runs it up to 16 KiB and one octet. Kani 0.68.0 compiles only for its host, so it reaches neither the x86_64 backends nor the WebAssembly one. Neither accesses memory through a pointer: the WebAssembly code has no `unsafe` block, and the two on x86_64 each call a function whose CPU feature the line before has asserted.
+
+## Benchmarks
+
+`bench/` counts the instructions retired, cycles and heap allocations of each operation against `chacha20poly1305` and RustCrypto's `aes-gcm`, and of AES-GCM against `ring` 0.17.14 and `aws-lc-rs` 1.19.0 too, under `/usr/bin/time -l` on macOS. XChaCha20-Poly1305 derives its key for every message, as a note scan does, and the other AEADs reuse one key. `hchacha`, `chacha20-N` and `poly1305-N` time the parts of XChaCha20-Poly1305 on their own. `measure` runs each case with zero and with `N` iterations and divides the difference by `N`, so setup and process start cancel, and keeps the smallest of the repetitions (at most 20), because other load only adds. `N` gives each case about 10^9 instructions, and messages run up to 1 MiB. The benchmark is a workspace of its own, so the RustCrypto releases stay out of the repository's lockfile:
+
+```sh
+cargo run --release --manifest-path libs/aead/bench/Cargo.toml --bin measure
+```
+
+On ARMv8, AES-GCM key setup also computes `H^2` to `H^8` for GHASH's eight-block passes, at most three products deep, so it costs more than key setup in RustCrypto's `aes-gcm`. On an Apple M5 Max, AES-128-GCM key setup takes 458 to 478 cycles against 304 to 318 for RustCrypto's `aes-gcm`, and sealing 64 octets takes 109 to 113 cycles against 91 to 110. From 1 KB on, sealing and opening take fewer cycles than in RustCrypto's `aes-gcm`. Computing the powers at a key's first record of 128 octets or more brings key setup to 327 cycles. Each shorter record before it then multiplies block by block, though, and sealing 64 octets takes 221 cycles, so `aes-gcm` computes the powers with the key.
+
+From 512 octets, on the Armv8 AES and PMULL backends, `aes-gcm` runs counter mode and GHASH in one pass over each run of eight blocks, as ring and aws-lc do. The AES and carry-less multiply instructions then issue together. GHASH multiplies by the powers of `H` divided by `x`, which leaves two carry-less multiplies to reduce each run, against three in a reduction that has no such twist. Sealing hashes each run after the next one is encrypted, so a run's stores have left before its loads. Under 512 octets the separate passes stay faster. The one-pass kernel and its dispatch (`Aes::gcm`) stay out of line, so the short path keeps its code. Sealing 64 octets with AES-128-GCM retires 566 instructions, against 568 before the kernel. With the dispatch inlined into `Gcm::seal`, it retired 585. AES-GCM on the same machine in December 2026, through the workspace's heavy-slot runner on a shared machine, takes these cycles per message:
+
+| Operation | `aes-gcm` before | `aes-gcm` | RustCrypto's `aes-gcm` | ring 0.17.14 | aws-lc-rs 1.19.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AES-128-GCM seal, 64 octets | 111 | 109 | 91 | 164 | 233 |
+| AES-128-GCM open, 64 octets | 80 | 82 | 79 | 145 | 223 |
+| AES-128-GCM seal, 512 octets | 392 | 346 | 450 | 442 | 428 |
+| AES-128-GCM open, 512 octets | 331 | 313 | 392 | 466 | 419 |
+| AES-128-GCM seal, 1 KiB | 691 | 523 | 805 | 699 | 625 |
+| AES-128-GCM open, 16 KiB | 9,583 | 6,242 | 11,225 | 9,031 | 6,534 |
+| AES-256-GCM seal, 1 KiB | 765 | 613 | 822 | 720 | 684 |
+| AES-256-GCM seal, 16 KiB | 10,683 | 7,421 | 11,774 | 8,675 | 7,436 |
+| AES-256-GCM open, 16 KiB | 10,811 | 7,546 | 11,805 | 9,088 | 7,705 |
+
+Sealing 64 octets still trails RustCrypto's `aes-gcm` by about 18 cycles, as it did before the one-pass kernel. The SDK's `aes256_gcm_seal` takes 1.39 µs for 1 KiB and 12.4 µs for 64 KiB natively. On wasm32 under Node.js, where AES runs bitsliced, it takes 9.5 µs and 471 µs.
+
+## License
+
+MIT or Apache-2.0, at your option.

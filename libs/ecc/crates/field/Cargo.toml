@@ -1,0 +1,38 @@
+[package]
+name = "ecc-field"
+description = "Constant-time prime-field arithmetic in Montgomery form over a fixed limb count, no_std, depending only on ct-wipe."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ecc"
+keywords = ["montgomery", "finite-field", "constant-time", "no_std"]
+categories = ["cryptography", "no-std"]
+publish = false
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+# The fault-injection hook of the signers' tests, `fault::hit`, which links the standard library
+# for its per-thread state. Nothing else uses it.
+sim = []
+
+[dependencies]
+ct-choice = { path = "../../../ct/crates/choice", version = "=0.1.0-alpha.0" }
+ct-wipe = { path = "../../../ct/crates/wipe", version = "=0.1.0-alpha.0", default-features = false }

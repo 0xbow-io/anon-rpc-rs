@@ -1,0 +1,56 @@
+# The host glue's bans: the root rules, one owner per state (no locks, shared atomics or
+# process statics), no clock or randomness, and pre-allocation only under a named maximum.
+disallowed-methods = [
+    { path = "std::panic::panic_any", reason = "panics in production code" },
+    { path = "std::panic::resume_unwind", reason = "panics in production code" },
+    { path = "core::option::Option::unwrap_unchecked", reason = "undefined behavior when the value is absent" },
+    { path = "core::result::Result::unwrap_unchecked", reason = "undefined behavior when the value is an error" },
+    { path = "slice::get_unchecked", reason = "undefined behavior when the index is out of bounds" },
+    { path = "str::get_unchecked", reason = "undefined behavior when the range is out of bounds" },
+    { path = "std::time::SystemTime::now", reason = "read time through the context's Clock" },
+    { path = "std::time::Instant::now", reason = "read time through the context's Clock" },
+    { path = "js_sys::Date::now", reason = "read time through the context's Clock", allow-invalid = true },
+    { path = "getrandom::fill", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::fill_uninit", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::u32", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::u64", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "os_entropy::fill_entropy", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "rand::thread_rng", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "rand::rng", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "alloc::vec::Vec::with_capacity", reason = "pre-allocate only under a named maximum (design 3.9)" },
+    { path = "std::thread::LocalKey::with", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::try_with", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::with_borrow", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::with_borrow_mut", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::set", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::get", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::take", reason = "per-thread state lives in the context (design 3.3)" },
+    { path = "std::thread::LocalKey::replace", reason = "per-thread state lives in the context (design 3.3)" },
+]
+
+doc-valid-idents = [".."]
+
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "std::sync::RwLock", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "std::sync::Condvar", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "std::sync::OnceLock", reason = "process-wide state lives in the context (design 3.3)" },
+    { path = "std::sync::LazyLock", reason = "process-wide state lives in the context (design 3.3)" },
+    { path = "core::sync::atomic::AtomicBool", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicU8", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicU16", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicU32", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicU64", reason = "state has one owner, its context's actor (design 3.3)", allow-invalid = true },
+    { path = "core::sync::atomic::AtomicUsize", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicI8", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicI16", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicI32", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicI64", reason = "state has one owner, its context's actor (design 3.3)", allow-invalid = true },
+    { path = "core::sync::atomic::AtomicIsize", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "core::sync::atomic::AtomicPtr", reason = "state has one owner, its context's actor (design 3.3)" },
+    { path = "std::collections::HashMap", reason = "iteration order can reach output; use a BTree collection (design 3.5)" },
+    { path = "std::collections::HashSet", reason = "iteration order can reach output; use a BTree collection (design 3.5)" },
+]
+
+# Design 3.9: at most 70 lines per function.
+too-many-lines-threshold = 70

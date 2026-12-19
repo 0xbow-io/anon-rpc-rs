@@ -1,0 +1,37 @@
+[package]
+name = "ecc-ecdsa"
+description = "The curve-independent parts of ECDSA: RFC 6979 deterministic nonces over HMAC-SHA-256, and DER signature encoding, no_std."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ecc"
+keywords = ["ecdsa", "rfc6979", "der", "no_std"]
+categories = ["cryptography", "no-std"]
+publish = false
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+default = ["std"]
+# Lets sha2-hmac detect the SHA-2 instructions at run time.
+std = ["sha2-hmac/std"]
+
+[dependencies]
+ct-wipe = { path = "../../../ct/crates/wipe", version = "=0.1.0-alpha.0", default-features = false }
+sha2-hmac = { path = "../../../sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }

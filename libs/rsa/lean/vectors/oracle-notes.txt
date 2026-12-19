@@ -1,0 +1,31 @@
+count sha1.txt 134
+count rustcrypto-rsa.txt 14
+count chromium.txt 25
+count crafted-pss.txt 628
+count crafted-pkcs1.txt 328
+count crafted-tls.txt 120
+count crafted-x509.txt 488
+count keys.txt 28
+ring-pkcs1-verify: 'e = 2**34 - 1 (0x200000001), the smallest odd 34-bit number.': ring F, openssl True: ring refuses e above 2^33 - 1 (its key policy, not RFC 8017)
+ring-pkcs1-verify: 'The public key was tampered with so that e = 1. Signatures are trivial': ring F, openssl True: key exponent-too-small
+ring-pkcs1-verify: 'Length Mismatch: The signature was tampered with by appending a zero b': ring F, openssl True: signature of 257 octets for k = 256: openssl accepts it, RFC 8017 section 8.2.2 step 1 refuses it
+ring-pkcs1-sign: 'Invalid key, no version': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, version = -1': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, version = 1': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, version = 2': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, size = 2040': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x10001 gives valid
+ring-pkcs1-sign: 'Invalid key, size = 4104': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x10001 gives valid
+ring-pkcs1-sign: 'Invalid key, halved': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, last integer value is malformed. This is design': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0x260445 gives valid
+ring-pkcs1-sign: 'Invalid key, e is too small (e=65535)': ring Fail-Invalid-Key (its private-key DER); (n, e) with e = 0xffff gives reject
+ring-primitive: 'Test maximum e (2 ** 33 - 1) with too short n (2040 bits)': ring Fail, openssl True: ring's RSA_PKCS1_2048_8192 refuses moduli under 2048 bits
+ring-primitive: 'Test too large e (2 ** 33 + 1) with shortest allowed n (2048 bits)': ring Fail, openssl True: ring refuses e above 2^33 - 1 (its key policy, not RFC 8017)
+ring-primitive: 'Repeat previous test (max e, min-sized n) with swapped n and e': ring Fail, openssl False: key exponent-too-large
+ring-primitive: 'Repeat basic test with left zero-padded n': ring Fail, openssl True: ring refuses n or e with leading zero octets (its encoding rule; RFC 8017's n and e are integers)
+ring-primitive: 'Repeat basic test with left zero-padded e': ring Fail, openssl True: ring refuses n or e with leading zero octets (its encoding rule; RFC 8017's n and e are integers)
+ring-primitive: 'Repeat basic test with right zero-padded n': ring Fail, openssl False: key modulus-even
+ring-primitive: 'Repeat basic test with right zero-padded e': ring Fail, openssl False: key exponent-even
+chromium: rsa-pkcs1-sha1-bad-key-der-length.pem left to the DER spec (its point is DER encoding)
+chromium: rsa-pkcs1-sha1-bad-key-der-null.pem left to the DER spec (its point is DER encoding)
+chromium: rsa-pkcs1-sha256-key-encoded-ber.pem left to the DER spec (its point is DER encoding)
+crafted-pss: with e = 1 the encoded message is its own signature; openssl gives: True

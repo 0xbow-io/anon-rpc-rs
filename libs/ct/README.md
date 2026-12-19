@@ -1,0 +1,219 @@
+# ct
+
+Four `no_std` crates for code that handles secrets. `ct-choice` and `ct-wipe` have no dependencies, and `ct-hex` and `ct-base64` depend only on `ct-choice`:
+
+- `ct-choice`: a secret boolean, [`Choice`], and equality, ordering and selection that take no branch on the values. It replaces `subtle`.
+- `ct-wipe`: the [`Wipe`] trait, whose writes the compiler keeps, and [`Secret`], which owns a value and wipes it when dropped. It replaces `zeroize`.
+- `ct-hex`: hex decoding and encoding from one branch-free core, with a vectorized path for public data and a constant-time path for secrets.
+- `ct-base64`: RFC 4648 Base64 in the standard alphabet with padding and the URL-safe alphabet without it, with no branch or table lookup on a symbol or a byte.
+
+```rust
+use ct_choice::{CtEq, CtSelect};
+use ct_wipe::{Secret, Wipe};
+
+let key = Secret::new([0x42u8; 32]);
+let expected = [0x42u8; 32];
+let equal = key.ct_eq(&expected);
+assert_eq!(u8::ct_select(&0, &1, equal), 1);
+
+let mut scratch = [7u64; 8];
+scratch.wipe();
+assert_eq!(scratch, [0; 8]);
+// Dropping `key` wipes its 32 octets.
+```
+
+This implementation is unaudited.
+
+## Choice and selection
+
+A `Choice` holds a 64-bit mask, `0` or `u64::MAX`. A selection is `a ^ (mask & (a ^ b))` on every word, so it reads both operands and its time doesn't depend on the choice. Every mask made from data passes through a barrier, so the optimizer can't prove a mask is one of two values and turn the selection back into a branch. On aarch64, x86-64, 32-bit Arm, x86, RISC-V and LoongArch the barrier is an empty inline-assembly block. It keeps the mask in its register and emits no instruction. On the other targets, WebAssembly included, and under Kani and Miri, which run no inline assembly, it is `core::hint::black_box`. `Choice::to_bool` is the only way to a branch, for a result the caller may reveal. `Choice` has no `PartialEq`, because `==` on a choice is a branch on it, and `CtEq` compares two choices without one. Its `Debug` output hides the boolean, and `Choice::from_mask` panics unless its argument is `0` or `u64::MAX`. `hide` passes any secret word through the same barrier: `ml-kem` passes each word of its ciphertext comparison and of its secret compression through it, so that code compiles to general-purpose registers and no secret leaves a vector register through `FMOV` (general), which Arm doesn't list among the instructions with data-independent timing.
+
+- `CtEq::ct_difference` returns a word that is zero exactly when the values are equal. Slices and arrays OR the differences of their elements and make one mask at the end. Slices of different lengths are unequal without a read, because lengths are public. On the targets with the assembly barrier, a slice passes each element's difference through `hide`, so the loop stays in general-purpose registers and off `FMOV` (general). WebAssembly has no `FMOV`, so there the loop skips the barrier, whose `black_box` would add a store and a load per element.
+- `CtOrd` compares unsigned integers through the upper half of their 128-bit difference, which is all ones exactly when the first is smaller.
+- `CtSelect` selects integers of every width, `usize`, choices and arrays of them, and swaps and assigns by a choice.
+
+The barrier was `core::hint::black_box` on every target until the timing test of `babyjubjub-eddsa` found a leak. `black_box` takes its argument's address, so the compiled code stores every mask to one stack slot and loads it back. On an Apple M5 Max with data-independent timing (DIT) off, a scalar multiplication by a fixed scalar then took a different time from one by random scalars. dudect's largest |t| was 78 to 290, where `subtle` gave 1.8 to 20. The instruction count of both classes was the same, so no branch was taken; the time depended on the values stored and loaded. With DIT on, or with the register barrier, |t| stayed under 3. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) has the runs.
+
+The combinators of `Choice` and `Choice::select` on `u64` are `const fn`. The constructors are not, because inline assembly can't run in a `const` context; a constant uses `Choice::TRUE` or `Choice::FALSE`, which skip the barrier because a constant is public. The traits' methods are not `const` either, because Rust has no stable `const` trait methods.
+
+## Wiping
+
+`Wipe::wipe` leaves a value valid and holding no secret: an integer zero, a vector or string empty with its allocation kept, an option `None`. A type whose `Default` is all zeros and that owns no memory elsewhere implements `Plain` and gets `Wipe` from it, and a slice, array or vector of a `Plain` type, or of arrays of one, is wiped in one pass.
+
+A wipe is a write that nothing reads afterwards, which the optimizer may remove, so `ct-wipe` makes its writes observable in one of two ways:
+
+- On aarch64, x86-64, 32-bit Arm, x86, RISC-V and LoongArch, a slice, a vector or an array longer than `SHORT_ARRAY_OCTETS` (32 octets) is filled with plain stores, which the compiler may merge into wide stores or a `memset`. The wipe then passes the memory's address to an empty inline-assembly block that the compiler must assume reads it, so the stores stay. `barrier` is that block on its own, for a caller that fills memory itself. It covers the memory of the value it's given, not memory that value points to, so pass it a slice, not a vector.
+- A single value, an array of at most 32 octets, and every wipe on the other targets, WebAssembly included, or under Kani and Miri, take volatile stores and then a sequentially consistent compiler fence. The fence keeps the code after the wipe, such as freeing the memory, from moving above the stores. The stores are 16 octets wide, WebAssembly's widest store, for elements of one or two octets. Wider elements take one store each, because a volatile store of an array copies it through the stack.
+
+Short arrays take volatile stores because the barrier takes the array's address, which limits what the compiler can prove about the array in the rest of the function. In `chacha20-poly1305`, wiping Poly1305's state through the barrier left a bounds check in the block loop, and volatile stores of the same state didn't. The limit of 32 octets is two volatile 128-bit stores or four 64-bit ones.
+
+`wipe_vec` wipes a large vector in one fill of its whole allocation, spare capacity included, and then frees the allocation. The element type's `Default` value must be all zero bits.
+
+A wipe reaches the memory the value owns when it runs. Copies the compiler made earlier, in registers or on the stack, and a vector's earlier allocations are out of its reach.
+
+## Hex
+
+`ct-hex` reads and writes unprefixed hex: two digits per byte, high nibble first, with no `0x` prefix, separators or whitespace. A decode takes an `Alphabet`, `Either` for digits of both cases or `Lower` for `0` to `9` and `a` to `f` only, and an encode takes a `Case`.
+
+```rust
+use ct_hex::{Alphabet, Case};
+
+let mut key = [0u8; 2];
+let valid = ct_hex::ct_decode_to_slice(b"0aff", &mut key, Alphabet::Lower).unwrap();
+assert!(valid.to_bool());
+
+let mut text = [0u8; 4];
+assert_eq!(ct_hex::encode_to_str(&key, &mut text, Case::Upper).unwrap(), "0AFF");
+```
+
+Both paths compute each digit's value with masks, so no branch, index or table lookup depends on a digit or a byte. They differ in what they do with the result:
+
+- The public functions, `decode_to_slice`, `decode`, `decode_array`, `decode_padded_to_slice`, `encode_to_str`, `encode` and `is_hex`, compile to vector code. When a decode refuses its input, it zeroes the output and searches for the first digit outside the alphabet, so `Error::InvalidDigit` can give its index. `decode_padded_to_slice` reads an odd number of digits as if a `0` led them. `nibble`, `nibble_in` and `digit` convert one digit and are `const fn`.
+- The constant-time functions, `ct_decode_to_slice`, `ct_encode_to_slice` and `ct_encode_to_str`, read eight digits or bytes per 64-bit load and pass every word through `ct_choice::hide`, so they stay in general-purpose registers. `ct_decode_to_slice` reports validity as a `Choice` and zeroes a refused output with a mask applied either way, without a search. A byte load per digit made a repeated digit decode faster than random ones on an Apple M5 Max, which the word loads fix; the [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) has the runs.
+
+Lengths, the alphabet and the case are public on both paths: `Error::OddLength` and `Error::Length` come from the lengths alone.
+
+## Base64
+
+`ct-base64` reads and writes the two alphabets of RFC 4648 the Privacy Pools SDK uses: `Alphabet::Standard`, `+` and `/` with `=` padding, and `Alphabet::UrlUnpadded`, `-` and `_` without padding. `Base64` and `Base64UrlUnpadded` give the same functions as an `Encoding` trait. `Encoding::encode_into` panics when the buffer has another length, where `encode_to_slice` returns `Error::InvalidLength`.
+
+```rust
+use ct_base64::{Alphabet, Base64, Encoding as _};
+
+assert_eq!(Base64::encode_string(b"hi"), "aGk=");
+assert_eq!(ct_base64::decode(b"-_8", Alphabet::UrlUnpadded).unwrap(), [0xfb, 0xff]);
+assert!(Base64::decode_vec("aGl=").is_err());
+```
+
+Each symbol's value and each value's symbol come from masks, so no branch, index or table lookup depends on a symbol or a byte. A decode refuses a symbol outside the alphabet, padding anywhere but at the end of a padded text, a padded text whose length is not a multiple of 4, and a last symbol with bits set that no encoder writes, so every byte string has exactly one text. Whether a decode refuses, and the decoded length, which a padded text's last two symbols give, are public.
+
+
+- **Lean proofs.** `lean/` holds a Lean specification of the safe core of `ct-choice`, which Charon and Aeneas extract from the Rust. The proofs cover every input:
+  - Each constructor of `Choice` makes the mask of its flag, and `and`, `or`, `xor` and `complement` act on the flags, as do the operators `!`, `&`, `|`, `^` and their assigning forms. `bool::from` reads the flag back.
+  - `Choice::select` and every `ct_select` return `if_true` for a true choice and `if_false` for a false one.
+  - Every `ct_difference` is zero exactly when its operands are equal, and every `ct_lt` is the choice of `<`.
+  - The slice and array implementations, and the traits' provided methods, meet the same specifications for any element type whose implementation does: `ct_gt`, `ct_le` and `ct_ge` are the choices of `>`, `<=` and `>=`.
+
+  The barrier, which the extraction keeps opaque, is defined by hand as the identity, and `u64::wrapping_neg` as Rust documents it. The axiom audit allows only Lean's three standard axioms. The `ct-lean` gate runs `lean/check.sh`.
+
+  `crates/hex/lean/` does the same for every public function of `ct-hex`, and its constant-time proofs rest on those of `ct-choice`:
+  - The digit functions of both paths match the alphabet on all 256 bytes and all 16 nibbles.
+  - A decode returns the bytes whose nibbles are the digits, or zeroes its output and names the first digit outside the alphabet. `ct_decode_to_slice` returns a `Choice` that is true for exactly the inputs `decode_to_slice` accepts.
+  - An encode writes the two digits of every byte, on both paths, and decoding them gives back the bytes.
+  - Lengths that don't fit return the documented error and leave the output as it was.
+  - The digits are ASCII, so the contract of `str::from_utf8_unchecked` holds where `encode_to_str` and `ct_encode_to_str` return them as text.
+
+  `encode` and the constant-time proofs assume that a slice holds at most `isize::MAX` octets, as Rust guarantees, which keeps the index arithmetic from overflowing. The standard library's UTF-8 conversions are defined by hand as Rust documents them. The `ct-hex-lean` gate runs `crates/hex/lean/check.sh`.
+
+  `crates/base64/lean/` extracts the kernel and every public function of `ct-base64`, and states RFC 4648 Base64 on lists of octets:
+  - The symbol and value functions match the alphabet on all 64 values and all 256 octets, for both alphabets.
+  - An encode writes the RFC 4648 text of its input, padded or not as the alphabet says, and a text of the wrong length returns `InvalidLength` and leaves the output as it was.
+  - A decode returns the bytes whose encoding the text is, and returns `InvalidEncoding` exactly when no bytes have that text, so a non-canonical last symbol, a lone symbol or misplaced padding is refused.
+  - The symbols are ASCII, so the `String` that `encode` returns holds the text.
+
+  `encode` and the length arithmetic assume that a slice holds at most `isize::MAX` octets, as Rust guarantees. The standard library's UTF-8 conversion is defined by hand as Rust documents it, and the kernel's register barrier as the identity: on aarch64 it is `ct_choice::hide`, which `lean/` models as the identity, and elsewhere it returns its word. The `ct-base64-lean` gate runs `crates/base64/lean/check.sh`.
+
+  `crates/wipe/lean/` extracts every wipe but those of vectors and strings, and `Secret`:
+  - A wipe leaves the type's default value in every item of an array, a slice, a pair or a triple, zeros in a string slice, and `None` in an option. The proofs hold with the assembly barrier and without it, at any length.
+  - Dropping a `Secret` wipes its value, and `clone_from` wipes it before the copy.
+  - The definitions of a wipe that the other libraries' Lean packages use in place of the code of `ct-wipe` are equal to it.
+
+  The volatile store loop, the barrier and the standard library's slice views are defined by hand, and the Kani proofs check the volatile loop. The array theorems assume that the octets of an array fit `usize`. The `ct-wipe-lean` gate runs `crates/wipe/lean/check.sh`.
+- **Kani proofs.** Every `unsafe` block of `ct-wipe` but the assembly barrier runs in the Kani proofs of `crates/wipe/src/proofs.rs`, at fixed sizes: every octet a wipe covers is zero afterwards, no write leaves the value, and a wiped string is valid UTF-8. A vector's capacity is fixed because a symbolic one makes Kani's allocator model too large.
+- **Stores the compiler keeps.** The proofs are about the source, and the optimizer may delete a store that nothing reads. `cargo xtask libs ct wipes`, the `ct-wipes` gate, checks release builds: the assembly of five targets keeps the stores of every wipe, and a program that reads the stack and the freed heap blocks after a secret is wiped finds no copy of it. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) describes both. They cover the call sites they compile, so a new caller's wipe isn't checked until it has a probe.
+- **Known answers.** `vectors/choice.txt`, which `vectors/generate.py` computes with Python's integers, runs through every width's comparisons and selections in `crates/choice/tests/kat.rs`. `vectors/hex.txt` holds decodes, padded decodes, encodes and digit values for edge cases and a fixed random sample. `vectors/generate_hex.py` computes them from the alphabet written out in Python, and `crates/hex/tests/kat.rs` runs them through both paths. `vectors/base64.txt` holds encodes and decodes in both alphabets, refusals among them, which `vectors/generate_base64.py` computes with Python's `base64` module, and `crates/base64/tests/kat.rs` runs them through every function. `cargo xtask libs ct test` runs all three natively and on `wasm32-wasip1`.
+- **Differential fuzzing.** The fuzz target in `fuzz/` checks every comparison, ordering and selection against `subtle` 2.6.1, against Rust's `==` and `<`, and against an `if`. It checks the wipes of every element type, of vectors with their spare capacity and of strings against `zeroize` 1.9.2, the copies and the debug text of a `Secret`, every hex decode and encode of both paths against the `hex` crate 0.4.3, and every Base64 decode and encode against `base64ct` 1.8.3. Seven planted bugs, among them a selection that picks the wrong operand, a wipe that skips the last element, a lowercase decode that accepts `A` to `F` and a padded decode that accepts text without its padding, must each be caught. A replay fails unless every check runs on every input, every canary is armed and caught, and the comparator passes its self-test. The digest covers the first-party outputs only. It is FNV-1a, for comparing two runs of one seed, not a cryptographic hash. A replay takes at most 1,000,000 inputs, which run in seconds to minutes in a release build. The same digest must come from a `wasm32-wasip1` build, where the choices and the wipes run without inline assembly. The `libs-fuzz-check` gate replays 2,000 inputs from each of two seeds without the fuzz crate's `oracle` feature, so it builds none of the four crates. Each output is then checked against the other first-party outputs and the committed digest, and each canary against the first-party answer:
+
+  ```sh
+  cargo xtask libs ct replay
+  ```
+
+  The release gate `libs-fuzz-oracles` replays the same seeds with the oracles and the same digests:
+
+  ```sh
+  cargo xtask libs ct replay --oracle
+  ```
+
+- **Constant time.** The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) lists the branches and selects in the compiled code of every public operation of `ct-choice` and `ct-base64` and every constant-time operation of `ct-hex` on five targets, the stores each wipe keeps, and dudect timing tests of `ct-choice`, `ct-wipe` and `ct-hex`. `tools/ct-taint` runs an encode and a decode of a 32-octet secret in both alphabets under its taint tracker.
+
+## Differences from the incumbents
+
+From `subtle` 2.6.1:
+
+- `Choice` is a 64-bit mask, not a `u8` holding 0 or 1, so a selection of a 64-bit word needs no conversion. `Choice::from_bit` asserts that its argument is 0 or 1 in every build, where `subtle` asserts only in debug builds. There is no `From<u8>`. `mask` and `to_bool` replace `unwrap_u8`.
+- The barrier is an empty inline-assembly block on a register, which costs no instruction, and `core::hint::black_box` on the targets without inline assembly. `subtle` without its `core_hint_black_box` feature, as the workspace builds it, reads the value back through a volatile load, which costs a store and a load per choice.
+- `CtEq` requires `ct_difference`, and a slice makes one mask from the OR of its elements' differences, where `subtle` makes a `Choice` per element. The verdicts are the same.
+- `CtOrd` covers `u8` to `u64` and `usize`, and `CtSelect` adds `usize`. There is no `CtOption`, `ConditionallyNegatable`, `BlackBox`, `u128` ordering or `Ordering` implementation: the callers return a value with a `Choice` beside it.
+
+From `zeroize` 1.9.2:
+
+- The names: `Wipe`, `Plain`, `Secret`, `WipeOnDrop` and `barrier` for `Zeroize`, `DefaultIsZeroes`, `Zeroizing`, `ZeroizeOnDrop` and `optimization_barrier`.
+- There is no derive macro, because `zeroize_derive` brings `syn` into the build: a type implements `Wipe` by wiping its fields.
+- A slice, a vector or an array of more than 32 octets of a `Plain` type, or of arrays of one, is wiped in one pass of plain stores and the barrier, on the targets that have it. `zeroize` writes each element with its own volatile store, as `ct-wipe` does for a short array of elements wider than two octets.
+- The volatile path ends with a compiler fence, as `zeroize` did before 1.9.
+- `Option::wipe` wipes the value in place and sets `None`; `zeroize` also zeroes the option's octets after taking the value out.
+- `Secret<T>` needs a sized `T`, and its `Debug` prints `Secret { .. }`. Like `Zeroizing`, it is `Clone`, and its `PartialEq` compares as `T` does, in variable time.
+- There are no implementations for `MaybeUninit`, the `NonZero` integers, `Wrapping`, `CString`, boxes, `PhantomData`, SIMD register types or iterators, and no `zeroize_flat_type`, `zeroize_stack`, `TryZeroize` or `serde` support. No caller in the workspace uses them.
+
+## Benchmarks
+
+`bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1, `zeroize` 1.9.2 and, for the selections, ecc's own `Choice`. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
+
+```sh
+cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure
+```
+
+On an Apple M5 Max, each operation takes these instructions, and its function this many octets of code:
+
+| Operation | `ct-choice` or `ct-wipe` | `subtle` or `zeroize` | Code octets |
+|---|---:|---:|---:|
+| Wipe a ChaCha20 state, 16 words | 83 | 92 | 184 against 220 |
+| Wipe AES-256 round keys, 15 rows of 16 octets | 122 | 352 | 464 against 1,384 |
+| Wipe a 64-octet slice | 37 | 37 | 32 against 32 |
+| Wipe a 4,096-octet slice | 353 | 351 | 32 against 32 |
+| Wipe a 2 MiB slice | 131,301 | 131,283 | 32 against 32 |
+| Wipe a 4,096-octet vector | 721 | 16,787 | 212 against 220 |
+| Wipe a 2 MiB vector | 294,569 | 8,555,375 | 212 against 220 |
+| Compare two 16-octet arrays | 19 | 207 | 44 against 456 |
+| Compare two 32-octet arrays | 30 | 385 | 88 against 852 |
+| Select a P-384 field element, six words | 29 | 49 | 88 against 160 |
+| Look up one of 16 P-384 points by a secret index | 447 | 811 | 176 against 292 |
+| Compare two P-384 scalars | 44 | 578 | 144 against 280 |
+
+For hex, the benchmark compares `ct-hex` with a copy of `hex_bytes`, the codec the Privacy Pools SDK used before it. That codec has one decode and one encode, for public data and secrets alike. Each operation decodes into or encodes from a caller's buffer:
+
+| Operation | `ct-hex` | `hex_bytes` | Code octets |
+|---|---:|---:|---:|
+| Decode 32 octets, public | 171 | 328 | 1,060 against 32 |
+| Decode 4,096 octets, public | 6,911 | 31,953 | 1,060 against 32 |
+| Encode 4,096 octets, public | 8,234 | 8,224 | 500 against 420 |
+| Decode 32 octets, constant time | 2,484 | 328 | 1,060 |
+| Encode 32 octets, constant time | 532 | 94 | 704 |
+| Decode 4,096 octets, constant time | 307,942 | 31,954 | 1,060 |
+| Encode 4,096 octets, constant time | 64,036 | 8,224 | 704 |
+
+The public decode takes 1,653 cycles for 4,096 octets against 7,220 for `hex_bytes`, at load averages around 12. It checks every digit with byte-wide compares and decodes with three operations a digit, so LLVM vectorizes both. The constant-time paths take 5 to 10 times the instructions of the public ones, because every word and range bit passes through the barrier. A 32-octet key decodes in about 900 cycles.
+
+For Base64, the benchmark compares `ct-base64` with a copy of the `base64` module the Privacy Pools SDK core held before it, which also computed symbols with masks. Each operation encodes into or decodes to a new buffer, in the standard alphabet; the URL-safe alphabet's counts are within 90 instructions of these:
+
+| Operation | `ct-base64` | SDK `base64` | Code octets |
+|---|---:|---:|---:|
+| Encode 2 octets | 343 | 261 | 76 against 44 |
+| Encode 32 octets | 343 | 433 | 76 against 44 |
+| Encode 4,096 octets | 5,802 | 5,940 | 76 against 44 |
+| Decode 2 octets | 1,212 | 1,002 | 156 against 160 |
+| Decode 32 octets | 1,304 | 1,577 | 156 against 160 |
+| Decode 4,096 octets | 44,807 | 60,855 | 156 against 160 |
+| Decode 65,536 octets | 701,900 | 957,175 | 156 against 160 |
+
+The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-lane vector registers hold, in a loop with a constant trip count. It maps symbols in byte lanes, not wider ones, so a vector register maps as many symbols as it holds bytes. On aarch64, LLVM vectorizes that loop whole, and interleaved loads and stores move the bytes and symbols between memory and the vector registers. Mapped one block at a time, LLVM gathered a block's values from the general-purpose registers into a vector register through `FMOV` (general), which Arm doesn't list among the instructions with data-independent timing. The bytes or symbols after the last whole chunk go through a chunk buffer, so every input runs the same vector code. The whole-chunk functions aren't inlined, so the whole chunks and the last part share one copy of it, and a 2-octet encode or decode costs about as much as a 32-octet one. The decode moves each block's value word out of the vector registers through `ct_choice::hide`, which LLVM compiles to a `UMOV` per word, ORs the words in a general-purpose register and tests the result once.
+
+ecc's own `Choice`, whose barrier is `black_box`, takes 38 instructions to select a field element in 112 octets and 481 for the lookup in 196 octets. The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
+
+## License
+
+MIT OR Apache-2.0.
+
+[`Choice`]: https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct
+[`Wipe`]: https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct
+[`Secret`]: https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct

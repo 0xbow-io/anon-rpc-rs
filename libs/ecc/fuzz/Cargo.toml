@@ -1,0 +1,120 @@
+[package]
+name = "ecc-p384-fuzz"
+version = "0.0.0"
+description = "libFuzzer targets comparing the ecc curve crates with the crates they replace and fiat-crypto's fields."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# The signers' fault points, for `examples/faults.rs`.
+sim = ["ecc-25519/sim", "ecc-k256/sim", "ecc-p256/sim", "ed25519/sim"]
+
+[dependencies]
+ecc-25519 = { path = "../crates/curve25519", features = ["fuzz"] }
+ecc-bn254 = { path = "../crates/bn254", features = ["fuzz"] }
+ecc-field = { path = "../crates/field" }
+ecc-ecdsa = { path = "../crates/ecdsa" }
+ecc-k256 = { path = "../crates/k256" }
+ecc-p256 = { path = "../crates/p256" }
+ecc-p384 = { path = "../crates/p384" }
+ed25519 = { package = "provisional-ed25519", path = "../crates/ed25519", features = ["fuzz"] }
+x25519 = { package = "provisional-x25519", path = "../crates/x25519", features = ["fuzz"] }
+# The hex codec.
+ct-hex = { path = "../../ct/crates/hex" }
+# The oracles: the releases the ecc crates replace, and fiat-crypto's generated field arithmetic.
+# ark-bn254 is the oracle circom-groth16's differential already uses for the BN254 code.
+ark-bn254 = "=0.6.0"
+ark-ec = "=0.6.0"
+ark-ff = "=0.6.0"
+curve25519-dalek = { version = "5.1.0", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false }
+fiat-crypto = { version = "0.3.0", default-features = false }
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
+p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
+# The reference SHA-512 for the Ed25519 oracles, independent of sha2-hmac.
+sha2 = { version = "0.11.0", default-features = false }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets"] }
+
+# libFuzzer is C++ and builds for no wasm target; the replay runs there without it.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libfuzzer-sys = "0.4"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bn254"
+path = "fuzz_targets/bn254.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "c25519"
+path = "fuzz_targets/c25519.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "k256"
+path = "fuzz_targets/k256.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "p256"
+path = "fuzz_targets/p256.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "p384-ecdsa"
+path = "fuzz_targets/p384_ecdsa.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "x25519-batch"
+path = "fuzz_targets/x25519_batch.rs"
+test = false
+doc = false
+bench = false
+
+[[example]]
+name = "faults"
+required-features = ["sim"]

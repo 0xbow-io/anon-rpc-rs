@@ -1,0 +1,44 @@
+[package]
+name = "provisional-chacha20-poly1305"
+description = "ChaCha20-Poly1305 and XChaCha20-Poly1305 (RFC 8439, draft-irtf-cfrg-xchacha-03), constant time, no_std."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead"
+keywords = ["aead", "chacha20poly1305", "xchacha20poly1305", "constant-time", "no_std"]
+categories = ["cryptography", "no-std"]
+publish = false
+
+[lib]
+name = "chacha20_poly1305"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(chacha20_poly1305_extraction)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+default = ["alloc"]
+# The seal and open calls that return a new vector.
+alloc = ["aead-ciphers/alloc", "ct-wipe/alloc"]
+# The spec's intermediate values (round states, Poly1305's accumulator) for the known-answer
+# vectors. Not a stable API.
+kat = ["alloc"]
+
+[dependencies]
+aead-ciphers = { version = "=0.1.0-alpha.0", path = "../aead-ciphers", default-features = false }
+ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe", default-features = false }

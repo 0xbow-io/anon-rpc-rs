@@ -1,0 +1,152 @@
+# rsa
+
+RSA signature verification in the `no_std` crate `rsa-verify`, with no dependencies outside this repository:
+
+- RSASSA-PSS and RSASSA-PKCS1-v1_5 verification (RFC 8017 sections 8.1.2 and 8.2.2), with section 3.1's checks on the public key.
+- The algorithm identifier constraints of RFC 4055 for RSA keys and signatures in X.509, in `x509`, over the decoded values of `asn1`.
+- The RSA signature schemes of TLS 1.3 (RFC 8446 section 4.2.3), in `tls`.
+
+```rust
+use rsa_verify::{PublicKey, tls};
+
+# let (n, e, message, signature) = (&[0xc5u8; 256][..], &[1u8, 0, 1][..], b"", &[0u8; 256][..]);
+let key = PublicKey::new(n, e)?;
+let verdict = tls::RSA_PSS_RSAE_SHA256.verify(&key, message, signature);
+# assert!(verdict.is_err());
+# Ok::<(), rsa_verify::KeyError>(())
+```
+
+`verify_pss` and `verify_pkcs1v15` take the hash functions as a `Hashes` provider. `Sha2` provides the six SHA-2 functions of `sha2-hmac`. A caller that must check a SHA-1 signature provides its own, and without one the verdict is `Refusal::UnsupportedHash`. The crate doesn't allocate, and it reads no ASN.1: `asn1` holds values a caller's DER decoder has already read, and `x509` checks them.
+
+## Specifications
+
+| Module | Specification |
+|---|---|
+| `public_key` | RFC 8017 section 3.1. |
+| `integer` | RFC 8017 section 4: OS2IP and I2OSP. |
+| `primitive` | RSAVP1, RFC 8017 section 5.2.2. |
+| `verify` | RSASSA-PSS-VERIFY and RSASSA-PKCS1-V1_5-VERIFY, RFC 8017 sections 8.1.2 and 8.2.2. |
+| `pss` | EMSA-PSS verification, RFC 8017 section 9.1.2, with MGF1 (appendix B.2.1). |
+| `pkcs1` | EMSA-PKCS1-v1_5, RFC 8017 section 9.2: verification re-encodes and compares (section 8.2.2 step 3), with the DigestInfo prefixes of section 9.2's note 1. |
+| `hash_id` | The hash functions of RFC 8017 appendix B.1 other than MD2 and MD5. SHA-1 stays because RFC 8017 and RFC 4055 still name it as the `RSASSA-PSS-params` default. |
+| `asn1`, `oids`, `x509` | RFC 8017 appendices A.1.1, A.2.1, A.2.3, A.2.4 and B.1, and RFC 4055 sections 1.2, 2, 3 and 5, with section 3.3's check of a signature algorithm against its key. |
+| `tls` | RFC 8446 section 4.2.3: a PSS salt as long as the digest and MGF1 on the signed digest, an `rsae` scheme's key under the rsaEncryption OID and a `pss` scheme's under the RSASSA-PSS OID, and the RSASSA-PKCS1-v1_5 schemes for certificates only, never in `CertificateVerify`. |
+
+## Verdicts
+
+A verification returns `Ok(())` for "valid signature" or a `Refusal` that names the step that stopped it. `Refusal::output` maps each refusal to RFC 8017's outputs: "invalid signature", "message too long" or "modulus too short". `Refusal::Inconsistent` names the step of EMSA-PSS-VERIFY (section 9.1.2) that output "inconsistent".
+
+## Limits
+
+| Check | Rule | Refusal |
+|---|---|---|
+| Modulus `n` | odd (section 3.1), at most 8,192 bits | `KeyError::ModulusEven`, `Refusal::ModulusTooLarge` |
+| Exponent `e` | odd, and `3 <= e <= n - 1` (section 3.1), with no smaller upper bound | `KeyError::ExponentEven`, `ExponentTooSmall`, `ExponentTooLarge` |
+| Signature | exactly `k` octets, the length of `n` (sections 8.1.2 and 8.2.2, step 1), and below `n` as an integer (section 5.2.2) | `Refusal::SignatureLength`, `RepresentativeOutOfRange` |
+| PSS representative | fits in `emLen = ⌈(modBits - 1) / 8⌉` octets, one fewer than `k` when `modBits` is one more than a multiple of 8 (section 8.1.2, step 2c) | `Refusal::IntegerTooLarge` |
+| PSS salt | any length the encoding holds; MGF1's hash may differ from the message's | `Inconsistent::EmLenTooShort` |
+
+Section 3.1 also asks that `n` be a product of distinct odd primes and that `GCD(e, λ(n)) = 1`, which a verifier holding only `(n, e)` can't test. Because `λ(n)` is even, a GCD of 1 needs an odd `e`, so `PublicKey::new` checks that instead. `PublicKey::new` reads `n` and `e` as big-endian integers and drops their leading zero octets, as OS2IP does. The modulus limit is checked after the signature length, as the specification orders them, so a signature of the wrong length is `SignatureLength` whatever the modulus. The limit is 8,192 bits because ring's vectors include a valid 4,104-bit key and aws-lc-rs verifies up to 8,192 bits.
+
+## Arithmetic
+
+RSAVP1 runs on the Montgomery arithmetic of `ecc-field`, through a modulus set at run time. `Modulus::new_public` derives `-n^-1 mod 2^64`, `R mod n` by doubling from `2^(modBits - 1)` and `R^2 mod n` by doubling further and squaring five times, and `Modulus::pow_public` exponentiates left to right. Its multiplication adds each digit's product and reduction in one pass over the limbs, two digits per pass. The limb count is a const generic, so the crate compiles 16 instantiations, one per 512 bits from 8 to 128 limbs. Each modulus runs at the smallest that holds it: a 2,048-bit modulus at 32 limbs, a 2,049-bit one at 40.
+
+## Constant time
+
+Verification handles only public values: the key, the message and the signature. Its time depends on them, which reveals nothing that isn't already public. The constant-time review page of the documentation site confirms that no secret enters any function.
+
+## Test vectors
+
+`crates/rsa-verify/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the crate, 2,206 of them in 15 files: RFC 8017's `pss-vect` examples, the vector files of ring, RustCrypto and Chromium, the DigestInfo prefixes, public keys that section 3.1 accepts and refuses, and the crafted PSS, PKCS1, X.509 and TLS cases. Each vector's expected verdict must match the one the crate returns, refusals included, and each file's count must match the Lean runner's. SHA-1 signatures run through a SHA-1 the test supplies, which `sha1.txt` checks first.
+
+```sh
+cargo test -p rsa-verify --test kat
+```
+
+## Differences from the incumbents
+
+The differential fuzz target in `fuzz/` compares `rsa-verify` with `aws-lc-rs` 1.19.0, which verifies RSA signatures for the SDK's TLS connections through rustls-webpki, and with RustCrypto's `rsa` 0.10.0. Each input signs a message under RSASSA-PSS or RSASSA-PKCS1-v1_5 with one of seven keys of 1,024 to 8,192 bits, including a 2,049-bit key, where `emLen` is `k - 1`, and a 3,072-bit key with `e = 3`. The hash is SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, and a PSS salt is empty, as long as the digest, or up to 63 octets. The harness encodes the message itself and signs through RustCrypto's private-key operation. Then at most one mutation changes the encoding before signing, or the signature, message, key presentation or parameters the verifiers receive. An unmutated signature must verify, an unmutated RSASSA-PKCS1-v1_5 signature must equal RustCrypto's, and each oracle must give the verdict `rsa-verify` gives.
+
+The verdicts agree everywhere except in the classes below, where an oracle's policy refuses what RFC 8017 allows. The target asserts the oracle's verdict in each class, so a class can't hide any other difference. `rsa-verify` follows RFC 8017 and the Lean specification in every one:
+
+| Class | `rsa-verify` | Oracle | Why |
+|---|---|---|---|
+| Modulus below 2,048 bits, or below 1,024 bits with the legacy RSASSA-PKCS1-v1_5 parameters of `aws-lc-rs` | verifies | `aws-lc-rs` refuses | The key-size policy of `aws-lc-rs`. RFC 8017 sets no minimum beyond what the encoding needs, and a caller that wants one checks `PublicKey::modulus_bits`. |
+| Modulus or exponent with leading zero octets | reads them as integers | `aws-lc-rs` refuses | `RsaPublicKeyComponents` requires minimal encodings. OS2IP reads leading zeros as zero digits. |
+| Exponent above `2^33 - 1` | verifies | both refuse | Both libraries cap `e` at 33 bits. Section 3.1 bounds `e` only by `n - 1`. |
+
+`aws-lc-rs` has no parameters for RSASSA-PSS with SHA-1 or SHA-224, or with a salt other than the digest's length, nor for RSASSA-PKCS1-v1_5 with SHA-224, so the target doesn't compare those inputs with it. Both oracles refuse `e = 1`, as `rsa-verify` does. `rsa` 0.9.10 verified an RSASSA-PSS signature `s >= n`, and a representative with a nonzero octet above `emLen = k - 1`, as the signature the mutation started from. `rsa` 0.10.0 refuses both, as `rsa-verify` does, and the target holds it to that.
+
+The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It requires the two runs to agree on every count, every check and class to be reached, every planted bug to be caught, and each seed's digest of the verdicts to equal the committed one. The digest covers the first-party verdicts only. The `libs-fuzz-check` gate replays without the fuzz crate's `oracle` feature, so it doesn't build `aws-lc-rs` and uses `rsa` only to make the keys and signatures. Each verdict is then checked against the committed digest, and each canary against the first-party verdict:
+
+```sh
+cargo xtask libs rsa replay
+```
+
+The release gate `libs-fuzz-oracles` replays the same seeds with the oracles and the same digests:
+
+```sh
+cargo xtask libs rsa replay --oracle
+```
+
+## Benchmarks
+
+`bench/` counts the instructions retired, cycles and heap allocations of a verification against `aws-lc-rs` 1.19.0 and RustCrypto's `rsa` 0.10.0, under `/usr/bin/time -l` on macOS. Each verification builds its key from the modulus and exponent octets and checks one SHA-256 signature over a 130-octet message, as a TLS 1.3 client checks `CertificateVerify`, with `e = 65537`. The benchmark is a workspace of its own, so `aws-lc-rs` and `rsa` stay out of the repository's lockfile:
+
+```sh
+cargo run --release --manifest-path libs/rsa/bench/Cargo.toml --bin measure
+```
+
+On an Apple M5 Max, an RSASSA-PSS verification takes these instructions and cycles, the least of three runs on a loaded machine:
+
+| Modulus | `rsa-verify` | `aws-lc-rs` | `rsa` |
+|---|---|---|---|
+| 2,048 bits | 437,233 instructions, 87,883 cycles | 222,283 instructions, 45,382 cycles | 897,496 instructions, 175,648 cycles |
+| 3,072 bits | 1,009,670 instructions, 194,414 cycles | 448,673 instructions, 82,633 cycles | 2,103,438 instructions, 376,783 cycles |
+| 4,096 bits | 1,771,394 instructions, 316,027 cycles | 757,913 instructions, 153,144 cycles | 3,660,306 instructions, 669,823 cycles |
+| 8,192 bits | 7,038,180 instructions, 1,423,795 cycles | 2,853,719 instructions, 610,789 cycles | 14,204,311 instructions, 2,828,209 cycles |
+
+An RSASSA-PKCS1-v1_5 verification retires within 3% of the instructions of an RSASSA-PSS one in each library. `aws-lc-rs` multiplies in ARMv8 assembly and takes 0.43 to 0.52 times the cycles of `rsa-verify`. `rsa-verify` and `aws-lc-rs` allocate nothing on the heap, and `rsa` allocates 45 to 72 times per verification. A stripped program that verifies one signature with `rsa-verify` is 352,304 bytes, against 352,336 with `rsa` and 1,034,800 with `aws-lc-rs`.
+
+The benchmark also counts the parts of a verification by `rsa-verify`. `key` is the checks of `PublicKey::new`, `modulus` the Montgomery constants, and `power` the exponentiation. What remains is the conversions, the encoding and the hashes:
+
+| Modulus | `key` | `modulus` | `power` | RSASSA-PSS verification |
+|---|---:|---:|---:|---:|
+| 2,048 bits | 63 | 108,006 | 314,953 | 437,233 |
+| 3,072 bits | 62 | 282,794 | 703,054 | 1,009,670 |
+| 4,096 bits | 62 | 501,446 | 1,238,935 | 1,771,394 |
+| 8,192 bits | 63 | 2,095,570 | 4,896,852 | 7,038,180 |
+
+Reading a certificate's RSASSA-PSS key and signature identifiers and checking one against the other takes 714 instructions.
+
+`ops stack` measures the stack one verification writes. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first. An RSASSA-PSS verification writes this many bytes:
+
+| Modulus | `rsa-verify` | `aws-lc-rs` | `rsa` |
+|---|---:|---:|---:|
+| 2,048 bits | 6,712 | 3,952 | 5,648 |
+| 3,072 bits | 8,512 | 4,208 | 18,016 |
+| 4,096 bits | 10,528 | 4,464 | 12,752 |
+| 8,192 bits | 23,296 | 5,488 | 27,424 |
+
+The 16 copies of the exponentiation in `rsa-verify` stay out of line, so each verification takes the stack of its own size. The counting allocator and the stack painter are the crate `rsa-bench-meter`, the library's only `unsafe` code.
+
+## Proofs
+
+The Lean specification is under `lean/`. `crates/rsa-verify/lean/check.sh` extracts the whole crate to Lean with Charon and Aeneas, checks that the committed extraction matches the source, and compiles it with the proofs in `crates/rsa-verify/lean/RsaVerify/Proofs`. Each theorem rests on Lean's three standard axioms.
+
+`verify_pss_correct` and `verify_pkcs1v15_correct` are the main theorems. They cover every modulus, exponent, message and signature, of any length, and every hash and PSS parameter. Building the `PublicKey` from its octets and verifying with `Sha2` finishes without a panic and returns the verdict of the specification's RSASSA-PSS-VERIFY or RSASSA-PKCS1-V1_5-VERIFY. A refusal is the specification's refusal, at the same step. The crate refuses two inputs that RFC 8017 allows, and the theorems state both exactly: SHA-1, which `Sha2` doesn't compute, and a modulus above 8,192 bits whose signature has the right length.
+
+`certificate_verify_correct` proves that the `x509` module reads a certificate's key and signature identifiers, checks one against the other and verifies as the specification's `Rsa.Spec.X509` does. `pss_schemes_spec`, `pkcs1_schemes_spec` and `key_allowed_spec` prove that the `tls` module's schemes carry the code points, hashes and key rules of `Rsa.Spec.Tls`.
+
+The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4. The `x86_64` and WebAssembly SIMD code of `sha2-hmac` is outside those proofs. The `rsa-verify-lean` gate of `cargo xtask test` runs the check.
+
+Kani proves every `unsafe` block of `rsa-bench-meter`:
+
+```sh
+cargo xtask kani --package rsa-bench-meter
+```
+
+## License
+
+MIT or Apache-2.0, at your option.

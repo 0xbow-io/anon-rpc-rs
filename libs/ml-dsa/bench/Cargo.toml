@@ -1,0 +1,70 @@
+[package]
+name = "ml-dsa-verify-bench"
+version = "0.0.0"
+description = "Counts the instructions, cycles and memory of ml-dsa-verify's verification against RustCrypto's ml-dsa, libcrux-ml-dsa and fips204."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[[bin]]
+name = "size-ours"
+path = "src/bin/size_ours.rs"
+
+[[bin]]
+name = "size-rustcrypto"
+path = "src/bin/size_rustcrypto.rs"
+
+[[bin]]
+name = "size-libcrux"
+path = "src/bin/size_libcrux.rs"
+
+[[bin]]
+name = "size-fips204"
+path = "src/bin/size_fips204.rs"
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../ct/crates/hex" }
+ml-dsa-verify = { path = "../crates/ml-dsa-verify" }
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+libcrux-ml-dsa = "=0.0.12"
+fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = "line-tables-only"
+
+# The size binaries: the smallest build each verifier allows, stripped.
+[profile.size]
+inherits = "release"
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

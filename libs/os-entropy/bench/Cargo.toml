@@ -1,0 +1,30 @@
+[package]
+name = "os-entropy-bench"
+version = "0.0.0"
+description = "Counts the instructions, heap and stack of os-entropy's fill against getrandom, the crate it replaces."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+os-entropy = { package = "provisional-os-entropy", path = "../crates/os-entropy" }
+# The release os-entropy replaces.
+getrandom = "=0.4.4"
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

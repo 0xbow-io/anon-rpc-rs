@@ -1,0 +1,42 @@
+[package]
+name = "zstd-decoder"
+version = "0.1.0-beta.1"
+description = "A zstd frame decoder (RFC 8878) with no dependencies and bounded memory."
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/zstd-decoder"
+readme = "README.md"
+keywords = ["zstd", "zstandard", "decompression", "decoder", "no-dependencies"]
+categories = ["compression"]
+include = ["/src/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+# Asserts the decode loops' invariants, for the fuzz target.
+fuzz = []
+
+[dev-dependencies]
+# The encoder of the frames the tests decode, and their oracle.
+zstd = "0.14.3"
+
+[[bench]]
+name = "decode"
+harness = false

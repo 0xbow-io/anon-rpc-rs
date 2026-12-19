@@ -1,0 +1,7 @@
+axiom-audit: 229 declarations, none beyond propext, Classical.choice, Quot.sound
+'Hkdf.HkdfP.expand_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Hkdf.HkdfP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Hkdf.HkdfP.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Hkdf.HkdfP.from_prk_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Hkdf.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Hkdf.HkdfP.hkdf_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

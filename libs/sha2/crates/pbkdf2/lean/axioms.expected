@@ -1,0 +1,7 @@
+axiom-audit: 264 declarations, none beyond propext, Classical.choice, Quot.sound
+'Pbkdf2.Pbkdf2P.pbkdf2_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pbkdf2.Pbkdf2P.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pbkdf2.Pbkdf2P.block_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pbkdf2.Pbkdf2P.length_accepted_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pbkdf2.Pbkdf2P.derive_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pbkdf2.Pbkdf2P.pbkdf2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,19 @@
+[package]
+name = "tls-vectors-generator"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Writes the generated TLS 1.3 traces under libs/tls/lean/vectors/generated"
+
+# Its own workspace, so the SDK workspace and its lockfile don't see this crate.
+[workspace]
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../../../ct/crates/hex" }
+ml-kem = "=0.3.4"
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "std"] }
+p384 = { version = "=0.14.0", default-features = false, features = ["ecdh", "std"] }
+ring = "=0.17.14"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }

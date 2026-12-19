@@ -1,0 +1,119 @@
+/-
+The axiom audit. `#audit_axioms` walks every declaration of every `AesGcm` module, the generated
+`Types` and `Funs` included, collects the axioms each depends on transitively, and fails the
+compile when any is not one of Lean's three standard axioms. The `#print axioms` lines below are
+the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom is
+a visible change.
+-/
+import AesGcm.Funs
+import AesGcm.Proofs.GhashPortable
+import AesGcm.Proofs.Gf128Reduce
+import AesGcm.Proofs.ClmulSoft
+import AesGcm.Proofs.BitslicedEncrypt
+import AesGcm.Proofs.AesKey
+import AesGcm.Proofs.Armv8Encrypt
+import AesGcm.Proofs.Armv8Key
+import AesGcm.Proofs.Armv8Ctr
+import AesGcm.Proofs.PmullHash
+import AesGcm.Proofs.GcmCtrLoop
+import AesGcm.Proofs.Dispatch
+import AesGcm.Proofs.GcmTag
+import AesGcm.Proofs.GcmAead
+import AesGcm.Proofs.Gf128Twist
+import AesGcm.Proofs.PmullFused
+import AesGcm.Proofs.Armv8Gcm
+import AesGcm.Proofs.GcmFused
+import AesGcm.Proofs.X86Aes
+import AesGcm.Proofs.X86Ghash
+import AesGcm.Proofs.X86Gcm
+import AesGcm.Proofs.Wasm32Gcm
+
+open Lean Elab Command
+
+/-- The axioms a proof here may rest on: Lean's standard three. -/
+private def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+elab "#audit_axioms" : command => do
+  let env ← getEnv
+  let mut audited : Nat := 0
+  let mut offending : Array (Name × Name) := #[]
+  for h : index in [0:env.header.moduleNames.size] do
+    let moduleName := env.header.moduleNames[index]
+    unless (`AesGcm).isPrefixOf moduleName do
+      continue
+    for constant in env.header.moduleData[index]!.constNames do
+      audited := audited + 1
+      for axiomName in ← liftCoreM (collectAxioms constant) do
+        unless allowedAxioms.contains axiomName do
+          offending := offending.push (constant, axiomName)
+  if audited == 0 then
+    throwError "axiom-audit: no AesGcm declaration found"
+  unless offending.isEmpty do
+    throwError "axiom-audit: declarations depend on axioms beyond the standard three: {offending}"
+  logInfo m!"axiom-audit: {audited} declarations, none beyond propext, Classical.choice, Quot.sound"
+
+#audit_axioms
+
+#print axioms AesGcm.GhashPortable.portable_hash_spec
+#print axioms AesGcm.Gf128.reduce_mul
+#print axioms AesGcm.ClmulSoft.clmul_pmull_spec
+#print axioms AesGcm.Bitsliced.encrypt_spec
+#print axioms AesGcm.AesKey.key_expansion_spec
+#print axioms AesGcm.AesKey.new_portable_spec
+#print axioms AesGcm.AesKey.encrypt4_portable_spec
+#print axioms AesGcm.AesKey.encrypt1_portable_spec
+#print axioms AesGcm.Armv8.encrypt4_spec
+#print axioms AesGcm.Armv8.expand128_spec
+#print axioms AesGcm.Armv8.expand256_spec
+#print axioms AesGcm.Armv8.gctr_spec
+#print axioms AesGcm.Pmull.powers_spec
+#print axioms AesGcm.Pmull.hash_spec
+#print axioms AesGcm.GcmCtrLoop.ctr_spec
+#print axioms AesGcm.Dispatch.gctr_spec
+#print axioms AesGcm.Dispatch.hash_spec
+#print axioms AesGcm.GcmTag.tag_spec
+#print axioms AesGcm.GcmAead.new_spec
+#print axioms AesGcm.GcmAead.new_portable_spec
+#print axioms AesGcm.GcmAead.aes128_seal_spec
+#print axioms AesGcm.GcmAead.aes128_open_spec
+#print axioms AesGcm.GcmAead.aes256_seal_spec
+#print axioms AesGcm.GcmAead.aes256_open_spec
+#print axioms AesGcm.GcmAead.aes128_seal
+#print axioms AesGcm.GcmAead.aes128_open
+#print axioms AesGcm.GcmAead.aes256_seal
+#print axioms AesGcm.GcmAead.aes256_open
+#print axioms AesGcm.X86.encrypt4_spec
+#print axioms AesGcm.X86.aes_new_spec
+#print axioms AesGcm.X86.pclmul128_toNat
+#print axioms AesGcm.X86.clmul_pclmul_spec
+#print axioms AesGcm.X86.hash_spec
+#print axioms AesGcm.X86.gctr_spec
+#print axioms AesGcm.X86.tag_spec
+#print axioms AesGcm.X86.seal_spec
+#print axioms AesGcm.X86.open_spec
+#print axioms AesGcm.X86.aes128_seal
+#print axioms AesGcm.X86.aes128_open
+#print axioms AesGcm.X86.aes256_seal
+#print axioms AesGcm.X86.aes256_open
+#print axioms AesGcm.GcmAead.aes128_seal_vec
+#print axioms AesGcm.GcmAead.aes128_open_vec
+#print axioms AesGcm.GcmAead.aes128_is_accelerated
+#print axioms AesGcm.GcmAead.aes256_seal_vec
+#print axioms AesGcm.GcmAead.aes256_open_vec
+#print axioms AesGcm.GcmAead.aes256_is_accelerated
+#print axioms AesGcm.X86.aes128_seal_vec
+#print axioms AesGcm.X86.aes128_open_vec
+#print axioms AesGcm.X86.aes128_is_accelerated
+#print axioms AesGcm.X86.aes256_seal_vec
+#print axioms AesGcm.X86.aes256_open_vec
+#print axioms AesGcm.X86.aes256_is_accelerated
+#print axioms AesGcm.Wasm32Gcm.aes128_seal
+#print axioms AesGcm.Wasm32Gcm.aes128_open
+#print axioms AesGcm.Wasm32Gcm.aes256_seal
+#print axioms AesGcm.Wasm32Gcm.aes256_open
+#print axioms AesGcm.Wasm32Gcm.aes128_seal_vec
+#print axioms AesGcm.Wasm32Gcm.aes128_open_vec
+#print axioms AesGcm.Wasm32Gcm.aes128_is_accelerated
+#print axioms AesGcm.Wasm32Gcm.aes256_seal_vec
+#print axioms AesGcm.Wasm32Gcm.aes256_open_vec
+#print axioms AesGcm.Wasm32Gcm.aes256_is_accelerated
