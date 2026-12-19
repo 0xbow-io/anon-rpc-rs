@@ -1,0 +1,24 @@
+create2-formats 2
+introduction-point AwAGfwAAAZSjOykRnn3jYvwusf/hr-lifetime 180
+descriptor-si1gning-key-cert
+-----BEGIN ED25519 CERT-----
+AQgABxkrAQrYrm5iwT9TAr4kfUsQFvW64zCkoLkBRP7x5Lt5BOF6AQAgBABDJSpAwk/1k++LkJOolfaR
+nfuvBUh6eXyCRDtziY3eI1xzDhsHfAdvZhWbE+5yNlVQ3+N4fiRvfdk7jA4=
+-----END ED25519 CERT-----
+revision-counter 19655750
+superencrypted
+-----BEGIN MESSAGE-----
+srvrL84jTtLlKMFcDi3ZAlczKPmQsh2E/iuZ/XVsBHkQwX3CjXbGhXl03sKcaBxjqw==
+-----END MESSAGE-----
+signature 06pPfQ7s8IdxA1Pigk1d5F6XGsnUHUHa/HQPRxrhq0JA 8gLEs0aHKMN2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITG5gC/7SbRhfNkYT4uH4tM7Jp/xwpH/fato8Z4HHijbHLZcxv9PJAgg7N8p/jeZm6E
+S5GfdU8KyDFgNs0QmZ+8xzZljcBeGYuvOrckFXJUfc+GXzlqzx2RekOEiXnRJWzJ
+9sQWUrUERd/DudkNdjxNOLKBkcK8NI8DLmWGKece9oYd3hto
+-----END MESSAGE-----
+sE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQThehD5+xHCs4NbeS39HR8diWSS7FGX
+4RI3ceR/N0WBqfRMlsLaEyRWiRtstXcJR1Zz5v/ujM9runEec2lgufNUJQE=
+-----END ED25519 CERT--UEece9oYd3hto
+-----END MESSAGE-----
+M3Q519 CERT-----

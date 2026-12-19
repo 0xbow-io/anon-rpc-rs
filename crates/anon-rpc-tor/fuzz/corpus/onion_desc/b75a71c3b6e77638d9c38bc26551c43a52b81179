@@ -1,0 +1,18 @@
+create2-formats 2
+flow-control 1-2 31
+introduction---
+introduction-point AwAGZAItpCMpAhRn9aw126INIqAXi/tvSsB2w7FoKQMg/Hv0OlCp2T4Uutvr0bdboxHIBiubg5OoWQRXdxjssDw=
+onion-key ntor GHunWWyNi97OUsEtcKzTsCVGfvaMXgsS6EOXD+PUum0=
+auth-key
+-----BEGIN ED25519 CERT-----
+IQkABxq8ARsr54j2Fd4pYRjIONyJ/7lRux3xl1BbMRxPWmK2
+FIeudDZK/cz9NrinVTXvNxqRhNFgEE1I+ROODME1HtNf55+xT9d37gq9TAA=
+-----END ED25519 CERT-----
+enc-key ntor 4plcxBMvIS6ZpJ8YqaXut1+AaAo0ho=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsAbJVgyomU9uTMmBHXCbedFuaybHb7JPee8RD3ozNoAQABj/Oqk1Vvlmi4ndE4NoNw0=
+-----END ED25519 CERT-----
+introduction-point BAAG1ZCHFgG7AhSazSFoDMvmWl17yOxbROoEi5bUPGtDFaHkyQdoJ7xDw9u
+MLYf8ysmC10dMGc2T5jlboX
+WwnonCCldn2hxExty-----

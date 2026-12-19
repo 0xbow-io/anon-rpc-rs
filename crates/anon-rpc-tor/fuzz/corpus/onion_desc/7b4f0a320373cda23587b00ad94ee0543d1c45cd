@@ -1,0 +1,16 @@
+create2-formats 2
+flow-contro2 31
+introduction-point BICGkExRxiD7AhQ49zLdNJouWQeENGURYqL0IBk0pQMgw1eln3yXVWwqSIfX1dGKcQQl5S43/Y0XTeY0hBhAaowBEioBBPgBkgPFAAAA+w==
+onion-key ntor eNcVZi04zhg4x1/wogQfH3/4ReCn+hgfqvPwoYgFBzk=
+auth-key
+-----BEGIN ED25519 CERT-----
+KS+P1l3RdzbB0TWDBHad7A+xAqQRSJFjiSt6hbvOaaoQ9PXg0=
+-----END ED25519 CERT-----
+enc-key ntor cPy17Vtuw54asOdgjNdVMwgNLnplwnMpmLOuhMqS9DE=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxq8Aobr
+sExwX1OlpAcfk6wByEMQ0=
+-----END ED25519 CERT-----
+introduction-point AwAGZAItN2RFvvXLo5wM=
+5----END ED25519 CERT-----

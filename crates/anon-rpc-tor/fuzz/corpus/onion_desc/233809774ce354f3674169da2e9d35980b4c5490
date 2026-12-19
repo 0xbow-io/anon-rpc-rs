@@ -1,0 +1,21 @@
+create2-formats 2
+flow-control 1-2 31
+pow-params v1 FE6QHfCEGDOm6FkhkISbRBLzB9FWXy8TeypbwhoxCSo= 614 2024-04-11T05:15:37
+introduction-point AwAGTop8cs0HWwUUGEOdQSV9QM=
+auth-key
+-----BEGIN ED25519 CERT-----
+X8c6AvOz4+T477OUD1ZegUuBoEtI13e8NbWF4GbfxU2dAhSBKfYwY=
+-----END ED25519 CERT-----
+enc-key ntor UcJ1HpLpx+RXXVqFe/kERT-----
+enc-key ntor UcJ1HpwWncd3kmJP+boib1UafqLpx+RXXVqFe/kL7WE-
+enc-key ntor RRAXlAGcDdPF
+enc-key ntor RRAXlAGcDdPFx49TJayFVnBKX/KAo9YAzk9fDZcebTk=
+enc-key-certERT-----
+enc-key ntor UcJ1HpwWncd3kmJPbAGEbP
+BL7WE-
+enc-key ntor RRAXlAGcDdPFx49TJayFVnBKXJ1HpwWncd3kmJP+boib1UafqLpx+RXXVqFe/kL7WE-
+enc-key ntor RRAXlAGcDdPFx49TJayFVnBKX/KAo9YAzk9fDZcebTk=
+enc-key-certERT-----
+enc-key ntor UcJ1H=
+-----EN
+ ED25519 CERT-----

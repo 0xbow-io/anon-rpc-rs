@@ -1,0 +1,18 @@
+create2-formats 2
+introduction-point AwAGfwAAAROLAhTRuYZz2NESDHti7fOl41R+cRXkHwMgwgPV92O6b4Bqw/4vDKmINKTvtfnOIqoixr0pbdVRHKc=
+onion-key nuction-point AjwIhd/DU=
+onion-key ntor cY3XQiIezRBnp0iDkke1V/d2Sd2psRk/zDVckE/MxFc=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQkABxkqAW2kGq+cPjoAyNQPCqmPLGQebbVdSPxqPE2JPX2hywomAQAgBAAK2K5u
+osE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQThelhPkrdbd0plVzoK+BO32UcSFXjU
+4Dwb3Rx8KRR26fr4R8pQDtdu2w02skeDnLhBdsJLHNwf4fZn5VnMgx2Oygk=
+-----END ED25519 CERT-----
+enc-key ntnr VzEKvhaufTDB;xpTvZ+dqaS8XhrwY6JH1LEBb1uuMwpKC5AUT+8eSb-----
+enc-key ntor LFTI0w6yTBpD9/lP02zxVDYabb0G15Qa6suFYeB9mHI=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxkqAY50cLULgQlmO4FWgwBvp9lsSRViuxDnaWd7eIEOCJQNAQAgBAAK2K5u
+osE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQTheu4Kd8npk7PP+V0GQy4c3sr4GtW9
+K+OOTSLbP4uOx8PJGQoFqnyLuX5si000weBq94LXiQZhTGKM3Qnw4M63EAY=
+-----END ED25519 CERT-----

@@ -1,0 +1,12 @@
+create2-formats 2
+introduction-point AwAGfwAAA2O6boixr0pbdVRHKc=
+onion-key ntor VTv5+e/nJy4y4ituhuficKNdqjd+QC8=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQk=
+-----END ED25519 CERT-----
+enc-key ntor g1qM6OHk0P2OsZHxi7TyS2g2Ixjo=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxkqAeM63EAY=
+-----END ED25519 CERT-----

@@ -1,0 +1,19 @@
+create2-formats 2
+flow-control 1-2 31
+pow-params v1 FE6Quuuuuuuuuuuuuuuuu4 2024-04-11T05:15:37
+introduction-point Ascriptor-lifetAme %80
+dgning-key-cert
+-----BEGIN ED25519 CERT-----
+AQgABxkrAQrYrm6iwT9TAr4kfUsQFvW64zCkoLkBRP7x5Lt5BOF6AQAgBABDzA1i
+/GJS9XhwXKZFpGOxE36QGJdEsgs/LfW41RhfJSpAwk/1k++LkJOolfaR
+nfuvBUh6eXyCVDtziY3eI1xzDhsHfAdvZhWbE+5yNlVQ3+N7fiRvfdk6jA4=
+-----END ED25519 CERT-----
+revision-counter 19655&50Jsuperencrypted
+-----BEGIN MESSAGE-----
+srvrL84jTtLlKMFcDi3ZAlczKPmQFioPOCa6sxB6APILN6xHGV9DWYHEcTgRE+Bv
+cG7CjXbGhxl03sKcaBxjqw==
+-----END MESSAGE-----
+signature 06pPfAA a0rwNp6ZQTY3MD4Cm5PxMA
+auth-client VZvXUo5qNq4 ZsCewONPvjWNHDp60hod2g tov0J5AjjZ4GjjSLPli43w
+auth-client Bal6DHaew2o /4Oncgw3VS ED25519 CERT-----
+AQkAB0K6AVlHrHGYXOTzrowGnCUx-----

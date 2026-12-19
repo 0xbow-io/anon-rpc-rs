@@ -1,0 +1,10 @@
+create2-formats 2
+flow-control 1-2 31
+introduction-point BAAGkExRxiD7AhQ49zLdNn3yXVWwqAAAAAAIg+w==4/4ReCn+hYgFBzk=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQScM2JhdvW9Cit+xwX1OlpAcfkKoEcnvKUbWhbvOaaoQ9PXg0=
+-----END ED25519 CERT-----
+enc-key ntor cPy17VtunMpmLOuh+x4J5xtJ1qM1c=
+auth-key
+----TqBjqCdCo 9UyactHfy/HKDT

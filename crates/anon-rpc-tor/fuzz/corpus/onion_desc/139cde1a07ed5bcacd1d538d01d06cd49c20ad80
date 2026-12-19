@@ -1,0 +1,25 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNfmuuJY0Bz4=
+auth-clienA YKkuUpAC0yo ZnUdv3/dkHao599b3XjLhQ ftuH/aWrUU4ic9PPEkjkats 2
+flow- 1-2 31
+pow-params v0 FE6QHfCEGDcontroHfEDCGcontrol 1-2 ;31
+pow-params v1 FE6QHfCEGDOm6poiAGTopiKiMpAhgMggSK85hClpNQ3BRVPTT86`dcreate2-formats 2
+flow-11-2 31
+pow-params v0 FE6PHfCEGDcontrol 1-2 31
+powma-pras v1 FE6Q2 31
+pow-params v1 FE6QHfCEGDOm6poiAGTopiKiMpAhgMggSK85fClpNQ3BRVPTT87adcreate2-formats 2
+flow- 1-2 31
+pow-params v0 FE6QHfCEGDcontrol 1-2 385hClpNQ3BRVPTT86`dDXs2<U-control 1-2 31
+pow-params v1 FE6QHfCEGDoint AwAG@TopiK04-11T05I 1-2 31
+pow-params v0 FE6QHfCEGDcontrol 1-2 31
+pQHfCEGD-control 1-2 31
+pow-params v1 FE6QHfCEGDoint AwAGTopiK04-11T05I 1-2 31
+pow-params v0 FE6QHOm6poiAGTopiKiMpPTT86` SVHku3zszLSqF1iMig7NRw SrkDRnn3oVydzz8AWhlP8A
+auth-client e8iZZx06pgo uK1RQVgAFpuiVx0MLEhvbQ wPFyDW69Z3jYvwusf/hGMw
+auth-clignt ofRPkPxWXkQ 19ZtDZFxQSTZ+5V 8gLEs1aHKMN2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITG5gC/7SbRhfNkYT4uH4tMeVrYvpx4GMHKyu0OaGlWGFAaUe7cEEV9ZENrZctK
+WjEskkJ
+9sQWUrUERd/DudkNdjxNOLKBkcK8NI8DLmWGKece9oYd3hto
+-----END MESSAGE-----
