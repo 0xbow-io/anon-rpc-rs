@@ -1,3 +1,4 @@
+use crate::checks;
 use crate::codec::{Overflow, Reader, Writer};
 use crate::error::{AlertDescription, Bound, Error, Reason};
 
@@ -376,10 +377,10 @@ impl<'a> Chain<'a> {
 pub struct Certificate<'a> {
     pub context: &'a [u8],
     pub chain: Chain<'a>,
-    pub entry_extensions: bool,
+    pub unoffered_extension: bool,
 }
 
-pub fn decode_certificate(body: &[u8]) -> Result<Certificate<'_>, Error> {
+pub fn decode_certificate<'a>(body: &'a [u8], offered: &[u16]) -> Result<Certificate<'a>, Error> {
     let mut r = Reader::new(body);
     let context = r.vector(1, 0, 255)?;
     let list = r.vector(3, 0, 0x00ff_ffff)?;
@@ -389,12 +390,12 @@ pub fn decode_certificate(body: &[u8]) -> Result<Certificate<'_>, Error> {
         at: [(0, 0); MAX_CERTIFICATES],
         len: 0,
     };
-    let mut entry_extensions = false;
+    let mut unoffered_extension = false;
     let mut failed = None;
     // Bound: each pass consumes at least six octets of a list of at most 2^24 - 1.
     while failed.is_none() && !lr.is_empty() {
-        match decode_certificate_entry(&mut lr, list_at, &mut spans) {
-            Ok(extended) => entry_extensions |= extended,
+        match decode_certificate_entry(&mut lr, list_at, &mut spans, offered) {
+            Ok(unoffered) => unoffered_extension |= unoffered,
             Err(e) => failed = Some(e),
         }
     }
@@ -405,7 +406,7 @@ pub fn decode_certificate(body: &[u8]) -> Result<Certificate<'_>, Error> {
     Ok(Certificate {
         context,
         chain: Chain { body, spans },
-        entry_extensions,
+        unoffered_extension,
     })
 }
 
@@ -417,6 +418,7 @@ fn decode_certificate_entry(
     lr: &mut Reader<'_>,
     list_at: usize,
     spans: &mut Spans,
+    offered: &[u16],
 ) -> Result<bool, Error> {
     let cert = lr.vector(3, 1, 0x00ff_ffff)?;
     let start = list_at + lr.position() - cert.len();
@@ -429,7 +431,7 @@ fn decode_certificate_entry(
     }
     spans.at[spans.len] = (start, cert.len());
     spans.len += 1;
-    Ok(!ext.is_empty())
+    Ok(!checks::all_offered(offered, ext, false))
 }
 
 #[derive(Clone, Copy, Debug)]

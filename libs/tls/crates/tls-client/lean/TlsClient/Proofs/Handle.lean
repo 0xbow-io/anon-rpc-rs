@@ -468,7 +468,7 @@ structure Laws (inst : provider.Provider P H K E D) (vinst : verify.Authenticato
   gen : GenLaw inst env.p
   auth : ∃ rel, AuthLaw inst vinst env cfg.auth rel
   alpn : cfg.alpn = alpnList env
-  schemes : cfg.signatureAlgorithms = verify.OFFERED_SCHEMES.val.map (·.val)
+  schemes : cfg.signatureAlgorithms = env.schemes.val.map (·.val)
 
 /-- The messages between the ServerHello and the server's Finished keep the suite and the
 handshake secrets. -/

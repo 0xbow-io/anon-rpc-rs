@@ -821,7 +821,7 @@ fn decode(t: u8, msg: &[u8]) -> Result<(), Error> {
         ht::SERVER_HELLO => messages::decode_server_hello(body).map(|_| ()),
         ht::ENCRYPTED_EXTENSIONS => messages::decode_encrypted_extensions(body).map(|_| ()),
         ht::CERTIFICATE_REQUEST => messages::decode_certificate_request(body).map(|_| ()),
-        ht::CERTIFICATE => messages::decode_certificate(body).map(|_| ()),
+        ht::CERTIFICATE => messages::decode_certificate(body, &[]).map(|_| ()),
         ht::CERTIFICATE_VERIFY => messages::decode_certificate_verify(body).map(|_| ()),
         ht::FINISHED => messages::decode_finished(body, HashAlg::Sha256.len()).map(|_| ()),
         ht::KEY_UPDATE => messages::decode_key_update(body).map(|_| ()),

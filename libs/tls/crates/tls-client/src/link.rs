@@ -264,6 +264,7 @@ impl<'c, P: Provider, V: Authenticator<P>> LinkClient<'c, P, V> {
             p: self.provider,
             config: &self.config,
             server: ServerName::Dns(self.name.get(..self.name_len).unwrap_or_default()),
+            schemes: &SCHEMES,
         };
         match &mut self.link {
             Link::Hello(_) => {}

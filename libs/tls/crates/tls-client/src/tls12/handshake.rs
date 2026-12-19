@@ -216,7 +216,7 @@ fn check_extensions(e: &m12::ServerHelloExtensions<'_>) -> Result<(), Error> {
 pub(crate) fn certificate<P: Provider>(mut b: Base<P>, msg: &[u8]) -> Result<State12<P>, Error> {
     let body = msg.get(4..).ok_or_else(unexpected)?;
     let certificate = m12::to_tls13_certificate(body)?;
-    let cert = messages::decode_certificate(&certificate)?;
+    let cert = messages::decode_certificate(&certificate, &[])?;
     if cert.chain.is_empty() {
         return Err(Error::Local(
             AlertDescription::DecodeError,

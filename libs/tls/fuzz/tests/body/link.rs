@@ -33,6 +33,7 @@ struct Pinned {
     inner: Arc<dyn SigningKey>,
     scheme: SignatureScheme,
     corrupt: bool,
+    forced: bool,
 }
 
 #[derive(Debug)]
@@ -43,7 +44,7 @@ struct Flip {
 
 impl SigningKey for Pinned {
     fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
-        if !offered.contains(&self.scheme) {
+        if !self.forced && !offered.contains(&self.scheme) {
             return None;
         }
         let inner = self.inner.choose_scheme(&[self.scheme])?;
@@ -219,6 +220,7 @@ struct Server {
     versions: &'static [&'static SupportedProtocolVersion],
     scheme: SignatureScheme,
     corrupt: bool,
+    forced: bool,
     ocsp: Option<Vec<u8>>,
 }
 
@@ -232,6 +234,7 @@ fn server(id: &Identity, s: &Server, log: Arc<MasterLog>) -> ServerConnection {
         inner,
         scheme: s.scheme,
         corrupt: s.corrupt,
+        forced: s.forced,
     });
     let mut certified = CertifiedKey::new(vec![CertificateDer::from(id.leaf.clone())], signing);
     certified.ocsp.clone_from(&s.ocsp);
@@ -402,6 +405,7 @@ fn tls12_every_suite_group_and_signature() {
                     versions: ONLY_12,
                     scheme: sig.scheme,
                     corrupt: false,
+                    forced: false,
                     ocsp: None,
                 };
                 let got = connect(id, &s, &vec![0x5a; 20_000]);
@@ -435,6 +439,7 @@ fn tls13_every_suite_group_and_signature_with_retry() {
                     versions: BOTH,
                     scheme: sig.scheme,
                     corrupt: false,
+                    forced: false,
                     ocsp: None,
                 };
                 let got = connect(id, &s, &vec![0xa5; 20_000]);
@@ -466,10 +471,27 @@ fn tls12_certificate_status() {
         versions: ONLY_12,
         scheme: SignatureScheme::ECDSA_NISTP256_SHA256,
         corrupt: false,
+        forced: false,
         ocsp: Some(b"an OCSP response".to_vec()),
     };
     let got = connect(&ids[0], &s, b"ping");
     assert_eq!(got.0, 0x0303);
+}
+
+#[test]
+fn tls13_certificate_status() {
+    let ids = identities();
+    let s = Server {
+        suites: vec![cs::TLS13_AES_128_GCM_SHA256],
+        groups: vec![kx::X25519],
+        versions: ONLY_13,
+        scheme: SignatureScheme::ECDSA_NISTP256_SHA256,
+        corrupt: false,
+        forced: false,
+        ocsp: Some(b"an OCSP response".to_vec()),
+    };
+    let got = connect(&ids[0], &s, b"ping");
+    assert_eq!(got.0, 0x0304);
 }
 
 fn refusal(s: &Server, tamper: &mut dyn FnMut(usize, &mut Vec<u8>)) -> (Error, Vec<u8>) {
@@ -478,6 +500,14 @@ fn refusal(s: &Server, tamper: &mut dyn FnMut(usize, &mut Vec<u8>)) -> (Error, V
         .iter()
         .find(|i| i.kind == KeyKind::EcdsaP256)
         .expect("P-256");
+    refusal_by(id, s, tamper)
+}
+
+fn refusal_by(
+    id: &Identity,
+    s: &Server,
+    tamper: &mut dyn FnMut(usize, &mut Vec<u8>),
+) -> (Error, Vec<u8>) {
     let provider = PROVIDER;
     let mut c = client(&provider);
     let mut srv = server(id, s, Arc::new(MasterLog::default()));
@@ -495,6 +525,7 @@ fn p256_tls12(corrupt: bool) -> Server {
         versions: ONLY_12,
         scheme: SignatureScheme::ECDSA_NISTP256_SHA256,
         corrupt,
+        forced: false,
         ocsp: None,
     }
 }
@@ -599,6 +630,38 @@ fn tls13_refuses_a_bad_certificate_verify_signature() {
         e,
         Error::Local(AlertDescription::DecryptError, Reason::Signature)
     );
+}
+
+#[test]
+fn tls13_refuses_an_unoffered_certificate_verify_scheme() {
+    let signings = [
+        (KeyKind::MlDsa44, SignatureScheme::ML_DSA_44),
+        (KeyKind::MlDsa65, SignatureScheme::ML_DSA_65),
+        (KeyKind::MlDsa87, SignatureScheme::ML_DSA_87),
+    ];
+    for (kind, scheme) in signings {
+        let chain = tls_testkit::Chain::generate(kind, kind, HOSTNAME);
+        let id = Identity {
+            kind,
+            leaf: chain.leaf,
+            key: chain.leaf_key,
+        };
+        let s = Server {
+            suites: vec![cs::TLS13_AES_128_GCM_SHA256],
+            groups: vec![kx::X25519],
+            versions: ONLY_13,
+            scheme,
+            corrupt: false,
+            forced: true,
+            ocsp: None,
+        };
+        let (e, _) = refusal_by(&id, &s, &mut |_, _| {});
+        assert_eq!(
+            e,
+            Error::Local(AlertDescription::IllegalParameter, Reason::SignatureScheme),
+            "{scheme:?}"
+        );
+    }
 }
 
 fn prf(secret: &[u8], label: &[u8], seed: &[&[u8]], out: &mut [u8]) {
