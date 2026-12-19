@@ -1,3 +1,4 @@
+mod arti;
 mod cert;
 mod kx;
 mod rand;
@@ -722,10 +723,11 @@ fn main() {
         ["write", dir] => write(std::path::Path::new(dir)),
         ["interop", openssl, dir] => interop(openssl, std::path::Path::new(dir)),
         ["seal", version, key, iv, seq, inner] => seal(version, key, iv, seq, inner),
+        ["arti-hello", path] => arti::write(std::path::Path::new(path)),
         _ => {
             eprintln!(
                 "usage: tls-vectors-generator write <dir> | interop <openssl> <scratch-dir> \
-                 | seal <version> <key> <iv> <seq> <inner>"
+                 | seal <version> <key> <iv> <seq> <inner> | arti-hello <file>"
             );
             std::process::exit(2);
         }
