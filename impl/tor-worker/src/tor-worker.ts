@@ -15,7 +15,7 @@ declare const anonRpcWorker: AnonRpcWorkerApi;
 // The seed the module's DRBG starts from: anon_rpc_tor::rng::SEED_LEN.
 const SEED_LEN = 64;
 // The actions one event can leave: crate::driver::ACTIONS_MAX.
-const ACTIONS_MAX = 64;
+const ACTIONS_MAX = 65_600;
 const LOADED_ABSENT = 0;
 const LOADED_PRESENT = 1;
 const LOADED_FAILED = 2;
@@ -32,6 +32,9 @@ const TAG = {
   failed: 10,
 } as const;
 const LEVELS = ["debug", "info", "warn", "error"] as const;
+// A module turn at least this long is logged with its duration. The module
+// reads no clock, so its own spans cannot see how long its compute runs.
+const SLOW_TURN_MS = 5;
 
 const decoder = new TextDecoder();
 
@@ -79,7 +82,10 @@ class Worker {
   // Hands the module one event, then carries out what it asks for.
   #event(name: string, build: (h: Helpers) => unknown[] = () => []): void {
     if (this.#over) return;
+    const started = performance.now();
     this.#guard(() => this.#abi.call(name, (h: Helpers) => [this.#driver, Date.now(), ...build(h)]));
+    const turnMs = performance.now() - started;
+    if (turnMs >= SLOW_TURN_MS) anonRpcWorker.log.info(`tor module: ${name} ran for ${Math.round(turnMs)} ms`);
     this.#pump();
   }
 
@@ -223,7 +229,9 @@ class Worker {
     while (!this.#over) {
       const call = await anonRpcWorker.acceptCall();
       if (call.kind !== "fetch") continue;
-      const error = Object.assign(new Error("this build carries no HTTP client over Tor yet"), { code: "unsupported" });
+      const error = Object.assign(new Error("this build opens Tor circuits but carries no HTTP client over Tor yet"), {
+        code: "unsupported",
+      });
       call.respond(Promise.reject(error));
     }
   }

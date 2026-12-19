@@ -3,13 +3,14 @@
 // tor-js-gateway's PROTOCOL.md and serves the directory fetched on 2026-12-19
 // (crates/anon-rpc-tor/fixtures), signed by the real authorities. The bundle
 // verifies the archive itself, reports each component's time in its log, and
-// stores it; a second boot loads the stored directory and uses it while the
-// consensus is valid, or refuses it and fetches again once it is not. The
-// worker reads the machine's clock, since Playwright's clock does not reach
-// a Web Worker; the simulation seeds cover both cases at any time. Until the
-// Tor client state machine lands, the worker then fails with `unsupported`.
-// The page also times the module's directory check alone and reads its peak
-// memory.
+// stores it, and the Tor client bootstraps from it and asks the gateway for
+// CONNECT tunnels to relays, which this gateway refuses. A second boot loads
+// the stored directory and uses it while the consensus is valid, or refuses
+// it and fetches again once it is not. The worker reads the machine's clock,
+// since Playwright's clock does not reach a Web Worker; the simulation seeds
+// cover both cases at any time. Calls fail with `unsupported` until the HTTP
+// client lands. The page also times the module's directory check alone and
+// reads its peak memory.
 //
 // Needs the bundle (./build.sh) and the harness (npm run build -w
 // browser-harness). Run: node test/bootstrap.browser.mjs. CHROMIUM_PATH
@@ -143,6 +144,9 @@ async function boot(page, cfg) {
       new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.timeoutMs)),
     ]);
     const elapsedMs = performance.now() - started;
+    const call = outcome.ready
+      ? await worker.fetch("https://rpc.invalid/", { method: "POST", body: "{}" }).then(() => ({ ok: true }), (e) => ({ code: e?.code }))
+      : undefined;
     const logs = [];
     for (;;) {
       const entry = await Promise.race([worker.acceptLog().catch(() => null), new Promise((r) => setTimeout(() => r(null), 500))]);
@@ -150,7 +154,7 @@ async function boot(page, cfg) {
       logs.push(`${entry.level} ${entry.args.join(" ")}`);
     }
     worker.close();
-    return { outcome, elapsedMs, logs };
+    return { outcome, elapsedMs, logs, call };
   }, cfg);
 }
 
@@ -177,7 +181,8 @@ async function measure(page) {
   }, { runs: MEASURE_RUNS, nowMs: (VALID_AFTER_S + 600) * 1000 });
 }
 
-const spans = (logs) => logs.filter((l) => / in \d+ ms$/.test(l) || l.startsWith("warn"));
+const spans = (logs) =>
+  logs.filter((l) => / tor (gateway|cache|directory|boot|module):/.test(l) || l.startsWith("warn"));
 
 async function main() {
   const bundle = await readFile(`${HERE}../dist/anon-rpc-tor-worker.js`);
@@ -209,20 +214,23 @@ async function main() {
 
   const first = await boot(page, cfg);
   console.log(`first boot in ${first.elapsedMs.toFixed(0)} ms:\n  ${spans(first.logs).join("\n  ")}`);
-  check(first.outcome.code === "unsupported", `the first boot verifies, then reports unsupported (${JSON.stringify(first.outcome)})`);
+  check(first.outcome.ready === true, `the first boot verifies the directory and the client bootstraps from it (${JSON.stringify(first.outcome)})`);
+  check(first.call?.code === "unsupported", `a call fails with unsupported until the HTTP client lands (${JSON.stringify(first.call)})`);
   check(first.logs.some((l) => l.includes(`verified the consensus of ${RELAYS} relays`)), "the bundle verified the consensus itself");
   check(first.logs.some((l) => /matched \d+ microdescriptors/.test(l)), "the bundle matched the microdescriptors to their digests");
   check(first.logs.some((l) => l.includes("demonstration instance")), "the bundle surfaced the gateway's demo flag");
-  check(requests.join(",") === "GET /metadata.json HTTP/1.1,GET /bootstrap.zip.zst HTTP/1.1", `the gateway saw ${requests.join(", ")}`);
+  const gets = requests.filter((line) => line.startsWith("GET "));
+  check(gets.join(",") === "GET /metadata.json HTTP/1.1,GET /bootstrap.zip.zst HTTP/1.1", `the gateway saw ${gets.join(", ")}`);
+  check(requests.some((line) => /^CONNECT \d+\.\d+\.\d+\.\d+:\d+ HTTP\/1\.1$/.test(line)), "the client asked the gateway for a CONNECT tunnel to a relay");
 
   requests.length = 0;
   const second = await boot(page, cfg);
   console.log(`second boot in ${second.elapsedMs.toFixed(0)} ms:\n  ${spans(second.logs).join("\n  ")}`);
   check(second.logs.some((l) => l.includes("loaded the stored directory")), "the second boot loaded the stored directory");
   if (Date.now() < VALID_UNTIL_S * 1000) {
-    check(requests.length === 0, `the second boot used the stored directory (the gateway saw ${requests.length} requests)`);
+    check(!requests.some((line) => line.startsWith("GET ")), `the second boot used the stored directory (the gateway saw ${requests.join(", ")})`);
   } else {
-    check(second.logs.some((l) => l.includes("refused: Stale")) && requests.length === 2, "the second boot refused the stale stored directory and fetched again");
+    check(second.logs.some((l) => l.includes("refused: Stale")) && requests.filter((line) => line.startsWith("GET ")).length === 2, "the second boot refused the stale stored directory and fetched again");
   }
 
   const measured = await measure(page);

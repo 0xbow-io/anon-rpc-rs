@@ -31,6 +31,7 @@ pub struct Fixture {
     pub valid_until_s: u64,
     pub relays: u32,
     pub microdescs: u32,
+    pub addresses: std::collections::BTreeSet<std::net::SocketAddr>,
 }
 
 fn inflate(frame: &[u8], len: usize) -> Vec<u8> {
@@ -137,6 +138,12 @@ impl Fixture {
         let parsed = anon_rpc_tor::dir::Consensus::parse(consensus_text).expect("the fixture parses");
         let valid_after_s = u64::try_from(parsed.valid_after_s).expect("after 1970");
         let valid_until_s = u64::try_from(parsed.valid_until_s).expect("after 1970");
+        let addresses = parsed
+            .relays
+            .iter()
+            .map(|relay| std::net::SocketAddr::from((relay.ipv4, relay.or_port)))
+            .chain(anon_rpc_tor::dir::FALLBACK_DIRS.iter().flat_map(|dir| dir.or_ports.iter().copied()))
+            .collect();
         let summary = bootstrap::verify_archive(archive.clone(), valid_after_s)
             .expect("the fixture verifies")
             .summary;
@@ -148,6 +155,7 @@ impl Fixture {
             valid_until_s,
             relays: summary.relays,
             microdescs: summary.microdescs,
+            addresses,
         }
     }
 

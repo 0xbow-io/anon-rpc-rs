@@ -17,6 +17,7 @@ dependencies = [
  "ct-base64",
  "ct-choice",
  "ecc-25519",
+ "inflate-decoder",
  "keccak-kmac",
  "provisional-aes-gcm",
  "provisional-ed25519",
@@ -26,6 +27,7 @@ dependencies = [
  "sha2-hmac",
  "tls-client",
  "x509-verify",
+ "zstd-decoder",
 ]
 
 [[package]]
@@ -35,6 +37,7 @@ dependencies = [
  "anon-rpc-tor",
  "provisional-json",
  "provisional-wasm-abi",
+ "tls-client-floor",
  "zstd-decoder",
 ]
 
@@ -142,11 +145,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecc-ecdsa"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "sha2-hmac",
+]
+
+[[package]]
 name = "ecc-field"
 version = "0.1.0-alpha.0"
 dependencies = [
  "ct-choice",
  "ct-wipe",
+]
+
+[[package]]
+name = "ecc-p256"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "ecc-ecdsa",
+ "ecc-field",
+]
+
+[[package]]
+name = "ecc-p384"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "ecc-ecdsa",
+ "ecc-field",
 ]
 
 [[package]]
@@ -209,6 +238,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -264,6 +297,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "ml-dsa-verify"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "keccak-kmac",
+ "sha2-hmac",
+]
+
+[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -293,6 +334,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-chacha20-poly1305"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "ct-wipe",
+]
+
+[[package]]
 name = "provisional-ed25519"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -309,6 +358,15 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-hex",
  "ct-wipe",
+]
+
+[[package]]
+name = "provisional-ml-kem"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+ "keccak-kmac",
 ]
 
 [[package]]
@@ -452,6 +510,25 @@ dependencies = [
  "ct-choice",
  "ct-wipe",
  "rsa-verify",
+ "x509-verify",
+]
+
+[[package]]
+name = "tls-client-floor"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "ecc-p256",
+ "ecc-p384",
+ "ml-dsa-verify",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+ "provisional-ed25519",
+ "provisional-ml-kem",
+ "provisional-x25519",
+ "rsa-verify",
+ "sha2-hmac",
+ "tls-client",
  "x509-verify",
 ]
 

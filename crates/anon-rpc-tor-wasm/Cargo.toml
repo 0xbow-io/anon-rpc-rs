@@ -17,6 +17,7 @@ sim = []
 
 [dependencies]
 anon-rpc-tor = { path = "../anon-rpc-tor" }
+tls-client-floor = { path = "../../libs/tls/crates/tls-client-floor", default-features = false }
 zstd-decoder = { path = "../../libs/zstd-decoder" }
 json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 

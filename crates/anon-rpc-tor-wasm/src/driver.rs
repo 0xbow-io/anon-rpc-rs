@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
@@ -5,12 +6,12 @@ use alloc::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
-use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Checked, Summary};
-use crate::client;
+use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Checked, Directory, Summary};
+use crate::client::{Clock, Docs, Tor};
 use crate::gateway::{ExchangeError, Gateway, Reading, Response, Route};
 use crate::metadata::{self, MetadataError};
 
-pub const ACTIONS_MAX: usize = 64;
+pub const ACTIONS_MAX: usize = anon_rpc_tor::client::OUTPUTS_MAX + 64;
 pub const METADATA_TIMEOUT_MS: u64 = 30_000;
 pub const ARCHIVE_TIMEOUT_MS: u64 = 180_000;
 pub const CACHE_KEY: &str = "tor/bootstrap.zip";
@@ -143,14 +144,15 @@ enum Phase {
     Cache,
     Gateway(Probe),
     Verify { source: Source, step: Step },
-    Hand { summary: Summary, archive: Option<Vec<u8>> },
-    Store { summary: Summary },
+    Hand { directory: Directory, source: Source },
+    Tor(Box<Tor>),
     Done,
 }
 
 pub struct Driver {
     gateways: Vec<Gateway>,
     drbg: Drbg,
+    origin_ms: u64,
     now_ms: u64,
     span_ms: u64,
     measured: Option<(&'static str, String)>,
@@ -170,6 +172,7 @@ impl Driver {
         let mut driver = Self {
             gateways,
             drbg: Drbg::new(seed),
+            origin_ms: now_ms,
             now_ms,
             span_ms: now_ms,
             measured: None,
@@ -235,6 +238,14 @@ impl Driver {
         if let Some((span, text)) = self.measured.take() {
             self.span(span, &text);
         }
+        if matches!(self.phase, Phase::Tor(_)) {
+            if let Event::Stored { key, result } = &event
+                && key == CACHE_KEY
+            {
+                return self.on_stored(key, *result);
+            }
+            return self.on_tor(self.now_ms, event);
+        }
         match event {
             Event::Tick => self.on_tick(),
             Event::Opened { stream } => self.on_opened(stream),
@@ -291,9 +302,13 @@ impl Driver {
         self.probe();
     }
 
-    fn probe(&mut self) {
+    fn pick_gateway(&mut self) -> u16 {
         let count = u64::try_from(self.gateways.len()).unwrap_or(1);
-        let first = u16::try_from(self.drbg.below(count)).unwrap_or(0);
+        u16::try_from(self.drbg.below(count)).unwrap_or(0)
+    }
+
+    fn probe(&mut self) {
+        let first = self.pick_gateway();
         self.start(first, 0, Route::Metadata);
     }
 
@@ -473,14 +488,7 @@ impl Driver {
         }
         match core::mem::replace(&mut self.phase, Phase::Done) {
             Phase::Verify { source, step } => self.step(source, step),
-            Phase::Hand {
-                summary,
-                archive: Some(bytes),
-            } => {
-                self.push(Action::Store { key: CACHE_KEY, bytes });
-                self.phase = Phase::Store { summary };
-            }
-            Phase::Hand { summary, archive: None } => self.hand_over(summary),
+            Phase::Hand { directory, source } => self.hand_over(directory, source),
             phase => self.phase = phase,
         }
     }
@@ -495,8 +503,7 @@ impl Driver {
                 let summary = directory.summary;
                 let text = format!("matched {} microdescriptors", summary.microdescs);
                 self.measured("directory", text);
-                let archive = (source != Source::Cache).then(|| directory.into_archive());
-                self.phase = Phase::Hand { summary, archive };
+                self.phase = Phase::Hand { directory, source };
                 self.push(Action::WakeAt { at_ms: self.now_ms });
                 Ok(())
             }
@@ -532,20 +539,14 @@ impl Driver {
     }
 
     fn on_stored(&mut self, key: &str, result: Result<(), StorageError>) {
-        let Phase::Store { summary } = self.phase else {
-            return;
-        };
-        if key != CACHE_KEY {
-            return;
-        }
-        if result.is_err() {
+        if key == CACHE_KEY && result.is_err() {
             let text = String::from("storage refused the directory; the next start fetches it again");
             self.log(Level::Warn, "cache", text);
         }
-        self.hand_over(summary);
     }
 
-    fn hand_over(&mut self, summary: Summary) {
+    fn hand_over(&mut self, directory: Directory, source: Source) {
+        let summary = directory.summary;
         let text = format!(
             "directory: {} relays, {} microdescriptors, {} authority certificates",
             summary.relays, summary.microdescs, summary.certs
@@ -553,12 +554,49 @@ impl Driver {
         self.log(Level::Info, "directory", text);
         assert!(self.handed.is_none(), "the directory is handed over once");
         self.handed = Some(summary);
-        match client::hand_over(&summary) {
-            Ok(()) => {
-                self.phase = Phase::Done;
-                self.push(Action::Ready);
-            }
-            Err(text) => self.fail("unsupported", String::from(text)),
+        let gateway = match source {
+            Source::Gateway { first, tried } => self.gateway_index(first, tried),
+            Source::Cache => self.pick_gateway(),
+        };
+        let docs = Docs::of(&directory);
+        if source != Source::Cache {
+            self.push(Action::Store {
+                key: CACHE_KEY,
+                bytes: directory.into_archive(),
+            });
         }
+        let now_ms = self.now_ms;
+        let clock = Clock {
+            origin_ms: self.origin_ms,
+            now_ms,
+        };
+        match Tor::start(docs, gateway, &mut self.drbg, clock, self.next_stream) {
+            Ok(tor) => {
+                let mut tor = Box::new(tor);
+                let mut out = Vec::new();
+                tor.bootstrap(&mut out);
+                self.phase = Phase::Tor(tor);
+                self.push_all(out);
+            }
+            Err(error) => self.fail("internal-error", format!("the Tor configuration is invalid: {error:?}")),
+        }
+    }
+
+    fn push_all(&mut self, actions: Vec<Action>) {
+        for action in actions {
+            if matches!(action, Action::Failed { .. }) {
+                self.phase = Phase::Done;
+            }
+            self.push(action);
+        }
+    }
+
+    fn on_tor(&mut self, now_ms: u64, event: Event) {
+        let Phase::Tor(tor) = &mut self.phase else {
+            return;
+        };
+        let mut out = Vec::new();
+        tor.handle(now_ms, event, &mut out);
+        self.push_all(out);
     }
 }

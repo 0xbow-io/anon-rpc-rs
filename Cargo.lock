@@ -889,6 +889,7 @@ dependencies = [
  "anon-rpc-tor",
  "provisional-json",
  "provisional-wasm-abi",
+ "tls-client-floor",
  "zstd-decoder",
 ]
 

@@ -27,6 +27,10 @@ pub const CANARIES: &[Canary] = &[
         name: "ignore-deadline",
         sentence: "A gateway that never answers is waited on forever.",
     },
+    Canary {
+        name: "ignore-connect-status",
+        sentence: "A tunnel counts as open whatever status the gateway answers CONNECT with.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

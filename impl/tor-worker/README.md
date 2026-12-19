@@ -8,8 +8,9 @@ holds the glue that runs it under `anonRpcWorker` (§7), and the build.
 The worker takes one setting, `config.gateways`: a list of KPS addresses of
 gateways that speak tor-js-gateway's `PROTOCOL.md`. It bootstraps from the
 directory a gateway serves, checks it, and stores it in worker storage for
-the next start. Until the Tor client state machine lands in this build,
-the worker then fails with `unsupported`.
+the next start. The Tor client then builds circuits through `CONNECT`
+tunnels on the same gateway. Calls fail with `unsupported` until the HTTP
+client over Tor lands.
 
 ## Build
 
@@ -31,10 +32,13 @@ checkouts at different paths give the same bytes. It writes the module to
 npm run typecheck
 npm run test:browser
 npm run measure
+npm run test:live
 ```
 
 `test:browser` boots the bundle in headless Chromium through the browser
 harness against a fake gateway on a real KPS peer. The gateway serves the
 directory in `crates/anon-rpc-tor/fixtures`. Set `CHROMIUM_PATH` to use a
 Chromium other than the one Playwright installs. `measure` times the
-directory check in Node.
+directory check in Node. `test:live` boots against the demonstration
+gateway in `adopters.json5`, or the one `GATEWAY` names, and waits for the
+client to build a circuit through the real Tor network.

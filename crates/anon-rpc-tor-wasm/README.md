@@ -21,6 +21,7 @@ not to vouch for them.
 | `metadata`  | The gateway's metadata document, `/metadata.json`.                                             |
 | `bootstrap` | Unpacks `/bootstrap.zip.zst`, checks the consensus signatures and matches each microdescriptor. |
 | `zip`       | A reader for stored zip archives.                                                              |
+| `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, its storage keys and its spans.      |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
 | `sim`       | The simulated host: gateways, storage and faults, driven from a seed.                          |
 
@@ -43,11 +44,33 @@ change to the driver.
 4. Unpack, check the consensus against the authority certificates, then
    match the microdescriptors, each on its own tick so each logs its own
    span.
-5. Store the archive and hand the directory to the client.
+5. Store the archive and start the Tor client. The client loads the
+   consensus, the certificates and the microdescriptors as its cached
+   directory and checks them again before it uses them.
 
 A gateway that refuses, resets, times out or serves anything that fails a
 check is dropped, and the driver tries the next one. Each step logs a span
 with its elapsed time, so the worker log splits a boot by component.
+
+## The client
+
+Each Tor channel is a KPS stream to the gateway that served the directory.
+The driver writes `CONNECT <relay ip:port>`, reads the response head with
+the same parser, and hands the client `Connected` on a 200 and
+`ConnectFailed` on anything else. Bytes then pass through unchanged. The
+client's guard and circuit-timeout state goes to worker storage, and its
+spans go to the worker log under their component's name.
+
+The client takes all its randomness from the seed the worker draws once
+from `crypto.getRandomValues`. Its TLS provider gets a second DRBG seeded
+from the same draw. The provider has to outlive the client, which borrows
+it, so the driver leaks one provider per driver, and the worker makes one
+driver.
+
+The module takes the time only from the events it's handed, so the spans
+of a step that runs inside one call read 0 ms. The worker times each call
+into the module and logs any that runs past 5 ms, which shows how long the
+client spends checking the directory.
 
 A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.

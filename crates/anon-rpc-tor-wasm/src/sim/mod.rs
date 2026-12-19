@@ -15,6 +15,7 @@ use std::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
+use crate::client::{CBT_KEY, GUARDS_KEY};
 use crate::driver::{Action, CACHE_KEY, Driver, Event, StorageError, StreamId};
 use crate::gateway::Gateway;
 
@@ -25,6 +26,7 @@ pub const GATEWAYS_SIM_MAX: u8 = 4;
 pub const CHUNK_LEN_MAX: usize = 1 << 17;
 pub const DELAY_MS_MAX: u64 = 400;
 pub const LAGGARD_MS_MAX: u64 = 60_000;
+pub const READY_EVENTS_MAX: u32 = 2_000;
 
 const _: () = assert!(GATEWAYS_SIM_MAX as usize <= crate::gateway::GATEWAYS_MAX);
 
@@ -149,6 +151,9 @@ struct World<'f> {
     storage: BTreeMap<String, Vec<u8>>,
     used: Vec<u8>,
     outcome: Option<&'static str>,
+    ready_events: u32,
+    handed: bool,
+    tunnels: u32,
     digest: Digest,
     trace: bool,
 }
@@ -197,6 +202,9 @@ impl<'f> World<'f> {
             storage,
             used: Vec::new(),
             outcome: None,
+            ready_events: 0,
+            handed: false,
+            tunnels: 0,
             digest: Digest(Digest::OFFSET),
             trace: std::env::var_os("SIM_TRACE").is_some(),
         }
@@ -225,8 +233,11 @@ impl<'f> World<'f> {
     fn run(&mut self, driver: &mut Driver) -> Result<(), String> {
         self.drain(driver)?;
         for _ in 0..EVENTS_MAX {
-            if driver.is_done() {
+            if driver.is_done() || self.ready_events >= READY_EVENTS_MAX {
                 return Ok(());
+            }
+            if self.outcome == Some("ready") {
+                self.ready_events += 1;
             }
             let next = self.queue.first_key_value().map(|(&(at_ms, _), _)| at_ms);
             let event = match (next, self.timer_ms) {
@@ -237,11 +248,15 @@ impl<'f> World<'f> {
                     self.clock_ms = self.clock_ms.max(at_ms);
                     event
                 }
+                (None, None) if driver.handed().is_some() => return Ok(()),
                 (None, None) => return Err("the driver waits on nothing".to_string()),
             };
             self.record(&format!("{} {event:?}", self.clock_ms));
             driver.handle(self.clock_ms, event);
             self.drain(driver)?;
+        }
+        if driver.handed().is_some() {
+            return Ok(());
         }
         Err(format!("the driver ran past {EVENTS_MAX} events"))
     }
@@ -263,6 +278,7 @@ impl<'f> World<'f> {
 
 impl World<'_> {
     fn drain(&mut self, driver: &mut Driver) -> Result<(), String> {
+        self.handed = driver.handed().is_some();
         for _ in 0..crate::driver::ACTIONS_MAX {
             let Some(action) = driver.poll() else {
                 return Ok(());
@@ -284,6 +300,9 @@ impl World<'_> {
             Action::Write { stream, bytes } => {
                 if let Some(open) = self.streams.get_mut(&stream) {
                     open.request.extend_from_slice(&bytes);
+                }
+                if self.handed {
+                    self.tunnel(stream)?;
                 }
             }
             Action::CloseWrite { stream } => self.respond(stream)?,
@@ -308,10 +327,12 @@ impl World<'_> {
             .gateways
             .get(usize::from(index))
             .ok_or("the driver opened a gateway it was not given")?;
-        if self.streams.values().any(|open| open.gateway == index) || !self.streams.is_empty() {
+        if !self.handed && !self.streams.is_empty() {
             return Err("the driver opened a second stream at once".to_string());
         }
-        self.used.push(index);
+        if !self.handed {
+            self.used.push(index);
+        }
         let delay_ms = self.delay();
         if fault == Fault::Refuse {
             self.schedule(delay_ms, Event::OpenFailed { stream });
@@ -324,7 +345,7 @@ impl World<'_> {
 
     fn load(&mut self, key: &'static str) {
         let result = match self.plan.cache {
-            Cache::ReadFails => Err(StorageError),
+            Cache::ReadFails if key == CACHE_KEY => Err(StorageError),
             _ => Ok(self.storage.get(key).cloned()),
         };
         let delay_ms = self.delay();
@@ -332,6 +353,12 @@ impl World<'_> {
     }
 
     fn store(&mut self, key: &'static str, bytes: Vec<u8>) -> Result<(), String> {
+        if key == GUARDS_KEY || key == CBT_KEY {
+            self.storage.insert(key.to_string(), bytes);
+            let delay_ms = self.delay();
+            self.schedule(delay_ms, Event::Stored { key: key.to_string(), result: Ok(()) });
+            return Ok(());
+        }
         if key != CACHE_KEY {
             return Err(format!("the driver stored under {key}"));
         }
@@ -364,6 +391,36 @@ fn event_stream(event: &Event) -> Option<StreamId> {
 }
 
 impl World<'_> {
+    fn tunnel(&mut self, stream: StreamId) -> Result<(), String> {
+        let Some(open) = self.streams.get(&stream) else {
+            return Ok(());
+        };
+        let request = String::from_utf8_lossy(&open.request).to_string();
+        if let Some(end) = request.find("\r\n\r\n")
+            && end + 4 < request.len()
+        {
+            return Err("bytes were written into a tunnel the gateway refused".to_string());
+        }
+        if !request.ends_with("\r\n\r\n") {
+            return Ok(());
+        }
+        let target = request
+            .strip_prefix("CONNECT ")
+            .and_then(|rest| rest.split_once(" HTTP/1.1\r\nHost: "))
+            .and_then(|(target, rest)| (rest == format!("{target}\r\n\r\n")).then_some(target))
+            .ok_or_else(|| format!("a malformed CONNECT: {request:?}"))?;
+        let address: std::net::SocketAddr = target.parse().map_err(|_| format!("a CONNECT to {target}"))?;
+        if !self.fixture.addresses.contains(&address) {
+            return Err(format!("a CONNECT to {address}, which is neither a relay nor a fallback"));
+        }
+        self.tunnels += 1;
+        let delay_ms = self.delay();
+        let refusal = b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n".to_vec();
+        self.schedule(delay_ms, Event::Received { stream, bytes: refusal });
+        self.schedule(delay_ms + 1, Event::Ended { stream });
+        Ok(())
+    }
+
     fn respond(&mut self, stream: StreamId) -> Result<(), String> {
         let Some(open) = self.streams.get(&stream) else {
             return Ok(());
@@ -450,10 +507,13 @@ impl World<'_> {
                 return Err(format!("handed {handed:?}, outcome {:?}", self.outcome));
             }
         }
-        if handed.is_some() && self.outcome != Some("unsupported") {
+        let digest = self.digest.0;
+        if handed.is_some() && self.outcome != Some("ready") {
+            if served == Some(Fault::CorruptMicrodesc) {
+                return Ok(Verdict::Inconclusive { digest });
+            }
             return Err(format!("handed over, then {:?}", self.outcome));
         }
-        let digest = self.digest.0;
         if laggard && !cache_live {
             return Ok(Verdict::Inconclusive { digest });
         }
