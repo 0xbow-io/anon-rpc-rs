@@ -1,12 +1,15 @@
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::str::FromStr;
 
-use super::base64::{self, Padding};
+use ct_base64::Alphabet;
+
 use super::lex::{Args, Item};
 use super::{PARAMS_MAX, ParseError};
 
 pub(crate) const RSA_ID_LEN: usize = 20;
 const B64_GROUP_CHARS: usize = 4;
+const B64_GROUP_BYTES: usize = 3;
 
 pub(crate) fn next<'a>(args: &mut Args<'a>, field: &'static str) -> Result<&'a str, ParseError> {
     args.next_arg().ok_or(ParseError::MissingArgument(field))
@@ -46,7 +49,13 @@ pub(crate) fn object<'a>(
 }
 
 pub(crate) fn object_bytes(data: &str, out: &mut [u8]) -> Option<usize> {
-    base64::decode(data, Padding::Required, true, out).ok()
+    let text: Vec<u8> = data.bytes().filter(|byte| *byte != b'\n').collect();
+    let bytes = ct_base64::decode(&text, Alphabet::Standard).ok()?;
+    let copied = bytes.len().min(out.len());
+    if let (Some(slots), Some(decoded)) = (out.get_mut(..copied), bytes.get(..copied)) {
+        slots.copy_from_slice(decoded);
+    }
+    Some(bytes.len())
 }
 
 pub(crate) fn hex_digit(byte: u8) -> Option<u8> {
@@ -75,20 +84,23 @@ pub(crate) fn is_hex_bytes(text: &str) -> bool {
 }
 
 pub(crate) fn b64_fixed<const N: usize>(text: &str) -> Option<[u8; N]> {
-    let padding = if text.len().is_multiple_of(B64_GROUP_CHARS) {
-        Padding::Required
-    } else {
-        Padding::Forbidden
-    };
-    let mut out = [0; N];
-    let len = base64::decode(text, padding, false, &mut out).ok()?;
-    (len == N).then_some(out)
+    if text.len() > N.div_ceil(B64_GROUP_BYTES) * B64_GROUP_CHARS {
+        return None;
+    }
+    ct_base64::decode_padding_optional(text.as_bytes())
+        .ok()?
+        .try_into()
+        .ok()
 }
 
 pub(crate) fn b64_unpadded_fixed<const N: usize>(text: &str) -> Option<[u8; N]> {
-    let mut out = [0; N];
-    let len = base64::decode(text, Padding::Forbidden, false, &mut out).ok()?;
-    (len == N).then_some(out)
+    if text.len() > N.div_ceil(B64_GROUP_BYTES) * B64_GROUP_CHARS {
+        return None;
+    }
+    ct_base64::decode(text.as_bytes(), Alphabet::StandardUnpadded)
+        .ok()?
+        .try_into()
+        .ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

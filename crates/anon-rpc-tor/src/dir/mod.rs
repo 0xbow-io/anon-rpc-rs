@@ -1,7 +1,6 @@
 mod args;
 mod authcert;
 mod authority;
-mod base64;
 mod consensus;
 mod der;
 mod fallback;

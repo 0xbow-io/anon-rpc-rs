@@ -59,7 +59,7 @@ The fuzz targets assert that the tables equal Arti's.
 
 ## Base64
 
-Netdoc objects use padded base64 and some arguments use unpadded base64. `base64.rs` holds a private decoder behind one function, `decode`, until the `ct` library gains a base64 decoder. Swap that function's body for the library call then. The decoder refuses non-canonical trailing bits and misplaced padding, as Arti's decoder does.
+Netdoc objects use padded base64 and some arguments use unpadded base64. The module decodes both with the ct library's `ct-base64`. `decode_padding_optional` reads arguments the way Arti's `B64` does, padded when the length is a multiple of four and unpadded otherwise. Objects lose their newlines and then decode as padded base64, as in Arti. Before decoding a fixed-length argument, the module refuses text longer than that length's encoding.
 
 ## Fixtures
 
