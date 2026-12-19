@@ -837,6 +837,7 @@ name = "anon-rpc-tor"
 version = "0.4.0-beta.3"
 dependencies = [
  "ct-choice",
+ "ecc-25519",
  "keccak-kmac",
  "provisional-aes-gcm",
  "provisional-ed25519",

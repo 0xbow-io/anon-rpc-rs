@@ -139,6 +139,12 @@ impl ClientCrypt {
         Ok(tag)
     }
 
+    pub fn encrypt_through(&mut self, body: &mut Body) {
+        for layer in self.layers.iter_mut().rev() {
+            layer.forward.cipher.apply(body);
+        }
+    }
+
     pub fn decrypt(&mut self, body: &mut Body) -> Option<(usize, SendmeTag)> {
         for (hop, layer) in self.layers.iter_mut().enumerate() {
             layer.backward.cipher.apply(body);
