@@ -7,9 +7,9 @@ use crate::path::select::{Directory, Exclusion, RelayId, Selector, Usage};
 use crate::path::weights::WeightRole;
 use crate::rng::Drbg;
 
-pub const PRIMARY_RETRY_FLOOR_MS: u32 = 30_000;
-pub const NONPRIMARY_RETRY_FLOOR_MS: u32 = 150_000;
-pub const DIR_RETRY_FLOOR_MS: u32 = 60_000;
+pub(crate) const PRIMARY_RETRY_FLOOR_MS: u32 = 30_000;
+pub(crate) const NONPRIMARY_RETRY_FLOOR_MS: u32 = 150_000;
+pub(crate) const DIR_RETRY_FLOOR_MS: u32 = 60_000;
 const RETRY_LOW_MIN_MS: u32 = 1_000;
 const RETRY_LOW_MAX_MS: u32 = u32::MAX - 1;
 const RETRY_MULTIPLIER: u32 = 3;
@@ -128,11 +128,11 @@ impl Guard {
         }
     }
 
-    pub fn reachable(&self) -> Reachable {
+    pub(crate) fn reachable(&self) -> Reachable {
         self.reachable
     }
 
-    pub fn exploratory_pending(&self) -> bool {
+    pub(crate) fn exploratory_pending(&self) -> bool {
         self.exploratory_pending
     }
 
@@ -553,13 +553,7 @@ impl GuardSet {
         }
     }
 
-    pub(crate) fn note_dir_result(
-        &mut self,
-        rng: &mut Drbg,
-        ids: &RelayIds,
-        ok: bool,
-        now_ms: u64,
-    ) {
+    pub fn note_dir_result(&mut self, rng: &mut Drbg, ids: &RelayIds, ok: bool, now_ms: u64) {
         if let Some(guard) = self.get_mut(ids) {
             guard.dir_result(rng, ok, now_ms);
         }
@@ -606,7 +600,7 @@ impl Guard {
         }
     }
 
-    pub(crate) fn dir_result(&mut self, rng: &mut Drbg, ok: bool, now_ms: u64) {
+    pub fn dir_result(&mut self, rng: &mut Drbg, ok: bool, now_ms: u64) {
         if ok {
             self.dir_retry_at_ms = None;
             self.dir_delay.reset();

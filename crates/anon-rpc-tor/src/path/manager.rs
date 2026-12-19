@@ -8,7 +8,7 @@ use crate::path::relay::RelayIds;
 use crate::path::select::{Directory, RelayId};
 use crate::rng::Drbg;
 
-pub const PENDING_MAX: usize = 1_024;
+pub(crate) const PENDING_MAX: usize = 1_024;
 const MS_PER_S: u64 = 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

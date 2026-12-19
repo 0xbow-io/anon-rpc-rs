@@ -7,15 +7,15 @@ use x25519::{is_contributory, x25519, x25519_base};
 
 use crate::wire::Reader;
 
-pub const KEY_LEN: usize = 32;
-pub const RSA_ID_LEN: usize = 20;
-pub const ED_ID_LEN: usize = 32;
+pub(crate) const KEY_LEN: usize = 32;
+pub(crate) const RSA_ID_LEN: usize = 20;
+pub(crate) const ED_ID_LEN: usize = 32;
 pub const FAST_KEY_LEN: usize = 20;
-pub const NTOR_ONIONSKIN_LEN: usize = RSA_ID_LEN + 2 * KEY_LEN;
+pub(crate) const NTOR_ONIONSKIN_LEN: usize = RSA_ID_LEN + 2 * KEY_LEN;
 pub const NTOR_REPLY_LEN: usize = 2 * KEY_LEN;
-pub const NTOR3_MAC_LEN: usize = 32;
-pub const NTOR3_MESSAGE_MAX: usize = 256;
-pub const KEY_MATERIAL_MAX: usize = 128;
+pub(crate) const NTOR3_MAC_LEN: usize = 32;
+pub(crate) const NTOR3_MESSAGE_MAX: usize = 256;
+pub(crate) const KEY_MATERIAL_MAX: usize = 128;
 
 const NTOR_PROTOID: &[u8] = b"ntor-curve25519-sha256-1";
 const NTOR_T_MAC: &[u8] = b"ntor-curve25519-sha256-1:mac";

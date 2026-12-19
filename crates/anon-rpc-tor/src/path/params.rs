@@ -1,7 +1,7 @@
-pub const SAMPLE_MAX: u32 = 256;
-pub const PRIMARY_MAX: u32 = 32;
-pub const L2_POOL_MAX: u32 = 64;
-pub const SECONDS_PER_DAY: u64 = 86_400;
+pub(crate) const SAMPLE_MAX: u32 = 256;
+pub(crate) const PRIMARY_MAX: u32 = 32;
+pub(crate) const L2_POOL_MAX: u32 = 64;
+pub(crate) const SECONDS_PER_DAY: u64 = 86_400;
 
 const _: () = assert!(PRIMARY_MAX <= SAMPLE_MAX);
 
@@ -20,18 +20,18 @@ pub struct CbtParams {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GuardParams {
-    pub lifetime_unconfirmed_s: u64,
-    pub lifetime_confirmed_s: u64,
-    pub lifetime_unlisted_s: u64,
-    pub sample_size_max: u32,
-    pub sample_threshold_pct: u32,
-    pub filtered_sample_size_min: u32,
-    pub primary_count: u32,
-    pub data_parallelism: u32,
-    pub dir_parallelism: u32,
-    pub nonprimary_connect_timeout_s: u64,
-    pub nonprimary_idle_timeout_s: u64,
-    pub internet_down_s: u64,
+    pub(crate) lifetime_unconfirmed_s: u64,
+    pub(crate) lifetime_confirmed_s: u64,
+    pub(crate) lifetime_unlisted_s: u64,
+    pub(crate) sample_size_max: u32,
+    pub(crate) sample_threshold_pct: u32,
+    pub(crate) filtered_sample_size_min: u32,
+    pub(crate) primary_count: u32,
+    pub(crate) data_parallelism: u32,
+    pub(crate) dir_parallelism: u32,
+    pub(crate) nonprimary_connect_timeout_s: u64,
+    pub(crate) nonprimary_idle_timeout_s: u64,
+    pub(crate) internet_down_s: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct VanguardParams {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetParams {
-    pub bw_weight_scale: u32,
+    pub(crate) bw_weight_scale: u32,
     pub use_family_ids: bool,
     pub cbt: CbtParams,
     pub guard: GuardParams,
@@ -151,7 +151,7 @@ const KEYS: [(&str, Key, i32, i32); 26] = [
     ("guard-hs-l2-lifetime-max", Key::L2LifetimeMax, 1, I32_MAX),
 ];
 
-pub const PARAMS_MAX: usize = 1_024;
+pub(crate) const PARAMS_MAX: usize = 1_024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamsError {

@@ -51,7 +51,7 @@ impl Drbg {
         self.padding = padding_stream(&mut self.stream);
     }
 
-    pub fn fill_padding(&mut self, out: &mut [u8]) {
+    pub(crate) fn fill_padding(&mut self, out: &mut [u8]) {
         if self.padding.aes.accelerated() {
             out.fill(0);
             self.padding.aes.apply(out);

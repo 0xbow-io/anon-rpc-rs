@@ -1,6 +1,6 @@
-pub const PARAMS_LINE_MAX: usize = 1024;
+pub(crate) const PARAMS_LINE_MAX: usize = 1024;
 
-pub const CC_ALG_VEGAS: i32 = 2;
+pub(crate) const CC_ALG_VEGAS: i32 = 2;
 
 pub(crate) const CIRCUIT_WINDOW_MAX_CELLS: u16 = 1000;
 pub(crate) const CIRCUIT_WINDOW_INCREMENT_CELLS: u16 = 100;
@@ -225,12 +225,12 @@ pub enum PathKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CwndParams {
-    pub init_cells: u32,
-    pub inc_pct_ss: u32,
-    pub inc_cells: u32,
-    pub inc_rate: u32,
-    pub min_cells: u32,
-    pub max_cells: u32,
+    pub(crate) init_cells: u32,
+    pub(crate) inc_pct_ss: u32,
+    pub(crate) inc_cells: u32,
+    pub(crate) inc_rate: u32,
+    pub(crate) min_cells: u32,
+    pub(crate) max_cells: u32,
     pub sendme_inc_cells: u8,
 }
 
@@ -239,29 +239,29 @@ pub struct RttParams {
     pub ewma_cwnd_pct: u32,
     pub ewma_max: u32,
     pub ewma_ss_max: u32,
-    pub reset_pct: u32,
+    pub(crate) reset_pct: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VegasParams {
-    pub alpha_cells: u32,
-    pub beta_cells: u32,
-    pub delta_cells: u32,
-    pub gamma_cells: u32,
-    pub ss_cap_cells: u32,
-    pub ss_cwnd_max_cells: u32,
+    pub(crate) alpha_cells: u32,
+    pub(crate) beta_cells: u32,
+    pub(crate) delta_cells: u32,
+    pub(crate) gamma_cells: u32,
+    pub(crate) ss_cap_cells: u32,
+    pub(crate) ss_cwnd_max_cells: u32,
     pub full_gap: u32,
-    pub full_min_pct: u32,
-    pub full_per_cwnd: u32,
+    pub(crate) full_min_pct: u32,
+    pub(crate) full_per_cwnd: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlowParams {
-    pub xoff_client_cells: u32,
-    pub xoff_exit_cells: u32,
-    pub xon_rate_cells: u32,
-    pub xon_change_pct: u32,
-    pub xon_ewma_cnt: u32,
+    pub(crate) xoff_client_cells: u32,
+    pub(crate) xoff_exit_cells: u32,
+    pub(crate) xon_rate_cells: u32,
+    pub(crate) xon_change_pct: u32,
+    pub(crate) xon_ewma_cnt: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,7 +330,7 @@ impl CircuitParams {
         self.algorithm
     }
 
-    pub fn circuit_window_start_cells(&self) -> u16 {
+    pub(crate) fn circuit_window_start_cells(&self) -> u16 {
         self.circuit_window_start_cells
     }
 

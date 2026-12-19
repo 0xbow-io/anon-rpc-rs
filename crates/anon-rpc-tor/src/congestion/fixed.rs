@@ -83,7 +83,7 @@ impl RecvWindow {
         }
     }
 
-    pub(crate) fn cells(self) -> u16 {
+    pub fn cells(self) -> u16 {
         self.max_cells - self.increment_cells + self.cells_until_sendme
     }
 

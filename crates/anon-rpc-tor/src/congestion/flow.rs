@@ -8,13 +8,13 @@ use super::bucket::{Admission, TokenBucket};
 use super::fixed::{RecvWindow, SendWindow, WindowError};
 use super::params::{CircuitParams, FlowParams};
 
-pub const FLOW_CONTROL_VERSION: u8 = 0;
-pub const XON_LEN: usize = 5;
-pub const XOFF_LEN: usize = 1;
-pub const XOFF_BYTES_PER_CELL: u64 = 488;
-pub const XON_BYTES_PER_CELL: u64 = 498;
-pub const BYTES_PER_KILOBYTE: u64 = 1000;
-pub const SENDME_TAG_LENS: [usize; 2] = [16, 20];
+pub(crate) const FLOW_CONTROL_VERSION: u8 = 0;
+pub(crate) const XON_LEN: usize = 5;
+pub(crate) const XOFF_LEN: usize = 1;
+pub(crate) const XOFF_BYTES_PER_CELL: u64 = 488;
+pub(crate) const XON_BYTES_PER_CELL: u64 = 498;
+pub(crate) const BYTES_PER_KILOBYTE: u64 = 1000;
+pub(crate) const SENDME_TAG_LENS: [usize; 2] = [16, 20];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlowError {
@@ -52,7 +52,7 @@ pub enum XonRate {
 }
 
 impl XonRate {
-    pub fn bytes_per_s(self) -> u64 {
+    pub(crate) fn bytes_per_s(self) -> u64 {
         match self {
             Self::Limited(kilobytes) => u64::from(kilobytes.get()) * BYTES_PER_KILOBYTE,
             Self::Unlimited => u64::MAX,

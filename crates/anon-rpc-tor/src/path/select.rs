@@ -7,10 +7,10 @@ use crate::path::relay::{Address, FamilyId, PortPolicy, Relay, RelayIds};
 use crate::path::weights::{WeightRole, Weights, WeightsError};
 use crate::rng::Drbg;
 
-pub const RELAYS_MAX: usize = 65_536;
-pub const FAMILY_IDS_MAX: usize = 64;
-pub const PORT_RANGES_MAX: usize = 1_024;
-pub const PICK_MAX: usize = 256;
+pub(crate) const RELAYS_MAX: usize = 65_536;
+pub(crate) const FAMILY_IDS_MAX: usize = 64;
+pub(crate) const PORT_RANGES_MAX: usize = 1_024;
+pub(crate) const PICK_MAX: usize = 256;
 pub const LONG_LIVED_PORTS: [u16; 12] = [
     21, 22, 706, 1863, 5050, 5190, 5222, 5223, 6523, 6667, 6697, 8300,
 ];
@@ -125,7 +125,7 @@ impl<'a> Directory<'a> {
         (relay.rsa_id == ids.rsa).then_some(index)
     }
 
-    pub fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {
+    pub(crate) fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {
         let Some(&index) = self.by_rsa.get(&ids.rsa) else {
             return Some(false);
         };
@@ -150,8 +150,8 @@ impl<'a> Directory<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubnetConfig {
-    pub ipv4_prefix: u8,
-    pub ipv6_prefix: u8,
+    pub(crate) ipv4_prefix: u8,
+    pub(crate) ipv6_prefix: u8,
 }
 
 impl SubnetConfig {
@@ -159,7 +159,7 @@ impl SubnetConfig {
         ipv4_prefix: 16,
         ipv6_prefix: 32,
     };
-    pub const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         ipv4_prefix: 33,
         ipv6_prefix: 129,
     };
@@ -231,7 +231,7 @@ pub enum UsageKind<'u> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage<'u> {
     pub kind: UsageKind<'u>,
-    pub need_stable: bool,
+    pub(crate) need_stable: bool,
 }
 
 impl<'u> Usage<'u> {
@@ -436,7 +436,7 @@ impl<'u> Selector<'u> {
         self.usage_strict = false;
     }
 
-    pub fn push_exclusion(&mut self, exclusion: Exclusion) {
+    pub(crate) fn push_exclusion(&mut self, exclusion: Exclusion) {
         self.exclusions.push(exclusion);
     }
 

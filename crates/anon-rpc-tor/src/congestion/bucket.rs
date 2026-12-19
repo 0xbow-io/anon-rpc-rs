@@ -1,7 +1,7 @@
-pub const US_PER_S: u64 = 1_000_000;
-pub const REFILL_GAP_MAX_US: u64 = (u32::MAX / 4) as u64 * US_PER_S;
-pub const WAKE_BYTES_MAX: u64 = 200;
-pub const TOKEN_WAIT_MIN_US: u64 = 1;
+pub(crate) const US_PER_S: u64 = 1_000_000;
+pub(crate) const REFILL_GAP_MAX_US: u64 = (u32::MAX / 4) as u64 * US_PER_S;
+pub(crate) const WAKE_BYTES_MAX: u64 = 200;
+pub(crate) const TOKEN_WAIT_MIN_US: u64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NeverEnoughTokens {

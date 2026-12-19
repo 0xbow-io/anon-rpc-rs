@@ -2,12 +2,12 @@ use alloc::vec::Vec;
 
 use crate::wire::{Reader, Truncated};
 
-pub const CELL_BODY_LEN: usize = 509;
+pub(crate) const CELL_BODY_LEN: usize = 509;
 pub const CIRC_ID_LEN: usize = 4;
 pub const CIRC_ID_LEN_VERSIONS: usize = 2;
 pub const FIXED_CELL_LEN: usize = CIRC_ID_LEN + 1 + CELL_BODY_LEN;
-pub const VAR_CELL_HEADER_LEN: usize = CIRC_ID_LEN + 1 + 2;
-pub const VAR_BODY_LEN_MAX: usize = u16::MAX as usize;
+pub(crate) const VAR_CELL_HEADER_LEN: usize = CIRC_ID_LEN + 1 + 2;
+pub(crate) const VAR_BODY_LEN_MAX: usize = u16::MAX as usize;
 
 const _: () = assert!(FIXED_CELL_LEN == 514);
 const _: () = assert!(VAR_CELL_HEADER_LEN < FIXED_CELL_LEN);
@@ -60,11 +60,11 @@ impl Command {
         })
     }
 
-    pub fn is_variable(value: u8) -> bool {
+    pub(crate) fn is_variable(value: u8) -> bool {
         value == Self::Versions as u8 || value >= 128
     }
 
-    pub fn needs_circuit(self) -> bool {
+    pub(crate) fn needs_circuit(self) -> bool {
         matches!(
             self,
             Self::Create

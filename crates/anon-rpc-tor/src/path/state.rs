@@ -6,9 +6,9 @@ use crate::path::guard::{Guard, GuardSet, GuardSetError, OrAddrs};
 use crate::path::params::SAMPLE_MAX;
 use crate::path::relay::RelayIds;
 
-pub const GUARD_HEADER: &str = "anon-rpc-tor-guards 1";
-pub const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
-pub const STATE_BYTES_MAX: usize = 65_536;
+pub(crate) const GUARD_HEADER: &str = "anon-rpc-tor-guards 1";
+pub(crate) const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
+pub(crate) const STATE_BYTES_MAX: usize = 65_536;
 const GUARD_LINES_MAX: usize = 2 * SAMPLE_MAX as usize;
 const FIELDS_MAX: usize = 8;
 

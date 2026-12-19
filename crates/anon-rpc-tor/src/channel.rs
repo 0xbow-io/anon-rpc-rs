@@ -11,9 +11,9 @@ pub const CERT_TYPE_RSA_ID_X509: u8 = 2;
 pub const CERT_TYPE_IDENTITY_V_SIGNING: u8 = 4;
 pub const CERT_TYPE_SIGNING_V_TLS: u8 = 5;
 pub const CERT_TYPE_RSA_ID_V_IDENTITY: u8 = 7;
-pub const SKEW_MIN_MS: u64 = 2_000;
-pub const HANDSHAKE_CELLS_MAX: u32 = 64;
-pub const MS_PER_S: u64 = 1_000;
+pub(crate) const SKEW_MIN_MS: u64 = 2_000;
+pub(crate) const HANDSHAKE_CELLS_MAX: u32 = 64;
+pub(crate) const MS_PER_S: u64 = 1_000;
 const TIME_CHECKED_LATER_S: u64 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +62,7 @@ pub enum Skew {
 }
 
 impl Skew {
-    pub fn from_handshake(ours_at_start_ms: u64, theirs_ms: u64, delay_ms: u64) -> Self {
+    pub(crate) fn from_handshake(ours_at_start_ms: u64, theirs_ms: u64, delay_ms: u64) -> Self {
         let theirs_min = theirs_ms.saturating_sub(delay_ms);
         let skew = if theirs_min > ours_at_start_ms {
             Self::Slow {
@@ -82,7 +82,7 @@ impl Skew {
         }
     }
 
-    pub fn magnitude_ms(self) -> u64 {
+    pub(crate) fn magnitude_ms(self) -> u64 {
         match self {
             Self::None => 0,
             Self::Slow { by_ms } | Self::Fast { by_ms } => by_ms,
@@ -395,7 +395,7 @@ fn rsa_subject_key(der_cert: &[u8]) -> Option<&[u8]> {
     (bits.unused == 0).then_some(bits.bytes)
 }
 
-pub fn rsa_numbers(key_der: &[u8]) -> Result<(&[u8], &[u8]), ChannelError> {
+pub(crate) fn rsa_numbers(key_der: &[u8]) -> Result<(&[u8], &[u8]), ChannelError> {
     let mut outer = DerReader::new(key_der);
     let sequence = outer
         .element(SEQUENCE)

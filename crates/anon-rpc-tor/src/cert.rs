@@ -1,7 +1,7 @@
 use crate::wire::{Reader, Truncated};
 
-pub const ED25519_KEY_LEN: usize = 32;
-pub const ED25519_SIGNATURE_LEN: usize = 64;
+pub(crate) const ED25519_KEY_LEN: usize = 32;
+pub(crate) const ED25519_SIGNATURE_LEN: usize = 64;
 const EXT_SIGNED_WITH_ED25519_KEY: u8 = 4;
 const EXT_FLAG_AFFECTS_VALIDATION: u8 = 1;
 const SECONDS_PER_HOUR: u64 = 3600;
@@ -39,10 +39,10 @@ impl From<Truncated> for CertError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdCert<'a> {
     pub cert_type: u8,
-    pub expiration_hours: u32,
+    pub(crate) expiration_hours: u32,
     pub key_type: u8,
     pub certified: [u8; 32],
-    pub signed_with: Option<[u8; ED25519_KEY_LEN]>,
+    pub(crate) signed_with: Option<[u8; ED25519_KEY_LEN]>,
     signed: &'a [u8],
     signature: [u8; ED25519_SIGNATURE_LEN],
 }
@@ -76,7 +76,7 @@ impl<'a> EdCert<'a> {
         })
     }
 
-    pub fn of_type(self, expected: CertType) -> Result<Self, CertError> {
+    pub(crate) fn of_type(self, expected: CertType) -> Result<Self, CertError> {
         if self.cert_type == expected as u8 {
             Ok(self)
         } else {
@@ -145,7 +145,7 @@ pub const CROSS_CERT_PREFIX: &[u8] = b"Tor TLS RSA/Ed25519 cross-certificate";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RsaCrossCert<'a> {
     pub ed25519_key: [u8; 32],
-    pub expiration_hours: u32,
+    pub(crate) expiration_hours: u32,
     signed: &'a [u8],
     pub signature: &'a [u8],
 }

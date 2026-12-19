@@ -21,7 +21,7 @@ impl From<Truncated> for LinkError {
     }
 }
 
-pub fn versions_body() -> Vec<u8> {
+pub(crate) fn versions_body() -> Vec<u8> {
     let mut body = Vec::new();
     for version in LINK_VERSIONS {
         body.extend_from_slice(&version.to_be_bytes());
@@ -138,7 +138,7 @@ impl Netinfo {
         Ok(Self { time_s, other })
     }
 
-    pub fn client_body(relay: NetAddress) -> Vec<u8> {
+    pub(crate) fn client_body(relay: NetAddress) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(&0u32.to_be_bytes());
         write_address(relay, &mut body);

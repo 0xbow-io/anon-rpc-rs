@@ -34,7 +34,7 @@ impl Cwnd {
         self.value_cells = value_cells;
     }
 
-    pub fn min_cells(&self) -> u32 {
+    pub(crate) fn min_cells(&self) -> u32 {
         self.params.min_cells
     }
 
