@@ -123,4 +123,34 @@ mod aarch64 {
         hash.block(&[3; 16]);
         let _ = hash.finish();
     }
+
+    const GCM_MAX: usize = 16 * 8 + 16 + 15;
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
+    #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
+    #[kani::stub(core::arch::aarch64::vsriq_n_u32, sri)]
+    #[kani::stub(core::arch::aarch64::vmull_p64, pmull)]
+    #[kani::stub(core::arch::aarch64::vmull_high_p64, pmull2)]
+    fn armv8_fused_gcm_stays_in_bounds() {
+        let key = [7; 32];
+        let len = if kani::any() { 16 } else { 32 };
+        let cipher = aes::Aes::new(&key[..len], aes::Backend::Armv8);
+        let hash = ghash::Key::new(&[7; 16], ghash::Backend::Pmull);
+        let powers = hash.powers().expect("the PMULL backend keeps its powers");
+        let mut text = [3; GCM_MAX];
+        let len = kani::any();
+        kani::assume(len <= GCM_MAX);
+        let aad = [1; HASH_MAX];
+        let tag = cipher.gcm(
+            powers,
+            &[5; 16],
+            any_prefix(&aad),
+            &mut text[..len],
+            &[0; 16],
+            kani::any(),
+        );
+        assert!(tag.is_some());
+    }
 }
