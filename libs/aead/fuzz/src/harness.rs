@@ -1,6 +1,6 @@
 use crate::input::Input;
 
-pub const CHECKS: [&str; 16] = [
+pub const CHECKS: [&str; 17] = [
     "poly1305-limbs64",
     "poly1305-limbs26",
     "poly1305",
@@ -17,6 +17,7 @@ pub const CHECKS: [&str; 16] = [
     "aes256gcm-open",
     "sealed-vector",
     "chacha20-portable-keystream",
+    "aes128ctr-keystream",
 ];
 
 pub const POLY1305_LIMBS64: usize = 0;
@@ -32,6 +33,7 @@ pub const AES256GCM_SEAL: usize = 12;
 pub const OPEN_OFFSET: usize = 1;
 pub const SEALED_VECTOR: usize = 14;
 pub const CHACHA20_PORTABLE_KEYSTREAM: usize = 15;
+pub const AES128CTR_KEYSTREAM: usize = 16;
 
 const fn names(index: usize, name: &str) -> bool {
     let (a, b) = (CHECKS[index].as_bytes(), name.as_bytes());
@@ -67,7 +69,8 @@ const _: () = assert!(
         && names(AES256GCM_SEAL, "aes256gcm-seal")
         && names(AES256GCM_SEAL + OPEN_OFFSET, "aes256gcm-open")
         && names(SEALED_VECTOR, "sealed-vector")
-        && names(CHACHA20_PORTABLE_KEYSTREAM, "chacha20-portable-keystream"),
+        && names(CHACHA20_PORTABLE_KEYSTREAM, "chacha20-portable-keystream")
+        && names(AES128CTR_KEYSTREAM, "aes128ctr-keystream"),
     "each check's index names it in CHECKS"
 );
 

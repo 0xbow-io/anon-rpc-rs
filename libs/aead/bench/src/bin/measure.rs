@@ -30,6 +30,10 @@ const DEFAULT_CASES: &[&str] = &[
     "rustcrypto:aes128gcm-open-16384",
     "ours:aes256gcm-seal-16384",
     "rustcrypto:aes256gcm-seal-16384",
+    "ours:aes128ctr-509",
+    "rustcrypto:aes128ctr-509",
+    "ours:aes128ctr-16384",
+    "rustcrypto:aes128ctr-16384",
 ];
 const WORK_OCTETS: u64 = 400_000_000;
 const MIN_ITERS: u64 = 2_000;
