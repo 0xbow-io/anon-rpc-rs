@@ -170,7 +170,7 @@ impl Cbt {
         }
         self.add_success(false);
         let recent_timeouts = self.successes.iter().filter(|ok| !**ok).count();
-        if recent_timeouts <= usize::try_from(self.params.max_timeouts).unwrap_or(usize::MAX) {
+        if recent_timeouts <= usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX) {
             return;
         }
         let base = self.base_q32();
@@ -190,7 +190,7 @@ impl Cbt {
     }
 
     fn min_observations(&self) -> usize {
-        usize::try_from(self.params.min_circs).unwrap_or(usize::MAX)
+        usize::try_from(self.params.circs_min).unwrap_or(usize::MAX)
     }
 
     pub fn timeouts(&mut self, action: Action) -> Timeouts {
@@ -229,7 +229,7 @@ impl Cbt {
         };
         let close = quantile(xm, inv_alpha_log2, self.quantile_ln_ratios.0);
         let abandon = quantile(xm, inv_alpha_log2, self.quantile_ln_ratios.1).max(close);
-        let floor = q32(u64::from(self.params.min_timeout_ms));
+        let floor = q32(u64::from(self.params.timeout_ms_min));
         let base = (close.max(floor), abandon.max(floor));
         self.cached = Some(base);
         base

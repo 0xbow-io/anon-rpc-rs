@@ -20,7 +20,7 @@ pub enum Admission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TokenBucket {
     rate_bytes_per_s: u64,
-    max_bytes: u64,
+    bytes_max: u64,
     bytes: u64,
     added_at_us: u64,
 }
@@ -37,11 +37,11 @@ fn us_to_tokens(elapsed_us: u64, rate_bytes_per_s: u64) -> u64 {
 }
 
 impl TokenBucket {
-    pub fn new(rate_bytes_per_s: u64, max_bytes: u64, now_us: u64) -> Self {
+    pub fn new(rate_bytes_per_s: u64, bytes_max: u64, now_us: u64) -> Self {
         Self {
             rate_bytes_per_s,
-            max_bytes,
-            bytes: max_bytes,
+            bytes_max,
+            bytes: bytes_max,
             added_at_us: now_us,
         }
     }
@@ -54,8 +54,8 @@ impl TokenBucket {
         self.bytes
     }
 
-    pub fn max_bytes(&self) -> u64 {
-        self.max_bytes
+    pub fn bytes_max(&self) -> u64 {
+        self.bytes_max
     }
 
     pub fn rate_bytes_per_s(&self) -> u64 {
@@ -77,18 +77,18 @@ impl TokenBucket {
             return;
         }
         let added = us_to_tokens(elapsed_us, self.rate_bytes_per_s);
-        self.bytes = self.max_bytes.min(self.bytes.saturating_add(added));
+        self.bytes = self.bytes_max.min(self.bytes.saturating_add(added));
         let advanced_us = tokens_to_us(added, self.rate_bytes_per_s).unwrap_or(0);
         self.added_at_us = self.added_at_us.saturating_add(advanced_us);
         assert!(self.added_at_us <= now_us);
     }
 
-    pub fn adjust(&mut self, now_us: u64, rate_bytes_per_s: u64, max_bytes: u64) {
+    pub fn adjust(&mut self, now_us: u64, rate_bytes_per_s: u64, bytes_max: u64) {
         self.refill(now_us);
         self.added_at_us = self.added_at_us.max(now_us);
         self.rate_bytes_per_s = rate_bytes_per_s;
-        self.max_bytes = max_bytes;
-        self.bytes = self.bytes.min(max_bytes);
+        self.bytes_max = bytes_max;
+        self.bytes = self.bytes.min(bytes_max);
     }
 
     pub fn tokens_available_at_us(&self, tokens: u64) -> Result<u64, NeverEnoughTokens> {
@@ -99,7 +99,7 @@ impl TokenBucket {
         if self.rate_bytes_per_s == 0 {
             return Err(NeverEnoughTokens::ZeroRate);
         }
-        if tokens > self.max_bytes {
+        if tokens > self.bytes_max {
             return Err(NeverEnoughTokens::ExceedsMax);
         }
         let wait_us = tokens_to_us(needed, self.rate_bytes_per_s)
@@ -120,11 +120,11 @@ impl TokenBucket {
             self.bytes -= granted;
             return Admission::Bytes(granted);
         }
-        if self.max_bytes == 0 {
+        if self.bytes_max == 0 {
             return Admission::Blocked;
         }
-        let wake_bytes = wanted_bytes.min(WAKE_BYTES_MAX).min(self.max_bytes);
-        assert!(wake_bytes <= self.max_bytes);
+        let wake_bytes = wanted_bytes.min(WAKE_BYTES_MAX).min(self.bytes_max);
+        assert!(wake_bytes <= self.bytes_max);
         self.tokens_available_at_us(wake_bytes)
             .map_or(Admission::Blocked, Admission::RetryAtUs)
     }
