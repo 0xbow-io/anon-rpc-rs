@@ -1,0 +1,37 @@
+pnion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBAKQZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaoTz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbqHxvUxm4wLJ/ettKpws
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBQAKZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbYk3IbWlGJ1BERbf7+uNRg
+family-ids ed25519:IgJeqr1GmahHP
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBQAKZ1kmo8X2H9dJeAiGmm3Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbYk3IbWlGJ1BERbf7+uNly-ids ed25nyRjTQfH6KyJaNx9oJob0Nc8t1DxmBP67ot59lk
+id ed25519 MLiKw3KTFrjrGhFgybufLqllqHxvUxm4wLJ/ettKpws
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBQAKZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntqHxvUxm4wLJ/ettKpws
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBQAKZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTaccept 1-65535
+id ed25519 0z9/uQm5BCMbHxk6eobEVruQ

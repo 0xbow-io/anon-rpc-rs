@@ -1,0 +1,197 @@
+mod peak;
+
+use std::hint::black_box;
+use std::time::Instant;
+
+use anon_rpc_tor::dir::{
+    Consensus, Lexer, VerifiedAuthCert, authcerts, microdesc_digest, microdescs,
+};
+
+const CONSENSUS_ZST: &[u8] =
+    include_bytes!("../../fixtures/dir-2026-12-19/consensus-microdesc.zst");
+const CERTS_ZST: &[u8] = include_bytes!("../../fixtures/dir-2026-12-19/authority-certs.zst");
+const MICRODESCS_ZST: &[u8] = include_bytes!("../../fixtures/dir-2026-12-19/microdescs.zst");
+const CONSENSUS_LEN: usize = 3_594_933;
+const CERTS_LEN: usize = 28_525;
+const MICRODESCS_LEN: usize = 4_795_243;
+const WINDOW_MAX: u64 = 1 << 23;
+const VALID_AFTER_S: u64 = 1_797_710_400;
+const ROUNDS: usize = 21;
+
+struct Fixtures {
+    consensus: String,
+    certs: String,
+    microdescs: String,
+}
+
+fn inflate(frame: &[u8], len: usize) -> String {
+    let (text, _) = zstd_decoder::decode(frame, len, WINDOW_MAX).expect("fixture decodes");
+    String::from_utf8(text).expect("fixture is UTF-8")
+}
+
+fn lex_ours(fx: &Fixtures) -> usize {
+    let mut items = 0;
+    for text in [&fx.consensus, &fx.microdescs] {
+        let mut lexer = Lexer::new(text);
+        while let Some(item) = lexer.next_item().expect("fixture lexes") {
+            items += usize::from(item.has_object()) + 1;
+        }
+    }
+    items
+}
+
+fn certs_ours(fx: &Fixtures) -> Vec<VerifiedAuthCert<'_>> {
+    authcerts(&fx.certs)
+        .filter_map(|document| document.parsed.ok()?.verify(VALID_AFTER_S).ok())
+        .collect()
+}
+
+fn consensus_ours(fx: &Fixtures, certs: &[VerifiedAuthCert<'_>]) -> usize {
+    let consensus = Consensus::parse(&fx.consensus).expect("consensus parses");
+    consensus
+        .verify(certs, VALID_AFTER_S)
+        .expect("consensus verifies");
+    consensus.relays.len()
+}
+
+fn md_ours(fx: &Fixtures) -> usize {
+    let parsed: Vec<_> = microdescs(&fx.microdescs)
+        .map(|document| {
+            let digest = microdesc_digest(document.text);
+            (digest, document.parsed.expect("microdescriptor parses"))
+        })
+        .collect();
+    parsed.len()
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the clock it reports"
+)]
+fn measure(name: &str, mut run: impl FnMut() -> usize) {
+    let (count, peak_bytes) = peak::peak_bytes_of(&mut run);
+    let mut times = Vec::new();
+    for _ in 0..ROUNDS {
+        let start = Instant::now();
+        black_box(run());
+        times.push(start.elapsed());
+    }
+    times.sort();
+    println!(
+        "  {name:<16} median {:>8.2} ms  min {:>8.2} ms  peak heap {peak_bytes:>9} bytes  ({count} items)",
+        times[ROUNDS / 2].as_secs_f64() * 1e3,
+        times[0].as_secs_f64() * 1e3,
+    );
+}
+
+fn main() {
+    let fx = Fixtures {
+        consensus: inflate(CONSENSUS_ZST, CONSENSUS_LEN),
+        certs: inflate(CERTS_ZST, CERTS_LEN),
+        microdescs: inflate(MICRODESCS_ZST, MICRODESCS_LEN),
+    };
+    println!("{ROUNDS} rounds each, fixtures of 19 December 2026:");
+    measure("lex ours", || lex_ours(&fx));
+    measure("certs ours", || certs_ours(&fx).len());
+    let certs = certs_ours(&fx);
+    measure("consensus ours", || consensus_ours(&fx, &certs));
+    measure("md ours", || md_ours(&fx));
+    #[cfg(not(target_arch = "wasm32"))]
+    arti::run(&fx);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod arti {
+    use digest::Digest;
+    use std::time::UNIX_EPOCH;
+    use tor_checkable::Timebound;
+    use tor_llcrypto::d::Sha256;
+    use tor_llcrypto::pk::rsa::RsaIdentity;
+    use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
+    use tor_netdoc::doc::microdesc::Microdesc;
+    use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified;
+    use tor_netdoc::parse2::{self, ItemStream, ParseInput};
+
+    use std::time::Duration;
+
+    use anon_rpc_tor::dir::AUTHORITIES;
+
+    use super::{Fixtures, VALID_AFTER_S, measure};
+
+    const PRE_TOLERANCE: Duration = Duration::from_hours(24);
+    const POST_TOLERANCE: Duration = Duration::from_hours(72);
+
+    fn lex(fx: &Fixtures) -> usize {
+        let mut items = 0;
+        for text in [&fx.consensus, &fx.microdescs] {
+            let input = ParseInput::new(text, "");
+            let mut stream = ItemStream::new(&input);
+            while let Some(item) = stream.next_item().expect("fixture lexes") {
+                items += usize::from(item.object().is_some()) + 1;
+            }
+        }
+        items
+    }
+
+    fn certs(fx: &Fixtures) -> Vec<AuthCert> {
+        let now = UNIX_EPOCH + Duration::from_secs(VALID_AFTER_S);
+        parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(&ParseInput::new(
+            &fx.certs, "",
+        ))
+        .expect("certificates lex")
+        .into_iter()
+        .filter_map(|(cert, _, _)| {
+            cert.ok()?
+                .verify(&v3idents())
+                .ok()?
+                .extend_end_bound(POST_TOLERANCE)
+                .extend_start_bound(PRE_TOLERANCE)
+                .if_valid_at(&now)
+                .ok()
+        })
+        .collect()
+    }
+
+    fn consensus(fx: &Fixtures, certs: &[AuthCert]) -> usize {
+        let now = UNIX_EPOCH + Duration::from_secs(VALID_AFTER_S);
+        parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(&fx.consensus, ""))
+            .expect("consensus parses")
+            .verify(&v3idents(), certs)
+            .expect("consensus verifies")
+            .extend_end_bound(POST_TOLERANCE)
+            .extend_start_bound(PRE_TOLERANCE)
+            .if_valid_at(&now)
+            .expect("consensus is timely")
+            .routers
+            .len()
+    }
+
+    fn md(fx: &Fixtures) -> usize {
+        let text = &fx.microdescs;
+        let parsed: Vec<_> =
+            parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&ParseInput::new(text, ""))
+                .expect("microdescriptors lex")
+                .into_iter()
+                .map(|(parsed, start, end)| {
+                    let digest = Sha256::digest(&text.as_bytes()[start..end]);
+                    (digest, parsed.expect("microdescriptor parses"))
+                })
+                .collect();
+        parsed.len()
+    }
+
+    fn v3idents() -> Vec<RsaIdentity> {
+        AUTHORITIES
+            .iter()
+            .map(|authority| RsaIdentity::from(authority.v3ident))
+            .collect()
+    }
+
+    pub fn run(fx: &Fixtures) {
+        measure("lex tor-netdoc", || lex(fx));
+        measure("certs tor-netdoc", || certs(fx).len());
+        let certs = certs(fx);
+        measure("consensus tor-netdoc", || consensus(fx, &certs));
+        measure("md tor-netdoc", || md(fx));
+    }
+}

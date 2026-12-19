@@ -1,0 +1,14 @@
+dir-key-certificate-version 3
+fingerprint 49015F787433103580E3B66A1707A00E60F2D15B
+dir-key-published 2026-12-07 17:38:32
+dir-key-expires 2027-03-07 17:38:32
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----
+MIIBigKCAYEAxVbS0noZKz1Ei6858RGxyuQgwQUKG4Urrp2BiAzkYxwX+6fURlut
+AjeLb4XysqCdNdUipuLRQ2QIy1C220QiCHV6jZAsM4tmEq6lasV9tjJCmWu9qhY/KxTAobvH5qUHjt0vOLdrtTqwAaepgQwRlBdf5
+L38b4ICR7U9agt89qdTU3IYsNrh5pZsEmQIDAQAB
+-----END RSA PUBLIC KEY-----
+dir-key-crosscert
+-----BEGIN ID SIGNATURE-см--
+dg1txgAWT8h4aCIVZpBEA0fZ
+-----END SIGNATURE-----

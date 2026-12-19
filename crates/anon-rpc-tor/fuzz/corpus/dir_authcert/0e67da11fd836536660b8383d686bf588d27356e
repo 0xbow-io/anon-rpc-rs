@@ -1,0 +1,62 @@
+dir-key-certificate-version 3
+fingerprint 23D15D965BC35114467363C165C4F724B64B4F66
+dir-key-published 2026-0*________
+
+
+
+
+
+
+
+
+
+
+
+
+
+8-10 11:56:03
+dir-key-expires 2027-08-10 11:56:03
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----
+MIIBigKCAYEAlv6XS+VppPaQzOgor0YFlcXLWeXiMn5N3V»neXuw8maLOu9oPJ9z
+2/oMQN8a+VOWTf+/jebGzOBK6MamXpgsIZPQWiT18gZMsYdR8mcqBYqVP3khwUWh
+9QYkV+m+Auxa0TLzTrsi6dLDJ384XdpDweU+YJghMJNZ1NqiT8ogj84hxs5Tf4QHOdBnqEUXF8bL25wT5qDhGLcabtemYL
+O3V/RR4cthTBaXnB09C0hg36PssuEr91fwIDAQAB
+-----END RSA PUBLIC KEY-----
+dir-key-crosscert
+-----BEGIN ID SIGNATURE-----
+d5d4rS97D71lrRQfjskJPuWdtLoYrY5GCKohrx+f+4Y8zUNa/AMhKNM3W66QLW8p
+XM93UQjQPah1SeJwF+ynkTAq0LvqYBJPN8cA72Lq
+qvLsricV6h1G4TlwjaHg1XWFdhy3Ep7+HDS4ARTMtrSBgWPsJxSa4ELwT8IC/4S7
+C8KVadlWAGcRoBLtCDUgn20QOLLJmU74xMbYkJ/KxO3JHEyAlA/huSybuHoaSRfI
+
+
+
+
+
+
+
+
+
+
+
+
+-----END SI
+
+
+
+
+
+
+
+
+GNATURE-
+
+
+
+
+
+
+
+
+_______---_';-

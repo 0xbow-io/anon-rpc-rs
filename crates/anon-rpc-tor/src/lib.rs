@@ -40,6 +40,7 @@ pub mod circuit;
 pub mod congestion;
 pub mod conn;
 pub mod crypt;
+pub mod dir;
 pub mod dirclient;
 pub mod handshake;
 pub mod kind;
