@@ -1,7 +1,7 @@
 use anon_rpc_tor::sim::{CANARIES, arm};
 use anon_rpc_tor_sim::world;
 
-const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30];
+const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 30, 34];
 
 #[test]
 fn committed_seeds_hold_replay_and_catch_every_canary() {

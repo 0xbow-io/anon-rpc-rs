@@ -1,9 +1,32 @@
+use aes_gcm::ctr::Ctr;
 use keccak_kmac::{Shake256, Shake256Reader};
 
 pub const SEED_LEN: usize = 64;
+const PADDING_KEY_LEN: usize = 32;
+const PADDING_AES_KEY_LEN: usize = 16;
 
 pub struct Drbg {
     stream: Shake256Reader,
+    padding: Padding,
+}
+
+struct Padding {
+    aes: Ctr,
+    xof: Shake256Reader,
+}
+
+fn padding_stream(stream: &mut Shake256Reader) -> Padding {
+    let mut key = [0u8; PADDING_KEY_LEN];
+    stream.squeeze(&mut key);
+    let mut xof = Shake256::new();
+    xof.update(b"anon-rpc-tor drbg padding");
+    xof.update(&key);
+    let padding = Padding {
+        aes: Ctr::new(key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(), &[0; 16]),
+        xof: xof.finalize(),
+    };
+    key.fill(0);
+    padding
 }
 
 impl Drbg {
@@ -11,9 +34,9 @@ impl Drbg {
         let mut xof = Shake256::new();
         xof.update(b"anon-rpc-tor drbg");
         xof.update(seed);
-        Self {
-            stream: xof.finalize(),
-        }
+        let mut stream = xof.finalize();
+        let padding = padding_stream(&mut stream);
+        Self { stream, padding }
     }
 
     pub fn reseed(&mut self, seed: &[u8; SEED_LEN]) {
@@ -25,6 +48,16 @@ impl Drbg {
         xof.update(seed);
         carried.fill(0);
         self.stream = xof.finalize();
+        self.padding = padding_stream(&mut self.stream);
+    }
+
+    pub fn fill_padding(&mut self, out: &mut [u8]) {
+        if self.padding.aes.accelerated() {
+            out.fill(0);
+            self.padding.aes.apply(out);
+        } else {
+            self.padding.xof.squeeze(out);
+        }
     }
 
     pub fn fill(&mut self, out: &mut [u8]) {

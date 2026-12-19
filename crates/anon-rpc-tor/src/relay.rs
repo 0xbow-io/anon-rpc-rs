@@ -138,7 +138,7 @@ pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], rng: &mut Drbg
     let (payload, padding) = rest.split_at_mut(data.len());
     payload.copy_from_slice(data);
     if let Some(random) = padding.get_mut(PADDING_ZEROS..) {
-        rng.fill(random);
+        rng.fill_padding(random);
     }
     body
 }
