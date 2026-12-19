@@ -1,0 +1,284 @@
+{
+  "parse": [
+    {
+      "name": "a malformed document names the position and not the content",
+      "what": "request head",
+      "document": "{\"url\": \"https://secret.example/\"",
+      "code": "unsupported",
+      "message_starts": "invalid request head JSON at line 1",
+      "message_omits": "secret"
+    }
+  ],
+  "request_head": [
+    {
+      "name": "fields become a request extension",
+      "head": {
+        "url": "https://rpc.example/",
+        "fields": {
+          "map": [
+            [
+              "isolationKey",
+              "account-1"
+            ],
+            [
+              "bytes",
+              {
+                "bytes": "AQ=="
+              }
+            ]
+          ]
+        }
+      },
+      "method": "GET",
+      "fields": {
+        "map": [
+          [
+            "isolationKey",
+            "account-1"
+          ],
+          [
+            "bytes",
+            {
+              "bytes": "AQ=="
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a head without fields adds no extension",
+      "head": {
+        "url": "https://rpc.example/"
+      },
+      "method": "GET",
+      "fields": null
+    },
+    {
+      "name": "fields that are not a map are refused",
+      "head": {
+        "url": "https://rpc.example/",
+        "fields": [
+          "isolationKey"
+        ]
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "post is normalized",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "post"
+      },
+      "method": "POST",
+      "fields": null
+    },
+    {
+      "name": "Get is normalized",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "Get"
+      },
+      "method": "GET",
+      "fields": null
+    },
+    {
+      "name": "patch is kept as sent",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "patch"
+      },
+      "method": "patch",
+      "fields": null
+    },
+    {
+      "name": "PATCH is kept as sent",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "PATCH"
+      },
+      "method": "PATCH",
+      "fields": null
+    },
+    {
+      "name": "CONNECT is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "CONNECT"
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "trace is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "trace"
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "Track is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "Track"
+      },
+      "error": "unsupported"
+    }
+  ],
+  "buffered_request": [
+    {
+      "name": "a buffered request decodes its body and keeps its fields",
+      "request": {
+        "head": {
+          "method": "post",
+          "url": "https://rpc.example/",
+          "fields": {
+            "map": [
+              [
+                "k",
+                "v"
+              ]
+            ]
+          }
+        },
+        "body": "e30="
+      },
+      "method": "POST",
+      "fields": {
+        "map": [
+          [
+            "k",
+            "v"
+          ]
+        ]
+      },
+      "body": "{}"
+    },
+    {
+      "name": "a body that is not base64 is refused",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "body": "***"
+      },
+      "error": "unsupported"
+    }
+  ],
+  "pool_options": [
+    {
+      "name": "a fractional call timeout and a spare count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "call_timeout_ms": 1.5,
+        "spare": 2
+      },
+      "max_workers": 2,
+      "spare": 2,
+      "call_timeout_us": 1500
+    },
+    {
+      "name": "no workers",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 0
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a fractional worker count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 1.5
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a negative spare count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "spare": -1
+      },
+      "error": "unsupported",
+      "message": "spare must be a whole number of at least 0"
+    },
+    {
+      "name": "a negative idle close",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "idle_close_ms": -1
+      },
+      "error": "unsupported",
+      "message": "idle_close_ms must be a number of milliseconds, not negative"
+    },
+    {
+      "name": "a negative ready timeout",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "ready_timeout_ms": -0.5
+      },
+      "error": "unsupported",
+      "message": "ready_timeout_ms must be a number of milliseconds, not negative"
+    }
+  ],
+  "replacing_options": [
+    {
+      "name": "a negative call timeout",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "call_timeout_ms": -1
+      },
+      "error": "unsupported"
+    }
+  ],
+  "group_idle_close": [
+    {
+      "name": "a negative group idle close",
+      "group": {
+        "key": "a",
+        "idle_close_ms": -1
+      },
+      "error": "unsupported"
+    }
+  ],
+  "tor_directories": [
+    {
+      "name": "a cache directory left out goes under the cache root",
+      "init": {
+        "data_root": "/data",
+        "cache_root": "/cache",
+        "state_dir": "/own"
+      },
+      "state_dir": "/own",
+      "cache_dir": "/cache/anon-rpc/tor-cache"
+    }
+  ],
+  "bundle_storage": [
+    {
+      "name": "a storage directory left out goes under the data root",
+      "settings": {
+        "data_root": "/data"
+      },
+      "storage_dir": "/data/anon-rpc/worker-storage"
+    }
+  ]
+}
