@@ -836,7 +836,11 @@ dependencies = [
 name = "anon-rpc-tor"
 version = "0.4.0-beta.3"
 dependencies = [
+ "ct-choice",
+ "keccak-kmac",
+ "provisional-aes-gcm",
  "provisional-ed25519",
+ "provisional-x25519",
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",

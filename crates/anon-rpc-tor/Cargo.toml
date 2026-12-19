@@ -33,3 +33,7 @@ ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed255
 rsa-verify = { path = "../../libs/rsa/crates/rsa-verify", default-features = false }
 sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", default-features = false }
 sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }
+x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", default-features = false }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", default-features = false }
+ct-choice = { path = "../../libs/ct/crates/choice" }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }

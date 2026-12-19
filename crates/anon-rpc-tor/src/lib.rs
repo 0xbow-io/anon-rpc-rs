@@ -17,5 +17,6 @@ extern crate alloc;
 
 pub mod cell;
 pub mod cert;
+pub mod handshake;
 pub mod link;
 pub mod wire;
