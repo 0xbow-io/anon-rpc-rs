@@ -21,7 +21,7 @@ tor-checkable = "=0.49.0"
 tor-llcrypto = "=0.49.0"
 tor-proto = { version = "=0.49.0", features = ["bench", "hs-client", "hs-service"] }
 keccak-kmac = { path = "../../../libs/keccak/crates/keccak-kmac" }
-tor-netdoc = { version = "=0.49.0", features = ["hs-client"] }
+tor-netdoc = { version = "=0.49.0", features = ["hs-client", "build_docs"] }
 tor-hscrypto = "=0.49.0"
 tor-error = "=0.49.0"
 rand_core = "=0.10.1"
@@ -29,6 +29,17 @@ sha3 = "=0.12.0"
 tor-dircommon = "=0.49.0"
 tor-linkspec = "=0.49.0"
 tor-protover = "=0.49.0"
+tor-basic-utils = "=0.49.0"
+tor-guardmgr = { version = "=0.49.0", features = ["testing"] }
+tor-netdir = { version = "=0.49.0", features = ["testing"] }
+tor-persist = { version = "=0.49.0", features = ["testing"] }
+tor-relay-selection = { version = "=0.49.0", features = ["vanguards"] }
+tor-rtmock = "=0.49.0"
+tor-rtcompat = "=0.49.0"
+rand = "=0.10.5"
+futures = "=0.3.34"
+serde_json = "=1.0.157"
+humantime = "=2.4.0"
 # Inflates the directory fixtures; first-party.
 zstd-decoder = { path = "../../../libs/zstd-decoder" }
 # Arti 0.49 congestion and stream flow control, copied because tor-proto keeps
@@ -36,18 +47,14 @@ zstd-decoder = { path = "../../../libs/zstd-decoder" }
 anon-rpc-tor-cc-oracle = { path = "oracle" }
 
 [dev-dependencies]
-tor-basic-utils = "=0.49.0"
 # The benchmarks' oracles and their glue, at the versions Arti 0.49 resolves here.
 bytes = "=1.12.2"
 cipher = "=0.5.2"
 digest = "=0.11.3"
-rand = "=0.10.5"
-futures = "=0.3.34"
 hkdf = "=0.13.0"
 hmac = "=0.13.0"
 rsa = { version = "=0.9.10", default-features = false, features = ["std"] }
 subtle = "=2.6.1"
-tor-rtcompat = "=0.49.0"
 ed25519 = { package = "provisional-ed25519", path = "../../../libs/ecc/crates/ed25519" }
 sha2-hmac = { path = "../../../libs/sha2/crates/sha2-hmac" }
 x25519 = { package = "provisional-x25519", path = "../../../libs/ecc/crates/x25519" }
@@ -76,6 +83,7 @@ debug = "line-tables-only"
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -199,3 +207,38 @@ bench = false
 name = "onion"
 path = "benches/onion.rs"
 harness = false
+
+[[bin]]
+name = "path_select"
+path = "fuzz_targets/path_select.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_cbt"
+path = "fuzz_targets/path_cbt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_state"
+path = "fuzz_targets/path_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_guard"
+path = "fuzz_targets/path_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_bench"
+path = "bench/path_bench.rs"
+test = false
+doc = false
+bench = false
