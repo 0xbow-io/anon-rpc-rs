@@ -4,6 +4,8 @@ pub(crate) const MATCH_MAX_BYTES: usize = 258;
 pub(crate) const SLACK_BYTES: usize = 16;
 const AHEAD_MAX_BYTES: usize = 4096;
 const WORD_BYTES: usize = 8;
+pub(crate) const CHUNK_BYTES: usize = 16;
+pub(crate) const CHUNKED_MATCH_MAX_BYTES: usize = MATCH_MAX_BYTES.next_multiple_of(CHUNK_BYTES);
 const _: () = assert!(2 * WORD_BYTES == SLACK_BYTES);
 
 pub(crate) struct Output<'a> {
@@ -83,6 +85,20 @@ pub(crate) fn copy_back(bytes: &mut [u8], to: usize, distance: usize, count: usi
         }
     }
     end
+}
+
+pub(crate) fn copy_chunks(bytes: &mut [u8], to: usize, distance: usize, count: usize) -> usize {
+    assert!(
+        distance >= CHUNK_BYTES && distance <= to && count <= MATCH_MAX_BYTES,
+        "a chunked match reaches a whole chunk back within the output"
+    );
+    let window = bytes.get_mut(to - distance..to + CHUNKED_MATCH_MAX_BYTES);
+    assert!(window.is_some(), "a chunked match lands on readied bytes");
+    let window = window.unwrap_or_default();
+    for at in (0..count).step_by(CHUNK_BYTES) {
+        window.copy_within(at..at + CHUNK_BYTES, distance + at);
+    }
+    to + count
 }
 
 #[expect(
