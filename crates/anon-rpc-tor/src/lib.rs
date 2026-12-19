@@ -17,6 +17,9 @@ extern crate alloc;
 
 #[cfg(feature = "sim")]
 macro_rules! sim_canary {
+    ($name:literal) => {
+        $crate::sim::armed($name)
+    };
     ($name:literal, $defect:block) => {
         if $crate::sim::armed($name) $defect
     };
@@ -24,6 +27,9 @@ macro_rules! sim_canary {
 
 #[cfg(not(feature = "sim"))]
 macro_rules! sim_canary {
+    ($name:literal) => {
+        false
+    };
     ($name:literal, $defect:block) => {};
 }
 
@@ -38,4 +44,5 @@ pub mod relay;
 pub mod rng;
 #[cfg(feature = "sim")]
 pub mod sim;
+pub mod stream;
 pub mod wire;

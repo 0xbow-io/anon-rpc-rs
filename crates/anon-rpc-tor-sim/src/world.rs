@@ -6,6 +6,7 @@ use anon_rpc_tor::handshake::HandshakeError;
 use anon_rpc_tor::link::NetAddress;
 use anon_rpc_tor::relay::{LinkSpecifier, RelayCommand};
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
+use anon_rpc_tor::stream::{Kind as StreamKind, StreamError, StreamMap};
 use sha2_hmac::Sha256;
 
 use crate::identity::Identity;
@@ -26,6 +27,8 @@ pub enum Fault {
     MitmTls,
     ExpiredCerts,
     WrongIdentity,
+    DataBeforeConnected,
+    StrayStream,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +41,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub kinds: Vec<Kind>,
+    pub streams: usize,
     pub fault: Fault,
     pub echo_lens: Vec<usize>,
 }
@@ -47,6 +51,7 @@ pub enum Failure {
     Channel(ChannelError),
     Circuit { hops: usize, error: CircuitError },
     Stalled,
+    Stream(StreamError),
     Violated(&'static str),
 }
 
@@ -83,13 +88,17 @@ pub fn plan(seed: u64) -> Plan {
         3 => Fault::MitmTls,
         4 => Fault::ExpiredCerts,
         5 => Fault::WrongIdentity,
+        6 => Fault::DataBeforeConnected,
+        7 => Fault::StrayStream,
         _ => Fault::None,
     };
+    let streams = 1 + usize::try_from(rng.below(3)).expect("small");
     let echo_lens = (0..=rng.below(ECHO_CELLS_MAX))
         .map(|_| 1 + usize::try_from(rng.below(498)).expect("small"))
         .collect();
     Plan {
         kinds,
+        streams,
         fault,
         echo_lens,
     }
@@ -144,12 +153,14 @@ fn world(seed: u64, plan: &Plan) -> Network {
         .take(plan.kinds.len())
         .enumerate()
         .map(|(index, rsa)| {
-            let mut behavior = Behavior::default();
-            match plan.fault {
-                Fault::LieOnCreate { hop } if hop == index => behavior.lie_on_create = true,
-                Fault::CorruptBackward { hop } if hop == index => behavior.corrupt_backward = true,
-                _ => {}
-            }
+            let exit = index + 1 == plan.kinds.len();
+            let behavior = match plan.fault {
+                Fault::LieOnCreate { hop } if hop == index => Behavior::LieOnCreate,
+                Fault::CorruptBackward { hop } if hop == index => Behavior::CorruptBackward,
+                Fault::DataBeforeConnected if exit => Behavior::DataBeforeConnected,
+                Fault::StrayStream if exit => Behavior::StrayStream,
+                _ => Behavior::Honest,
+            };
             let expires_s = if plan.fault == Fault::ExpiredCerts {
                 NOW_S - CERTS_LIFETIME_S
             } else {
@@ -304,46 +315,94 @@ fn next_relay(
     }
 }
 
+fn deliver(
+    driver: &mut Driver,
+    circuit: &mut Circuit,
+    streams: &mut StreamMap,
+) -> Result<(), Failure> {
+    // Bound: `exchange` stops after `STEPS_MAX` steps.
+    loop {
+        if let Some((raw, used)) =
+            cell::decode(&driver.input, CIRC_ID_LEN).expect("relays send cells the codec reads")
+        {
+            let hops = circuit.hops();
+            let event = circuit
+                .on_cell(&raw)
+                .map_err(|error| Failure::Circuit { hops, error })?;
+            let result = match event {
+                Event::Relay { hop, cell, .. } => match cell.command() {
+                    Ok(command) => streams
+                        .on_message(hop, command, cell.stream_id, cell.data)
+                        .map(|_| ())
+                        .map_err(Failure::Stream),
+                    Err(error) => Err(Failure::Circuit {
+                        hops,
+                        error: CircuitError::Relay(error),
+                    }),
+                },
+                Event::Extended { .. } => Err(Failure::Violated("an extension after the build")),
+                Event::Destroyed { reason } => Err(Failure::Circuit {
+                    hops,
+                    error: CircuitError::Destroyed(reason),
+                }),
+            };
+            driver.input.drain(..used);
+            return result;
+        }
+        if !driver.exchange() {
+            return Err(Failure::Stalled);
+        }
+    }
+}
+
 fn echo(driver: &mut Driver, circuit: &mut Circuit, plan: &Plan) -> Result<Vec<u8>, Failure> {
     let exit = circuit.hops() - 1;
-    let stream_id = 1;
-    let begin = anon_rpc_tor::relay::begin(b"echo.sim", 443, 0);
-    send(
-        driver,
-        circuit,
-        exit,
-        RelayCommand::Begin,
-        stream_id,
-        &begin,
-    )?;
-    let (connected, _) = next_relay(driver, circuit, None)?;
-    if connected.map(|(command, _)| command) != Some(RelayCommand::Connected as u8) {
-        return Err(Failure::Violated(
-            "the exit did not answer BEGIN with CONNECTED",
-        ));
+    let mut streams = StreamMap::new(&mut driver.rng);
+    let mut ids = Vec::new();
+    for _ in 0..plan.streams {
+        let id = streams
+            .open(StreamKind::Data, exit)
+            .map_err(Failure::Stream)?;
+        let begin = anon_rpc_tor::relay::begin(b"echo.sim", 443, 0);
+        send(driver, circuit, exit, RelayCommand::Begin, id, &begin)?;
+        ids.push(id);
     }
-    let mut sent = Vec::new();
-    for &len in &plan.echo_lens {
+    // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
+    while !ids.iter().all(|&id| streams.is_connected(id)) {
+        deliver(driver, circuit, &mut streams)?;
+    }
+    let mut sent = vec![Vec::new(); ids.len()];
+    for (index, &len) in plan.echo_lens.iter().enumerate() {
+        let which = index % ids.len();
         let data: Vec<u8> = driver.rng.array::<498>()[..len].to_vec();
-        send(driver, circuit, exit, RelayCommand::Data, stream_id, &data)?;
-        sent.extend_from_slice(&data);
+        send(driver, circuit, exit, RelayCommand::Data, ids[which], &data)?;
+        sent[which].extend_from_slice(&data);
+    }
+    // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
+    while ids
+        .iter()
+        .zip(&sent)
+        .any(|(&id, sent)| streams.buffered(id) < sent.len())
+    {
+        deliver(driver, circuit, &mut streams)?;
     }
     let mut echoed = Vec::new();
-    // Bound: each turn reads one DATA cell and `exchange` stops after `STEPS_MAX` steps.
-    while echoed.len() < sent.len() {
-        let (message, hop) = next_relay(driver, circuit, None)?;
-        let Some((command, data)) = message else {
-            return Err(Failure::Violated("an extension after the build"));
-        };
-        if (command, hop) != (RelayCommand::Data as u8, exit) {
-            return Err(Failure::Violated("a message other than the exit's DATA"));
+    for (&id, sent) in ids.iter().zip(&sent) {
+        let mut received = Vec::new();
+        streams.read(id, &mut received, usize::MAX);
+        if &received != sent {
+            return Err(Failure::Violated("the echo differs from what was sent"));
         }
-        echoed.extend_from_slice(&data);
+        if streams.close(id) {
+            send(driver, circuit, exit, RelayCommand::End, id, &[6])?;
+        }
+        echoed.extend_from_slice(&received);
     }
-    send(driver, circuit, exit, RelayCommand::End, stream_id, &[6])?;
-    driver.exchange();
-    if echoed != sent {
-        return Err(Failure::Violated("the echo differs from what was sent"));
+    // Bound: each turn handles one cell and `exchange` stops after `STEPS_MAX` steps.
+    while driver.exchange() && !(driver.input.is_empty() && driver.link.to_client.is_empty()) {
+        if !driver.input.is_empty() {
+            deliver(driver, circuit, &mut streams)?;
+        }
     }
     Ok(echoed)
 }
@@ -372,39 +431,48 @@ fn send(
         })
 }
 
-pub fn judge(seed: u64) -> Result<[u8; 32], String> {
-    let outcome = run(seed);
-    let holds = match (outcome.plan.fault, &outcome.result) {
-        (Fault::None, Ok(_))
-        | (
-            Fault::CorruptBackward { .. },
-            Err(Failure::Circuit {
+pub fn holds(plan: &Plan, result: &Result<Vec<u8>, Failure>) -> bool {
+    let failure = result.as_ref().err();
+    match plan.fault {
+        Fault::None => result.is_ok(),
+        Fault::CorruptBackward { .. } => matches!(
+            failure,
+            Some(Failure::Circuit {
                 error: CircuitError::Unrecognized,
                 ..
-            }),
-        ) => true,
-        (Fault::None | Fault::CorruptBackward { .. }, _) | (_, Ok(_)) => false,
-        (_, Err(failure)) => Some(failure) == expected(&outcome.plan).as_ref(),
-    };
-    if holds {
+            })
+        ),
+        Fault::DataBeforeConnected => matches!(
+            failure,
+            Some(Failure::Stream(StreamError::Unexpected { command, .. })) if *command == RelayCommand::Data as u8
+        ),
+        Fault::StrayStream => matches!(
+            failure,
+            Some(Failure::Stream(StreamError::UnknownStream(_)))
+        ),
+        Fault::LieOnCreate { hop } => {
+            failure
+                == Some(&Failure::Circuit {
+                    hops: hop,
+                    error: CircuitError::Handshake(HandshakeError::Refused),
+                })
+        }
+        Fault::MitmTls => failure == Some(&Failure::Channel(ChannelError::TlsCertMismatch)),
+        Fault::ExpiredCerts => {
+            failure == Some(&Failure::Channel(ChannelError::Cert(CertError::Expired)))
+        }
+        Fault::WrongIdentity => failure == Some(&Failure::Channel(ChannelError::IdentityMismatch)),
+    }
+}
+
+pub fn judge(seed: u64) -> Result<[u8; 32], String> {
+    let outcome = run(seed);
+    if holds(&outcome.plan, &outcome.result) {
         Ok(outcome.digest)
     } else {
         Err(format!(
             "seed {seed}: {:?} ended {:?}",
             outcome.plan, outcome.result
         ))
-    }
-}
-
-pub fn expected(plan: &Plan) -> Option<Failure> {
-    match plan.fault {
-        Fault::None | Fault::CorruptBackward { .. } => None,
-        Fault::LieOnCreate { hop } => Some(Failure::Circuit {
-            hops: hop,
-            error: CircuitError::Handshake(HandshakeError::Refused),
-        }),
-        Fault::MitmTls => Some(Failure::Channel(ChannelError::TlsCertMismatch)),
-        Fault::ExpiredCerts => Some(Failure::Channel(ChannelError::Cert(CertError::Expired))),
-        Fault::WrongIdentity => Some(Failure::Channel(ChannelError::IdentityMismatch)),
     }
 }

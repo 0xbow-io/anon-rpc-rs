@@ -12,10 +12,13 @@ use crate::identity::{Identity, certs_body};
 use crate::relay_crypt::RelayLayer;
 use crate::server::{self, Created};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Behavior {
-    pub lie_on_create: bool,
-    pub corrupt_backward: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behavior {
+    Honest,
+    LieOnCreate,
+    CorruptBackward,
+    DataBeforeConnected,
+    StrayStream,
 }
 
 pub struct Relay {
@@ -168,7 +171,7 @@ impl Network {
             }
             Some(_) => None,
         }?;
-        if self.relays[relay].behavior.lie_on_create {
+        if self.relays[relay].behavior == Behavior::LieOnCreate {
             let last = created.reply.len() - 1;
             created.reply[last] ^= 1;
         }
@@ -276,6 +279,10 @@ impl Network {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
             Some(RelayCommand::Begin) => {
                 self.hop(at).streams.push(stream_id);
+                let relay = self.hop(at).relay;
+                if self.relays[relay].behavior == Behavior::DataBeforeConnected {
+                    self.send_back(link, at, RelayCommand::Data, stream_id, b"early");
+                }
                 let mut connected = [192, 0, 2, 80].to_vec();
                 connected.extend_from_slice(&300u32.to_be_bytes());
                 self.send_back(link, at, RelayCommand::Connected, stream_id, &connected);
@@ -283,6 +290,10 @@ impl Network {
             Some(RelayCommand::Data) => {
                 if self.hop(at).streams.contains(&stream_id) {
                     self.send_back(link, at, RelayCommand::Data, stream_id, &data);
+                    let relay = self.hop(at).relay;
+                    if self.relays[relay].behavior == Behavior::StrayStream {
+                        self.send_back(link, at, RelayCommand::Data, stream_id ^ 0x8000, b"stray");
+                    }
                 }
             }
             Some(RelayCommand::End) => self.hop(at).streams.retain(|&s| s != stream_id),
@@ -341,7 +352,7 @@ impl Network {
         let mut at = from;
         for _ in 0..self.hops.len() {
             let relay = self.hop(at).relay;
-            if self.relays[relay].behavior.corrupt_backward {
+            if self.relays[relay].behavior == Behavior::CorruptBackward {
                 body[20] ^= 0x40;
             }
             let Some(prev) = self.hop(at).prev else {

@@ -39,6 +39,14 @@ pub const CANARIES: &[Canary] = &[
         name: "channel-skip-identity",
         sentence: "The channel opens to a relay other than the one it targeted.",
     },
+    Canary {
+        name: "stream-data-before-connected",
+        sentence: "A stream takes DATA before its CONNECTED.",
+    },
+    Canary {
+        name: "stream-unknown-ignored",
+        sentence: "A message for a stream the client never opened is dropped instead of closing the circuit.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);
