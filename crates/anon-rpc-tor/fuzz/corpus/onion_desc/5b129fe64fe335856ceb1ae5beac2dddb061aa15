@@ -1,0 +1,19 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNfmuuJY0Bz4=
+auth-client YKkuUpAC0yo ZnUdv3/dkHao599X3bjLhQ ftuH/aWrUc5Uszed/m5KXA
+auth-client yevdvFPGrmc hJppyAxtPyGXTIciKYioPw g3gXcby1ugAQmUDc4zbGAQ
+auth-client XIJRA713fTo CSnD1Igc6Z1I5CfbViTIJA oOT7M4fvHc+zSHrm0UoPzg
+auth-client SLOdLd24C0g jU5Hjs1iaBwNict7qKtjSg C5e/xqr2iIt3ytWzce4s6g
+auth-client udTqBjqCdCo 9dzYAxzKOXTYH2+jwpqDAA a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDp60hod2g tov0J5AjjZ4GjjSLPli43w
+auth-client Bal6DHaew2o /4Oncgw3VSZa1jcQV3nUPQ ACm2GX/JjCDLNCWFMBPTQw
+auth-client IbAMbJUTp4Y nKCGfa/prl07van1I+YgRg ZFQBHBrN8zMbvpNufkBdOw
+auth-client m0gCIulL1Uk a6857CZSjOykWvI8c7xysQ VdV3NeDZLC1MucefA7eN/A
+auth-client /k7RphuOkko wF0HmgcQ1IrRzFsxB4bAOw FuR1mT01x9FK/UL9epn40A
+auth-client /X0goAtyUXM 1m1XJI26iRGaP6pF4VXjygFzs 82xsnUHUHa/HQPRxrhq0JA 8gLEs0aHKMN2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+2ITG5gC/7SbRhfNkYT4uH4tMeVrYvpx4GMHKyu0OaGVWGFAaUe7cEEV9ZENrZctK
+WjEskkHS4XeMtxUxt5jlboXWwnonCCldn2hxExtyGpzkEWRVJdR7W42q88
+3yl0VzSZuvGT2kRbjRaHZ/SDq1PAqPB6aXABEf1BUDsBS8+EF8e20lOYqiI3hto
+-----END MESSAGE-----

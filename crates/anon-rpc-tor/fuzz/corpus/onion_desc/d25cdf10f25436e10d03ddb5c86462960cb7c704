@@ -1,0 +1,156 @@
+create2-formats 2
+flow-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-c1
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMh 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG6LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD6QHfCEGDpars1v am FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED255HfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClppow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5Myww-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD6QHfCEGDpars1v am FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDG7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED2551MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMh 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHYHG1-Xr2 31
+pow-params 6-gSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHf7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a5rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMh 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85t VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUFkc5SSlbfF7rw-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85t VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUVlHrHGYXVzrouGVzrowGnient VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUV19 CERT--fAyFkc5SSlFfb7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31PHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHYHG1-Xr2 31
+pow-params 6-gSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHf7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a5rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMh 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5j1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpJ+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 31
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHGMhgMggSK85hClpN+OWakEHEDQrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v v1 FTopiKiMpAhQH4OZS5MywoPHojQBG7LMi5jGMhgMggSK85hClpN+OWakEHED25519 CERT--fAyFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-clms v1:/Qrol 1-2 32
+pow-params 6QHfCEGDO7OUVlHrHGYX1-2 31
+pow-params 6-control 1-2 31~
+pow-params v1:/Qrol 1-2 31
+pow-params 6QHfGE7CDOOUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams 2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85t VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUVlHrHGYXVzrouGVzrowGnient VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzr/QHfCEGDO7OUFkc5SSlbfF7rj/43NUHNfmuuJ gMggSK85hClpN+OWakEHED25519 CERT--fAyw-params v1:/Qrol 1-2 31
+pow-params 6QHfGECDO7OUVlHrHGYX1-2 31
+pow-params 6QHfCEGDparams v1 FTopiKiMpAhQH8OZS5MywoPHojQBG7LMi5jGMhgMggSK85t VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUFkc5SSlbfF7rj/43NUHNfmuuJ a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUVlHrHGYXVzrouGVzrowGnient VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUFkc5SSlbfF7rj/43NUHJmafN uu0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDpdo2h0g6 O7OUVlHrHGYXVzrQHfCEGDO7OUVlHrHGYXVzrouGVzrowGnCUx-----

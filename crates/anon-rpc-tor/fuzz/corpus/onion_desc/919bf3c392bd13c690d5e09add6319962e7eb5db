@@ -1,0 +1,16 @@
+create2-formats 2or 3
+kescriptor-lifetime 180
+descriptor-signin-key-cert
+-----BEGIN ED25519 CERT-----
+AQgABxkrAQrYrm6iwT9TArW41RhfJSpAwk/1k++LkJOolfaR
+nfuvBUh6eXyCVDtziY3eI1xzDhsHfAdvZhWbE+5yNlVQ3+N7fiRvfdk6jA4=
+-----END ED25519 CERT-----
+revision-counter 1965750
+superencrypted
+-----BEGIN MESSAGE-----
+srvrL84jTtLlKMFcDi3ZAlczKPmQsh2Ef++jNovfyO6CliQY4qtYBcP71JdSDgQU
+FXzXyklMpE10mbYH8IPwUNFn+Bv
+cG7CjXbGhXl03sKcdII+VunBJApsvO2dJy84fvgULN6xHGV9DWYHEcTgRE+Bv
+cG7CjXbGhXl03sKcaBxjqw==
+-----END MESSAGE-----
+signature 06pPfQ7s8IdxA1Pigk1d5F9Iq3nDHkAB0K6AVlHrHGYXOTzrowGnCUx-----

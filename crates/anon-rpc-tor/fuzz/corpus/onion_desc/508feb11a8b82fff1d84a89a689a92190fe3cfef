@@ -1,0 +1,16 @@
+create2-formzhg4x1/wogQfH3/4ReCn+hgfqvPwoYgFBzk=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQkABxq8AXv6oBvRcZ4YLScM2JhdvW9Cit+IN4Omg0=
+---)-END ED25519 CERT-----
+enc-key ntor cPy17Vtuw54asOdgjNdVMwgNLnplwnMpmLOuhMND ED25519 CERT-----
+enc-key ntor cPy17Vtuw54asOdgjNdVMwgNLnplwnMpmLOuhMqS9DE=
+enc-key-cert
+-----BEGIN ED25519 CERT-----oQ9PXg0=
+-----END ED25519 CERT-----
+enc-key ntor cPy17Vtuw54asOdgjNdVMwgNLnplwnMpmLOuhMqS9DE=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxqjAYOMopvKQ+mEMQ0=
+-----END ED25519 CERT-----
+introduction-point AwAGZAItpCMpAhRn9aw126INIqAXi+tvXeH4nxf8DaEwsH0rT-----

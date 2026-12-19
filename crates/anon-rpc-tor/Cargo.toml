@@ -40,6 +40,7 @@ ct-base64 = { path = "../../libs/ct/crates/base64", default-features = false, fe
 x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
 tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
+curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519" }
 
 [dev-dependencies]
 tor-cell = "=0.49.0"

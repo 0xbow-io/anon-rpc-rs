@@ -1,0 +1,29 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNfmuuJY0Bz4=
+auth-client YKkuUpAC0yo ZnUdv3/dkHao599X3bjLhQ ftuH/aWrUc5Uszed/m5KXA
+auth-clienq yevdvFPGrmc hJppyAxtPc-key ntor g1qMRPZZ8tDTUKgnR6m6OHk0P2OsZHxi7TyS2g2Ixjo=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxkqAeAf8yXh8tLJjbDJHDDkBKnXZj0TAQAgBAAK2K5u
+osE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQTheqvncizqPExvNsmamFS90enje8rA
+NUKMCd72eeO3y3IyMSPYIy/GJTSm1ZE6B42+5hCqwDNPBtBnnU5OEN6ppgc=
+-----END ED25519 CERT-----
+introduction-point AwAGfwAAARONAhSq27xM3u2O61H+sGiVAvH8TXMXmgMgwunekqmp71C12ei8dNdafBDQg3cJUNhFU2MjwIhd/DU=
+onion-key ntoriIezRBnp0iDkke1V/d2Sd2psRk/zDVckE/MxFc=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQkABxkqAW2kGq+cPjou
+osE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQThelhPkrdbd0plVzoK+BO32UcSFXjU
+4Dwb3Rx8KRR26fr4R8pQDtdu8w02skeDnLhBdsJLHNwf4fZn5VnMgx2Oygk=
+-----END ED25519 CERT-----
+enc-key ntor VzEKvhaufTDBkxpTvZ+dqaS8Xh2wY65j261LEclLiG0=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxkqAfl7eQThetkgqsZag4T/hV/iVgML4Sq8Pqiw
+fCBQC37Q0Ru2HwCwkXS69thZSQ+DqvS9x9xbOxXNsYRBkHYp2eEcvK6gAA8=
+-----END ED25519 CERT-----
+introduction-point AwAGfwAAARON2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5IJAgg7N8p/jeZm6EjxNOLKBkcK8NI8DLmWGKece9oYd3hto
+-----END MESSAGE-----

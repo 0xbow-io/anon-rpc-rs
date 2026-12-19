@@ -1,0 +1,9 @@
+desc-auth-type x25519
+desc-auth-ephemeral-kNNNey Fey FhCQVx5ttRNfmuuJY0Bz4=
+auth-client YKkuUpAC0yr ZnUdv3/dkHao599X3bjtroth-type x25519
+desc-auth-ephemeral-key FeCQVx5ttRfA*yFkc5SSlbfF7rj/43NUHNfmuuJY0B YKkuUpAC0yo ZnUdv3/d19
+desc-auth-ephemheral-kNNNey FhCQVx5ttRfAR 61M4tr+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITG5gC/7SbRhfN8DLmWGKece9oYd3hto
+-----END MESSAGE-----
