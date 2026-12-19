@@ -106,7 +106,8 @@ fn adler32_stays_in_bounds() {
     let length: usize = kani::any();
     kani::assume(length <= ADLER_BYTES_MAX);
     let done = adler32(&mut kani::any(), &data[..length]);
-    assert!(done <= length && length - done < BLOCK_BYTES);
+    assert!(done <= length);
+    assert!(length - done < BLOCK_BYTES);
 }
 
 #[kani::proof]

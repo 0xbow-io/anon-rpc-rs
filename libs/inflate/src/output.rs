@@ -7,6 +7,11 @@ const WORD_BYTES: usize = 8;
 pub(crate) const CHUNK_BYTES: usize = 16;
 pub(crate) const CHUNKED_MATCH_MAX_BYTES: usize = MATCH_MAX_BYTES.next_multiple_of(CHUNK_BYTES);
 const _: () = assert!(2 * WORD_BYTES == SLACK_BYTES);
+const _: () = assert!(CHUNK_BYTES <= SLACK_BYTES);
+const _: () = assert!(CHUNKED_MATCH_MAX_BYTES.is_multiple_of(CHUNK_BYTES));
+const _: () = assert!(CHUNKED_MATCH_MAX_BYTES >= MATCH_MAX_BYTES);
+const _: () = assert!(CHUNKED_MATCH_MAX_BYTES - MATCH_MAX_BYTES < CHUNK_BYTES);
+const _: () = assert!(AHEAD_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES);
 
 pub(crate) struct Output<'a> {
     pub(crate) bytes: &'a mut Vec<u8>,
@@ -62,10 +67,8 @@ impl Output<'_> {
     reason = "the caller checked the distance against the output and readied `count` bytes"
 )]
 pub(crate) fn copy_back(bytes: &mut [u8], to: usize, distance: usize, count: usize) -> usize {
-    assert!(
-        distance >= 1 && distance <= to,
-        "a match reaches back within the output"
-    );
+    assert!(distance >= 1, "a match reaches back at least one byte");
+    assert!(distance <= to, "a match reaches back within the output");
     assert!(to + count <= bytes.len(), "a match lands on readied bytes");
     let (mut from, mut to, end) = (to - distance, to, to + count);
     if distance < WORD_BYTES && count > WORD_BYTES && end + WORD_BYTES <= bytes.len() {
@@ -89,8 +92,16 @@ pub(crate) fn copy_back(bytes: &mut [u8], to: usize, distance: usize, count: usi
 
 pub(crate) fn copy_chunks(bytes: &mut [u8], to: usize, distance: usize, count: usize) -> usize {
     assert!(
-        distance >= CHUNK_BYTES && distance <= to && count <= MATCH_MAX_BYTES,
-        "a chunked match reaches a whole chunk back within the output"
+        distance >= CHUNK_BYTES,
+        "a chunked match reaches a whole chunk back"
+    );
+    assert!(
+        distance <= to,
+        "a chunked match reaches back within the output"
+    );
+    assert!(
+        count <= MATCH_MAX_BYTES,
+        "a chunked match is at most 258 bytes"
     );
     let window = bytes.get_mut(to - distance..to + CHUNKED_MATCH_MAX_BYTES);
     assert!(window.is_some(), "a chunked match lands on readied bytes");

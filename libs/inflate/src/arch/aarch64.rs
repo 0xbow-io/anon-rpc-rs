@@ -9,12 +9,31 @@ use crate::crc32::lanes::{LANE_BYTES, skip_lane};
 
 const BLOCK_BYTES: usize = 32;
 const RUN_BLOCKS: usize = RUN_BYTES / BLOCK_BYTES;
-const ADLER_WEIGHTS: [[u8; 16]; 2] = [
+const WORD_BYTES: usize = 8;
+const _: () = assert!(RUN_BLOCKS >= 1);
+const _: () = assert!(RUN_BLOCKS * BLOCK_BYTES <= RUN_BYTES);
+const _: () = assert!(LANE_BYTES.is_multiple_of(WORD_BYTES));
+const _: () = assert!(WORD_BYTES == u64::BITS as usize / 8);
+const VECTOR_BYTES: usize = 16;
+const ADLER_WEIGHTS: [[u8; VECTOR_BYTES]; 2] = [
     [
         32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17,
     ],
     [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
 ];
+const _: () = assert!(ADLER_WEIGHTS.len() * VECTOR_BYTES == BLOCK_BYTES);
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const evaluation checks every index"
+)]
+const _: () = {
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to the block's bytes.
+    while at < BLOCK_BYTES {
+        assert!(ADLER_WEIGHTS[at / VECTOR_BYTES][at % VECTOR_BYTES] as usize == BLOCK_BYTES - at);
+        at += 1;
+    }
+};
 
 fn crc_available() -> bool {
     #[cfg(target_feature = "crc")]
@@ -49,11 +68,11 @@ fn crc32_kernel(mut crc: u32, bytes: &[u8]) -> u32 {
         let (second, third) = others.split_at(LANE_BYTES);
         let (mut one, mut two) = (0, 0);
         let lanes = first
-            .as_chunks::<8>()
+            .as_chunks::<WORD_BYTES>()
             .0
             .iter()
-            .zip(second.as_chunks::<8>().0);
-        for ((a, b), c) in lanes.zip(third.as_chunks::<8>().0) {
+            .zip(second.as_chunks::<WORD_BYTES>().0);
+        for ((a, b), c) in lanes.zip(third.as_chunks::<WORD_BYTES>().0) {
             crc = __crc32d(crc, u64::from_le_bytes(*a));
             one = __crc32d(one, u64::from_le_bytes(*b));
             two = __crc32d(two, u64::from_le_bytes(*c));
@@ -61,7 +80,7 @@ fn crc32_kernel(mut crc: u32, bytes: &[u8]) -> u32 {
         crc = skip_lane(crc) ^ one;
         crc = skip_lane(crc) ^ two;
     }
-    let (words, rest) = rest.as_chunks::<8>();
+    let (words, rest) = rest.as_chunks::<WORD_BYTES>();
     for word in words {
         crc = __crc32d(crc, u64::from_le_bytes(*word));
     }
@@ -98,7 +117,7 @@ fn adler32_run(run: &[[u8; BLOCK_BYTES]]) -> (u32, u32) {
     let (mut earlier, mut ahead) = (vdupq_n_u32(0), vdupq_n_u32(0));
     let mut columns = [vdupq_n_u16(0); 4];
     for block in run {
-        let (halves, _) = block.as_chunks::<16>();
+        let (halves, _) = block.as_chunks::<VECTOR_BYTES>();
         let [first, second] = halves else {
             continue;
         };
@@ -126,7 +145,7 @@ fn adler32_run(run: &[[u8; BLOCK_BYTES]]) -> (u32, u32) {
 }
 
 #[target_feature(enable = "neon")]
-fn load_bytes(bytes: &[u8; 16]) -> uint8x16_t {
+fn load_bytes(bytes: &[u8; VECTOR_BYTES]) -> uint8x16_t {
     // SAFETY: `bytes` is 16 readable bytes, and `vld1q_u8` reads 16 bytes with no alignment
     // requirement.
     unsafe { vld1q_u8(bytes.as_ptr()) }

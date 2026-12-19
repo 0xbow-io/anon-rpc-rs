@@ -1,6 +1,8 @@
 pub(crate) const POLYNOMIAL: u32 = 0xedb8_8320;
 const SLICES: usize = 8;
 const LANES: usize = 3;
+const _: () = assert!(lanes::LANE_BYTES.is_multiple_of(SLICES));
+const _: () = assert!(SLICES == u64::BITS as usize / 8);
 
 #[expect(
     clippy::indexing_slicing,

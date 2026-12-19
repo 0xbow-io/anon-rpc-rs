@@ -75,6 +75,7 @@ The decoder reads no raw deflate stream, which Tor doesn't send, and no `x-tor-l
 - `tests/kat.rs` runs the known answers in `vectors/inflate.txt` through `decompress`, and every case with no cap through `Inflate` in pieces of 1, 7, 64 and 4096 bytes. `vectors/generate.py` writes the cases: zlib's own streams at every level, window, memory level and strategy, with flushes between blocks; gzip headers with each optional field; streams written bit by bit for each fault and each of zlib's choices above; the prefixes of short streams; caps around each stream's length; and mutated streams. zlib-rs answers them through `fuzz/examples/answer.rs`, since the zlib that macOS's Python links reports some faults under other messages.
 - `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, and a runner that checks it against every known answer. It reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. It states no theorem yet.
 - `fuzz/` holds the differential as a libFuzzer target and as a seeded replay that runs each seed twice and checks that the runs agree. Four planted bugs check the comparator: an output byte changed, a count of trailing bytes off by one, a fault renamed, and the cap ignored. Each must fire wherever it is armed. A second libFuzzer target, `checksums`, compares Adler-32 and CRC-32 from the CPU kernels with the portable code, on any starting value and at each of the first four offsets into the input.
+- Release builds keep every assertion but one. The fast loop's check that each code takes only held bits slowed wasm decoding by a few percent, so debug builds, the known answers and the libFuzzer targets run it and release builds don't. Constant assertions show that a refill always leaves enough bits for the codes that follow it.
 - `src/arch/aarch64/proofs.rs` holds Kani harnesses for the `unsafe` blocks, which the [Safety](#safety) section describes.
 - Miri runs the known answers through the CPU kernels, and `--cfg inflate_portable` runs them through the portable code alone.
 
@@ -93,7 +94,7 @@ cargo run --release --manifest-path libs/inflate/fuzz/Cargo.toml --example repla
 
 ## Speed and memory
 
-`bench/` times the decoder and zlib-rs 0.6.9 on a Tor microdescriptor consensus, and counts the peak heap of each. It compresses the consensus with zlib at levels 1, 6 and 9, and with gzip at level 6. Each round runs every decoder once, in turn, and the bench reports the median and the minimum of 41 rounds:
+`bench/` times the decoder and zlib-rs 0.6.9 on a Tor microdescriptor consensus, and counts the peak heap of each. It compresses the consensus with zlib at levels 1, 6 and 9, and with gzip at level 6. Each round runs every decoder once, in turn, and the bench reports the median and the minimum of 41 rounds. The target is for `decompress` and `Inflate` to beat zlib-rs in time and peak heap on every stream, natively and as WebAssembly:
 
 ```sh
 cargo run --release --manifest-path libs/inflate/bench/Cargo.toml -- CONSENSUS_PATH
@@ -130,7 +131,7 @@ Under Node.js 24 on the same machine, at a load average near 10, the medians wer
 | zlib level 9 | 4.125 | 4.024 | 4.312 |
 | gzip level 6 | 4.177 | 4.207 | 3.987 |
 
-zlib-rs keeps the lead on gzip under wasm, where its CRC-32 is faster than the crate's portable one.
+zlib-rs keeps the lead on gzip under wasm. There the crate's decode loop runs a few percent slower than zlib-rs's. On zlib streams its Adler-32, which takes half of zlib-rs's time, makes up the gap. On gzip streams its CRC-32 is only slightly faster than zlib-rs's, which leaves the gap open.
 
 The peak heap is 6,291,456 bytes for both of the crate's decoders and 6,338,944 bytes for zlib-rs natively, or 6,338,816 bytes under wasm. `decompress` holds nothing on the heap but its output, which ends in a vector of 4 MiB grown from 2 MiB. zlib-rs reads into a vector that grows the same way and keeps its 32 KiB window and state on the heap too.
 
