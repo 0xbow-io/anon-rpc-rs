@@ -42,7 +42,7 @@ impl VanguardSet {
         self.vanguards.iter().map(|v| v.expires_s).min()
     }
 
-    pub fn remove_expired(&mut self, now_s: u64) -> usize {
+    pub(crate) fn remove_expired(&mut self, now_s: u64) -> usize {
         let before = self.vanguards.len();
         self.vanguards.retain(|v| v.expires_s > now_s);
         before - self.vanguards.len()

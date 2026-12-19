@@ -1,6 +1,6 @@
 use crate::path::relay::{Flags, Relay};
 
-pub const WEIGHT_PAIRS_MAX: usize = 64;
+pub(crate) const WEIGHT_PAIRS_MAX: usize = 64;
 const WEIGHT_DEFAULT: i32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

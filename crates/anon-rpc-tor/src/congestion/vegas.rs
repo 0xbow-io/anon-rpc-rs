@@ -92,7 +92,7 @@ impl Vegas {
         self.bdp_cells = if rtt.clock_stalled() {
             if signals.channel_blocked {
                 cwnd.saturating_sub(signals.channel_outbound_cells)
-                    .max(self.cwnd.min_cells())
+                    .max(self.cwnd.cells_min())
             } else {
                 cwnd
             }
@@ -135,7 +135,7 @@ impl Vegas {
         self.cwnd.eval_fullness(
             self.inflight_cells,
             self.params.full_gap,
-            self.params.full_min_pct,
+            self.params.full_pct_min,
         );
         if self.in_slow_start {
             self.slow_start_step(queue_use_cells);
@@ -162,8 +162,8 @@ impl Vegas {
                 .set(self.bdp_cells.saturating_add(self.params.gamma_cells));
             self.in_slow_start = false;
         }
-        if self.cwnd.get() >= self.params.ss_cwnd_max_cells {
-            self.cwnd.set(self.params.ss_cwnd_max_cells);
+        if self.cwnd.get() >= self.params.ss_cwnd_cells_max {
+            self.cwnd.set(self.params.ss_cwnd_cells_max);
             self.in_slow_start = false;
         }
     }
@@ -172,7 +172,7 @@ impl Vegas {
         if queue_use_cells > self.params.delta_cells {
             let target = u64::from(self.bdp_cells) + u64::from(self.params.delta_cells);
             let target = target.checked_sub(u64::from(self.cwnd.inc_cells()));
-            self.cwnd.set(target.map_or(self.cwnd.min_cells(), narrow));
+            self.cwnd.set(target.map_or(self.cwnd.cells_min(), narrow));
         } else if queue_use_cells > self.params.beta_cells || self.blocked_on_channel {
             self.cwnd.decrease();
         } else if self.cwnd.is_full() && queue_use_cells < self.params.alpha_cells {

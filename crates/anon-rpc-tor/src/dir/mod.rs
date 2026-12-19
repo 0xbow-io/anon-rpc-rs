@@ -21,21 +21,24 @@ pub use protover::{ProtoKind, Protocols};
 
 pub use args::Params;
 
-pub const CONSENSUS_LEN_MAX: usize = 16 << 20;
-pub const DOCUMENTS_LEN_MAX: usize = 32 << 20;
-pub const RELAYS_MAX: usize = 1 << 16;
-pub const AUTHORITY_ENTRIES_MAX: usize = 64;
-pub const SIGNATURES_MAX: usize = 64;
-pub const FLAGS_MAX: usize = 64;
-pub const PARAMS_MAX: usize = 1024;
-pub const VERSIONS_MAX: usize = 1024;
-pub const UNKNOWN_PROTOCOLS_MAX: usize = 64;
-pub const ADDRESSES_MAX: usize = 64;
-pub const FAMILY_IDS_MAX: usize = 64;
-pub const PORT_RANGES_MAX: usize = 4096;
+pub(crate) const CONSENSUS_LEN_MAX: usize = 16 << 20;
+pub(crate) const DOCUMENTS_LEN_MAX: usize = 32 << 20;
+pub(crate) const RELAYS_MAX: usize = 1 << 16;
+pub(crate) const AUTHORITY_ENTRIES_MAX: usize = 64;
+pub(crate) const SIGNATURES_MAX: usize = 64;
+pub(crate) const FLAGS_MAX: usize = 64;
+pub(crate) const PARAMS_MAX: usize = 1024;
+pub(crate) const VERSIONS_MAX: usize = 1024;
+pub(crate) const UNKNOWN_PROTOCOLS_MAX: usize = 64;
+pub(crate) const ADDRESSES_MAX: usize = 64;
+pub(crate) const FAMILY_IDS_MAX: usize = 64;
+pub(crate) const PORT_RANGES_MAX: usize = 4096;
 
-pub const PRE_VALID_TOLERANCE_S: i64 = 86_400;
-pub const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
+pub(crate) const PRE_VALID_TOLERANCE_S: i64 = 86_400;
+pub(crate) const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
+
+const _: () = assert!(CONSENSUS_LEN_MAX <= DOCUMENTS_LEN_MAX);
+const _: () = assert!(RELAYS_MAX <= u32::MAX as usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParseError {

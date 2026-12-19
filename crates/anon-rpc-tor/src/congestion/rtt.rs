@@ -116,7 +116,7 @@ impl Rtt {
             self.min_us = Some(ewma_us);
             return ClockStall::NotDetected;
         };
-        if cwnd.get() == cwnd.min_cells() && !in_slow_start {
+        if cwnd.get() == cwnd.cells_min() && !in_slow_start {
             let high = u128::from(ewma_us.max(min_us));
             let low = u128::from(ewma_us.min(min_us));
             let pct = u128::from(self.params.reset_pct);

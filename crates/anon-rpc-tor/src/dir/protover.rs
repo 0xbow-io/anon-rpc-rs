@@ -7,6 +7,9 @@ const VERSION_MAX: u64 = 63;
 const NAME_LEN_MAX: usize = 100;
 const KNOWN: usize = 13;
 
+const _: () = assert!(VERSION_MAX < u64::BITS as u64);
+const _: () = assert!(KNOWN <= u32::BITS as usize);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ProtoKind {
     Link,
