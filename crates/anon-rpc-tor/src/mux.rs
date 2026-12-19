@@ -136,6 +136,7 @@ impl Cause {
 
 pub struct Mux {
     input: Vec<u8>,
+    consumed: usize,
     tunnels: BTreeMap<u32, Tunnel>,
     half_closed: BTreeMap<u32, u16>,
 }
@@ -150,6 +151,7 @@ impl Mux {
     pub fn new() -> Self {
         Self {
             input: Vec::new(),
+            consumed: 0,
             tunnels: BTreeMap::new(),
             half_closed: BTreeMap::new(),
         }
@@ -210,6 +212,9 @@ impl Mux {
     }
 
     pub fn receive(&mut self, bytes: &[u8]) -> Result<(), MuxError> {
+        assert!(self.consumed <= self.input.len());
+        self.input.drain(..self.consumed);
+        self.consumed = 0;
         if self.input.len() + bytes.len() > INPUT_MAX {
             return Err(MuxError::InputFull);
         }
@@ -218,14 +223,16 @@ impl Mux {
     }
 
     pub fn buffered(&self) -> usize {
-        self.input.len()
+        assert!(self.consumed <= self.input.len());
+        self.input.len() - self.consumed
     }
 
     pub fn next(&mut self, out: &mut Vec<u8>) -> Result<Option<Note>, MuxError> {
-        // Bound: each turn removes one cell from `input`, which `INPUT_MAX` caps.
+        // Bound: each turn consumes one cell of `input`, which `INPUT_MAX` caps.
         loop {
             let input = core::mem::take(&mut self.input);
-            let decoded = cell::decode(&input, CIRC_ID_LEN);
+            let unread = input.get(self.consumed..).unwrap_or_default();
+            let decoded = cell::decode(unread, CIRC_ID_LEN);
             let (note, used) = match decoded {
                 Err(error) => {
                     self.input = input;
@@ -233,12 +240,17 @@ impl Mux {
                 }
                 Ok(None) => {
                     self.input = input;
+                    if self.consumed == self.input.len() {
+                        self.input.clear();
+                        self.consumed = 0;
+                    }
                     return Ok(None);
                 }
                 Ok(Some((raw, used))) => (self.on_cell(&raw, out), used),
             };
             self.input = input;
-            self.input.drain(..used);
+            self.consumed += used;
+            assert!(self.consumed <= self.input.len());
             if let Some(note) = note? {
                 return Ok(Some(note));
             }
