@@ -9,7 +9,7 @@ use crate::rng::Drbg;
 
 pub(crate) const RELAYS_MAX: usize = 65_536;
 pub(crate) const FAMILY_IDS_MAX: usize = 64;
-pub(crate) const PORT_RANGES_MAX: usize = 1_024;
+pub(crate) const PORT_RANGES_MAX: usize = crate::dir::PORT_RANGES_MAX;
 pub(crate) const PICK_MAX: usize = 256;
 
 const _: () = assert!(RELAYS_MAX == crate::dir::RELAYS_MAX);

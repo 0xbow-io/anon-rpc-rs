@@ -8,10 +8,33 @@ use crate::path::relay::RelayIds;
 
 pub(crate) const GUARD_HEADER: &str = "anon-rpc-tor-guards 1";
 pub(crate) const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
-pub(crate) const STATE_BYTES_MAX: usize = 65_536;
+pub(crate) const STATE_BYTES_MAX: usize = 131_072;
 const GUARD_LINES_MAX: usize = 2 * SAMPLE_MAX as usize;
 const FIELDS_MAX: usize = 8;
 const U32_DIGITS_MAX: usize = 10;
+const ED25519_HEX_LEN: usize = 64;
+const RSA_HEX_LEN: usize = 40;
+const IPV4_TEXT_LEN_MAX: usize = "255.255.255.255:65535".len();
+const IPV6_TEXT_LEN_MAX: usize = 32 + ":65535".len();
+const SAMPLED_LINE_BYTES_MAX: usize = "g".len()
+    + 1
+    + ED25519_HEX_LEN
+    + 1
+    + RSA_HEX_LEN
+    + 3 * (1 + DECIMAL_DIGITS_MAX)
+    + 1
+    + IPV4_TEXT_LEN_MAX
+    + 1
+    + IPV6_TEXT_LEN_MAX
+    + "\n".len();
+const CONFIRMED_LINE_BYTES_MAX: usize =
+    "c".len() + 1 + ED25519_HEX_LEN + 1 + RSA_HEX_LEN + "\n".len();
+const _: () = assert!(
+    GUARD_HEADER.len()
+        + "\n".len()
+        + SAMPLE_MAX as usize * (SAMPLED_LINE_BYTES_MAX + CONFIRMED_LINE_BYTES_MAX)
+        <= STATE_BYTES_MAX
+);
 const CBT_LINE_BYTES_MAX: usize = "t ".len() + U32_DIGITS_MAX + "\n".len();
 
 const _: () = assert!(
@@ -115,6 +138,7 @@ pub fn encode_guards(set: &GuardSet) -> String {
         write_ids(&mut out, ids);
         out.push('\n');
     }
+    assert!(out.len() <= STATE_BYTES_MAX);
     out
 }
 
