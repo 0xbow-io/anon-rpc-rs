@@ -1,7 +1,7 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 
-use super::circ::{CircId, Launch, Purpose, circuit_params, last_hop_message, EMPTY_EXTENSIONS};
+use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params, last_hop_message};
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, Output, RequestId, StreamId, Target, Transport};
 use crate::congestion::bucket::Admission;
@@ -254,8 +254,8 @@ impl<T: Transport> Client<T> {
         let (path, request) = chosen;
         let params_pairs = net.param_pairs();
         let exit_spec = net.hop(path[2], None).ok_or(Kind::NoPath)?;
-        let negotiate = exit_spec.flow_control
-            && matches!(exit_spec.kind, super::netdir::HopKind::Ntor3(_));
+        let negotiate =
+            exit_spec.flow_control && matches!(exit_spec.kind, super::netdir::HopKind::Ntor3(_));
         let params = circuit_params(&params_pairs, negotiate);
         let message = last_hop_message(&params, negotiate);
         let mut hops = Vec::new();
@@ -284,12 +284,24 @@ impl<T: Transport> Client<T> {
             return self.streams.pending.push_back(pending);
         };
         if self.streams.map.len() >= STREAMS_MAX {
-            return self.fail(Some(pending.request), Kind::TransientFailure, "too many streams");
+            return self.fail(
+                Some(pending.request),
+                Kind::TransientFailure,
+                "too many streams",
+            );
         }
         let Some(stream_id) = self.open_stream_id(circ, StreamKind::Data, hop) else {
-            return self.fail(Some(pending.request), Kind::TransientFailure, "no stream id");
+            return self.fail(
+                Some(pending.request),
+                Kind::TransientFailure,
+                "no stream id",
+            );
         };
-        let begin = relay::begin(pending.target.host.as_bytes(), pending.target.port, BEGIN_FLAGS);
+        let begin = relay::begin(
+            pending.target.host.as_bytes(),
+            pending.target.port,
+            BEGIN_FLAGS,
+        );
         if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Begin, stream_id, &begin) {
             return self.close_circuit(circ, kind);
         }
@@ -316,7 +328,12 @@ impl<T: Transport> Client<T> {
         assert!(self.streams.map.len() <= STREAMS_MAX);
     }
 
-    pub(crate) fn open_stream_id(&mut self, circ: CircId, kind: StreamKind, hop: usize) -> Option<u16> {
+    pub(crate) fn open_stream_id(
+        &mut self,
+        circ: CircId,
+        kind: StreamKind,
+        hop: usize,
+    ) -> Option<u16> {
         let circ = self.circs.get(circ)?;
         let (conn, wire) = (circ.conn, circ.wire()?);
         let (mux, _) = self.chans.get_mut(conn)?.conn()?.split()?;
@@ -329,7 +346,8 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn read_stream(&mut self, circ: CircId, stream_id: u16, out: &mut Vec<u8>) {
-        let Some((conn, wire)) = self.circs.get(circ).and_then(|c| Some((c.conn, c.wire()?))) else {
+        let Some((conn, wire)) = self.circs.get(circ).and_then(|c| Some((c.conn, c.wire()?)))
+        else {
             return;
         };
         if let Some(streams) = self.tunnel_streams(conn, wire) {
@@ -338,7 +356,8 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn forget_stream(&mut self, circ: CircId, stream_id: u16) -> bool {
-        let Some((conn, wire)) = self.circs.get(circ).and_then(|c| Some((c.conn, c.wire()?))) else {
+        let Some((conn, wire)) = self.circs.get(circ).and_then(|c| Some((c.conn, c.wire()?)))
+        else {
             return false;
         };
         self.tunnel_streams(conn, wire)
@@ -356,9 +375,10 @@ impl<T: Transport> Client<T> {
             return;
         };
         let now_us = self.now_us();
-        let flow = self.circs.get(circ).and_then(|circ| {
-            Some(StreamFlow::new(circ.cc.as_ref()?, &circ.params, now_us))
-        });
+        let flow = self
+            .circs
+            .get(circ)
+            .and_then(|circ| Some(StreamFlow::new(circ.cc.as_ref()?, &circ.params, now_us)));
         let Some(stream) = self.streams.map.get_mut(&id) else {
             return;
         };
@@ -371,7 +391,10 @@ impl<T: Transport> Client<T> {
         stream.phase = StreamPhase::Open(open);
         let open_ms = self.now.mono_ms.saturating_sub(requested_ms);
         self.span_elapsed(Component::Stream, "open", open_ms, "");
-        self.emit(Output::Opened { request, stream: id });
+        self.emit(Output::Opened {
+            request,
+            stream: id,
+        });
         self.pump_stream(id);
     }
 
@@ -395,11 +418,18 @@ impl<T: Transport> Client<T> {
         };
         let mut bytes = Vec::new();
         self.read_stream(circ, stream_id, &mut bytes);
-        let sendme = match self.streams.map.get_mut(&id).map(|stream| &mut stream.phase) {
+        let sendme = match self
+            .streams
+            .map
+            .get_mut(&id)
+            .map(|stream| &mut stream.phase)
+        {
             Some(StreamPhase::Open(open)) => open.flow.data_received(),
             _ => false,
         };
-        if sendme && let Err(kind) = self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[]) {
+        if sendme
+            && let Err(kind) = self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[])
+        {
             return self.close_circuit(circ, kind);
         }
         if !bytes.is_empty() {
@@ -425,11 +455,19 @@ impl<T: Transport> Client<T> {
             return;
         };
         self.forget_stream(circ, stream_id);
-        let phase = self.streams.map.get_mut(&id).map(|stream| core::mem::replace(&mut stream.phase, StreamPhase::Ended));
+        let phase = self
+            .streams
+            .map
+            .get_mut(&id)
+            .map(|stream| core::mem::replace(&mut stream.phase, StreamPhase::Ended));
         match phase {
             Some(StreamPhase::Connecting(connecting)) => {
                 self.streams.map.remove(&id);
-                self.fail(Some(connecting.pending.request), kind, "the exit refused the stream");
+                self.fail(
+                    Some(connecting.pending.request),
+                    kind,
+                    "the exit refused the stream",
+                );
             }
             Some(StreamPhase::Open(_)) => {
                 let kind = (reason != relay::END_REASON_DONE).then_some(kind);
@@ -453,7 +491,12 @@ impl<T: Transport> Client<T> {
             }
             return self.close_circuit(circ, Kind::TorProtocolViolation);
         };
-        let Some(StreamPhase::Open(open)) = self.streams.map.get_mut(&id).map(|stream| &mut stream.phase) else {
+        let Some(StreamPhase::Open(open)) = self
+            .streams
+            .map
+            .get_mut(&id)
+            .map(|stream| &mut stream.phase)
+        else {
             return self.close_circuit(circ, Kind::TorProtocolViolation);
         };
         let result = match command {
@@ -481,8 +524,17 @@ impl<T: Transport> Client<T> {
                     self.streams.pending.push_back(pending);
                 }
                 StreamPhase::Open(_) => {
-                    self.emit(Output::Ended { stream: id, kind: Some(kind) });
-                    self.streams.map.insert(id, AppStream { phase: StreamPhase::Ended, ..stream });
+                    self.emit(Output::Ended {
+                        stream: id,
+                        kind: Some(kind),
+                    });
+                    self.streams.map.insert(
+                        id,
+                        AppStream {
+                            phase: StreamPhase::Ended,
+                            ..stream
+                        },
+                    );
                 }
                 StreamPhase::Ended => {
                     self.streams.map.insert(id, stream);
@@ -504,7 +556,10 @@ impl<T: Transport> Client<T> {
         for (id, stream) in &self.streams.map {
             match &stream.phase {
                 StreamPhase::Connecting(connecting)
-                    if connecting.pending.deadline_ms.is_some_and(|at| at <= now_ms) =>
+                    if connecting
+                        .pending
+                        .deadline_ms
+                        .is_some_and(|at| at <= now_ms) =>
                 {
                     expired.push(*id);
                 }
@@ -521,7 +576,11 @@ impl<T: Transport> Client<T> {
             self.send_end(stream.circ, stream.hop, stream.stream_id);
             if let StreamPhase::Connecting(connecting) = stream.phase {
                 let kind = connecting.pending.worst.unwrap_or(Kind::TorNetworkTimeout);
-                self.fail(Some(connecting.pending.request), kind, "the exit did not answer");
+                self.fail(
+                    Some(connecting.pending.request),
+                    kind,
+                    "the exit did not answer",
+                );
             }
         }
         for id in due {
@@ -534,7 +593,10 @@ impl<T: Transport> Client<T> {
             return;
         };
         if !matches!(stream.phase, StreamPhase::Open(_)) || stream.shutdown {
-            return self.emit(Output::Ended { stream: id, kind: Some(Kind::BadApiUsage) });
+            return self.emit(Output::Ended {
+                stream: id,
+                kind: Some(Kind::BadApiUsage),
+            });
         }
         if stream.outbox.len() + bytes.len() > OUTBOX_LEN_MAX {
             return self.end_stream(id, Some(Kind::BadApiUsage));
@@ -561,7 +623,13 @@ impl<T: Transport> Client<T> {
 
     fn send_end(&mut self, circ: CircId, hop: usize, stream_id: u16) {
         if self.forget_stream(circ, stream_id)
-            && let Err(kind) = self.send_relay(circ, hop, RelayCommand::End, stream_id, &[relay::END_REASON_DONE])
+            && let Err(kind) = self.send_relay(
+                circ,
+                hop,
+                RelayCommand::End,
+                stream_id,
+                &[relay::END_REASON_DONE],
+            )
         {
             self.close_circuit(circ, kind);
         }
@@ -597,7 +665,10 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.get(&id) else {
             return;
         };
-        if stream.shutdown && stream.outbox.is_empty() && matches!(stream.phase, StreamPhase::Open(_)) {
+        if stream.shutdown
+            && stream.outbox.is_empty()
+            && matches!(stream.phase, StreamPhase::Open(_))
+        {
             self.end_stream(id, None);
         }
     }
@@ -631,7 +702,10 @@ impl<T: Transport> Client<T> {
             Admission::Blocked => return Ok(false),
         };
         open.retry_at_ms = None;
-        let take = usize::try_from(granted).unwrap_or(0).min(RELAY_DATA_MAX).min(stream.outbox.len());
+        let take = usize::try_from(granted)
+            .unwrap_or(0)
+            .min(RELAY_DATA_MAX)
+            .min(stream.outbox.len());
         if take == 0 {
             return Ok(false);
         }

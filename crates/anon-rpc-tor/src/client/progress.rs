@@ -20,9 +20,18 @@ pub(crate) enum ConnStatus {
 pub(crate) enum DirStatus {
     Idle,
     Consensus,
-    Certs { have: u16, want: u16 },
-    Microdescs { have: u32, want: u32 },
-    Usable { fresh_until_s: u64, valid_until_s: u64 },
+    Certs {
+        have: u16,
+        want: u16,
+    },
+    Microdescs {
+        have: u32,
+        want: u32,
+    },
+    Usable {
+        fresh_until_s: u64,
+        valid_until_s: u64,
+    },
 }
 
 fn conn_permille(status: ConnStatus) -> u64 {
@@ -106,7 +115,12 @@ pub(crate) fn percent(conn: ConnStatus, dir: DirStatus) -> u64 {
 }
 
 pub(crate) fn text(conn: ConnStatus, dir: DirStatus, skew: Skew) -> String {
-    let mut out = format!("{}%: {}; {}", percent(conn, dir), conn_text(conn), dir_text(dir));
+    let mut out = format!(
+        "{}%: {}; {}",
+        percent(conn, dir),
+        conn_text(conn),
+        dir_text(dir)
+    );
     if let Some(skew) = skew_text(skew) {
         out.push_str(&skew);
     }

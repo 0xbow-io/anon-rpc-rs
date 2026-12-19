@@ -5,10 +5,10 @@ use super::netdir::{HopKind, HopSpec};
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, Transport};
 use crate::circuit::HopKey;
+use crate::congestion::CongestionControl;
 use crate::congestion::negotiate;
 use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
 use crate::congestion::vegas::Signals;
-use crate::congestion::CongestionControl;
 use crate::kind::Kind;
 use crate::path::cbt::{Action, Timeouts};
 use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
@@ -385,11 +385,7 @@ impl<T: Transport> Client<T> {
             .and_then(crate::conn::Conn::split)
             .and_then(|(mux, out)| {
                 let tunnel = mux.tunnel(wire)?;
-                Some(
-                    tunnel
-                        .circuit
-                        .extend(&specifiers, key, &message, rng, out),
-                )
+                Some(tunnel.circuit.extend(&specifiers, key, &message, rng, out))
             });
         match result {
             Some(Ok(())) => {}
@@ -399,7 +395,10 @@ impl<T: Transport> Client<T> {
     }
 
     fn on_built(&mut self, id: CircId) {
-        let launched_ms = self.circs.get(id).map_or(self.now.mono_ms, |circ| circ.launched_ms);
+        let launched_ms = self
+            .circs
+            .get(id)
+            .map_or(self.now.mono_ms, |circ| circ.launched_ms);
         let built_ms = self.now.mono_ms.saturating_sub(launched_ms);
         self.span_elapsed(Component::Circuit, "built", built_ms, "");
         if let Some(request) = self.circs.get(id).and_then(|circ| circ.guard) {
@@ -478,7 +477,11 @@ impl<T: Transport> Client<T> {
             })
             .collect();
         for (id, hops_done, elapsed_ms) in expired {
-            if self.circs.get(id).is_some_and(|circ| circ.purpose == Purpose::Exit) {
+            if self
+                .circs
+                .get(id)
+                .is_some_and(|circ| circ.purpose == Purpose::Exit)
+            {
                 self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
             }
             self.close_circuit(id, Kind::TorNetworkTimeout);
@@ -550,7 +553,12 @@ impl<T: Transport> Client<T> {
         self.pump_streams(id);
     }
 
-    pub(crate) fn note_cell_received(&mut self, id: CircId, hop: usize, tag: &crate::crypt::SendmeTag) {
+    pub(crate) fn note_cell_received(
+        &mut self,
+        id: CircId,
+        hop: usize,
+        tag: &crate::crypt::SendmeTag,
+    ) {
         let Some(circ) = self.circs.get_mut(id) else {
             return;
         };

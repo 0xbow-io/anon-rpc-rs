@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, StorageError,
+    Client, Config, ConnId, Span, Fallback, Input, IsolationKey, Key, Output, RequestId, StorageError,
     StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
@@ -88,6 +88,8 @@ pub struct Observed {
     pub warm_bootstrapped: u32,
     pub sent: BTreeMap<u64, Vec<u8>>,
     pub connects: Vec<usize>,
+    pub spans: Vec<Span>,
+    pub cpu_ns: BTreeMap<&'static str, u128>,
 }
 
 pub struct Outcome {
@@ -262,11 +264,7 @@ fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth:
 
 pub fn config(world: &World) -> Config {
     Config {
-        authorities: world
-            .authorities
-            .iter()
-            .map(Authority::v3ident)
-            .collect(),
+        authorities: world.authorities.iter().map(Authority::v3ident).collect(),
         fallbacks: (0..FALLBACKS)
             .map(|index| {
                 let identity = &world.net.relays[index].identity;
@@ -322,6 +320,18 @@ impl Fs {
         }
         self.files.insert(key, bytes);
         Ok(())
+    }
+}
+
+fn input_name(input: &Input<'_>) -> &'static str {
+    match input {
+        Input::Tick { .. } => "tick",
+        Input::Connected { .. } | Input::ConnectFailed { .. } | Input::Closed { .. } => "connect",
+        Input::Received { .. } => "received",
+        Input::Loaded { .. } | Input::Stored { .. } => "storage",
+        Input::Bootstrap => "bootstrap",
+        Input::Open { .. } => "open",
+        Input::Write { .. } | Input::Shutdown { .. } | Input::Release { .. } => "write",
     }
 }
 
@@ -411,7 +421,10 @@ impl Driver {
     fn feed(&mut self, input: Input<'_>) {
         let line = format!("{input:?}");
         self.record("in", &line);
+        let kind = input_name(&input);
+        let started = std::time::Instant::now();
         self.client.handle(input);
+        *self.observed.cpu_ns.entry(kind).or_default() += started.elapsed().as_nanos();
         self.drain();
     }
 
@@ -456,7 +469,7 @@ impl Driver {
                 self.pending.push(Pending::Stored(key, result));
             }
             Output::Progress { text } => self.observed.progress.push(text),
-            Output::Span(_) => {}
+            Output::Span(span) => self.observed.spans.push(span),
             Output::Bootstrapped => self.observed.bootstrapped += 1,
             Output::Opened { request, stream } => self.on_opened(request, stream),
             Output::Data { stream, bytes } => {
@@ -586,7 +599,9 @@ impl Driver {
             }
             let delivered = self.deliver_pending();
             let exchanged = self.exchange();
-            let busy = delivered || exchanged || self.links.values().any(|link| !link.from_client.is_empty());
+            let busy = delivered
+                || exchanged
+                || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {
                 break;
             }

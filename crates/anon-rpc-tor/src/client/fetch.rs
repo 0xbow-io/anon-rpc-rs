@@ -11,7 +11,7 @@ use crate::congestion::flow::StreamFlow;
 use crate::dirclient::{self, Encoding};
 use crate::kind::Kind;
 use crate::path::relay::RelayIds;
-use crate::relay::{RelayCommand, RELAY_DATA_MAX};
+use crate::relay::{RELAY_DATA_MAX, RelayCommand};
 use crate::stream::Kind as StreamKind;
 
 pub(crate) const FETCHES_MAX: usize = 32;
@@ -172,7 +172,10 @@ fn md_path(digests: &[[u8; 32]]) -> String {
         if index > 0 {
             path.push('-');
         }
-        path.push_str(&ct_base64::encode(digest, ct_base64::Alphabet::StandardUnpadded));
+        path.push_str(&ct_base64::encode(
+            digest,
+            ct_base64::Alphabet::StandardUnpadded,
+        ));
     }
     path
 }
@@ -181,7 +184,9 @@ fn hex(bytes: &[u8], out: &mut String) {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     for byte in bytes {
         for nibble in [byte >> 4, byte & 0x0f] {
-            out.push(char::from(DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0')));
+            out.push(char::from(
+                DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0'),
+            ));
         }
     }
 }
@@ -318,7 +323,11 @@ impl<T: Transport> Client<T> {
             .map
             .iter()
             .filter(|(_, fetch)| matches!(fetch.phase, FetchPhase::AwaitCircuit(_)))
-            .filter(|(_, fetch)| self.circs.get(fetch.circ).is_some_and(super::circ::Circ::is_built))
+            .filter(|(_, fetch)| {
+                self.circs
+                    .get(fetch.circ)
+                    .is_some_and(super::circ::Circ::is_built)
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in ready {
@@ -394,7 +403,8 @@ impl<T: Transport> Client<T> {
         }
         fetch.body.extend_from_slice(&bytes);
         let sendme = fetch.flow.as_mut().is_some_and(StreamFlow::data_received);
-        if sendme && let Err(kind) = self.send_relay(circ, 0, RelayCommand::Sendme, stream_id, &[]) {
+        if sendme && let Err(kind) = self.send_relay(circ, 0, RelayCommand::Sendme, stream_id, &[])
+        {
             self.fetch_failed(id, FetchError::Circuit(kind));
         }
         true
@@ -465,5 +475,4 @@ impl<T: Transport> Client<T> {
             self.fetch_failed(id, FetchError::Timeout);
         }
     }
-
 }

@@ -19,6 +19,7 @@ use crate::path::guard::Now;
 use crate::path::manager::GuardMgr;
 use crate::rng::{Drbg, SEED_LEN};
 
+pub use boot::process_directory;
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use transport::{LinkTransport, Transport};
 
@@ -85,38 +86,88 @@ pub struct Target {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input<'a> {
-    Tick { now: Now },
-    Connected { conn: ConnId },
-    ConnectFailed { conn: ConnId },
-    Received { conn: ConnId, bytes: &'a [u8] },
-    Closed { conn: ConnId },
-    Loaded { key: Key, result: Result<&'a [u8], StorageError> },
-    Stored { key: Key, result: Result<(), StorageError> },
+    Tick {
+        now: Now,
+    },
+    Connected {
+        conn: ConnId,
+    },
+    ConnectFailed {
+        conn: ConnId,
+    },
+    Received {
+        conn: ConnId,
+        bytes: &'a [u8],
+    },
+    Closed {
+        conn: ConnId,
+    },
+    Loaded {
+        key: Key,
+        result: Result<&'a [u8], StorageError>,
+    },
+    Stored {
+        key: Key,
+        result: Result<(), StorageError>,
+    },
     Bootstrap,
     Open {
         request: RequestId,
         isolation: IsolationKey,
         target: &'a Target,
     },
-    Write { stream: StreamId, bytes: &'a [u8] },
-    Shutdown { stream: StreamId },
-    Release { stream: StreamId },
+    Write {
+        stream: StreamId,
+        bytes: &'a [u8],
+    },
+    Shutdown {
+        stream: StreamId,
+    },
+    Release {
+        stream: StreamId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Output {
-    Connect { conn: ConnId, address: SocketAddr },
-    Send { conn: ConnId, bytes: Vec<u8> },
-    Close { conn: ConnId },
-    WakeAt { now_ms: u64 },
-    Load { key: Key },
-    Store { key: Key, bytes: Vec<u8> },
-    Progress { text: String },
+    Connect {
+        conn: ConnId,
+        address: SocketAddr,
+    },
+    Send {
+        conn: ConnId,
+        bytes: Vec<u8>,
+    },
+    Close {
+        conn: ConnId,
+    },
+    WakeAt {
+        now_ms: u64,
+    },
+    Load {
+        key: Key,
+    },
+    Store {
+        key: Key,
+        bytes: Vec<u8>,
+    },
+    Progress {
+        text: String,
+    },
     Span(Span),
     Bootstrapped,
-    Opened { request: RequestId, stream: StreamId },
-    Data { stream: StreamId, bytes: Vec<u8> },
-    Ended { stream: StreamId, kind: Option<Kind> },
+    Opened {
+        request: RequestId,
+        stream: StreamId,
+    },
+    Data {
+        stream: StreamId,
+        bytes: Vec<u8>,
+    },
+    Ended {
+        stream: StreamId,
+        kind: Option<Kind>,
+    },
     Failed {
         request: Option<RequestId>,
         kind: Kind,

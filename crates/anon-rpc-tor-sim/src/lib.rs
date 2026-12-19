@@ -1,7 +1,7 @@
 #[cfg(feature = "arti")]
 pub mod arti;
-pub mod compress;
 pub mod client;
+pub mod compress;
 pub mod dirauth;
 pub mod identity;
 pub mod keys;

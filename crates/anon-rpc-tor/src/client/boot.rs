@@ -110,13 +110,19 @@ fn elapsed(started_ms: u64, now_ms: u64) -> u64 {
 
 impl Idle {
     fn load(self, now_ms: u64) -> (Loading, u64) {
-        (Loading { started_ms: now_ms }, elapsed(self.started_ms, now_ms))
+        (
+            Loading { started_ms: now_ms },
+            elapsed(self.started_ms, now_ms),
+        )
     }
 }
 
 impl Blocked {
     fn load(self, now_ms: u64) -> (Loading, u64) {
-        (Loading { started_ms: now_ms }, elapsed(self.started_ms, now_ms))
+        (
+            Loading { started_ms: now_ms },
+            elapsed(self.started_ms, now_ms),
+        )
     }
 }
 
@@ -136,7 +142,12 @@ impl FetchConsensus {
         (next, elapsed(self.started_ms, now_ms))
     }
 
-    fn accepted(self, want: u32, queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>, now_ms: u64) -> (FetchMicrodescs, u64) {
+    fn accepted(
+        self,
+        want: u32,
+        queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>,
+        now_ms: u64,
+    ) -> (FetchMicrodescs, u64) {
         let next = FetchMicrodescs {
             started_ms: now_ms,
             want,
@@ -153,7 +164,12 @@ impl FetchCerts {
         (next, elapsed(self.started_ms, now_ms))
     }
 
-    fn accepted(self, want: u32, queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>, now_ms: u64) -> (FetchMicrodescs, u64) {
+    fn accepted(
+        self,
+        want: u32,
+        queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>,
+        now_ms: u64,
+    ) -> (FetchMicrodescs, u64) {
         FetchConsensus {
             started_ms: self.started_ms,
         }
@@ -163,7 +179,10 @@ impl FetchCerts {
 
 impl FetchMicrodescs {
     fn ready(self, now_ms: u64) -> (Ready, u64) {
-        (Ready { started_ms: now_ms }, elapsed(self.started_ms, now_ms))
+        (
+            Ready { started_ms: now_ms },
+            elapsed(self.started_ms, now_ms),
+        )
     }
 }
 
@@ -233,10 +252,13 @@ impl Boot {
                     .map_or(0, |net| u32::try_from(net.md_count()).unwrap_or(u32::MAX)),
                 want: mds.want,
             },
-            Phase::Ready(_) => self.net.as_ref().map_or(DirStatus::Idle, |net| DirStatus::Usable {
-                fresh_until_s: net.fresh_until_s,
-                valid_until_s: net.valid_until_s,
-            }),
+            Phase::Ready(_) => self
+                .net
+                .as_ref()
+                .map_or(DirStatus::Idle, |net| DirStatus::Usable {
+                    fresh_until_s: net.fresh_until_s,
+                    valid_until_s: net.valid_until_s,
+                }),
         }
     }
 }
@@ -258,12 +280,67 @@ fn missing_protocols(required: &Protocols<'_>) -> bool {
         })
 }
 
-fn verified_certs<'a>(text: &'a str, authorities: &[[u8; 20]], now_s: u64) -> Vec<VerifiedAuthCert<'a>> {
+fn verified_certs<'a>(
+    text: &'a str,
+    authorities: &[[u8; 20]],
+    now_s: u64,
+) -> Vec<VerifiedAuthCert<'a>> {
     dir::authcerts(text)
         .filter_map(|document| document.parsed.ok())
         .filter_map(|cert: AuthCert<'_>| cert.verify_by(now_s, authorities).ok())
         .take(CERTS_MAX)
         .collect()
+}
+
+fn judge(
+    text: &str,
+    certs_text: &str,
+    authorities: &[[u8; 20]],
+    now_s: u64,
+    skew: Skew,
+) -> Verdict {
+    let Ok(consensus) = Consensus::parse(text) else {
+        return Verdict::Rejected(Kind::TorDirectoryError);
+    };
+    let certs = verified_certs(certs_text, authorities, now_s);
+    match consensus.verify_signatures_by(&certs, authorities) {
+        Ok(()) => {}
+        Err(_) if sim_canary!("client-skip-signatures") => {}
+        Err(VerifyError::InsufficientSignatures { .. }) => {
+            let missing: Vec<([u8; 20], [u8; 20])> = consensus
+                .signatures
+                .iter()
+                .filter(|signature| authorities.contains(&signature.identity))
+                .filter(|signature| {
+                    !certs.iter().any(|cert| {
+                        cert.identity() == signature.identity
+                            && cert.signing_key_digest() == signature.signing_key_digest
+                    })
+                })
+                .map(|signature| (signature.identity, signature.signing_key_digest))
+                .take(CERTS_MAX)
+                .collect();
+            if missing.is_empty() {
+                return Verdict::Rejected(Kind::TorDirectoryError);
+            }
+            return Verdict::NeedCerts(missing);
+        }
+        Err(_) => return Verdict::Rejected(Kind::TorDirectoryError),
+    }
+    if consensus.check_lifetime(now_s).is_err() && !sim_canary!("client-skip-lifetime") {
+        let skewed = skew.magnitude_ms() > SKEW_NOTEWORTHY_MS;
+        return Verdict::Rejected(if skewed {
+            Kind::ClockSkew
+        } else {
+            Kind::TorDirectoryError
+        });
+    }
+    if missing_protocols(&consensus.required_client_protocols())
+        && !sim_canary!("client-ignore-protocols")
+    {
+        return Verdict::Rejected(Kind::SoftwareDeprecated);
+    }
+    Verdict::Accepted(NetDir::new(&consensus))
 }
 
 enum Verdict {
@@ -364,7 +441,9 @@ impl<T: Transport> Client<T> {
             .iter()
             .filter(|fallback| !tried.contains(&fallback.rsa_id))
             .collect();
-        let count = u64::try_from(candidates.len()).ok().filter(|count| *count > 0)?;
+        let count = u64::try_from(candidates.len())
+            .ok()
+            .filter(|count| *count > 0)?;
         let index = usize::try_from(self.rng.below(count)).ok()?;
         let fallback = candidates.get(index)?;
         Some(Source {
@@ -389,7 +468,12 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    pub(crate) fn fetch_done(&mut self, doc: Doc, source: Source, result: Result<Vec<u8>, FetchError>) {
+    pub(crate) fn fetch_done(
+        &mut self,
+        doc: Doc,
+        source: Source,
+        result: Result<Vec<u8>, FetchError>,
+    ) {
         if matches!(self.boot.phase, Phase::Blocked(_)) {
             return;
         }
@@ -421,51 +505,15 @@ impl<T: Transport> Client<T> {
     }
 
     fn judge_consensus(&self, text: &str) -> Verdict {
-        let Ok(consensus) = Consensus::parse(text) else {
-            return Verdict::Rejected(Kind::TorDirectoryError);
-        };
-        if consensus.check_lifetime(self.now.wall_s).is_err()
-            && !sim_canary!("client-skip-lifetime")
-        {
-            let skewed = self.boot.skew.magnitude_ms() > SKEW_NOTEWORTHY_MS;
-            return Verdict::Rejected(if skewed {
-                Kind::ClockSkew
-            } else {
-                Kind::TorDirectoryError
-            });
-        }
-        let authorities = &self.config.authorities;
-        let certs = verified_certs(&self.boot.certs_text, authorities, self.now.wall_s);
-        match consensus.verify_signatures_by(&certs, authorities) {
-            Ok(()) => {}
-            Err(_) if sim_canary!("client-skip-signatures") => {}
-            Err(VerifyError::InsufficientSignatures { .. }) => {
-                let missing: Vec<([u8; 20], [u8; 20])> = consensus
-                    .signatures
-                    .iter()
-                    .filter(|signature| authorities.contains(&signature.identity))
-                    .filter(|signature| {
-                        !certs.iter().any(|cert| {
-                            cert.identity() == signature.identity
-                                && cert.signing_key_digest() == signature.signing_key_digest
-                        })
-                    })
-                    .map(|signature| (signature.identity, signature.signing_key_digest))
-                    .take(CERTS_MAX)
-                    .collect();
-                if missing.is_empty() {
-                    return Verdict::Rejected(Kind::TorDirectoryError);
-                }
-                return Verdict::NeedCerts(missing);
-            }
-            Err(_) => return Verdict::Rejected(Kind::TorDirectoryError),
-        }
-        if missing_protocols(&consensus.required_client_protocols())
-            && !sim_canary!("client-ignore-protocols")
-        {
-            return Verdict::Rejected(Kind::SoftwareDeprecated);
-        }
-        Verdict::Accepted(NetDir::new(&consensus))
+        let now_s = self.now.wall_s;
+        let skew = self.boot.skew;
+        judge(
+            text,
+            &self.boot.certs_text,
+            &self.config.authorities,
+            now_s,
+            skew,
+        )
     }
 
     fn on_consensus(&mut self, text: String, source: Source) {
@@ -595,11 +643,16 @@ impl<T: Transport> Client<T> {
     fn on_microdescs(&mut self, text: &str, digests: &[[u8; MD_DIGEST_LEN]], source: Source) {
         let found = parse_mds(text, Some(digests));
         if found.is_empty() {
-            return self.fetch_retry(Doc::Microdescs(digests.to_vec()), source, Kind::TorDirectoryError);
+            return self.fetch_retry(
+                Doc::Microdescs(digests.to_vec()),
+                source,
+                Kind::TorDirectoryError,
+            );
         }
         let mut added = String::new();
         for document in dir::microdescs(text) {
-            if document.parsed.is_ok() && found.contains_key(&dir::microdesc_digest(document.text)) {
+            if document.parsed.is_ok() && found.contains_key(&dir::microdesc_digest(document.text))
+            {
                 added.push_str(document.text);
             }
         }
@@ -706,13 +759,32 @@ impl<T: Transport> Client<T> {
     }
 }
 
+pub fn process_directory(
+    authorities: &[[u8; 20]],
+    consensus: &str,
+    certs: &str,
+    microdescs: &str,
+    now_s: u64,
+) -> Result<usize, Kind> {
+    let mut net = match judge(consensus, certs, authorities, now_s, Skew::None) {
+        Verdict::Accepted(net) => net,
+        Verdict::NeedCerts(_) => return Err(Kind::TorDirectoryError),
+        Verdict::Rejected(kind) => return Err(kind),
+    };
+    net.add_microdescs(&parse_mds(microdescs, None));
+    let usable = net.md_count();
+    net.with_directory(|_| ())
+        .map_err(|_| Kind::TorDirectoryError)?;
+    Ok(usable)
+}
+
 fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
     dir::authcerts(text)
         .find(|document| {
-            document
-                .parsed
-                .as_ref()
-                .is_ok_and(|parsed| parsed.fingerprint == cert.identity() && parsed.signing_key_digest() == cert.signing_key_digest())
+            document.parsed.as_ref().is_ok_and(|parsed| {
+                parsed.fingerprint == cert.identity()
+                    && parsed.signing_key_digest() == cert.signing_key_digest()
+            })
         })
         .map_or("", |document| document.text)
 }

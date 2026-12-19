@@ -110,7 +110,11 @@ impl Authority {
         let mut body = String::from("dir-key-certificate-version 3\n");
         let _ = writeln!(body, "fingerprint {}", upper_hex(&self.v3ident()));
         let _ = writeln!(body, "dir-key-published {}", utc(published_s));
-        let _ = writeln!(body, "dir-key-expires {}", utc(published_s + CERT_LIFETIME_S));
+        let _ = writeln!(
+            body,
+            "dir-key-expires {}",
+            utc(published_s + CERT_LIFETIME_S)
+        );
         body.push_str("dir-identity-key\n");
         body.push_str(&pem("RSA PUBLIC KEY", &self.identity.public_der));
         body.push_str("dir-signing-key\n");
@@ -232,7 +236,10 @@ pub fn consensus(
             upper_hex(&authority.v3ident()),
             upper_hex(&authority.signing.rsa_id())
         );
-        out.push_str(&pem("SIGNATURE", &authority.signing.sign_unprefixed(&digest)));
+        out.push_str(&pem(
+            "SIGNATURE",
+            &authority.signing.sign_unprefixed(&digest),
+        ));
     }
     out
 }

@@ -473,11 +473,14 @@ impl Network {
     }
 
     fn log_begin(&mut self, link: &Link, at: usize, data: &[u8]) {
-        let end = data.iter().position(|&byte| byte == 0).unwrap_or(data.len());
+        let end = data
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(data.len());
         let host = String::from_utf8_lossy(&data[..end]).into_owned();
-        let flags = data
-            .get(end + 1..end + 5)
-            .map_or(0, |bytes| u32::from_be_bytes(bytes.try_into().expect("four bytes")));
+        let flags = data.get(end + 1..end + 5).map_or(0, |bytes| {
+            u32::from_be_bytes(bytes.try_into().expect("four bytes"))
+        });
         let first = self.first_hop(at);
         let circ_id = self.hop(first).circ_id;
         let exit = self.hop(at).relay;
@@ -494,7 +497,10 @@ impl Network {
             return;
         };
         buffer.extend_from_slice(data);
-        assert!(buffer.len() <= REQUEST_LEN_MAX, "an oversized directory request");
+        assert!(
+            buffer.len() <= REQUEST_LEN_MAX,
+            "an oversized directory request"
+        );
         let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") else {
             return;
         };

@@ -49,7 +49,10 @@ fn exercised(outcome: &Outcome) -> bool {
 fn check_boot_failure(outcome: &Outcome, kind: Kind) -> Result<(), String> {
     let observed = &outcome.observed;
     if observed.boot_failure != Some(kind) {
-        return Err(format!("bootstrap ended {:?}, not {kind:?}", observed.boot_failure));
+        return Err(format!(
+            "bootstrap ended {:?}, not {kind:?}",
+            observed.boot_failure
+        ));
     }
     if observed.bootstrapped != 0 {
         return Err(String::from("bootstrapped although it failed"));
@@ -73,7 +76,11 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
     if observed.bootstrapped != 1 {
         return Err(format!("bootstrapped {} times", observed.bootstrapped));
     }
-    if !observed.progress.last().is_some_and(|text| text.starts_with("100%")) {
+    if !observed
+        .progress
+        .last()
+        .is_some_and(|text| text.starts_with("100%"))
+    {
         return Err(format!("progress ended at {:?}", observed.progress.last()));
     }
     for (request, sent) in &observed.sent {
@@ -92,7 +99,13 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
 fn check_isolation(outcome: &Outcome) -> Result<(), String> {
     let mut keys: BTreeMap<(usize, u32), &str> = BTreeMap::new();
     for event in &outcome.observed.events {
-        let Event::Begin { circuit, host, flags, .. } = event else {
+        let Event::Begin {
+            circuit,
+            host,
+            flags,
+            ..
+        } = event
+        else {
             continue;
         };
         if *flags != 1 {
@@ -122,7 +135,9 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
             matches!(event, Event::Negotiated { relay, congestion_control: true } if *relay == exit)
         });
         if negotiated != outcome.plan.congestion_control {
-            return Err(format!("exit {exit} negotiated congestion control {negotiated}"));
+            return Err(format!(
+                "exit {exit} negotiated congestion control {negotiated}"
+            ));
         }
     }
     Ok(())
@@ -136,11 +151,14 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
     if outcome.observed.warm_bootstrapped != 1 {
         return Err(String::from("the warm start did not bootstrap"));
     }
-    let refetched = outcome.observed.warm_events.iter().any(|event| {
-        matches!(event, Event::DirRequest { path, .. } if path.contains("consensus"))
-    });
+    let refetched =
+        outcome.observed.warm_events.iter().any(
+            |event| matches!(event, Event::DirRequest { path, .. } if path.contains("consensus")),
+        );
     if refetched {
-        return Err(String::from("the warm start fetched a consensus it had stored"));
+        return Err(String::from(
+            "the warm start fetched a consensus it had stored",
+        ));
     }
     Ok(())
 }

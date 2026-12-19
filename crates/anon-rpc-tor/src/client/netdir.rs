@@ -197,7 +197,10 @@ impl NetDir {
     }
 
     pub(crate) fn md_count(&self) -> usize {
-        self.relays.iter().filter(|relay| relay.md.is_some()).count()
+        self.relays
+            .iter()
+            .filter(|relay| relay.md.is_some())
+            .count()
     }
 
     pub(crate) fn param_pairs(&self) -> Vec<(&str, i32)> {

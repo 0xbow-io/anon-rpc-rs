@@ -40,7 +40,9 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
             bytes[0] ^= 1;
         }
     });
-    mutated("boot-kind", &|copy| copy.observed.boot_failure = Some(Kind::Internal));
+    mutated("boot-kind", &|copy| {
+        copy.observed.boot_failure = Some(Kind::Internal);
+    });
     mutated("isolation", &|copy| {
         let circuit = (0, 1);
         for host in ["iso1-x.sim", "iso2-x.sim"] {
@@ -60,7 +62,9 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
             flags: 0,
         });
     });
-    mutated("bootstrapped-twice", &|copy| copy.observed.bootstrapped += 1);
+    mutated("bootstrapped-twice", &|copy| {
+        copy.observed.bootstrapped += 1;
+    });
     missed
 }
 
@@ -72,7 +76,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
         };
         let again = client::run(seed);
-        assert_eq!(Verdict::Pass(digest), verdict(&again), "seed {seed} replayed differently");
+        assert_eq!(
+            Verdict::Pass(digest),
+            verdict(&again),
+            "seed {seed} replayed differently"
+        );
         if !first.plan.opens.is_empty() && expect(first.plan.fault) == Expect::Bootstraps {
             let missed = comparator_rejects(&first);
             assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
@@ -88,11 +96,19 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             None => uncaught.push(name),
         }
     }
-    assert!(uncaught.is_empty(), "no committed seed catches {uncaught:?}");
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
 }
 
 fn shrink(seed: u64, mut plan: Plan) -> Plan {
-    let still_fails = |plan: &Plan| matches!(verdict(&client::run_plan(seed, plan.clone())), Verdict::Fail(_));
+    let still_fails = |plan: &Plan| {
+        matches!(
+            verdict(&client::run_plan(seed, plan.clone())),
+            Verdict::Fail(_)
+        )
+    };
     let mut candidates: Vec<Plan> = Vec::new();
     // Bound: each pass keeps one smaller plan or stops, and plans are finite.
     loop {
@@ -103,11 +119,21 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
             candidates.push(smaller);
         }
         if plan.warm {
-            candidates.push(Plan { warm: false, ..plan.clone() });
+            candidates.push(Plan {
+                warm: false,
+                ..plan.clone()
+            });
         }
-        if plan.encodings.iter().any(|encoding| *encoding != Encoding::Identity) {
+        if plan
+            .encodings
+            .iter()
+            .any(|encoding| *encoding != Encoding::Identity)
+        {
             let encodings = vec![Encoding::Identity; plan.encodings.len()];
-            candidates.push(Plan { encodings, ..plan.clone() });
+            candidates.push(Plan {
+                encodings,
+                ..plan.clone()
+            });
         }
         for (index, open) in plan.opens.iter().enumerate() {
             if open.payload_len > 1 {
@@ -163,7 +189,10 @@ fn find_client_seeds() {
         let caught = (0..count).find(|&seed| fails(seed));
         arm(None);
         let seed = caught.unwrap_or_else(|| panic!("no seed under {count} catches {name}"));
-        assert!(matches!(verdict(&client::run(seed)), Verdict::Pass(_)), "seed {seed} fails unarmed");
+        assert!(
+            matches!(verdict(&client::run(seed)), Verdict::Pass(_)),
+            "seed {seed} fails unarmed"
+        );
         seeds.insert(seed);
     }
     let mut faults = std::collections::BTreeSet::new();
@@ -176,5 +205,44 @@ fn find_client_seeds() {
             seeds.insert(seed);
         }
     }
-    println!("const SEEDS: &[u64] = &{:?};", seeds.into_iter().collect::<Vec<_>>());
+    println!(
+        "const SEEDS: &[u64] = &{:?};",
+        seeds.into_iter().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+#[ignore = "a profile: SIM_COUNT fault-free seeds, time split by component"]
+fn client_profile() {
+    let count = env("SIM_COUNT", 64);
+    let mut sim_ms: std::collections::BTreeMap<String, (u64, u64)> = std::collections::BTreeMap::new();
+    let mut cpu_ns: std::collections::BTreeMap<&str, u128> = std::collections::BTreeMap::new();
+    let mut runs = 0u64;
+    for seed in 0..count {
+        let mut plan = client::plan(seed);
+        plan.fault = client::Fault::None;
+        plan.warm = false;
+        let outcome = client::run_plan(seed, plan);
+        if !matches!(verdict(&outcome), Verdict::Pass(_)) {
+            continue;
+        }
+        runs += 1;
+        let first_open = outcome.observed.spans.iter().find(|span| span.event == "open" && format!("{:?}", span.component) == "Stream");
+        for span in outcome.observed.spans.iter().filter(|span| span.elapsed_ms > 0).chain(first_open) {
+            let entry = sim_ms.entry(format!("{:?}/{}", span.component, span.event)).or_default();
+            entry.0 += span.elapsed_ms;
+            entry.1 += 1;
+        }
+        for (kind, ns) in &outcome.observed.cpu_ns {
+            *cpu_ns.entry(kind).or_default() += ns;
+        }
+    }
+    println!("{runs} fault-free runs; simulated time per span (mean ms, count):");
+    for (name, (total, n)) in &sim_ms {
+        println!("  {name:<32} {:>8} ms  x{n}", total / n);
+    }
+    println!("client CPU per run by input (mean us):");
+    for (kind, ns) in &cpu_ns {
+        println!("  {kind:<12} {:>10}", ns / u128::from(runs.max(1)) / 1_000);
+    }
 }

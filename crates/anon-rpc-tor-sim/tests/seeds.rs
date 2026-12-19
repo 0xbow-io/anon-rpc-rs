@@ -13,7 +13,10 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
         assert_eq!(first, again, "seed {seed} replayed differently");
     }
     let mut uncaught = Vec::new();
-    for canary in CANARIES.iter().filter(|canary| !canary.name.starts_with("client-")) {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = SEEDS.iter().find(|&&seed| world::judge(seed).is_err());
         arm(None);
@@ -44,7 +47,10 @@ fn hunt() {
 fn find_seeds() {
     let count: u64 = std::env::var("SIM_COUNT").map_or(512, |v| v.parse().expect("SIM_COUNT"));
     let mut seeds = std::collections::BTreeSet::new();
-    for canary in CANARIES.iter().filter(|canary| !canary.name.starts_with("client-")) {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = (0..count).find(|&seed| world::judge(seed).is_err());
         arm(None);
