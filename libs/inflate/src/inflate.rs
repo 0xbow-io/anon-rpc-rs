@@ -1,0 +1,847 @@
+use alloc::vec::Vec;
+
+use crate::adler32::adler32;
+use crate::crc32::crc32;
+use crate::huffman::{
+    Alphabet, CODE_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS, Decoded, Huffman,
+    LENGTH_BASE, LENGTH_EXTRA, entry_base, entry_extra, entry_symbol, entry_used, index,
+};
+use crate::output::{MATCH_MAX_BYTES, Output, copy_back};
+use crate::{Error, Status, Wrapper};
+
+const MORE_LITERALS: u32 = 2;
+const FAST_INPUT_BYTES: usize = 8;
+const FAST_HELD_BITS: u32 = 48;
+const CODE_LENGTH_CODES: usize = 19;
+const LITERALS_MAX: u16 = 286;
+const DISTANCES_MAX: u16 = 30;
+const LENGTHS_MAX: usize = 320;
+const FIXED_LITERALS: usize = 288;
+const FIXED_DISTANCES: usize = 32;
+const END_OF_BLOCK: u16 = 256;
+const ORDER: [u8; CODE_LENGTH_CODES] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
+const GZIP_MAGIC: u64 = 0x8b1f;
+const DEFLATE_METHOD: u16 = 8;
+const WINDOW_BITS_MAX: u64 = 7;
+const PRESET_DICTIONARY: u64 = 0x2000;
+const HEADER_CRC: u16 = 0x0200;
+const EXTRA: u16 = 0x0400;
+const NAME: u16 = 0x0800;
+const COMMENT: u16 = 0x1000;
+const RESERVED_FLAGS: u16 = 0xe000;
+const _: () = assert!(LITERALS_MAX as usize + DISTANCES_MAX as usize <= LENGTHS_MAX);
+const _: () = assert!(FIXED_LITERALS <= LENGTHS_MAX);
+const _: () = assert!(FAST_HELD_BITS >= 2 * (CODE_BITS_MAX + 13) - 8);
+const _: () = assert!(FAST_HELD_BITS <= u64::BITS - 8);
+const _: () = assert!(DISTANCE_SYMBOLS == DISTANCES_MAX as usize);
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Header,
+    DictionaryId,
+    Flags,
+    Time,
+    System,
+    ExtraLength,
+    Extra,
+    Name,
+    Comment,
+    HeaderCrc,
+    Block,
+    Stored,
+    Copy,
+    Table,
+    CodeLengthCodes,
+    CodeLengths,
+    Symbol,
+    Literal(u8),
+    LengthExtra(u8),
+    Distance,
+    DistanceExtra(u8),
+    Match,
+    Check,
+    Length,
+    Done,
+}
+
+enum Step {
+    Next(Mode),
+    Wait,
+}
+
+type Flow = Result<Step, Error>;
+
+#[derive(Clone, Copy)]
+enum Table {
+    Literals,
+    Distances,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Counts {
+    literals: u16,
+    distances: u16,
+    codes: u16,
+}
+
+pub struct Inflate {
+    wrapper: Wrapper,
+    mode: Mode,
+    hold: u64,
+    bits: u32,
+    flags: u16,
+    last: bool,
+    length: u32,
+    distance: u32,
+    check: u32,
+    produced: u64,
+    counts: Counts,
+    have: u16,
+    lengths: [u8; LENGTHS_MAX],
+    fixed: bool,
+    codes: Huffman,
+    literals: Huffman,
+    distances: Huffman,
+}
+
+impl Inflate {
+    pub fn new(wrapper: Wrapper) -> Self {
+        Inflate {
+            wrapper,
+            mode: Mode::Header,
+            hold: 0,
+            bits: 0,
+            flags: 0,
+            last: false,
+            length: 0,
+            distance: 0,
+            check: 0,
+            produced: 0,
+            counts: Counts::default(),
+            have: 0,
+            lengths: [0; LENGTHS_MAX],
+            fixed: false,
+            codes: Huffman::EMPTY,
+            literals: Huffman::EMPTY,
+            distances: Huffman::EMPTY,
+        }
+    }
+
+    pub fn produced_bytes(&self) -> u64 {
+        self.produced
+    }
+
+    pub fn inflate(
+        &mut self,
+        input: &mut &[u8],
+        out: &mut Vec<u8>,
+        room_bytes: usize,
+    ) -> Result<Status, Error> {
+        let start = out.len();
+        let held = u64::try_from(start).unwrap_or(u64::MAX);
+        assert!(
+            held >= self.produced,
+            "the output holds the stream's earlier bytes"
+        );
+        out.reserve_exact(room_bytes);
+        let mut output = Output {
+            bytes: out,
+            start,
+            at: start,
+            end: start + room_bytes,
+        };
+        let result = self.run(input, &mut output, start);
+        let written = output.at;
+        assert!(
+            written <= start + room_bytes,
+            "the output stays within its room"
+        );
+        out.truncate(written);
+        result
+    }
+
+    fn run(
+        &mut self,
+        input: &mut &[u8],
+        out: &mut Output<'_>,
+        mut summed: usize,
+    ) -> Result<Status, Error> {
+        // Bound: each pass takes input bits, writes output, or moves to a mode that does, and a
+        // pass that can do neither waits; the stream's end returns.
+        loop {
+            if let Mode::Check = self.mode {
+                self.sum(out.bytes.get(summed..out.at).unwrap_or_default());
+                summed = out.at;
+            }
+            match self.step(input, out)? {
+                Step::Next(Mode::Done) => {
+                    self.mode = Mode::Done;
+                    return Ok(Status::StreamEnd);
+                }
+                Step::Next(mode) => self.mode = mode,
+                Step::Wait => break,
+            }
+        }
+        self.sum(out.bytes.get(summed..out.at).unwrap_or_default());
+        Ok(Status::Pending)
+    }
+
+    fn sum(&mut self, bytes: &[u8]) {
+        self.check = match self.wrapper {
+            Wrapper::Zlib => adler32(self.check, bytes),
+            Wrapper::Gzip => crc32(self.check, bytes),
+        };
+    }
+
+    fn step(&mut self, input: &mut &[u8], out: &mut Output<'_>) -> Flow {
+        match self.mode {
+            Mode::Header => self.header(input),
+            Mode::DictionaryId => Ok(match self.take(input, 32) {
+                Some(_) => return Err(Error::Dictionary),
+                None => Step::Wait,
+            }),
+            Mode::Flags
+            | Mode::Time
+            | Mode::System
+            | Mode::ExtraLength
+            | Mode::Extra
+            | Mode::Name
+            | Mode::Comment
+            | Mode::HeaderCrc => self.gzip_header(input),
+            Mode::Block => self.block(input),
+            Mode::Stored => self.stored(input),
+            Mode::Copy => Ok(self.copy(input, out)),
+            Mode::Table | Mode::CodeLengthCodes => self.table(input),
+            Mode::CodeLengths => self.code_lengths(input),
+            Mode::Symbol if input.len() >= FAST_INPUT_BYTES && out.room() >= MATCH_MAX_BYTES => {
+                self.fast(input, out)
+            }
+            Mode::Symbol => self.symbol(input),
+            Mode::Literal(byte) => Ok(self.literal(byte, out)),
+            Mode::LengthExtra(extra) => Ok(self.extra(input, extra, Mode::Distance)),
+            Mode::Distance => self.distance(input),
+            Mode::DistanceExtra(extra) => Ok(self.extra(input, extra, Mode::Match)),
+            Mode::Match => self.copy_match(out),
+            Mode::Check | Mode::Length => self.trailer(input),
+            Mode::Done => Ok(Step::Next(Mode::Done)),
+        }
+    }
+
+    fn need(&mut self, input: &mut &[u8], count: u32) -> bool {
+        assert!(count <= 32 + 8, "a read holds at most 40 bits");
+        // Bound: each pass takes one input byte, up to the bits asked for.
+        while self.bits < count {
+            let Some((&byte, rest)) = input.split_first() else {
+                return false;
+            };
+            self.hold |= u64::from(byte) << self.bits;
+            self.bits += 8;
+            *input = rest;
+        }
+        true
+    }
+
+    fn peek(&self, count: u32) -> u32 {
+        u32::try_from(self.hold & ((1 << count) - 1)).unwrap_or(0)
+    }
+
+    fn drop_bits(&mut self, count: u32) {
+        assert!(count <= self.bits, "a drop takes held bits");
+        self.hold >>= count;
+        self.bits -= count;
+    }
+
+    fn take(&mut self, input: &mut &[u8], count: u32) -> Option<u32> {
+        if !self.need(input, count) {
+            return None;
+        }
+        let value = self.peek(count);
+        self.drop_bits(count);
+        Some(value)
+    }
+
+    fn header(&mut self, input: &mut &[u8]) -> Flow {
+        if !self.need(input, 16) {
+            return Ok(Step::Wait);
+        }
+        if self.wrapper == Wrapper::Gzip {
+            if self.hold != GZIP_MAGIC {
+                return Err(Error::HeaderCheck);
+            }
+            self.check = crc32(0, &[0x1f, 0x8b]);
+            self.drop_bits(16);
+            return Ok(Step::Next(Mode::Flags));
+        }
+        if !((self.peek(8) << 8) + self.peek(16) / 256).is_multiple_of(31) {
+            return Err(Error::HeaderCheck);
+        }
+        if u16::try_from(self.peek(4)).unwrap_or(0) != DEFLATE_METHOD {
+            return Err(Error::Method);
+        }
+        if (self.hold >> 4) & 0xf > WINDOW_BITS_MAX {
+            return Err(Error::WindowSize);
+        }
+        let dictionary = self.hold & PRESET_DICTIONARY != 0;
+        self.drop_bits(16);
+        self.check = 1;
+        Ok(Step::Next(if dictionary {
+            Mode::DictionaryId
+        } else {
+            Mode::Block
+        }))
+    }
+
+    fn header_bits(&mut self, input: &mut &[u8], count: u32) -> Option<u32> {
+        let value = self.take(input, count)?;
+        if self.flags & HEADER_CRC != 0 {
+            let bytes = value.to_le_bytes();
+            self.check = crc32(
+                self.check,
+                bytes.get(..index(count / 8)).unwrap_or_default(),
+            );
+        }
+        Some(value)
+    }
+
+    fn gzip_header(&mut self, input: &mut &[u8]) -> Flow {
+        let next = match self.mode {
+            Mode::Flags => return self.gzip_flags(input),
+            Mode::Time => self.header_bits(input, 32).map(|_| Mode::System),
+            Mode::System => self.header_bits(input, 16).map(|_| Mode::ExtraLength),
+            Mode::ExtraLength if self.flags & EXTRA != 0 => {
+                self.header_bits(input, 16).map(|length| {
+                    self.length = length;
+                    Mode::Extra
+                })
+            }
+            Mode::ExtraLength => Some(Mode::Extra),
+            Mode::Extra => self.extra_field(input),
+            Mode::Name => self.text_field(input, NAME, Mode::Comment),
+            Mode::Comment => self.text_field(input, COMMENT, Mode::HeaderCrc),
+            _ => return self.header_crc(input),
+        };
+        Ok(next.map_or(Step::Wait, Step::Next))
+    }
+
+    fn gzip_flags(&mut self, input: &mut &[u8]) -> Flow {
+        if !self.need(input, 16) {
+            return Ok(Step::Wait);
+        }
+        self.flags = u16::try_from(self.peek(16)).unwrap_or(0);
+        if self.flags & 0xff != DEFLATE_METHOD {
+            return Err(Error::Method);
+        }
+        if self.flags & RESERVED_FLAGS != 0 {
+            return Err(Error::HeaderFlags);
+        }
+        self.header_bits(input, 16);
+        Ok(Step::Next(Mode::Time))
+    }
+
+    fn extra_field(&mut self, input: &mut &[u8]) -> Option<Mode> {
+        if self.flags & EXTRA != 0 {
+            let taken = index(self.length).min(input.len());
+            let (field, rest) = input.split_at(taken);
+            if self.flags & HEADER_CRC != 0 {
+                self.check = crc32(self.check, field);
+            }
+            *input = rest;
+            self.length -= u32::try_from(taken).unwrap_or(0);
+            if self.length != 0 {
+                return None;
+            }
+        }
+        Some(Mode::Name)
+    }
+
+    fn text_field(&mut self, input: &mut &[u8], flag: u16, next: Mode) -> Option<Mode> {
+        if self.flags & flag == 0 {
+            return Some(next);
+        }
+        let end = input.iter().position(|&byte| byte == 0);
+        let (field, rest) = input.split_at(end.map_or(input.len(), |end| end + 1));
+        if self.flags & HEADER_CRC != 0 {
+            self.check = crc32(self.check, field);
+        }
+        *input = rest;
+        end.map(|_| next)
+    }
+
+    fn header_crc(&mut self, input: &mut &[u8]) -> Flow {
+        if self.flags & HEADER_CRC != 0 {
+            if !self.need(input, 16) {
+                return Ok(Step::Wait);
+            }
+            if self.peek(16) != self.check & 0xffff {
+                return Err(Error::HeaderCrc);
+            }
+            self.drop_bits(16);
+        }
+        self.check = 0;
+        Ok(Step::Next(Mode::Block))
+    }
+
+    fn block(&mut self, input: &mut &[u8]) -> Flow {
+        if self.last {
+            self.drop_bits(self.bits % 8);
+            return Ok(Step::Next(Mode::Check));
+        }
+        let Some(header) = self.take(input, 3) else {
+            return Ok(Step::Wait);
+        };
+        self.last = header & 1 != 0;
+        Ok(Step::Next(match header >> 1 {
+            0 => Mode::Stored,
+            1 => {
+                self.fixed();
+                Mode::Symbol
+            }
+            2 => {
+                self.fixed = false;
+                Mode::Table
+            }
+            _ => return Err(Error::BlockType),
+        }))
+    }
+
+    fn stored(&mut self, input: &mut &[u8]) -> Flow {
+        self.drop_bits(self.bits % 8);
+        let Some(lengths) = self.take(input, 32) else {
+            return Ok(Step::Wait);
+        };
+        if lengths & 0xffff != !(lengths >> 16) & 0xffff {
+            return Err(Error::StoredLengths);
+        }
+        self.length = lengths & 0xffff;
+        Ok(Step::Next(Mode::Copy))
+    }
+
+    fn copy(&mut self, input: &mut &[u8], out: &mut Output<'_>) -> Step {
+        let taken = index(self.length).min(out.room()).min(input.len());
+        if self.length != 0 && taken == 0 {
+            return Step::Wait;
+        }
+        let (bytes, rest) = input.split_at(taken);
+        out.extend(bytes);
+        *input = rest;
+        self.length -= u32::try_from(taken).unwrap_or(0);
+        self.produced += u64::try_from(taken).unwrap_or(0);
+        Step::Next(if self.length == 0 {
+            Mode::Block
+        } else {
+            Mode::Copy
+        })
+    }
+
+    fn fixed(&mut self) {
+        if self.fixed {
+            return;
+        }
+        self.fixed = true;
+        let mut lengths = [8u8; FIXED_LITERALS];
+        lengths.get_mut(144..256).unwrap_or_default().fill(9);
+        lengths.get_mut(256..280).unwrap_or_default().fill(7);
+        let literals = self.literals.build(&lengths, Alphabet::Literals);
+        let distances = self
+            .distances
+            .build(&[5; FIXED_DISTANCES], Alphabet::Distances);
+        assert!(literals, "the fixed literal/length code is complete");
+        assert!(distances, "the fixed distance code is complete");
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`have` stays below the code length codes' count, at most 19"
+    )]
+    fn table(&mut self, input: &mut &[u8]) -> Flow {
+        if let Mode::Table = self.mode {
+            let Some(counts) = self.take(input, 14) else {
+                return Ok(Step::Wait);
+            };
+            let counts = Counts {
+                literals: u16::try_from(counts & 0x1f).unwrap_or(0) + 257,
+                distances: u16::try_from((counts >> 5) & 0x1f).unwrap_or(0) + 1,
+                codes: u16::try_from(counts >> 10).unwrap_or(0) + 4,
+            };
+            if counts.literals > LITERALS_MAX || counts.distances > DISTANCES_MAX {
+                return Err(Error::SymbolCounts);
+            }
+            (self.counts, self.have) = (counts, 0);
+            self.lengths[..CODE_LENGTH_CODES].fill(0);
+            return Ok(Step::Next(Mode::CodeLengthCodes));
+        }
+        assert!(
+            usize::from(self.counts.codes) <= CODE_LENGTH_CODES,
+            "at most 19 codes"
+        );
+        // Bound: each pass reads one of at most 19 code length code lengths.
+        while self.have < self.counts.codes {
+            let Some(length) = self.take(input, 3) else {
+                return Ok(Step::Wait);
+            };
+            self.lengths[usize::from(ORDER[usize::from(self.have)])] =
+                u8::try_from(length).unwrap_or(0);
+            self.have += 1;
+        }
+        if !self
+            .codes
+            .build(&self.lengths[..CODE_LENGTH_CODES], Alphabet::CodeLengths)
+        {
+            return Err(Error::CodeLengthsSet);
+        }
+        self.have = 0;
+        Ok(Step::Next(Mode::CodeLengths))
+    }
+
+    fn code_lengths(&mut self, input: &mut &[u8]) -> Flow {
+        let literals = usize::from(self.counts.literals);
+        let total = literals + usize::from(self.counts.distances);
+        assert!(total <= LENGTHS_MAX, "the counts fit the lengths");
+        // Bound: each pass sets one or more of at most 316 lengths.
+        while usize::from(self.have) < total {
+            let Some((symbol, used)) = self.code_length_symbol(input) else {
+                return Ok(Step::Wait);
+            };
+            let Some(step) = self.repeat(input, symbol, used, total)? else {
+                return Ok(Step::Wait);
+            };
+            self.have += step;
+        }
+        if self.lengths.get(usize::from(END_OF_BLOCK)) == Some(&0) {
+            return Err(Error::MissingEndOfBlock);
+        }
+        let (lengths, rest) = self.lengths.split_at(literals);
+        if !self.literals.build(lengths, Alphabet::Literals) {
+            return Err(Error::LiteralLengthsSet);
+        }
+        let distances = rest.get(..total - literals).unwrap_or_default();
+        if !self.distances.build(distances, Alphabet::Distances) {
+            return Err(Error::DistancesSet);
+        }
+        Ok(Step::Next(Mode::Symbol))
+    }
+
+    fn code_length_symbol(&mut self, input: &mut &[u8]) -> Option<(u16, u32)> {
+        // Bound: each pass takes one more input byte, and a code has at most 15 bits.
+        loop {
+            match self.codes.decode(self.hold, self.bits) {
+                Decoded::Symbol(symbol, used) => return Some((symbol, used)),
+                Decoded::Invalid(used) => return Some((0, used)),
+                Decoded::More if self.need(input, self.bits + 1) => {}
+                Decoded::More => return None,
+            }
+        }
+    }
+
+    fn repeat(
+        &mut self,
+        input: &mut &[u8],
+        symbol: u16,
+        used: u32,
+        total: usize,
+    ) -> Result<Option<u16>, Error> {
+        let at = usize::from(self.have);
+        if symbol < 16 {
+            self.drop_bits(used);
+            if let Some(length) = self.lengths.get_mut(at) {
+                *length = u8::try_from(symbol).unwrap_or(0);
+            }
+            return Ok(Some(1));
+        }
+        let (extra, base) = match symbol {
+            16 => (2, 3),
+            17 => (3, 3),
+            _ => (7, 11),
+        };
+        if !self.need(input, used + extra) {
+            return Ok(None);
+        }
+        self.drop_bits(used);
+        if symbol == 16 && at == 0 {
+            return Err(Error::BitLengthRepeat);
+        }
+        let count = base + self.peek(extra);
+        self.drop_bits(extra);
+        if at + index(count) > total {
+            return Err(Error::BitLengthRepeat);
+        }
+        let length = if symbol == 16 {
+            self.lengths.get(at - 1).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        if let Some(lengths) = self.lengths.get_mut(at..at + index(count)) {
+            lengths.fill(length);
+        }
+        Ok(Some(u16::try_from(count).unwrap_or(0)))
+    }
+
+    fn symbol(&mut self, input: &mut &[u8]) -> Flow {
+        let Some(symbol) = self.decode(input, Table::Literals)? else {
+            return Ok(Step::Wait);
+        };
+        if let Ok(byte) = u8::try_from(symbol) {
+            return Ok(Step::Next(Mode::Literal(byte)));
+        }
+        Ok(Step::Next(match symbol {
+            END_OF_BLOCK => Mode::Block,
+            257..LITERALS_MAX => {
+                let at = usize::from(symbol - 257);
+                let base = LENGTH_BASE.get(at).copied().unwrap_or(0);
+                self.length = u32::from(base);
+                Mode::LengthExtra(LENGTH_EXTRA.get(at).copied().unwrap_or(0))
+            }
+            _ => return Err(Error::LiteralLengthCode),
+        }))
+    }
+
+    fn distance(&mut self, input: &mut &[u8]) -> Flow {
+        let Some(symbol) = self.decode(input, Table::Distances)? else {
+            return Ok(Step::Wait);
+        };
+        let at = usize::from(symbol);
+        let (Some(&base), Some(&extra)) = (DISTANCE_BASE.get(at), DISTANCE_EXTRA.get(at)) else {
+            return Err(Error::DistanceCode);
+        };
+        self.distance = u32::from(base);
+        Ok(Step::Next(Mode::DistanceExtra(extra)))
+    }
+
+    fn decode(&mut self, input: &mut &[u8], table: Table) -> Result<Option<u16>, Error> {
+        // Bound: each pass takes one more input byte, and a code has at most 15 bits.
+        loop {
+            let huffman = match table {
+                Table::Literals => &self.literals,
+                Table::Distances => &self.distances,
+            };
+            match huffman.decode(self.hold, self.bits) {
+                Decoded::Symbol(symbol, used) => {
+                    self.drop_bits(used);
+                    return Ok(Some(symbol));
+                }
+                Decoded::Invalid(_) => {
+                    return Err(match table {
+                        Table::Literals => Error::LiteralLengthCode,
+                        Table::Distances => Error::DistanceCode,
+                    });
+                }
+                Decoded::More if self.need(input, self.bits + 1) => {}
+                Decoded::More => return Ok(None),
+            }
+        }
+    }
+
+    fn extra(&mut self, input: &mut &[u8], extra: u8, next: Mode) -> Step {
+        let Some(value) = self.take(input, u32::from(extra)) else {
+            return Step::Wait;
+        };
+        match next {
+            Mode::Distance => self.length += value,
+            _ => self.distance += value,
+        }
+        Step::Next(next)
+    }
+
+    fn literal(&mut self, byte: u8, out: &mut Output<'_>) -> Step {
+        if out.room() == 0 {
+            return Step::Wait;
+        }
+        out.ready(1);
+        out.push(byte);
+        self.produced += 1;
+        Step::Next(Mode::Symbol)
+    }
+
+    fn copy_match(&mut self, out: &mut Output<'_>) -> Flow {
+        let room = out.room();
+        if room == 0 {
+            return Ok(Step::Wait);
+        }
+        if u64::from(self.distance) > self.produced {
+            return Err(Error::DistanceTooFarBack);
+        }
+        let count = index(self.length).min(room);
+        out.ready(count);
+        out.copy_back(index(self.distance), count);
+        self.length -= u32::try_from(count).unwrap_or(0);
+        self.produced += u64::try_from(count).unwrap_or(0);
+        Ok(Step::Next(if self.length == 0 {
+            Mode::Symbol
+        } else {
+            Mode::Match
+        }))
+    }
+
+    fn fast(&mut self, input: &mut &[u8], out: &mut Output<'_>) -> Flow {
+        let produced = usize::try_from(self.produced).unwrap_or(usize::MAX);
+        let mut run = Run {
+            hold: self.hold,
+            bits: self.bits,
+            at: 0,
+            to: out.at,
+            stop: 0,
+            floor: out.at.saturating_sub(produced),
+        };
+        let start = out.at;
+        // Bound: each pass writes up to its stop, which the readied bytes move on by 258 or
+        // more, or takes input bytes, until fewer than 8 remain or the room runs short.
+        let result = loop {
+            if input.len() < run.at + FAST_INPUT_BYTES || out.end - run.to < MATCH_MAX_BYTES {
+                break Ok(Mode::Symbol);
+            }
+            out.at = run.to;
+            out.ready(MATCH_MAX_BYTES);
+            run.stop = out.end.min(out.bytes.len()) - MATCH_MAX_BYTES;
+            match self.stretch(input, out.bytes.as_mut_slice(), &mut run) {
+                Ok(None) => {}
+                Ok(Some(mode)) => break Ok(mode),
+                Err(error) => break Err(error),
+            }
+        };
+        let unread = run.bits / 8;
+        self.produced += u64::try_from(run.to - start).unwrap_or(0);
+        out.at = run.to;
+        self.bits = run.bits - unread * 8;
+        self.hold = run.hold & ((1 << self.bits) - 1);
+        *input = input.get(run.at - index(unread)..).unwrap_or_default();
+        result.map(Step::Next)
+    }
+
+    fn stretch(
+        &self,
+        input: &[u8],
+        bytes: &mut [u8],
+        run: &mut Run,
+    ) -> Result<Option<Mode>, Error> {
+        let mut local = *run;
+        // Bound: each pass writes one or more bytes up to the stop, or ends the run.
+        let result = loop {
+            if local.to > local.stop {
+                break Ok(None);
+            }
+            let Some(word) = input.get(local.at..).and_then(<[u8]>::first_chunk::<8>) else {
+                break Ok(None);
+            };
+            if local.bits < FAST_HELD_BITS {
+                let taken = (63 - local.bits) / 8;
+                let word = u64::from_le_bytes(*word) << local.bits;
+                local.hold = local.hold & ((1 << local.bits) - 1) | word;
+                (local.at, local.bits) = (local.at + index(taken), local.bits + taken * 8);
+            }
+            match self.fast_symbol(bytes, &mut local) {
+                Ok(None) => {}
+                Ok(Some(mode)) => break Ok(Some(mode)),
+                Err(error) => break Err(error),
+            }
+        };
+        *run = local;
+        result
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the run's stop leaves 258 readied bytes past every write"
+    )]
+    fn fast_symbol(&self, bytes: &mut [u8], run: &mut Run) -> Result<Option<Mode>, Error> {
+        let entry = self.literals.entry(run.hold)?;
+        run.drop_bits(entry_used(entry));
+        let symbol = entry_symbol(entry);
+        if let Ok(byte) = u8::try_from(symbol) {
+            bytes[run.to] = byte;
+            run.to += 1;
+            self.more_literals(bytes, run);
+            return Ok(None);
+        }
+        match symbol {
+            END_OF_BLOCK => return Ok(Some(Mode::Block)),
+            257..LITERALS_MAX => {}
+            _ => return Err(Error::LiteralLengthCode),
+        }
+        let length = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
+        let entry = self.distances.entry(run.hold)?;
+        run.drop_bits(entry_used(entry));
+        if usize::from(entry_symbol(entry)) >= DISTANCE_SYMBOLS {
+            return Err(Error::DistanceCode);
+        }
+        let distance = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
+        if distance > run.to - run.floor {
+            return Err(Error::DistanceTooFarBack);
+        }
+        run.to = copy_back(bytes, run.to, distance, length);
+        Ok(None)
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the run's stop leaves 258 readied bytes past the first literal"
+    )]
+    fn more_literals(&self, bytes: &mut [u8], run: &mut Run) {
+        for _ in 0..MORE_LITERALS {
+            let entry = self.literals.fast_entry(run.hold & self.literals.mask());
+            let used = entry_used(entry);
+            let Ok(byte) = u8::try_from(entry_symbol(entry)) else {
+                return;
+            };
+            if used == 0 {
+                return;
+            }
+            bytes[run.to] = byte;
+            run.to += 1;
+            run.drop_bits(used);
+        }
+    }
+
+    fn trailer(&mut self, input: &mut &[u8]) -> Flow {
+        let Some(value) = self.take(input, 32) else {
+            return Ok(Step::Wait);
+        };
+        if let Mode::Check = self.mode {
+            let given = match self.wrapper {
+                Wrapper::Zlib => value.swap_bytes(),
+                Wrapper::Gzip => value,
+            };
+            if given != self.check {
+                return Err(Error::DataCheck);
+            }
+            if self.wrapper == Wrapper::Zlib {
+                return Ok(Step::Next(Mode::Done));
+            }
+            return Ok(Step::Next(Mode::Length));
+        }
+        if u64::from(value) != self.produced & u64::from(u32::MAX) {
+            return Err(Error::LengthCheck);
+        }
+        Ok(Step::Next(Mode::Done))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Run {
+    hold: u64,
+    bits: u32,
+    at: usize,
+    to: usize,
+    stop: usize,
+    floor: usize,
+}
+
+impl Run {
+    fn drop_bits(&mut self, count: u32) {
+        self.hold >>= count;
+        self.bits -= count;
+    }
+
+    fn take(&mut self, count: u32) -> u32 {
+        let value = u32::try_from(self.hold & ((1 << count) - 1)).unwrap_or(0);
+        self.drop_bits(count);
+        value
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const evaluation checks every index"
+)]
+const _: () = assert!(MATCH_MAX_BYTES == LENGTH_BASE[LENGTH_BASE.len() - 1] as usize);
