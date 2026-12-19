@@ -11,12 +11,10 @@ use http::Response;
 
 use crate::{RUNTIME, error::AbiError, error::lock, json};
 
-/// What a finished operation produced.
 pub(crate) enum Done {
     Ready,
     Log(LogEntry),
     Response(Response<Body>),
-    /// A response with the whole of its body.
     Buffered(http::response::Parts, Bytes),
     ProviderRequest {
         id: u64,
@@ -26,10 +24,8 @@ pub(crate) enum Done {
     RpcResult(serde_json::Value),
 }
 
-/// A call running on the library's runtime, which a caller waits for.
 pub(crate) struct Operation {
     operation: Arc<host::Operation<Done, AbiError>>,
-    /// The JSON result, rendered by the first wait.
     delivered: Mutex<Option<Result<Vec<u8>, AbiError>>>,
 }
 
@@ -50,8 +46,6 @@ impl Operation {
         })
     }
 
-    /// Block until the operation finishes and return its JSON result. A
-    /// fetch's response body becomes a handle the first time.
     pub(crate) fn wait(&self) -> Result<Vec<u8>, AbiError> {
         RUNTIME.block_on(self.operation.finished());
         let mut delivered = lock(&self.delivered);
@@ -66,16 +60,13 @@ impl Operation {
         })
     }
 
-    /// Cancel the operation unless it has finished.
     pub(crate) fn cancel(&self) {
         self.operation.cancel();
     }
 }
 
-/// A response body that a caller reads into buffers it supplies.
 pub(crate) struct ResponseBody {
     body: host::ResponseBody,
-    /// Bytes of the last chunk that the caller's buffer could not hold.
     pending: Mutex<Bytes>,
 }
 
@@ -87,9 +78,6 @@ impl ResponseBody {
         }
     }
 
-    /// Block until bytes arrive and copy up to `capacity` of them to `buffer`.
-    /// Returns 0 at the end of the body.
-    ///
     /// # Safety
     ///
     /// `buffer` is valid for writes of `capacity` bytes.
@@ -109,29 +97,23 @@ impl ResponseBody {
         Ok(n)
     }
 
-    /// Cancel the transfer: a blocked or later read fails with `cancelled`.
     pub(crate) fn cancel(&self) {
         self.body.cancel();
-        // After the token, which ends a read blocked under this lock.
         lock(&self.pending).clear();
     }
 }
 
-/// The writable end of a streamed request body.
 pub(crate) struct RequestBody(pub(crate) host::RequestBody);
 
 impl RequestBody {
-    /// Block until the request takes `data`.
     pub(crate) fn write(&self, data: &[u8]) -> Result<(), AbiError> {
         Ok(RUNTIME.block_on(self.0.write(Bytes::copy_from_slice(data)))?)
     }
 
-    /// End the body.
     pub(crate) fn finish(&self) {
         self.0.finish();
     }
 
-    /// Fail the request unless its body was finished.
     pub(crate) fn abandon(&self) {
         self.0.abandon();
     }

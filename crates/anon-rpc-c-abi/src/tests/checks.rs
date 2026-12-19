@@ -1,5 +1,3 @@
-//! Checks of a constructor's JSON, against the constructor's result.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -9,7 +7,6 @@ fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
     (status, json(error))
 }
 
-/// What the constructor that `kind` selects returns for `init`.
 fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
     match kind {
         ANON_RPC_INIT_TOR => {

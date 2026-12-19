@@ -1,5 +1,3 @@
-//! The plain HTTP provider.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 

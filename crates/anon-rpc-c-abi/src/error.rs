@@ -4,8 +4,6 @@ use anon_rpc_wire::{Failure as FailureJson, WireError};
 
 use crate::abi::{ANON_RPC_STATUS_INTERNAL_ERROR, AnonRpcStatus};
 
-/// The status of a failure with `code`: its position in [`ERROR_CODES`]
-/// plus one.
 pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
     ERROR_CODES
         .iter()
@@ -13,11 +11,6 @@ pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
         .map_or(ANON_RPC_STATUS_INTERNAL_ERROR, |i| i as AnonRpcStatus + 1)
 }
 
-/// A failure that crosses the ABI as `{code, message}`, with the
-/// `worker_code` a worker failed with and the failure's `details` (§8) when
-/// it has them. A message the
-/// library writes never contains request or response content; a worker's
-/// message is the worker's own.
 #[derive(Clone, Debug)]
 pub(crate) struct AbiError {
     pub(crate) code: ErrorCode,
@@ -65,9 +58,7 @@ impl From<anon_rpc::Error> for AbiError {
     }
 }
 
-/// Why an export failed.
 pub(crate) enum Failure {
-    /// A handle that is unknown, freed, or of another kind.
     InvalidHandle,
     Error(AbiError),
 }

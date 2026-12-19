@@ -1,13 +1,8 @@
-//! The export table is the single authority for the ABI's symbols: the
-//! header declares exactly its symbols, and so does the library.
-
 use std::{collections::BTreeSet, env, path::PathBuf};
 
 use anon_rpc_c_abi::c_abi_exports;
 use object::{BinaryFormat, Object as _};
 
-/// The functions a C header declares: identifiers followed by `(` outside
-/// comments.
 fn declarations(header: &str) -> BTreeSet<String> {
     let mut code = String::new();
     let mut rest = header;
@@ -23,7 +18,6 @@ fn declarations(header: &str) -> BTreeSet<String> {
         }
     }
     let mut declared = BTreeSet::new();
-    // The last identifier, and whether only whitespace has followed it.
     let mut identifier = String::new();
     let mut ended = false;
     for c in code.chars() {
@@ -45,7 +39,6 @@ fn declarations(header: &str) -> BTreeSet<String> {
     declared
 }
 
-/// The cdylib that `cargo test` builds beside this test's binary.
 fn library() -> PathBuf {
     let test = env::current_exe().unwrap();
     test.parent().unwrap().join(format!(
@@ -80,7 +73,6 @@ fn the_table_the_header_and_the_library_export_the_same_symbols() {
             let export = export.unwrap();
             let name = String::from_utf8_lossy(export.name().into_name().unwrap());
             match file.format() {
-                // Mach-O prefixes C symbols with an underscore.
                 BinaryFormat::MachO => name.strip_prefix('_').unwrap_or(&name).to_owned(),
                 _ => name.into_owned(),
             }
