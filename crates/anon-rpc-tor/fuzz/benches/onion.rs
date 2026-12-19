@@ -1,6 +1,10 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::convert::Infallible;
 use std::hint::black_box;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a global allocator counts from any thread, so the counters are atomics"
+)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
