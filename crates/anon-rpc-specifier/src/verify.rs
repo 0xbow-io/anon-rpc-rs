@@ -1,6 +1,3 @@
-//! Source verification on Sourcify or through Etherscan's v2 API, from the
-//! committed standard-JSON input.
-
 use std::time::Duration;
 
 use ::http::Method;
@@ -61,8 +58,6 @@ async fn exchange(
     Ok((status, body))
 }
 
-/// Verify the contract `address` deployed by transaction `tx`, and wait for
-/// the verdict.
 pub async fn verify(
     chain: &Chain,
     address: Address,
@@ -225,7 +220,6 @@ async fn etherscan(
     )))
 }
 
-/// A verifier's explanation, from whichever field carries it.
 fn message(body: &Value) -> String {
     ["result", "message", "error"]
         .iter()

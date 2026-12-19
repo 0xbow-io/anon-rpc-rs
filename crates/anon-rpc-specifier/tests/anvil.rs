@@ -1,6 +1,3 @@
-//! Transactions on a local anvil chain, with local resolvers and verifiers.
-//! Each test skips without `anvil` on `PATH`, and fails in CI.
-
 mod support;
 
 use std::sync::{
@@ -22,7 +19,6 @@ fn args<'a>(command: &[&'a str], anvil: &'a Anvil) -> Vec<&'a str> {
     args
 }
 
-/// Publish `bundle` served by a local resolver, as account 0.
 fn publish(
     sandbox: &Sandbox,
     anvil: &Anvil,
@@ -141,7 +137,6 @@ fn publishes_and_manages_a_specifier() {
     assert_eq!(run.assert_code(0)["owner"], ZERO);
     assert_eq!(read(&sandbox, &anvil, &address)["owner"], ZERO);
 
-    // The former owner can change nothing now: estimation fails.
     let run = sandbox.run(
         &args(
             &[
@@ -205,7 +200,6 @@ fn a_dry_run_sends_nothing() {
     assert_eq!(anvil.nonce(ADDRESS_0), "0x0");
     assert_eq!(server.received().len(), 1);
 
-    // Without a key, --from names the sender.
     let path = sandbox.file("keyless.js", b"bundle");
     let resolver_url = format!("{}/bundle.js", server.url);
     let command = [
@@ -225,7 +219,6 @@ fn a_dry_run_sends_nothing() {
     assert_eq!(plan["transaction"]["from"], ADDRESS_1);
     assert_eq!(anvil.nonce(ADDRESS_1), "0x0");
 
-    // A sender that cannot pay fails the dry run.
     let empty = "0x000000000000000000000000000000000000dEaD";
     let command = [
         "deploy",
@@ -282,7 +275,6 @@ fn a_resolver_serving_other_bytes_exits_3() {
 fn a_read_back_mismatch_exits_4() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
-    // A proxy in front of anvil whose workerHash() answers are wrong.
     let upstream = anvil.url.clone();
     let proxy = serve(move |request| {
         let body = request.json();
@@ -369,7 +361,6 @@ fn a_failed_verification_exits_5_with_the_deployment() {
     );
 }
 
-/// Deploy a specifier and return its address and deploy transaction.
 fn deployed(sandbox: &Sandbox, anvil: &Anvil) -> (String, String) {
     let (run, _server) = publish(sandbox, anvil, b"bundle", &[]);
     let deployment = run.assert_code(0)["deployment"].clone();
@@ -497,7 +488,6 @@ fn verifies_through_etherscan_and_waits_for_the_verdict() {
     );
     let source: Value = serde_json::from_str(&submit.form("sourceCode").unwrap()).unwrap();
     assert_eq!(source["language"], "Solidity");
-    // The constructor arguments: bytes32 hash, then the string[] offset.
     let arguments = submit.form("constructorArguements").unwrap();
     let hash = read(&sandbox, &anvil, &address)["hash"].as_str().unwrap()[2..].to_owned();
     assert!(arguments.starts_with(&hash), "{arguments}");

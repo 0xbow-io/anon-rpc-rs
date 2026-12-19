@@ -1,5 +1,3 @@
-//! Running the CLI hermetically, local HTTP servers and a local anvil chain.
-
 #![allow(dead_code)]
 
 use std::{
@@ -14,14 +12,12 @@ use std::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-/// Anvil's prefunded development accounts.
 pub const KEY_0: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 pub const ADDRESS_0: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 pub const KEY_1: &str = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 pub const ADDRESS_1: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 pub const API_KEY: &str = "TESTAPIKEY0123456789";
 
-/// What one run printed.
 pub struct Run {
     pub code: i32,
     pub stdout: String,
@@ -29,7 +25,6 @@ pub struct Run {
 }
 
 impl Run {
-    /// The single JSON object on stdout.
     pub fn json(&self) -> Value {
         serde_json::from_str(self.stdout.trim()).unwrap_or_else(|e| {
             panic!(
@@ -48,7 +43,6 @@ impl Run {
         self.json()
     }
 
-    /// Assert that no secret appears in either stream.
     pub fn assert_no_secrets(&self) {
         for secret in [KEY_0, &KEY_0[2..], KEY_1, &KEY_1[2..], API_KEY] {
             assert!(
@@ -65,9 +59,6 @@ impl Run {
     }
 }
 
-/// A directory to run the CLI in. Its `PATH` holds `git` but none of the
-/// tools the CLI can use instead of its built-in code, and its `HOME` is
-/// separate, so that no user configuration applies.
 pub struct Sandbox {
     pub dir: TempDir,
     bin: PathBuf,
@@ -84,9 +75,6 @@ impl Sandbox {
             std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
             bin
         };
-        // A symlink needs a privilege on Windows, and Git for Windows' git.exe
-        // finds its installation from its own path, so `PATH` is git's own
-        // directory.
         #[cfg(windows)]
         let bin = git.parent().unwrap().to_path_buf();
         for tool in ["node", "forge", "cast"] {
@@ -100,7 +88,6 @@ impl Sandbox {
         self.dir.path()
     }
 
-    /// Write `bytes` to `name` in the sandbox and return its path.
     pub fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let path = self.path().join(name);
         std::fs::write(&path, bytes).unwrap();
@@ -117,7 +104,6 @@ impl Sandbox {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .current_dir(self.path())
             .stdin(Stdio::null());
-        // Windows sockets need it.
         #[cfg(windows)]
         command.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
         command
@@ -152,7 +138,6 @@ fn executable(tool: &str) -> String {
     format!("{tool}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// One request a server received.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub method: String,
@@ -165,7 +150,6 @@ impl Request {
         serde_json::from_slice(&self.body).unwrap()
     }
 
-    /// The body as `application/x-www-form-urlencoded` pairs.
     pub fn form(&self, key: &str) -> Option<String> {
         url::form_urlencoded::parse(&self.body)
             .find(|(k, _)| k == key)
@@ -173,14 +157,12 @@ impl Request {
     }
 }
 
-/// A response: status, extra header fields, body.
 pub type Reply = (u16, Vec<(&'static str, String)>, Vec<u8>);
 
 pub fn ok_json(value: Value) -> Reply {
     (200, Vec::new(), value.to_string().into_bytes())
 }
 
-/// A local HTTP/1.1 server answering each request with `handler`.
 pub struct Server {
     pub url: String,
     pub requests: Arc<Mutex<Vec<Request>>>,
@@ -254,12 +236,10 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     })
 }
 
-/// A server that serves `bytes` at every path.
 pub fn resolver(bytes: Vec<u8>) -> Server {
     serve(move |_| (200, Vec::new(), bytes.clone()))
 }
 
-/// POST `body` to the JSON-RPC endpoint at `url` and return the reply body.
 pub fn post(url: &str, body: &[u8]) -> Vec<u8> {
     let address = url.trim_start_matches("http://");
     let mut stream = TcpStream::connect(address).unwrap();
@@ -282,7 +262,6 @@ pub fn rpc(url: &str, method: &str, params: Value) -> Value {
     reply["result"].clone()
 }
 
-/// A local anvil chain, killed on drop.
 pub struct Anvil {
     child: Child,
     pub url: String,
@@ -296,17 +275,12 @@ impl Drop for Anvil {
 }
 
 impl Anvil {
-    /// A fresh chain, or `None` when anvil is not installed and `CI` is not
-    /// set.
     pub fn start() -> Option<Anvil> {
         let Some(anvil) = which("anvil") else {
             assert!(std::env::var_os("CI").is_none(), "anvil is required in CI");
             eprintln!("skipped: anvil is not on PATH");
             return None;
         };
-        // Anvil binds a port of its own choosing and prints it: a port picked
-        // here and released for anvil could be taken by another test's socket
-        // first.
         let mut child = Command::new(anvil)
             .args(["--port", "0"])
             .stdout(Stdio::piped())
@@ -315,8 +289,6 @@ impl Anvil {
             .unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let (listening, address) = mpsc::channel();
-        // Reads the address, then drains the request log so anvil never
-        // blocks on a full pipe.
         std::thread::spawn(move || {
             for line in stdout.lines().map_while(Result::ok) {
                 if let Some(address) = line.strip_prefix("Listening on ") {
