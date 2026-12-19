@@ -178,14 +178,14 @@ def Runs (inst : provider.Provider P H K E D) (vinst : verify.Authenticator V P 
     (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
     (x : client.Client P V H K E D) (c : Tls.Spec.Connection) (rcv dlv : ByteArray) : Prop :=
   ∃ sn, client.OwnedName.get x.server = ok sn ∧
-    Laws inst vinst Abs ⟨x.provider, x.config, sn⟩ cfg ∧
-    Driven inst Abs ⟨x.provider, x.config, sn⟩ cfg h x.connection c rcv dlv
+    Laws inst vinst Abs ⟨x.provider, x.config, sn, Array.to_slice verify.OFFERED_SCHEMES⟩ cfg ∧
+    Driven inst Abs ⟨x.provider, x.config, sn, Array.to_slice verify.OFFERED_SCHEMES⟩ cfg h x.connection c rcv dlv
 
 /-- `Client::new`: a client that has queued its ClientHello, or an error of the caller's
 configuration or of the provider. -/
 theorem new_spec (p : P) (config : client.Config V) (server : client.ServerName)
     (cached : Option group.NamedGroup)
-    (law : EnvOk ⟨p, config, server⟩ → Laws inst vinst Abs ⟨p, config, server⟩ cfg)
+    (law : EnvOk ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ → Laws inst vinst Abs ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ cfg)
     (glaw : GenLaw inst p) :
     client.Client.new inst vinst p config server cached ⦃ r => match r with
       | .Ok x => ∃ h c ch, FirstHello config h ∧ h.messages = [ch] ∧
@@ -206,8 +206,9 @@ theorem new_spec (p : P) (config : client.Config V) (server : client.ServerName)
   rw [ite_of_pos hb2]
   obtain ⟨h1, h2⟩ := hb hb1
   obtain ⟨h3, h4⟩ := hb' hb2
-  have henv : EnvOk (⟨p, config, server⟩ : handshake.Env P V) :=
+  have henv : EnvOk (⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ : handshake.Env P V) :=
     ⟨fun n hn => ⟨(h3 n hn).1, (h3 n hn).2.trans (by norm_num)⟩, h1, h2⟩
+  simp only [lift, bind_ok]
   step with start_connection_spec (vinst := vinst) (Abs := Abs) cfg henv glaw cached as ⟨r, hr⟩
   cases r with
   | Err e => question; exact hr
@@ -232,7 +233,7 @@ theorem client_input_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (data : S
   obtain ⟨sn, h1, law, hd⟩ := hx
   unfold client.Client.input
   rw [h1]
-  simp only [bind_ok]
+  simp only [lift, bind_ok]
   step with input_spec law x.connection hd data as ⟨r, y, hy⟩
   cases r with
   | Err e => exact hy
@@ -313,7 +314,7 @@ theorem failed_spec {e : error.Error} (hf : x.connection.phase = .Failed e)
   · unfold client.Client.input connection.Connection.input connection.Connection.live
     dsimp only
     rw [hn, hf]
-    simp [branch_err, residual_err]
+    simp [lift, branch_err, residual_err]
   · unfold client.Client.write connection.Connection.write connection.Connection.live
     dsimp only
     rw [hf]

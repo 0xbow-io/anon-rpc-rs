@@ -47,17 +47,17 @@ variable {E T : Type} {e : Entropy E} {p : Floor E}
 
 /-- Every law the composed client needs, from the floor's primitives. -/
 theorem laws (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
-    (henv : EnvOk ⟨p, config, server⟩) :
-    Laws (floor e) (authenticator e tinst) HashAbs ⟨p, config, server⟩
+    (henv : EnvOk ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩) :
+    Laws (floor e) (authenticator e tinst) HashAbs ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩
       (specConfig answer config server) where
   envOk := henv
   hmac := hmac_law e p
   hash := hash_law e p
   key := key_law e p
   gen := gen_law e p hf
-  auth := ⟨_, auth_law (inst := floor e) (env := ⟨p, config, server⟩) ht (VerifyP.sound p)⟩
+  auth := ⟨_, auth_law (inst := floor e) (env := ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩) ht (VerifyP.sound p)⟩
   alpn := rfl
-  schemes := rfl
+  schemes := by simp [specConfig, Array.to_slice]
 
 /-- `Client::new` queues a ClientHello and is the specification's client before any octet from the
 server, or refuses its caller's configuration, or reports that the entropy source failed. -/

@@ -153,6 +153,7 @@ pub(crate) struct Env<'x, 'c, P, V> {
     pub p: &'c P,
     pub config: &'x Config<'c, V>,
     pub server: ServerName<'x>,
+    pub schemes: &'x [u16],
 }
 
 impl<P: Provider> State<P> {
@@ -714,7 +715,7 @@ fn certificate_request<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<
     reason = "Lean: `certificate_spec` proves every index in range"
 )]
 fn certificate<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<P>, Error> {
-    let cert = messages::decode_certificate(&msg[4..])?;
+    let cert = messages::decode_certificate(&msg[4..], k.offer.offer().extensions)?;
     if !cert.context.is_empty() {
         return Err(Error::illegal(Reason::RequestContext));
     }
@@ -724,7 +725,7 @@ fn certificate<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<P>, Erro
             Reason::NoCertificate,
         ));
     }
-    if cert.entry_extensions {
+    if cert.unoffered_extension {
         return Err(Error::Local(
             AlertDescription::UnsupportedExtension,
             Reason::UnofferedExtension,
@@ -754,7 +755,14 @@ fn certificate_verify<P: Provider, V: Authenticator<P>>(
     let verifier = &env.config.verifier;
     let key = verifier.authenticate(env.p, &chain, env.server, env.config.time)?;
     let h = k.transcript.current();
-    verify::check_certificate_verify(env.p, &key, cv.scheme, cv.signature, h.as_bytes())?;
+    verify::check_certificate_verify(
+        env.p,
+        env.schemes,
+        &key,
+        cv.scheme,
+        cv.signature,
+        h.as_bytes(),
+    )?;
     k.transcript.update(msg);
     Ok(State::WaitFinished(k))
 }

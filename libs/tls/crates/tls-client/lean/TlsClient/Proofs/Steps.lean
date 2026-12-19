@@ -166,7 +166,8 @@ theorem onCertificate_eq (n : Tls.Spec.Negotiated) (m : ByteArray) (c : Tls.Spec
     Tls.Spec.onCertificate n m c =
       (Tls.Spec.ensure (c.context.size = 0) .illegalParameter).bind fun _ =>
       (Tls.Spec.ensure (!c.entries.isEmpty) .decodeError).bind fun _ =>
-      (Tls.Spec.ensure (c.entries.all (·.extensions.isEmpty)) .unsupportedExtension).bind fun _ =>
+      (Tls.Spec.ensure (c.entries.all fun e => e.extensions.all fun x =>
+        n.offer.extensionTypes.contains x.type) .unsupportedExtension).bind fun _ =>
         .ok ({ n with messages := n.messages ++ [m] }, c.entries.map (·.certData)) := rfl
 
 /-- A message's body. -/
@@ -333,7 +334,9 @@ theorem certificate_spec {P V H K E D : Type} {inst : provider.Provider P H K E 
   unfold handshake.certificate
   step with body_spec msg hw as ⟨s, hs⟩
   rw [← hs]
-  step with decode_certificate_spec s as ⟨r, hd⟩
+  obtain ⟨o, ho, hoo⟩ := hr.offer
+  simp only [ho, bind_ok]
+  step with decode_certificate_spec s o.extensions as ⟨r, hd⟩
   cases r with
   | Err e =>
     question
@@ -354,9 +357,11 @@ theorem certificate_spec {P V H K E D : Type} {inst : provider.Provider P H K E 
         simp only [WP.spec_ok]
         exact steps_ensure (show (!vs.entries.isEmpty) = false from by simp [he]) rfl _
       · rw [ite_of_neg (by simpa using fun h => he (hl.mp h)), ensure_true (by simpa using he)]
-        have hx : vs.entries.all (·.extensions.isEmpty) = !c.entry_extensions := by
-          rw [hh.extensions, anyExtension, List.not_any_eq_all_not]; simp
-        cases hce : c.entry_extensions with
+        have hx : (vs.entries.all fun e => e.extensions.all fun x =>
+            n.offer.extensionTypes.contains x.type) = !c.unoffered_extension := by
+          rw [hh.extensions, anyUnoffered, List.not_any_eq_all_not, ← hoo]
+          simp [offerOf, allOffered]
+        cases hce : c.unoffered_extension with
         | true =>
           rw [hce] at hx
           simp only [ite_true, WP.spec_ok]
@@ -380,12 +385,12 @@ specification makes them. -/
 theorem check_certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D} {env : handshake.Env P V}
     {auth : Tls.Spec.Authentication Pk} {rel : x509_verify.signature.PublicKey → Pk → Prop}
-    (hauth : AuthLaw inst vinst env auth rel)
+    (hauth : AuthLaw inst vinst env auth rel) (schemes : Slice Std.U16)
     (key : x509_verify.signature.PublicKey) (key' : Pk) (hkey : rel key key') (code : Std.U16)
     (signature th : Slice Std.U8) (h : th.length ≤ 48) (hsig : signature.length < 2 ^ 16) :
-    verify.check_certificate_verify inst.x509_verifysignatureVerifierInst env.p key code signature
-      th ⦃ res =>
-      let offered := (verify.OFFERED_SCHEMES.val.map (·.val)).contains code.val
+    verify.check_certificate_verify inst.x509_verifysignatureVerifierInst env.p schemes key code
+      signature th ⦃ res =>
+      let offered := (nats schemes).contains code.val
       let fits := (auth.kind key').schemes.contains code.val
       let holds := auth.verify key' code.val
         (Tls.Spec.certificateVerifyContent true (bs th.val)) (bs signature.val)
@@ -396,9 +401,7 @@ theorem check_certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.P
         (offered = true ∧ fits = true ∧ holds = false ∧ errAlert e = some .decryptError) ⦄ := by
   unfold verify.check_certificate_verify
   simp only [lift, bind_ok, contains16]
-  rw [show nats (Array.to_slice verify.OFFERED_SCHEMES) = verify.OFFERED_SCHEMES.val.map (·.val)
-    from by simp [nats, Array.to_slice]]
-  cases hof : (verify.OFFERED_SCHEMES.val.map (·.val)).contains code.val with
+  cases hof : (nats schemes).contains code.val with
   | false =>
     simp only [Bool.false_eq_true, ite_false, error.Error.illegal, bind_ok, WP.spec_ok]
     exact Or.inl ⟨trivial, rfl⟩
@@ -449,7 +452,7 @@ theorem certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.Provide
     {vinst : verify.Authenticator V P H K E D} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk} {rel : x509_verify.signature.PublicKey → Pk → Prop}
     (hauth : AuthLaw inst vinst env cfg.auth rel)
-    (hsigs : cfg.signatureAlgorithms = verify.OFFERED_SCHEMES.val.map (·.val))
+    (hsigs : cfg.signatureAlgorithms = nats env.schemes)
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} (hlaw : HashLaw inst env.p Abs)
     {w : handshake.WaitCertificateVerify P H K E D} {n : Tls.Spec.Negotiated}
     {chain : List ByteArray} (hr : ChainRep Abs env w n chain)
@@ -488,7 +491,7 @@ theorem certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.Provide
       simp only [ok_bind']
       step with current_spec hlaw hr.trans as ⟨d, hdl, hd48, hdb⟩
       step with digest_bytes hd48 as ⟨th, hthl, hth⟩
-      step with check_certificate_verify_spec hauth key key' hkey cv.scheme cv.signature th
+      step with check_certificate_verify_spec hauth env.schemes key key' hkey cv.scheme cv.signature th
         (by omega) hshort as ⟨r2, hc⟩
       rw [← hth] at hdb
       rw [hsch, hsig, hdb, ← hsigs] at hc

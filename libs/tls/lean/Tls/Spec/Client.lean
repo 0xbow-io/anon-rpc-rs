@@ -204,13 +204,14 @@ def onCertificateRequest (n : Negotiated) (msg : ByteArray) (cr : CertificateReq
 /-- The server's Certificate (section 4.5.1): an empty context ("in the case of server
 authentication, this field SHALL be zero length"), at least one certificate (section 4.5.1.3: "If
 the server supplies an empty Certificate message, the client MUST abort the handshake with a
-"decode_error" alert"), and no entry extension, because the entries' "MUST correspond to ones from
-the ClientHello message" and this client offers none that section 4.5.1 allows there. -/
+"decode_error" alert"), and entry extensions only of the types the ClientHello offered, because
+they "MUST correspond to ones from the ClientHello message". The client reads none of them. -/
 def onCertificate (n : Negotiated) (msg : ByteArray) (c : Certificate) :
     Except AlertDescription (Negotiated × List ByteArray) := do
   ensure (c.context.size = 0) .illegalParameter
   ensure (!c.entries.isEmpty) .decodeError
-  ensure (c.entries.all (·.extensions.isEmpty)) .unsupportedExtension
+  ensure (c.entries.all fun e => e.extensions.all fun x => n.offer.extensionTypes.contains x.type)
+    .unsupportedExtension
   pure ({ n with messages := n.messages ++ [msg] }, c.entries.map (·.certData))
 
 /-- The server's CertificateVerify (section 4.5.2): a validated chain, a scheme the client offered

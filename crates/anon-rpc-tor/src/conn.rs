@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use tls_client::link::{LinkClient, LinkVerifier};
-use tls_client::provider::Provider;
+use tls_client::prf::PrfProvider;
 
 use crate::channel::{ChannelError, Clock, Handshake, Opened, Progress, Target};
 use crate::kind::Kind;
@@ -33,7 +33,7 @@ pub trait Tls {
     fn leaf_sha256(&self) -> Option<[u8; 32]>;
 }
 
-impl<P: Provider> Tls for LinkClient<'_, P, LinkVerifier> {
+impl<P: PrfProvider> Tls for LinkClient<'_, P, LinkVerifier> {
     fn output(&self) -> &[u8] {
         LinkClient::output(self)
     }

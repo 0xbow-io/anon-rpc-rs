@@ -93,3 +93,5 @@ fn draw<E: Entropy>(entropy: &E, out: &mut [u8]) -> Result<(), ProviderError> {
         Err(ProviderError)
     }
 }
+
+impl<E: Entropy> tls_client::prf::PrfProvider for Floor<E> {}

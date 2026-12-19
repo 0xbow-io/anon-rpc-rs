@@ -14,6 +14,7 @@ const NOW: x509_verify::DateTime = x509_verify::DateTime {
     second: 0,
 };
 const SEED_LEN: usize = 2;
+const HELLO_DRAW: usize = 32 + 32 + SEED_LEN;
 
 struct Scripted {
     seed: u16,
@@ -22,12 +23,11 @@ struct Scripted {
 
 impl Entropy for Scripted {
     fn fill(&self, out: &mut [u8]) -> bool {
-        if out.len() == SEED_LEN {
-            out.copy_from_slice(&self.seed.to_be_bytes());
-        } else {
-            let c = self.counter.get().wrapping_add(1);
-            self.counter.set(c);
-            out.fill(c);
+        let c = self.counter.get().wrapping_add(1);
+        self.counter.set(c);
+        out.fill(c);
+        if out.len() == HELLO_DRAW {
+            out[HELLO_DRAW - SEED_LEN..].copy_from_slice(&self.seed.to_be_bytes());
         }
         true
     }

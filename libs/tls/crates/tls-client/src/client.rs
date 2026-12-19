@@ -8,7 +8,7 @@ use crate::handshake::{Connected, Env};
 use crate::provider::Provider;
 use crate::schedule;
 use crate::suite::CipherSuite;
-use crate::verify::Authenticator;
+use crate::verify::{self, Authenticator};
 
 pub const MAX_ALPN_PROTOCOLS: usize = 8;
 
@@ -140,6 +140,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
             p: provider,
             config: &config,
             server,
+            schemes: &verify::OFFERED_SCHEMES,
         };
         let connection = Connection::start(&env, cached)?;
         Ok(Self {
@@ -220,6 +221,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
             p: self.provider,
             config: &self.config,
             server: self.server.get(),
+            schemes: &verify::OFFERED_SCHEMES,
         };
         self.connection.input(&env, data)
     }

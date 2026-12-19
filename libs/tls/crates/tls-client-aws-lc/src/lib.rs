@@ -15,8 +15,9 @@
 )]
 #![forbid(unsafe_code)]
 
-use aws_lc_rs::{aead, agreement, digest, hmac, kem, rand};
+use aws_lc_rs::{aead, agreement, digest, hmac, kem, rand, tls_prf};
 use tls_client::group::{Ecdh, MlKem};
+use tls_client::prf::{MAX_LABEL, MAX_PRF_OUTPUT, MAX_SEED, PrfError, PrfProvider};
 use tls_client::provider::{
     EcdhSecret, KemSecret, Provider, ProviderError, RecordKey, TranscriptHash,
 };
@@ -169,6 +170,37 @@ impl Verifier for AwsLc {
     }
 }
 
+impl PrfProvider for AwsLc {
+    fn prf(
+        &self,
+        alg: HashAlg,
+        secret: &[u8],
+        label: &[u8],
+        seed: &[u8],
+        out: &mut [u8],
+    ) -> Result<(), PrfError> {
+        if label.len() > MAX_LABEL || seed.len() > MAX_SEED || out.len() > MAX_PRF_OUTPUT {
+            return Err(PrfError);
+        }
+        let algorithm = match alg {
+            HashAlg::Sha256 => &tls_prf::P_SHA256,
+            HashAlg::Sha384 => &tls_prf::P_SHA384,
+        };
+        let derived = tls_prf::Secret::new(algorithm, secret)
+            .and_then(|s| s.derive(label, seed, out.len()))
+            .map_err(|_| PrfError)?;
+        out.copy_from_slice(derived.as_ref());
+        Ok(())
+    }
+}
+
+fn hmac_alg(alg: HashAlg) -> hmac::Algorithm {
+    match alg {
+        HashAlg::Sha256 => hmac::HMAC_SHA256,
+        HashAlg::Sha384 => hmac::HMAC_SHA384,
+    }
+}
+
 impl Provider for AwsLc {
     type Hash = Hash;
     type RecordKey = Key;
@@ -187,11 +219,7 @@ impl Provider for AwsLc {
         reason = "a SHA-256 or SHA-384 value is at most MAX_HASH_LEN octets"
     )]
     fn hmac(&self, alg: HashAlg, key: &[u8], parts: [&[u8]; 3], out: &mut [u8; MAX_HASH_LEN]) {
-        let a = match alg {
-            HashAlg::Sha256 => hmac::HMAC_SHA256,
-            HashAlg::Sha384 => hmac::HMAC_SHA384,
-        };
-        let mut c = hmac::Context::with_key(&hmac::Key::new(a, key));
+        let mut c = hmac::Context::with_key(&hmac::Key::new(hmac_alg(alg), key));
         for p in parts {
             c.update(p);
         }
