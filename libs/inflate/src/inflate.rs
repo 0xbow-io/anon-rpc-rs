@@ -3,22 +3,31 @@ use alloc::vec::Vec;
 use crate::adler32::adler32;
 use crate::crc32::crc32;
 use crate::huffman::{
-    Alphabet, CODE_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS, Decoded, Huffman,
-    LENGTH_BASE, LENGTH_EXTRA, entry_base, entry_extra, entry_symbol, entry_used, index,
+    Alphabet, CODE_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS, Decoded,
+    END_OF_BLOCK, FAST_BITS, Huffman, LENGTH_BASE, LENGTH_EXTRA, LITERAL_ENTRY, entry_base,
+    entry_byte, entry_ends_block, entry_extra, entry_is_literal, entry_is_special, entry_used,
+    index,
 };
-use crate::output::{MATCH_MAX_BYTES, Output, copy_back};
+use crate::output::{
+    CHUNK_BYTES, CHUNKED_MATCH_MAX_BYTES, MATCH_MAX_BYTES, Output, copy_back, copy_chunks,
+};
 use crate::{Error, Status, Wrapper};
 
-const MORE_LITERALS: u32 = 2;
-const FAST_INPUT_BYTES: usize = 8;
-const FAST_HELD_BITS: u32 = 48;
+const LITERALS_PER_REFILL: u32 = 4;
+const FAST_INPUT_BYTES: usize = 16;
+const LENGTH_EXTRA_BITS_MAX: u32 = 5;
+const DISTANCE_EXTRA_BITS_MAX: u32 = 13;
+const DISTANCE_BITS_MAX: u32 = CODE_BITS_MAX + DISTANCE_EXTRA_BITS_MAX;
+const REFILL_BYTES: usize = 8;
+const REFILLED_BITS_MIN: u32 = u64::BITS - 8;
+const REFILL_WORDS_MAX: u32 = REFILLED_BITS_MIN / 8;
+const FAST_WRITE_MAX_BYTES: usize = CHUNKED_MATCH_MAX_BYTES + LITERALS_PER_REFILL as usize - 1;
 const CODE_LENGTH_CODES: usize = 19;
 const LITERALS_MAX: u16 = 286;
 const DISTANCES_MAX: u16 = 30;
 const LENGTHS_MAX: usize = 320;
 const FIXED_LITERALS: usize = 288;
 const FIXED_DISTANCES: usize = 32;
-const END_OF_BLOCK: u16 = 256;
 const ORDER: [u8; CODE_LENGTH_CODES] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
@@ -33,8 +42,36 @@ const COMMENT: u16 = 0x1000;
 const RESERVED_FLAGS: u16 = 0xe000;
 const _: () = assert!(LITERALS_MAX as usize + DISTANCES_MAX as usize <= LENGTHS_MAX);
 const _: () = assert!(FIXED_LITERALS <= LENGTHS_MAX);
-const _: () = assert!(FAST_HELD_BITS >= 2 * (CODE_BITS_MAX + 13) - 8);
-const _: () = assert!(FAST_HELD_BITS <= u64::BITS - 8);
+const _: () = assert!(REFILLED_BITS_MIN >= LITERALS_PER_REFILL * FAST_BITS);
+const _: () = assert!(REFILLED_BITS_MIN >= DISTANCE_BITS_MAX);
+const _: () = assert!(
+    REFILLED_BITS_MIN - (LITERALS_PER_REFILL - 1) * FAST_BITS
+        >= CODE_BITS_MAX + LENGTH_EXTRA_BITS_MAX
+);
+const _: () = assert!(REFILL_BYTES * 8 == u64::BITS as usize);
+const _: () = assert!(REFILL_WORDS_MAX as usize == REFILL_BYTES - 1);
+const _: () = assert!(REFILLED_BITS_MIN == REFILL_WORDS_MAX * 8);
+const _: () = assert!(FAST_INPUT_BYTES >= REFILL_BYTES + REFILL_WORDS_MAX as usize);
+const _: () = assert!(FAST_WRITE_MAX_BYTES >= LITERALS_PER_REFILL as usize);
+const _: () = assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES);
+const _: () = assert!(LENGTH_EXTRA_BITS_MAX == extra_bits_max(&LENGTH_EXTRA));
+const _: () = assert!(DISTANCE_EXTRA_BITS_MAX == extra_bits_max(&DISTANCE_EXTRA));
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const evaluation checks every index"
+)]
+const fn extra_bits_max(extras: &[u8]) -> u32 {
+    let (mut most, mut at) = (0, 0);
+    // Bound: `at` rises by one each pass up to the table's length.
+    while at < extras.len() {
+        if extras[at] as u32 > most {
+            most = extras[at] as u32;
+        }
+        at += 1;
+    }
+    most
+}
 const _: () = assert!(DISTANCE_SYMBOLS == DISTANCES_MAX as usize);
 
 #[derive(Clone, Copy)]
@@ -215,7 +252,9 @@ impl Inflate {
             Mode::Copy => Ok(self.copy(input, out)),
             Mode::Table | Mode::CodeLengthCodes => self.table(input),
             Mode::CodeLengths => self.code_lengths(input),
-            Mode::Symbol if input.len() >= FAST_INPUT_BYTES && out.room() >= MATCH_MAX_BYTES => {
+            Mode::Symbol
+                if input.len() >= FAST_INPUT_BYTES && out.room() >= FAST_WRITE_MAX_BYTES =>
+            {
                 self.fast(input, out)
             }
             Mode::Symbol => self.symbol(input),
@@ -675,6 +714,14 @@ impl Inflate {
     }
 
     fn fast(&mut self, input: &mut &[u8], out: &mut Output<'_>) -> Flow {
+        assert!(
+            self.bits < u64::BITS,
+            "the slow path leaves room in the bit buffer"
+        );
+        assert!(
+            self.hold >> self.bits == 0,
+            "the bit buffer holds no bits past its count"
+        );
         let produced = usize::try_from(self.produced).unwrap_or(usize::MAX);
         let mut run = Run {
             hold: self.hold,
@@ -685,15 +732,15 @@ impl Inflate {
             floor: out.at.saturating_sub(produced),
         };
         let start = out.at;
-        // Bound: each pass writes up to its stop, which the readied bytes move on by 258 or
+        // Bound: each pass writes up to its stop, which the readied bytes move on by 275 or
         // more, or takes input bytes, until fewer than 8 remain or the room runs short.
         let result = loop {
-            if input.len() < run.at + FAST_INPUT_BYTES || out.end - run.to < MATCH_MAX_BYTES {
+            if input.len() < run.at + FAST_INPUT_BYTES || out.end - run.to < FAST_WRITE_MAX_BYTES {
                 break Ok(Mode::Symbol);
             }
             out.at = run.to;
-            out.ready(MATCH_MAX_BYTES);
-            run.stop = out.end.min(out.bytes.len()) - MATCH_MAX_BYTES;
+            out.ready(FAST_WRITE_MAX_BYTES);
+            run.stop = out.end.min(out.bytes.len()) - FAST_WRITE_MAX_BYTES;
             match self.stretch(input, out.bytes.as_mut_slice(), &mut run) {
                 Ok(None) => {}
                 Ok(Some(mode)) => break Ok(mode),
@@ -705,10 +752,15 @@ impl Inflate {
         out.at = run.to;
         self.bits = run.bits - unread * 8;
         self.hold = run.hold & ((1 << self.bits) - 1);
+        assert!(
+            self.bits < 8,
+            "the fast path hands back only a partial byte"
+        );
         *input = input.get(run.at - index(unread)..).unwrap_or_default();
         result.map(Step::Next)
     }
 
+    #[inline(never)]
     fn stretch(
         &self,
         input: &[u8],
@@ -718,19 +770,15 @@ impl Inflate {
         let mut local = *run;
         // Bound: each pass writes one or more bytes up to the stop, or ends the run.
         let result = loop {
-            if local.to > local.stop {
+            if local.to > local.stop || local.at + FAST_INPUT_BYTES > input.len() {
                 break Ok(None);
             }
-            let Some(word) = input.get(local.at..).and_then(<[u8]>::first_chunk::<8>) else {
-                break Ok(None);
-            };
-            if local.bits < FAST_HELD_BITS {
-                let taken = (63 - local.bits) / 8;
-                let word = u64::from_le_bytes(*word) << local.bits;
-                local.hold = local.hold & ((1 << local.bits) - 1) | word;
-                (local.at, local.bits) = (local.at + index(taken), local.bits + taken * 8);
+            local.refill(input);
+            let entry = self.literals_run(bytes, &mut local);
+            if entry_is_literal(entry) {
+                continue;
             }
-            match self.fast_symbol(bytes, &mut local) {
+            match self.fast_symbol(input, bytes, &mut local, entry) {
                 Ok(None) => {}
                 Ok(Some(mode)) => break Ok(Some(mode)),
                 Err(error) => break Err(error),
@@ -740,57 +788,77 @@ impl Inflate {
         result
     }
 
+    fn literals_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
+        let slots = bytes
+            .get_mut(run.to..)
+            .and_then(<[u8]>::first_chunk_mut::<{ LITERALS_PER_REFILL as usize }>);
+        assert!(
+            slots.is_some(),
+            "the run's stop leaves room for a literal run"
+        );
+        let Some(slots) = slots else {
+            return LITERAL_ENTRY;
+        };
+        let mut entry = self.literals.fast_entry(run.hold);
+        for slot in slots {
+            if !entry_is_literal(entry) {
+                return entry;
+            }
+            *slot = entry_byte(entry);
+            run.to += 1;
+            run.drop_entry(entry);
+            entry = self.literals.fast_entry(run.hold);
+        }
+        LITERAL_ENTRY
+    }
+
     #[expect(
         clippy::indexing_slicing,
-        reason = "the run's stop leaves 258 readied bytes past every write"
+        reason = "the run's stop leaves a chunked match's readied bytes past every write"
     )]
-    fn fast_symbol(&self, bytes: &mut [u8], run: &mut Run) -> Result<Option<Mode>, Error> {
-        let entry = self.literals.entry(run.hold)?;
-        run.drop_bits(entry_used(entry));
-        let symbol = entry_symbol(entry);
-        if let Ok(byte) = u8::try_from(symbol) {
-            bytes[run.to] = byte;
+    fn fast_symbol(
+        &self,
+        input: &[u8],
+        bytes: &mut [u8],
+        run: &mut Run,
+        entry: u32,
+    ) -> Result<Option<Mode>, Error> {
+        let entry = if entry_used(entry) == 0 {
+            self.literals.entry(run.hold)?
+        } else {
+            entry
+        };
+        run.drop_entry(entry);
+        if entry_is_literal(entry) {
+            bytes[run.to] = entry_byte(entry);
             run.to += 1;
-            self.more_literals(bytes, run);
             return Ok(None);
         }
-        match symbol {
-            END_OF_BLOCK => return Ok(Some(Mode::Block)),
-            257..LITERALS_MAX => {}
-            _ => return Err(Error::LiteralLengthCode),
+        if entry_is_special(entry) {
+            if entry_ends_block(entry) {
+                return Ok(Some(Mode::Block));
+            }
+            return Err(Error::LiteralLengthCode);
         }
         let length = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
+        if run.bits < DISTANCE_BITS_MAX {
+            run.refill(input);
+        }
         let entry = self.distances.entry(run.hold)?;
-        run.drop_bits(entry_used(entry));
-        if usize::from(entry_symbol(entry)) >= DISTANCE_SYMBOLS {
+        run.drop_entry(entry);
+        if entry_is_special(entry) {
             return Err(Error::DistanceCode);
         }
         let distance = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
         if distance > run.to - run.floor {
             return Err(Error::DistanceTooFarBack);
         }
-        run.to = copy_back(bytes, run.to, distance, length);
+        run.to = if distance >= CHUNK_BYTES {
+            copy_chunks(bytes, run.to, distance, length)
+        } else {
+            copy_back(bytes, run.to, distance, length)
+        };
         Ok(None)
-    }
-
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the run's stop leaves 258 readied bytes past the first literal"
-    )]
-    fn more_literals(&self, bytes: &mut [u8], run: &mut Run) {
-        for _ in 0..MORE_LITERALS {
-            let entry = self.literals.fast_entry(run.hold & self.literals.mask());
-            let used = entry_used(entry);
-            let Ok(byte) = u8::try_from(entry_symbol(entry)) else {
-                return;
-            };
-            if used == 0 {
-                return;
-            }
-            bytes[run.to] = byte;
-            run.to += 1;
-            run.drop_bits(used);
-        }
     }
 
     fn trailer(&mut self, input: &mut &[u8]) -> Flow {
@@ -828,7 +896,25 @@ struct Run {
 }
 
 impl Run {
+    fn drop_entry(&mut self, entry: u32) {
+        debug_assert!(entry_used(entry) <= self.bits, "a code takes held bits");
+        self.hold = self.hold.wrapping_shr(entry);
+        self.bits -= entry_used(entry);
+    }
+
+    fn refill(&mut self, input: &[u8]) {
+        let word = input
+            .get(self.at..)
+            .and_then(<[u8]>::first_chunk::<REFILL_BYTES>);
+        assert!(word.is_some(), "a refill has eight input bytes");
+        let word = u64::from_le_bytes(word.copied().unwrap_or_default());
+        self.hold |= word << self.bits;
+        self.at += index(REFILL_WORDS_MAX - self.bits / 8);
+        self.bits |= REFILLED_BITS_MIN;
+    }
+
     fn drop_bits(&mut self, count: u32) {
+        assert!(count <= self.bits, "extra bits are held bits");
         self.hold >>= count;
         self.bits -= count;
     }
