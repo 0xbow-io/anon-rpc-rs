@@ -42,6 +42,7 @@ tor-protover = "=0.49.0"
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -99,6 +100,13 @@ bench = false
 [[bin]]
 name = "path_guard"
 path = "fuzz_targets/path_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_bench"
+path = "bench/path_bench.rs"
 test = false
 doc = false
 bench = false
