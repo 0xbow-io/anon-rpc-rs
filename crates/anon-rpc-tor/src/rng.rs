@@ -1,9 +1,11 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::Aes128Ctr;
 use keccak_kmac::{Shake256, Shake256Reader};
 
 pub const SEED_LEN: usize = 64;
 const PADDING_KEY_LEN: usize = 32;
 const PADDING_AES_KEY_LEN: usize = 16;
+
+const _: () = assert!(PADDING_AES_KEY_LEN <= PADDING_KEY_LEN);
 
 pub struct Drbg {
     stream: Shake256Reader,
@@ -11,7 +13,7 @@ pub struct Drbg {
 }
 
 struct Padding {
-    aes: Ctr,
+    aes: Aes128Ctr,
     xof: Shake256Reader,
 }
 
@@ -21,11 +23,16 @@ fn padding_stream(stream: &mut Shake256Reader) -> Padding {
     let mut xof = Shake256::new();
     xof.update(b"anon-rpc-tor drbg padding");
     xof.update(&key);
+    let mut aes_key = [0u8; PADDING_AES_KEY_LEN];
+    if let Some(head) = key.get(..PADDING_AES_KEY_LEN) {
+        aes_key.copy_from_slice(head);
+    }
     let padding = Padding {
-        aes: Ctr::new(key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(), &[0; 16]),
+        aes: Aes128Ctr::new(&aes_key, &[0; 16]),
         xof: xof.finalize(),
     };
     key.fill(0);
+    aes_key.fill(0);
     padding
 }
 

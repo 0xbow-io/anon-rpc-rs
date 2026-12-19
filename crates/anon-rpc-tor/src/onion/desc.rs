@@ -295,7 +295,7 @@ impl Layer<'_> {
             return None;
         }
         let mut body = ciphertext.to_vec();
-        aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut body);
+        aes_gcm::ctr::Aes256Ctr::new(&key, &iv).apply(&mut body);
         key.fill(0);
         Some(body)
     }

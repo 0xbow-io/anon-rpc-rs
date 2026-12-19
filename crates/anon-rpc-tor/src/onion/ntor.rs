@@ -99,7 +99,7 @@ impl HsNtorClient {
         out.extend_from_slice(&self.public);
         out.extend_from_slice(plaintext);
         if let Some(body) = out.get_mut(start + KEY_LEN..) {
-            aes_gcm::ctr::Ctr::new(&enc_key, &ZERO_IV).apply(body);
+            aes_gcm::ctr::Aes256Ctr::new(&enc_key, &ZERO_IV).apply(body);
         }
         let encrypted = out.get(start..).unwrap_or_default();
         let mac = hs_mac(&mac_key, &[header, encrypted]);

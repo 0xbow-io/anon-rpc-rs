@@ -394,7 +394,7 @@ fn aes128_ctr(imp: &str, inputs: &Inputs, iterations: u64) -> Option<()> {
         let key = black_box(inputs.key16(i));
         let iv: [u8; 16] = black_box(inputs.nonces[i][..16].try_into().expect("16 octets"));
         match imp {
-            "ours" => aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut buffer),
+            "ours" => aes_gcm::ctr::Aes128Ctr::new(&key, &iv).apply(&mut buffer),
             "rustcrypto" => ctr::Ctr128BE::<aes::Aes128>::new(&key.into(), &iv.into())
                 .apply_keystream(&mut buffer),
             _ => return None,

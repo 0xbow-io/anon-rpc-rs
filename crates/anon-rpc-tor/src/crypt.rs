@@ -1,4 +1,4 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::Aes128Ctr;
 use ct_choice::CtEq;
 
 use crate::cell::CELL_BODY_LEN;
@@ -15,6 +15,7 @@ const DIGEST_START: usize = 5;
 const DIGEST_END: usize = 9;
 
 const _: () = assert!(TOR1_MATERIAL_LEN == 92);
+const _: () = assert!(2 * sha1::DIGEST_LEN + 2 * TOR1_KEY_LEN <= TOR1_MATERIAL_LEN);
 const _: () = assert!(DIGEST_END < CELL_BODY_LEN);
 
 pub type Body = [u8; CELL_BODY_LEN];
@@ -27,7 +28,7 @@ pub enum CryptError {
 }
 
 struct Direction {
-    cipher: Ctr,
+    cipher: Aes128Ctr,
     digest: sha1::Sha1,
 }
 
@@ -35,10 +36,13 @@ impl Direction {
     fn new(seed: &[u8], key: &[u8]) -> Self {
         let mut digest = sha1::Sha1::new();
         digest.update(seed);
-        Self {
-            cipher: Ctr::new(key, &[0u8; 16]),
-            digest,
+        let mut key_array = [0u8; TOR1_KEY_LEN];
+        if let Some(key) = key.get(..TOR1_KEY_LEN) {
+            key_array.copy_from_slice(key);
         }
+        let cipher = Aes128Ctr::new(&key_array, &[0u8; 16]);
+        key_array.fill(0);
+        Self { cipher, digest }
     }
 
     fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
@@ -126,6 +130,7 @@ impl ClientCrypt {
         if self.layers.len() >= HOPS_MAX {
             return Err(CryptError::TooManyHops);
         }
+        self.layers.reserve_exact(1);
         self.layers.push(layer);
         Ok(())
     }

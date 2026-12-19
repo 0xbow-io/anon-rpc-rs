@@ -1,4 +1,4 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::Aes256Ctr;
 use ct_choice::CtEq;
 use keccak_kmac::Sha3_256;
 
@@ -20,7 +20,7 @@ const _: () = assert!(SENDME_TAG_LEN <= DIGEST_LEN);
 const _: () = assert!(DIGEST_END < CELL_BODY_LEN);
 
 struct Direction {
-    cipher: Ctr,
+    cipher: Aes256Ctr,
     digest: Sha3_256,
 }
 
@@ -28,10 +28,13 @@ impl Direction {
     fn new(seed: &[u8], key: &[u8]) -> Self {
         let mut digest = Sha3_256::new();
         digest.update(seed);
-        Self {
-            cipher: Ctr::new(key, &IV),
-            digest,
+        let mut key_array = [0u8; KEY_LEN];
+        if let Some(key) = key.get(..KEY_LEN) {
+            key_array.copy_from_slice(key);
         }
+        let cipher = Aes256Ctr::new(&key_array, &IV);
+        key_array.fill(0);
+        Self { cipher, digest }
     }
 
     fn tag(digest: &Sha3_256) -> [u8; DIGEST_LEN] {
