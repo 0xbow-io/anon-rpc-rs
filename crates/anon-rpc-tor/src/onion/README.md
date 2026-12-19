@@ -77,6 +77,9 @@ circuit state machine that drives these pieces lives elsewhere.
 - INTRODUCE1 carries no extensions and is padded to Arti's target length,
   as Arti sends it with `negotiate-extensions` off. Proof-of-work
   parameters are parsed as Arti's stub parses them without `hs-pow-full`.
+- `HsNtorClient::encrypt` consumes the client and returns `HsNtorSent`,
+  the only type that can `finish` the handshake, so RENDEZVOUS2 can't be
+  read before INTRODUCE1 is sent.
 - The retry logic uses Arti's defaults: six descriptor fetch attempts, six
   introduction and rendezvous attempts, and a 900-second requery interval
   per HSDir.

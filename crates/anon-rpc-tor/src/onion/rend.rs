@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::onion::keys::KEY_LEN;
-use crate::onion::ntor::{HsNtorClient, INTRODUCE1_TARGET_LEN, padded_len};
+use crate::onion::ntor::{HsNtorClient, HsNtorSent, INTRODUCE1_TARGET_LEN, padded_len};
 use crate::relay::{LINK_SPECIFIERS_MAX, LinkSpecifier, RELAY_DATA_MAX};
 use crate::wire::Reader;
 
@@ -128,11 +128,11 @@ pub fn introduce1_plaintext(
 }
 
 pub fn introduce1(
-    client: &HsNtorClient,
+    client: HsNtorClient,
     auth_key: &[u8; KEY_LEN],
     cookie: &[u8; COOKIE_LEN],
     rendezvous: &RendezvousPoint<'_>,
-) -> Result<Vec<u8>, RendError> {
+) -> Result<(Vec<u8>, HsNtorSent), RendError> {
     let header = introduce1_header(auth_key);
     let mut plaintext = Vec::new();
     introduce1_plaintext(cookie, rendezvous, &mut plaintext)?;
@@ -141,10 +141,10 @@ pub fn introduce1(
     plaintext.resize(target_len, 0);
     let mut body = Vec::new();
     body.extend_from_slice(&header);
-    client.encrypt(&header, &plaintext, &mut body);
+    let sent = client.encrypt(&header, &plaintext, &mut body);
     plaintext.fill(0);
     assert_eq!(body.len(), INTRODUCE1_TARGET_LEN);
-    Ok(body)
+    Ok((body, sent))
 }
 
 pub fn introduce_ack(body: &[u8]) -> Result<AckStatus, RendError> {

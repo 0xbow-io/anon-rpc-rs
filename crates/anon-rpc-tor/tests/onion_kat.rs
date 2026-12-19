@@ -166,7 +166,7 @@ fn hs_ntor(fields: &Fields<'_>) {
     let client = HsNtorClient::start(service, array(fields, "x"));
     let header = hex(fields["header"]);
     let mut cell = header.clone();
-    client.encrypt(&header, &hex(fields["plaintext"]), &mut cell);
+    let sent = client.encrypt(&header, &hex(fields["plaintext"]), &mut cell);
     assert_eq!(cell, hex(fields["introduce1"]));
     let mut seed = hex(fields["key_seed"]);
     seed.extend_from_slice(b"tor-hs-ntor-curve25519-sha3-256-1:hs_key_expand");
@@ -174,11 +174,12 @@ fn hs_ntor(fields: &Fields<'_>) {
     keccak_kmac::shake256(&seed, &mut expected);
     let mut reply = hex(fields["reply"]);
     let mut keys = [0u8; 128];
-    client.finish(&reply).unwrap().squeeze(&mut keys);
+    sent.finish(&reply).unwrap().squeeze(&mut keys);
     assert_eq!(keys, expected);
     reply[40] ^= 1;
     let client = HsNtorClient::start(service, array(fields, "x"));
-    assert!(client.finish(&reply).is_err());
+    let sent = client.encrypt(&header, &hex(fields["plaintext"]), &mut Vec::new());
+    assert!(sent.finish(&reply).is_err());
 }
 
 fn descriptor(fields: &Fields<'_>) {

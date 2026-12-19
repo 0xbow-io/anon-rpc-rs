@@ -444,9 +444,9 @@ fn hs_ntor() {
     let ours = measure(500, || {
         let client = HsNtorClient::start(service, black_box(x));
         let mut out = Vec::new();
-        client.encrypt(&header, &plaintext, &mut out);
+        let sent = client.encrypt(&header, &plaintext, &mut out);
         let mut material = [0u8; MATERIAL_LEN];
-        client
+        sent
             .finish(&reply)
             .expect("accepts")
             .squeeze(&mut material);

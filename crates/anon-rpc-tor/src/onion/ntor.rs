@@ -45,6 +45,10 @@ impl Drop for HsNtorClient {
     }
 }
 
+pub struct HsNtorSent {
+    client: HsNtorClient,
+}
+
 pub fn hs_mac(key: &[u8], parts: &[&[u8]]) -> [u8; MAC_LEN] {
     let mut hash = Sha3_256::new();
     hash.update(&u64::try_from(key.len()).unwrap_or(u64::MAX).to_be_bytes());
@@ -93,7 +97,7 @@ impl HsNtorClient {
         (enc_key, mac_key)
     }
 
-    pub fn encrypt(&self, header: &[u8], plaintext: &[u8], out: &mut Vec<u8>) {
+    pub fn encrypt(self, header: &[u8], plaintext: &[u8], out: &mut Vec<u8>) -> HsNtorSent {
         let (mut enc_key, mut mac_key) = self.intro_keys();
         let start = out.len();
         out.extend_from_slice(&self.public);
@@ -106,9 +110,13 @@ impl HsNtorClient {
         out.extend_from_slice(&mac);
         enc_key.fill(0);
         mac_key.fill(0);
+        HsNtorSent { client: self }
     }
+}
 
+impl HsNtorSent {
     pub fn finish(self, handshake_info: &[u8]) -> Result<Shake256Reader, NtorError> {
+        let client = &self.client;
         let mut reader = Reader::new(handshake_info);
         let server_key = reader
             .array::<KEY_LEN>()
@@ -116,14 +124,14 @@ impl HsNtorClient {
         let auth = reader
             .array::<MAC_LEN>()
             .map_err(|_| NtorError::Malformed)?;
-        let mut shared_y = x25519(&self.secret, &server_key);
-        let mut shared_b = x25519(&self.secret, &self.service.enc_key);
+        let mut shared_y = x25519(&client.secret, &server_key);
+        let mut shared_b = x25519(&client.secret, &client.service.enc_key);
         let secret_input: [&[u8]; 7] = [
             &shared_y,
             &shared_b,
-            &self.service.auth_key,
-            &self.service.enc_key,
-            &self.public,
+            &client.service.auth_key,
+            &client.service.enc_key,
+            &client.public,
             &server_key,
             PROTOID,
         ];
@@ -131,10 +139,10 @@ impl HsNtorClient {
         let verify = mac_over(&secret_input, T_HSVERIFY);
         let auth_input: [&[u8]; 7] = [
             &verify,
-            &self.service.auth_key,
-            &self.service.enc_key,
+            &client.service.auth_key,
+            &client.service.enc_key,
             &server_key,
-            &self.public,
+            &client.public,
             PROTOID,
             SERVER,
         ];
