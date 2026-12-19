@@ -21,6 +21,21 @@ tor-checkable = "=0.49.0"
 tor-llcrypto = "=0.49.0"
 tor-proto = { version = "=0.49.0", features = ["bench"] }
 keccak-kmac = { path = "../../../libs/keccak/crates/keccak-kmac" }
+tor-basic-utils = "=0.49.0"
+tor-guardmgr = { version = "=0.49.0", features = ["testing"] }
+tor-linkspec = "=0.49.0"
+tor-netdir = { version = "=0.49.0", features = ["testing"] }
+tor-netdoc = { version = "=0.49.0", features = ["build_docs"] }
+tor-persist = { version = "=0.49.0", features = ["testing"] }
+tor-relay-selection = { version = "=0.49.0", features = ["vanguards"] }
+tor-rtmock = "=0.49.0"
+rand = "=0.10.5"
+rand_core = "=0.10.1"
+tor-rtcompat = "=0.49.0"
+futures = "=0.3.34"
+serde_json = "=1.0.157"
+humantime = "=2.4.0"
+tor-protover = "=0.49.0"
 
 [workspace]
 
@@ -56,6 +71,34 @@ bench = false
 [[bin]]
 name = "dirclient"
 path = "fuzz_targets/dirclient.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_select"
+path = "fuzz_targets/path_select.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_cbt"
+path = "fuzz_targets/path_cbt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_state"
+path = "fuzz_targets/path_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_guard"
+path = "fuzz_targets/path_guard.rs"
 test = false
 doc = false
 bench = false
