@@ -48,7 +48,10 @@ fn case(seed: u64, authorities: &[Authority], world: &client::World) -> Case {
     } else {
         NOW_S - 86_400
     };
-    let certs = authorities.iter().map(|authority| authority.cert(published_s)).collect();
+    let certs = authorities
+        .iter()
+        .map(|authority| authority.cert(published_s))
+        .collect();
     let offset_s = OFFSETS_S[usize::try_from(rng.below(6)).expect("small")];
     Case {
         consensus,
@@ -75,23 +78,21 @@ fn ours(case: &Case, trusted: &[[u8; 20]]) -> Judgement {
 
 fn theirs(case: &Case, trusted: &[RsaIdentity]) -> Judgement {
     let now = UNIX_EPOCH + Duration::from_secs(case.now_s);
-    let certs: Vec<AuthCert> =
-        parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(&ParseInput::new(
-            &case.certs,
-            "",
-        ))
-        .expect("certificates lex")
-        .into_iter()
-        .filter_map(|(cert, _, _)| {
-            cert.ok()?
-                .verify(trusted)
-                .ok()?
-                .extend_end_bound(POST_TOLERANCE)
-                .extend_start_bound(PRE_TOLERANCE)
-                .if_valid_at(&now)
-                .ok()
-        })
-        .collect();
+    let certs: Vec<AuthCert> = parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(
+        &ParseInput::new(&case.certs, ""),
+    )
+    .expect("certificates lex")
+    .into_iter()
+    .filter_map(|(cert, _, _)| {
+        cert.ok()?
+            .verify(trusted)
+            .ok()?
+            .extend_end_bound(POST_TOLERANCE)
+            .extend_start_bound(PRE_TOLERANCE)
+            .if_valid_at(&now)
+            .ok()
+    })
+    .collect();
     let Ok(unverified) =
         parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(&case.consensus, ""))
     else {
@@ -125,5 +126,8 @@ fn consensus_judgements_match_arti() {
         *seen.entry(format!("{ours:?}")).or_insert(0u32) += 1;
     }
     println!("{count} cases: {seen:?}");
-    assert!(seen.len() >= 3, "the cases reach too few judgements: {seen:?}");
+    assert!(
+        seen.len() >= 3,
+        "the cases reach too few judgements: {seen:?}"
+    );
 }

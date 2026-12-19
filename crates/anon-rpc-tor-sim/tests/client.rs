@@ -5,7 +5,9 @@ use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
-const SEEDS: &[u64] = &[0, 1, 3, 4, 6, 9, 10, 11, 13, 18, 19, 29, 39, 42, 78, 89, 98];
+const SEEDS: &[u64] = &[
+    0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 18, 19, 29, 39, 42, 78, 89, 98,
+];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -215,7 +217,8 @@ fn find_client_seeds() {
 #[ignore = "a profile: SIM_COUNT fault-free seeds, time split by component"]
 fn client_profile() {
     let count = env("SIM_COUNT", 64);
-    let mut sim_ms: std::collections::BTreeMap<String, (u64, u64)> = std::collections::BTreeMap::new();
+    let mut sim_ms: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
     let mut cpu_ns: std::collections::BTreeMap<&str, u128> = std::collections::BTreeMap::new();
     let mut runs = 0u64;
     for seed in 0..count {
@@ -227,9 +230,21 @@ fn client_profile() {
             continue;
         }
         runs += 1;
-        let first_open = outcome.observed.spans.iter().find(|span| span.event == "open" && format!("{:?}", span.component) == "Stream");
-        for span in outcome.observed.spans.iter().filter(|span| span.elapsed_ms > 0).chain(first_open) {
-            let entry = sim_ms.entry(format!("{:?}/{}", span.component, span.event)).or_default();
+        let first_open = outcome
+            .observed
+            .spans
+            .iter()
+            .find(|span| span.event == "open" && format!("{:?}", span.component) == "Stream");
+        for span in outcome
+            .observed
+            .spans
+            .iter()
+            .filter(|span| span.elapsed_ms > 0)
+            .chain(first_open)
+        {
+            let entry = sim_ms
+                .entry(format!("{:?}/{}", span.component, span.event))
+                .or_default();
             entry.0 += span.elapsed_ms;
             entry.1 += 1;
         }

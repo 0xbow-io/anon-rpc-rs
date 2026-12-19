@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Config, ConnId, Span, Fallback, Input, IsolationKey, Key, Output, RequestId, StorageError,
-    StreamId, Target, Transport,
+    Client, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
+    StorageError, StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
@@ -27,7 +27,7 @@ pub const EXITS_FROM: usize = 10;
 pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
 pub const OPENS_MAX: u64 = 4;
-pub const PAYLOAD_LEN_MAX: u64 = 2_000;
+pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 const ECHO_PORT: u16 = 443;

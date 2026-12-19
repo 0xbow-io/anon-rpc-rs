@@ -58,6 +58,7 @@ const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
 const END_REASON_MISC: u8 = 1;
 const REQUEST_LEN_MAX: usize = 16_384;
+const FIXED_SENDME_INC_CELLS: u32 = 100;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
 
 fn extensions_ok(message: &[u8]) -> bool {
@@ -90,6 +91,8 @@ pub(crate) struct Hop {
     circ_id: u32,
     streams: Vec<u16>,
     dir_streams: BTreeMap<u16, Vec<u8>>,
+    sendme_inc: u32,
+    data_cells: u32,
 }
 
 pub struct Link {
@@ -119,6 +122,7 @@ pub struct Network {
     pub now_s: u64,
     pub dir: DirService,
     pub events: Vec<Event>,
+    last_cc: bool,
 }
 
 pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
@@ -132,6 +136,7 @@ impl Network {
             now_s,
             dir: DirService::default(),
             events: Vec::new(),
+            last_cc: false,
         }
     }
 
@@ -222,6 +227,7 @@ impl Network {
     }
 
     fn handshake(&mut self, relay: usize, htype: Option<u16>, onionskin: &[u8]) -> Option<Created> {
+        self.last_cc = false;
         let identity = &self.relays[relay].identity;
         let mut created = match htype {
             None => server::fast(onionskin, &mut self.rng),
@@ -241,6 +247,7 @@ impl Network {
                     })
                 };
                 let created = server::ntor3(identity, onionskin, &answer, &mut self.rng);
+                self.last_cc = requested.get();
                 self.events.push(Event::Negotiated {
                     relay,
                     congestion_control: requested.get(),
@@ -309,6 +316,12 @@ impl Network {
             circ_id,
             streams: Vec::new(),
             dir_streams: BTreeMap::new(),
+            sendme_inc: if self.last_cc {
+                u32::from(SENDME_INC_CELLS)
+            } else {
+                FIXED_SENDME_INC_CELLS
+            },
+            data_cells: 0,
         }));
         self.hops.len() - 1
     }
@@ -320,8 +333,13 @@ impl Network {
     fn forward(&mut self, link: &mut Link, first: usize, body: &mut Body) {
         let mut at = first;
         for _ in 0..self.hops.len() {
-            if self.hop(at).layer.decrypt_forward(body).is_some() {
+            if let Some(tag) = self.hop(at).layer.decrypt_forward(body) {
+                let data = RelayCell::decode(body)
+                    .is_ok_and(|cell| cell.command == RelayCommand::Data as u8);
                 self.handle(link, at, body);
+                if data && self.hops[at].is_some() {
+                    self.count_data(link, at, &tag);
+                }
                 return;
             }
             let Some(next) = self.hop(at).next else {
@@ -459,6 +477,24 @@ impl Network {
             self.hop(at).layer.encrypt_backward(&mut body);
         }
         panic!("a hop chain longer than every hop");
+    }
+
+    fn count_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
+        let hop = self.hop(at);
+        hop.data_cells += 1;
+        if !hop.data_cells.is_multiple_of(hop.sendme_inc) {
+            return;
+        }
+        let tag: &[u8; 20] = tag
+            .first_chunk()
+            .expect("a v1 tag is the digest's first 20 bytes");
+        self.send_back(
+            link,
+            at,
+            RelayCommand::Sendme,
+            0,
+            &relay_msg::sendme_v1(tag),
+        );
     }
 
     fn first_hop(&mut self, at: usize) -> usize {
