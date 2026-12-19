@@ -622,10 +622,11 @@ struct Keys12 {
     server_key: Vec<u8>,
     client_salt: Vec<u8>,
     server_salt: Vec<u8>,
+    explicit_base: Vec<u8>,
 }
 
 fn aes128_keys(master: &[u8], client_random: &[u8], server_random: &[u8]) -> Keys12 {
-    let mut kb = [0u8; 40];
+    let mut kb = [0u8; 48];
     prf(
         master,
         b"key expansion",
@@ -637,6 +638,7 @@ fn aes128_keys(master: &[u8], client_random: &[u8], server_random: &[u8]) -> Key
         server_key: kb[16..32].to_vec(),
         client_salt: kb[32..36].to_vec(),
         server_salt: kb[36..40].to_vec(),
+        explicit_base: kb[40..48].to_vec(),
     }
 }
 
@@ -803,8 +805,16 @@ fn tls12_answers_hello_request_with_no_renegotiation() {
     let mut received = Vec::new();
     feed(&mut s.client, &hello_request, &mut received).expect("the client stays up");
     assert!(s.client.is_connected());
-    let alert = open(&keys.client_key, &keys.client_salt, 1, s.client.output());
+    let out = s.client.output();
+    let alert = open(&keys.client_key, &keys.client_salt, 1, out);
     assert_eq!(alert, [1, 100], "a warning no_renegotiation alert");
+    let mut explicit = keys.explicit_base.clone();
+    explicit[7] ^= 1;
+    assert_eq!(
+        out[5..13],
+        explicit,
+        "rustls's explicit nonce: the key block's extra octets XOR the sequence number"
+    );
     s.client.consume_output(s.client.output().len());
     let _ = s.server.process_new_packets();
 }

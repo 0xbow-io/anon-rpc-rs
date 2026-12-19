@@ -51,6 +51,7 @@ impl<K: RecordKey> Protection12<K> {
         suite: CipherSuite12,
         key: &[u8],
         fixed_iv: &[u8],
+        explicit_nonce_base: &[u8],
     ) -> Result<Self, Error> {
         assert!(
             key.len() == suite.aead().key_len(),
@@ -60,11 +61,20 @@ impl<K: RecordKey> Protection12<K> {
             fixed_iv.len() == suite.fixed_iv_len(),
             "the suite's IV length"
         );
+        assert!(
+            explicit_nonce_base.is_empty()
+                || explicit_nonce_base.len() == suite.explicit_nonce_len(),
+            "the suite's explicit nonce length"
+        );
         let key = p
             .record_key(suite.aead(), key)
             .map_err(|_| Error::Provider)?;
         let mut iv = [0u8; IV_LEN];
-        iv.iter_mut().zip(fixed_iv).for_each(|(d, s)| *d = *s);
+        let (fixed, tail) = iv.split_at_mut(fixed_iv.len());
+        fixed.copy_from_slice(fixed_iv);
+        tail.iter_mut()
+            .zip(explicit_nonce_base)
+            .for_each(|(d, s)| *d = *s);
         Ok(Self {
             key,
             iv,
@@ -95,16 +105,22 @@ impl<K: RecordKey> Protection12<K> {
         Some(s)
     }
 
-    fn nonce(&self, seq: u64, explicit: &[u8]) -> [u8; IV_LEN] {
+    fn sealing_nonce(&self, seq: u64) -> [u8; IV_LEN] {
         let mut n = self.iv;
         let (_, tail) = n.split_at_mut(IV_LEN - EXPLICIT_NONCE_LEN);
-        if self.explicit {
-            tail.iter_mut().zip(explicit).for_each(|(d, s)| *d = *s);
-        } else {
-            tail.iter_mut()
-                .zip(seq.to_be_bytes())
-                .for_each(|(d, s)| *d ^= s);
+        tail.iter_mut()
+            .zip(seq.to_be_bytes())
+            .for_each(|(d, s)| *d ^= s);
+        n
+    }
+
+    fn opening_nonce(&self, seq: u64, explicit: &[u8]) -> [u8; IV_LEN] {
+        if !self.explicit {
+            return self.sealing_nonce(seq);
         }
+        let mut n = self.iv;
+        let (_, tail) = n.split_at_mut(IV_LEN - EXPLICIT_NONCE_LEN);
+        tail.iter_mut().zip(explicit).for_each(|(d, s)| *d = *s);
         n
     }
 
@@ -126,8 +142,8 @@ impl<K: RecordKey> Protection12<K> {
                 Bound::Sequence,
             ));
         };
-        let explicit = seq.to_be_bytes();
-        let nonce = self.nonce(seq, &explicit);
+        let nonce = self.sealing_nonce(seq);
+        let (_, explicit) = nonce.split_at(IV_LEN - EXPLICIT_NONCE_LEN);
         let aad = additional_data(seq, t.code(), content_len);
         let len = u16::try_from(total - HEADER_LEN).map_err(|_| overflow())?;
         let header = Header {
@@ -182,7 +198,7 @@ impl<K: RecordKey> Protection12<K> {
         };
         let body = rec.get_mut(HEADER_LEN..).ok_or_else(mac)?;
         let (explicit, sealed) = body.split_at_mut(ex);
-        let nonce = self.nonce(seq, explicit);
+        let nonce = self.opening_nonce(seq, explicit);
         let aad = additional_data(seq, h.content_type, plain_len);
         self.key.open(&nonce, &aad, sealed).map_err(|_| mac())?;
         Ok((t, HEADER_LEN + ex, plain_len))

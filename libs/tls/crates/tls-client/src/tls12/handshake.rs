@@ -105,7 +105,8 @@ impl KeyBlock {
             0 => (0, k),
             1 => (k, k),
             2 => (2 * k, v),
-            _ => (2 * k + v, v),
+            3 => (2 * k + v, v),
+            _ => (2 * k + 2 * v, self.suite.explicit_nonce_len()),
         };
         self.bytes.get(start..start + len).unwrap_or_default()
     }
@@ -124,6 +125,10 @@ impl KeyBlock {
 
     pub fn server_iv(&self) -> &[u8] {
         self.part(3)
+    }
+
+    pub fn explicit_nonce_base(&self) -> &[u8] {
+        self.part(4)
     }
 }
 

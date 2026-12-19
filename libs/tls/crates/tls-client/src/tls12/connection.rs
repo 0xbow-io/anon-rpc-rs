@@ -466,6 +466,7 @@ impl<P: Provider> Connection12<P> {
             suite,
             f.keys.client_key(),
             f.keys.client_iv(),
+            f.keys.explicit_nonce_base(),
         )?);
         self.seal(ContentType::Handshake, &f.finished)?;
         self.pending_read = Some(Protection12::new(
@@ -473,6 +474,7 @@ impl<P: Provider> Connection12<P> {
             suite,
             f.keys.server_key(),
             f.keys.server_iv(),
+            &[],
         )?);
         Ok(())
     }

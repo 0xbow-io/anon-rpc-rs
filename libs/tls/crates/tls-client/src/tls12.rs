@@ -94,12 +94,13 @@ impl CipherSuite12 {
     }
 
     pub const fn key_block_len(self) -> usize {
-        2 * self.aead().key_len() + 2 * self.fixed_iv_len()
+        2 * self.aead().key_len() + 2 * self.fixed_iv_len() + self.explicit_nonce_len()
     }
 }
 
 const _: () =
     assert!(CipherSuite12::EcdheRsaChaCha20Poly1305Sha256.key_block_len() <= MAX_KEY_BLOCK);
+const _: () = assert!(CipherSuite12::EcdheRsaAes256GcmSha384.key_block_len() <= MAX_KEY_BLOCK);
 const _: () = assert!(MAX_KEY_BLOCK <= crate::prf::MAX_PRF_OUTPUT);
 
 pub fn signer_of(code: u16) -> Option<Signer> {
