@@ -9,8 +9,7 @@ use crate::error::{AlertDescription, Error, Reason};
 use crate::group::{KeyShare, MAX_CLIENT_SHARE, MAX_SHARED_SECRET, NamedGroup};
 use crate::handshake::Env;
 use crate::messages::{self, Chain, Spans, TLS12, handshake_type as ht};
-use crate::prf::{self, MASTER_SECRET_LEN, RANDOM_LEN, VERIFY_DATA_LEN};
-use crate::provider::Provider;
+use crate::prf::{self, MASTER_SECRET_LEN, PrfProvider, RANDOM_LEN, VERIFY_DATA_LEN};
 use crate::schedule::ct_equal;
 use crate::transcript::{self, Transcript};
 use crate::verify::Authenticator;
@@ -22,7 +21,7 @@ pub(crate) struct Offer12<'o> {
     pub schemes: &'o [u16],
 }
 
-pub(crate) struct Base<P: Provider> {
+pub(crate) struct Base<P: PrfProvider> {
     pub suite: CipherSuite12,
     transcript: Transcript<P::Hash>,
     client_random: [u8; RANDOM_LEN],
@@ -30,7 +29,7 @@ pub(crate) struct Base<P: Provider> {
     status_acked: bool,
 }
 
-pub(crate) struct WaitKeyExchange<P: Provider> {
+pub(crate) struct WaitKeyExchange<P: PrfProvider> {
     base: Base<P>,
     certificate: Vec<u8>,
     spans: Spans,
@@ -54,7 +53,7 @@ impl<const N: usize> Wiped<N> {
     }
 }
 
-pub(crate) struct WaitDone<P: Provider> {
+pub(crate) struct WaitDone<P: PrfProvider> {
     base: Base<P>,
     group: NamedGroup,
     public: [u8; MAX_CLIENT_SHARE],
@@ -63,7 +62,7 @@ pub(crate) struct WaitDone<P: Provider> {
     certificate_requested: bool,
 }
 
-pub(crate) struct WaitFinished<P: Provider> {
+pub(crate) struct WaitFinished<P: PrfProvider> {
     base: Base<P>,
     group: NamedGroup,
     master: Wiped<MASTER_SECRET_LEN>,
@@ -75,7 +74,7 @@ pub(crate) struct Connected12 {
     pub group: NamedGroup,
 }
 
-pub(crate) enum State12<P: Provider> {
+pub(crate) enum State12<P: PrfProvider> {
     WaitServerHello(Vec<u8>),
     WaitCertificate(Base<P>),
     WaitKeyExchange(WaitKeyExchange<P>),
@@ -146,7 +145,7 @@ fn illegal(r: Reason) -> Error {
     Error::illegal(r)
 }
 
-pub(crate) fn server_hello<P: Provider>(
+pub(crate) fn server_hello<P: PrfProvider>(
     p: &P,
     offer: &Offer12<'_>,
     client_hello: &[u8],
@@ -213,7 +212,7 @@ fn check_extensions(e: &m12::ServerHelloExtensions<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn certificate<P: Provider>(mut b: Base<P>, msg: &[u8]) -> Result<State12<P>, Error> {
+pub(crate) fn certificate<P: PrfProvider>(mut b: Base<P>, msg: &[u8]) -> Result<State12<P>, Error> {
     let body = msg.get(4..).ok_or_else(unexpected)?;
     let certificate = m12::to_tls13_certificate(body)?;
     let cert = messages::decode_certificate(&certificate, &[])?;
@@ -234,7 +233,7 @@ pub(crate) fn certificate<P: Provider>(mut b: Base<P>, msg: &[u8]) -> Result<Sta
     }))
 }
 
-pub(crate) fn certificate_status<P: Provider>(
+pub(crate) fn certificate_status<P: PrfProvider>(
     mut s: WaitKeyExchange<P>,
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
@@ -247,7 +246,7 @@ pub(crate) fn certificate_status<P: Provider>(
     Ok(State12::WaitKeyExchange(s))
 }
 
-fn signed_content(b: &Base<impl Provider>, params: &[u8]) -> Vec<u8> {
+fn signed_content(b: &Base<impl PrfProvider>, params: &[u8]) -> Vec<u8> {
     let mut content = Vec::new();
     content.extend_from_slice(&b.client_random);
     content.extend_from_slice(&b.server_random);
@@ -255,7 +254,7 @@ fn signed_content(b: &Base<impl Provider>, params: &[u8]) -> Vec<u8> {
     content
 }
 
-pub(crate) fn server_key_exchange<P: Provider, V: Authenticator<P>>(
+pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
     s: WaitKeyExchange<P>,
     env: &Env<'_, '_, P, V>,
     offer: &Offer12<'_>,
@@ -291,7 +290,7 @@ pub(crate) fn server_key_exchange<P: Provider, V: Authenticator<P>>(
     agree(env.p, b, group, ske.point)
 }
 
-fn agree<P: Provider>(
+fn agree<P: PrfProvider>(
     p: &P,
     base: Base<P>,
     group: NamedGroup,
@@ -314,7 +313,7 @@ fn agree<P: Provider>(
     }))
 }
 
-pub(crate) fn certificate_request<P: Provider>(
+pub(crate) fn certificate_request<P: PrfProvider>(
     mut s: WaitDone<P>,
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
@@ -328,7 +327,7 @@ const _: () = assert!(VERIFY_DATA_LEN == 12);
 
 const EMPTY_CERTIFICATE: [u8; 7] = [ht::CERTIFICATE, 0, 0, 3, 0, 0, 0];
 
-pub(crate) fn server_hello_done<P: Provider>(
+pub(crate) fn server_hello_done<P: PrfProvider>(
     p: &P,
     s: WaitDone<P>,
     msg: &[u8],
@@ -394,7 +393,7 @@ fn finished_message(vd: &[u8; VERIFY_DATA_LEN]) -> [u8; 4 + VERIFY_DATA_LEN] {
     m
 }
 
-fn key_block<P: Provider>(
+fn key_block<P: PrfProvider>(
     p: &P,
     b: &Base<P>,
     master: &[u8; MASTER_SECRET_LEN],
@@ -417,7 +416,7 @@ fn key_block<P: Provider>(
     Ok(keys)
 }
 
-pub(crate) fn finished<P: Provider>(
+pub(crate) fn finished<P: PrfProvider>(
     p: &P,
     mut s: WaitFinished<P>,
     msg: &[u8],
@@ -440,6 +439,6 @@ pub(crate) fn finished<P: Provider>(
     }))
 }
 
-pub(crate) fn change_cipher_spec<P: Provider>(s: WaitFinished<P>) -> State12<P> {
+pub(crate) fn change_cipher_spec<P: PrfProvider>(s: WaitFinished<P>) -> State12<P> {
     State12::WaitFinished(s)
 }

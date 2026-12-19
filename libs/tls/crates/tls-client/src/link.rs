@@ -18,7 +18,7 @@ use crate::group::{KeyShare, MAX_CLIENT_SHARE, NamedGroup};
 use crate::handshake::resume::{self as hs_resume, Offered, Retry};
 use crate::handshake::{Env, State};
 use crate::messages::{self, MAX_HANDSHAKE_MESSAGE, TLS12, TLS13, extension_type as E};
-use crate::provider::Provider;
+use crate::prf::PrfProvider;
 use crate::record::{ContentType, HEADER_LEN, Header, MAX_PLAINTEXT, MAX_RECORD};
 use crate::suite::CipherSuite;
 use crate::tls12::connection::Connection12;
@@ -57,7 +57,7 @@ pub struct LinkConfig<V> {
     pub time: DateTime,
 }
 
-struct Hello<P: Provider> {
+struct Hello<P: PrfProvider> {
     out: Vec<u8>,
     first: Vec<u8>,
     share: KeyShare<P>,
@@ -75,7 +75,7 @@ struct Hello<P: Provider> {
     clippy::large_enum_variant,
     reason = "one per connection, held in place; boxing would allocate at every transition"
 )]
-enum Link<P: Provider> {
+enum Link<P: PrfProvider> {
     Hello(Hello<P>),
     Tls13(Connection<P>),
     Tls12(Connection12<P>),
@@ -83,7 +83,7 @@ enum Link<P: Provider> {
     Closed(Vec<u8>),
 }
 
-pub struct LinkClient<'c, P: Provider, V> {
+pub struct LinkClient<'c, P: PrfProvider, V> {
     provider: &'c P,
     config: Config<'c, V>,
     name: [u8; MAX_NAME_LEN],
@@ -144,7 +144,7 @@ fn first_message(hs: &[u8]) -> Option<&[u8]> {
     hs.get(..4 + len)
 }
 
-impl<'c, P: Provider, V: Authenticator<P>> LinkClient<'c, P, V> {
+impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     pub fn new(provider: &'c P, config: LinkConfig<V>, server_name: &[u8]) -> Result<Self, Error> {
         if server_name.is_empty() || server_name.len() > MAX_NAME_LEN {
             return Err(Error::Config);
@@ -322,7 +322,7 @@ impl<'c, P: Provider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 }
 
-fn start<P: Provider>(p: &P, server_name: &[u8]) -> Result<Hello<P>, Error> {
+fn start<P: PrfProvider>(p: &P, server_name: &[u8]) -> Result<Hello<P>, Error> {
     let mut random = [0u8; 32];
     let mut session_id = [0u8; 32];
     let mut seed = [0u8; 2];
@@ -388,7 +388,7 @@ fn record_wanted(rx: &[u8]) -> usize {
     }
 }
 
-fn hello_input<P: Provider, V: Authenticator<P>>(
+fn hello_input<P: PrfProvider, V: Authenticator<P>>(
     env: &Env<'_, '_, P, V>,
     mut h: Hello<P>,
     data: &[u8],
@@ -430,7 +430,7 @@ fn record_start(rx: &[u8]) -> usize {
     at
 }
 
-fn seen<P: Provider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
+fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
     let rec = h.rx.get(at..).unwrap_or_default();
     if rec.len() < HEADER_LEN {
         return Ok(Seen::More);
@@ -482,7 +482,7 @@ fn alert_record(level: u8, a: AlertDescription) -> [u8; HEADER_LEN + 2] {
     [ContentType::Alert.code(), 3, 3, 0, 2, level, a.code()]
 }
 
-fn fail_hello<P: Provider>(mut out: Vec<u8>, e: Error) -> Link<P> {
+fn fail_hello<P: PrfProvider>(mut out: Vec<u8>, e: Error) -> Link<P> {
     if let Some(a) = e.alert() {
         out.extend_from_slice(&alert_record(FATAL, a));
     }
@@ -500,7 +500,7 @@ fn offered(random: [u8; 32], session_id: [u8; 32], share_groups: &[u16]) -> Offe
     }
 }
 
-fn decide<P: Provider, V: Authenticator<P>>(
+fn decide<P: PrfProvider, V: Authenticator<P>>(
     env: &Env<'_, '_, P, V>,
     h: Hello<P>,
     v: Version,
@@ -534,7 +534,7 @@ fn decide<P: Provider, V: Authenticator<P>>(
     }
 }
 
-fn retry<P: Provider, V: Authenticator<P>>(env: &Env<'_, '_, P, V>, mut h: Hello<P>) -> Link<P> {
+fn retry<P: PrfProvider, V: Authenticator<P>>(env: &Env<'_, '_, P, V>, mut h: Hello<P>) -> Link<P> {
     let mut out = core::mem::take(&mut h.out);
     let ccs_received = h.ccs;
     match retried(env, h, &mut out) {
@@ -550,7 +550,7 @@ fn retry<P: Provider, V: Authenticator<P>>(env: &Env<'_, '_, P, V>, mut h: Hello
     }
 }
 
-fn retried<P: Provider, V: Authenticator<P>>(
+fn retried<P: PrfProvider, V: Authenticator<P>>(
     env: &Env<'_, '_, P, V>,
     h: Hello<P>,
     out: &mut Vec<u8>,

@@ -8,7 +8,7 @@ use crate::connection::{MAX_EMPTY_RECORDS, MAX_POST_HANDSHAKE_PER_RECORD};
 use crate::error::{AlertDescription, Bound, Error, Reason};
 use crate::handshake::Env;
 use crate::messages::{MAX_HANDSHAKE_MESSAGE, TLS12, handshake_type as ht};
-use crate::provider::Provider;
+use crate::prf::PrfProvider;
 use crate::record::{ContentType, HEADER_LEN, Header, MAX_CIPHERTEXT, MAX_PLAINTEXT, MAX_RECORD};
 use crate::verify::Authenticator;
 
@@ -21,13 +21,13 @@ const FATAL: u8 = 2;
     clippy::large_enum_variant,
     reason = "one per connection, held in place; boxing the state would allocate at every transition"
 )]
-enum Phase12<P: Provider> {
+enum Phase12<P: PrfProvider> {
     Live(State12<P>),
     Closed,
     Failed(Error),
 }
 
-pub(crate) struct Connection12<P: Provider> {
+pub(crate) struct Connection12<P: PrfProvider> {
     phase: Phase12<P>,
     offer: Offer12<'static>,
     out: Vec<u8>,
@@ -75,7 +75,7 @@ fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
     })
 }
 
-impl<P: Provider> Connection12<P> {
+impl<P: PrfProvider> Connection12<P> {
     pub(crate) fn new(out: Vec<u8>, client_hello: Vec<u8>, offer: Offer12<'static>) -> Self {
         assert!(out.len() <= OUT_CAPACITY, "the hello fits the output");
         Self {

@@ -47,6 +47,8 @@ A relay presents a self-signed certificate that the Tor protocol authenticates l
 
 The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client` and its default hello stay as they are.
 
+`LinkClient` takes a provider that implements `prf::PrfProvider`, the TLS 1.2 PRF of RFC 5246 section 5. The trait's default method computes it with the provider's hash, keying HMAC once for each call. `AwsLc` overrides it with aws-lc's own PRF, the one rustls calls, and `Floor` keeps the default. Another provider needs one line: `impl PrfProvider for MyProvider {}`.
+
 ```rust
 use tls_client::{LinkClient, LinkConfig, LinkVerifier};
 use tls_client_aws_lc::AwsLc;
