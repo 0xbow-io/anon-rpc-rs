@@ -3,8 +3,36 @@
 `xtask` runs the repository's maintenance commands through `cargo xtask`:
 
 - `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
-- `cargo xtask audit` checks the lockfiles against the advisory databases. The `audit` module's documentation covers its report, state and Slack message forms.
+- `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
 - `cargo xtask hygiene` runs the static checks on the repository's Rust code.
+
+## Generated files
+
+`cargo xtask generate` renders each file from one source, and `--check` fails on any file that differs from its rendering:
+
+- The C header `crates/anon-rpc-c-abi/include/anon_rpc.h`, which cbindgen renders from the C ABI crate. The Dart FFI bindings come from a copy of the rendered header, so they never bind a stale header on disk.
+- The Kotlin JNI layer, the C adapter `anon_rpc_jni.c` and the `Native` object, rendered from the C ABI's export table. Each shape of export has one rendering, so the adapter only converts arrays and handles.
+- Each lane's `ErrorCode`, in the order of the C ABI's statuses: the status of `ERROR_CODES[i]` is `i + 1`.
+- Each lane's wire types and codecs, rendered from `anon_rpc_catalog::wire`. In Dart and TypeScript, a union with bare alternatives is the matching native value, and a union of tag objects is a sealed class or its JSON form. The Kotlin and Swift codecs are opt-in API for the React Native module, so applications see only the public types. A TypeScript encoder checks a number as its decoder does, because `JSON.stringify` writes `NaN` and `Infinity` as `null`, which a decoder reads as absent.
+- Each lane's test for a Tor exit failure, from `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS`.
+- The source files a package carries as a copy of another package's, so that it builds on its own. Each copy starts with a notice naming its source, and the React Native copies import a sibling module by its name, as a bundler resolves it. The same pass checks that the worker types' `KpsErrorCode` lists exactly `ERROR_CODES`, that every harness models the same fetch-init members (SPEC §9.1), and that every harness reserves the same failure detail keys (SPEC §8).
+- The worker fixtures of the `anon-rpc` tests, built from the workers in `impl/` by their `build.mjs`, the sandbox prelude's plain-value part from harness-core, and a manifest of every fixture's keccak256 that each lane's tests read.
+- The `WorkerSpecifier` artifact that `anon-rpc-specifier` deploys and verifies, from a clean `forge build`: the solc version, the ABI, the creation bytecode and the standard-JSON input with only the keys solc reads, because forge's own keys carry absolute paths.
+- `THIRD-PARTY-LICENSES.md`, which cargo-about renders from `about.toml` for the crates the release packages. cargo-about reads licence files from every crate's sources alone, so the output doesn't depend on the network.
+- The workspace version in each package manifest, lockfile entry and install guide that names the release.
+- Each package's copy of the licence, and the `linguist-generated` lines of `.gitattributes`.
+
+A copy can be the source of a bundle built in the same pass, so a pass that writes anything is followed by another, up to `GENERATE_PASSES_MAX` passes.
+
+## Dependency audit
+
+`cargo xtask audit` checks every lockfile against the OSV database with osv-scanner, with an empty configuration so that no `osv-scanner.toml` in the tree hides an advisory. It reports each advisory with its fix: whether `cargo update -p` or `bun audit fix` reaches a fixed release. `cargo update -p` moves only the one crate, so the rest of the lockfile stays, such as the libc that the iOS build pins. RustSec advisories carry only a CVSS score, which the report maps to GitHub's severity levels so that both rank together.
+
+An advisory needs action unless `dependency-audit.toml` accepts it. An acceptance records the facts it was made on (the locked versions, the lockfiles, what pulls the package in, and the requirements that hold the fix back) and a review date, and it lapses when any of them changes. A Cargo or Bun acceptance of a fixed advisory names the requirement that holds the fix back, because the audit reads requirements from crates.io and npm. An acceptance that matches no advisory needs removing.
+
+The command exits with 0 when no advisory needs action, 1 when one does, and 2 when the audit can't run. osv-scanner exits with 0 for no advisories and 1 for some; any other status fails the scan. A package whose advisories no group accounts for also fails the scan.
+
+The report escapes every ASCII punctuation character of advisory-database text and folds its line breaks, so that text can't add links, images, HTML or table cells. The prompt that the tracking issue offers to a coding agent holds only what the audit establishes: advisory IDs, severities, packages, versions, lockfiles and fixes. An ID or a version enters the prompt only when it reads as letters, digits and `.+_:~-`, because anything else could carry instructions. `cargo xtask audit message` renders the Slack message for a change to the tracking issue, with Slack's reserved characters escaped.
 
 ## Static checks
 

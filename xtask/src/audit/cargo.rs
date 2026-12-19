@@ -1,6 +1,3 @@
-//! What a refresh does to a locked crate, and the workspace crates that
-//! compile it.
-
 use std::{env, path::Path};
 
 use serde_json::Value;
@@ -11,10 +8,6 @@ fn cargo() -> String {
     env::var("CARGO").unwrap_or_else(|_| "cargo".into())
 }
 
-/// What `cargo update -p name@version` does to the crate: `Some` with the
-/// version it moves to, or `Some(None)` when it drops the crate. Updating
-/// only that crate leaves the rest of the lockfile, such as the libc that
-/// the iOS build pins, where it is.
 pub fn refresh(root: &Path, name: &str, version: &str) -> Result<Option<Option<String>>, String> {
     let spec = format!("{name}@{version}");
     let (ok, _, stderr) = output(root, &cargo(), &["update", "--dry-run", "-p", &spec])?;
@@ -37,9 +30,6 @@ pub fn refresh(root: &Path, name: &str, version: &str) -> Result<Option<Option<S
     Ok(None)
 }
 
-/// The workspace crates whose builds compile `spec`, each resolved on its
-/// own so that one crate's features don't count for another. A crate that
-/// compiles it only for its tests is marked so.
 pub fn reached_from(root: &Path, spec: &str) -> Result<Vec<String>, String> {
     let cargo = cargo();
     let metadata: Value = serde_json::from_str(&run_ok(
@@ -70,8 +60,6 @@ pub fn reached_from(root: &Path, spec: &str) -> Result<Vec<String>, String> {
                 "none",
             ];
             let (ok, stdout, stderr) = output(root, &cargo, &args)?;
-            // A member whose graph lacks the crate is reported as an error;
-            // any other failure means the answer is unknown.
             if !ok && !stderr.contains("did not match any packages") {
                 return Err(format!("cargo tree -p {name} -i {spec} failed:\n{stderr}"));
             }

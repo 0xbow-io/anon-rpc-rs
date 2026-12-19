@@ -1,16 +1,11 @@
-//! The Slack message for a change to the tracking issue.
-
 use serde_json::{Value, json};
 
 use super::{Audit, Fix, highest};
 
-/// Advisory lines past this many collapse into a link to the issue.
 const LINES: usize = 6;
 
 const SEVERITIES: [&str; 5] = ["critical", "high", "moderate", "low", "unrated"];
 
-/// What needs action, as the tracking issue keeps it. The workflow adds
-/// `actions`: the most severe finding against the pinned actions, if any.
 pub fn state(audit: &Audit) -> Value {
     let findings: Vec<Value> = audit
         .findings
@@ -57,8 +52,6 @@ pub fn state(audit: &Audit) -> Value {
     json!({"severity": highest(audit), "findings": findings, "stale": stale})
 }
 
-/// The incoming-webhook payload for `event` (opened, changed or closed) on
-/// the issue at `issue`, given what needs action now.
 pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, String> {
     let parts: Vec<&str> = issue.trim_end_matches('/').rsplit('/').collect();
     let [number, "issues", repository, ..] = parts[..] else {
@@ -162,8 +155,6 @@ fn list(state: &Value, field: &str) -> Vec<Value> {
     state[field].as_array().cloned().unwrap_or_default()
 }
 
-/// The most severe of the advisories and the pinned actions; anything but a
-/// known level is ignored.
 fn overall(state: &Value) -> Option<&str> {
     [state["severity"].as_str(), state["actions"].as_str()]
         .into_iter()
@@ -183,7 +174,6 @@ fn text(value: &Value) -> String {
     escape(value.as_str().unwrap_or_default())
 }
 
-/// `text` with the characters Slack's markup reserves escaped.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

@@ -1,12 +1,7 @@
-//! The workspace version, written into each package manifest that declares
-//! one of its own.
-
 use std::{fs, path::Path};
 
-/// The Cargo workspace's version, which xtask inherits.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Each manifest that carries the version.
 pub const MANIFESTS: &[&str] = &[
     "impl/harness-core/package.json",
     "impl/browser-harness/package.json",
@@ -25,7 +20,6 @@ pub const MANIFESTS: &[&str] = &[
     "packages/swift/AnonRpc.podspec",
 ];
 
-/// Each document whose install steps name the release.
 pub const DOCS: &[&str] = &[
     "README.md",
     "crates/anon-rpc/README.md",
@@ -41,7 +35,6 @@ pub const DOCS: &[&str] = &[
     "packages/swift/README.md",
 ];
 
-/// The npm packages the workspace versions, besides the platform packages.
 const NPM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-harness-core",
     "@0xbow/anon-rpc-rs-browser-harness",
@@ -50,7 +43,6 @@ const NPM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-react-native",
 ];
 
-/// The Node add-on's platform packages.
 const PLATFORM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-node-darwin-arm64",
     "@0xbow/anon-rpc-rs-node-darwin-x64",
@@ -59,25 +51,18 @@ const PLATFORM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-node-win32-x64-msvc",
 ];
 
-/// The Dart package the workspace versions.
 const DART_PACKAGE: &str = "anon_rpc_rs";
 
-/// The manifest at `path` with the workspace version in place of its own.
 pub fn synced(root: &Path, path: &str) -> Result<String, String> {
     let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
     rewrite(path, &contents, VERSION)
 }
 
-/// The document at `path` with the workspace version in each of its
-/// references to the release.
 pub fn doc_synced(root: &Path, path: &str) -> Result<String, String> {
     let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
     rewrite_doc(path, &contents, VERSION)
 }
 
-/// `contents`, the document at `path`, with `version` in place of each
-/// version that follows `v`, `-` or `:` on a line naming anon-rpc-rs: a
-/// release tag, an asset's file name or a Maven coordinate.
 fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, String> {
     let mut out = String::with_capacity(contents.len());
     let mut replaced = 0;
@@ -89,6 +74,7 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
         let bytes = line.as_bytes();
         let mut copied = 0;
         let mut i = 1;
+        // Bound: each pass advances `i` by at least one byte of the line.
         while i < bytes.len() {
             let after_v = bytes[i - 1] == b'v' && (i < 2 || !bytes[i - 2].is_ascii_alphanumeric());
             let follows = after_v || matches!(bytes[i - 1], b'-' | b':');
@@ -111,8 +97,6 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
     Ok(out)
 }
 
-/// The length of the version `s` starts with: `major.minor.patch`, with a
-/// pre-release part such as `-alpha.1` when one follows.
 fn version_len(s: &[u8]) -> Option<usize> {
     let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
     let mut end = 0;
@@ -142,6 +126,7 @@ fn version_len(s: &[u8]) -> Option<usize> {
             .count();
         if letters > 0 {
             pre += letters;
+            // Bound: each pass advances `pre` past a dot and at least one digit.
             while s.get(pre) == Some(&b'.') && digits(pre + 1) > 0 {
                 pre += 1 + digits(pre + 1);
             }
@@ -153,7 +138,6 @@ fn version_len(s: &[u8]) -> Option<usize> {
     ends(end).then_some(end)
 }
 
-/// `contents`, the manifest at `path`, declaring `version`.
 fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> {
     let mut out = String::with_capacity(contents.len());
     let mut names_package = false;
@@ -163,15 +147,11 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
         let indent = &line[..line.len() - trimmed.len()];
         let ending = if line.ends_with('\n') { "\n" } else { "" };
         let rewritten = if path.ends_with(".json") || path.ends_with("bun.lock") {
-            // A version that follows the name of one of the workspace's npm
-            // packages: a package.json, or its entry in a lockfile.
             let follows = names_package && trimmed.starts_with("\"version\": ");
             names_package = NPM_PACKAGES
                 .iter()
                 .chain(PLATFORM_PACKAGES)
                 .any(|name| trimmed.starts_with(&format!("\"name\": \"{name}\"")));
-            // A dependency on one of them at an exact version. A `file:`
-            // dependency, or one on any version, already accepts it.
             let dependency = NPM_PACKAGES.iter().chain(PLATFORM_PACKAGES).find(|name| {
                 trimmed
                     .strip_prefix(&format!("\"{name}\": \""))
@@ -189,7 +169,6 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
                 }
             }
         } else if path.ends_with("pubspec.lock") {
-            // The version of the package's entry in a lockfile.
             if indent == "  " {
                 names_package = trimmed.trim_end() == format!("{DART_PACKAGE}:");
             }

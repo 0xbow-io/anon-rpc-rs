@@ -1,5 +1,3 @@
-//! Every lockfile against the OSV database, with osv-scanner.
-
 use std::{collections::BTreeSet, path::Path, process::Command};
 
 use semver::Version;
@@ -7,7 +5,6 @@ use serde_json::Value;
 
 use super::version;
 
-/// The lockfiles the audit reads, relative to the repository root.
 pub const LOCKFILES: &[&str] = &[
     "Cargo.lock",
     "impl/bun.lock",
@@ -20,23 +17,18 @@ pub const LOCKFILES: &[&str] = &[
     "packages/kotlin/anon-rpc/gradle.lockfile",
 ];
 
-/// One advisory against one locked package.
 pub struct Hit {
     pub lockfile: String,
     pub package: String,
     pub version: String,
-    /// The advisory's id, then its aliases.
     pub ids: Vec<String>,
     pub title: String,
     pub severity: Option<String>,
-    /// The kind of an informational advisory, such as `unmaintained`.
     pub informational: Option<String>,
-    /// The advisory's `affected` entries for this package.
     affected: Vec<Value>,
 }
 
 impl Hit {
-    /// Whether the advisory affects `version` of the package.
     pub fn affects(&self, version: &Version) -> bool {
         self.affected.iter().any(|affected| {
             let listed = affected["versions"]
@@ -54,10 +46,6 @@ impl Hit {
         })
     }
 
-    /// The versions the advisory names as fixed, without those at or below
-    /// the locked one or still in another affected range. Maven orders
-    /// versions its own way, so for gradle.lockfile, and for any version
-    /// that doesn't read as semver, the list is the advisory's as written.
     pub fn fixed_in(&self) -> Option<String> {
         let current =
             version(&self.version).filter(|_| !self.lockfile.ends_with("gradle.lockfile"));
@@ -77,9 +65,6 @@ impl Hit {
     }
 }
 
-/// Whether `version` falls in an OSV range: after an `introduced` event and
-/// before the next `fixed`, or up to a `last_affected`, and below a `limit`
-/// when the range has any.
 fn in_range(range: &Value, version: &Version) -> bool {
     if range["type"] == "GIT" {
         return false;
@@ -121,8 +106,6 @@ fn in_range(range: &Value, version: &Version) -> bool {
 }
 
 pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
-    // An empty config, so that no osv-scanner.toml in the tree hides an
-    // advisory: dependency-audit.toml is the only place that accepts one.
     let mut args = vec![
         "scan",
         "source",
@@ -140,8 +123,6 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
         .output()
         .map_err(|e| format!("run osv-scanner: {e}"))?;
     let stderr = String::from_utf8_lossy(&run.stderr);
-    // 0 means no advisories and 1 means some; anything else, even with JSON
-    // on standard output, means the scan failed.
     if !matches!(run.status.code(), Some(0 | 1)) {
         return Err(format!("osv-scanner failed ({}):\n{stderr}", run.status));
     }
@@ -150,8 +131,6 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
     hits(&report)
 }
 
-/// The hits in osv-scanner's JSON report. A package whose advisories no
-/// group accounts for fails the scan rather than dropping them.
 fn hits(report: &Value) -> Result<Vec<Hit>, String> {
     let mut hits = Vec::new();
     for result in report["results"].as_array().into_iter().flatten() {
@@ -241,8 +220,6 @@ fn hits(report: &Value) -> Result<Vec<Hit>, String> {
     Ok(hits)
 }
 
-/// A CVSS base score as one of GitHub's severity levels, so that RustSec
-/// advisories, which carry only a score, rank with GitHub's.
 fn level(score: f64) -> Option<&'static str> {
     match score {
         s if s >= 9.0 => Some("critical"),

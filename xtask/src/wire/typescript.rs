@@ -1,7 +1,3 @@
-//! `wire.g.ts`, for both the Node and the React Native package: the wire's
-//! types and their codecs. A union with bare alternatives is the matching
-//! JavaScript value; every other type is its JSON form.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::{
@@ -103,7 +99,6 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     );
 }
 
-/// A union with bare alternatives, as the JavaScript value it stands for.
 fn value_union(out: &mut String, union: &Union) {
     let name = union.name;
     doc(out, union.doc, "");
@@ -129,7 +124,6 @@ fn value_union(out: &mut String, union: &Union) {
         members.join("\n  | ")
     );
 
-    // Encoding.
     let _ = writeln!(
         out,
         "export function encode{name}(value: unknown): unknown {{"
@@ -167,7 +161,6 @@ fn value_union(out: &mut String, union: &Union) {
         "  throw unsupported(`an unsupported {name}: ${{typeof value}}`);\n}}\n\n"
     );
 
-    // Decoding.
     let _ = writeln!(
         out,
         "export function decode{name}(json: unknown): {name} {{"
@@ -218,7 +211,6 @@ fn value_union(out: &mut String, union: &Union) {
     let _ = writeln!(out, "  throw invalid(\"{name}\");\n}}");
 }
 
-/// A union of tag objects only, as its JSON form.
 fn tag_union(out: &mut String, union: &Union) {
     let name = union.name;
     doc(out, union.doc, "");
@@ -261,7 +253,6 @@ fn tag_union(out: &mut String, union: &Union) {
     );
 }
 
-/// The TypeScript type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "string".into(),
@@ -274,7 +265,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("string({value}, \"{what}\")"),
@@ -289,9 +279,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as JSON. A scalar is checked as
-/// its decoder checks it: `JSON.stringify` writes `NaN` and `Infinity` as
-/// `null`, which a decoder reads as absent.
 fn encode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::F64 | Ty::Pairs => decode(ty, value, what),
