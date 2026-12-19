@@ -840,6 +840,7 @@ dependencies = [
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",
+ "zstd-decoder",
 ]
 
 [[package]]
@@ -8548,6 +8549,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
  "zstd-safe",
+]
+
+[[package]]
+name = "zstd-decoder"
+version = "0.1.0-beta.1"
+dependencies = [
+ "zstd",
 ]
 
 [[package]]

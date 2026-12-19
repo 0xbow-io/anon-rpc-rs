@@ -1,0 +1,273 @@
+use super::{DOCUMENTS_LEN_MAX, ParseError};
+
+pub(crate) const WS: [char; 2] = [' ', '\t'];
+pub(crate) const KEYWORD_LEN_MAX: usize = 255;
+const BEGIN: &str = "-----BEGIN ";
+const END: &str = "-----END ";
+const TAG_END: &str = "-----";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Object<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) data: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Item<'a> {
+    pub(crate) keyword: &'a str,
+    pub(crate) line: &'a str,
+    args: &'a str,
+    pub(crate) object: Option<Object<'a>>,
+}
+
+impl<'a> Item<'a> {
+    pub(crate) fn args(&self) -> Args<'a> {
+        Args { rest: self.args }
+    }
+
+    pub(crate) fn keyword_and_separator(&self) -> &'a str {
+        self.line
+            .get(..self.line.len() - self.args.len())
+            .unwrap_or(self.line)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Args<'a> {
+    rest: &'a str,
+}
+
+impl<'a> Args<'a> {
+    fn trim(&mut self) {
+        self.rest = self.rest.trim_start_matches(WS);
+    }
+
+    pub(crate) fn next_arg(&mut self) -> Option<&'a str> {
+        self.trim();
+        if self.rest.is_empty() {
+            return None;
+        }
+        let (arg, rest) = self.rest.split_once(WS).unwrap_or((self.rest, ""));
+        self.rest = rest;
+        Some(arg)
+    }
+
+    pub(crate) fn remaining(&mut self) -> &'a str {
+        self.trim();
+        core::mem::take(&mut self.rest)
+    }
+
+    pub(crate) fn is_empty(&mut self) -> bool {
+        self.trim();
+        self.rest.is_empty()
+    }
+
+    pub(crate) fn next_two_args(&mut self) -> &'a str {
+        self.trim();
+        let end = self
+            .rest
+            .match_indices(WS)
+            .nth(1)
+            .map_or(self.rest.len(), |(index, _)| index);
+        let (taken, rest) = self.rest.split_at_checked(end).unwrap_or((self.rest, ""));
+        self.rest = rest;
+        taken
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Lexer<'a> {
+    text: &'a str,
+    position: usize,
+}
+
+impl<'a> Lexer<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self { text, position: 0 }
+    }
+
+    pub(crate) fn position(&self) -> usize {
+        self.position
+    }
+
+    pub(crate) fn rest(&self) -> &'a str {
+        self.text.get(self.position..).unwrap_or("")
+    }
+
+    fn peek_line(&self) -> Option<&'a str> {
+        let rest = self.rest();
+        if rest.is_empty() {
+            return None;
+        }
+        Some(rest.split_once('\n').map_or(rest, |(line, _)| line))
+    }
+
+    fn take_line(&mut self) -> Option<&'a str> {
+        let line = self.peek_line()?;
+        self.position += line.len();
+        if self.position < self.text.len() {
+            self.position += 1;
+        }
+        Some(line)
+    }
+
+    pub(crate) fn peek_line_text(&self) -> Option<&'a str> {
+        self.peek_line()
+    }
+
+    pub(crate) fn text_since(&self, start: usize) -> &'a str {
+        self.text.get(start..self.position).unwrap_or("")
+    }
+
+    pub(crate) fn peek_keyword(&self) -> Result<Option<&'a str>, ParseError> {
+        let Some(line) = self.peek_line() else {
+            return Ok(None);
+        };
+        let keyword = line.split_once(WS).map_or(line, |(keyword, _)| keyword);
+        if keyword.is_empty() || keyword.len() > KEYWORD_LEN_MAX || keyword.contains('\0') {
+            return Err(ParseError::Keyword);
+        }
+        Ok(Some(keyword))
+    }
+
+    pub(crate) fn next_item(&mut self) -> Result<Option<Item<'a>>, ParseError> {
+        let Some(keyword) = self.peek_keyword()? else {
+            return Ok(None);
+        };
+        let line = self.take_line().ok_or(ParseError::Keyword)?;
+        let args = line.get(keyword.len() + 1..).unwrap_or("");
+        let object = if self.rest().starts_with('-') {
+            match self.object() {
+                Ok(object) => Some(object),
+                Err(error) => {
+                    self.position = self.text.len();
+                    return Err(error);
+                }
+            }
+        } else {
+            None
+        };
+        Ok(Some(Item {
+            keyword,
+            line,
+            args,
+            object,
+        }))
+    }
+
+    fn object(&mut self) -> Result<Object<'a>, ParseError> {
+        let begin = self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
+        let label = delimiter(begin, BEGIN)?;
+        let data_start = self.position;
+        // Bound: each pass consumes one line of the input, which is finite.
+        while !self.rest().starts_with('-') {
+            self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
+        }
+        let data = self.text.get(data_start..self.position).unwrap_or("");
+        let end = self.take_line().ok_or(ParseError::ObjectMissingFooter)?;
+        if delimiter(end, END)? != label {
+            return Err(ParseError::ObjectLabels);
+        }
+        Ok(Object { label, data })
+    }
+}
+
+fn delimiter<'a>(line: &'a str, start: &str) -> Result<&'a str, ParseError> {
+    line.strip_prefix(start)
+        .and_then(|rest| rest.strip_suffix(TAG_END))
+        .ok_or(ParseError::ObjectDelimiters)
+}
+
+#[derive(Clone, Debug)]
+pub struct Document<'a, T> {
+    pub text: &'a str,
+    pub parsed: Result<T, ParseError>,
+}
+
+pub(crate) type ParseOne<'a, T> = fn(&mut Lexer<'a>) -> Result<T, ParseError>;
+
+#[derive(Clone, Debug)]
+pub struct Documents<'a, T> {
+    lexer: Lexer<'a>,
+    intro: &'static str,
+    parse: ParseOne<'a, T>,
+    finished: bool,
+}
+
+impl<'a, T> Documents<'a, T> {
+    pub(crate) fn new(text: &'a str, intro: &'static str, parse: ParseOne<'a, T>) -> Self {
+        Self {
+            lexer: Lexer::new(text),
+            intro,
+            parse,
+            finished: false,
+        }
+    }
+
+    fn skip_to_intro(&mut self) -> bool {
+        // Bound: each pass consumes one item of the input, which is finite.
+        loop {
+            match self.lexer.peek_keyword() {
+                Ok(Some(keyword)) if keyword == self.intro => return true,
+                Ok(Some(_)) => {
+                    if !matches!(self.lexer.next_item(), Ok(Some(_))) {
+                        return false;
+                    }
+                }
+                Ok(None) | Err(_) => return false,
+            }
+        }
+    }
+}
+
+impl<'a, T> Iterator for Documents<'a, T> {
+    type Item = Document<'a, T>;
+
+    fn next(&mut self) -> Option<Document<'a, T>> {
+        if self.finished {
+            return None;
+        }
+        let text = self.lexer.text;
+        let start = self.lexer.position();
+        if text.len() > DOCUMENTS_LEN_MAX {
+            self.finished = true;
+            return Some(Document {
+                text,
+                parsed: Err(ParseError::TooLarge),
+            });
+        }
+        let parsed = match self.lexer.peek_keyword() {
+            Ok(None) => return None,
+            Ok(Some(_)) => (self.parse)(&mut self.lexer),
+            Err(error) => Err(error),
+        };
+        if parsed.is_err() && !self.skip_to_intro() {
+            self.finished = true;
+        }
+        let end = if self.finished {
+            text.len()
+        } else {
+            self.lexer.position()
+        };
+        Some(Document {
+            text: text.get(start..end).unwrap_or(""),
+            parsed,
+        })
+    }
+}
+
+pub(crate) fn parse_single<'a, T>(
+    text: &'a str,
+    len_max: usize,
+    parse: ParseOne<'a, T>,
+) -> Result<T, ParseError> {
+    if text.len() > len_max {
+        return Err(ParseError::TooLarge);
+    }
+    let mut lexer = Lexer::new(text);
+    let document = parse(&mut lexer)?;
+    match lexer.peek_keyword()? {
+        Some(_) => Err(ParseError::MultipleDocuments),
+        None => Ok(document),
+    }
+}

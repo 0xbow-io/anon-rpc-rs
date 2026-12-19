@@ -33,3 +33,6 @@ ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed255
 rsa-verify = { path = "../../libs/rsa/crates/rsa-verify", default-features = false }
 sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", default-features = false }
 sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }
+
+[dev-dependencies]
+zstd-decoder = { path = "../../libs/zstd-decoder" }

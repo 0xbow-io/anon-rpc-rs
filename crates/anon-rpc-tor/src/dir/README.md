@@ -1,0 +1,68 @@
+# Directory documents
+
+The `dir` module parses and checks the three Tor directory documents a client needs to build circuits: directory authority key certificates, the microdescriptor consensus and microdescriptors. It also holds the directory authorities and fallback directories a client starts from. The module is `no_std` with `alloc` and sans-I/O. The caller passes in the documents' text and the current time as `now_s`, in seconds after the Unix epoch.
+
+```rust
+use anon_rpc_tor::dir::{Consensus, authcerts, microdescs};
+
+let certs: Vec<_> = authcerts(certs_text)
+    .filter_map(|document| document.parsed.ok()?.verify(now_s).ok())
+    .collect();
+let consensus = Consensus::parse(consensus_text)?;
+consensus.verify(&certs, now_s)?;
+for document in microdescs(microdescs_text) {
+    let digest = anon_rpc_tor::dir::microdesc_digest(document.text);
+    // Keep the microdescriptor if a relay's `md_digest` equals `digest`.
+}
+```
+
+## Specifications
+
+| Module | Specification |
+|---|---|
+| `lex` | dir-spec, "netdoc" meta-format: items, keywords, arguments and objects |
+| `authcert` | dir-spec, "Creating key certificates" |
+| `consensus` | dir-spec, "Network status document format", the microdescriptor flavor |
+| `microdesc` | dir-spec, "Contents of a microdescriptor" |
+| `protover` | dir-spec, "Subprotocol versioning" |
+
+Where the specification and Arti differ, the module does what Arti 0.49 does, because Arti's `tor-netdoc` 0.49 is the parser the fuzz targets compare against. Arti's netdoc parser in `tor-netdoc` 0.49 is the `parse2` module, which `tor-dirmgr` 0.49 uses for all three documents.
+
+## Checks
+
+- Authority certificates: the fingerprint must be one of the trusted authority identities, and the SHA-1 digest of the identity key must equal it. The signing key must sign the cross-certificate over the fingerprint, and the identity key must sign the SHA-1 digest of the certificate. A certificate is valid from one day before `dir-key-published` through three days after `dir-key-expires`, as in `tor-dirmgr`.
+- Consensus: each signature must come from a trusted authority whose verified certificate has the matching signing key. More than half of the nine authorities must sign. Signatures from unknown authorities, with unknown digest algorithms or without a certificate are skipped, as Arti skips them. A consensus is valid from one day before `valid-after` minus the distribution delay through three days after `valid-until`, the tolerances `tor-dirmgr` uses.
+- Microdescriptors: a microdescriptor belongs to a relay when the SHA-256 digest of its text equals that relay's `m` line. The parser doesn't check this, because a microdescriptor doesn't name its relay.
+
+## Refusals where Arti accepts
+
+The module refuses some inputs that Arti 0.49 accepts. Each refusal has its own `ParseError` variant, and the fuzz targets excuse exactly these variants:
+
+- `TooLarge`: a consensus longer than 16 MiB, or a multi-document input longer than 32 MiB. The real consensus is a fraction of the first limit.
+- `TooMany`: a list longer than its named bound in `mod.rs`. The bounds cover relays, authority entries, signatures, known flags, parameters, versions, unknown protocols, addresses per relay, family identifiers and port ranges. Every bound exceeds what the real documents carry, and none of them allocates from a length the peer sends.
+- `RelaysOutOfOrder`: the routers of a consensus must be in strictly ascending order of RSA identity, as dir-spec requires. Arti doesn't check the order. The order lets `Consensus::relay` look a relay up by binary search.
+
+The module accepts nothing that Arti refuses.
+
+## Sources
+
+`fallback.rs` holds the nine directory authorities and the 200 fallback directories of `tor-dircommon` 0.49.0, from its `src/authority.rs` and `data/fallback_dirs.rs`. `fixtures/gen-directory-tables.py` generates the file from that crate's source:
+
+```sh
+python3 -I fixtures/gen-directory-tables.py \
+  ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tor-dircommon-0.49.0 \
+  > src/dir/fallback.rs
+cargo fmt -p anon-rpc-tor
+```
+
+The fuzz targets assert that the tables equal Arti's.
+
+## Base64
+
+Netdoc objects use padded base64 and some arguments use unpadded base64. `base64.rs` holds a private decoder behind one function, `decode`, until the `ct` library gains a base64 decoder. Swap that function's body for the library call then. The decoder refuses non-canonical trailing bits and misplaced padding, as Arti's decoder does.
+
+## Fixtures
+
+`fixtures/dir-2026-12-19` holds a microdescriptor consensus, the authority certificates and the microdescriptors that consensus names, fetched on 19 December 2026 from the directory port of an authority, and compressed with zstd. `SHA256SUMS` lists the digests of the decompressed files. `fixtures/fetch-microdescs.py` fetched the microdescriptors.
+
+The known-answer checks in `tests/dir_known_answers.rs` verify the real consensus with the real certificates inside its lifetime and refuse it outside, after a changed byte, and with four signatures. They also check that every microdescriptor's digest names a relay of the consensus.

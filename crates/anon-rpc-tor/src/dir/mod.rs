@@ -1,0 +1,74 @@
+mod args;
+mod authcert;
+mod authority;
+mod base64;
+mod consensus;
+mod der;
+mod fallback;
+mod lex;
+mod microdesc;
+mod protover;
+mod time;
+
+pub use authcert::{AuthCert, VerifiedAuthCert, authcerts};
+pub use authority::{AUTHORITIES, Authority, FALLBACK_DIRS, FallbackDir};
+pub use consensus::{
+    Authority as ConsensusAuthority, Consensus, DigestAlgorithm, DirSource, RouterStatus,
+    SharedRandom, Signature, Weight, flags,
+};
+pub use lex::{Document, Documents};
+pub use microdesc::{FamilyId, MD_DIGEST_LEN, Microdesc, PortPolicy, microdesc_digest, microdescs};
+pub use protover::{ProtoKind, Protocols};
+
+pub use args::Params;
+
+pub const CONSENSUS_LEN_MAX: usize = 16 << 20;
+pub const DOCUMENTS_LEN_MAX: usize = 32 << 20;
+pub const RELAYS_MAX: usize = 1 << 16;
+pub const AUTHORITY_ENTRIES_MAX: usize = 64;
+pub const SIGNATURES_MAX: usize = 64;
+pub const FLAGS_MAX: usize = 64;
+pub const PARAMS_MAX: usize = 1024;
+pub const VERSIONS_MAX: usize = 1024;
+pub const UNKNOWN_PROTOCOLS_MAX: usize = 64;
+pub const ADDRESSES_MAX: usize = 64;
+pub const FAMILY_IDS_MAX: usize = 64;
+pub const PORT_RANGES_MAX: usize = 4096;
+
+pub const PRE_VALID_TOLERANCE_S: i64 = 86_400;
+pub const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParseError {
+    Keyword,
+    ObjectDelimiters,
+    ObjectLabels,
+    ObjectMissingFooter,
+    UnexpectedObject(&'static str),
+    MissingObject(&'static str),
+    ObjectLabel(&'static str),
+    ObjectData(&'static str),
+    EmptyDocument,
+    WrongDocumentType,
+    MultipleDocuments,
+    MissingItem(&'static str),
+    RepeatedItem(&'static str),
+    MissingArgument(&'static str),
+    InvalidArgument(&'static str),
+    ExtraArgument(&'static str),
+    TooLarge,
+    TooMany(&'static str),
+    RelaysOutOfOrder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerifyError {
+    UntrustedAuthority,
+    IdentityMismatch,
+    Key,
+    CrossCert,
+    Signature,
+    NotYetValid,
+    Expired,
+    InsufficientSignatures { valid: u8, needed: u8 },
+}
