@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
+use anon_rpc::{Body, Error, TorConfig};
 use anon_rpc_wire::{
-    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, PoolGroup, PoolInit,
-    ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
+    PoolInit, ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
     SpecifierInit, TorInit, WorkerSettings, parse,
 };
 use http::Request;
@@ -24,21 +24,18 @@ pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     Ok(config)
 }
 
-pub(crate) fn worker_init(
-    bytes: &[u8],
-    provider: Arc<dyn RpcProvider>,
-) -> Result<WorkerInit, AbiError> {
-    let init = parse::<SpecifierInit>(bytes, "worker init")?.worker_init(provider)?;
-    #[cfg(target_os = "ios")]
-    crate::exclude_from_backup(&init.storage_dir)?;
-    Ok(init)
+/// Check a specifier start's JSON, then refuse it: this build runs no
+/// worker bundles.
+pub(crate) fn worker_init(bytes: &[u8]) -> Result<(), AbiError> {
+    parse::<SpecifierInit>(bytes, "worker init")?;
+    Err(AbiError::unsupported(NO_BUNDLE_HOST))
 }
 
-pub(crate) fn bundle_init(bytes: &[u8]) -> Result<BundleInit, AbiError> {
-    let init = parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?;
-    #[cfg(target_os = "ios")]
-    crate::exclude_from_backup(&init.storage_dir)?;
-    Ok(init)
+/// Check a bundle start's JSON, then refuse it: this build runs no worker
+/// bundles.
+pub(crate) fn bundle_init(bytes: &[u8]) -> Result<(), AbiError> {
+    parse::<WorkerSettings>(bytes, "bundle init")?;
+    Err(AbiError::unsupported(NO_BUNDLE_HOST))
 }
 
 pub(crate) fn replacing_init(bytes: &[u8]) -> Result<ReplacingInit, AbiError> {

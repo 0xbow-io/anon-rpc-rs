@@ -8,11 +8,58 @@ use http::{Request, header::CONTENT_TYPE};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 
-use crate::{AnonRpcWorker, Body, Error};
+use crate::{AnonRpcWorker, Body, Error, ErrorCode};
+
+/// The address of a worker's specifier contract.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Address([u8; 20]);
+
+impl Address {
+    /// The address's 20 bytes.
+    pub fn as_bytes(&self) -> &[u8; 20] {
+        &self.0
+    }
+}
+
+impl From<[u8; 20]> for Address {
+    fn from(bytes: [u8; 20]) -> Self {
+        Self(bytes)
+    }
+}
+
+impl std::str::FromStr for Address {
+    type Err = Error;
+
+    /// Parse `0x` and 40 hexadecimal digits, in any case.
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let invalid = || {
+            Error::new(
+                ErrorCode::Unsupported,
+                "an address is 0x followed by 40 hexadecimal digits",
+            )
+        };
+        let digits = text.strip_prefix("0x").ok_or_else(invalid)?;
+        let bytes = crate::specifier::hex(digits).ok_or_else(invalid)?;
+        Ok(Self(bytes.try_into().map_err(|_| invalid())?))
+    }
+}
+
+impl std::fmt::Display for Address {
+    /// `0x` and 40 lowercase hexadecimal digits.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "0x{}", crate::specifier::to_hex(&self.0))
+    }
+}
+
+impl std::fmt::Debug for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Address({self})")
+    }
+}
 
 /// An Ethereum JSON-RPC provider, shaped like EIP-1193's `request`.
 ///
-/// The worker host reads a worker's specifier through it. Implementations
+/// [`specifier::read`](crate::specifier::read) reads a specifier through it. Implementations
 /// report a failure with [`Error::provider`].
 pub trait RpcProvider: Send + Sync {
     /// Send one request and return its `result`.

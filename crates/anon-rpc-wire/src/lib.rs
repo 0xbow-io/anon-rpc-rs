@@ -21,8 +21,8 @@ use std::{
 };
 
 use anon_rpc::{
-    Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, RequestFields,
-    ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions, paths,
+    AnonRpcWorker, Body, ErrorCode, ReplacingOptions, RequestFields, ResponseUrl, RpcProvider,
+    TorConfig, WorkerPoolOptions, paths,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
@@ -182,15 +182,6 @@ impl TorInit {
     }
 }
 
-/// `storage_dir`, or a directory inside the `anon-rpc` directory under
-/// `data_root`, or under the platform's local data directory without one.
-fn storage_dir(storage_dir: Option<String>, data_root: Option<&str>) -> PathBuf {
-    storage_dir.map_or_else(
-        || paths::worker_storage_dir(data_root.map(Path::new)),
-        PathBuf::from,
-    )
-}
-
 /// The configuration of `anon_rpc_worker_from_bundle`.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -207,17 +198,6 @@ pub struct WorkerSettings {
     pub data_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
-}
-
-impl WorkerSettings {
-    /// The bundle constructor's options.
-    pub fn bundle_init(self) -> Result<BundleInit, WireError> {
-        let mut init = BundleInit::default();
-        init.config = self.config.as_ref().map(value).transpose()?;
-        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
-        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
-        Ok(init)
-    }
 }
 
 /// The configuration of `anon_rpc_worker_new`.
@@ -243,33 +223,10 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-impl SpecifierInit {
-    /// The specifier constructor's options, reading through `provider`.
-    pub fn worker_init(self, provider: Arc<dyn RpcProvider>) -> Result<WorkerInit, WireError> {
-        let address: Address = self.address.parse()?;
-        if self.specifier_chain_id == Some(0) {
-            return Err(WireError::unsupported(
-                "specifier_chain_id must be a positive integer",
-            ));
-        }
-        let expected_worker_hash = self
-            .expected_worker_hash
-            .as_deref()
-            .map(|text| {
-                anon_rpc::specifier::parse_hash(text).ok_or_else(|| {
-                    WireError::unsupported("expected_worker_hash must be 0x and 64 hex digits")
-                })
-            })
-            .transpose()?;
-        let mut init = WorkerInit::new(address, provider);
-        init.config = self.config.as_ref().map(value).transpose()?;
-        init.specifier_chain_id = self.specifier_chain_id;
-        init.expected_worker_hash = expected_worker_hash;
-        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
-        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
-        Ok(init)
-    }
-}
+/// Why a specifier or bundle start fails: the native worker-bundle host is
+/// gone, and only the browser lanes run bundles.
+pub const NO_BUNDLE_HOST: &str =
+    "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
 
 /// How a replacing worker or a pool starts each worker.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -293,34 +250,23 @@ impl WorkerStart {
         self.specifier.is_some()
     }
 
-    /// The Tor state and worker storage directories of the workers it
-    /// starts.
+    /// The Tor state directories of the workers it starts.
     pub fn data_dirs(&self) -> Vec<PathBuf> {
-        let settings = |storage: &Option<String>, data_root: &Option<String>| {
-            storage_dir(storage.clone(), data_root.as_deref())
-        };
-        [
-            self.tor.clone().map(|tor| tor.config().state_dir),
-            self.specifier
-                .as_ref()
-                .map(|init| settings(&init.storage_dir, &init.data_root)),
-            self.bundle
-                .as_ref()
-                .map(|init| settings(&init.storage_dir, &init.data_root)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        self.tor
+            .clone()
+            .map(|tor| tor.config().state_dir)
+            .into_iter()
+            .collect()
     }
 
     /// The starter it describes: `bundle` holds the bytes of a bundle start
-    /// and must be empty for any other, and `provider` is what a specifier
-    /// start reads through. Refuses a document unless it holds exactly one
-    /// form.
+    /// and must be empty for any other. Refuses a document unless it holds
+    /// exactly one form, and refuses a specifier or bundle start with
+    /// [`NO_BUNDLE_HOST`].
     pub fn starter(
         self,
         bundle: Vec<u8>,
-        provider: Option<Arc<dyn RpcProvider>>,
+        _provider: Option<Arc<dyn RpcProvider>>,
     ) -> Result<Starter, WireError> {
         if !bundle.is_empty() && self.bundle.is_none() {
             return Err(WireError::unsupported("bundle bytes need a bundle start"));
@@ -330,16 +276,8 @@ impl WorkerStart {
                 let config = tor.config();
                 Arc::new(move || AnonRpcWorker::tor(config.clone()))
             }
-            (None, Some(specifier), None) => {
-                let provider = provider.ok_or_else(|| {
-                    WireError::unsupported("a specifier start needs an RPC provider")
-                })?;
-                let init = specifier.worker_init(provider)?;
-                Arc::new(move || AnonRpcWorker::new(init.clone()))
-            }
-            (None, None, Some(settings)) => {
-                let init = settings.bundle_init()?;
-                Arc::new(move || AnonRpcWorker::from_bundle(bundle.clone(), init.clone()))
+            (None, Some(_), None) | (None, None, Some(_)) => {
+                return Err(WireError::unsupported(NO_BUNDLE_HOST));
             }
             _ => {
                 return Err(WireError::unsupported(

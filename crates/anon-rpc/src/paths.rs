@@ -26,12 +26,6 @@ pub fn tor_cache_dir(cache: Option<&Path>) -> PathBuf {
     under(cache, dirs::cache_dir, "tor-cache")
 }
 
-/// Embedded workers' storage under a data root `data`, or the platform's
-/// local data directory when `None`.
-pub fn worker_storage_dir(data: Option<&Path>) -> PathBuf {
-    under(data, dirs::data_local_dir, "worker-storage")
-}
-
 fn under(root: Option<&Path>, platform: fn() -> Option<PathBuf>, name: &str) -> PathBuf {
     root.map(Path::to_path_buf)
         .or_else(platform)

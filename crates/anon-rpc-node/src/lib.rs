@@ -11,8 +11,9 @@ use std::{future::Future, sync::Arc};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, RpcProvider, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host, parse,
+    Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
+    ResponseHead, RpcCall, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart,
+    host, parse,
 };
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -121,30 +122,25 @@ impl NativeWorker {
         })
     }
 
-    /// A worker from a `SpecifierInit` document, reading through `provider`.
+    /// Refused once its `SpecifierInit` document parses: this build runs no
+    /// worker bundles.
     #[napi(factory)]
     pub fn from_address(
         init_json: String,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
-        let init = parse::<SpecifierInit>(init_json.as_bytes(), "worker init")
-            .and_then(|init| init.worker_init(Arc::new(JsProvider(provider))))
-            .map_err(wire)?;
-        Ok(Self {
-            worker: within_runtime_if_available(|| AnonRpcWorker::new(init)),
-        })
+        drop(provider);
+        parse::<SpecifierInit>(init_json.as_bytes(), "worker init").map_err(wire)?;
+        Err(unsupported(NO_BUNDLE_HOST))
     }
 
-    /// A worker from `bundle` and a `WorkerSettings` document.
+    /// Refused once its `WorkerSettings` document parses: this build runs no
+    /// worker bundles.
     #[napi(factory)]
     pub fn from_bundle(bundle: Buffer, settings_json: String) -> napi::Result<Self> {
-        let init = parse::<WorkerSettings>(settings_json.as_bytes(), "bundle init")
-            .and_then(WorkerSettings::bundle_init)
-            .map_err(wire)?;
-        let bundle = bundle.to_vec();
-        Ok(Self {
-            worker: within_runtime_if_available(|| AnonRpcWorker::from_bundle(bundle, init)),
-        })
+        drop(bundle);
+        parse::<WorkerSettings>(settings_json.as_bytes(), "bundle init").map_err(wire)?;
+        Err(unsupported(NO_BUNDLE_HOST))
     }
 
     /// A replacing worker (SPEC §5.1) from a `ReplacingInit` document.

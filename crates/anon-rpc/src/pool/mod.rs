@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     AnonRpcWorker, Body, Error, ErrorCode,
-    replacing::{BoxFuture, Refused, Replacing, ReplacingOptions, Start},
+    replacing::{BoxFuture, Replacing, ReplacingOptions, Start},
 };
 
 mod group;
@@ -89,13 +89,8 @@ impl WorkerPoolOptions {
 /// the least recently used groups holding a worker are drained: their later
 /// calls start a new worker, which waits like any other, and their worker
 /// closes once no call or response body is pending on it, or at the call
-/// deadline. Which traffic shares a group is the host's policy. A worker of
-/// any group or spare that refuses a specifier pinning a bundle other than
-/// its `expected_worker_hash` fails every later start, and later
-/// [`group`](Self::group) calls, with that error, and the pool starts no
-/// worker again until it is closed; a group's worker already running or
-/// starting meets its own hash check. Clones share one pool; dropping the
-/// last clone closes it.
+/// deadline. Which traffic shares a group is the host's policy. Clones
+/// share one pool; dropping the last clone closes it.
 #[derive(Clone)]
 pub struct WorkerPool {
     handle: Arc<PoolHandle>,
@@ -141,8 +136,6 @@ struct PoolState {
     holders: HashMap<u64, Weak<Use>>,
     next_holder: u64,
     closed: bool,
-    /// The hash refusal that fails every later start (§5.2).
-    refused: Option<Error>,
 }
 
 struct Spare {
@@ -190,8 +183,7 @@ impl WorkerPool {
     /// The group named `key`, made on first use, as a worker handle. Every
     /// call for one key returns the same group until it is closed; dropping
     /// the handles leaves it open. Fails with
-    /// [`ErrorCode::Closed`] once the pool is closed, and with the refusal
-    /// once a worker has refused its specifier's bundle hash.
+    /// [`ErrorCode::Closed`] once the pool is closed.
     pub fn group(&self, key: &str) -> Result<AnonRpcWorker, Error> {
         self.group_in(key, self.handle.pool.options.idle_close)
     }
@@ -212,9 +204,6 @@ impl WorkerPool {
             let mut state = pool.lock();
             if state.closed {
                 return Err(Error::closed());
-            }
-            if let Some(refused) = &state.refused {
-                return Err(refused.clone());
             }
             if let Some(group) = state.groups.get(key) {
                 return Ok(AnonRpcWorker::with_group(group.clone()));
@@ -274,7 +263,6 @@ impl Pool {
     /// here.
     fn replacing(self: &Arc<Self>, held: Weak<Use>) -> Replacing {
         let pool = Arc::downgrade(self);
-        let refusing = pool.clone();
         let start: Start = Arc::new(move |lifetime| {
             let pool = pool.clone();
             let held = held.clone();
@@ -289,30 +277,7 @@ impl Pool {
             call_timeout: self.options.call_timeout,
             ready_timeout: self.options.ready_timeout,
         };
-        let refused: Refused = Arc::new(move |error| {
-            if let Some(pool) = refusing.upgrade() {
-                pool.refuse(error);
-            }
-        });
-        Replacing::new(start, options, self.runtime.clone(), Some(refused))
-    }
-
-    /// A worker refused its specifier's bundle hash: fail every waiting and
-    /// later start with `error`, and start no worker again.
-    fn refuse(&self, error: &Error) {
-        let spares = {
-            let mut state = self.lock();
-            if state.closed || state.refused.is_some() {
-                return;
-            }
-            state.refused = Some(error.clone());
-            // Dropping a wait fails it with the refusal.
-            state.waiting.clear();
-            state.spares.drain(..).collect::<Vec<_>>()
-        };
-        for spare in spares {
-            spare.worker.close();
-        }
+        Replacing::new(start, options, self.runtime.clone())
     }
 
     // A group's worker holds its place in the budget until `lifetime`, its
@@ -335,16 +300,12 @@ impl Pool {
         // finds it.
         let holder = {
             let mut state = self.lock();
-            let rejected = match &state.refused {
-                Some(refused) => Some(refused.clone()),
-                None => (state.closed || lifetime.is_cancelled()).then(Error::closed),
-            };
-            if let Some(error) = rejected {
+            if state.closed || lifetime.is_cancelled() {
                 drop(state);
                 if let Some(spare) = spare {
                     spare.close();
                 }
-                return Err(error);
+                return Err(Error::closed());
             }
             let id = state.next_holder;
             state.next_holder += 1;
@@ -420,9 +381,6 @@ impl Pool {
             if state.closed {
                 return Err(Error::closed());
             }
-            if let Some(refused) = &state.refused {
-                return Err(refused.clone());
-            }
             if let Some(spare) = state.spares.pop_front() {
                 return Ok(Acquired::Spare(spare));
             }
@@ -440,9 +398,7 @@ impl Pool {
             pool: self.clone(),
         };
         let granted = wait.granted.as_mut().expect("waiting");
-        granted
-            .await
-            .map_err(|_| self.lock().refused.clone().unwrap_or_else(Error::closed))?;
+        granted.await.map_err(|_| Error::closed())?;
         wait.granted = None;
         Ok(Acquired::Place(Place::new(self)))
     }
@@ -473,7 +429,6 @@ impl Pool {
             state.waiting.retain(|waiter| !waiter.is_closed());
             let mut count = 0;
             while !state.closed
-                && state.refused.is_none()
                 && state.spares.len() + state.spares_starting < wanted
                 && state.live < self.options.max_workers
                 && state.waiting.is_empty()
@@ -486,13 +441,6 @@ impl Pool {
         };
         for _ in 0..count {
             let place = Place::new(self);
-            {
-                let mut state = self.lock();
-                if state.refused.is_some() {
-                    state.spares_starting -= 1;
-                    continue;
-                }
-            }
             let worker = {
                 let _runtime = self.runtime.enter();
                 (self.start)()
@@ -500,10 +448,9 @@ impl Pool {
             let mut state = self.lock();
             state.spares_starting -= 1;
             // A group that began waiting while this spare started takes its
-            // place, and a refusal takes it from every spare: dropping the
-            // place grants it.
+            // place: dropping the place grants it.
             state.waiting.retain(|waiter| !waiter.is_closed());
-            if state.closed || state.refused.is_some() || !state.waiting.is_empty() {
+            if state.closed || !state.waiting.is_empty() {
                 drop(state);
                 worker.close();
                 continue;
@@ -533,10 +480,8 @@ impl Pool {
                 None => worker.ready().await,
             };
             let Some(pool) = pool.upgrade() else { return };
-            match ready {
-                Ok(()) => return,
-                Err(error) if error.is_hash_refusal() => pool.refuse(&error),
-                Err(_) => {}
+            if ready.is_ok() {
+                return;
             }
             let spare = {
                 let mut state = pool.lock();

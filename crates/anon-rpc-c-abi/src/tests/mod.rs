@@ -176,16 +176,9 @@ fn url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/")
 }
 
-const PASSTHROUGH: &str =
-    include_str!("../../../anon-rpc/src/tests/fixtures/passthrough-worker.js");
+/// Bytes that stand for a bundle; this build runs none.
+const BUNDLE: &str = "anonRpcWorker.signalReady();";
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
-
-fn storage_dir() -> String {
-    std::env::temp_dir()
-        .join("anon-rpc-c-abi-tests")
-        .display()
-        .to_string()
-}
 
 /// A server for one request that answers 200 with `body`.
 fn respond_with(body: &'static [u8]) -> u16 {
@@ -194,30 +187,6 @@ fn respond_with(body: &'static [u8]) -> u16 {
         stream.write_all(head.as_bytes()).unwrap();
         stream.write_all(body).unwrap();
     })
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The ABI encoding of a `string[]` return.
-fn abi_strings(strings: &[String]) -> Vec<u8> {
-    let word = |n: usize| {
-        let mut word = [0; 32];
-        word[24..].copy_from_slice(&(n as u64).to_be_bytes());
-        word
-    };
-    let mut out = word(32).to_vec();
-    out.extend(word(strings.len()));
-    let mut bodies = Vec::new();
-    for s in strings {
-        out.extend(word(strings.len() * 32 + bodies.len()));
-        bodies.extend(word(s.len()));
-        bodies.extend(s.as_bytes());
-        bodies.resize(bodies.len().div_ceil(32) * 32, 0);
-    }
-    out.extend(bodies);
-    out
 }
 
 fn new_worker(init: &str) -> (AnonRpcStatus, u64, u64, Value) {
@@ -249,36 +218,7 @@ fn from_bundle(bundle: &str, init: &str) -> (AnonRpcStatus, u64, Value) {
     (status, worker, json(error))
 }
 
-/// Wait for the provider's next request.
-fn next_request(provider: u64) -> (AnonRpcStatus, Value) {
-    let mut operation = 0;
-    assert_eq!(
-        unsafe { anon_rpc_provider_next(provider, &mut operation) },
-        ANON_RPC_STATUS_OK
-    );
-    let outcome = promptly(move || wait(operation));
-    anon_rpc_operation_free(operation);
-    outcome
-}
-
-fn respond(provider: u64, id: u64, response: &str) -> (AnonRpcStatus, Value) {
-    let mut error = empty();
-    let status = unsafe {
-        anon_rpc_provider_respond(provider, id, response.as_ptr(), response.len(), &mut error)
-    };
-    (status, json(error))
-}
-
-fn wait_ready(worker: u64) -> (AnonRpcStatus, Value) {
-    let mut operation = 0;
-    unsafe { anon_rpc_worker_ready(worker, &mut operation) };
-    let outcome = promptly(move || wait(operation));
-    anon_rpc_operation_free(operation);
-    outcome
-}
-
-/// A JSON-RPC endpoint for one request: reads the request's body, then
-/// answers 200 with `reply`.
+/// Fetch `request` whole through `worker` and wait for its outcome.
 fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
     let (mut operation, mut error) = (0, empty());
     let status = unsafe {
@@ -298,6 +238,8 @@ fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
     outcome
 }
 
+/// A JSON-RPC endpoint for one request: reads the request's body, then
+/// answers 200 with `reply`.
 fn json_rpc(reply: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -377,10 +319,14 @@ fn start_create(
     (status, handle, provider, json(error))
 }
 
-fn bundle_start() -> String {
+/// A Tor start whose directories are under the temporary directory, so a
+/// worker that never starts leaves nothing in the platform's directories.
+fn tor_start() -> String {
+    let root = std::env::temp_dir().join("anon-rpc-c-abi-tests");
     format!(
-        r#"{{"bundle":{{"storage_dir":{:?},"allow_private_networks":true}}}}"#,
-        storage_dir()
+        r#"{{"tor":{{"data_root":{:?},"cache_root":{:?}}}}}"#,
+        root.display().to_string(),
+        root.display().to_string()
     )
 }
 

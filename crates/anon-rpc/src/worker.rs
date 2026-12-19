@@ -17,16 +17,14 @@ use crate::TorConfig;
 use crate::{
     Body, Error, ErrorCode, LogEntry, RequestFields,
     fetch::{self, Isolation, Pool},
-    host::Guest,
     log::LogQueue,
     pool::Group,
     replacing::Replacing,
     tor::{Plain, SharedClient, Tor, TorError},
 };
 
-/// An anon-rpc worker's `fetch` for an existing HTTP client: Tor-anonymized
-/// from [`AnonRpcWorker::tor`], or served by a sandboxed worker bundle from
-/// [`AnonRpcWorker::new`] or [`AnonRpcWorker::from_bundle`].
+/// An anon-rpc worker's `fetch` for an existing HTTP client, Tor-anonymized
+/// from [`AnonRpcWorker::tor`].
 ///
 /// Each Tor worker is a separate isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Clones share one
@@ -40,19 +38,6 @@ pub struct AnonRpcWorker {
 impl fmt::Debug for AnonRpcWorker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AnonRpcWorker").finish_non_exhaustive()
-    }
-}
-
-#[cfg(test)]
-impl AnonRpcWorker {
-    /// Whether a standalone worker's state is still held, as its sandbox
-    /// thread holds it until the thread ends.
-    pub(crate) fn liveness(&self) -> impl Fn() -> bool + use<> {
-        let shared = match &*self.handle {
-            Handle::Own(shared) => Arc::downgrade(shared),
-            _ => unreachable!("a pooled worker"),
-        };
-        move || shared.strong_count() > 0
     }
 }
 
@@ -85,8 +70,6 @@ pub(crate) struct Shared {
     pub(crate) pool: Pool,
     pub(crate) isolation: Isolation,
     pub(crate) tls: Arc<ClientConfig>,
-    /// The sandboxed guest that serves an embedded worker's fetches.
-    guest: Option<Guest>,
 }
 
 /// How a ready worker reaches the network.
@@ -138,7 +121,7 @@ impl AnonRpcWorker {
     /// which keeps no log. Unless `allow_private` is set, it reaches only
     /// globally routable addresses.
     pub(crate) fn plain(allow_private: bool) -> AnonRpcWorker {
-        let shared = Shared::new(fetch::worker_tls(&fetch::TLS), None);
+        let shared = Shared::new(fetch::worker_tls(&fetch::TLS));
         shared.logs.close(Error::closed());
         let client = SharedClient::new(Arc::new(Plain { allow_private }));
         tokio::spawn(shared.clone().boot(async { Ok(client) }));
@@ -150,7 +133,7 @@ impl AnonRpcWorker {
     where
         F: Future<Output = Result<Arc<SharedClient>, Error>> + Send + 'static,
     {
-        let shared = Shared::new(tls, None);
+        let shared = Shared::new(tls);
         tokio::spawn(shared.clone().boot(client));
         Self::with_shared(shared)
     }
@@ -173,9 +156,8 @@ impl AnonRpcWorker {
         }
     }
 
-    /// Wait until the worker is ready for traffic: until Tor has bootstrapped,
-    /// or an embedded worker has called `signalReady()`. After a failure every
-    /// caller receives the same error.
+    /// Wait until the worker is ready for traffic: until Tor has bootstrapped.
+    /// After a failure every caller receives the same error.
     ///
     /// A replacing worker or a pool group starts a worker if none is in use,
     /// and fails with the error a call waiting for that worker receives.
@@ -192,9 +174,8 @@ impl AnonRpcWorker {
     ///
     /// A Tor worker sends it over Tor: a call made before the worker is ready
     /// waits for it, and redirects follow the [`Redirect`](crate::Redirect)
-    /// extension on the request. An embedded worker queues it as a call for
-    /// the worker, which can accept it before it is ready. Dropping the
-    /// returned future cancels the transfer.
+    /// extension on the request. Dropping the returned future cancels the
+    /// transfer.
     ///
     /// The request goes with one `user-agent` header, its value empty, after
     /// its other headers, in place of any it has (SPEC §9.1).
@@ -205,12 +186,7 @@ impl AnonRpcWorker {
             Handle::Group(group) => return group.fetch(request).await,
         };
         empty_user_agent(request.headers_mut());
-        let response = async {
-            match &shared.guest {
-                Some(guest) => guest.fetch(shared, request).await,
-                None => fetch::fetch(shared, request).await,
-            }
-        };
+        let response = fetch::fetch(shared, request);
         tokio::select! {
             biased;
             () = shared.terminated.cancelled() => Err(shared.terminal_error()),
@@ -252,7 +228,6 @@ impl AnonRpcWorker {
             return Ok(());
         };
         match &*self.handle {
-            Handle::Own(shared) if shared.guest.is_some() => fields.delivered().map(drop),
             Handle::Own(_) => fetch::isolation_key(Some(fields)).map(drop),
             Handle::Replacing(_) | Handle::Group(_) => Ok(()),
         }
@@ -329,7 +304,7 @@ impl tower_service::Service<Request<Body>> for AnonRpcWorker {
 }
 
 impl Shared {
-    pub(crate) fn new(tls: Arc<ClientConfig>, guest: Option<Guest>) -> Arc<Self> {
+    pub(crate) fn new(tls: Arc<ClientConfig>) -> Arc<Self> {
         Arc::new(Shared {
             terminated: CancellationToken::new(),
             terminal: OnceLock::new(),
@@ -339,7 +314,6 @@ impl Shared {
             pool: Pool::default(),
             isolation: Isolation::default(),
             tls,
-            guest,
         })
     }
 

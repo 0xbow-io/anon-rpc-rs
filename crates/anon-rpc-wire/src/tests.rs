@@ -460,10 +460,17 @@ fn directories_left_out_go_under_their_roots() {
         config.cache_dir,
         std::path::Path::new("/cache/anon-rpc/tor-cache")
     );
-    let settings: WorkerSettings =
-        serde_json::from_value(serde_json::json!({"data_root": "/data"})).unwrap();
-    assert_eq!(
-        settings.bundle_init().unwrap().storage_dir,
-        std::path::Path::new("/data/anon-rpc/worker-storage")
-    );
+}
+
+#[test]
+fn a_specifier_or_bundle_start_is_refused() {
+    for start in [
+        serde_json::json!({"specifier": {"address": "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"}}),
+        serde_json::json!({"bundle": {}}),
+    ] {
+        let start: crate::WorkerStart = serde_json::from_value(start).unwrap();
+        let error = start.starter(Vec::new(), None).err().unwrap();
+        assert_eq!(error.code(), anon_rpc::ErrorCode::Unsupported);
+        assert_eq!(error.message(), crate::NO_BUNDLE_HOST);
+    }
 }

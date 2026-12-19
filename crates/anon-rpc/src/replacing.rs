@@ -28,10 +28,6 @@ pub(crate) type Start = Arc<
     dyn Fn(CancellationToken) -> BoxFuture<'static, Result<AnonRpcWorker, Error>> + Send + Sync,
 >;
 
-/// Told of a hash refusal before the calls waiting for the worker fail
-/// with it.
-pub(crate) type Refused = Arc<dyn Fn(&Error) + Send + Sync>;
-
 /// The deadlines of a replacing worker, [`AnonRpcWorker::replacing`].
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -71,10 +67,7 @@ impl AnonRpcWorker {
     /// the calls still on it with [`ErrorCode::Closed`]. A worker that
     /// fails to start, or is not ready within
     /// [`ready_timeout`](ReplacingOptions::ready_timeout), is closed, and the
-    /// next call starts another, unless it refused a specifier that pins a
-    /// bundle other than its `expected_worker_hash`: that error then fails
-    /// every later call, and no worker starts again, until the replacing
-    /// worker is closed.
+    /// next call starts another.
     ///
     /// No call is sent twice. A host can send a call that failed with a Tor
     /// exit failure again under a new random key (§9.3).
@@ -96,7 +89,7 @@ impl AnonRpcWorker {
             let worker = start();
             Box::pin(async move { Ok(worker) })
         });
-        AnonRpcWorker::with_replacing(Replacing::new(start, options, runtime, None))
+        AnonRpcWorker::with_replacing(Replacing::new(start, options, runtime))
     }
 }
 
@@ -108,7 +101,6 @@ pub(crate) struct Replacing {
 
 struct Inner {
     start: Start,
-    refused: Option<Refused>,
     options: ReplacingOptions,
     runtime: tokio::runtime::Handle,
     state: Mutex<State>,
@@ -118,8 +110,6 @@ struct Inner {
 struct State {
     current: Option<Arc<Slot>>,
     closed: bool,
-    /// The hash refusal that fails every later call (§5.1).
-    refused: Option<Error>,
 }
 
 /// One worker of a replacing worker, from its start until it is retired.
@@ -137,12 +127,10 @@ impl Replacing {
         start: Start,
         options: ReplacingOptions,
         runtime: tokio::runtime::Handle,
-        refused: Option<Refused>,
     ) -> Replacing {
         Replacing {
             inner: Arc::new(Inner {
                 start,
-                refused,
                 options,
                 runtime,
                 state: Mutex::default(),
@@ -216,9 +204,6 @@ impl Replacing {
         if state.closed {
             return Err(Error::closed());
         }
-        if let Some(refused) = &state.refused {
-            return Err(refused.clone());
-        }
         if let Some(slot) = &state.current
             && !slot.lifetime.is_cancelled()
         {
@@ -238,7 +223,6 @@ impl Replacing {
         });
         let start = self.inner.start.clone();
         let ready_timeout = self.inner.options.ready_timeout;
-        let inner = Arc::downgrade(&self.inner);
         let task = slot.clone();
         self.inner.runtime.spawn(async move {
             let lifetime = task.lifetime.clone();
@@ -274,21 +258,7 @@ impl Replacing {
                 () = lifetime.cancelled() => Err(Error::closed()),
                 outcome = starting => outcome,
             };
-            if let Err(error) = &outcome {
-                // A refused hash stays refused: the specifier is not read
-                // again until the replacing worker closes.
-                if error.is_hash_refusal()
-                    && let Some(inner) = inner.upgrade()
-                {
-                    let mut state = inner.state.lock().expect("replacing lock");
-                    if !state.closed {
-                        state.refused.get_or_insert_with(|| error.clone());
-                    }
-                    drop(state);
-                    if let Some(refused) = &inner.refused {
-                        refused(error);
-                    }
-                }
+            if outcome.is_err() {
                 task.retire();
             }
             task.started.send_replace(Some(outcome));

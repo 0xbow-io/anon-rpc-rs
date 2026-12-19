@@ -50,25 +50,6 @@ impl ErrorCode {
             Self::InternalError => "internal-error",
         }
     }
-
-    /// The code spelled `code`, if it is one of the specification's.
-    pub(crate) fn parse(code: &str) -> Option<Self> {
-        [
-            Self::Cancelled,
-            Self::Closed,
-            Self::Reset,
-            Self::Timeout,
-            Self::NetworkError,
-            Self::ProtocolError,
-            Self::Unsupported,
-            Self::TooLarge,
-            Self::QueueFull,
-            Self::PermissionDenied,
-            Self::InternalError,
-        ]
-        .into_iter()
-        .find(|c| c.as_str() == code)
-    }
 }
 
 /// An `anon-rpc` failure: a machine-readable [`ErrorCode`], a
@@ -83,9 +64,6 @@ pub struct Error {
     message: Arc<str>,
     worker_code: Option<Arc<str>>,
     details: Arc<[(String, Value)]>,
-    /// Set on the refusal of a specifier that pins another bundle, which a
-    /// replacing worker remembers (§5.1).
-    hash_refusal: bool,
 }
 
 impl Error {
@@ -96,21 +74,6 @@ impl Error {
             message: message.into(),
             worker_code: None,
             details: Arc::new([]),
-            hash_refusal: false,
-        }
-    }
-
-    /// A failure a worker reported, through `signalFailed` or by failing a
-    /// call, with the worker's code when it gave one.
-    pub(crate) fn worker(code: Option<&str>, message: impl Into<Arc<str>>) -> Self {
-        Self {
-            code: code
-                .and_then(ErrorCode::parse)
-                .unwrap_or(ErrorCode::InternalError),
-            message: message.into(),
-            worker_code: code.map(Arc::from),
-            details: Arc::new([]),
-            hash_refusal: false,
         }
     }
 
@@ -128,19 +91,6 @@ impl Error {
 
     pub(crate) fn closed() -> Self {
         Self::new(ErrorCode::Closed, "worker closed")
-    }
-
-    /// This failure, marked as the refusal of a specifier that pins a
-    /// bundle other than the host requires.
-    pub(crate) fn hash_refusal(mut self) -> Self {
-        self.hash_refusal = true;
-        self
-    }
-
-    /// Whether this is the refusal of a specifier that pins a bundle other
-    /// than the host requires.
-    pub(crate) fn is_hash_refusal(&self) -> bool {
-        self.hash_refusal
     }
 
     /// The reason for the failure.

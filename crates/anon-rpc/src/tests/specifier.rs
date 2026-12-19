@@ -1,34 +1,21 @@
-//! Worker identity and acquisition (§4 to §4.2) over local resolvers.
+//! Worker identity (§4 to §4.1) through a local provider.
 
-use std::{
-    io::Write as _,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use http::{Request, StatusCode};
 use serde_json::{Value as Json, json};
 
-use super::{
-    kps::kps_server,
-    serve, text,
-    worker_host::{PASSTHROUGH, promptly},
-};
 use crate::{
-    Address, AnonRpcWorker, Error, ErrorCode, HttpRpcProvider, RpcProvider, WorkerInit,
-    host::{hex, to_hex},
-    specifier::{self, Specifier, decode_bytes32, decode_string_array, keccak256},
+    Address, Error, ErrorCode, RpcProvider,
+    specifier::{self, Specifier, decode_bytes32, decode_string_array, hex, keccak256, to_hex},
 };
 
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 
 /// A chain whose specifier pins `hash` and lists `resolvers`.
-pub(super) struct Chain {
-    pub(super) hash: [u8; 32],
-    pub(super) resolvers: Vec<String>,
+struct Chain {
+    hash: [u8; 32],
+    resolvers: Vec<String>,
 }
 
 impl RpcProvider for Chain {
@@ -54,7 +41,7 @@ fn word(n: usize) -> [u8; 32] {
 }
 
 /// ABI-encode a `string[]` return as a conforming contract does.
-pub(super) fn encode_strings(strings: &[String]) -> Vec<u8> {
+fn encode_strings(strings: &[String]) -> Vec<u8> {
     let mut out = word(32).to_vec();
     out.extend(word(strings.len()));
     let mut bodies = Vec::new();
@@ -66,25 +53,6 @@ pub(super) fn encode_strings(strings: &[String]) -> Vec<u8> {
     }
     out.extend(bodies);
     out
-}
-
-pub(super) fn worker(chain: Chain) -> AnonRpcWorker {
-    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), Arc::new(chain));
-    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-    init.allow_private_networks = true;
-    AnonRpcWorker::new(init)
-}
-
-/// A resolver that serves `bytes` with `status` and counts its requests.
-async fn resolver(status: StatusCode, bytes: &'static [u8]) -> (String, Arc<AtomicUsize>) {
-    let hits = Arc::new(AtomicUsize::new(0));
-    let counter = hits.clone();
-    let server = serve(move |_: Request<hyper::body::Incoming>| {
-        counter.fetch_add(1, Ordering::SeqCst);
-        async move { text(status, bytes) }
-    })
-    .await;
-    (server.url("/bundle.js"), hits)
 }
 
 #[test]
@@ -140,84 +108,37 @@ fn decodes_a_specifier_and_refuses_malformed_returns() {
 }
 
 #[tokio::test]
-async fn tries_resolvers_in_order_and_falls_through() {
-    let (missing, missing_hits) = resolver(StatusCode::NOT_FOUND, b"").await;
-    let (wrong, wrong_hits) = resolver(StatusCode::OK, b"anonRpcWorker.signalReady();").await;
-    let (right, right_hits) = resolver(StatusCode::OK, PASSTHROUGH.as_bytes()).await;
-    let (unused, unused_hits) = resolver(StatusCode::OK, PASSTHROUGH.as_bytes()).await;
-    let worker = worker(Chain {
-        hash: keccak256(PASSTHROUGH.as_bytes()),
-        resolvers: vec![missing, "ipfs://unknown".to_owned(), wrong, right, unused],
-    });
-    promptly(worker.ready()).await.unwrap();
-    let hits = [&missing_hits, &wrong_hits, &right_hits, &unused_hits]
-        .map(|hits| hits.load(Ordering::SeqCst));
-    assert_eq!(hits, [1, 1, 1, 0]);
-}
-
-#[tokio::test]
-async fn rejects_a_bundle_whose_hash_does_not_match() {
-    let ran = Arc::new(AtomicUsize::new(0));
-    let counter = ran.clone();
-    let witness = serve(move |_: Request<hyper::body::Incoming>| {
-        counter.fetch_add(1, Ordering::SeqCst);
-        async { text(StatusCode::OK, "") }
-    })
-    .await;
-    let hostile: &'static str = Box::leak(
-        format!(
-            "fetch({:?}); anonRpcWorker.signalReady();",
-            witness.url("/ran")
-        )
-        .into_boxed_str(),
-    );
-    let (url, hits) = resolver(StatusCode::OK, hostile.as_bytes()).await;
-    let worker = worker(Chain {
-        hash: keccak256(PASSTHROUGH.as_bytes()),
-        resolvers: vec![url.clone()],
-    });
-
-    let error = promptly(worker.ready()).await.unwrap_err();
-    assert_eq!(error.code(), ErrorCode::NetworkError);
-    let message = error.to_string();
-    assert!(
-        message.contains(&url) && message.contains("hash mismatch"),
-        "{message}"
-    );
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    assert_eq!(ran.load(Ordering::SeqCst), 0, "unverified bytes ran");
-}
-
-#[tokio::test]
-async fn names_every_failed_resolver_and_reports_a_provider_failure() {
-    struct Down;
-    impl RpcProvider for Down {
-        fn request<'a>(&'a self, _: &'a str, _: Json) -> BoxFuture<'a, Result<Json, Error>> {
-            Box::pin(async { Err(Error::provider("provider is down")) })
-        }
-    }
-    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), Arc::new(Down));
-    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-    let error = promptly(AnonRpcWorker::new(init).ready())
+async fn reads_what_a_specifier_pins_through_its_provider() {
+    let pinned = Specifier {
+        hash: [0xab; 32],
+        resolvers: vec!["https://a.example/w.js".to_owned(), "kps:x/y".to_owned()],
+    };
+    let chain = Chain {
+        hash: pinned.hash,
+        resolvers: pinned.resolvers.clone(),
+    };
+    let read = specifier::read(&chain, &ADDRESS.parse().unwrap())
         .await
-        .unwrap_err();
-    assert_eq!(error.code(), ErrorCode::NetworkError);
-    assert_eq!(error.to_string(), "provider is down");
+        .unwrap();
+    assert_eq!(read, pinned);
+}
 
-    let (missing, _) = resolver(StatusCode::NOT_FOUND, b"").await;
-    let worker = worker(Chain {
-        hash: [0; 32],
-        resolvers: vec![missing.clone(), "ipfs://unknown".to_owned()],
-    });
-    let message = promptly(worker.ready()).await.unwrap_err().to_string();
-    assert!(
-        message.contains(&format!("{missing}: HTTP 404")),
-        "{message}"
-    );
-    assert!(
-        message.contains("ipfs://unknown: unrecognized"),
-        "{message}"
+#[test]
+fn refuses_a_specifier_that_pins_another_hash() {
+    let pinned = Specifier {
+        hash: keccak256(b"bundle"),
+        resolvers: Vec::new(),
+    };
+    specifier::check_hash(&pinned, &keccak256(b"bundle")).unwrap();
+    let error = specifier::check_hash(&pinned, &[0xab; 32]).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::ProtocolError);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the specifier pins bundle 0x{}, but this host expects 0x{}",
+            to_hex(&keccak256(b"bundle")),
+            "ab".repeat(32)
+        )
     );
 }
 
@@ -251,47 +172,6 @@ fn on_chain(chain_id: Json) -> Arc<OnChain> {
 }
 
 #[tokio::test]
-async fn checks_the_specifier_chain_before_reading_it() {
-    // The right chain: the check passes and the specifier read follows.
-    let sepolia = on_chain(json!("0xaa36a7"));
-    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), sepolia.clone());
-    init.specifier_chain_id = Some(11_155_111);
-    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-    let error = promptly(AnonRpcWorker::new(init).ready())
-        .await
-        .unwrap_err();
-    assert_eq!(error.to_string(), "stop after the chain check");
-    assert_eq!(
-        *sepolia.methods.lock().unwrap(),
-        ["eth_chainId", "eth_call"]
-    );
-
-    // Another chain: refused, and the specifier is never read.
-    let mainnet = on_chain(json!("0x1"));
-    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), mainnet.clone());
-    init.specifier_chain_id = Some(11_155_111);
-    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-    let error = promptly(AnonRpcWorker::new(init).ready())
-        .await
-        .unwrap_err();
-    assert_eq!(error.code(), ErrorCode::ProtocolError);
-    assert_eq!(
-        error.to_string(),
-        "the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111"
-    );
-    assert_eq!(*mainnet.methods.lock().unwrap(), ["eth_chainId"]);
-
-    // Unset: no chain id is asked for.
-    let unchecked = on_chain(json!("0x1"));
-    let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), unchecked.clone());
-    init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-    promptly(AnonRpcWorker::new(init).ready())
-        .await
-        .unwrap_err();
-    assert_eq!(*unchecked.methods.lock().unwrap(), ["eth_call"]);
-}
-
-#[tokio::test]
 async fn refuses_a_chain_id_that_is_not_a_quantity() {
     for answer in [
         json!("0x01"),
@@ -319,38 +199,6 @@ async fn refuses_a_chain_id_that_is_not_a_quantity() {
         .unwrap();
 }
 
-#[tokio::test]
-async fn refuses_a_specifier_that_pins_another_hash_before_fetching() {
-    let (url, hits) = resolver(StatusCode::OK, PASSTHROUGH.as_bytes()).await;
-    let chain = Arc::new(Chain {
-        hash: keccak256(PASSTHROUGH.as_bytes()),
-        resolvers: vec![url],
-    });
-    let start = |expected: [u8; 32]| {
-        let mut init = WorkerInit::new(ADDRESS.parse().unwrap(), chain.clone());
-        init.expected_worker_hash = Some(expected);
-        init.storage_dir = std::env::temp_dir().join("anon-rpc-specifier-tests");
-        AnonRpcWorker::new(init)
-    };
-
-    let error = promptly(start([0xab; 32]).ready()).await.unwrap_err();
-    assert_eq!(error.code(), ErrorCode::ProtocolError);
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "the specifier pins bundle 0x{}, but this host expects 0x{}",
-            to_hex(&keccak256(PASSTHROUGH.as_bytes())),
-            "ab".repeat(32)
-        )
-    );
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "no bundle is fetched");
-
-    promptly(start(keccak256(PASSTHROUGH.as_bytes())).ready())
-        .await
-        .unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-}
-
 #[test]
 fn parses_a_worker_hash_in_either_case_and_refuses_anything_else() {
     let hash = [0xab; 32];
@@ -375,140 +223,7 @@ fn parses_a_worker_hash_in_either_case_and_refuses_anything_else() {
     }
 }
 
-#[tokio::test]
-async fn caps_the_bundle_size() {
-    let (url, _) = resolver(StatusCode::OK, b"0123456789abcdef!").await;
-    let specifier = Specifier {
-        hash: keccak256(b"0123456789abcdef!"),
-        resolvers: vec![url],
-    };
-    let error = specifier::fetch(&specifier, 16).await.unwrap_err();
-    assert!(error.to_string().contains("16-byte bundle cap"), "{error}");
-    assert_eq!(
-        specifier::fetch(&specifier, 17).await.unwrap(),
-        b"0123456789abcdef!"
-    );
-}
-
-/// A §4.2 server that checks each request and answers it with `response`.
-fn kps_resolver(response: Vec<u8>) -> String {
-    let response = Arc::new(response);
-    let server = kps_server(move |connection: quinn::Connection| {
-        let response = response.clone();
-        async move {
-            while let Ok((mut send, mut recv)) = connection.accept_bi().await {
-                let request = recv.read_to_end(1 << 16).await.unwrap();
-                let request = String::from_utf8(request).unwrap();
-                assert!(request.starts_with("GET /keccak/w.js HTTP/1.1\r\nHost: u"));
-                assert!(request.contains("\r\nAccept-Encoding: gzip, deflate\r\n\r\n"));
-                send.write_all(&response).await.unwrap();
-                send.finish().unwrap();
-                let _ = send.stopped().await;
-            }
-        }
-    });
-    format!("kps:{}/keccak/w.js", server.addr)
-}
-
-fn gzip(bytes: &[u8]) -> Vec<u8> {
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(bytes).unwrap();
-    encoder.finish().unwrap()
-}
-
-#[tokio::test]
-async fn fetches_over_kps_under_the_strict_profile() {
-    let bundle = b"anonRpcWorker.signalReady();".to_vec();
-    let fetch = |response: Vec<u8>, cap: usize| {
-        let bundle = bundle.clone();
-        async move {
-            let specifier = Specifier {
-                hash: keccak256(&bundle),
-                resolvers: vec![kps_resolver(response)],
-            };
-            specifier::fetch(&specifier, cap).await
-        }
-    };
-    let ok = |head: &str, body: &[u8]| {
-        let mut response = format!("HTTP/1.1 200 OK\r\n{head}\r\n").into_bytes();
-        response.extend_from_slice(body);
-        response
-    };
-
-    assert_eq!(
-        fetch(ok("Content-Length: 28\r\n", &bundle), 1024)
-            .await
-            .unwrap(),
-        bundle
-    );
-    assert_eq!(
-        fetch(ok("Content-Encoding: gzip\r\n", &gzip(&bundle)), 1024)
-            .await
-            .unwrap(),
-        bundle
-    );
-
-    let failures = [
-        (
-            b"HTTP/1.1 200 OK\r\nno terminator".to_vec(),
-            "no header terminator",
-        ),
-        (b"HTTP/1.0 200 OK\r\n\r\n".to_vec(), "malformed status line"),
-        (ok("bad header line\r\n", &bundle), "malformed header line"),
-        (b"HTTP/1.1 404 Not Found\r\n\r\n".to_vec(), "HTTP 404"),
-        (
-            b"HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n".to_vec(),
-            "HTTP 302",
-        ),
-        (
-            ok("Transfer-Encoding: chunked\r\n", &bundle),
-            "Transfer-Encoding",
-        ),
-        (
-            ok("Content-Encoding: br\r\n", &bundle),
-            "unadvertised Content-Encoding: br",
-        ),
-        (
-            ok("Content-Encoding: gzip, deflate\r\n", &gzip(&bundle)),
-            "unadvertised Content-Encoding: gzip, deflate",
-        ),
-    ];
-    for (response, reason) in failures {
-        let message = fetch(response, 1024).await.unwrap_err().to_string();
-        assert!(message.contains(reason), "{reason}: {message}");
-    }
-
-    let big = vec![b'x'; 4096];
-    let message = fetch(ok("Content-Encoding: gzip\r\n", &gzip(&big)), 1024)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(
-        message.contains("decoded body exceeds the 1024-byte"),
-        "{message}"
-    );
-    let message = fetch(ok("", &big), 1024).await.unwrap_err().to_string();
-    assert!(message.contains("1024-byte bundle cap"), "{message}");
-}
-
-#[tokio::test]
-#[ignore = "uses mainnet and the tor-js worker's KPS resolver"]
-async fn the_tor_js_bundle_from_its_kps_resolver_matches_its_hash() {
-    let provider = HttpRpcProvider::new("https://ethereum-rpc.publicnode.com");
-    let address = "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e"
-        .parse()
-        .unwrap();
-    let mut pinned = specifier::read(&provider, &address).await.unwrap();
-    pinned
-        .resolvers
-        .retain(|resolver| resolver.starts_with("kps:"));
-    assert!(!pinned.resolvers.is_empty(), "no kps: resolver");
-    let bytes = specifier::fetch(&pinned, specifier::MAX_BUNDLE_BYTES)
-        .await
-        .unwrap();
-    assert_eq!(keccak256(&bytes), pinned.hash);
-}
-
+/// The shared cases of §4 checks and reads, which harness-core runs too.
 const SPECIFIER_CHECKS: &str = include_str!("fixtures/specifier-checks.json");
 
 /// The shared cases of §4 checks and reads, which harness-core runs too.

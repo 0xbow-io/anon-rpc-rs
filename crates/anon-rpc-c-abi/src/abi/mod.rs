@@ -21,7 +21,7 @@ use crate::{
     handles::{self, Object},
     json,
     operation::{Done, Operation, RequestBody},
-    provider::{self, Provider},
+    provider::Provider,
 };
 
 /// The result of an export: `ANON_RPC_STATUS_OK`, a §12 error code, or
@@ -57,7 +57,7 @@ pub const ANON_RPC_STATUS_INTERNAL_ERROR: AnonRpcStatus = 11;
 pub const ANON_RPC_STATUS_INVALID_HANDLE: AnonRpcStatus = 100;
 
 /// The version of this ABI, which `anon_rpc_abi_version` returns.
-pub const ANON_RPC_ABI_VERSION: u32 = 1;
+pub const ANON_RPC_ABI_VERSION: u32 = 2;
 
 /// A fetch without a request body.
 pub const ANON_RPC_BODY_NONE: u32 = 0;
@@ -217,23 +217,17 @@ fn pool_init(
     Ok((options, start, provider))
 }
 
-/// The starter `start` describes, and for a specifier start the provider
-/// that every worker it starts reads through.
+/// The starter `start` describes, which never reads a specifier: a
+/// specifier or bundle start is refused.
 fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Provider>>), Failure> {
     #[cfg(target_os = "ios")]
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;
     }
-    let (provider, bridge) = if start.reads_specifier() {
-        let (provider, bridge) = provider::provider();
-        (Some(provider), Some(bridge))
-    } else {
-        (None, None)
-    };
     let start = start
-        .starter(bundle.to_vec(), bridge)
+        .starter(bundle.to_vec(), None)
         .map_err(AbiError::from)?;
-    Ok((start, provider))
+    Ok((start, None))
 }
 
 /// The version of this ABI: `ANON_RPC_ABI_VERSION` for the header the

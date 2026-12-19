@@ -1,6 +1,6 @@
 # anon-rpc
 
-Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. It runs in one of two modes: `AnonRpcWorker::tor` sends every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process, and `AnonRpcWorker::new` runs a hash-pinned worker bundle in an embedded sandbox.
+Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process.
 
 ## Install
 
@@ -73,38 +73,15 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Features
 
-`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else, including the embedded worker host and `alloy`.
+`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else, including `alloy`.
 
-## Embedded workers
+## Specifiers
 
-`AnonRpcWorker::new` starts a worker from its specifier contract, as the JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` does. It reads `workerHash()` and `workerResolvers()` through your `RpcProvider` and fetches the bundle from the first resolver (`https:`, `http:`, or `kps:`) that serves bytes with that hash. It runs only those bytes, in an embedded QuickJS sandbox that implements the specification's capability API: calls, KPS, storage, logs, config, readiness, and failure.
+This crate no longer runs worker bundles: the native worker-bundle host, its QuickJS sandbox, KPS over QUIC, and SQLite storage are gone, and `AnonRpcWorker::new` and `AnonRpcWorker::from_bundle` with them. The browser lanes still run bundles by address. The host can return if a network ships a bundle that needs no WebAssembly.
 
-```rust,no_run
-use std::sync::Arc;
+`anon_rpc::specifier` keeps the specifier read (`workerHash()` and `workerResolvers()`), the chain and hash checks, and the keccak256 hash, for tools that publish or check a specifier. The read is not anonymized: `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
 
-use anon_rpc::{AnonRpcWorker, HttpRpcProvider, WorkerInit};
-
-# async fn run() -> Result<(), anon_rpc::Error> {
-let provider = Arc::new(HttpRpcProvider::new("https://ethereum-rpc.publicnode.com"));
-let address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27".parse()?;
-let worker = AnonRpcWorker::new(WorkerInit::new(address, provider));
-worker.ready().await?;
-# Ok(())
-# }
-```
-
-`AnonRpcWorker::from_bundle` runs bundle bytes you already hold, and takes their keccak256 hash as the worker's storage identity. Both serve the same `ready`, `fetch`, `accept_log`, `close`, `tower`, and alloy API as a Tor worker.
-
-- `anon_rpc::specifier` exposes the specifier read, a single resolver's fetch, and the keccak256 hash as separate functions, for tools that publish or check a specifier.
-- The specifier read and the bundle fetch are not anonymized. `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
-- `WorkerInit::config` reaches the worker as `anonRpcWorker.config`. `Value` holds any plain value (SPEC §9.4).
-- Requests that the worker makes with `fetch` use the plain network and refuse loopback, private, and other non-global addresses unless `allow_private_networks` is set.
-- `WorkerInit::expected_worker_hash` is the bundle hash the host requires. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `ProtocolError` when they differ.
-- `WorkerInit::specifier_chain_id` is the chain the specifier contract is published on. When it is set, the worker asks `rpc_provider` for `eth_chainId` before the specifier read, and `ready` fails with `ErrorCode::ProtocolError` on any other chain. It does not limit the chains the worker's fetches reach.
-- Storage is a SQLite database in `storage_dir`, one namespace per specifier address or bundle hash.
-- A worker that throws, runs a guest entry for more than 5 seconds, or exhausts its 64 MiB heap or its stack fails alone; other workers keep serving.
-- The sandbox provides no `WebAssembly`, so a worker that needs it does not run here. tor-js is one; for Tor, use `AnonRpcWorker::tor`, which runs Arti. The Nym and Nox workers are others (Nym also spawns a nested `Worker`), and their `ready` fails.
-- A worker's log arguments, failure messages, and `Error::worker_code()` come from the worker. They are untrusted application data and can contain request content. `Error::details()` carries the failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
+`Error::details()` carries a failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 
 ## Platform packages
 
@@ -172,7 +149,7 @@ They supervise each call as follows:
 
 - **Call deadline.** `call_timeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
 - **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `Error::is_tor_exit_failure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
-- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expected_worker_hash`, no other worker starts. That call, every waiting call, and every later call and `ready` fail with the same error until `close`. In a pool, it also fails later `group` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+- **Start failures.** A start that fails retires the worker, and the next call starts another.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
@@ -187,7 +164,7 @@ Where the platform has no such directory, such as Android, the default is the em
 
 On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
 
-Workers created with the same directories, once symlinks are resolved, share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor`, `AnonRpcWorker::new`, and `AnonRpcWorker::from_bundle` panic outside a Tokio runtime.
+Workers created with the same directories, once symlinks are resolved, share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor` panics outside a Tokio runtime.
 
 When Arti cannot load the state in `state_dir`, the worker moves each state file, `state/<name>.json`, aside to `state/<name>.json.<n>` with the first unused `n` from 0, logs a warning that names it, and starts a new Tor client once. It moves files only while your process holds Arti's state lock (`state/state.lock`); otherwise, or when the new client fails too, the worker fails with `permission-denied`.
 
@@ -206,7 +183,7 @@ opt-level = 1
 
 ## Logs
 
-`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close, and the logs of an embedded worker. The worker keeps up to 1,000 undelivered entries and drops the oldest first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
+`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. The worker keeps up to 1,000 undelivered entries and drops the oldest first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
 
 ## Obsolete Tor software
 

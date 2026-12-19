@@ -16,7 +16,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(feature = "tor")]
 use tor_rtcompat::PreferredRuntime;
 
-use crate::{Error, ErrorCode, Value, host::policy::is_global, worker::Shared};
+use crate::{Error, ErrorCode, Value, policy::is_global, worker::Shared};
 
 /// Where the Tor client keeps its state and cache.
 ///

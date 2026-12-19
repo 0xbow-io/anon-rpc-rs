@@ -4,15 +4,12 @@
 #[cfg(feature = "alloy")]
 mod alloy;
 mod fetch;
-mod kps;
-mod kps_interop;
 mod lifecycle;
 mod redirect;
 mod replacing;
 mod specifier;
 #[cfg(feature = "tor")]
 mod tor_client;
-mod worker_host;
 
 use std::{
     convert::Infallible,

@@ -33,7 +33,7 @@ pub unsafe extern "C" fn anon_rpc_init_check(
                     json::tor_config(init)?;
                 }
                 ANON_RPC_INIT_SPECIFIER => {
-                    json::worker_init(init, provider::provider().1)?;
+                    json::worker_init(init)?;
                 }
                 ANON_RPC_INIT_BUNDLE => {
                     json::bundle_init(init)?;

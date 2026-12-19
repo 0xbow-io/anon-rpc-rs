@@ -152,17 +152,6 @@ async fn a_worker_on_an_unresolved_default_fails_with_unsupported_and_creates_no
     };
     let before = entries();
 
-    let embedded = crate::AnonRpcWorker::from_bundle(
-        b"anonRpcWorker.signalReady();".to_vec(),
-        crate::BundleInit {
-            storage_dir: std::path::PathBuf::new(),
-            ..Default::default()
-        },
-    );
-    assert_eq!(
-        embedded.ready().await.unwrap_err().code(),
-        ErrorCode::Unsupported
-    );
     #[cfg(feature = "tor")]
     {
         let tor = crate::AnonRpcWorker::tor(crate::TorConfig {

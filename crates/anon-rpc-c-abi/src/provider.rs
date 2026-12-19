@@ -35,12 +35,20 @@ pub(crate) struct Provider {
     freed: CancellationToken,
 }
 
+#[expect(
+    dead_code,
+    reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
+)]
 /// The worker's end, which forwards each request to the caller.
 struct Bridge {
     sender: mpsc::UnboundedSender<Request>,
     freed: CancellationToken,
 }
 
+#[expect(
+    dead_code,
+    reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
+)]
 /// A provider and the [`RpcProvider`] a worker reads its specifier through.
 pub(crate) fn provider() -> (Arc<Provider>, Arc<dyn RpcProvider>) {
     let (sender, receiver) = mpsc::unbounded_channel();
@@ -54,6 +62,10 @@ pub(crate) fn provider() -> (Arc<Provider>, Arc<dyn RpcProvider>) {
     (provider, Arc::new(Bridge { sender, freed }))
 }
 
+#[expect(
+    dead_code,
+    reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
+)]
 fn freed() -> Error {
     Error::provider("the RPC provider was freed")
 }
