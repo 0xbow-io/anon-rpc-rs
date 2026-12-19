@@ -190,25 +190,3 @@ pub fn upload(
     result["commit"] = json!(commit);
     Ok(result)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{parse_github_remote, raw_url};
-
-    #[test]
-    fn derives_the_raw_url_from_ssh_and_https_remotes() {
-        for remote in [
-            "git@github.com:acme/widgets.git",
-            "https://github.com/acme/widgets",
-            "https://github.com/acme/widgets.git/",
-        ] {
-            let (owner, repo) = parse_github_remote(remote).unwrap();
-            assert_eq!(
-                raw_url(&owner, &repo, "keccak", "aabb"),
-                "https://raw.githubusercontent.com/acme/widgets/keccak/aa/bb",
-                "{remote}"
-            );
-        }
-        assert!(parse_github_remote("https://gitlab.com/acme/widgets").is_none());
-    }
-}

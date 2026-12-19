@@ -352,3 +352,64 @@ fn git_failures_exit_6_without_prompting() {
     let run = repo.upload(b"bundle-a-bytes", &["--remote", "nowhere"]);
     assert_eq!(run.assert_code(6)["error"]["kind"], "git");
 }
+
+fn vectors(text: &str) -> Vec<serde_json::Value> {
+    let vectors: serde_json::Value = serde_json::from_str(text).unwrap();
+    let cases = vectors["cases"].as_array().unwrap().clone();
+    assert!(!cases.is_empty());
+    cases
+}
+
+#[test]
+fn env_file_vectors() {
+    let sandbox = Sandbox::new();
+    let server = serve(|request| {
+        let id = request.json()["id"].clone();
+        support::ok_json(json!({ "jsonrpc": "2.0", "id": id, "result": "0x1" }))
+    });
+    for case in vectors(include_str!("../vectors/dotenv.json")) {
+        sandbox.file(".env", case["env_file"].as_str().unwrap().as_bytes());
+        let args = [
+            "--json",
+            "--rpc-url",
+            &server.url,
+            "renounce",
+            ADDRESS_0,
+            "--irreversible",
+            "--dry-run",
+            "--from",
+            ADDRESS_0,
+        ];
+        let error = sandbox.run(&args, &[]).assert_code(2);
+        let message = error["error"]["message"].as_str().unwrap();
+        let expected = case["message_contains"].as_str().unwrap();
+        assert!(message.contains(expected), "{}: {message}", case["name"]);
+    }
+}
+
+#[test]
+fn github_remote_vectors() {
+    for case in vectors(include_str!("../vectors/github-remotes.json")) {
+        let repo = Repo::new();
+        let work = repo.work();
+        let remote = case["remote"].as_str().unwrap();
+        git(&work, &["remote", "set-url", "origin", remote]);
+        git(&work, &["config", "http.proxy", "http://127.0.0.1:1"]);
+        let run = repo.upload(b"bundle-a-bytes", &["--dry-run"]);
+        match case["url_prefix"].as_str() {
+            Some(prefix) => {
+                let planned = run.assert_code(0);
+                let url = planned["url"].as_str().unwrap();
+                assert!(url.starts_with(prefix), "{}: {url}", case["name"]);
+            }
+            None => {
+                let error = run.assert_code(6);
+                assert_eq!(
+                    error["error"]["kind"], case["error_kind"],
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
+    }
+}

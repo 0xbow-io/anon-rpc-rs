@@ -91,38 +91,3 @@ fn strip_inline_comment(value: &str) -> &str {
     }
     value
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_dotenv;
-
-    #[test]
-    fn parses_dotenv_like_the_scripts_did() {
-        let parsed = parse_dotenv(
-            [
-                "# full-line comment",
-                "RPC_URL=https://rpc.example/x#frag",
-                "GITHUB_RESOLVER=1               # inline comment (as in the README example)",
-                "PRIVATE_KEY=\"0xabc # not a comment inside quotes\"",
-                "SPACED = padded value ",
-                "lowercase=ignored",
-            ]
-            .join("\n")
-            .as_str(),
-        );
-        assert_eq!(parsed["RPC_URL"], "https://rpc.example/x#frag");
-        assert_eq!(parsed["GITHUB_RESOLVER"], "1");
-        assert_eq!(parsed["PRIVATE_KEY"], "0xabc # not a comment inside quotes");
-        assert_eq!(parsed["SPACED"], "padded value");
-        assert!(!parsed.contains_key("lowercase"));
-        assert_eq!(parsed.len(), 4);
-    }
-
-    #[test]
-    fn reads_single_quotes_and_unterminated_quotes() {
-        let parsed = parse_dotenv("A='x # y'\nB=\"open # rest\nC=a\t# tab comment\n");
-        assert_eq!(parsed["A"], "x # y");
-        assert_eq!(parsed["B"], "open # rest");
-        assert_eq!(parsed["C"], "a");
-    }
-}

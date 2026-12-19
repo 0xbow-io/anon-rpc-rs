@@ -83,4 +83,4 @@ With `--json`, a failure prints `{"error": {"kind", "message"}}`, plus `result` 
 cargo test -p anon-rpc-specifier
 ```
 
-The tests run the binary with only `git` on its `PATH`. The ones that send transactions need Foundry's `anvil` on the test's `PATH`; they skip without it, and fail without it when `CI` is set.
+The tests run the binary with only `git` on its `PATH`. The ones that send transactions need Foundry's `anvil` on the test's `PATH`; they skip without it, and fail without it when `CI` is set. `tests/cli.rs` also runs the vectors in [`vectors/`](vectors/). `dotenv.json` holds `.env` lines and the `CHAIN_ID` a dry run reads from each. `github-remotes.json` holds remote URLs and the raw URL `upload-github` derives from each.

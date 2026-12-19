@@ -1,0 +1,80 @@
+{
+  "description": "Each .env file sets CHAIN_ID for a dry run against a chain whose id is 1; the run's error message shows the value the file gave.",
+  "cases": [
+    {
+      "name": "a plain value",
+      "env_file": "CHAIN_ID=5\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a full-line comment",
+      "env_file": "# CHAIN_ID=5\n",
+      "message_contains": "--chain-id (or CHAIN_ID) is required"
+    },
+    {
+      "name": "an inline comment after spaces",
+      "env_file": "CHAIN_ID=5               # inline comment\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "an inline comment after a tab",
+      "env_file": "CHAIN_ID=5\t# tab comment\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a hash without whitespace before it",
+      "env_file": "CHAIN_ID=5#7\n",
+      "message_contains": "CHAIN_ID is not a number"
+    },
+    {
+      "name": "a double-quoted value",
+      "env_file": "CHAIN_ID=\"5\"\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a hash inside double quotes",
+      "env_file": "CHAIN_ID=\"5 # not a comment\"\n",
+      "message_contains": "CHAIN_ID is not a number"
+    },
+    {
+      "name": "a single-quoted value before a comment",
+      "env_file": "CHAIN_ID='5' # trailing\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a hash inside single quotes",
+      "env_file": "CHAIN_ID='5 # x'\n",
+      "message_contains": "CHAIN_ID is not a number"
+    },
+    {
+      "name": "an unterminated quote runs to the end of the line",
+      "env_file": "CHAIN_ID=\"5 # rest\n",
+      "message_contains": "CHAIN_ID is not a number"
+    },
+    {
+      "name": "padding around the key and the value",
+      "env_file": "  CHAIN_ID = 5 \n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a carriage return before the newline",
+      "env_file": "CHAIN_ID=5\r\n",
+      "message_contains": "--chain-id 5"
+    },
+    {
+      "name": "a lowercase key is ignored",
+      "env_file": "chain_id=5\n",
+      "message_contains": "--chain-id (or CHAIN_ID) is required"
+    },
+    {
+      "name": "an empty value counts as unset",
+      "env_file": "CHAIN_ID=\n",
+      "message_contains": "--chain-id (or CHAIN_ID) is required"
+    },
+    {
+      "name": "the last line of a key wins",
+      "env_file": "CHAIN_ID=5\nCHAIN_ID=7\n",
+      "message_contains": "--chain-id 7"
+    }
+  ]
+}
