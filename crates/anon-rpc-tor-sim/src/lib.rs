@@ -1,9 +1,13 @@
 #[cfg(feature = "arti")]
 pub mod arti;
+pub mod compress;
+pub mod client;
+pub mod dirauth;
 pub mod identity;
 pub mod keys;
 pub mod relay;
 pub mod relay_crypt;
 pub mod server;
 pub mod tls;
+pub mod verdict;
 pub mod world;
