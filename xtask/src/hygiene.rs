@@ -1,0 +1,70 @@
+use std::path::Path;
+
+mod allowlist;
+mod banned_text;
+mod cfg;
+mod comments;
+mod coverage;
+mod loop_bounds;
+mod owned_code;
+mod recursion;
+mod release_assertions;
+mod scope;
+mod shipped;
+mod tree;
+
+pub(crate) struct Finding {
+    pub(crate) check: &'static str,
+    pub(crate) path: String,
+    pub(crate) line: usize,
+    pub(crate) detail: String,
+}
+
+pub(crate) fn run(root: &Path) -> Result<bool, String> {
+    self_test()?;
+    let tree = tree::Tree::read(root)?;
+    coverage::check(&tree)?;
+    let mut findings = comments::check(&tree)?;
+    findings.extend(loop_bounds::check(&tree)?);
+    findings.extend(recursion::check(&tree)?);
+    findings.extend(release_assertions::check(&tree)?);
+    let shipped = shipped::files(&tree)?;
+    findings.extend(banned_text::check(&shipped));
+    findings.extend(owned_code::check(&shipped)?);
+    let rows = allowlist::read(root)?;
+    let verdict = allowlist::apply(&tree, &findings, rows);
+    report(&verdict);
+    Ok(verdict.unlisted.is_empty() && verdict.stale.is_empty())
+}
+
+fn self_test() -> Result<(), String> {
+    allowlist::self_test()?;
+    comments::self_test()?;
+    loop_bounds::self_test()?;
+    recursion::self_test()?;
+    release_assertions::self_test()?;
+    banned_text::self_test()?;
+    owned_code::self_test()?;
+    coverage::self_test()
+}
+
+fn report(verdict: &allowlist::Verdict<'_>) {
+    for (finding, (check, path, hash)) in &verdict.unlisted {
+        eprintln!(
+            "{check}: {path}:{}: {}\n  allowlist row: {check}\t{path}\t{hash}",
+            finding.line, finding.detail
+        );
+    }
+    for (check, path, hash) in &verdict.stale {
+        eprintln!(
+            "allowlist-stale: {}: no {check} finding in {path} matches {hash}; remove the row",
+            allowlist::PATH
+        );
+    }
+    eprintln!(
+        "hygiene: {} finding(s) off the allowlist, {} stale row(s), {} allowlisted",
+        verdict.unlisted.len(),
+        verdict.stale.len(),
+        verdict.listed
+    );
+}

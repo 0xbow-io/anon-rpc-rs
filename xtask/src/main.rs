@@ -16,6 +16,7 @@ mod error_code;
 mod ffi;
 mod ffigen;
 mod fixtures;
+mod hygiene;
 mod jni;
 mod notices;
 mod tor_kinds;
@@ -48,11 +49,13 @@ fn main() -> ExitCode {
             return audit(Some(Path::new(report)), Some(Path::new(state)), true);
         }
         ["audit", "message", event, issue, state] => return message(event, issue, state),
+        ["hygiene"] => return hygiene(),
         _ => {
             eprintln!(
                 "usage: cargo xtask generate [--check]\n       \
                  cargo xtask audit [--report <path> --state <path> [--pinned-actions]]\n       \
-                 cargo xtask audit message <event> <issue-url> <state>"
+                 cargo xtask audit message <event> <issue-url> <state>\n       \
+                 cargo xtask hygiene"
             );
             return ExitCode::FAILURE;
         }
@@ -63,6 +66,17 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn hygiene() -> ExitCode {
+    match hygiene::run(&root()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::from(2)
         }
     }
 }
