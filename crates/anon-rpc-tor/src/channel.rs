@@ -4,17 +4,18 @@ use x509_verify::der::{self, BIT_STRING, INTEGER, OID, SEQUENCE};
 use x509_verify::reader::Reader as DerReader;
 
 use crate::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, CellError, Command, RawCell};
-use crate::cert::{CertError, CertType, CrossCertError, EdCert, RsaCrossCert};
+use crate::cert::{CertError, CertType, CrossCertError, ED25519_KEY_LEN, EdCert, RsaCrossCert};
 use crate::link::{self, AuthChallenge, Certs, LinkError, NetAddress, Netinfo};
 
 pub const CERT_TYPE_RSA_ID_X509: u8 = 2;
 pub const CERT_TYPE_IDENTITY_V_SIGNING: u8 = 4;
 pub const CERT_TYPE_SIGNING_V_TLS: u8 = 5;
 pub const CERT_TYPE_RSA_ID_V_IDENTITY: u8 = 7;
-pub(crate) const SKEW_MIN_MS: u64 = 2_000;
+pub(crate) const SKEW_MS_MIN: u64 = 2_000;
 pub(crate) const HANDSHAKE_CELLS_MAX: u32 = 64;
 pub(crate) const MS_PER_S: u64 = 1_000;
 const TIME_CHECKED_LATER_S: u64 = 0;
+const SHA256_LEN: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChannelError {
@@ -75,7 +76,7 @@ impl Skew {
         } else {
             Self::None
         };
-        if skew.magnitude_ms() > SKEW_MIN_MS {
+        if skew.magnitude_ms() > SKEW_MS_MIN {
             skew
         } else {
             Self::None
@@ -92,15 +93,15 @@ impl Skew {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
-    pub ed_id: Option<[u8; 32]>,
-    pub rsa_id: Option<[u8; 20]>,
+    pub ed_id: Option<[u8; ED25519_KEY_LEN]>,
+    pub rsa_id: Option<[u8; sha1::DIGEST_LEN]>,
     pub address: NetAddress,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RelayIds {
-    pub ed_id: [u8; 32],
-    pub rsa_id: [u8; 20],
+    pub ed_id: [u8; ED25519_KEY_LEN],
+    pub rsa_id: [u8; sha1::DIGEST_LEN],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,7 +169,7 @@ impl Handshake {
     pub fn consume(
         self,
         input: &mut Vec<u8>,
-        tls_cert_sha256: &[u8; 32],
+        tls_cert_sha256: &[u8; SHA256_LEN],
         now: Clock,
         out: &mut Vec<u8>,
     ) -> Result<Progress, ChannelError> {
@@ -194,7 +195,7 @@ impl Handshake {
     fn step(
         self,
         raw: &RawCell<'_>,
-        tls_cert_sha256: &[u8; 32],
+        tls_cert_sha256: &[u8; SHA256_LEN],
         now: Clock,
         out: &mut Vec<u8>,
     ) -> Result<Progress, ChannelError> {
@@ -262,7 +263,7 @@ impl AwaitNetinfo {
     fn on_netinfo(
         self,
         raw: &RawCell<'_>,
-        tls_cert_sha256: &[u8; 32],
+        tls_cert_sha256: &[u8; SHA256_LEN],
         now: Clock,
         out: &mut Vec<u8>,
     ) -> Result<Opened, ChannelError> {
@@ -303,7 +304,7 @@ impl AwaitNetinfo {
 fn verify(
     certs: &Certs<'_>,
     target: &Target,
-    tls_cert_sha256: &[u8; 32],
+    tls_cert_sha256: &[u8; SHA256_LEN],
     now_s: u64,
     skew: Skew,
 ) -> Result<RelayIds, ChannelError> {
