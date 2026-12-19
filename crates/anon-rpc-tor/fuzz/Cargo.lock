@@ -98,6 +98,7 @@ dependencies = [
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",
+ "tls-client",
  "x509-verify",
 ]
 
@@ -106,15 +107,31 @@ name = "anon-rpc-tor-fuzz"
 version = "0.0.0"
 dependencies = [
  "anon-rpc-tor",
+ "bytes",
+ "cipher",
+ "digest 0.11.3",
+ "futures",
+ "hkdf",
+ "hmac",
  "httparse",
  "keccak-kmac",
  "libfuzzer-sys",
+ "provisional-aes-gcm",
+ "provisional-ed25519",
+ "provisional-x25519",
+ "rand 0.10.5",
+ "rsa",
+ "sha1-digest",
+ "sha2-hmac",
+ "subtle",
  "tor-bytes",
  "tor-cell",
  "tor-cert",
  "tor-checkable",
+ "tor-linkspec",
  "tor-llcrypto",
  "tor-proto",
+ "tor-rtcompat",
 ]
 
 [[package]]
@@ -2706,6 +2723,16 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "tls-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+ "rsa-verify",
+ "x509-verify",
+]
 
 [[package]]
 name = "toml"

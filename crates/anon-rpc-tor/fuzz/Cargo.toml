@@ -22,7 +22,32 @@ tor-llcrypto = "=0.49.0"
 tor-proto = { version = "=0.49.0", features = ["bench"] }
 keccak-kmac = { path = "../../../libs/keccak/crates/keccak-kmac" }
 
+[dev-dependencies]
+# The benchmarks' oracles and their glue, at the versions Arti 0.49 resolves here.
+bytes = "=1.12.2"
+cipher = "=0.5.2"
+digest = "=0.11.3"
+rand = "=0.10.5"
+futures = "=0.3.34"
+hkdf = "=0.13.0"
+hmac = "=0.13.0"
+rsa = { version = "=0.9.10", default-features = false, features = ["std"] }
+subtle = "=2.6.1"
+tor-linkspec = "=0.49.0"
+tor-rtcompat = "=0.49.0"
+ed25519 = { package = "provisional-ed25519", path = "../../../libs/ecc/crates/ed25519" }
+sha2-hmac = { path = "../../../libs/sha2/crates/sha2-hmac" }
+x25519 = { package = "provisional-x25519", path = "../../../libs/ecc/crates/x25519" }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../../libs/aead/crates/aes-gcm", default-features = false }
+sha1-digest = { path = "../../../libs/sha1/crates/sha1" }
+
 [workspace]
+
+[profile.bench-release]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
@@ -59,3 +84,7 @@ path = "fuzz_targets/dirclient.rs"
 test = false
 doc = false
 bench = false
+
+[[example]]
+name = "bench"
+path = "examples/bench/main.rs"
