@@ -1,7 +1,7 @@
 pub(crate) const US_PER_S: u64 = 1_000_000;
-pub(crate) const REFILL_GAP_MAX_US: u64 = (u32::MAX / 4) as u64 * US_PER_S;
+pub(crate) const REFILL_GAP_US_MAX: u64 = (u32::MAX / 4) as u64 * US_PER_S;
 pub(crate) const WAKE_BYTES_MAX: u64 = 200;
-pub(crate) const TOKEN_WAIT_MIN_US: u64 = 1;
+pub(crate) const TOKEN_WAIT_US_MIN: u64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NeverEnoughTokens {
@@ -72,7 +72,7 @@ impl TokenBucket {
 
     pub fn refill(&mut self, now_us: u64) {
         let elapsed_us = now_us.saturating_sub(self.added_at_us);
-        if elapsed_us > REFILL_GAP_MAX_US {
+        if elapsed_us > REFILL_GAP_US_MAX {
             self.added_at_us = now_us;
             return;
         }
@@ -104,7 +104,7 @@ impl TokenBucket {
         }
         let wait_us = tokens_to_us(needed, self.rate_bytes_per_s)
             .ok_or(NeverEnoughTokens::ZeroRate)?
-            .max(TOKEN_WAIT_MIN_US);
+            .max(TOKEN_WAIT_US_MIN);
         self.added_at_us
             .checked_add(wait_us)
             .ok_or(NeverEnoughTokens::TimeNotRepresentable)
