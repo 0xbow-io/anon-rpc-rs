@@ -164,12 +164,11 @@ impl<P: PrfProvider> Connection12<P> {
         }
         let at = self.out.len();
         let ex = w.explicit_len();
+        self.out.reserve_exact(total);
+        self.out.resize(at + HEADER_LEN + ex, 0);
+        self.out.extend_from_slice(content);
         self.out.resize(at + total, 0);
         let record = self.out.get_mut(at..).unwrap_or_default();
-        let dst = record
-            .get_mut(HEADER_LEN + ex..HEADER_LEN + ex + content.len())
-            .unwrap_or_default();
-        dst.copy_from_slice(content);
         match w.seal(t, record, content.len()) {
             Ok(n) => {
                 assert!(n == total, "the record has the length sized for it");
