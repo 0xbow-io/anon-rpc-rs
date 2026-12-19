@@ -1,17 +1,12 @@
-//! Settings from flags, the environment and a `.env` file, in that order of
-//! precedence.
-
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 use crate::error::{Error, Kind, Result};
 
-/// The settings a `.env` file and the environment supply.
 pub struct Env {
     file: BTreeMap<String, String>,
 }
 
 impl Env {
-    /// Read `path`, or `./.env` when it exists.
     pub fn load(path: Option<&Path>) -> Result<Env> {
         let text = match path {
             Some(path) => fs::read_to_string(path)
@@ -27,9 +22,6 @@ impl Env {
         })
     }
 
-    /// `flag`, else the environment variable `name`, else `name` in the
-    /// file. A variable set in the environment hides the file's even when it
-    /// is empty, and an empty value counts as unset.
     pub fn get(&self, name: &str, flag: Option<&str>) -> Option<String> {
         let value = match flag {
             Some(flag) => flag.to_owned(),
@@ -42,9 +34,6 @@ impl Env {
     }
 }
 
-/// Parse dotenv text: `KEY=value` lines with uppercase keys, full-line
-/// comments and unquoted inline comments (`#` after whitespace), and single-
-/// or double-quoted values, which can contain `#`.
 pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in text.split('\n') {
@@ -76,8 +65,6 @@ pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// `value` up to the whitespace before its first `#` that follows
-/// whitespace.
 fn strip_inline_comment(value: &str) -> &str {
     let mut whitespace_from = None;
     for (i, c) in value.char_indices() {

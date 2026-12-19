@@ -1,5 +1,3 @@
-//! Whether resolvers serve a bundle's bytes.
-
 use std::time::Duration;
 
 use anon_rpc::{ErrorCode, specifier};
@@ -10,13 +8,9 @@ use crate::{
     hex,
 };
 
-/// Attempts per resolver; the retries give a CDN time to see a bundle
-/// after its push.
-const ATTEMPTS: u32 = 4;
+const ATTEMPTS_MAX: u32 = 4;
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 
-/// Check each resolver's bytes against `hash`: one verdict per resolver,
-/// and a resolver error that lists the failures and carries the verdicts.
 pub async fn check(hash: [u8; 32], resolvers: &[String]) -> Result<Vec<Value>> {
     let mut verdicts = Vec::new();
     let mut failed = Vec::new();
@@ -34,7 +28,7 @@ pub async fn check(hash: [u8; 32], resolvers: &[String]) -> Result<Vec<Value>> {
             };
             match problem {
                 None => break json!({ "resolver": resolver, "ok": true, "attempts": attempts }),
-                Some((problem, retry)) if !retry || attempts == ATTEMPTS => {
+                Some((problem, retry)) if !retry || attempts == ATTEMPTS_MAX => {
                     failed.push(format!("{resolver}: {problem}"));
                     break json!({
                         "resolver": resolver,

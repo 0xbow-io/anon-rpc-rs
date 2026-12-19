@@ -1,27 +1,15 @@
-//! Failures, their kinds and their exit codes.
-
 use serde_json::Value;
 
-/// What failed. Each kind has one exit code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// The command line is invalid.
     Usage,
-    /// A setting is missing or wrong, such as the chain id.
     Config,
-    /// A resolver did not serve the bundle's bytes.
     Resolver,
-    /// The RPC endpoint failed, or a transaction cannot be paid for.
     Chain,
-    /// A sent transaction failed.
     Transaction,
-    /// The contract does not hold what was sent.
     Readback,
-    /// Source verification failed.
     Verification,
-    /// A `git` command failed.
     Git,
-    /// A file could not be read.
     Io,
 }
 
@@ -52,7 +40,6 @@ impl Kind {
     }
 }
 
-/// A failure, with whatever the command completed before it.
 #[derive(Debug)]
 pub struct Error {
     pub kind: Kind,
@@ -69,7 +56,6 @@ impl Error {
         }
     }
 
-    /// This failure, carrying `result` as the partial result.
     pub fn with_result(mut self, result: Value) -> Self {
         self.result = Some(result);
         self

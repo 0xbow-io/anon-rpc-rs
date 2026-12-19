@@ -1,6 +1,3 @@
-//! The command line, its JSON errors and exit codes, and `upload-github`
-//! against a local bare repository.
-
 mod support;
 
 use std::{path::Path, process::Command};
@@ -141,10 +138,7 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         sandbox.run(&args, env)
     };
-    // The file's RPC_URL is unreachable: a chain error.
     assert_eq!(run(&[], &[]).assert_code(4)["error"]["kind"], "chain");
-    // The environment's RPC_URL beats it; the file's CHAIN_ID 5 differs
-    // from the server's 1.
     let error = run(&[], &[("RPC_URL", &server.url)]).assert_code(2);
     assert!(
         error["error"]["message"]
@@ -152,7 +146,6 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
             .unwrap()
             .contains("--chain-id 5")
     );
-    // The flag beats the environment.
     let error = run(
         &["--chain-id", "7"],
         &[("RPC_URL", &server.url), ("CHAIN_ID", "6")],
@@ -168,8 +161,6 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
     assert_eq!(error["error"]["kind"], "chain");
 }
 
-/// A working repository whose `origin` fetches from a GitHub-looking URL
-/// and pushes to a local bare repository.
 struct Repo {
     sandbox: Sandbox,
 }
@@ -328,7 +319,6 @@ fn upload_github_dry_run_leaves_the_remote_unchanged() {
 fn git_failures_exit_6_without_prompting() {
     let repo = Repo::new();
     let work = repo.work();
-    // A remote that demands credentials nobody can supply.
     let server = serve(|_| {
         (
             401,

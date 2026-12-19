@@ -36,14 +36,14 @@ The owner can update the contract at any time, so one stable address can track w
 | Signing key | | `PRIVATE_KEY` |
 | Etherscan v2 API key | | `ETHERSCAN_API_KEY` |
 
-A flag overrides the environment, which overrides the dotenv file: `--env-file <path>`, or `./.env` when it exists. The file holds `KEY=value` lines with uppercase keys; `#` starts a comment at the start of a line or after whitespace, and a single- or double-quoted value keeps its `#`. A variable set but empty counts as unset. No output contains `PRIVATE_KEY` or `ETHERSCAN_API_KEY`.
+A flag overrides the environment, which overrides the dotenv file: `--env-file <path>`, or `./.env` when it exists. The file holds `KEY=value` lines with uppercase keys; `#` starts a comment at the start of a line or after whitespace, and a single- or double-quoted value keeps its `#`. An unterminated quote runs to the end of the line, and a key's last line wins. A variable set but empty counts as unset, and a variable set in the environment hides the file's even when empty. No output contains `PRIVATE_KEY` or `ETHERSCAN_API_KEY`, or a private key's hex without its `0x`.
 
 ## Commands
 
 Addresses print checksummed, hashes as `0x`-prefixed hex, and wei amounts as decimal strings.
 
 - `hash <bundle>`: the bundle's keccak256. Result: `hash`, `bytes`.
-- `check-resolvers --bundle <path> --resolver <r>...` or `check-resolvers --address <specifier>`: fetches each resolver (`http:`, `https:` or `kps:`, up to 64 MiB) and compares its bytes with the bundle's hash or the specifier's `workerHash()`, up to 4 attempts 3 seconds apart. Result: `hash`, `resolvers` (one verdict per resolver: `resolver`, `ok`, `attempts`, and `error` when it failed), and `address` with `--address`.
+- `check-resolvers --bundle <path> --resolver <r>...` or `check-resolvers --address <specifier>`: fetches each resolver (`http:`, `https:` or `kps:`, up to 64 MiB) and compares its bytes with the bundle's hash or the specifier's `workerHash()`, up to 4 attempts 3 seconds apart. The retries give a CDN time to see a bundle after its push. Result: `hash`, `resolvers` (one verdict per resolver: `resolver`, `ok`, `attempts`, and `error` when it failed), and `address` with `--address`.
 - `read <address>`: reads the specifier. Result: `address`, `hash`, `resolvers`, `owner`.
 - `deploy --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then deploys. Result: `address`, `transaction`, `chainId`, `owner`, `hash`, `resolvers`, `resolverCheck` (the verdicts, or `"skipped"`).
 - `set-worker <address> --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then points the specifier at the bundle. Result: `address`, `transaction`, `hash`, `resolvers`, `resolverCheck`.

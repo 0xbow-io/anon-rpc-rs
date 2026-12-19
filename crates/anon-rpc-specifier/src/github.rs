@@ -1,12 +1,3 @@
-//! GitHub as a resolver: a content-addressed store on an orphan branch, with
-//! each bundle at `<hash[0:2]>/<hash[2:]>` (keccak256 hex). The raw URL of
-//! such a path can never serve other bytes.
-//!
-//! The upload uses git plumbing (`hash-object`, `mktree`, `commit-tree`,
-//! `update-ref`), so it never touches the working tree, the index or the
-//! checked-out branch. `git` runs without a terminal: a missing credential
-//! or an unknown host key fails instead of prompting.
-
 use std::{
     io::Write as _,
     process::{Command, Stdio},
@@ -60,7 +51,6 @@ fn try_git(args: &[&str]) -> Option<String> {
     git(args, None).ok()
 }
 
-/// The owner and repository of a GitHub remote URL, in SSH or HTTPS form.
 pub fn parse_github_remote(url: &str) -> Option<(String, String)> {
     let rest = match url.strip_prefix("git@github.com:") {
         Some(rest) => rest,
@@ -85,7 +75,6 @@ pub fn raw_url(owner: &str, repo: &str, branch: &str, hash_hex: &str) -> String 
     )
 }
 
-/// The entries of `tree` as `(name, "mode type id")`.
 fn entries(tree: &str) -> Result<Vec<(String, String)>> {
     Ok(git(&["ls-tree", tree], None)?
         .lines()
@@ -94,7 +83,6 @@ fn entries(tree: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
-/// A tree of `entries`, with `name` set to `meta`.
 fn mktree(mut entries: Vec<(String, String)>, name: &str, meta: String) -> Result<String> {
     entries.retain(|(entry, _)| entry != name);
     entries.push((name.to_owned(), meta));
@@ -106,9 +94,6 @@ fn mktree(mut entries: Vec<(String, String)>, name: &str, meta: String) -> Resul
     git(&["mktree"], Some(listing.as_bytes()))
 }
 
-/// Commit `bytes` at its content address on `branch` and push it to
-/// `remote`; with `dry_run`, report the push without writing or sending
-/// anything.
 pub fn upload(
     bytes: &[u8],
     hash: [u8; 32],
@@ -124,8 +109,6 @@ pub fn upload(
     let url = raw_url(&owner, &repo, branch, &hash_hex);
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
 
-    // The freshest view of the branch: remote-tracking after a fetch, else
-    // the local branch, else none, for an orphan root commit.
     try_git(&["fetch", remote, branch]);
     let base = try_git(&[
         "rev-parse",
