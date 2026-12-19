@@ -28,8 +28,6 @@ const K: [u32; 4] = [0x5a82_7999, 0x6ed9_eba1, 0x8f1b_bcdc, 0xca62_c1d6];
 const _: () = assert!(DIGEST_LEN == IV.len() * 4);
 const _: () = assert!(LENGTH_LEN < BLOCK_LEN);
 
-/// A SHA-1 hash of a message given in parts. A clone snapshots the running
-/// digest, as Tor's relay cell digests read it after each cell.
 #[derive(Clone, Debug)]
 pub struct Sha1 {
     state: [u32; 5],

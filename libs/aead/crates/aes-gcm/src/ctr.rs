@@ -7,8 +7,6 @@ const BATCH_BYTES: usize = BATCH_BLOCKS * 16;
 
 const _: () = assert!(BATCH_BYTES == 64);
 
-/// AES in counter mode (SP 800-38A section 6.5) with a 128-bit big-endian
-/// counter that wraps modulo 2^128, as Tor's relay cell encryption uses it.
 pub struct Ctr {
     aes: Aes,
     counter: u128,
@@ -17,11 +15,6 @@ pub struct Ctr {
 }
 
 impl Ctr {
-    /// A keystream under `key`, 16 or 32 bytes, starting at counter block `iv`.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `key` is neither 16 nor 32 bytes.
     pub fn new(key: &[u8], iv: &[u8; 16]) -> Self {
         assert!(key.len() == 16 || key.len() == 32);
         Self {
@@ -32,7 +25,6 @@ impl Ctr {
         }
     }
 
-    /// XOR the next `data.len()` bytes of keystream into `data`.
     pub fn apply(&mut self, data: &mut [u8]) {
         for byte in data {
             if self.used == BATCH_BYTES {
