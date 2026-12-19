@@ -141,6 +141,9 @@ theorem unpadded_spec (text : Slice Std.U8) (al : Alphabet) :
   · simp only [Alphabet.padded, Bool.false_eq_true, ↓reduceIte, Unpadded, PadShape,
       Alphabet.pad]
     simp
+  · simp only [Alphabet.padded, Bool.false_eq_true, ↓reduceIte, Unpadded, PadShape,
+      Alphabet.pad]
+    simp
 
 /-- Symbols that are the encoding of some bytes, before padding: every symbol in the alphabet,
 a length that leaves no lone symbol, and no bits set past the last byte. -/
@@ -411,5 +414,76 @@ theorem decode_spec (text : Slice Std.U8) (al : Alphabet) :
         rw [this, hlv, decByte_drop al sy.val _ _]
         congr 1
         omega
+
+/-- `text` is the standard alphabet's canonical encoding of `bytes`, padded or unpadded, as Tor's
+directory documents carry keys and digests. -/
+def EncodesEither (bytes text : List Std.U8) : Prop :=
+  Encodes .Standard bytes text ∨ Encodes .StandardUnpadded bytes text
+
+/-- What `decode_padding_optional` returns: the bytes that `text` encodes with or without padding,
+or a refusal when it encodes none either way. -/
+def DecodesEither (text : List Std.U8) :
+    core.result.Result (alloc.vec.Vec Std.U8) Error → Prop
+  | .Ok v => EncodesEither v.val text
+  | .Err e => e = .InvalidEncoding ∧ ∀ v, ¬ EncodesEither v text
+
+theorem sym_standard_unpadded : sym .StandardUnpadded = sym .Standard := by
+  funext v; rfl
+
+/-- A padded text has whole blocks. -/
+theorem standard_whole (v text : List Std.U8) (he : Encodes .Standard v text) :
+    text.length % 4 = 0 := by
+  have hl := he.1
+  simp only [textLength, Alphabet.pad, ↓reduceIte] at hl
+  omega
+
+/-- An unpadded text of whole blocks needs no padding, so it is the padded text too. -/
+theorem unpadded_whole (v text : List Std.U8) (h4 : text.length % 4 = 0)
+    (he : Encodes .StandardUnpadded v text) : Encodes .Standard v text := by
+  obtain ⟨hl, hk⟩ := he
+  simp only [textLength, Alphabet.pad, Bool.false_eq_true, ↓reduceIte] at hl
+  refine ⟨?_, fun k hk' => ?_⟩
+  · simp only [textLength, Alphabet.pad, ↓reduceIte]
+    unfold symbolCount at hl
+    omega
+  · rw [hk k hk', sym_standard_unpadded]
+
+/-- A text with a partial block is never padded. -/
+theorem partial_unpadded (v text : List Std.U8) (h4 : text.length % 4 ≠ 0) :
+    EncodesEither v text ↔ Encodes .StandardUnpadded v text :=
+  ⟨fun h => h.elim (fun hs => absurd (standard_whole v text hs) h4) id, .inr⟩
+
+theorem whole_standard (v text : List Std.U8) (h4 : text.length % 4 = 0) :
+    EncodesEither v text ↔ Encodes .Standard v text :=
+  ⟨fun h => h.elim id (unpadded_whole v text h4), .inl⟩
+
+/-- `decode_padding_optional`: the bytes whose padded or unpadded standard encoding `text` is,
+and a refusal exactly when there are none. -/
+theorem decode_padding_optional_spec (text : Slice Std.U8) :
+    decode_padding_optional text ⦃ r => DecodesEither text.val r ⦄ := by
+  unfold decode_padding_optional
+  step as ⟨q, hq⟩
+  step as ⟨q4, hq4⟩
+  have hlen : text.len.val = text.val.length := by simp
+  by_cases h4 : text.val.length % 4 = 0
+  · have heq : q4 = text.len := UScalar.eq_of_val_eq (by rw [hq4, hq, hlen]; omega)
+    rw [ite_cond_eq_true _ _ (eq_true heq)]
+    refine ok_bind _ ?_
+    apply WP.spec_mono (decode_spec text .Standard)
+    rintro r hr
+    cases r with
+    | Ok v => exact (whole_standard v.val text.val h4).mpr hr
+    | Err e => exact ⟨hr.1, fun v hv => hr.2 v ((whole_standard v text.val h4).mp hv)⟩
+  · have hne : q4 ≠ text.len := fun h => h4 (by
+      have := congrArg UScalar.val h
+      rw [hq4, hq, hlen] at this
+      omega)
+    rw [ite_cond_eq_false _ _ (eq_false hne)]
+    refine ok_bind _ ?_
+    apply WP.spec_mono (decode_spec text .StandardUnpadded)
+    rintro r hr
+    cases r with
+    | Ok v => exact (partial_unpadded v.val text.val h4).mpr hr
+    | Err e => exact ⟨hr.1, fun v hv => hr.2 v ((partial_unpadded v text.val h4).mp hv)⟩
 
 end ct_base64

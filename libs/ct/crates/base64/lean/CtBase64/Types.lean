@@ -30,15 +30,16 @@ inductive Error where
 | InvalidLength : Error
 
 /-- [ct_base64::Alphabet]
-    Source: 'src/lib.rs', lines 54:0-57:1
+    Source: 'src/lib.rs', lines 54:0-58:1
     Visibility: public -/
 @[discriminant isize]
 inductive Alphabet where
 | Standard : Alphabet
 | UrlUnpadded : Alphabet
+| StandardUnpadded : Alphabet
 
 /-- Trait declaration: [ct_base64::Encoding]
-    Source: 'src/lib.rs', lines 170:0-197:1
+    Source: 'src/lib.rs', lines 182:0-209:1
     Visibility: public -/
 structure Encoding (Self : Type _) where
   ALPHABET : Result Alphabet

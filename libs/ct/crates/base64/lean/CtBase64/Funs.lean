@@ -556,31 +556,34 @@ def kernel.decode_last
   ok (i15, tail1)
 
 /-- [ct_base64::{ct_base64::Alphabet}::symbol_62]:
-    Source: 'src/lib.rs', lines 62:4-67:5
+    Source: 'src/lib.rs', lines 63:4-68:5
     Visibility: public -/
 def Alphabet.symbol_62 (self : Alphabet) : Result Std.U8 := do
   match self with
   | Alphabet.Standard => ok 43#u8
   | Alphabet.UrlUnpadded => ok 45#u8
+  | Alphabet.StandardUnpadded => ok 43#u8
 
 /-- [ct_base64::{ct_base64::Alphabet}::symbol_63]:
-    Source: 'src/lib.rs', lines 71:4-76:5
+    Source: 'src/lib.rs', lines 72:4-77:5
     Visibility: public -/
 def Alphabet.symbol_63 (self : Alphabet) : Result Std.U8 := do
   match self with
   | Alphabet.Standard => ok 47#u8
   | Alphabet.UrlUnpadded => ok 95#u8
+  | Alphabet.StandardUnpadded => ok 47#u8
 
 /-- [ct_base64::{ct_base64::Alphabet}::padded]:
-    Source: 'src/lib.rs', lines 80:4-85:5
+    Source: 'src/lib.rs', lines 81:4-86:5
     Visibility: public -/
 def Alphabet.padded (self : Alphabet) : Result Bool := do
   match self with
   | Alphabet.Standard => ok true
   | Alphabet.UrlUnpadded => ok false
+  | Alphabet.StandardUnpadded => ok false
 
 /-- [ct_base64::text_len]:
-    Source: 'src/lib.rs', lines 90:0-101:1
+    Source: 'src/lib.rs', lines 91:0-102:1
     Visibility: public -/
 def text_len
   (input_len : Std.Usize) (alphabet : Alphabet) : Result Std.Usize := do
@@ -599,7 +602,7 @@ def text_len
   i + last
 
 /-- [ct_base64::encode_to_slice]:
-    Source: 'src/lib.rs', lines 104:0-117:1
+    Source: 'src/lib.rs', lines 105:0-118:1
     Visibility: public -/
 def encode_to_slice
   (input : Slice Std.U8) (text : Slice Std.U8) (alphabet : Alphabet) :
@@ -634,7 +637,7 @@ def encode_to_slice
       ok (core.result.Result.Ok (), text1)
 
 /-- [ct_base64::encode]:
-    Source: 'src/lib.rs', lines 122:0-129:1
+    Source: 'src/lib.rs', lines 123:0-130:1
     Visibility: public -/
 def encode (input : Slice Std.U8) (alphabet : Alphabet) : Result String := do
   let i := Slice.len input
@@ -652,7 +655,7 @@ def encode (input : Slice Std.U8) (alphabet : Alphabet) : Result String := do
     alloc.string.String.Insts.CoreDefaultDefault text2
 
 /-- [ct_base64::unpadded]:
-    Source: 'src/lib.rs', lines 137:0-151:1 -/
+    Source: 'src/lib.rs', lines 138:0-152:1 -/
 def unpadded
   (text : Slice Std.U8) (alphabet : Alphabet) :
   Result (core.result.Result (Slice Std.U8) Error)
@@ -709,7 +712,7 @@ def unpadded
   else ok (core.result.Result.Ok text)
 
 /-- [ct_base64::decode]:
-    Source: 'src/lib.rs', lines 155:0-168:1
+    Source: 'src/lib.rs', lines 156:0-169:1
     Visibility: public -/
 def decode
   (text : Slice Std.U8) (alphabet : Alphabet) :
@@ -753,8 +756,25 @@ def decode
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       (alloc.vec.Vec Std.U8) (core.convert.FromSame Error) residual
 
+/-- [ct_base64::decode_padding_optional]:
+    Source: 'src/lib.rs', lines 173:0-180:1
+    Visibility: public -/
+def decode_padding_optional
+  (text : Slice Std.U8) :
+  Result (core.result.Result (alloc.vec.Vec Std.U8) Error)
+  := do
+  let i := Slice.len text
+  let i1 ← i / 4#usize
+  let i2 ← 4#usize * i1
+  let i3 := Slice.len text
+  let alphabet ←
+    if i2 = i3
+    then ok Alphabet.Standard
+    else ok Alphabet.StandardUnpadded
+  decode text alphabet
+
 /-- [ct_base64::Encoding::encode_string]:
-    Source: 'src/lib.rs', lines 176:4-178:5
+    Source: 'src/lib.rs', lines 188:4-190:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encode_string.default
@@ -765,7 +785,7 @@ def Encoding.encode_string.default
   encode input a
 
 /-- [ct_base64::Encoding::encoded_len]:
-    Source: 'src/lib.rs', lines 182:4-184:5
+    Source: 'src/lib.rs', lines 194:4-196:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encoded_len.default
@@ -776,7 +796,7 @@ def Encoding.encoded_len.default
   text_len input_len a
 
 /-- [ct_base64::Encoding::encode_into]:
-    Source: 'src/lib.rs', lines 187:4-190:5
+    Source: 'src/lib.rs', lines 199:4-202:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encode_into.default
@@ -791,7 +811,7 @@ def Encoding.encode_into.default
   ok text1
 
 /-- [ct_base64::Encoding::decode_vec]:
-    Source: 'src/lib.rs', lines 194:4-196:5
+    Source: 'src/lib.rs', lines 206:4-208:5
     Visibility: public -/
 @[trait_default]
 def Encoding.decode_vec.default
