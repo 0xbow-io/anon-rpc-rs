@@ -20,6 +20,8 @@
 extern crate alloc;
 
 mod kernel;
+#[cfg(kani)]
+mod proofs;
 
 use core::fmt;
 
