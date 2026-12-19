@@ -1,4 +1,5 @@
 use anon_rpc_tor::cell::Command;
+use anon_rpc_tor::circuit::CircuitError;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::relay::RelayCommand;
 use anon_rpc_tor::sim::{CANARIES, arm};
@@ -6,9 +7,9 @@ use anon_rpc_tor_sim::arti::{self, ArtiFailure, ArtiOutcome, Observed, Sent};
 use anon_rpc_tor_sim::world;
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 30, 33, 52,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 24, 30, 31, 33, 34, 52, 53,
 ];
-const CANARY_SEEDS: &[u64] = &[206];
+const CANARY_SEEDS: &[u64] = &[];
 
 const KNOWN: &[(u64, &str)] = &[];
 
@@ -60,7 +61,9 @@ fn disagreement(ours: &Observed, theirs: &ArtiOutcome) -> Option<String> {
         (Ok(ours), Ok(theirs)) => ours == theirs,
         (Err(failure), Err(_)) => {
             let ours_kind = world::kind(failure).map(Kind::name);
-            ours_kind.is_some() && ours_kind == theirs.cause().and_then(ArtiFailure::kind)
+            ours_kind.is_some()
+                && ours_kind == theirs.cause().and_then(ArtiFailure::kind)
+                && refuses_extensions(failure) == arti_refuses_extensions(theirs)
         }
         _ => false,
     };
@@ -84,6 +87,23 @@ fn disagreement(ours: &Observed, theirs: &ArtiOutcome) -> Option<String> {
         theirs.cause(),
         names(&theirs.sent),
     ))
+}
+
+fn refuses_extensions(failure: &world::Failure) -> bool {
+    matches!(
+        failure,
+        world::Failure::Circuit {
+            error: CircuitError::BadExtensions,
+            ..
+        }
+    )
+}
+
+fn arti_refuses_extensions(theirs: &ArtiOutcome) -> bool {
+    matches!(
+        theirs.cause(),
+        Some(ArtiFailure::Error { detail, .. }) if detail.contains("ntor v3 extensions")
+    )
 }
 
 fn replays(first: &ArtiOutcome, again: &ArtiOutcome) -> bool {

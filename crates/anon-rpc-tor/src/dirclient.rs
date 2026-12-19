@@ -78,6 +78,14 @@ impl<'a> Cursor<'a> {
         self.bytes.get(self.at).copied()
     }
 
+    fn take_text(&mut self) -> &'a [u8] {
+        let start = self.at;
+        let rest = self.bytes.get(start..).unwrap_or_default();
+        let len = text_len(rest);
+        self.at = start + len;
+        rest.get(..len).unwrap_or_default()
+    }
+
     fn take_while(&mut self, accept: impl Fn(u8) -> bool) -> &'a [u8] {
         let start = self.at;
         let rest = self.bytes.get(start..).unwrap_or_default();
@@ -109,16 +117,79 @@ impl<'a> Cursor<'a> {
     }
 }
 
+const fn token(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'0'..=b'9'
+            | b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'!'
+            | b'#'..=b'\''
+            | b'*'
+            | b'+'
+            | b'-'
+            | b'.'
+            | b'^'
+            | b'_'
+            | b'`'
+            | b'|'
+            | b'~'
+    )
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const evaluation stops the build on an index past the table"
+)]
+const TOKEN: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut byte = 0u8;
+    // Bound: the 256 byte values.
+    loop {
+        table[byte as usize] = token(byte);
+        if byte == u8::MAX {
+            break table;
+        }
+        byte += 1;
+    }
+};
+
 fn is_token(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+    TOKEN.get(usize::from(byte)).copied().unwrap_or(false)
 }
 
-fn is_reason(byte: u8) -> bool {
-    byte == b'\t' || byte == b' ' || (0x21..=0x7e).contains(&byte) || byte >= 0x80
+fn is_text(byte: u8) -> bool {
+    byte == b'\t' || (byte >= b' ' && byte != 0x7f)
 }
 
-fn is_value(byte: u8) -> bool {
-    byte == b'\t' || byte == b' ' || (0x21..=0x7e).contains(&byte) || byte >= 0x80
+const LANES: usize = 8;
+const ONES: u64 = u64::from_ne_bytes([0x01; LANES]);
+const HIGHS: u64 = u64::from_ne_bytes([0x80; LANES]);
+const SPACES: u64 = u64::from_ne_bytes([b' '; LANES]);
+const DELETES: u64 = u64::from_ne_bytes([0x7f; LANES]);
+
+fn controls(lanes: u64) -> u64 {
+    let below_space = lanes.wrapping_sub(SPACES) & !lanes & HIGHS;
+    let delete = lanes ^ DELETES;
+    let is_delete = delete.wrapping_sub(ONES) & !delete & HIGHS;
+    below_space | is_delete
+}
+
+fn text_len(bytes: &[u8]) -> usize {
+    let mut len = 0;
+    for chunk in bytes.as_chunks::<LANES>().0 {
+        let found = controls(u64::from_le_bytes(*chunk));
+        if found != 0 {
+            len += found.trailing_zeros() as usize / LANES;
+            break;
+        }
+        len += LANES;
+    }
+    let rest = bytes.get(len..).unwrap_or_default();
+    len + rest
+        .iter()
+        .position(|&byte| !is_text(byte))
+        .unwrap_or(rest.len())
 }
 
 macro_rules! step {
@@ -177,7 +248,7 @@ fn status_line(cursor: &mut Cursor<'_>) -> Result<Step<(u16, usize, usize)>, Hea
         Some(b' ') => {
             cursor.at += 1;
             let start = cursor.at;
-            cursor.take_while(is_reason);
+            cursor.take_text();
             start
         }
         Some(b'\r' | b'\n') | None => cursor.at,
@@ -229,7 +300,7 @@ fn header<'a>(cursor: &mut Cursor<'a>) -> Result<Step<Field<'a>>, HeadError> {
         Some(_) => return Err(HeadError::HeaderName),
     }
     cursor.take_while(|byte| byte == b' ' || byte == b'\t');
-    let value = cursor.take_while(is_value);
+    let value = cursor.take_text();
     let trimmed_len = value
         .iter()
         .rposition(|&byte| byte != b' ' && byte != b'\t')

@@ -37,3 +37,25 @@ pub const VECTORS: [Vector; 4] = [
         pkcs1: "603d3ead531a9d7c9e04b293603a70cef71e82e84d3a64efbd0b0583d77843b7fc47e240a2d1d59f396b039589a96136e11acaff06574176451133d02ce52e5566c5c174386a10438f88d573357f5f4adaa7bb05f28fefc5949f47d54bceb0d4b243f2a58ecfdd94bd329e50e6027925f442107bf597f57e5bf6dddb22622da1f6adfc69e3c85bf9dd3db8a307caa8c3a651f91056a25a93710bd1b53980679ace49775b0a98872ee750e2f1d5c191ff976ba0a9d9a4770a9dcc56c62ce345cdced0237dd56ebd7854ff0c7f0950957ae5f364fdaf35ccff97c180fb69715d101c8f44fa5dba405b2fc22740d2b5cc8952b73688ff8ba107732c891170d1f7efa5cbb15e9526b5da2b841faf4e270473aea2f26da551372bc951dfdb8c3bae6e357b7835c64d32e898209f864d3979cd7de9898ef52fddaf5c34aced60a7a21b9d72e5f3fdc6b7ef2a998ff206b5f851bafec1730eaf4a5920a3ab899ee666c79a7a3bba5e6c493e6b04f5aac057e861b1159aec9eee62618665222450f99d140e7d6ae042cf2d57ad484e70fe3b65087d16a554d6a53189de97ddefa902bb2c7757e041d79a5c21a6d75d51c92570320190910aa2ea79ff3b1d3776eab1083e16a86f08411b7da0675063864d4eb5a18cd1300ca4da862200e53d18d7ec4f0e2aa3a771c988260213fc3fc1ad9e8aa53ad6c9ff2d9105243142f6b5c256ad669fcc5a10d636062159f1378fcbd55c639578e9c0c2f071855678b78d89ea0fd104f9299e44857cb676414a744116f2fa709ff8260ce559a24a23764d5b87413e04117bd77de1dc8eb65ddeb07228270925940f62b7c65df63232f34bd6bed5d35c44427270f231a38f8e1441a6066b483f4a221fcad7cd2ba341276760936e948e917f91863c30743bff3bf530f3d3a14ea08f1e75569b1011e6f9cd92583a37d3396477190623bd2b5cabd7f160cec6ac232f17c85fe4999b9fb581540bfd68bd076e1e7c0786580957965eafacb2e1fa40bae3480c4e9fa473d399130484d774b46e4cf87428608fd90ffbdb0d2c6c6309dc6ae362a990e3b80e314f32897103f81d247e833d8781831490a79c95fd5631d98baabc476713a6e44035c68e08858949f970f707c1a8f6d447c0f9c144a981067bc815b630451d6e0997984420aa593a3e3911aca46e6b21e52969100f094e3c7459b19581e9fc55f9ea0827a41291c32a5159311e3e1b2c0443241ce56ff3aa9b250b13c86b63444078f54a5cfdebafa5cf5a783419bef80596789d7925e01c6f9dae14e7fdb604e080f788969cd90ea58b086da1edd60453b6a7f178996d2affb34d14c7bf9bba87523c395fe686a7d23f534d5afc0012987bee8acbf8f5e037ec890fc6c65e475d51ee00f1976e63acfce80820d7dc4eccf670efc5c94e39e069eb340c03a439fc4770b6df",
     },
 ];
+
+const TOR: &str = include_str!("../../lean/vectors/tor-unprefixed.txt");
+
+pub struct Unprefixed {
+    pub n: &'static str,
+    pub data: &'static str,
+    pub signature: &'static str,
+}
+
+pub fn unprefixed(bits: usize, data_octets: usize) -> Option<Unprefixed> {
+    TOR.lines()
+        .filter_map(|line| line.strip_prefix("unprefixed "))
+        .find_map(|line| {
+            let field = |name: &str| {
+                line.split(' ')
+                    .find_map(|word| word.strip_prefix(name)?.strip_prefix('='))
+            };
+            let (n, data, signature) = (field("n")?, field("msg")?, field("sig")?);
+            (field("result")? == "valid" && n.len() * 4 == bits && data.len() == 2 * data_octets)
+                .then_some(Unprefixed { n, data, signature })
+        })
+}

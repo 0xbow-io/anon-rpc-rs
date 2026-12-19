@@ -53,3 +53,29 @@ fn counter_wraps_at_two_to_the_128() {
     assert_eq!(across[..16], last);
     assert_eq!(across[16..], first);
 }
+
+#[test]
+fn counter_carries_out_of_its_low_word() {
+    let key = hex(SP800_38A[0].0);
+    let mut ivs = [[0x5a; 16]; 3];
+    ivs[0][12..].copy_from_slice(&[0xff, 0xff, 0xff, 0xfd]);
+    ivs[1][12..].copy_from_slice(&[0; 4]);
+    ivs[2] = [0xff; 16];
+    for iv in ivs {
+        let mut whole = [0u8; 509];
+        Ctr::new(&key, &iv).apply(&mut whole);
+        let mut blocks = [0u8; 509];
+        let mut ctr = Ctr::new(&key, &iv);
+        for chunk in blocks.chunks_mut(16) {
+            ctr.apply(chunk);
+        }
+        assert_eq!(whole, blocks, "iv {iv:02x?}");
+        let mut counter = u128::from_be_bytes(iv);
+        for chunk in blocks.chunks(16) {
+            let mut one = [0u8; 16];
+            Ctr::new(&key, &counter.to_be_bytes()).apply(&mut one);
+            assert_eq!(chunk, &one[..chunk.len()]);
+            counter = counter.wrapping_add(1);
+        }
+    }
+}

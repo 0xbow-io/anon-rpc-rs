@@ -15,6 +15,7 @@ use rsa_verify::{PublicKey, tls, x509};
 use sha2::Digest as _;
 
 const USAGE: &str = "usage: ops <ours|aws-lc|rustcrypto> <pss|pkcs1>-<bits> <iterations>
+       ops <ours|rustcrypto> unprefixed-<1024|2048> <iterations>
        ops ours <key|modulus|power>-<bits> <iterations>
        ops ours identifiers <iterations>
        ops stack <impl> <op>";
@@ -115,9 +116,43 @@ fn identifiers() -> Box<dyn Fn()> {
     })
 }
 
+const TOR_DATA_OCTETS: usize = 32;
+
+fn unprefixed(imp: &'static str, bits: usize) -> Option<Box<dyn Fn()>> {
+    let vector = vectors::unprefixed(bits, TOR_DATA_OCTETS)?;
+    let (n, data, signature) = (hex(vector.n), hex(vector.data), hex(vector.signature));
+    let verify: fn(&[u8], &[u8], &[u8]) -> bool = match imp {
+        "ours" => |n, data, signature| {
+            let key = PublicKey::new(n, &E).expect("the key is valid");
+            rsa_verify::verify_pkcs1v15_unprefixed(&key, data, signature).is_ok()
+        },
+        "rustcrypto" => |n, data, signature| {
+            let key = rsa::PublicKey::new(
+                BoxedUint::from_be_slice_vartime(n),
+                BoxedUint::from_be_slice_vartime(&E),
+            )
+            .expect("the key is valid");
+            key.verify(Pkcs1v15Sign::new_unprefixed(), data, signature)
+                .is_ok()
+        },
+        _ => return None,
+    };
+    assert!(verify(&n, &data, &signature), "the vector verifies");
+    Some(Box::new(move || {
+        assert!(verify(
+            black_box(&n),
+            black_box(&data),
+            black_box(&signature)
+        ));
+    }))
+}
+
 fn operation(imp: &'static str, op: &str) -> Option<Box<dyn Fn()>> {
     if imp == "ours" && op == "identifiers" {
         return Some(identifiers());
+    }
+    if let Some(bits) = op.strip_prefix("unprefixed-") {
+        return unprefixed(imp, bits.parse().ok()?);
     }
     let (scheme, bits) = op.split_once('-')?;
     let bits: usize = bits.parse().ok()?;
