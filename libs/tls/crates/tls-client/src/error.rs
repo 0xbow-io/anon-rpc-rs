@@ -177,6 +177,9 @@ pub enum Reason {
     Provider,
     Certificate,
     Closed,
+    ExtendedMasterSecret,
+    Renegotiation,
+    PointFormat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

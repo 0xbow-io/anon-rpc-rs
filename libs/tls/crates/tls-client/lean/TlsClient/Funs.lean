@@ -762,7 +762,7 @@ def checks.is_new_share
     else ok false
 
 /-- [tls_client::error::{tls_client::error::Error}::decode]:
-    Source: 'src/error.rs', lines 215:4-217:5 -/
+    Source: 'src/error.rs', lines 218:4-220:5 -/
 def error.Error.decode : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.DecodeError error.Reason.Decode)
 
@@ -6032,7 +6032,7 @@ def connection.Connection.live
   | connection.Phase.Failed e => ok (core.result.Result.Err e)
 
 /-- [tls_client::error::{tls_client::error::Error}::alert]:
-    Source: 'src/error.rs', lines 207:4-213:5
+    Source: 'src/error.rs', lines 210:4-216:5
     Visibility: public -/
 def error.Error.alert
   (self : error.Error) : Result (Option error.AlertDescription) := do
@@ -6579,7 +6579,7 @@ def connection.Connection.messages
   | some e => ok (core.result.Result.Err e, self1)
 
 /-- [tls_client::error::{tls_client::error::Error}::unexpected]:
-    Source: 'src/error.rs', lines 223:4-228:5 -/
+    Source: 'src/error.rs', lines 226:4-231:5 -/
 def error.Error.unexpected : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.UnexpectedMessage
     error.Reason.UnexpectedMessage)
@@ -7907,7 +7907,7 @@ def verify.certificate_verify_scheme
   | _ => ok none
 
 /-- [tls_client::error::{tls_client::error::Error}::illegal]:
-    Source: 'src/error.rs', lines 219:4-221:5 -/
+    Source: 'src/error.rs', lines 222:4-224:5 -/
 def error.Error.illegal (reason : error.Reason) : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.IllegalParameter reason)
 

@@ -93,7 +93,7 @@ structure checks.Offer where
   extensions : Slice Std.U16
 
 /-- [tls_client::error::Bound]
-    Source: 'src/error.rs', lines 183:0-192:1
+    Source: 'src/error.rs', lines 186:0-195:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Bound where
@@ -107,7 +107,7 @@ inductive error.Bound where
 | KeyUpdates : error.Bound
 
 /-- [tls_client::error::Reason]
-    Source: 'src/error.rs', lines 141:0-180:1
+    Source: 'src/error.rs', lines 141:0-183:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Reason where
@@ -149,6 +149,9 @@ inductive error.Reason where
 | Provider : error.Reason
 | Certificate : error.Reason
 | Closed : error.Reason
+| ExtendedMasterSecret : error.Reason
+| Renegotiation : error.Reason
+| PointFormat : error.Reason
 
 /-- [tls_client::error::AlertDescription]
     Source: 'src/error.rs', lines 4:0-34:1
@@ -186,7 +189,7 @@ inductive error.AlertDescription where
 | Unknown : Std.U8 → error.AlertDescription
 
 /-- [tls_client::error::Error]
-    Source: 'src/error.rs', lines 195:0-204:1
+    Source: 'src/error.rs', lines 198:0-207:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Error where

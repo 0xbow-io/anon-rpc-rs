@@ -756,3 +756,5 @@ impl<P: Provider> Connection<P> {
         }
     }
 }
+
+pub(crate) mod resume;
