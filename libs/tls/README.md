@@ -246,6 +246,54 @@ To build and run the bench, run:
 cd libs/tls/bench && cargo build --release && ./target/release/measure --reps 3
 ```
 
+### The Tor link client
+
+`fuzz/examples/link_bench.rs` measures `LinkClient` against the rustls 0.23.46 client that Arti runs, both on aws-lc-rs 1.19.0, and `LinkClient` on the first-party provider. The rustls client offers what the link hello offers: the three TLS 1.3 suites, the six TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305, and X25519, P-256 and P-384. Like Arti's, it accepts any certificate and checks the handshake signature. It also hashes the end entity with SHA-256, as Arti does after the handshake and `LinkVerifier` does during it. Resumption is off for both clients. The server is an in-process rustls server with an ECDSA P-256 certificate, X25519, and AES-128-GCM unless the row names ChaCha20-Poly1305. The ops are these:
+
+- `hello` builds the client and its first ClientHello, with the X25519 key share.
+- `prf` derives a TLS 1.2 handshake's secrets: the extended master secret, the key block and both verify_data.
+- `handshake-13` and `handshake-12` run one full handshake on both sides, so the server's work is in every row. The `Client` rows run the SDK's TLS 1.3 `Client` with the same offer and verifier, for comparison.
+- `send-12` and `recv-12` move one 16 KiB record over an open TLS 1.2 connection. A receive row includes the server's sealing.
+
+The table gives the least of seven repetitions, on 2026-12-19 on an Apple M5 Max with 18 cores, under a load average of 27 to 30. The instruction and heap counts don't depend on load; the wall time and cycles do. Peak heap is the most live heap during the run, setup excluded:
+
+| client | op | wall ns/op | instructions/op | cycles/op | heap allocations/op | heap bytes/op | peak heap bytes |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `Client`, aws-lc-rs | handshake-13 | 173,037 | 1,737,821 | 457,688 | 89 | 14,793 | 45,083 |
+| `Client`, first-party | handshake-13 | 240,539 | 2,480,788 | 659,558 | 87 | 14,728 | 45,083 |
+| `LinkClient`, aws-lc-rs | hello | 8,490 | 115,321 | 35,964 | 3 | 1,017 | 37,873 |
+| `LinkClient`, first-party | hello | 9,716 | 157,653 | 41,391 | 3 | 1,017 | 37,873 |
+| rustls | hello | 14,197 | 167,074 | 59,708 | 26 | 4,191 | 39,235 |
+| `LinkClient`, aws-lc-rs | prf | 1,810 | 30,055 | 7,731 | 8 | 288 | 1,088 |
+| `LinkClient`, first-party | prf | 1,215 | 12,218 | 5,238 | 0 | 0 | 1,088 |
+| rustls | prf | 1,807 | 29,971 | 7,728 | 8 | 288 | 1,088 |
+| `LinkClient`, aws-lc-rs | handshake-13 | 109,894 | 1,731,852 | 472,325 | 94 | 15,713 | 45,698 |
+| `LinkClient`, first-party | handshake-13 | 160,287 | 2,476,478 | 681,475 | 92 | 15,647 | 45,698 |
+| rustls | handshake-13 | 114,460 | 1,758,428 | 490,841 | 156 | 27,786 | 50,163 |
+| `LinkClient`, aws-lc-rs | handshake-12 | 108,589 | 1,702,828 | 466,530 | 110 | 17,951 | 115,525 |
+| `LinkClient`, first-party | handshake-12 | 159,521 | 2,564,376 | 689,066 | 100 | 17,580 | 115,455 |
+| rustls | handshake-12 | 117,367 | 1,771,573 | 514,060 | 169 | 28,268 | 119,253 |
+| `LinkClient`, aws-lc-rs | send-12-aes128gcm | 1,676 | 39,813 | 7,552 | 0 | 0 | 92,617 |
+| `LinkClient`, first-party | send-12-aes128gcm | 1,644 | 49,497 | 6,892 | 0 | 0 | 92,617 |
+| rustls | send-12-aes128gcm | 1,689 | 40,030 | 7,293 | 1 | 16,412 | 96,933 |
+| `LinkClient`, aws-lc-rs | recv-12-aes128gcm | 3,997 | 85,944 | 17,314 | 1 | 16,413 | 108,672 |
+| `LinkClient`, first-party | recv-12-aes128gcm | 3,901 | 94,779 | 16,973 | 1 | 16,413 | 108,671 |
+| rustls | recv-12-aes128gcm | 5,164 | 102,395 | 22,059 | 6 | 94,236 | 125,701 |
+| `LinkClient`, aws-lc-rs | send-12-chacha20poly1305 | 7,755 | 118,810 | 33,213 | 0 | 0 | 92,601 |
+| `LinkClient`, first-party | send-12-chacha20poly1305 | 13,924 | 141,746 | 59,315 | 0 | 0 | 92,601 |
+| rustls | send-12-chacha20poly1305 | 7,798 | 120,038 | 33,330 | 0 | 16,404 | 96,909 |
+| `LinkClient`, aws-lc-rs | recv-12-chacha20poly1305 | 16,516 | 244,120 | 71,038 | 1 | 16,405 | 108,647 |
+| `LinkClient`, first-party | recv-12-chacha20poly1305 | 22,590 | 268,327 | 95,370 | 1 | 16,405 | 108,647 |
+| rustls | recv-12-chacha20poly1305 | 17,167 | 260,888 | 73,665 | 6 | 94,228 | 125,678 |
+
+On aws-lc-rs, `LinkClient` takes fewer instructions and fewer cycles than rustls for the hello, both handshakes and receiving records. Its PRF and sending take the same instructions as rustls's, within 1%, because both spend them in aws-lc. Each handshake and record row allocates fewer heap bytes than rustls's and peaks lower, and the PRF rows allocate the same. On the first-party provider, a handshake takes 1.4 to 1.5 times the instructions it takes on aws-lc-rs, and the PRF fewer than half. The difference is in the primitives.
+
+To run it:
+
+```sh
+cd libs/tls/fuzz && cargo build --release --example link_bench && ./target/release/examples/link_bench --reps 7
+```
+
 ## License
 
 MIT or Apache-2.0, at your option.
