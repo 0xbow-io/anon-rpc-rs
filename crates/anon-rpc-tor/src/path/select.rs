@@ -11,6 +11,13 @@ pub(crate) const RELAYS_MAX: usize = 65_536;
 pub(crate) const FAMILY_IDS_MAX: usize = 64;
 pub(crate) const PORT_RANGES_MAX: usize = 1_024;
 pub(crate) const PICK_MAX: usize = 256;
+
+const _: () = assert!(RELAYS_MAX == crate::dir::RELAYS_MAX);
+const _: () = assert!(FAMILY_IDS_MAX == crate::dir::FAMILY_IDS_MAX);
+const _: () = assert!(RELAYS_MAX <= u32::MAX as usize);
+const _: () = assert!(PICK_MAX <= RELAYS_MAX);
+const _: () = assert!(super::params::SAMPLE_MAX as usize <= PICK_MAX);
+const _: () = assert!(super::params::L2_POOL_MAX as usize <= PICK_MAX);
 pub const LONG_LIVED_PORTS: [u16; 12] = [
     21, 22, 706, 1863, 5050, 5190, 5222, 5223, 6523, 6667, 6697, 8300,
 ];
@@ -543,7 +550,9 @@ fn pick_relay(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted) -> Opt
     if permitted.count == 0 {
         return None;
     }
-    let weights = permitted.members().map(|index| dir.weight(index, permitted.role));
+    let weights = permitted
+        .members()
+        .map(|index| dir.weight(index, permitted.role));
     let position = match random::weighted_index(rng, weights) {
         Ok(position) => position,
         Err(WeightError::AllZero) => random::index_below(rng, permitted.count),
@@ -552,7 +561,12 @@ fn pick_relay(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted) -> Opt
     permitted.members().nth(position)
 }
 
-fn pick_n_relays(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted, n: usize) -> Vec<usize> {
+fn pick_n_relays(
+    rng: &mut Drbg,
+    dir: &Directory<'_>,
+    permitted: &Permitted,
+    n: usize,
+) -> Vec<usize> {
     assert!(n <= PICK_MAX);
     let role = permitted.role;
     let nonzero = permitted
@@ -587,7 +601,10 @@ fn weighted_without_replacement(
         .members()
         .filter_map(|index| u32::try_from(index).ok())
         .collect();
-    let mut tree = Fenwick::new(members.iter().map(|index| weight(*index as usize)), members.len());
+    let mut tree = Fenwick::new(
+        members.iter().map(|index| weight(*index as usize)),
+        members.len(),
+    );
     let mut chosen = Vec::new();
     for _ in 0..n {
         let total = tree.total();

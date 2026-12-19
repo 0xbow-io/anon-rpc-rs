@@ -11,6 +11,12 @@ pub(crate) const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
 pub(crate) const STATE_BYTES_MAX: usize = 65_536;
 const GUARD_LINES_MAX: usize = 2 * SAMPLE_MAX as usize;
 const FIELDS_MAX: usize = 8;
+const U32_DIGITS_MAX: usize = 10;
+const CBT_LINE_BYTES_MAX: usize = "t ".len() + U32_DIGITS_MAX + "\n".len();
+
+const _: () = assert!(
+    CBT_HEADER.len() + "\n".len() + TIME_HISTORY_LEN * CBT_LINE_BYTES_MAX <= STATE_BYTES_MAX
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateError {
@@ -74,6 +80,8 @@ fn write_ids(out: &mut String, ids: &RelayIds) {
 }
 
 pub fn encode_guards(set: &GuardSet) -> String {
+    assert!(set.sample().len() <= SAMPLE_MAX as usize);
+    assert!(set.sample().len() + set.confirmed().len() <= GUARD_LINES_MAX);
     let mut out = String::new();
     out.push_str(GUARD_HEADER);
     out.push('\n');
@@ -119,6 +127,7 @@ pub fn encode_cbt(cbt: &Cbt) -> String {
         decimal_into(&mut out, u64::from(time_ms));
         out.push('\n');
     }
+    assert!(out.len() <= STATE_BYTES_MAX);
     out
 }
 

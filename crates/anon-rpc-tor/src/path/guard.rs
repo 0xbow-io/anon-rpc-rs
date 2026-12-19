@@ -7,14 +7,17 @@ use crate::path::select::{Directory, Exclusion, RelayId, Selector, Usage};
 use crate::path::weights::WeightRole;
 use crate::rng::Drbg;
 
-pub(crate) const PRIMARY_RETRY_FLOOR_MS: u32 = 30_000;
-pub(crate) const NONPRIMARY_RETRY_FLOOR_MS: u32 = 150_000;
-pub(crate) const DIR_RETRY_FLOOR_MS: u32 = 60_000;
-const RETRY_LOW_MIN_MS: u32 = 1_000;
-const RETRY_LOW_MAX_MS: u32 = u32::MAX - 1;
+pub(crate) const PRIMARY_RETRY_MS_FLOOR: u32 = 30_000;
+pub(crate) const NONPRIMARY_RETRY_MS_FLOOR: u32 = 150_000;
+pub(crate) const DIR_RETRY_MS_FLOOR: u32 = 60_000;
+const RETRY_LOW_MS_MIN: u32 = 1_000;
+const RETRY_LOW_MS_MAX: u32 = u32::MAX - 1;
 const RETRY_MULTIPLIER: u32 = 3;
 const TIME_ROUND_S: u64 = 10;
 const LIFETIME_JITTER_DIVISOR: u64 = 10;
+
+const _: () = assert!(RETRY_LOW_MS_MIN <= RETRY_LOW_MS_MAX);
+const _: () = assert!(RETRY_LOW_MS_MAX < u32::MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Now {
@@ -32,7 +35,7 @@ impl RetryDelay {
     pub fn from_ms(base_ms: u32) -> Self {
         Self {
             last_ms: 0,
-            low_ms: base_ms.clamp(RETRY_LOW_MIN_MS, RETRY_LOW_MAX_MS),
+            low_ms: base_ms.clamp(RETRY_LOW_MS_MIN, RETRY_LOW_MS_MAX),
         }
     }
 
@@ -64,6 +67,32 @@ pub enum Reachable {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Status {
+    Untried,
+    Reachable,
+    Unreachable { retry_at_ms: u64, delay: RetryDelay },
+    Retriable,
+}
+
+impl Status {
+    fn reachable(self) -> Reachable {
+        match self {
+            Self::Untried => Reachable::Untried,
+            Self::Reachable => Reachable::Reachable,
+            Self::Unreachable { .. } => Reachable::Unreachable,
+            Self::Retriable => Reachable::Retriable,
+        }
+    }
+
+    fn retry_at_ms(self) -> Option<u64> {
+        match self {
+            Self::Unreachable { retry_at_ms, .. } => Some(retry_at_ms),
+            Self::Untried | Self::Reachable | Self::Retriable => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrAddrs {
     pub ipv4: ([u8; 4], u16),
     pub ipv6: Option<([u8; 16], u16)>,
@@ -87,9 +116,7 @@ pub struct Guard {
     pub unlisted_since_s: Option<u64>,
     is_dir_cache: bool,
     dir_info_missing: bool,
-    reachable: Reachable,
-    retry_at_ms: Option<u64>,
-    retry: Option<RetryDelay>,
+    status: Status,
     dir_retry_at_ms: Option<u64>,
     dir_delay: RetryDelay,
     exploratory_pending: bool,
@@ -118,18 +145,16 @@ impl Guard {
             unlisted_since_s: None,
             is_dir_cache: true,
             dir_info_missing: false,
-            reachable: Reachable::Untried,
-            retry_at_ms: None,
-            retry: None,
+            status: Status::Untried,
             dir_retry_at_ms: None,
-            dir_delay: RetryDelay::from_ms(DIR_RETRY_FLOOR_MS),
+            dir_delay: RetryDelay::from_ms(DIR_RETRY_MS_FLOOR),
             exploratory_pending: false,
             last_attempt_ms: None,
         }
     }
 
     pub(crate) fn reachable(&self) -> Reachable {
-        self.reachable
+        self.status.reachable()
     }
 
     pub(crate) fn exploratory_pending(&self) -> bool {
@@ -141,7 +166,7 @@ impl Guard {
     }
 
     pub(crate) fn ready_for(&self, usage: &GuardUsage<'_>, now_ms: u64) -> bool {
-        if self.retry_at_ms.is_some_and(|at| at > now_ms) {
+        if self.status.retry_at_ms().is_some_and(|at| at > now_ms) {
             return false;
         }
         match usage.kind {
@@ -152,8 +177,8 @@ impl Guard {
 
     pub(crate) fn next_retry_ms(&self, usage: &GuardUsage<'_>) -> Option<u64> {
         match usage.kind {
-            GuardUsageKind::Data => self.retry_at_ms,
-            GuardUsageKind::OneHopDirectory => self.retry_at_ms.max(self.dir_retry_at_ms),
+            GuardUsageKind::Data => self.status.retry_at_ms(),
+            GuardUsageKind::OneHopDirectory => self.status.retry_at_ms().max(self.dir_retry_at_ms),
         }
     }
 
@@ -169,16 +194,14 @@ impl Guard {
     }
 
     pub(crate) fn consider_retry(&mut self, now_ms: u64) {
-        if self.retry_at_ms.is_some_and(|at| at <= now_ms) {
+        if self.status.retry_at_ms().is_some_and(|at| at <= now_ms) {
             self.mark_retriable();
         }
     }
 
     pub(crate) fn mark_retriable(&mut self) {
-        if self.reachable == Reachable::Unreachable {
-            self.reachable = Reachable::Retriable;
-            self.retry_at_ms = None;
-            self.retry = None;
+        if let Status::Unreachable { .. } = self.status {
+            self.status = Status::Retriable;
         }
     }
 
@@ -200,16 +223,21 @@ impl Guard {
 
     pub(crate) fn record_failure(&mut self, rng: &mut Drbg, now_ms: u64, is_primary: bool) {
         let floor_ms = if is_primary {
-            PRIMARY_RETRY_FLOOR_MS
+            PRIMARY_RETRY_MS_FLOOR
         } else {
-            NONPRIMARY_RETRY_FLOOR_MS
+            NONPRIMARY_RETRY_MS_FLOOR
         };
-        let delay_ms = self
-            .retry
-            .get_or_insert_with(|| RetryDelay::from_ms(floor_ms))
-            .next_ms(rng);
-        self.retry_at_ms = Some(now_ms.saturating_add(u64::from(delay_ms)));
-        self.reachable = Reachable::Unreachable;
+        let mut delay = match self.status {
+            Status::Unreachable { delay, .. } => delay,
+            Status::Untried | Status::Reachable | Status::Retriable => {
+                RetryDelay::from_ms(floor_ms)
+            }
+        };
+        let delay_ms = delay.next_ms(rng);
+        self.status = Status::Unreachable {
+            retry_at_ms: now_ms.saturating_add(u64::from(delay_ms)),
+            delay,
+        };
         self.exploratory_pending = false;
     }
 
@@ -219,9 +247,7 @@ impl Guard {
         now_s: u64,
         params: &GuardParams,
     ) -> bool {
-        self.retry_at_ms = None;
-        self.retry = None;
-        self.reachable = Reachable::Reachable;
+        self.status = Status::Reachable;
         self.exploratory_pending = false;
         if self.confirmed_at_s.is_some() {
             return false;
@@ -370,7 +396,7 @@ impl GuardSet {
         let reachable = self
             .sample
             .iter()
-            .filter(|g| g.reachable != Reachable::Unreachable)
+            .filter(|g| g.reachable() != Reachable::Unreachable)
             .map(|g| g.ids);
         let candidates: Vec<RelayIds> = self
             .confirmed
@@ -408,7 +434,7 @@ impl GuardSet {
         let filtered_usable = self
             .sample
             .iter()
-            .filter(|g| g.usable() && g.reachable != Reachable::Unreachable)
+            .filter(|g| g.usable() && g.reachable() != Reachable::Unreachable)
             .count();
         let size_max = usize::try_from(params.sample_size_max).unwrap_or(0);
         let filtered_min = usize::try_from(params.filtered_sample_size_min).unwrap_or(0);
