@@ -2053,6 +2053,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ct-base64"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+]
+
+[[package]]
 name = "ct-choice"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -3565,6 +3572,10 @@ dependencies = [
  "serde",
  "serde_core",
 ]
+
+[[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "inotify"

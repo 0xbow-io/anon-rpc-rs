@@ -9,6 +9,8 @@ members = [
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-wire",
+    "libs/ct/crates/base64",
+    "libs/inflate",
     "bench",
     "xtask",
 ]
