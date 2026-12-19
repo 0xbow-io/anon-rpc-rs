@@ -35,6 +35,10 @@ of bytes has. -/
       step*
       simp only [textLength, Alphabet.pad, symbolCount, Bool.false_eq_true, ↓reduceIte]
       omega
+    · simp [Alphabet.padded]
+      step*
+      simp only [textLength, Alphabet.pad, symbolCount, Bool.false_eq_true, ↓reduceIte]
+      omega
 
 /-- What `encode_to_slice` returns: `InvalidLength` with the text left as it was for a text of
 the wrong length, and otherwise the encoding of the input. -/
