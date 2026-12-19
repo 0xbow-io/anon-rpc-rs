@@ -40,6 +40,15 @@ circuit state machine that drives these pieces lives elsewhere.
   together, which gives the same order as Arti's stable sort by index.
 - The address checksum input fits one SHA3-256 block, so it is absorbed
   straight into the Keccak state and permuted once.
+- The virtual hop keeps each direction's SHA3-256 digest as a bare
+  Keccak state with its offset into the block, and absorbs each cell
+  into it directly. A digest permutes a copy of the state. `recognize`
+  absorbs the received digest field as zeros without copying the cell,
+  and puts the state back only when the digest differs. Each cell costs
+  the same Keccak permutations in both clients, so the permutation
+  bounds both. On an Apple M5 Max on 2026-12-19, at a load average of
+  18 to 21, `cargo +nightly bench --bench onion` measured 1,000 cells
+  at 0.96 to 1.04 of Arti's time outbound and 0.96 to 0.98 inbound.
 - Key blinding multiplies through `ecc-25519` with non-strict point
   decoding, as Arti does. The blinding factor is clamped and then reduced.
 - `decode` checks in Arti's order, so the first failure a descriptor hits

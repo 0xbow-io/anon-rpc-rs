@@ -1,6 +1,6 @@
 use aes_gcm::ctr::Aes256Ctr;
 use ct_choice::CtEq;
-use keccak_kmac::Sha3_256;
+use keccak_kmac::{Domain, SHA3_256_RATE, State, keccak_f1600};
 
 use crate::cell::CELL_BODY_LEN;
 use crate::crypt::{BINDING_LEN, Body, SENDME_TAG_LEN, SendmeTag};
@@ -17,17 +17,102 @@ const IV: [u8; 16] = [0; 16];
 
 const _: () = assert!(MATERIAL_LEN == 148);
 const _: () = assert!(SENDME_TAG_LEN <= DIGEST_LEN);
+const LANE_LEN: usize = 8;
+
 const _: () = assert!(DIGEST_END < CELL_BODY_LEN);
+const _: () = assert!(SHA3_256_RATE.is_multiple_of(LANE_LEN));
+const _: () = assert!(DIGEST_LEN.is_multiple_of(LANE_LEN));
+const _: () = assert!(DIGEST_LEN < SHA3_256_RATE);
+
+#[derive(Clone)]
+struct RunningSha3 {
+    lanes: State,
+    pos: usize,
+}
+
+impl RunningSha3 {
+    fn new(seed: &[u8]) -> Self {
+        let mut running = Self {
+            lanes: [0; keccak_kmac::LANES],
+            pos: 0,
+        };
+        running.update(seed);
+        running
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        let mut rest = data;
+        // Bound: each turn absorbs at least one byte, since `pos` stays below the rate.
+        while !rest.is_empty() {
+            assert!(self.pos < SHA3_256_RATE);
+            let take = (SHA3_256_RATE - self.pos).min(rest.len());
+            let (now, later) = rest.split_at(take);
+            xor_into(&mut self.lanes, self.pos, now);
+            self.pos += take;
+            if self.pos == SHA3_256_RATE {
+                keccak_f1600(&mut self.lanes);
+                self.pos = 0;
+            }
+            rest = later;
+        }
+    }
+
+    fn skip(&mut self, zeros: usize) {
+        assert!(zeros < SHA3_256_RATE);
+        self.pos += zeros;
+        if self.pos >= SHA3_256_RATE {
+            keccak_f1600(&mut self.lanes);
+            self.pos -= SHA3_256_RATE;
+        }
+    }
+
+    fn digest(&self) -> [u8; DIGEST_LEN] {
+        assert!(self.pos < SHA3_256_RATE);
+        let mut lanes = self.lanes;
+        xor_byte(&mut lanes, self.pos, Domain::SHA3.byte());
+        xor_byte(&mut lanes, SHA3_256_RATE - 1, 0x80);
+        keccak_f1600(&mut lanes);
+        let mut out = [0u8; DIGEST_LEN];
+        for (chunk, lane) in out.as_chunks_mut::<LANE_LEN>().0.iter_mut().zip(&lanes) {
+            *chunk = lane.to_le_bytes();
+        }
+        out
+    }
+}
+
+fn xor_byte(lanes: &mut State, at: usize, byte: u8) {
+    if let Some(lane) = lanes.get_mut(at / LANE_LEN) {
+        *lane ^= u64::from(byte) << (8 * (at % LANE_LEN));
+    }
+}
+
+fn xor_into(lanes: &mut State, offset: usize, bytes: &[u8]) {
+    let lead = ((LANE_LEN - offset % LANE_LEN) % LANE_LEN).min(bytes.len());
+    let (head, rest) = bytes.split_at(lead);
+    let mut at = offset;
+    for byte in head {
+        xor_byte(lanes, at, *byte);
+        at += 1;
+    }
+    let (words, tail) = rest.as_chunks::<LANE_LEN>();
+    for (lane, word) in lanes.iter_mut().skip(at / LANE_LEN).zip(words) {
+        *lane ^= u64::from_le_bytes(*word);
+    }
+    at += LANE_LEN * words.len();
+    for byte in tail {
+        xor_byte(lanes, at, *byte);
+        at += 1;
+    }
+}
 
 struct Direction {
     cipher: Aes256Ctr,
-    digest: Sha3_256,
+    digest: RunningSha3,
 }
 
 impl Direction {
     fn new(seed: &[u8], key: &[u8]) -> Self {
-        let mut digest = Sha3_256::new();
-        digest.update(seed);
+        let digest = RunningSha3::new(seed);
         let mut key_array = [0u8; KEY_LEN];
         if let Some(key) = key.get(..KEY_LEN) {
             key_array.copy_from_slice(key);
@@ -35,10 +120,6 @@ impl Direction {
         let cipher = Aes256Ctr::new(&key_array, &IV);
         key_array.fill(0);
         Self { cipher, digest }
-    }
-
-    fn tag(digest: &Sha3_256) -> [u8; DIGEST_LEN] {
-        digest.clone().finalize()
     }
 
     fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
@@ -49,7 +130,7 @@ impl Direction {
             field.fill(0);
         }
         self.digest.update(body);
-        let digest = Self::tag(&self.digest);
+        let digest = self.digest.digest();
         if let (Some(field), Some(head)) = (
             body.get_mut(DIGEST_START..DIGEST_END),
             digest.get(..DIGEST_END - DIGEST_START),
@@ -64,17 +145,18 @@ impl Direction {
         if recognized != [0, 0] {
             return None;
         }
-        let mut trial = self.digest.clone();
-        trial.update(body.get(..DIGEST_START)?);
-        trial.update(&[0; DIGEST_END - DIGEST_START]);
-        trial.update(body.get(DIGEST_END..)?);
-        let digest = Self::tag(&trial);
-        let claimed = body.get(DIGEST_START..DIGEST_END)?;
-        let computed = digest.get(..DIGEST_END - DIGEST_START)?;
+        let (head, rest) = body.split_at(DIGEST_START);
+        let (claimed, tail) = rest.split_at(DIGEST_END - DIGEST_START);
+        let before = self.digest.clone();
+        self.digest.update(head);
+        self.digest.skip(claimed.len());
+        self.digest.update(tail);
+        let digest = self.digest.digest();
+        let computed = digest.get(..claimed.len())?;
         if claimed.ct_eq(computed).to_bool() {
-            self.digest = trial;
             Some(sendme_tag(&digest))
         } else {
+            self.digest = before;
             None
         }
     }

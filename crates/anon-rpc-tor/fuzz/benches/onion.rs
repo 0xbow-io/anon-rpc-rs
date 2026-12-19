@@ -69,6 +69,7 @@ unsafe impl GlobalAlloc for Counting {
 static ALLOCATOR: Counting = Counting;
 
 const ROUNDS: usize = 15;
+const PAIRED_ROUNDS: usize = 41;
 const ADDRESS: &str = "25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenl5sid.onion";
 const IDENTITY: [u8; 32] = [
     0x83, 0x39, 0x90, 0xb0, 0x85, 0xc1, 0xa6, 0x88, 0xc1, 0xd4, 0xc8, 0xb1, 0xf6, 0xb5, 0x6a, 0xfa,
@@ -120,6 +121,55 @@ fn measure(iterations: usize, mut op: impl FnMut()) -> Measure {
         nanos_per_op: rounds[ROUNDS / 2],
         peak_bytes,
     }
+}
+
+fn peak(op: &mut impl FnMut()) -> usize {
+    op();
+    let base = CURRENT.load(Ordering::Relaxed);
+    PEAK.store(base, Ordering::Relaxed);
+    op();
+    PEAK.load(Ordering::Relaxed) - base
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the wall clock"
+)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "nanosecond means fit an f64 well past any run here"
+)]
+fn timed(iterations: usize, op: &mut impl FnMut()) -> f64 {
+    let start = Instant::now();
+    for _ in 0..iterations {
+        op();
+    }
+    start.elapsed().as_nanos() as f64 / iterations as f64
+}
+
+fn compare(
+    iterations: usize,
+    mut ours: impl FnMut(),
+    mut arti: impl FnMut(),
+) -> (Measure, Measure) {
+    let peaks = (peak(&mut ours), peak(&mut arti));
+    let mut rounds = (Vec::new(), Vec::new());
+    for _ in 0..PAIRED_ROUNDS {
+        rounds.0.push(timed(iterations, &mut ours));
+        rounds.1.push(timed(iterations, &mut arti));
+    }
+    rounds.0.sort_by(f64::total_cmp);
+    rounds.1.sort_by(f64::total_cmp);
+    (
+        Measure {
+            nanos_per_op: rounds.0[PAIRED_ROUNDS / 2],
+            peak_bytes: peaks.0,
+        },
+        Measure {
+            nanos_per_op: rounds.1[PAIRED_ROUNDS / 2],
+            peak_bytes: peaks.1,
+        },
+    )
 }
 
 fn report(name: &str, ours: &Measure, arti: &Measure) {
@@ -292,21 +342,24 @@ fn descriptor() {
         key: HSDESC1_BLINDED,
         subcredential: HSDESC1_SUBCREDENTIAL,
     };
-    let ours = measure(200, || {
-        black_box(decode(HSDESC1.as_bytes(), &blinded, HSDESC1_NOW_S, 31).expect("valid"));
-    });
     let now = UNIX_EPOCH + Duration::from_secs(HSDESC1_NOW_S);
-    let arti = measure(200, || {
-        let desc = HsDesc::parse_decrypt_validate(
-            HSDESC1,
-            &HSDESC1_BLINDED.into(),
-            &Subcredential::from(HSDESC1_SUBCREDENTIAL),
-            None,
-        )
-        .expect("valid");
-        desc.check_valid_at(&now).expect("timely");
-        black_box(desc);
-    });
+    let (ours, arti) = compare(
+        200,
+        || {
+            black_box(decode(HSDESC1.as_bytes(), &blinded, HSDESC1_NOW_S, 31).expect("valid"));
+        },
+        || {
+            let desc = HsDesc::parse_decrypt_validate(
+                HSDESC1,
+                &HSDESC1_BLINDED.into(),
+                &Subcredential::from(HSDESC1_SUBCREDENTIAL),
+                None,
+            )
+            .expect("valid");
+            desc.check_valid_at(&now).expect("timely");
+            black_box(desc);
+        },
+    );
     report("descriptor decode", &ours, &arti);
 }
 
@@ -384,47 +437,53 @@ fn virtual_hop() {
             cell.as_ref().try_into().expect("509")
         })
         .collect();
-    let ours_out = measure(5, || {
-        let (mut layer, _) = HsLayer::new(&material);
-        let mut body = [0u8; 509];
-        for cell in &plain {
-            body.copy_from_slice(cell);
-            black_box(layer.originate(&mut body));
-        }
-    });
-    let arti_out = measure(5, || {
-        let (mut layer, _, _) = Pair::initialize(&material)
-            .expect("148")
-            .split_client_layer();
-        let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
-        for body in &plain {
-            cell.as_mut().copy_from_slice(body);
-            black_box(layer.originate_for(ChanCmd::RELAY, &mut cell));
-        }
-    });
+    let (ours_out, arti_out) = compare(
+        5,
+        || {
+            let (mut layer, _) = HsLayer::new(&material);
+            let mut body = [0u8; 509];
+            for cell in &plain {
+                body.copy_from_slice(cell);
+                black_box(layer.originate(&mut body));
+            }
+        },
+        || {
+            let (mut layer, _, _) = Pair::initialize(&material)
+                .expect("148")
+                .split_client_layer();
+            let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+            for body in &plain {
+                cell.as_mut().copy_from_slice(body);
+                black_box(layer.originate_for(ChanCmd::RELAY, &mut cell));
+            }
+        },
+    );
     report("virtual hop out (1000)", &ours_out, &arti_out);
-    let ours_in = measure(5, || {
-        let (mut layer, _) = HsLayer::new(&material);
-        let mut body = [0u8; 509];
-        for cell in &inbound {
-            body.copy_from_slice(cell);
-            black_box(layer.decrypt(&mut body).expect("recognized"));
-        }
-    });
-    let arti_in = measure(5, || {
-        let (_, mut layer, _) = Pair::initialize(&material)
-            .expect("148")
-            .split_client_layer();
-        let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
-        for body in &inbound {
-            cell.as_mut().copy_from_slice(body);
-            black_box(
-                layer
-                    .decrypt_inbound(ChanCmd::RELAY, &mut cell)
-                    .expect("recognized"),
-            );
-        }
-    });
+    let (ours_in, arti_in) = compare(
+        5,
+        || {
+            let (mut layer, _) = HsLayer::new(&material);
+            let mut body = [0u8; 509];
+            for cell in &inbound {
+                body.copy_from_slice(cell);
+                black_box(layer.decrypt(&mut body).expect("recognized"));
+            }
+        },
+        || {
+            let (_, mut layer, _) = Pair::initialize(&material)
+                .expect("148")
+                .split_client_layer();
+            let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+            for body in &inbound {
+                cell.as_mut().copy_from_slice(body);
+                black_box(
+                    layer
+                        .decrypt_inbound(ChanCmd::RELAY, &mut cell)
+                        .expect("recognized"),
+                );
+            }
+        },
+    );
     report("virtual hop in (1000)", &ours_in, &arti_in);
 }
 
