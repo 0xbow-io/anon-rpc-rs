@@ -47,6 +47,30 @@ pub const CANARIES: &[Canary] = &[
         name: "stream-unknown-ignored",
         sentence: "A message for a stream the client never opened is dropped instead of closing the circuit.",
     },
+    Canary {
+        name: "client-isolation-ignored",
+        sentence: "A circuit carries streams whose isolation keys differ.",
+    },
+    Canary {
+        name: "client-skip-lifetime",
+        sentence: "The client accepts a consensus outside its lifetime.",
+    },
+    Canary {
+        name: "client-skip-signatures",
+        sentence: "The client accepts a consensus too few authorities signed.",
+    },
+    Canary {
+        name: "client-ignore-protocols",
+        sentence: "The client runs on although the consensus requires protocols it lacks.",
+    },
+    Canary {
+        name: "client-corrupt-state-ignored",
+        sentence: "The client starts from empty guard state when the stored state does not decode.",
+    },
+    Canary {
+        name: "client-fetch-never-expires",
+        sentence: "A directory request that never answers is waited on forever.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

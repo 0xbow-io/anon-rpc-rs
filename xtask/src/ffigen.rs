@@ -1,10 +1,5 @@
-//! The Dart FFI bindings ffigen writes from the C header.
-
 use std::{fs, path::Path, process::Command};
 
-/// The Dart FFI bindings of `header`, as ffigen writes them with
-/// `packages/flutter/ffigen.yaml`: from a copy of `header`, so that a stale
-/// one on disk is never what they bind.
 pub fn bindings(root: &Path, header: &str) -> Result<String, String> {
     let package = root.join("packages/flutter");
     let dir = root.join("target/xtask/ffigen");

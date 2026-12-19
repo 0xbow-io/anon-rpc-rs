@@ -1,16 +1,3 @@
-//! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
-//! check every lockfile against the OSV database with osv-scanner, and
-//! report each advisory with its fix: whether `cargo update` or
-//! `bun audit fix` reaches a fixed release. The report ends with a prompt
-//! to hand a coding agent, which `--pinned-actions` extends to the
-//! advisories zizmor reports against the pinned actions.
-//!
-//! An advisory needs action unless dependency-audit.toml accepts it. An
-//! acceptance records the facts it was made on (the locked versions, the
-//! lockfiles, what pulls the package in, and the requirements that hold
-//! the fix back) and a review date, and lapses when any of them changes. An
-//! acceptance that matches no advisory needs removing.
-
 mod accept;
 mod bun;
 mod cargo;
@@ -25,40 +12,26 @@ use sha3::{Digest, Sha3_256};
 
 pub use slack::message;
 
-/// One advisory against one locked package.
 pub struct Finding {
     pub lockfile: String,
     pub package: String,
     pub version: String,
-    /// The advisory's id, then its aliases.
     pub ids: Vec<String>,
     pub title: String,
     pub severity: Option<String>,
-    /// What pulls the package in: workspace crates, or a project's direct
-    /// dependencies.
     pub via: Vec<String>,
     pub fix: Fix,
-    /// The reason dependency-audit.toml gives, when an entry accepts it.
     pub accepted: Option<String>,
-    /// How the facts differ from what the acceptance recorded.
     pub lapsed: Vec<String>,
 }
 
 pub enum Fix {
-    /// `command` moves the package to `to`, a fixed release, or drops it
-    /// when `to` is `None`.
     Refresh { to: Option<String>, command: String },
-    /// `to` fixes it, but a refresh doesn't reach it. `blockers` are the
-    /// dependents whose ranges hold it, where the package manager says.
     Blocked { to: String, blockers: Vec<String> },
-    /// The advisory lists a fix in `to`, and the audit can't tell whether a
-    /// refresh reaches it.
     Upgrade { to: String },
-    /// No release fixes it.
     None,
 }
 
-/// An informational advisory, such as a crate RustSec lists as unmaintained.
 pub struct Informational {
     pub lockfile: String,
     pub package: String,
@@ -68,7 +41,6 @@ pub struct Informational {
     pub title: String,
 }
 
-/// An acceptance that matches no advisory.
 pub struct Stale {
     pub id: String,
     pub package: String,
@@ -100,10 +72,6 @@ impl Finding {
     }
 }
 
-/// Run the audit, print the report, and write it to `report` and to the
-/// GitHub Actions job summary, and what needs action to `state` as JSON.
-/// `pinned_actions` says zizmor reported advisories against the pinned
-/// actions, for the prompt. Returns whether nothing needs action.
 pub fn run(
     root: &Path,
     report: Option<&Path>,
@@ -125,8 +93,6 @@ pub fn run(
             });
             continue;
         }
-        // A refresh counts when it moves the package to a release the
-        // advisory doesn't affect, or drops it.
         let fixes =
             |to: Option<&str>| to.is_none_or(|to| version(to).is_some_and(|v| !hit.affects(&v)));
         let blocked = |blockers| {
@@ -155,8 +121,6 @@ pub fn run(
                     command: format!("bun audit fix --cwd {project}"),
                 },
                 (_, Some(blockers)) => blocked(blockers.clone()),
-                // An advisory Bun's audit doesn't report: whether a refresh
-                // reaches its fix is unknown.
                 _ => hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to }),
             };
             (fix, plan.via(&hit.package, &hit.version))
@@ -312,7 +276,6 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
     out
 }
 
-/// The highest severity among the advisories that need action.
 fn highest(audit: &Audit) -> Option<&'static str> {
     ["critical", "high", "moderate", "low"]
         .into_iter()
@@ -345,7 +308,6 @@ fn fix_text(fix: &Fix) -> String {
     }
 }
 
-/// The fix, and for a lapsed acceptance, what changed.
 fn action_text(finding: &Finding) -> String {
     let fix = fix_text(&finding.fix);
     match (&finding.accepted, &finding.fix) {
@@ -366,13 +328,10 @@ fn advisory(finding: &Finding) -> String {
     )
 }
 
-/// The `id` of a RUSTSEC advisory, linked to its page.
 fn rustsec(id: &str) -> String {
     linked(id, &format!("https://rustsec.org/advisories/{id}.html"))
 }
 
-/// `id` linked to `url`, or as literal text when it holds anything but
-/// letters, digits and `.+_:~-`.
 fn linked(id: &str, url: &str) -> String {
     let plain = !id.is_empty()
         && id
@@ -385,9 +344,6 @@ fn linked(id: &str, url: &str) -> String {
     }
 }
 
-/// Advisory-database text with every ASCII punctuation character escaped
-/// and line breaks folded, so it renders as written and can't add links,
-/// images, HTML or table cells.
 fn literal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -411,13 +367,10 @@ fn code(text: &str) -> String {
     format!("`{text}`")
 }
 
-/// `text` with the characters that would break a table cell escaped.
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
-/// One error annotation per advisory that needs action, so the checks list
-/// shows them without opening the log.
 fn annotate(audit: &Audit) {
     for finding in audit.findings.iter().filter(|f| f.needs_action()) {
         println!(
@@ -445,8 +398,6 @@ fn escape(text: &str) -> String {
         .replace(',', "%2C")
 }
 
-/// A digest of what needs action, so the tracking issue changes only when
-/// the findings do.
 fn fingerprint(audit: &Audit) -> String {
     let mut keys: Vec<String> = audit
         .findings
@@ -476,8 +427,6 @@ fn fingerprint(audit: &Audit) -> String {
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A version as a package manager prints it, with a missing minor or patch
-/// read as zero.
 fn version(text: &str) -> Option<semver::Version> {
     let text = text.trim().trim_start_matches('v');
     semver::Version::parse(text)
@@ -486,8 +435,6 @@ fn version(text: &str) -> Option<semver::Version> {
         .ok()
 }
 
-/// The standard output of `program args` in `dir`, and whether it exited
-/// with success.
 fn output(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String, String), String> {
     let run = Command::new(program)
         .args(args)
@@ -501,7 +448,6 @@ fn output(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String, Str
     ))
 }
 
-/// The standard output of `program args` in `dir`, which must succeed.
 fn run_ok(dir: &Path, program: &str, args: &[&str]) -> Result<String, String> {
     match output(dir, program, args)? {
         (true, stdout, _) => Ok(stdout),

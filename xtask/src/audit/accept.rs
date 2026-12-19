@@ -1,29 +1,20 @@
-//! dependency-audit.toml: the advisories this repository accepts, each with
-//! the facts it was accepted on.
-
 use std::{fs, path::Path};
 
 use super::{Audit, Fix, Stale, osv::LOCKFILES, registry};
 
 pub const FILE: &str = "dependency-audit.toml";
 
-/// One `[[accept]]` entry.
 pub struct Entry {
     id: String,
     package: String,
     versions: Vec<String>,
     lockfiles: Vec<String>,
     via: Vec<String>,
-    /// The requirements that hold the fix back, or `None` when no release
-    /// fixes it.
     blocked_by: Option<Vec<Requirement>>,
     review_by: String,
     reason: String,
 }
 
-/// A blocking requirement, as `<package> requires <dependency> <req>`: the
-/// newest release of `package` has to keep requiring `req` for the
-/// acceptance to hold.
 struct Requirement {
     package: String,
     dependency: String,
@@ -61,7 +52,6 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
                 .and_then(toml::Value::as_str)
                 .map(str::to_owned)
         };
-        // A list of strings, or `None` when the key is absent.
         let strings = |key: &str| -> Result<Option<Vec<String>>, String> {
             let Some(value) = entry.get(key) else {
                 return Ok(None);
@@ -101,9 +91,6 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
                     .collect::<Result<Vec<_>, _>>()
             })
             .transpose()?;
-        // The audit checks requirements on crates.io and npm, so a Cargo or
-        // Bun acceptance of a fixed advisory has to name one, and a pub or
-        // Gradle one names none.
         let registries = lockfiles
             .iter()
             .all(|l| l == "Cargo.lock" || l.ends_with("bun.lock"));
@@ -139,8 +126,6 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// Mark the findings each entry accepts, with what has changed since, and
-/// list the entries that match nothing. `today` is an ISO 8601 date.
 pub fn apply(entries: &[Entry], today: &str, audit: &mut Audit) -> Result<(), String> {
     for entry in entries {
         let matches: Vec<usize> = (0..audit.findings.len())

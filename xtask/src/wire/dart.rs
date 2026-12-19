@@ -1,7 +1,3 @@
-//! `lib/src/wire.g.dart`: the wire's types and their codecs over the trees of
-//! `dart:convert`. A union with bare alternatives is the matching Dart value;
-//! a union of tag objects is a sealed class.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, def};
@@ -70,7 +66,6 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     );
 }
 
-/// A union with bare alternatives, as the Dart value it stands for.
 fn value_union(out: &mut String, union: &Union) {
     let name = union.name;
     out.push_str(&comment(
@@ -155,12 +150,10 @@ fn value_union(out: &mut String, union: &Union) {
     let _ = writeln!(out, "  _ => throw _invalid('{name}'),\n}};");
 }
 
-/// The Dart class of a tag union's alternative.
 fn alternative(union: &Union, name: &str) -> String {
     format!("{}{}", union.name, pascal(name))
 }
 
-/// A union of tag objects only, as a sealed class.
 fn tag_union(out: &mut String, union: &Union) {
     let name = union.name;
     doc(out, union.doc, "");
@@ -202,12 +195,10 @@ fn tag_union(out: &mut String, union: &Union) {
     }
 }
 
-/// Whether the named type is a union represented by a Dart value.
 fn is_value(name: &str) -> bool {
     matches!(def(name), Some(Def::Union(union)) if !tags_only(union))
 }
 
-/// The Dart type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "String".into(),
@@ -223,7 +214,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("_string({value}, '{what}')"),
@@ -244,7 +234,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as JSON.
 fn encode(ty: Ty, value: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),

@@ -1,6 +1,3 @@
-//! Source files that a package carries as a copy of another package's, so
-//! that it builds on its own, and the checks on the canonical sources.
-
 use std::{collections::BTreeSet, fs, path::Path};
 
 use anon_rpc_catalog::ERROR_CODES;
@@ -9,7 +6,6 @@ const WORKER_TYPES: &str = "impl/harness-core/src/worker-types.ts";
 const PLAIN_VALUES: &str = "packages/node/src/plain-values.ts";
 const START: &str = "packages/node/src/start.ts";
 
-/// Each copy and the canonical source it copies.
 pub const COPIES: &[(&str, &str)] = &[
     ("impl/passthrough-worker/src/spec-types.ts", WORKER_TYPES),
     ("impl/test-worker/src/spec-types.ts", WORKER_TYPES),
@@ -19,14 +15,10 @@ pub const COPIES: &[(&str, &str)] = &[
     ("packages/react-native/src/start.ts", START),
 ];
 
-/// The package whose sources a bundler resolves, which imports a sibling
-/// module by its name alone where Node imports it by its `.js` file.
 const BUNDLED: &str = "packages/react-native/";
 
-/// The repository's licence, which each package below carries unchanged.
 const LICENSE: &str = "LICENSE";
 
-/// Each package's copy of the repository's licence.
 pub const LICENSES: &[&str] = &[
     "crates/anon-rpc/LICENSE",
     "packages/flutter/LICENSE",
@@ -41,13 +33,10 @@ pub const LICENSES: &[&str] = &[
     "packages/swift/LICENSE",
 ];
 
-/// The repository's licence, byte for byte.
 pub fn license(root: &Path) -> Result<String, String> {
     fs::read_to_string(root.join(LICENSE)).map_err(|e| format!("read {LICENSE}: {e}"))
 }
 
-/// The copy of `source` at `path`: its contents under a notice naming it,
-/// importing its siblings as the package at `path` names them.
 pub fn copy(root: &Path, path: &str, source: &str) -> Result<String, String> {
     let mut contents =
         fs::read_to_string(root.join(source)).map_err(|e| format!("read {source}: {e}"))?;
@@ -65,8 +54,6 @@ pub fn copy(root: &Path, path: &str, source: &str) -> Result<String, String> {
     ))
 }
 
-/// Check that the worker types' `KpsErrorCode` lists exactly the error codes
-/// of `anon_rpc_catalog::ERROR_CODES`.
 pub fn check_error_codes(root: &Path) -> Result<(), String> {
     let source = fs::read_to_string(root.join(WORKER_TYPES))
         .map_err(|e| format!("read {WORKER_TYPES}: {e}"))?;
@@ -90,9 +77,6 @@ pub fn check_error_codes(root: &Path) -> Result<(), String> {
     }
 }
 
-/// The lists of the fetch-init members SPEC §9.1 models, which are never
-/// forwarded entries: the one every JavaScript host copies, and the Rust
-/// worker host's.
 const MODELED_KEYS: &[(&str, &str, &str)] = &[
     (
         PLAIN_VALUES,
@@ -106,16 +90,12 @@ const MODELED_KEYS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The list of the properties a failed call's details never set (§8), which
-/// every JavaScript host and the sandbox prelude share, held to
-/// `anon_rpc_catalog::RESERVED_DETAIL_KEYS`.
 const RESERVED_KEYS: &[(&str, &str, &str)] = &[(
     PLAIN_VALUES,
     "export const RESERVED_DETAIL_KEYS: ReadonlySet<string> = new Set([",
     "]);",
 )];
 
-/// Check that every harness turns the same details into properties.
 pub fn check_reserved_keys(root: &Path) -> Result<(), String> {
     let expected: BTreeSet<String> = anon_rpc_catalog::RESERVED_DETAIL_KEYS
         .iter()
@@ -131,7 +111,6 @@ pub fn check_reserved_keys(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Each file's list, between its `start` and `end` markers.
 fn lists(
     root: &Path,
     files: &[(&'static str, &str, &str)],
@@ -155,7 +134,6 @@ fn lists(
     Ok(lists)
 }
 
-/// Check that every harness forwards the same fetch-init entries.
 pub fn check_modeled_keys(root: &Path) -> Result<(), String> {
     let lists = lists(root, MODELED_KEYS, "MODELED_INIT_KEYS")?;
     let (first, expected) = &lists[0];
