@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 
 pub const HEADERS_LEN_MAX: usize = 16_384;
 pub const HEADERS_MAX: usize = 32;
-pub const ACCEPT_ENCODING: &str = "deflate, identity, x-zstd";
-pub const ACCEPT_ENCODING_ANONYMIZED: &str = "deflate, identity";
+pub(crate) const ACCEPT_ENCODING: &str = "deflate, identity, x-zstd";
+pub(crate) const ACCEPT_ENCODING_ANONYMIZED: &str = "deflate, identity";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadError {

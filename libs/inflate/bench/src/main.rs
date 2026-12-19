@@ -4,9 +4,9 @@ use std::hint::black_box;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use flate2::Compression;
-use flate2::read::ZlibDecoder;
-use flate2::write::ZlibEncoder;
+use flate2::read::{GzDecoder, ZlibDecoder};
+use flate2::write::{GzEncoder, ZlibEncoder};
+use flate2::{Compression, Decompress, FlushDecompress, Status as TheirStatus};
 use inflate_decoder::{Inflate, Status, Wrapper, decompress};
 
 const CAP_BYTES: usize = 64 << 20;
@@ -14,61 +14,109 @@ const ROUNDS: usize = 41;
 const LEVELS: [u32; 3] = [1, 6, 9];
 const PIECE_BYTES: usize = 16 << 10;
 const ROOM_MIN_BYTES: usize = 4 * PIECE_BYTES;
+const GROW_MIN_BYTES: usize = 4 << 10;
+const PASSES_MAX: usize = 64;
 
 type Run = (&'static str, fn(&[u8]) -> Vec<u8>);
 
-fn ours(stream: &[u8]) -> Vec<u8> {
-    let (out, rest) = decompress(Wrapper::Zlib, stream, CAP_BYTES).expect("the consensus decodes");
+fn ours(wrapper: Wrapper, stream: &[u8]) -> Vec<u8> {
+    let (out, rest) = decompress(wrapper, stream, CAP_BYTES).expect("the consensus decodes");
     assert_eq!(rest.len(), 0, "the consensus is one stream");
     out
 }
 
-fn ours_in_pieces(stream: &[u8]) -> Vec<u8> {
-    let mut inflate = Inflate::new(Wrapper::Zlib);
+fn ours_in_pieces(wrapper: Wrapper, stream: &[u8]) -> Vec<u8> {
+    let mut inflate = Inflate::new(wrapper);
     let mut out = Vec::new();
-    for piece in stream.chunks(PIECE_BYTES) {
-        let mut input = piece;
-        while !input.is_empty() {
-            let spare_bytes = out.capacity() - out.len();
-            let room_bytes = if spare_bytes >= ROOM_MIN_BYTES {
-                spare_bytes
-            } else {
-                out.len().max(ROOM_MIN_BYTES)
-            };
-            let status = inflate
-                .inflate(&mut input, &mut out, room_bytes)
-                .expect("decodes");
-            if status == Status::StreamEnd {
-                return out;
-            }
+    let mut pieces = stream.chunks(PIECE_BYTES);
+    let mut input: &[u8] = &[];
+    for _ in 0..stream.len() {
+        if input.is_empty() {
+            input = pieces.next().unwrap_or_default();
+        }
+        let spare_bytes = out.capacity() - out.len();
+        let room_bytes = if spare_bytes >= ROOM_MIN_BYTES {
+            spare_bytes
+        } else {
+            (out.len() + ROOM_MIN_BYTES).next_power_of_two() - out.len()
+        };
+        let status = inflate
+            .inflate(&mut input, &mut out, room_bytes)
+            .expect("the consensus decodes");
+        if status == Status::StreamEnd {
+            return out;
         }
     }
-    let status = inflate
-        .inflate(&mut &[][..], &mut out, CAP_BYTES)
-        .expect("decodes");
-    assert_eq!(status, Status::StreamEnd);
-    out
+    panic!("the stream did not end");
 }
 
-fn theirs(stream: &[u8]) -> Vec<u8> {
+fn theirs_reader(wrapper: Wrapper, stream: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    ZlibDecoder::new(stream)
-        .read_to_end(&mut out)
-        .expect("the consensus decodes");
+    let read = match wrapper {
+        Wrapper::Zlib => ZlibDecoder::new(stream).read_to_end(&mut out),
+        Wrapper::Gzip => GzDecoder::new(stream).read_to_end(&mut out),
+    };
+    read.expect("the consensus decodes");
     out
 }
 
-fn median(run: impl Fn() -> Vec<u8>) -> Duration {
-    let mut times: Vec<Duration> = (0..ROUNDS)
-        .map(|_| {
+fn theirs_one_shot(wrapper: Wrapper, stream: &[u8]) -> Vec<u8> {
+    let mut decoder = match wrapper {
+        Wrapper::Zlib => Decompress::new(true),
+        Wrapper::Gzip => Decompress::new_gzip(15),
+    };
+    let mut out = Vec::new();
+    for _ in 0..PASSES_MAX {
+        out.reserve_exact(out.len().max(GROW_MIN_BYTES));
+        let taken = usize::try_from(decoder.total_in()).expect("taken");
+        let status = decoder
+            .decompress_vec(&stream[taken..], &mut out, FlushDecompress::Finish)
+            .expect("the consensus decodes");
+        if status == TheirStatus::StreamEnd {
+            return out;
+        }
+    }
+    panic!("the stream did not end");
+}
+
+fn compressed(wrapper: Wrapper, level: u32, consensus: &[u8]) -> Vec<u8> {
+    let level = Compression::new(level);
+    match wrapper {
+        Wrapper::Zlib => {
+            let mut encoder = ZlibEncoder::new(Vec::new(), level);
+            encoder.write_all(consensus).expect("compressed");
+            encoder.finish().expect("compressed")
+        }
+        Wrapper::Gzip => {
+            let mut encoder = GzEncoder::new(Vec::new(), level);
+            encoder.write_all(consensus).expect("compressed");
+            encoder.finish().expect("compressed")
+        }
+    }
+}
+
+fn measure(name: &str, runs: &[Run], stream: &[u8], consensus: &[u8]) {
+    let mut times = vec![Vec::new(); runs.len()];
+    for _ in 0..ROUNDS {
+        for ((_, run), times) in runs.iter().zip(&mut times) {
             #[expect(clippy::disallowed_methods, reason = "the bench times the operation")]
             let start = Instant::now();
-            black_box(run());
-            start.elapsed()
-        })
-        .collect();
-    times.sort_unstable();
-    times[ROUNDS / 2]
+            black_box(run(black_box(stream)));
+            times.push(start.elapsed());
+        }
+    }
+    println!("{name}: {} bytes", stream.len());
+    for ((label, run), times) in runs.iter().zip(&mut times) {
+        let (out, peak_bytes) = peak::peak_bytes_of(|| run(stream));
+        assert_eq!(out, consensus, "{label} decodes the consensus");
+        times.sort_unstable();
+        let ms = |time: Duration| time.as_secs_f64() * 1e3;
+        println!(
+            "  {label:<28} median {:>7.3} ms  min {:>7.3} ms  peak heap {peak_bytes} bytes",
+            ms(times[ROUNDS / 2]),
+            ms(times[0])
+        );
+    }
 }
 
 fn main() {
@@ -77,27 +125,26 @@ fn main() {
         .expect("usage: consensus <path to a consensus>");
     let consensus = std::fs::read(&path).expect("the consensus fixture");
     println!("consensus {} bytes from {path}", consensus.len());
+    let zlib: [Run; 4] = [
+        ("inflate-decoder decompress", |s| ours(Wrapper::Zlib, s)),
+        ("inflate-decoder in pieces", |s| {
+            ours_in_pieces(Wrapper::Zlib, s)
+        }),
+        ("zlib-rs Decompress", |s| theirs_one_shot(Wrapper::Zlib, s)),
+        ("zlib-rs ZlibDecoder", |s| theirs_reader(Wrapper::Zlib, s)),
+    ];
     for level in LEVELS {
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(level));
-        encoder.write_all(&consensus).expect("compressed");
-        let stream = encoder.finish().expect("compressed");
-        println!("zlib level {level}: {} bytes", stream.len());
-        let runs: [Run; 3] = [
-            ("inflate-decoder decompress", ours),
-            ("inflate-decoder in pieces", ours_in_pieces),
-            ("zlib-rs ZlibDecoder", theirs),
-        ];
-        for (name, run) in runs {
-            let (out, peak_bytes) = peak::peak_bytes_of(|| run(&stream));
-            assert_eq!(out, consensus, "{name} decodes the consensus");
-            let time = median(|| run(&stream));
-            let mib =
-                f64::from(u32::try_from(consensus.len()).expect("short")) / f64::from(1 << 20);
-            let mib_per_s = mib / time.as_secs_f64();
-            println!(
-                "  {name:<28} median {:>7.3} ms  {mib_per_s:>7.1} MiB/s  peak heap {peak_bytes} bytes",
-                time.as_secs_f64() * 1e3
-            );
-        }
+        let stream = compressed(Wrapper::Zlib, level, &consensus);
+        measure(&format!("zlib level {level}"), &zlib, &stream, &consensus);
     }
+    let gzip: [Run; 4] = [
+        ("inflate-decoder decompress", |s| ours(Wrapper::Gzip, s)),
+        ("inflate-decoder in pieces", |s| {
+            ours_in_pieces(Wrapper::Gzip, s)
+        }),
+        ("zlib-rs Decompress", |s| theirs_one_shot(Wrapper::Gzip, s)),
+        ("zlib-rs GzDecoder", |s| theirs_reader(Wrapper::Gzip, s)),
+    ];
+    let stream = compressed(Wrapper::Gzip, 6, &consensus);
+    measure("gzip level 6", &gzip, &stream, &consensus);
 }

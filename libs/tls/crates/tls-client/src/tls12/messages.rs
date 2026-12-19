@@ -17,6 +17,7 @@ pub const EXTENDED_MASTER_SECRET: u16 = 23;
 pub const RENEGOTIATION_INFO: u16 = 0xff01;
 pub const NAMED_CURVE: u8 = 3;
 pub const UNCOMPRESSED: u8 = 0;
+pub(crate) const HANDSHAKE_HEADER_LEN: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ServerHelloExtensions<'a> {

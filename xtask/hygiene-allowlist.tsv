@@ -896,7 +896,6 @@ comment	crates/anon-rpc-specifier/tests/support/mod.rs	fec2b475b4939ecd
 comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	90442e53f8c72912
 comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	b5acdb68364fdcee
 owned-code	crates/anon-rpc-tor/src/onion/base64.rs	dcaf6fae868644bc
-loop-bound	crates/anon-rpc-tor/src/path/cbt.rs	1f46f5305b3fae9d
 comment	crates/anon-rpc-wire/src/host.rs	0e2340f3d889a1fb
 comment	crates/anon-rpc-wire/src/host.rs	1190436b9969bb59
 comment	crates/anon-rpc-wire/src/host.rs	1c453af6c9670fd3
@@ -2118,9 +2117,3 @@ comment	crates/anon-rpc/tests/log_echo.rs	c941bc5896c181ba
 comment	crates/anon-rpc/tests/log_echo.rs	cf30b22872ebf000
 comment	crates/anon-rpc/tests/log_echo.rs	e86106104246eefd
 comment	crates/anon-rpc/tests/log_echo.rs	eed40a17e7152d66
-loop-bound	libs/inflate/src/crc32.rs	537944955f6a5fff
-loop-bound	libs/inflate/src/crc32.rs	ca91d6bab17091aa
-loop-bound	libs/inflate/src/crc32.rs	ca91d6bab17091aa
-loop-bound	libs/inflate/src/crc32.rs	e845c9a1d29bf290
-loop-bound	libs/inflate/src/huffman.rs	7816609bb0ef7b89
-loop-bound	libs/inflate/src/huffman.rs	ed18173998bf2a8e

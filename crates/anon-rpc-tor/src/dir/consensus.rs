@@ -30,7 +30,7 @@ const SHA256_LEN: usize = 32;
 const NICKNAME_LEN_MAX: usize = 19;
 
 pub mod flags {
-    pub const AUTHORITY: u16 = 1 << 0;
+    pub(crate) const AUTHORITY: u16 = 1 << 0;
     pub const BAD_EXIT: u16 = 1 << 1;
     pub const EXIT: u16 = 1 << 2;
     pub const FAST: u16 = 1 << 3;
@@ -39,9 +39,9 @@ pub mod flags {
     pub const MIDDLE_ONLY: u16 = 1 << 6;
     pub const NO_ED_CONSENSUS: u16 = 1 << 7;
     pub const STABLE: u16 = 1 << 8;
-    pub const STALE_DESC: u16 = 1 << 9;
-    pub const RUNNING: u16 = 1 << 10;
-    pub const VALID: u16 = 1 << 11;
+    pub(crate) const STALE_DESC: u16 = 1 << 9;
+    pub(crate) const RUNNING: u16 = 1 << 10;
+    pub(crate) const VALID: u16 = 1 << 11;
     pub const V2DIR: u16 = 1 << 12;
 
     pub(crate) const NAMES: [(&str, u16); 13] = [
@@ -196,7 +196,10 @@ impl<'a> Consensus<'a> {
         self.check_lifetime(now_s)
     }
 
-    pub fn verify_signatures(&self, certs: &[VerifiedAuthCert<'_>]) -> Result<(), VerifyError> {
+    pub(crate) fn verify_signatures(
+        &self,
+        certs: &[VerifiedAuthCert<'_>],
+    ) -> Result<(), VerifyError> {
         let mut trusted = [[0u8; RSA_ID_LEN]; AUTHORITIES.len()];
         for (slot, authority) in trusted.iter_mut().zip(AUTHORITIES.iter()) {
             *slot = authority.v3ident;

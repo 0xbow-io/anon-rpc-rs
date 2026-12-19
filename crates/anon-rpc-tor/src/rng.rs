@@ -4,6 +4,9 @@ use keccak_kmac::{Shake256, Shake256Reader};
 pub const SEED_LEN: usize = 64;
 const PADDING_KEY_LEN: usize = 32;
 const PADDING_AES_KEY_LEN: usize = 16;
+const PADDING_IV_LEN: usize = 16;
+
+const _: () = assert!(PADDING_AES_KEY_LEN <= PADDING_KEY_LEN);
 
 pub struct Drbg {
     stream: Shake256Reader,
@@ -22,7 +25,10 @@ fn padding_stream(stream: &mut Shake256Reader) -> Padding {
     xof.update(b"anon-rpc-tor drbg padding");
     xof.update(&key);
     let padding = Padding {
-        aes: Ctr::new(key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(), &[0; 16]),
+        aes: Ctr::new(
+            key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(),
+            &[0; PADDING_IV_LEN],
+        ),
         xof: xof.finalize(),
     };
     key.fill(0);
@@ -51,7 +57,7 @@ impl Drbg {
         self.padding = padding_stream(&mut self.stream);
     }
 
-    pub fn fill_padding(&mut self, out: &mut [u8]) {
+    pub(crate) fn fill_padding(&mut self, out: &mut [u8]) {
         if self.padding.aes.accelerated() {
             out.fill(0);
             self.padding.aes.apply(out);

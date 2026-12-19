@@ -6,11 +6,40 @@ use crate::path::guard::{Guard, GuardSet, GuardSetError, OrAddrs};
 use crate::path::params::SAMPLE_MAX;
 use crate::path::relay::RelayIds;
 
-pub const GUARD_HEADER: &str = "anon-rpc-tor-guards 1";
-pub const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
-pub const STATE_BYTES_MAX: usize = 65_536;
+pub(crate) const GUARD_HEADER: &str = "anon-rpc-tor-guards 1";
+pub(crate) const CBT_HEADER: &str = "anon-rpc-tor-cbt 1";
+pub(crate) const STATE_BYTES_MAX: usize = 131_072;
 const GUARD_LINES_MAX: usize = 2 * SAMPLE_MAX as usize;
 const FIELDS_MAX: usize = 8;
+const U32_DIGITS_MAX: usize = 10;
+const ED25519_HEX_LEN: usize = 64;
+const RSA_HEX_LEN: usize = 40;
+const IPV4_TEXT_LEN_MAX: usize = "255.255.255.255:65535".len();
+const IPV6_TEXT_LEN_MAX: usize = 32 + ":65535".len();
+const SAMPLED_LINE_BYTES_MAX: usize = "g".len()
+    + 1
+    + ED25519_HEX_LEN
+    + 1
+    + RSA_HEX_LEN
+    + 3 * (1 + DECIMAL_DIGITS_MAX)
+    + 1
+    + IPV4_TEXT_LEN_MAX
+    + 1
+    + IPV6_TEXT_LEN_MAX
+    + "\n".len();
+const CONFIRMED_LINE_BYTES_MAX: usize =
+    "c".len() + 1 + ED25519_HEX_LEN + 1 + RSA_HEX_LEN + "\n".len();
+const _: () = assert!(
+    GUARD_HEADER.len()
+        + "\n".len()
+        + SAMPLE_MAX as usize * (SAMPLED_LINE_BYTES_MAX + CONFIRMED_LINE_BYTES_MAX)
+        <= STATE_BYTES_MAX
+);
+const CBT_LINE_BYTES_MAX: usize = "t ".len() + U32_DIGITS_MAX + "\n".len();
+
+const _: () = assert!(
+    CBT_HEADER.len() + "\n".len() + TIME_HISTORY_LEN * CBT_LINE_BYTES_MAX <= STATE_BYTES_MAX
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateError {
@@ -74,6 +103,8 @@ fn write_ids(out: &mut String, ids: &RelayIds) {
 }
 
 pub fn encode_guards(set: &GuardSet) -> String {
+    assert!(set.sample().len() <= SAMPLE_MAX as usize);
+    assert!(set.sample().len() + set.confirmed().len() <= GUARD_LINES_MAX);
     let mut out = String::new();
     out.push_str(GUARD_HEADER);
     out.push('\n');
@@ -107,6 +138,7 @@ pub fn encode_guards(set: &GuardSet) -> String {
         write_ids(&mut out, ids);
         out.push('\n');
     }
+    assert!(out.len() <= STATE_BYTES_MAX);
     out
 }
 
@@ -119,6 +151,7 @@ pub fn encode_cbt(cbt: &Cbt) -> String {
         decimal_into(&mut out, u64::from(time_ms));
         out.push('\n');
     }
+    assert!(out.len() <= STATE_BYTES_MAX);
     out
 }
 

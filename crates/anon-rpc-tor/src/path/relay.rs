@@ -46,7 +46,7 @@ impl PortPolicy<'_> {
         listed == self.accept
     }
 
-    pub fn allows_some_port(&self) -> bool {
+    pub(crate) fn allows_some_port(&self) -> bool {
         if self.accept {
             return self.ranges.iter().any(|range| range.low <= range.high);
         }
@@ -123,27 +123,27 @@ impl Relay<'_> {
         core::iter::once(Address::V4(self.ipv4)).chain(self.ipv6.map(|(ip, _)| Address::V6(ip)))
     }
 
-    pub fn is_fast(&self) -> bool {
+    pub(crate) fn is_fast(&self) -> bool {
         self.flags.has(Flags::FAST)
     }
 
-    pub fn is_stable(&self) -> bool {
+    pub(crate) fn is_stable(&self) -> bool {
         self.flags.has(Flags::STABLE)
     }
 
-    pub fn is_dir_cache(&self) -> bool {
+    pub(crate) fn is_dir_cache(&self) -> bool {
         self.flags.has(Flags::V2DIR) && self.dir_cache_protocol
     }
 
-    pub fn is_suitable_as_guard(&self) -> bool {
+    pub(crate) fn is_suitable_as_guard(&self) -> bool {
         self.flags.has(Flags::GUARD) && self.is_fast() && self.is_stable()
     }
 
-    pub fn is_hs_point(&self) -> bool {
+    pub(crate) fn is_hs_point(&self) -> bool {
         self.is_fast() && self.is_stable() && !self.flags.has(Flags::MIDDLE_ONLY)
     }
 
-    pub fn exit_policy(&self, ipv6: bool) -> PortPolicy<'_> {
+    pub(crate) fn exit_policy(&self, ipv6: bool) -> PortPolicy<'_> {
         match self.usable() {
             Some(md) if !self.flags.has(Flags::BAD_EXIT) => {
                 if ipv6 {
@@ -156,7 +156,7 @@ impl Relay<'_> {
         }
     }
 
-    pub fn allows_some_exit_port(&self) -> bool {
+    pub(crate) fn allows_some_exit_port(&self) -> bool {
         self.exit_policy(false).allows_some_port() || self.exit_policy(true).allows_some_port()
     }
 }

@@ -29,7 +29,7 @@ pub fn hs_intermediate_usage() -> Usage<'static> {
     Usage::middle(Some(&Usage::intro_point()))
 }
 
-pub fn hs_terminal_usage(terminal: HsTerminal) -> Usage<'static> {
+pub(crate) fn hs_terminal_usage(terminal: HsTerminal) -> Usage<'static> {
     match terminal {
         HsTerminal::Intermediate => hs_intermediate_usage(),
         HsTerminal::RendPoint => Usage::rend_point(),

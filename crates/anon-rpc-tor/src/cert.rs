@@ -1,10 +1,17 @@
 use crate::wire::{Reader, Truncated};
 
-pub const ED25519_KEY_LEN: usize = 32;
-pub const ED25519_SIGNATURE_LEN: usize = 64;
+pub(crate) const ED25519_KEY_LEN: usize = 32;
+pub(crate) const ED25519_SIGNATURE_LEN: usize = 64;
+const CERTIFIED_LEN: usize = 32;
+const ED_CERT_VERSION: u8 = 1;
+const EXPIRATION_LEN: usize = 4;
+const CROSS_CERT_SIGNED_LEN: usize = ED25519_KEY_LEN + EXPIRATION_LEN;
 const EXT_SIGNED_WITH_ED25519_KEY: u8 = 4;
 const EXT_FLAG_AFFECTS_VALIDATION: u8 = 1;
 const SECONDS_PER_HOUR: u64 = 3600;
+
+const _: () = assert!(EXPIRATION_LEN == u32::BITS as usize / 8);
+const _: () = assert!(CROSS_CERT_SIGNED_LEN == 36);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -39,10 +46,10 @@ impl From<Truncated> for CertError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdCert<'a> {
     pub cert_type: u8,
-    pub expiration_hours: u32,
+    pub(crate) expiration_hours: u32,
     pub key_type: u8,
-    pub certified: [u8; 32],
-    pub signed_with: Option<[u8; ED25519_KEY_LEN]>,
+    pub certified: [u8; CERTIFIED_LEN],
+    pub(crate) signed_with: Option<[u8; ED25519_KEY_LEN]>,
     signed: &'a [u8],
     signature: [u8; ED25519_SIGNATURE_LEN],
 }
@@ -50,13 +57,13 @@ pub struct EdCert<'a> {
 impl<'a> EdCert<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, CertError> {
         let mut reader = Reader::new(bytes);
-        if reader.u8()? != 1 {
+        if reader.u8()? != ED_CERT_VERSION {
             return Err(CertError::WrongVersion);
         }
         let cert_type = reader.u8()?;
         let expiration_hours = reader.u32()?;
         let key_type = reader.u8()?;
-        let certified = reader.array::<32>()?;
+        let certified = reader.array::<CERTIFIED_LEN>()?;
         let signed_with = read_extensions(&mut reader)?;
         if reader.remaining() != ED25519_SIGNATURE_LEN {
             return Err(CertError::Malformed);
@@ -65,6 +72,7 @@ impl<'a> EdCert<'a> {
         let signed = bytes.get(..signed_len).ok_or(CertError::Malformed)?;
         let signature = reader.array::<ED25519_SIGNATURE_LEN>()?;
         assert!(reader.is_empty());
+        assert_eq!(signed.len() + ED25519_SIGNATURE_LEN, bytes.len());
         Ok(Self {
             cert_type,
             expiration_hours,
@@ -76,7 +84,7 @@ impl<'a> EdCert<'a> {
         })
     }
 
-    pub fn of_type(self, expected: CertType) -> Result<Self, CertError> {
+    pub(crate) fn of_type(self, expected: CertType) -> Result<Self, CertError> {
         if self.cert_type == expected as u8 {
             Ok(self)
         } else {
@@ -109,7 +117,7 @@ impl<'a> EdCert<'a> {
     }
 }
 
-fn read_extensions(reader: &mut Reader<'_>) -> Result<Option<[u8; 32]>, CertError> {
+fn read_extensions(reader: &mut Reader<'_>) -> Result<Option<[u8; ED25519_KEY_LEN]>, CertError> {
     let count = reader.u8()?;
     let mut signed_with = None;
     for _ in 0..count {
@@ -118,7 +126,7 @@ fn read_extensions(reader: &mut Reader<'_>) -> Result<Option<[u8; 32]>, CertErro
         let flags = reader.u8()?;
         let data = reader.take(usize::from(len))?;
         if kind == EXT_SIGNED_WITH_ED25519_KEY {
-            let key: [u8; 32] = data.try_into().map_err(|_| CertError::Malformed)?;
+            let key: [u8; ED25519_KEY_LEN] = data.try_into().map_err(|_| CertError::Malformed)?;
             signed_with = signed_with.or(Some(key));
         } else if flags & EXT_FLAG_AFFECTS_VALIDATION != 0 {
             return Err(CertError::UnknownCriticalExtension);
@@ -144,8 +152,8 @@ pub const CROSS_CERT_PREFIX: &[u8] = b"Tor TLS RSA/Ed25519 cross-certificate";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RsaCrossCert<'a> {
-    pub ed25519_key: [u8; 32],
-    pub expiration_hours: u32,
+    pub ed25519_key: [u8; ED25519_KEY_LEN],
+    pub(crate) expiration_hours: u32,
     signed: &'a [u8],
     pub signature: &'a [u8],
 }
@@ -153,9 +161,11 @@ pub struct RsaCrossCert<'a> {
 impl<'a> RsaCrossCert<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, CrossCertError> {
         let mut reader = Reader::new(bytes);
-        let ed25519_key = reader.array::<32>()?;
+        let ed25519_key = reader.array::<ED25519_KEY_LEN>()?;
         let expiration_hours = reader.u32()?;
-        let signed = bytes.get(..36).ok_or(CrossCertError::Malformed)?;
+        let signed = bytes
+            .get(..CROSS_CERT_SIGNED_LEN)
+            .ok_or(CrossCertError::Malformed)?;
         let len = reader.u8()?;
         let signature = reader.take(usize::from(len))?;
         Ok(Self {
