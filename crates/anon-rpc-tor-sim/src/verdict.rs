@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 
+use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 
-use crate::client::{Fault, Outcome, Plan, Verdict};
+use crate::client::{
+    FALLBACKS, FALLBACKS_FROM, Fault, ONION_REQUEST, Outcome, Plan, Verdict, Warm,
+};
+use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +66,8 @@ fn check_boot_failure(outcome: &Outcome, kind: Kind) -> Result<(), String> {
             return Err(format!("request {request} failed {failed:?}, not {kind:?}"));
         }
     }
-    if observed.failed.len() != outcome.plan.opens.len() {
+    let opens = outcome.plan.opens.len() + usize::from(outcome.plan.onion.is_some());
+    if observed.failed.len() != opens {
         return Err(String::from("a request outlived the failed bootstrap"));
     }
     Ok(())
@@ -84,6 +89,9 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
         return Err(format!("progress ended at {:?}", observed.progress.last()));
     }
     for (request, sent) in &observed.sent {
+        if *request == ONION_REQUEST {
+            continue;
+        }
         match observed.failed.get(request) {
             Some(Kind::TorNetworkTimeout) if timeouts_allowed => continue,
             Some(kind) => return Err(format!("request {request} failed {kind:?}")),
@@ -145,7 +153,10 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
 
 fn check_warm(outcome: &Outcome) -> Result<(), String> {
     let plan: &Plan = &outcome.plan;
-    if !plan.warm || outcome.observed.bootstrapped != 1 || plan.fault == Fault::FullDisk {
+    if plan.warm == Warm::Cold
+        || outcome.observed.bootstrapped != 1
+        || plan.fault == Fault::FullDisk
+    {
         return Ok(());
     }
     if outcome.observed.warm_bootstrapped != 1 {
@@ -160,7 +171,114 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
             "the warm start fetched a consensus it had stored",
         ));
     }
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    if let Some(relay) = outcome
+        .observed
+        .warm_connects
+        .iter()
+        .find(|relay| fallbacks.contains(*relay))
+    {
+        return Err(format!(
+            "the warm start reached fallback {relay} although it knew its directory guards"
+        ));
+    }
     Ok(())
+}
+
+fn check_refresh(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if !outcome.plan.refresh || observed.bootstrapped != 1 || observed.boot_failure.is_some() {
+        return Ok(());
+    }
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    if observed.refresh_dir_relays.is_empty() {
+        return Err(String::from("the client never refreshed its consensus"));
+    }
+    if let Some(relay) = observed
+        .refresh_dir_relays
+        .iter()
+        .find(|relay| fallbacks.contains(*relay))
+    {
+        return Err(format!("the consensus refresh went to fallback {relay}"));
+    }
+    let installed = observed
+        .refresh_spans
+        .iter()
+        .any(|span| span.component == Component::Boot && span.event == "microdescs");
+    if !installed {
+        return Err(String::from("the refreshed consensus was never installed"));
+    }
+    if !observed.refresh_echoed && expect(outcome.plan.fault) != Expect::OpensOrTimesOut {
+        return Err(String::from(
+            "a stream opened after the refresh did not echo",
+        ));
+    }
+    Ok(())
+}
+
+pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
+    match behavior {
+        OnionBehavior::Honest => None,
+        OnionBehavior::Missing => Some(Kind::OnionServiceNotFound),
+        OnionBehavior::BadSignature => Some(Kind::TorProtocolViolation),
+        OnionBehavior::IntroRefused => Some(Kind::OnionServiceConnectionFailed),
+        OnionBehavior::RendezvousSilent => Some(Kind::RemoteNetworkTimeout),
+    }
+}
+
+const ONION_SPANS: [&str; 4] = [
+    "descriptor",
+    "rendezvous-established",
+    "intro",
+    "rendezvous",
+];
+
+fn check_onion_success(outcome: &Outcome, strict: bool) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if observed.echoed.get(&ONION_REQUEST) != observed.sent.get(&ONION_REQUEST) {
+        return Err(String::from(
+            "the onion service echoed other bytes than it sent",
+        ));
+    }
+    let onion = || {
+        observed
+            .spans
+            .iter()
+            .filter(|span| span.component == Component::Onion)
+    };
+    for event in ONION_SPANS {
+        if !onion().any(|span| span.event == event) {
+            return Err(format!("no onion {event} span"));
+        }
+    }
+    if strict && let Some(span) = onion().find(|span| span.event.ends_with("-failed")) {
+        return Err(format!(
+            "an honest onion service cost a failed attempt: {} {}",
+            span.event, span.detail
+        ));
+    }
+    Ok(())
+}
+
+fn check_onion(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let Some(behavior) = outcome.plan.onion else {
+        return Ok(());
+    };
+    if observed.bootstrapped != 1 || expect(outcome.plan.fault) != Expect::Bootstraps {
+        return Ok(());
+    }
+    let strict = matches!(outcome.plan.fault, Fault::None | Fault::FullDisk);
+    let failed = observed.failed.get(&ONION_REQUEST).copied();
+    match (onion_expect(behavior), failed) {
+        (_, Some(_)) if !strict => Ok(()),
+        (None, None) => check_onion_success(outcome, strict),
+        (None, Some(kind)) => Err(format!("the onion request failed {kind:?}")),
+        (Some(wanted), failed) if failed == Some(wanted) => Ok(()),
+        (Some(wanted), failed) => Err(format!(
+            "{behavior:?} ended the onion request {failed:?}, not {wanted:?}"
+        )),
+    }
 }
 
 pub fn verdict(outcome: &Outcome) -> Verdict {
@@ -171,7 +289,9 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     }
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_congestion(outcome))
-    .and_then(|()| check_warm(outcome));
+    .and_then(|()| check_warm(outcome))
+    .and_then(|()| check_refresh(outcome))
+    .and_then(|()| check_onion(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {

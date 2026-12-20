@@ -2,6 +2,7 @@ use aes_gcm::ctr::Aes128Ctr;
 use ct_choice::CtEq;
 
 use crate::cell::CELL_BODY_LEN;
+use crate::onion::crypt::HsLayer;
 
 pub const TOR1_KEY_LEN: usize = 16;
 pub const SENDME_TAG_LEN: usize = sha1::DIGEST_LEN;
@@ -25,6 +26,7 @@ pub type SendmeTag = [u8; SENDME_TAG_LEN];
 pub enum CryptError {
     TooManyHops,
     NoSuchHop,
+    VirtualHopPresent,
 }
 
 struct Direction {
@@ -105,8 +107,42 @@ impl Tor1Layer {
     }
 }
 
+enum Layer {
+    Tor1(Tor1Layer),
+    Virtual(HsLayer),
+}
+
+impl Layer {
+    fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
+        match self {
+            Self::Tor1(layer) => layer.forward.set_digest(body),
+            Self::Virtual(layer) => layer.set_digest(body),
+        }
+    }
+
+    fn apply_forward(&mut self, body: &mut Body) {
+        match self {
+            Self::Tor1(layer) => layer.forward.cipher.apply(body),
+            Self::Virtual(layer) => layer.apply_forward(body),
+        }
+    }
+
+    fn decrypt(&mut self, body: &mut Body) -> Option<SendmeTag> {
+        match self {
+            Self::Tor1(layer) => {
+                layer.backward.cipher.apply(body);
+                layer.backward.recognize(body)
+            }
+            Self::Virtual(layer) => {
+                layer.apply_backward(body);
+                layer.recognize(body)
+            }
+        }
+    }
+}
+
 pub struct ClientCrypt {
-    layers: alloc::vec::Vec<Tor1Layer>,
+    layers: alloc::vec::Vec<Layer>,
 }
 
 impl Default for ClientCrypt {
@@ -127,8 +163,28 @@ impl ClientCrypt {
     }
 
     pub fn push(&mut self, layer: Tor1Layer) -> Result<(), CryptError> {
+        self.push_layer(Layer::Tor1(layer))
+    }
+
+    pub fn push_virtual(&mut self, layer: HsLayer) -> Result<(), CryptError> {
+        if self.has_virtual() {
+            return Err(CryptError::VirtualHopPresent);
+        }
+        self.push_layer(Layer::Virtual(layer))
+    }
+
+    pub fn has_virtual(&self) -> bool {
+        self.layers
+            .last()
+            .is_some_and(|layer| matches!(layer, Layer::Virtual(_)))
+    }
+
+    fn push_layer(&mut self, layer: Layer) -> Result<(), CryptError> {
         if self.layers.len() >= HOPS_MAX {
             return Err(CryptError::TooManyHops);
+        }
+        if self.has_virtual() {
+            return Err(CryptError::VirtualHopPresent);
         }
         self.layers.reserve_exact(1);
         self.layers.push(layer);
@@ -137,23 +193,22 @@ impl ClientCrypt {
 
     pub fn encrypt(&mut self, hop: usize, body: &mut Body) -> Result<SendmeTag, CryptError> {
         let target = self.layers.get_mut(hop).ok_or(CryptError::NoSuchHop)?;
-        let tag = target.forward.set_digest(body);
+        let tag = target.set_digest(body);
         for layer in self.layers.iter_mut().take(hop + 1).rev() {
-            layer.forward.cipher.apply(body);
+            layer.apply_forward(body);
         }
         Ok(tag)
     }
 
     pub fn encrypt_through(&mut self, body: &mut Body) {
         for layer in self.layers.iter_mut().rev() {
-            layer.forward.cipher.apply(body);
+            layer.apply_forward(body);
         }
     }
 
     pub fn decrypt(&mut self, body: &mut Body) -> Option<(usize, SendmeTag)> {
         for (hop, layer) in self.layers.iter_mut().enumerate() {
-            layer.backward.cipher.apply(body);
-            if let Some(tag) = layer.backward.recognize(body) {
+            if let Some(tag) = layer.decrypt(body) {
                 return Some((hop, tag));
             }
         }

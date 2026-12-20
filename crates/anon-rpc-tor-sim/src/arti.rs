@@ -6,13 +6,14 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::crypt::Body;
-use anon_rpc_tor::relay::RelayCell;
+use anon_rpc_tor::relay::{RelayCell, RelayCommand};
 use anon_rpc_tor::rng::Drbg;
 use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use futures::task::SpawnExt as _;
 use safelog::MaybeSensitive;
 use sha2_hmac::Sha256;
 use tor_error::HasKind;
@@ -26,12 +27,14 @@ use tor_proto::circuit::CircParameters;
 use tor_proto::client::circuit::{PendingClientTunnel, TimeoutEstimator};
 use tor_proto::memquota::{ChannelAccount, SpecificAccount};
 use tor_proto::peer::PeerAddr;
-use tor_rtcompat::{SleepProvider, StreamOps, ToplevelBlockOn};
+use tor_rtcompat::{Runtime, StreamOps, ToplevelBlockOn};
 use tor_rtmock::MockRuntime;
 use tor_rtmock::simple_time::SimpleMockTimeProvider;
 
 use crate::Draw;
 use crate::relay::{CELLS_PER_STEP_MAX, Link, Network};
+#[cfg(feature = "arti-bench")]
+use crate::world::Timing;
 use crate::world::{
     self, Failure, Fault, Kind as HopKind, NOW_S, Observer, Plan, STEP_MS, STEPS_MAX, seeded,
 };
@@ -119,15 +122,12 @@ impl Tap {
         let mut body: Body = raw.body.try_into().expect("a fixed cell body");
         let mut at = first;
         for depth in 0..self.network.hops.len() {
-            if self
-                .network
-                .hop(at)
-                .layer
-                .decrypt_forward(&mut body)
-                .is_some()
-            {
+            if let Some(tag) = self.network.hop(at).layer.decrypt_forward(&mut body) {
                 let command = RelayCell::decode(&body).ok().map(|cell| cell.command);
                 self.network.handle(&mut self.link, at, &body);
+                if command == Some(RelayCommand::Data as u8) && self.network.hops[at].is_some() {
+                    self.network.count_data(&mut self.link, at, &tag);
+                }
                 return (Some(depth), command);
             }
             let Some(next) = self.network.hop(at).next else {
@@ -188,9 +188,13 @@ pub struct Observed {
 }
 
 pub fn ours(seed: u64) -> Observed {
-    let plan = world::plan(seed);
+    ours_plan(seed, world::plan(seed))
+}
+
+fn ours_plan(seed: u64, plan: Plan) -> Observed {
     let tap = Rc::new(RefCell::new(Tap::new(world::world(seed, &plan))));
-    let outcome = world::run_observed(seed, Box::new(Shared(Rc::clone(&tap))));
+    let (outcome, _) =
+        world::run_plan_observed(seed, plan.clone(), Box::new(Shared(Rc::clone(&tap))));
     let tap = Rc::into_inner(tap)
         .expect("the driver drops its observer when the run ends")
         .into_inner();
@@ -334,6 +338,7 @@ struct Script {
     params: CircParameters,
     streams: usize,
     data: Vec<Vec<u8>>,
+    now: SystemTime,
 }
 
 type Reactors = Arc<Mutex<Vec<Exit>>>;
@@ -421,26 +426,97 @@ fn script(
         params,
         streams: plan.streams,
         data,
+        now: UNIX_EPOCH + Duration::from_secs(NOW_S),
     }
 }
 
 pub fn run(seed: u64) -> ArtiOutcome {
-    let observed = ours(seed);
+    let (plan, mut wire, mut rng, script) = setup(seed, world::plan(seed));
+    let wallclock = UNIX_EPOCH + Duration::from_secs(NOW_S);
+    let rt = MockRuntime::builder()
+        .sleep_provider(SimpleMockTimeProvider::from_wallclock(wallclock))
+        .build();
+    let reactors = Reactors::default();
+    let mut relay_ns = 0;
+    let mock = rt.clone();
+    let step = move || {
+        let mock = mock.clone();
+        async move {
+            mock.advance_by(Duration::from_millis(STEP_MS)).await;
+        }
+    };
+    let driven = drive(
+        rt.clone(),
+        &mut wire,
+        &mut rng,
+        script,
+        &reactors,
+        &mut relay_ns,
+        step,
+    );
+    let (result, exits) = rt.block_on(driven);
+    finish(plan, wire, result, exits)
+}
+
+#[cfg(feature = "arti-bench")]
+pub fn run_timed(seed: u64, plan: Plan) -> (ArtiOutcome, Timing) {
+    let (plan, mut wire, mut rng, script) = setup(seed, plan);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a current-thread runtime builds");
+    let reactors = Reactors::default();
+    let mut relay_ns = 0;
+    let started = std::time::Instant::now();
+    let (result, exits) = runtime.block_on(async {
+        let rt = tor_rtcompat::tokio::TokioNativeTlsRuntime::current()
+            .expect("the runtime is current inside block_on");
+        let step = || async {
+            for _ in 0..YIELDS_PER_STEP {
+                tokio::task::yield_now().await;
+            }
+        };
+        drive(
+            rt,
+            &mut wire,
+            &mut rng,
+            script,
+            &reactors,
+            &mut relay_ns,
+            step,
+        )
+        .await
+    });
+    let timing = Timing {
+        total_ns: started.elapsed().as_nanos(),
+        relay_ns,
+    };
+    (finish(plan, wire, result, exits), timing)
+}
+
+#[cfg(feature = "arti-bench")]
+const YIELDS_PER_STEP: u32 = 8;
+
+fn setup(seed: u64, plan: Plan) -> (Plan, Wire, Drbg, Script) {
+    let observed = ours_plan(seed, plan);
     let plan = observed.plan;
     let (real, guard_cert) = arti_world(seed, &plan);
-    let mut wire = Wire {
+    let wire = Wire {
         real,
         link: Link::new(0),
         tap: Tap::new(arti_world(seed, &plan).0),
     };
     let mut rng = seeded(seed, b"arti");
     let script = script(&wire.real, guard_cert, &plan, observed.data, &mut rng);
-    let wallclock = UNIX_EPOCH + Duration::from_secs(NOW_S);
-    let rt = MockRuntime::builder()
-        .sleep_provider(SimpleMockTimeProvider::from_wallclock(wallclock))
-        .build();
-    let reactors = Reactors::default();
-    let (result, exits) = rt.block_on(drive(rt.clone(), &mut wire, &mut rng, script, &reactors));
+    (plan, wire, rng, script)
+}
+
+fn finish(
+    plan: Plan,
+    wire: Wire,
+    result: Result<Vec<u8>, ArtiFailure>,
+    exits: Vec<Exit>,
+) -> ArtiOutcome {
     ArtiOutcome {
         plan,
         sent: wire.tap.sent,
@@ -450,25 +526,35 @@ pub fn run(seed: u64) -> ArtiOutcome {
     }
 }
 
-async fn drive(
-    rt: MockRuntime,
+async fn drive<R: Runtime, F: Future<Output = ()>>(
+    rt: R,
     wire: &mut Wire,
     rng: &mut Drbg,
     script: Script,
     reactors: &Reactors,
+    relay_ns: &mut u128,
+    step: impl Fn() -> F,
 ) -> (Result<Vec<u8>, ArtiFailure>, Vec<Exit>) {
     let pipe = Pipe::default();
     let done: Arc<Mutex<Option<Done>>> = Arc::default();
     let slot = Arc::clone(&done);
     let task = scenario(rt.clone(), pipe.clone(), script, Arc::clone(reactors));
-    rt.spawn_identified("arti client", async move {
+    let spawned = rt.spawn(async move {
         let finished = task.await;
         *slot.lock().expect("never poisoned") = Some(finished);
     });
+    if spawned.is_err() {
+        return (
+            Err(ArtiFailure::Violated("the runtime refused a task")),
+            Vec::new(),
+        );
+    }
     for _ in 0..STEPS_MAX {
-        rt.advance_by(Duration::from_millis(STEP_MS)).await;
+        step().await;
         let finished = done.lock().expect("never poisoned").is_some();
+        let served = std::time::Instant::now();
         let moved = exchange(wire, &pipe, rng);
+        *relay_ns += served.elapsed().as_nanos();
         if finished && !moved {
             break;
         }
@@ -499,7 +585,7 @@ fn exchange(wire: &mut Wire, pipe: &Pipe, rng: &mut Drbg) -> bool {
     moved
 }
 
-async fn scenario(rt: MockRuntime, pipe: Pipe, script: Script, reactors: Reactors) -> Done {
+async fn scenario<R: Runtime>(rt: R, pipe: Pipe, script: Script, reactors: Reactors) -> Done {
     let mut done = Done {
         result: Ok(Vec::new()),
         channel: None,
@@ -533,22 +619,22 @@ fn note_exit(reactors: &Reactors, reactor: &'static str, result: tor_proto::Resu
     reactors.lock().expect("never poisoned").push(exit);
 }
 
-async fn open_channel(
-    rt: &MockRuntime,
+async fn open_channel<R: Runtime>(
+    rt: &R,
     pipe: Pipe,
     script: &Script,
     reactors: &Reactors,
 ) -> Result<Arc<Channel>, ArtiFailure> {
     let mut builder = tor_proto::ClientChannelBuilder::new();
     builder.set_declared_method(ChannelMethod::Direct(vec![script.address]));
-    let clock = rt.clone();
+    let now = script.now;
     let unverified = builder
         .launch(pipe, rt.clone(), ChannelAccount::new_noop())
-        .connect(move || clock.wallclock())
+        .connect(move || now)
         .await
         .map_err(|error| ArtiFailure::of(&error))?;
     let (channel, reactor) = unverified
-        .verify(&script.guard, &script.tls_cert, Some(rt.wallclock()))
+        .verify(&script.guard, &script.tls_cert, Some(script.now))
         .map_err(|error| ArtiFailure::of(&error))?
         .finish(MaybeSensitive::not_sensitive(PeerAddr::from(
             script.address,
@@ -556,14 +642,15 @@ async fn open_channel(
         .await
         .map_err(|error| ArtiFailure::of(&error))?;
     let reactors = Arc::clone(reactors);
-    rt.spawn_identified("channel reactor", async move {
+    rt.spawn(async move {
         note_exit(&reactors, "channel", reactor.run().await);
-    });
+    })
+    .map_err(|_| ArtiFailure::Violated("the runtime refused a task"))?;
     Ok(channel)
 }
 
-async fn build(
-    rt: &MockRuntime,
+async fn build<R: Runtime>(
+    rt: &R,
     channel: &Arc<Channel>,
     script: &Script,
     reactors: &Reactors,
@@ -573,9 +660,10 @@ async fn build(
         .await
         .map_err(|error| ArtiFailure::of(&error))?;
     let reactors = Arc::clone(reactors);
-    rt.spawn_identified("circuit reactor", async move {
+    rt.spawn(async move {
         note_exit(&reactors, "circuit", Box::pin(reactor.run()).await);
-    });
+    })
+    .map_err(|_| ArtiFailure::Violated("the runtime refused a task"))?;
     let (first_kind, first) = &script.hops[0];
     let tunnel = first_hop(pending, *first_kind, first, script.params.clone())
         .await

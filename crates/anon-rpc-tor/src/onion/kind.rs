@@ -71,7 +71,9 @@ impl FetchFailure {
         match self {
             Self::Timeout => Kind::TorNetworkTimeout,
             Self::Circuit(kind) | Self::Stream(kind) => kind,
-            Self::HttpStatus(HTTP_NOT_FOUND) => Kind::OnionServiceNotFound,
+            Self::HttpStatus(HTTP_NOT_FOUND) if !sim_canary!("client-onion-not-found-kind") => {
+                Kind::OnionServiceNotFound
+            }
             Self::HttpStatus(_) => Kind::TorDirectoryError,
             Self::Head(HeadError::TooLong) => Kind::OnionServiceProtocolViolation,
             Self::Head(_) => Kind::TorProtocolViolation,

@@ -50,7 +50,16 @@ pub struct ConsensusPlan {
     pub valid_after_s: u64,
     pub congestion_control: bool,
     pub future_protocols: bool,
+    pub shared_random: Option<SharedRandom>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedRandom {
+    pub previous: [u8; 32],
+    pub current: [u8; 32],
+}
+
+pub const SHARED_RANDOM_REVEALS: u32 = 9;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Docs {
@@ -198,6 +207,19 @@ fn header(plan: ConsensusPlan, authorities: &[Authority]) -> String {
         PARAMS_FIXED
     };
     let _ = writeln!(out, "params {params}");
+    if let Some(srv) = plan.shared_random {
+        let encode = |value: &[u8]| ct_base64::encode(value, Alphabet::Standard);
+        let _ = writeln!(
+            out,
+            "shared-rand-previous-value {SHARED_RANDOM_REVEALS} {}",
+            encode(&srv.previous)
+        );
+        let _ = writeln!(
+            out,
+            "shared-rand-current-value {SHARED_RANDOM_REVEALS} {}",
+            encode(&srv.current)
+        );
+    }
     for authority in authorities {
         let [a, b, c, d] = authority.address;
         let _ = writeln!(

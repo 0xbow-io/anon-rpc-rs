@@ -5,6 +5,8 @@ use keccak_kmac::x4::SpongeX4;
 use keccak_kmac::{Domain, SHA3_256_RATE, Sha3_256};
 
 use crate::onion::keys::{KEY_LEN, PeriodError, TimePeriod};
+use crate::path::relay::Flags;
+use crate::path::select::Directory;
 use crate::rng::{Drbg, RetriesExhausted};
 
 pub const VOTING_PERIODS_IN_OFFSET: u64 = 12;
@@ -206,6 +208,13 @@ fn start_of_round_s(valid_after_s: u64, voting_s: u64) -> u64 {
     assert!(voting_s > 0);
     let slot = (valid_after_s / voting_s) % VOTING_PERIODS_IN_SRV_ROUND;
     valid_after_s - slot * voting_s
+}
+
+pub fn ring_members(dir: &Directory<'_>) -> Vec<[u8; KEY_LEN]> {
+    dir.usable()
+        .filter(|(_, relay)| relay.flags.has(Flags::HSDIR))
+        .filter_map(|(_, relay)| relay.usable().map(|md| md.ed25519_id))
+        .collect()
 }
 
 pub fn disaster_srv(period: &TimePeriod) -> [u8; KEY_LEN] {

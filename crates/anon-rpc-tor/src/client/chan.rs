@@ -15,13 +15,6 @@ use crate::path::relay::RelayIds;
 pub(crate) const CHANNELS_MAX: usize = 32;
 pub(crate) const NOTES_PER_INPUT_MAX: usize = 8_192;
 pub(crate) const CONN_ID_ATTEMPTS: u32 = 64;
-pub(crate) const RECEIVE_CHUNK_LEN: usize = 16_384;
-const TLS_RECORD_PLAIN_LEN_MAX: usize = 16_384;
-
-const _: () = assert!(
-    RECEIVE_CHUNK_LEN + TLS_RECORD_PLAIN_LEN_MAX + crate::cell::FIXED_CELL_LEN
-        <= crate::mux::INPUT_MAX
-);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChanError {
@@ -209,18 +202,6 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn on_received(&mut self, conn: ConnId, bytes: &[u8]) {
-        if bytes.is_empty() {
-            return self.receive_chunk(conn, bytes);
-        }
-        for chunk in bytes.chunks(RECEIVE_CHUNK_LEN) {
-            if self.chans.get_mut(conn).is_none() {
-                return;
-            }
-            self.receive_chunk(conn, chunk);
-        }
-    }
-
-    fn receive_chunk(&mut self, conn: ConnId, bytes: &[u8]) {
         let clock = self.clock();
         let Some(chan) = self.chans.get_mut(conn) else {
             return;
