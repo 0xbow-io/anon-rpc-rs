@@ -1,4 +1,5 @@
 use anon_rpc_tor::crypt::{Body, ClientCrypt, TOR1_MATERIAL_LEN, Tor1Layer};
+use anon_rpc_tor::onion::crypt::{HsLayer, MATERIAL_LEN};
 use cipher::{KeyIvInit, StreamCipher};
 use digest::Digest;
 use tor_cell::chancell::ChanCmd;
@@ -13,6 +14,7 @@ use tor_proto::bench_utils::{
 use crate::meter::{Meter, keep};
 
 type Pair = CryptStatePair<Aes128Ctr, Sha1>;
+type HsPair = CryptStatePair<Aes256Ctr, Sha3_256>;
 const CELLS: usize = 256;
 
 fn materials(hops: usize) -> Vec<[u8; TOR1_MATERIAL_LEN]> {
@@ -103,7 +105,119 @@ pub fn run(meter: &Meter) {
         decrypt(meter, &materials, hops, hop);
         state(meter, &materials, hops);
     }
+    onion(meter);
     primitives(meter);
+}
+
+fn hs_material() -> [u8; MATERIAL_LEN] {
+    let mut xof = keccak_kmac::Shake256::new();
+    xof.update(b"bench crypt virtual hop");
+    let mut material = [0u8; MATERIAL_LEN];
+    xof.finalize().squeeze(&mut material);
+    material
+}
+
+fn ours_onion(materials: &[[u8; TOR1_MATERIAL_LEN]], hs: &[u8; MATERIAL_LEN]) -> ClientCrypt {
+    let mut crypt = ours_crypt(materials);
+    crypt.push_virtual(HsLayer::new(hs).0).expect("fits");
+    crypt
+}
+
+fn arti_onion(
+    materials: &[[u8; TOR1_MATERIAL_LEN]],
+    hs: &[u8; MATERIAL_LEN],
+) -> (OutboundClientCrypt, InboundClientCrypt) {
+    let mut out = arti_out(materials);
+    let mut inb = arti_in(materials);
+    out.add_layer_from_pair(HsPair::initialize(hs).expect("148 bytes"));
+    inb.add_layer_from_pair(HsPair::initialize(hs).expect("148 bytes"));
+    (out, inb)
+}
+
+fn onion_cells(materials: &[[u8; TOR1_MATERIAL_LEN]], hs: &[u8; MATERIAL_LEN]) -> Vec<Body> {
+    let mut relays: Vec<_> = materials
+        .iter()
+        .map(|m| Pair::initialize(m).expect("92 bytes").split_relay_layer().1)
+        .collect();
+    let mut service = HsPair::initialize(hs).expect("148 bytes").split_relay_layer().1;
+    (0..CELLS)
+        .map(|i| {
+            let mut plain = [0u8; 509];
+            plain[0] = 2;
+            plain[10] = 200;
+            plain[11..].fill(i.to_le_bytes()[0]);
+            let mut cell = RelayCellBody::from(Box::new(plain));
+            service.originate(ChanCmd::RELAY, &mut cell);
+            for relay in relays.iter_mut().rev() {
+                relay.encrypt_inbound(ChanCmd::RELAY, &mut cell);
+            }
+            cell.as_ref().try_into().expect("509 bytes")
+        })
+        .collect()
+}
+
+fn onion(meter: &Meter) {
+    let materials = materials(3);
+    let hs = hs_material();
+    let mut ours = ours_onion(&materials, &hs);
+    let (mut arti, _) = arti_onion(&materials, &hs);
+    let mut body: Body = [7; 509];
+    let mut cell = RelayCellBody::from(Box::new([7u8; 509]));
+    meter.compare(
+        "crypt encrypt virtual hop 4/4",
+        1,
+        &mut [
+            ("ours", &mut || {
+                keep(ours.encrypt(3, keep(&mut body)).expect("hop"));
+            }),
+            ("arti", &mut || {
+                keep(
+                    arti.encrypt(ChanCmd::RELAY, keep(&mut cell), 3.into())
+                        .expect("hop"),
+                );
+            }),
+        ],
+    );
+    let cells = onion_cells(&materials, &hs);
+    let mut work = cells.clone();
+    let mut boxed: Vec<RelayCellBody> = cells
+        .iter()
+        .map(|c| RelayCellBody::from(Box::new(*c)))
+        .collect();
+    meter.compare(
+        "crypt decrypt from virtual hop 4/4",
+        CELLS as u64,
+        &mut [
+            ("ours", &mut || {
+                work.copy_from_slice(&cells);
+                let mut crypt = ours_onion(&materials, &hs);
+                for body in &mut work {
+                    assert_eq!(keep(crypt.decrypt(body)).expect("recognized").0, 3);
+                }
+            }),
+            ("arti", &mut || {
+                for (cell, plain) in boxed.iter_mut().zip(&cells) {
+                    cell.as_mut().copy_from_slice(plain);
+                }
+                let (_, mut crypt) = arti_onion(&materials, &hs);
+                for cell in &mut boxed {
+                    keep(crypt.decrypt(ChanCmd::RELAY, cell).expect("recognized"));
+                }
+            }),
+        ],
+    );
+    meter.compare(
+        "crypt state 3 hops + virtual, both ways",
+        1,
+        &mut [
+            ("ours", &mut || {
+                keep(ours_onion(&materials, &hs));
+            }),
+            ("arti", &mut || {
+                keep(arti_onion(&materials, &hs));
+            }),
+        ],
+    );
 }
 
 fn decrypt(meter: &Meter, materials: &[[u8; TOR1_MATERIAL_LEN]], hops: usize, hop: usize) {
