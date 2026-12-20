@@ -4,15 +4,18 @@
               the module has no `unsafe` block"
 )]
 
+use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use anon_rpc_tor::rng::SEED_LEN;
 use wasm_abi::{Handles, Table, Thrown, finish, take_bytes, take_string};
 
-use crate::bootstrap;
 use crate::codec;
-use crate::driver::{Driver, Event, StorageError, StreamId};
+use crate::driver::{self, CallId, Driver, Event, StorageError, StreamId};
 use crate::gateway::Gateway;
+use crate::http::{self, Request, Scheme};
+use crate::provider;
 
 thread_local! {
     static DRIVERS: Handles<Driver> = const { Handles::new("Tor bundle driver") };
@@ -66,7 +69,12 @@ pub extern "C" fn tor_bundle_new(
         let gateways = Gateway::list(&addresses).map_err(|error| {
             Thrown::new("bad-config", alloc::format!("config.gateways: {error:?}"))
         })?;
-        DRIVERS.add(Driver::new(gateways, &seed, time_ms(now_ms)?))
+        DRIVERS.add(Driver::new(
+            gateways,
+            &provider::HOST,
+            &seed,
+            time_ms(now_ms)?,
+        ))
     })
 }
 
@@ -177,27 +185,129 @@ pub extern "C" fn tor_bundle_stored(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn tor_directory_verify(
+pub extern "C" fn tor_directory_load(
     ptr: usize,
     len: usize,
     archive_len: u32,
+    seed_ptr: usize,
+    seed_len: usize,
     now_ms: f64,
 ) -> u32 {
     finish(|| {
         let packed = take_bytes(ptr, len)?;
-        let archive = bootstrap::unpack(&packed, archive_len)
-            .map_err(|error| Thrown::new("directory", alloc::format!("{error:?}")))?;
-        drop(packed);
-        let unix_s = time_ms(now_ms)? / crate::driver::MS_PER_S;
-        let directory = bootstrap::verify_archive(archive, unix_s)
-            .map_err(|error| Thrown::new("directory", alloc::format!("{error:?}")))?;
-        let summary = directory.summary;
-        Ok(alloc::format!(
-            "{} {} {} {}",
-            summary.certs,
-            summary.relays,
-            summary.microdescs,
-            summary.valid_until_s
-        ))
+        let seed = take_bytes(seed_ptr, seed_len)?;
+        let seed: [u8; SEED_LEN] = seed
+            .as_slice()
+            .try_into()
+            .map_err(|_| Thrown::plain("the seed has the wrong length"))?;
+        let outcome = driver::load_directory(
+            &packed,
+            archive_len,
+            &provider::HOST,
+            &seed,
+            time_ms(now_ms)?,
+        );
+        outcome.map_err(|text| Thrown::new("directory", text))
     })
+}
+
+const SCHEME_HTTP: u32 = 0;
+const SCHEME_HTTPS: u32 = 1;
+const ISOLATION_PRESENT: u32 = 1;
+
+pub struct FetchArgs {
+    method: (usize, usize),
+    scheme: u32,
+    host: (usize, usize),
+    port: u32,
+    authority: (usize, usize),
+    target: (usize, usize),
+    headers: (usize, usize),
+    body: (usize, usize),
+}
+
+fn request(args: &FetchArgs) -> Result<Result<Box<Request>, http::FetchError>, Thrown> {
+    let method = take_string(args.method.0, args.method.1)?;
+    let host = take_string(args.host.0, args.host.1)?;
+    let authority = take_string(args.authority.0, args.authority.1)?;
+    let target = take_string(args.target.0, args.target.1)?;
+    let headers = take_bytes(args.headers.0, args.headers.1)?;
+    let body = take_bytes(args.body.0, args.body.1)?;
+    let scheme = match args.scheme {
+        SCHEME_HTTP => Scheme::Http,
+        SCHEME_HTTPS => Scheme::Https,
+        _ => return Ok(Err(http::FetchError::BadHost)),
+    };
+    let Ok(port) = u16::try_from(args.port) else {
+        return Ok(Err(http::FetchError::BadHost));
+    };
+    Ok(http::decode_headers(&headers).map(|headers| {
+        Box::new(Request {
+            method,
+            scheme,
+            host,
+            port,
+            authority,
+            target,
+            headers,
+            body,
+        })
+    }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tor_bundle_fetch(
+    driver: u32,
+    now_ms: f64,
+    call: CallId,
+    method_ptr: usize,
+    method_len: usize,
+    scheme: u32,
+    host_ptr: usize,
+    host_len: usize,
+    port: u32,
+    authority_ptr: usize,
+    authority_len: usize,
+    target_ptr: usize,
+    target_len: usize,
+    headers_ptr: usize,
+    headers_len: usize,
+    body_ptr: usize,
+    body_len: usize,
+    isolation_status: u32,
+    isolation_ptr: usize,
+    isolation_len: usize,
+) -> u32 {
+    let args = FetchArgs {
+        method: (method_ptr, method_len),
+        scheme,
+        host: (host_ptr, host_len),
+        port,
+        authority: (authority_ptr, authority_len),
+        target: (target_ptr, target_len),
+        headers: (headers_ptr, headers_len),
+        body: (body_ptr, body_len),
+    };
+    let isolation = if isolation_status == ISOLATION_PRESENT {
+        take_string(isolation_ptr, isolation_len).map(Some)
+    } else {
+        Ok(None::<String>)
+    };
+    match request(&args).and_then(|request| Ok((request, isolation?))) {
+        Ok((request, isolation)) => handle_event(
+            driver,
+            now_ms,
+            Event::Fetch {
+                call,
+                request,
+                isolation,
+            },
+        ),
+        Err(thrown) => finish(|| Err::<(), _>(thrown)),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tor_bundle_cancel(driver: u32, now_ms: f64, call: CallId) -> u32 {
+    handle_event(driver, now_ms, Event::Cancel { call })
 }

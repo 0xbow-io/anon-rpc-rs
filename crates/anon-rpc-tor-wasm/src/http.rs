@@ -1,0 +1,496 @@
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::net::IpAddr;
+
+use anon_rpc_tor::client::date_time;
+use anon_rpc_tor::kind::Kind;
+use http1::{
+    AwaitingHead, Body, BodyError, BodyReader, HEAD_BYTES_MAX, HeadError, HeadRead, RequestError,
+};
+use tls_client::roots::Roots;
+use tls_client::{
+    CipherSuite, Client as TlsClient, Config as TlsConfig, Error as TlsError, NamedGroup,
+    ServerName,
+};
+
+use crate::provider::Provider;
+
+pub const REQUEST_BODY_LEN_MAX: usize = 512 << 10;
+pub const REQUEST_HEADER_BYTES_MAX: usize = 64 << 10;
+pub const HOST_LEN_MAX: usize = 255;
+pub const INTERIMS_MAX: u8 = 8;
+pub const READ_CHUNK_LEN: usize = 16_384;
+pub const PUMP_ROUNDS_MAX: usize = 4_096;
+pub const PLAIN_IN_LEN_MAX: usize = HEAD_BYTES_MAX + 4 * READ_CHUNK_LEN;
+pub const RESPONSE_HEADERS_MAX: usize = http1::HEADERS_MAX;
+
+#[cfg(target_arch = "wasm32")]
+const FIELD_PREFIXES_LEN: usize = 6;
+const ALPN: &[&[u8]] = &[b"http/1.1"];
+const SET_BY_WORKER: [&str; 10] = [
+    "host",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "proxy-connection",
+    "expect",
+];
+const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub method: String,
+    pub scheme: Scheme,
+    pub host: String,
+    pub port: u16,
+    pub authority: String,
+    pub target: String,
+    pub headers: Vec<(String, Vec<u8>)>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    BadHost,
+    BadHeaders,
+    BodyTooLarge,
+    HeadersTooLarge,
+    Request(RequestError),
+    NoRoots,
+    Tls(TlsError),
+    Stalled,
+    Head(HeadError),
+    Body(BodyError),
+    TooManyInterims,
+    ResponseTooLarge,
+    ClosedEarly,
+    Tor(Kind),
+    Busy,
+    Unavailable,
+}
+
+impl FetchError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::BadHost | Self::BadHeaders | Self::Request(_) => "bad-request",
+            Self::BodyTooLarge | Self::HeadersTooLarge | Self::ResponseTooLarge => "too-large",
+            Self::Tls(_)
+            | Self::Head(_)
+            | Self::Body(_)
+            | Self::TooManyInterims
+            | Self::Stalled => "protocol-error",
+            Self::ClosedEarly | Self::Tor(_) | Self::Unavailable => "network-error",
+            Self::Busy => "queue-full",
+            Self::NoRoots => "internal-error",
+        }
+    }
+
+    pub fn tor_kind(self) -> Option<&'static str> {
+        match self {
+            Self::Tor(kind) => Some(kind.name()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Write(Vec<u8>),
+    Secured,
+    Head {
+        status: u16,
+        headers: Vec<(String, Vec<u8>)>,
+    },
+    Body(Vec<u8>),
+    Done,
+    Failed(FetchError),
+}
+
+type Tls = TlsClient<'static, Provider, Arc<Roots>>;
+
+enum Wire {
+    Plain,
+    Tls(Box<Tls>),
+}
+
+enum Phase {
+    Opening,
+    Handshaking,
+    Head { reader: AwaitingHead, interims: u8 },
+    Body(BodyReader),
+    Done,
+}
+
+pub(crate) struct Exchange {
+    wire: Wire,
+    request: Vec<u8>,
+    reader: AwaitingHead,
+    phase: Phase,
+    plain_in: Vec<u8>,
+}
+
+fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
+    if request.body.len() > REQUEST_BODY_LEN_MAX {
+        return Err(FetchError::BodyTooLarge);
+    }
+    let kept: Vec<(&str, &[u8])> = request
+        .headers
+        .iter()
+        .filter(|(name, _)| {
+            !SET_BY_WORKER
+                .iter()
+                .any(|set| name.eq_ignore_ascii_case(set))
+        })
+        .map(|(name, value)| (name.as_str(), value.as_slice()))
+        .collect();
+    let header_bytes: usize = kept
+        .iter()
+        .map(|(name, value)| name.len() + value.len())
+        .sum();
+    if header_bytes > REQUEST_HEADER_BYTES_MAX {
+        return Err(FetchError::HeadersTooLarge);
+    }
+    let length = alloc::format!("{}", request.body.len());
+    let mut headers: Vec<(&str, &[u8])> = Vec::new();
+    headers.push(("Host", request.authority.as_bytes()));
+    headers.extend(kept);
+    headers.push(("Connection", b"close"));
+    let method = request.method.as_str();
+    if !request.body.is_empty() || METHODS_WITH_BODY.contains(&method) {
+        headers.push(("Content-Length", length.as_bytes()));
+    }
+    let mut out = Vec::new();
+    http1::write_request_head(&mut out, method, &request.target, &headers)
+        .map_err(FetchError::Request)?;
+    out.extend_from_slice(&request.body);
+    Ok(out)
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the TLS clients borrow the provider for the life of the bundle"
+)]
+fn tls(
+    request: &Request,
+    provider: &'static Provider,
+    roots: Option<&Arc<Roots>>,
+    wall_s: u64,
+) -> Result<Tls, FetchError> {
+    let roots = roots.ok_or(FetchError::NoRoots)?;
+    let ip = request.host.parse::<IpAddr>().ok();
+    let octets = match ip {
+        Some(IpAddr::V4(v4)) => v4.octets().to_vec(),
+        Some(IpAddr::V6(v6)) => v6.octets().to_vec(),
+        None => request.host.as_bytes().to_vec(),
+    };
+    let server = match ip {
+        Some(_) => ServerName::Ip(&octets),
+        None => ServerName::Dns(&octets),
+    };
+    let config = TlsConfig {
+        cipher_suites: &CipherSuite::DEFAULT,
+        groups: &NamedGroup::DEFAULT,
+        key_shares: &NamedGroup::DEFAULT_SHARES,
+        alpn: ALPN,
+        verifier: Arc::clone(roots),
+        time: date_time(wall_s),
+    };
+    TlsClient::new(provider, config, server, None).map_err(FetchError::Tls)
+}
+
+impl Exchange {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the TLS clients borrow the provider for the life of the bundle"
+    )]
+    pub(crate) fn new(
+        request: &Request,
+        provider: &'static Provider,
+        roots: Option<&Arc<Roots>>,
+        wall_s: u64,
+    ) -> Result<Self, FetchError> {
+        if request.host.is_empty() || request.host.len() > HOST_LEN_MAX || request.port == 0 {
+            return Err(FetchError::BadHost);
+        }
+        let bytes = request_bytes(request)?;
+        let wire = match request.scheme {
+            Scheme::Http => Wire::Plain,
+            Scheme::Https => Wire::Tls(Box::new(tls(request, provider, roots, wall_s)?)),
+        };
+        Ok(Self {
+            wire,
+            request: bytes,
+            reader: AwaitingHead::for_method(&request.method),
+            phase: Phase::Opening,
+            plain_in: Vec::new(),
+        })
+    }
+
+    pub(crate) fn start(&mut self, out: &mut Vec<Step>) {
+        if !matches!(self.phase, Phase::Opening) {
+            return;
+        }
+        match &mut self.wire {
+            Wire::Plain => {
+                out.push(Step::Write(core::mem::take(&mut self.request)));
+                self.phase = Phase::Head {
+                    reader: self.reader,
+                    interims: 0,
+                };
+            }
+            Wire::Tls(tls) => {
+                flush(tls, out);
+                self.phase = Phase::Handshaking;
+            }
+        }
+    }
+
+    pub(crate) fn receive(&mut self, bytes: &[u8], out: &mut Vec<Step>) {
+        if matches!(self.phase, Phase::Done | Phase::Opening) {
+            return;
+        }
+        let result = self
+            .take_in(bytes, out)
+            .and_then(|()| self.read_response(out));
+        if let Err(error) = result {
+            self.phase = Phase::Done;
+            out.push(Step::Failed(error));
+        }
+    }
+
+    pub(crate) fn closed(&mut self, kind: Option<Kind>, out: &mut Vec<Step>) {
+        let phase = core::mem::replace(&mut self.phase, Phase::Done);
+        let error = match (phase, kind) {
+            (Phase::Done, _) => return,
+            (Phase::Body(reader), None) => match reader.close() {
+                Ok(_) => return out.push(Step::Done),
+                Err(_) if sim_canary!("http-truncated-ok") => return out.push(Step::Done),
+                Err(error) => FetchError::Body(error),
+            },
+            (_, Some(kind)) => FetchError::Tor(kind),
+            (_, None) => FetchError::ClosedEarly,
+        };
+        out.push(Step::Failed(error));
+    }
+
+    pub(crate) fn fail(&mut self, error: FetchError, out: &mut Vec<Step>) {
+        if !matches!(self.phase, Phase::Done) {
+            self.phase = Phase::Done;
+            out.push(Step::Failed(error));
+        }
+    }
+
+    fn take_in(&mut self, bytes: &[u8], out: &mut Vec<Step>) -> Result<(), FetchError> {
+        let Wire::Tls(tls) = &mut self.wire else {
+            return push_plain(&mut self.plain_in, bytes);
+        };
+        tls_input(tls, bytes, &mut self.plain_in)?;
+        if matches!(self.phase, Phase::Handshaking) && tls.is_connected() {
+            out.push(Step::Secured);
+            tls_write(tls, &self.request, out)?;
+            self.request = Vec::new();
+            self.phase = Phase::Head {
+                reader: self.reader,
+                interims: 0,
+            };
+        }
+        flush(tls, out);
+        Ok(())
+    }
+}
+
+impl Exchange {
+    fn read_response(&mut self, out: &mut Vec<Step>) -> Result<(), FetchError> {
+        // Bound: each pass reads one interim head, the final head, or the body; at most INTERIMS_MAX + 2 pass.
+        for _ in 0..usize::from(INTERIMS_MAX) + 2 {
+            match core::mem::replace(&mut self.phase, Phase::Done) {
+                Phase::Head { reader, interims } => {
+                    if !self.read_head(reader, interims, out)? {
+                        return Ok(());
+                    }
+                }
+                Phase::Body(reader) => return self.read_body(reader, out),
+                phase => {
+                    self.phase = phase;
+                    return Ok(());
+                }
+            }
+        }
+        Err(FetchError::TooManyInterims)
+    }
+
+    fn read_head(
+        &mut self,
+        reader: AwaitingHead,
+        interims: u8,
+        out: &mut Vec<Step>,
+    ) -> Result<bool, FetchError> {
+        match reader.read(&self.plain_in).map_err(FetchError::Head)? {
+            HeadRead::More(reader) => {
+                self.phase = Phase::Head { reader, interims };
+                Ok(false)
+            }
+            HeadRead::Interim { next, used_bytes } => {
+                if interims >= INTERIMS_MAX && !sim_canary!("http-unbounded-interims") {
+                    return Err(FetchError::TooManyInterims);
+                }
+                self.plain_in.drain(..used_bytes.min(self.plain_in.len()));
+                self.phase = Phase::Head {
+                    reader: next,
+                    interims: interims.saturating_add(1),
+                };
+                Ok(true)
+            }
+            HeadRead::Final {
+                head,
+                body,
+                used_bytes,
+            } => {
+                self.plain_in.drain(..used_bytes.min(self.plain_in.len()));
+                let headers = head
+                    .headers()
+                    .take(RESPONSE_HEADERS_MAX)
+                    .map(|(name, value)| (String::from(name), value.to_vec()))
+                    .collect();
+                out.push(Step::Head {
+                    status: head.status,
+                    headers,
+                });
+                match body {
+                    Body::Done(_) => out.push(Step::Done),
+                    Body::More(reader) => self.phase = Phase::Body(reader),
+                }
+                Ok(true)
+            }
+        }
+    }
+
+    fn read_body(&mut self, reader: BodyReader, out: &mut Vec<Step>) -> Result<(), FetchError> {
+        let mut data = Vec::new();
+        let (body, used) = reader
+            .read(&self.plain_in, &mut data)
+            .map_err(FetchError::Body)?;
+        self.plain_in.drain(..used.min(self.plain_in.len()));
+        if !data.is_empty() {
+            out.push(Step::Body(data));
+        }
+        match body {
+            Body::Done(_) => out.push(Step::Done),
+            Body::More(reader) => self.phase = Phase::Body(reader),
+        }
+        Ok(())
+    }
+}
+
+fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {
+    if plain_in.len() + bytes.len() > PLAIN_IN_LEN_MAX {
+        return Err(FetchError::ResponseTooLarge);
+    }
+    plain_in.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
+    let pending = tls.output();
+    if !pending.is_empty() {
+        let bytes = pending.to_vec();
+        tls.consume_output(bytes.len());
+        out.push(Step::Write(bytes));
+    }
+}
+
+fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError> {
+    let mut chunk = [0u8; READ_CHUNK_LEN];
+    let mut total = 0usize;
+    // Bound: each pass drains up to READ_CHUNK_LEN of the record the client holds; PUMP_ROUNDS_MAX pass at most.
+    for _ in 0..PUMP_ROUNDS_MAX {
+        let read = tls.read(&mut chunk).map_err(FetchError::Tls)?;
+        if read == 0 {
+            return Ok(total);
+        }
+        push_plain(plain_in, chunk.get(..read).unwrap_or_default())?;
+        total += read;
+    }
+    Err(FetchError::Stalled)
+}
+
+fn tls_input(tls: &mut Tls, bytes: &[u8], plain_in: &mut Vec<u8>) -> Result<(), FetchError> {
+    let mut at = 0usize;
+    // Bound: each pass takes input or drains plaintext; PUMP_ROUNDS_MAX pass at most.
+    for _ in 0..PUMP_ROUNDS_MAX {
+        let used = tls
+            .input(bytes.get(at..).unwrap_or_default())
+            .map_err(FetchError::Tls)?;
+        at += used;
+        let read = read_plain(tls, plain_in)?;
+        if at >= bytes.len() {
+            return Ok(());
+        }
+        if used == 0 && read == 0 {
+            return Err(FetchError::Stalled);
+        }
+    }
+    Err(FetchError::Stalled)
+}
+
+fn tls_write(tls: &mut Tls, bytes: &[u8], out: &mut Vec<Step>) -> Result<(), FetchError> {
+    let mut at = 0usize;
+    // Bound: each pass seals up to one record or flushes the output; PUMP_ROUNDS_MAX pass at most.
+    for _ in 0..PUMP_ROUNDS_MAX {
+        if at >= bytes.len() {
+            return Ok(());
+        }
+        match tls.write(bytes.get(at..).unwrap_or_default()) {
+            Ok(written) => at += written,
+            Err(TlsError::BufferFull) => {}
+            Err(error) => return Err(FetchError::Tls(error)),
+        }
+        flush(tls, out);
+    }
+    Err(FetchError::Stalled)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn decode_headers(blob: &[u8]) -> Result<Vec<(String, Vec<u8>)>, FetchError> {
+    if blob.len() > REQUEST_HEADER_BYTES_MAX + http1::REQUEST_HEADERS_MAX * FIELD_PREFIXES_LEN {
+        return Err(FetchError::HeadersTooLarge);
+    }
+    let mut headers = Vec::new();
+    let mut rest = blob;
+    // Bound: each pass takes one header line, and at most REQUEST_HEADERS_MAX pass.
+    while !rest.is_empty() {
+        if headers.len() >= http1::REQUEST_HEADERS_MAX {
+            return Err(FetchError::HeadersTooLarge);
+        }
+        let (name_len, tail) = rest
+            .split_first_chunk::<2>()
+            .ok_or(FetchError::BadHeaders)?;
+        let (name, tail) = tail
+            .split_at_checked(usize::from(u16::from_le_bytes(*name_len)))
+            .ok_or(FetchError::BadHeaders)?;
+        let (value_len, tail) = tail
+            .split_first_chunk::<4>()
+            .ok_or(FetchError::BadHeaders)?;
+        let value_len =
+            usize::try_from(u32::from_le_bytes(*value_len)).map_err(|_| FetchError::BadHeaders)?;
+        let (value, tail) = tail
+            .split_at_checked(value_len)
+            .ok_or(FetchError::BadHeaders)?;
+        let name = core::str::from_utf8(name).map_err(|_| FetchError::BadHeaders)?;
+        headers.push((String::from(name), value.to_vec()));
+        rest = tail;
+    }
+    Ok(headers)
+}

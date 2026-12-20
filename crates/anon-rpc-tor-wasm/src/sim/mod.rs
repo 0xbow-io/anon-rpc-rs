@@ -7,17 +7,20 @@
 
 pub mod canary;
 mod fixture;
+pub mod http;
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::boxed::Box;
+use std::collections::{BTreeMap, BTreeSet};
 use std::string::{String, ToString};
 use std::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
 use crate::client::{CBT_KEY, GUARDS_KEY};
-use crate::driver::{Action, CACHE_KEY, Driver, Event, StorageError, StreamId};
+use crate::driver::{Action, CACHE_KEY, Driver, Event, Handed, Source, StorageError, StreamId};
 use crate::gateway::Gateway;
+use crate::http::{FetchError, Request, Scheme};
+use crate::provider;
 
 pub use fixture::Fixture;
 
@@ -58,9 +61,10 @@ pub enum Fault {
     WrongLength,
     CorruptConsensus,
     CorruptMicrodesc,
+    NoConnect,
 }
 
-const FAULTS: [Fault; 15] = [
+const FAULTS: [Fault; 16] = [
     Fault::Healthy,
     Fault::Demo,
     Fault::Slow,
@@ -76,13 +80,23 @@ const FAULTS: [Fault; 15] = [
     Fault::WrongLength,
     Fault::CorruptConsensus,
     Fault::CorruptMicrodesc,
+    Fault::NoConnect,
 ];
 
 impl Fault {
     fn serves(self) -> bool {
-        matches!(
+        matches!(self, Self::Healthy | Self::Demo | Self::Slow)
+    }
+
+    fn passes_metadata(self) -> bool {
+        !matches!(
             self,
-            Self::Healthy | Self::Demo | Self::Slow | Self::CorruptMicrodesc
+            Self::Refuse
+                | Self::Silent
+                | Self::Status
+                | Self::BadMetadata
+                | Self::ResetMidway
+                | Self::NoConnect
         )
     }
 }
@@ -154,8 +168,12 @@ impl Digest {
 
 struct Stream {
     gateway: u8,
+    tunnel: bool,
     request: Vec<u8>,
 }
+
+const CALL_EARLY: u32 = 0;
+const CALL_READY: u32 = 1;
 
 struct World<'f> {
     plan: Plan,
@@ -170,7 +188,9 @@ struct World<'f> {
     used: Vec<u8>,
     outcome: Option<&'static str>,
     ready_events: u32,
-    handed: bool,
+    handed: Vec<Handed>,
+    asked_metadata: BTreeSet<u8>,
+    calls: BTreeMap<u32, Option<FetchError>>,
     tunnels: u32,
     digest: Digest,
     trace: bool,
@@ -223,7 +243,9 @@ impl<'f> World<'f> {
             used: Vec::new(),
             outcome: None,
             ready_events: 0,
-            handed: false,
+            handed: Vec::new(),
+            asked_metadata: BTreeSet::new(),
+            calls: BTreeMap::new(),
             tunnels: 0,
             digest: Digest(Digest::OFFSET),
             trace: std::env::var_os("SIM_TRACE").is_some(),
@@ -238,7 +260,10 @@ impl<'f> World<'f> {
         let gateways = Gateway::list(&addresses).expect("simulated gateways parse");
         let mut seed_bytes = [0u8; SEED_LEN];
         seed_bytes[..8].copy_from_slice(&seed.to_le_bytes());
-        Driver::new(gateways, &seed_bytes, self.clock_ms)
+        let driver = Driver::new(gateways, &provider::SIM, &seed_bytes, self.clock_ms);
+        let delay_ms = self.drbg.draw(LAGGARD_MS_MAX);
+        self.schedule(delay_ms, fetch(CALL_EARLY));
+        driver
     }
 
     fn schedule(&mut self, delay_ms: u64, event: Event) {
@@ -299,7 +324,12 @@ impl<'f> World<'f> {
 
 impl World<'_> {
     fn drain(&mut self, driver: &mut Driver) -> Result<(), String> {
-        self.handed = driver.handed().is_some();
+        if let Some(handed) = driver.handed()
+            && self.handed.last() != Some(&handed)
+        {
+            self.check_handover(handed)?;
+            self.handed.push(handed);
+        }
         for _ in 0..crate::driver::ACTIONS_MAX {
             let Some(action) = driver.poll() else {
                 return Ok(());
@@ -317,12 +347,17 @@ impl World<'_> {
 
     fn act(&mut self, action: Action) -> Result<(), String> {
         match action {
-            Action::Open { stream, gateway } => self.open(stream, gateway)?,
+            Action::Open {
+                stream,
+                gateway,
+                tunnel,
+            } => self.open(stream, gateway, tunnel)?,
             Action::Write { stream, bytes } => {
-                if let Some(open) = self.streams.get_mut(&stream) {
+                let tunnel = self.streams.get_mut(&stream).is_some_and(|open| {
                     open.request.extend_from_slice(&bytes);
-                }
-                if self.handed {
+                    open.tunnel
+                });
+                if tunnel {
                     self.tunnel(stream)?;
                 }
             }
@@ -336,23 +371,42 @@ impl World<'_> {
             Action::Store { key, bytes } => self.store(key, bytes)?,
             Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
             Action::Log { .. } => {}
-            Action::Ready => self.outcome = Some("ready"),
+            Action::Ready => {
+                self.outcome = Some("ready");
+                self.schedule(0, fetch(CALL_READY));
+            }
             Action::Failed { code, .. } => self.outcome = Some(code),
+            Action::Respond { call, .. } | Action::Body { call, .. } | Action::Finish { call } => {
+                return Err(format!(
+                    "call {call} was answered with no route to answer it"
+                ));
+            }
+            Action::CallFailed { call, error, .. } => {
+                if self.calls.insert(call, Some(error)).is_some() {
+                    return Err(format!("call {call} failed twice"));
+                }
+                if self.outcome != Some("ready") && error != FetchError::Unavailable {
+                    return Err(format!("call {call} failed before ready with {error:?}"));
+                }
+            }
         }
         Ok(())
     }
 
-    fn open(&mut self, stream: StreamId, gateway: u16) -> Result<(), String> {
+    fn open(&mut self, stream: StreamId, gateway: u16, tunnel: bool) -> Result<(), String> {
         let index = u8::try_from(gateway).map_err(|_| "gateway index out of range")?;
         let fault = *self
             .plan
             .gateways
             .get(usize::from(index))
             .ok_or("the driver opened a gateway it was not given")?;
-        if !self.handed && !self.streams.is_empty() {
-            return Err("the driver opened a second stream at once".to_string());
+        if !tunnel && self.streams.values().any(|open| !open.tunnel) {
+            return Err("the driver opened a second gateway stream at once".to_string());
         }
-        if !self.handed {
+        if tunnel && !(fault.passes_metadata() && self.asked_metadata.contains(&index)) {
+            return Err(format!("a tunnel through a {fault:?} gateway"));
+        }
+        if !tunnel {
             self.used.push(index);
         }
         let delay_ms = self.delay();
@@ -364,6 +418,7 @@ impl World<'_> {
             stream,
             Stream {
                 gateway: index,
+                tunnel,
                 request: Vec::new(),
             },
         );
@@ -402,11 +457,12 @@ impl World<'_> {
         if key != CACHE_KEY {
             return Err(format!("the driver stored under {key}"));
         }
-        if bytes != self.fixture.archive && bytes != self.fixture.corrupt_microdesc {
+        if bytes != self.fixture.archive {
             return Err("the driver stored an archive no honest gateway served".to_string());
         }
-        crate::bootstrap::verify_archive(bytes.clone(), self.clock_ms / 1_000)
-            .map_err(|error| format!("the driver stored a directory that fails: {error:?}"))?;
+        if self.outcome != Some("ready") {
+            return Err("the driver stored an archive before the client was ready".to_string());
+        }
         let result = if self.plan.store_fails {
             Err(StorageError)
         } else {
@@ -488,8 +544,17 @@ impl World<'_> {
             return Err(format!("a malformed request: {request:?}"));
         }
         let response = if request.starts_with("GET /metadata.json HTTP/1.1\r\n") {
+            self.asked_metadata.insert(open.gateway);
             self.fixture.metadata(fault)
         } else if request.starts_with("GET /bootstrap.zip.zst HTTP/1.1\r\n") {
+            if !self.asked_metadata.contains(&open.gateway) {
+                return Err("the archive was asked for before the metadata".to_string());
+            }
+            if self.plan.cache == Cache::Intact && !self.plan.stale {
+                return Err(
+                    "the archive was fetched while a live stored directory was held".to_string(),
+                );
+            }
             self.fixture.archive_response(fault)
         } else {
             return Err(format!("an unknown request: {request:?}"));
@@ -533,75 +598,116 @@ impl World<'_> {
     }
 }
 
+fn fetch(call: u32) -> Event {
+    let request = Request {
+        method: "POST".to_string(),
+        scheme: Scheme::Http,
+        host: "echo.test".to_string(),
+        port: 80,
+        authority: "echo.test".to_string(),
+        target: "/".to_string(),
+        headers: Vec::new(),
+        body: br#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#.to_vec(),
+    };
+    Event::Fetch {
+        call,
+        request: Ok(Box::new(request)),
+        isolation: None,
+    }
+}
+
 impl World<'_> {
-    fn expected(&self) -> (Option<Fault>, bool) {
-        let cache_live = self.plan.cache == Cache::Intact && !self.plan.stale;
-        if cache_live {
-            return (None, false);
+    fn fault_of(&self, source: Source) -> Fault {
+        let count = self.plan.gateways.len();
+        let index = match source {
+            Source::Cache { gateway } => usize::from(gateway),
+            Source::Gateway { first, tried } => usize::from(first + tried) % count,
+        };
+        self.plan.gateways[index]
+    }
+
+    fn check_handover(&self, handed: Handed) -> Result<(), String> {
+        let fault = self.fault_of(handed.source);
+        if !fault.passes_metadata() {
+            return Err(format!("a hand-over through a {fault:?} gateway"));
         }
-        let last = self
-            .used
-            .last()
-            .map(|&index| self.plan.gateways[usize::from(index)]);
-        (last, self.plan.gateways.contains(&Fault::Laggard))
+        let cache_ok =
+            matches!(self.plan.cache, Cache::Intact | Cache::Corrupt) && !self.plan.stale;
+        match handed.source {
+            Source::Cache { .. } if !cache_ok => Err(format!(
+                "a {:?} stored directory was handed over (stale {})",
+                self.plan.cache, self.plan.stale
+            )),
+            Source::Gateway { .. }
+                if !(fault.serves()
+                    || matches!(
+                        fault,
+                        Fault::Laggard | Fault::CorruptConsensus | Fault::CorruptMicrodesc
+                    )) =>
+            {
+                Err(format!(
+                    "a directory from a {fault:?} gateway was handed over"
+                ))
+            }
+            Source::Cache { .. } | Source::Gateway { .. } => Ok(()),
+        }
+    }
+
+    fn check_ready(&self, handed: Handed) -> Result<(), String> {
+        let fault = self.fault_of(handed.source);
+        let honest = match handed.source {
+            Source::Cache { .. } => self.plan.cache == Cache::Intact,
+            Source::Gateway { .. } => fault.serves() || fault == Fault::Laggard,
+        };
+        if !honest {
+            return Err(format!(
+                "the client became ready on {:?} from a {fault:?} gateway",
+                handed.source
+            ));
+        }
+        let summary = handed.summary;
+        let archive_len = u32::try_from(self.fixture.archive.len()).unwrap_or(u32::MAX);
+        let valid_until_s = i64::try_from(self.fixture.valid_until_s).unwrap_or(i64::MAX);
+        if summary.archive_len != archive_len || summary.valid_until_s != valid_until_s {
+            return Err(format!(
+                "handed {summary:?}, expected {archive_len} bytes until {valid_until_s}"
+            ));
+        }
+        Ok(())
     }
 
     fn check(&self, driver: &Driver) -> Result<Verdict, String> {
         let cache_live = self.plan.cache == Cache::Intact && !self.plan.stale;
-        if cache_live && !self.used.is_empty() {
-            return Err("a live stored directory was refetched".to_string());
-        }
-        if !cache_live && self.plan.cache == Cache::Intact && self.used.is_empty() {
-            return Err("a stale stored directory was used".to_string());
-        }
-        let (served, laggard) = self.expected();
-        let any_serves = self.plan.gateways.iter().any(|fault| fault.serves());
-        let handed = driver.handed();
-        let should_hand = cache_live || any_serves;
-        match (handed, should_hand) {
-            (Some(summary), true) => self.check_summary(summary, served)?,
-            (None, false) if self.outcome == Some("network-error") => {}
-            (Some(_), false) if laggard => {}
-            (None, true | false) | (Some(_), false) => {
-                return Err(format!("handed {handed:?}, outcome {:?}", self.outcome));
-            }
-        }
+        let gateways = &self.plan.gateways;
+        let laggard = gateways.contains(&Fault::Laggard);
+        let any_metadata = gateways
+            .iter()
+            .any(|fault| fault.passes_metadata() && *fault != Fault::Laggard);
+        let any_serves = gateways.iter().any(|fault| fault.serves());
+        let expect_ready = (cache_live && any_metadata) || any_serves;
         let digest = self.digest.0;
-        if handed.is_some() && self.outcome != Some("ready") {
-            if served == Some(Fault::CorruptMicrodesc) {
-                return Ok(Verdict::Inconclusive { digest });
-            }
-            return Err(format!("handed over, then {:?}", self.outcome));
+        if let Some(Some(error)) = self.calls.get(&CALL_READY)
+            && matches!(error, FetchError::Unavailable)
+        {
+            return Err("a call after ready failed as unavailable".to_string());
         }
-        if laggard && !cache_live {
+        match (self.outcome, driver.handed()) {
+            (Some("ready"), Some(handed)) => self.check_ready(handed)?,
+            (Some("ready"), None) => return Err("ready with nothing handed over".to_string()),
+            _ if laggard => return Ok(Verdict::Inconclusive { digest }),
+            (Some("network-error"), _) if !expect_ready => {}
+            (outcome, handed) => {
+                return Err(format!(
+                    "outcome {outcome:?} after {handed:?}, expected ready {expect_ready}"
+                ));
+            }
+        }
+        if self.outcome == Some("ready") && !expect_ready && !laggard {
+            return Err("ready where no gateway could serve".to_string());
+        }
+        if laggard {
             return Ok(Verdict::Inconclusive { digest });
         }
         Ok(Verdict::Pass { digest })
-    }
-
-    fn check_summary(
-        &self,
-        summary: crate::bootstrap::Summary,
-        served: Option<Fault>,
-    ) -> Result<(), String> {
-        if served.is_none() && self.plan.cache != Cache::Intact {
-            return Err("a stored directory that fails verification was used".to_string());
-        }
-        if !served.is_none_or(Fault::serves) && served != Some(Fault::Laggard) {
-            return Err(format!("a directory from a {served:?} gateway was used"));
-        }
-        let microdescs = match served {
-            Some(Fault::CorruptMicrodesc) => self.fixture.microdescs - 1,
-            _ => self.fixture.microdescs,
-        };
-        if summary.relays != self.fixture.relays || summary.microdescs != microdescs {
-            let mut why = String::new();
-            let _ = write!(
-                why,
-                "handed {summary:?}, expected {microdescs} microdescriptors"
-            );
-            return Err(why);
-        }
-        Ok(())
     }
 }

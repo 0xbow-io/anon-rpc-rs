@@ -107,6 +107,13 @@ impl Tor1Layer {
     }
 }
 
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        clippy::large_enum_variant,
+        reason = "a circuit holds a layer per hop inline; boxing the onion layer adds an allocation per hop"
+    )
+)]
 enum Layer {
     Tor1(Tor1Layer),
     Virtual(HsLayer),

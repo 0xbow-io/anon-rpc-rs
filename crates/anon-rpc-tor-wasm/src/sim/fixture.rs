@@ -32,8 +32,6 @@ pub struct Fixture {
     pub corrupt_microdesc: Vec<u8>,
     pub valid_after_s: u64,
     pub valid_until_s: u64,
-    pub relays: u32,
-    pub microdescs: u32,
     pub addresses: std::collections::BTreeSet<std::net::SocketAddr>,
 }
 
@@ -164,17 +162,17 @@ impl Fixture {
                     .flat_map(|dir| dir.or_ports.iter().copied()),
             )
             .collect();
-        let summary = bootstrap::verify_archive(archive.clone(), valid_after_s)
-            .expect("the fixture verifies")
-            .summary;
+        let opened = bootstrap::open(archive.clone()).expect("the fixture opens");
+        assert!(
+            opened.summary.valid_until_s == parsed.valid_until_s,
+            "the header lifetime matches the full parse"
+        );
         Self {
             archive,
             corrupt_consensus,
             corrupt_microdesc,
             valid_after_s,
             valid_until_s,
-            relays: summary.relays,
-            microdescs: summary.microdescs,
             addresses,
         }
     }
@@ -187,6 +185,7 @@ impl Fixture {
                 "true",
             ),
             Fault::NoBootstrap => ("kps-http/1", r#"["metadata","connect"]"#, "false"),
+            Fault::NoConnect => ("kps-http/1", r#"["metadata","bootstrap"]"#, "false"),
             Fault::BadMetadata => (
                 "kps-http/2",
                 r#"["metadata","bootstrap","connect"]"#,

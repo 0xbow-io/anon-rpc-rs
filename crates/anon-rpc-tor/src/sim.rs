@@ -80,6 +80,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A directory request that never answers is waited on forever.",
     },
     Canary {
+        name: "client-skip-md-digest",
+        sentence: "A microdescriptor is taken for a relay whatever its digest.",
+    },
+    Canary {
         name: "client-onion-skip-desc-signature",
         sentence: "An onion service descriptor is accepted whatever its signature says.",
     },
