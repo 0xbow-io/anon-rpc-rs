@@ -117,6 +117,17 @@ fn component_vectors() {
         url.without_fragment().as_str(),
         "https://user:pw@example.com:8443/q?x=1"
     );
+    assert_eq!(
+        url.without_fragment_str(),
+        "https://user:pw@example.com:8443/q?x=1"
+    );
+    assert_eq!(
+        url.clone().into_string_without_fragment(),
+        "https://user:pw@example.com:8443/q?x=1"
+    );
+    let plain = Url::parse("http://h/a?b").unwrap();
+    assert_eq!(plain.without_fragment_str(), plain.as_str());
+    assert_eq!(plain.clone().into_string_without_fragment(), "http://h/a?b");
 
     let url = Url::parse("http://[2001:db8::1]:80/").unwrap();
     assert_eq!(url.as_str(), "http://[2001:db8::1]/");

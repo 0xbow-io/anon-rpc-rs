@@ -135,6 +135,17 @@ impl Url {
         }
     }
 
+    pub fn without_fragment_str(&self) -> &str {
+        self.before_fragment()
+    }
+
+    pub fn into_string_without_fragment(self) -> String {
+        let end = self.fragment_end();
+        let mut serialization = self.serialization;
+        serialization.truncate(end);
+        serialization
+    }
+
     pub fn same_origin(&self, other: &Self) -> bool {
         self.https == other.https
             && self.host_str() == other.host_str()
