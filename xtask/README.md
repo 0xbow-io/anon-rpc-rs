@@ -44,6 +44,7 @@ Each check finds the code that breaks one rule in `AGENTS.md`:
 | --- | --- | --- |
 | `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`cbindgen:`, `@generated`, the docs-site region markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
 | `loop-bound` | A `while` or `loop` unless its condition or body names a `*_MAX` constant or a `// Bound:` comment sits right before it | Release crate sources and `xtask` |
+| `fn-length` | A function, method or default trait method that spans more than `FN_LINES_MAX` lines, 70, from `fn` to its closing brace | Release crate sources and `xtask` |
 | `recursion` | A cycle in a crate's call graph: a function that calls itself directly, through other functions of the crate, or through a re-export | Release crate sources and `xtask` |
 | `debug-assertion` | `debug_assert!`, `debug_assert_eq!` and `debug_assert_ne!`, because an invariant check stays on in release | Release crate sources and `xtask` |
 | `banned-text` | `#[allow(` and `#![allow(`, because a lint is suppressed only with `#[expect(lint, reason = "...")]` on the narrowest item | Release files |
