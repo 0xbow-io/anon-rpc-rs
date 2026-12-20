@@ -35,7 +35,7 @@ on:
         type: boolean
         default: false
       package:
-        description: Package the anon-rpc crate against crates.io arti-client
+        description: Package the anon-rpc crate
         type: boolean
         default: false
 
@@ -481,5 +481,4 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Builds the packaged crate against unpatched crates.io arti-client.
       - run: cargo package -p anon-rpc --locked

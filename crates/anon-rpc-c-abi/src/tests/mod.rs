@@ -337,5 +337,6 @@ mod checks;
 mod constructors;
 mod handles;
 mod http_provider;
+mod live;
 mod pools;
 mod streaming;

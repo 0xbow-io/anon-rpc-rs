@@ -27,6 +27,7 @@ jobs:
 
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
+      - run: cargo test -p anon-rpc-c-abi --locked -- --ignored --nocapture
 
   # The native driver's live gate: a cold bootstrap of the first-party
   # client, eth_chainId over an unkeyed and a keyed circuit, and a public
