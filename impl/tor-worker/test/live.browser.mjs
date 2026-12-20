@@ -8,7 +8,10 @@
 // Needs the bundle (./build.sh), the harness (npm run build -w
 // browser-harness) and the network. Run: node test/live.browser.mjs.
 // GATEWAY names another gateway; RPC another endpoint; CHROMIUM_PATH another
-// Chromium.
+// Chromium. By default the page answers the specifier reads itself and serves
+// the local bundle. SPECIFIER names a deployed specifier instead, read from
+// the chain CHAIN_ID names through SPECIFIER_RPC, and the harness fetches the
+// bundle from the specifier's resolvers.
 
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -20,7 +23,10 @@ import { chromium } from "playwright";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const IMPL = fileURLToPath(new URL("../../", import.meta.url));
 const GATEWAY = process.env.GATEWAY ?? "152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ";
-const SPECIFIER = "0xabc0000000000000000000000000000000000008";
+const LOCAL_SPECIFIER = "0xabc0000000000000000000000000000000000008";
+const SPECIFIER = process.env.SPECIFIER;
+const CHAIN_ID = process.env.CHAIN_ID === undefined ? undefined : Number(process.env.CHAIN_ID);
+const SPECIFIER_RPC = process.env.SPECIFIER_RPC ?? "https://ethereum-sepolia-rpc.publicnode.com";
 const RPC = process.env.RPC ?? "https://ethereum-rpc.publicnode.com";
 const MAINNET = "0x1";
 const READY_TIMEOUT_MS = 180_000;
@@ -62,9 +68,15 @@ async function main() {
     await tab.goto(`${origin}/`);
     await tab.waitForFunction(() => "AnonRpcWorker" in window);
     const result = await tab.evaluate(async (cfg) => {
-      const provider = { request: async ({ params }) => cfg.calls[params[0].data.slice(0, 10)] };
+      const read = async (method, params) => {
+        const r = await fetch(cfg.specifierRpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+        const body = await r.json();
+        if (body.error) throw new Error(body.error.message);
+        return body.result;
+      };
+      const provider = { request: async ({ method, params }) => (cfg.onchain ? read(method, params ?? []) : cfg.calls[params[0].data.slice(0, 10)]) };
       const started = performance.now();
-      const worker = new window.AnonRpcWorker({ address: cfg.address, config: { gateways: [cfg.gateway] }, preExisting: { rpcProvider: provider } });
+      const worker = new window.AnonRpcWorker({ address: cfg.address, specifierChainId: cfg.chainId, config: { gateways: [cfg.gateway] }, preExisting: { rpcProvider: provider } });
       const logs = [];
       const reading = (async () => {
         for (;;) {
@@ -97,7 +109,7 @@ async function main() {
       worker.close();
       await Promise.race([reading, new Promise((r) => setTimeout(r, 500))]);
       return { outcome, readyMs, answers, logs };
-    }, { address: SPECIFIER, gateway: GATEWAY, calls, rpc: RPC, readyMs: READY_TIMEOUT_MS, callMs: CALL_TIMEOUT_MS });
+    }, { address: SPECIFIER ?? LOCAL_SPECIFIER, onchain: SPECIFIER !== undefined, chainId: CHAIN_ID, specifierRpc: SPECIFIER_RPC, gateway: GATEWAY, calls, rpc: RPC, readyMs: READY_TIMEOUT_MS, callMs: CALL_TIMEOUT_MS });
     for (const line of result.logs) console.log(`  ${line}`);
     console.log(JSON.stringify({ outcome: result.outcome, readyMs: Math.round(result.readyMs), answers: result.answers }));
     const answered = result.answers.length === 3 && result.answers.every((a) => a.status === 200 && a.result === MAINNET);

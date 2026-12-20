@@ -226,6 +226,7 @@ impl Tor {
             self.feed(Input::Tick { now }, out);
         }
         match event {
+            Event::Tick if self.ready && self.roots.is_none() => self.load_roots(out),
             Event::Tick => {}
             Event::Opened { stream } => self.on_opened(stream, out),
             Event::OpenFailed { stream } | Event::Ended { stream } | Event::Reset { stream } => {
