@@ -1,0 +1,50 @@
+[package]
+name = "anon-rpc-tor-wasm-fuzz"
+version = "0.0.0"
+description = "libFuzzer targets comparing the browser bundle's gateway parsers with third-party oracles."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+anon-rpc-tor-wasm = { path = "..", features = ["fuzz"] }
+libfuzzer-sys = "=0.4.13"
+json = { package = "provisional-json", path = "../../../libs/json/crates/json" }
+# The oracles.
+httparse = "=1.10.1"
+serde_json = "=1.0.157"
+zip = { version = "=9.9.0", default-features = false }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "gateway_head"
+path = "fuzz_targets/gateway_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_metadata"
+path = "fuzz_targets/gateway_metadata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bootstrap_zip"
+path = "fuzz_targets/bootstrap_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bootstrap_zip_written"
+path = "fuzz_targets/bootstrap_zip_written.rs"
+test = false
+doc = false
+bench = false

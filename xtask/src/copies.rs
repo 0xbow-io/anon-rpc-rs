@@ -9,6 +9,7 @@ const START: &str = "packages/node/src/start.ts";
 pub const COPIES: &[(&str, &str)] = &[
     ("impl/passthrough-worker/src/spec-types.ts", WORKER_TYPES),
     ("impl/test-worker/src/spec-types.ts", WORKER_TYPES),
+    ("impl/tor-worker/src/spec-types.ts", WORKER_TYPES),
     ("packages/react-native/src/plain-values.ts", PLAIN_VALUES),
     ("impl/harness-core/src/plain-values.ts", PLAIN_VALUES),
     ("packages/react-native/src/start.ts", START),
