@@ -54,6 +54,11 @@ pub enum Event {
     OnionBegin {
         relay: usize,
     },
+    OnionCell {
+        relay: usize,
+        command: u8,
+        data: Vec<u8>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -437,8 +442,14 @@ impl Network {
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }
-            Some(RelayCommand::EstablishRendezvous) => self.establish_rendezvous(link, at, &data),
-            Some(RelayCommand::Introduce1) => self.introduce(link, at, &data),
+            Some(RelayCommand::EstablishRendezvous) => {
+                self.log_onion(at, command, &data);
+                self.establish_rendezvous(link, at, &data);
+            }
+            Some(RelayCommand::Introduce1) => {
+                self.log_onion(at, command, &data);
+                self.introduce(link, at, &data);
+            }
             _ => {}
         }
     }
@@ -679,6 +690,15 @@ impl Network {
                 self.pending_back.push((hop, command, stream_id, data));
             }
         }
+    }
+
+    fn log_onion(&mut self, at: usize, command: u8, data: &[u8]) {
+        let relay = self.hop(at).relay;
+        self.events.push(Event::OnionCell {
+            relay,
+            command,
+            data: data.to_vec(),
+        });
     }
 
     fn establish_rendezvous(&mut self, link: &mut Link, at: usize, data: &[u8]) {
