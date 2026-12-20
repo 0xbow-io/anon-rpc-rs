@@ -25,6 +25,9 @@ rust-version = "1.94.1"
 license = "MIT"
 repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
+[workspace.metadata.kani.unstable]
+stubbing = true
+
 [patch.crates-io]
 arti-client = { path = "third_party/arti-client" }
 
