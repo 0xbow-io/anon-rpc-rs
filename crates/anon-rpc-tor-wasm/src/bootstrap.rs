@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use anon_rpc_tor::dir::{
-    self, Consensus, MD_DIGEST_LEN, ParseError, VerifiedAuthCert, VerifyError, authcerts,
+    Consensus, MD_DIGEST_LEN, ParseError, VerifiedAuthCert, VerifyError, authcerts,
     microdesc_digest, microdescs,
 };
 
@@ -16,7 +16,6 @@ pub const CERTS_NAME: &str = "bootstrap/authority-certs.txt";
 pub const MICRODESCS_NAME: &str = "bootstrap/microdescs.txt";
 
 const _: () = assert!(ARCHIVE_PACKED_LEN_MAX <= ARCHIVE_LEN_MAX as usize);
-const _: () = assert!(dir::CONSENSUS_LEN_MAX <= ARCHIVE_LEN_MAX as usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BootstrapError {

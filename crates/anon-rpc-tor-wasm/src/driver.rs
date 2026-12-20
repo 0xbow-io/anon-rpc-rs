@@ -304,7 +304,8 @@ impl Driver {
 
     fn pick_gateway(&mut self) -> u16 {
         let count = u64::try_from(self.gateways.len()).unwrap_or(1);
-        u16::try_from(self.drbg.below(count)).unwrap_or(0)
+        let index = self.drbg.below(count).ok().and_then(|index| u16::try_from(index).ok());
+        index.unwrap_or(0)
     }
 
     fn probe(&mut self) {

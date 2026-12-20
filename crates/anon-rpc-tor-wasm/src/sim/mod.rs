@@ -21,6 +21,16 @@ use crate::gateway::Gateway;
 
 pub use fixture::Fixture;
 
+trait Draw {
+    fn draw(&mut self, bound: u64) -> u64;
+}
+
+impl Draw for Drbg {
+    fn draw(&mut self, bound: u64) -> u64 {
+        self.below(bound).expect("a simulator draw stays within the DRBG's retries")
+    }
+}
+
 pub const EVENTS_MAX: u32 = 20_000;
 pub const GATEWAYS_SIM_MAX: u8 = 4;
 pub const CHUNK_LEN_MAX: usize = 1 << 17;
@@ -92,17 +102,17 @@ pub struct Plan {
 impl Plan {
     pub fn draw(seed: u64) -> Self {
         let mut drbg = drbg(seed, b'p');
-        let count = 1 + drbg.below(u64::from(GATEWAYS_SIM_MAX));
+        let count = 1 + drbg.draw(u64::from(GATEWAYS_SIM_MAX));
         let gateways = (0..count)
-            .map(|_| FAULTS[usize::try_from(drbg.below(FAULTS.len() as u64)).unwrap_or(0)])
+            .map(|_| FAULTS[usize::try_from(drbg.draw(FAULTS.len() as u64)).unwrap_or(0)])
             .collect();
         let cache = [Cache::Absent, Cache::Intact, Cache::Corrupt, Cache::ReadFails]
-            [usize::try_from(drbg.below(4)).unwrap_or(0)];
+            [usize::try_from(drbg.draw(4)).unwrap_or(0)];
         Self {
             gateways,
             cache,
-            store_fails: drbg.below(4) == 0,
-            stale: drbg.below(4) == 0,
+            store_fails: drbg.draw(4) == 0,
+            stale: drbg.draw(4) == 0,
         }
     }
 }
@@ -174,7 +184,7 @@ pub fn judge_plan(seed: u64, plan: &Plan, fixture: &Fixture) -> Result<Verdict, 
 impl<'f> World<'f> {
     fn new(seed: u64, plan: Plan, fixture: &'f Fixture) -> Self {
         let mut drbg = drbg(seed, b'w');
-        let offset_ms = drbg.below(3_600_000);
+        let offset_ms = drbg.draw(3_600_000);
         let base_s = if plan.stale {
             fixture.valid_until_s + 3_600
         } else {
@@ -227,7 +237,7 @@ impl<'f> World<'f> {
     }
 
     fn delay(&mut self) -> u64 {
-        self.drbg.below(DELAY_MS_MAX)
+        self.drbg.draw(DELAY_MS_MAX)
     }
 
     fn run(&mut self, driver: &mut Driver) -> Result<(), String> {
@@ -454,16 +464,16 @@ impl World<'_> {
         let mut sent = 0;
         let pace_ms = match fault {
             Fault::Slow => DELAY_MS_MAX * 4,
-            Fault::Laggard => self.drbg.below(LAGGARD_MS_MAX),
+            Fault::Laggard => self.drbg.draw(LAGGARD_MS_MAX),
             _ => DELAY_MS_MAX,
         };
         for _ in 0..response.len() {
             if sent >= cut {
                 break;
             }
-            let len = 1 + usize::try_from(self.drbg.below(CHUNK_LEN_MAX as u64)).unwrap_or(0);
+            let len = 1 + usize::try_from(self.drbg.draw(CHUNK_LEN_MAX as u64)).unwrap_or(0);
             let end = (sent + len).min(cut);
-            at_ms += self.drbg.below(pace_ms);
+            at_ms += self.drbg.draw(pace_ms);
             let bytes = response[sent..end].to_vec();
             self.schedule(at_ms, Event::Received { stream, bytes });
             sent = end;
