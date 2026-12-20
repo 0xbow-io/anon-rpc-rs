@@ -3,6 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use super::shared::Pending;
 use super::{Handle, TimerKey};
 use crate::seam::NetError;
 
@@ -41,7 +42,7 @@ impl Sleep {
             Err(error) => return Poll::Ready(Err(error)),
         }
         let shared = &self.handle.shared;
-        shared.signal.signal();
+        shared.queued(Pending::TIMERS);
         if shared.closed.is_set() {
             return Poll::Ready(Err(NetError::Shutdown));
         }

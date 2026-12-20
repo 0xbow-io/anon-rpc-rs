@@ -13,6 +13,46 @@
     )
 )]
 
+#[cfg(any(unix, windows, kani))]
+macro_rules! kernel_queue {
+    ($($item:item)*) => {$(
+        #[cfg(any(
+            target_vendor = "apple",
+            all(
+                any(target_os = "linux", target_os = "android"),
+                any(
+                    target_arch = "x86_64",
+                    target_arch = "aarch64",
+                    target_arch = "x86",
+                    target_arch = "arm",
+                    target_arch = "riscv64"
+                )
+            )
+        ))]
+        $item
+    )*};
+}
+
+#[cfg(any(unix, windows, kani))]
+macro_rules! no_kernel_queue {
+    ($($item:item)*) => {$(
+        #[cfg(not(any(
+            target_vendor = "apple",
+            all(
+                any(target_os = "linux", target_os = "android"),
+                any(
+                    target_arch = "x86_64",
+                    target_arch = "aarch64",
+                    target_arch = "x86",
+                    target_arch = "arm",
+                    target_arch = "riscv64"
+                )
+            )
+        )))]
+        $item
+    )*};
+}
+
 mod bounds;
 #[cfg(any(unix, windows, feature = "sim"))]
 mod key;
@@ -30,7 +70,7 @@ pub mod sim;
 #[cfg(any(unix, windows, kani))]
 #[expect(
     unsafe_code,
-    reason = "the crate's one crossing into the operating system: poll() and WSAPoll, each `unsafe` block under its SAFETY note"
+    reason = "the crate's one crossing into the operating system: poll(), WSAPoll, kqueue, epoll and the non-blocking connect, each `unsafe` block under its SAFETY note"
 )]
 mod sys;
 

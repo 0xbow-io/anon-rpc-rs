@@ -7,7 +7,7 @@ use std::task::{Context, Poll, Waker};
 
 use super::trace::Event;
 use super::{BACKLOG_MAX, Inner, PIPE_BYTES_MAX, State, sim_canary};
-use crate::bounds::SOCKETS_MAX;
+use crate::bounds::{CONNECT_TIMEOUT_MS, SOCKETS_MAX};
 use crate::seam::{Bound, ByteStream, Net, NetError};
 
 const CLIENT: u8 = 0;
@@ -129,6 +129,17 @@ pub(super) async fn connect(
     inner: Arc<Inner>,
     address: SocketAddr,
 ) -> Result<Box<dyn ByteStream>, NetError> {
+    let unanswered_ms = inner.state.with(State::unanswered_ms);
+    if let Some(deadline_ms) = unanswered_ms {
+        let net = super::SimNet {
+            inner: Arc::clone(&inner),
+        };
+        net.sleep_until_ms(deadline_ms).await?;
+        inner
+            .state
+            .with(|state| state.record(&Event::TimedOut { address }));
+        return Err(NetError::Timeout);
+    }
     let handshake_ms = inner.state.with(|state| {
         let delay_ms_max = state.faults.delay_ms_max;
         (delay_ms_max > 0).then(|| state.now_ms + state.rng.below(delay_ms_max + 1))
@@ -148,6 +159,19 @@ pub(super) async fn connect(
 }
 
 impl State {
+    fn unanswered_ms(&mut self) -> Option<u64> {
+        if !self.rng.roll(self.timeouts_per_mille) {
+            return None;
+        }
+        self.injected.timeouts += 1;
+        let timeout_ms = if sim_canary!(self, "connect-times-out-early") {
+            CONNECT_TIMEOUT_MS / 2
+        } else {
+            CONNECT_TIMEOUT_MS
+        };
+        Some(self.now_ms + timeout_ms)
+    }
+
     fn open(&mut self, address: SocketAddr) -> Result<u64, NetError> {
         let refuse = self.rng.roll(self.faults.connect_refused_per_mille)
             && !sim_canary!(self, "faults-ignore-their-setting");

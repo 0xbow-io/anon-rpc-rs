@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
 use super::Spawned;
+use super::readiness::WakeSignal;
 use super::shared::{Permit, ReadySet};
-use super::wake::WakeSignal;
 use crate::bounds::TASKS_MAX;
 use crate::seam::BoxFuture;
 

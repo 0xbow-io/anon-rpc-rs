@@ -1,12 +1,12 @@
 use core::ffi::{c_int, c_short};
 use std::io::ErrorKind;
 
+use super::Raw;
+
 #[cfg(target_os = "linux")]
 pub(crate) type Nfds = core::ffi::c_ulong;
 #[cfg(not(target_os = "linux"))]
 pub(crate) type Nfds = core::ffi::c_uint;
-
-pub(crate) type Raw = c_int;
 
 pub(crate) const POLLIN: c_short = 0x1;
 pub(crate) const POLLOUT: c_short = 0x4;
@@ -84,13 +84,4 @@ fn last_error() -> ErrorKind {
 #[cfg(kani)]
 fn last_error() -> ErrorKind {
     ErrorKind::Other
-}
-
-#[cfg(unix)]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "one signature for both systems: Windows refuses a socket handle wider than a pointer"
-)]
-pub(crate) fn raw(socket: &impl std::os::fd::AsRawFd) -> Option<Raw> {
-    Some(socket.as_raw_fd())
 }

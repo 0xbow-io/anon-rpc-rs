@@ -1,8 +1,8 @@
 use core::sync::atomic::{Ordering, fence};
 use std::io::{ErrorKind, Read, Write};
 
-use super::INTERRUPTS_MAX;
-use super::shared::Flag;
+use crate::runtime::INTERRUPTS_MAX;
+use crate::runtime::shared::Flag;
 use crate::seam::NetError;
 use crate::sys;
 
