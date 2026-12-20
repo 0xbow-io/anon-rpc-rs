@@ -58,3 +58,66 @@ pub fn peak_bytes_of<T>(run: impl FnOnce() -> T) -> (T, u64) {
     let value = run();
     (value, PEAK_BYTES.load(Ordering::Relaxed) - base)
 }
+
+#[cfg(kani)]
+#[expect(unsafe_code, reason = "the proofs call the allocator's unsafe methods")]
+mod proofs {
+    use super::{GlobalAlloc, LIVE_BYTES, Layout, Ordering, PEAK_BYTES, Peak};
+
+    const SIZE_MAX: usize = 16;
+
+    fn small_layout() -> Layout {
+        let (size, shift): (usize, u32) = (kani::any(), kani::any());
+        kani::assume((1..=SIZE_MAX).contains(&size) && shift <= 4);
+        Layout::from_size_align(size, 1 << shift).expect("a small layout is valid")
+    }
+
+    #[kani::proof]
+    fn an_allocation_holds_its_layout_and_peaks_at_its_size() {
+        let layout = small_layout();
+        let at: usize = kani::any();
+        kani::assume(at < layout.size());
+        let base = LIVE_BYTES.load(Ordering::Relaxed);
+        PEAK_BYTES.store(base, Ordering::Relaxed);
+        // SAFETY: the layout's size is nonzero.
+        let ptr = unsafe { Peak.alloc(layout) };
+        assert!(PEAK_BYTES.load(Ordering::Relaxed) - base == layout.size() as u64);
+        kani::assume(!ptr.is_null());
+        assert!(ptr.addr() % layout.align() == 0);
+        // SAFETY: `at` is below the size allocated at `ptr`.
+        let slot = unsafe { ptr.add(at) };
+        // SAFETY: `slot` lies inside the live allocation.
+        unsafe { slot.write(0xa5) };
+        // SAFETY: `slot` lies inside the live allocation and was just written.
+        assert!(unsafe { slot.read() } == 0xa5);
+        // SAFETY: `ptr` came from `alloc` with `layout`.
+        unsafe { Peak.dealloc(ptr, layout) };
+        assert!(LIVE_BYTES.load(Ordering::Relaxed) == base);
+    }
+
+    #[kani::proof]
+    fn a_zeroed_allocation_keeps_its_octets_through_a_realloc() {
+        let layout = small_layout();
+        let grown: usize = kani::any();
+        kani::assume(grown >= layout.size() && grown <= SIZE_MAX);
+        let at: usize = kani::any();
+        kani::assume(at < layout.size());
+        let base = LIVE_BYTES.load(Ordering::Relaxed);
+        // SAFETY: the layout's size is nonzero.
+        let ptr = unsafe { Peak.alloc_zeroed(layout) };
+        kani::assume(!ptr.is_null());
+        // SAFETY: `at` is below the size allocated at `ptr`, which is zeroed.
+        assert!(unsafe { ptr.add(at).read() } == 0);
+        // SAFETY: `ptr` came from `alloc_zeroed` with `layout`, and `grown` is nonzero and
+        // keeps the alignment's rounding in range.
+        let moved = unsafe { Peak.realloc(ptr, layout, grown) };
+        kani::assume(!moved.is_null());
+        assert!(LIVE_BYTES.load(Ordering::Relaxed) - base == grown as u64);
+        // SAFETY: `at` is below the old size, so realloc kept the octet.
+        assert!(unsafe { moved.add(at).read() } == 0);
+        let after = Layout::from_size_align(grown, layout.align()).expect("a small layout");
+        // SAFETY: `moved` came from `realloc` with the size `grown`.
+        unsafe { Peak.dealloc(moved, after) };
+        assert!(LIVE_BYTES.load(Ordering::Relaxed) == base);
+    }
+}
