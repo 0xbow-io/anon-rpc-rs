@@ -152,22 +152,14 @@ async fn etherscan(
     key: &str,
 ) -> Result<&'static str> {
     let url = format!("{base}?chainid={chain_id}");
-    let form = |pairs: &[(&str, &str)]| {
-        url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(pairs)
-            .finish()
-            .into_bytes()
-    };
     let artifact = artifact()?;
     let source = artifact.standard_json_input.to_string();
     let compiler = format!("v{}", artifact.solc_version);
     let arguments = alloy::hex::encode(arguments);
     let address = address.to_string();
-    let (_, body) = exchange(
-        Method::POST,
+    let body = etherscan_post(
         &url,
-        "application/x-www-form-urlencoded",
-        form(&[
+        &[
             ("apikey", key),
             ("module", "contract"),
             ("action", "verifysourcecode"),
@@ -177,7 +169,7 @@ async fn etherscan(
             ("contractname", &artifact.contract),
             ("compilerversion", &compiler),
             ("constructorArguements", &arguments),
-        ]),
+        ],
     )
     .await?;
     let result = body
@@ -190,19 +182,20 @@ async fn etherscan(
         }
         return Err(failed(format!("Etherscan: {}", message(&body))));
     }
-    let guid = result.to_owned();
+    etherscan_poll(&url, key, result).await
+}
+
+async fn etherscan_poll(url: &str, key: &str, guid: &str) -> Result<&'static str> {
     for _ in 0..POLLS {
         tokio::time::sleep(POLL_INTERVAL).await;
-        let (_, body) = exchange(
-            Method::POST,
-            &url,
-            "application/x-www-form-urlencoded",
-            form(&[
+        let body = etherscan_post(
+            url,
+            &[
                 ("apikey", key),
                 ("module", "contract"),
                 ("action", "checkverifystatus"),
-                ("guid", &guid),
-            ]),
+                ("guid", guid),
+            ],
         )
         .await?;
         let result = body
@@ -223,6 +216,15 @@ async fn etherscan(
     Err(failed(format!(
         "Etherscan verification {guid} did not complete"
     )))
+}
+
+async fn etherscan_post(url: &str, pairs: &[(&str, &str)]) -> Result<Value> {
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs)
+        .finish()
+        .into_bytes();
+    let (_, body) = exchange(Method::POST, url, "application/x-www-form-urlencoded", form).await?;
+    Ok(body)
 }
 
 fn message(body: &Value) -> String {

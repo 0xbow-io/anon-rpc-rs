@@ -1381,10 +1381,6 @@ comment	crates/anon-rpc/tests/log_echo.rs	c941bc5896c181ba
 comment	crates/anon-rpc/tests/log_echo.rs	cf30b22872ebf000
 comment	crates/anon-rpc/tests/log_echo.rs	e86106104246eefd
 comment	crates/anon-rpc/tests/log_echo.rs	eed40a17e7152d66
-fn-length	crates/anon-rpc-specifier/src/commands.rs	256b7d2138cddbec
-fn-length	crates/anon-rpc-specifier/src/commands.rs	c388143576a37ea5
-fn-length	crates/anon-rpc-specifier/src/github.rs	4f2a9e07d189f32b
-fn-length	crates/anon-rpc-specifier/src/verify.rs	ec9446f89ac4e478
 fn-length	crates/anon-rpc/src/fetch.rs	4e58301cdfcf878e
 fn-length	crates/anon-rpc/src/fetch.rs	9aa9718928d4085b
 fn-length	crates/anon-rpc/src/host/sandbox/bridge.rs	e5f140e064606e4d

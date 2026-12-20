@@ -198,18 +198,7 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
             address,
         } => check(ctx, bundle, resolver, address).await,
         Command::Read { address } => read(ctx, address).await,
-        Command::Deploy { worker, tx } => {
-            let sender = ctx.sender(&tx).await?;
-            let (_, hash) = read_bundle(&worker.bundle)?;
-            deploy(
-                &sender,
-                hash,
-                worker.resolver,
-                worker.skip_resolver_check,
-                &[],
-            )
-            .await
-        }
+        Command::Deploy { worker, tx } => deploy_worker(ctx, worker, tx).await,
         Command::SetWorker {
             address,
             worker,
@@ -264,6 +253,13 @@ pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
             publish(ctx, publish_args, tx).await
         }
     }
+}
+
+async fn deploy_worker(ctx: &Ctx, worker: Worker, tx: Tx) -> Result<Value> {
+    let sender = ctx.sender(&tx).await?;
+    let (_, hash) = read_bundle(&worker.bundle)?;
+    let skip = worker.skip_resolver_check;
+    deploy(&sender, hash, worker.resolver, skip, &[]).await
 }
 
 async fn check(
@@ -457,38 +453,13 @@ async fn publish(ctx: &Ctx, publish: Publish, tx: Tx) -> Result<Value> {
     let mut result = json!({});
     if let Some(github) = &publish.github {
         let upload = github::upload(&bytes, hash, &github.remote, &github.branch, tx.dry_run)?;
-        let url = upload
-            .get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::new(Kind::Git, "the upload reported no URL"))?
-            .to_owned();
-        if tx.dry_run && upload.get("alreadyPresent") != Some(&Value::Bool(true)) {
-            pending.push(url.clone());
-        }
-        if !resolvers.contains(&url) {
-            resolvers.push(url);
-        }
+        add_upload(&upload, tx.dry_run, &mut resolvers, &mut pending)?;
         insert(&mut result, "upload", upload);
     }
-    let with_upload = |error: Error, result: &Value| {
-        let mut partial = error.result.clone().unwrap_or_else(|| json!({}));
-        if let Some(upload) = result.get("upload") {
-            insert(&mut partial, "upload", upload.clone());
-        }
-        Error {
-            result: Some(partial),
-            ..error
-        }
-    };
-    let deployment = deploy(
-        &sender,
-        hash,
-        resolvers,
-        publish.skip_resolver_check,
-        &pending,
-    )
-    .await
-    .map_err(|error| with_upload(error, &result))?;
+    let skip = publish.skip_resolver_check;
+    let deployment = deploy(&sender, hash, resolvers, skip, &pending)
+        .await
+        .map_err(|error| with_upload(error, &result))?;
     if tx.dry_run {
         let mut deferred = deployment
             .get("deferred")
@@ -505,38 +476,76 @@ async fn publish(ctx: &Ctx, publish: Publish, tx: Tx) -> Result<Value> {
     }
     insert(&mut result, "deployment", deployment);
     if let Some((verifier, url)) = publish.verify {
-        let reported = |pointer: &str| {
-            result
-                .pointer(pointer)
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    Error::new(
-                        Kind::Transaction,
-                        format!("the deployment reported no {pointer}"),
-                    )
-                })
-        };
-        let address = reported("/deployment/address")?
-            .parse()
-            .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no address"))?;
-        let transaction = reported("/deployment/transaction")?
-            .parse()
-            .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no transaction"))?;
-        let verification = verify::verify(
-            &sender.chain,
-            address,
-            transaction,
-            verifier,
-            url.as_deref(),
-            key.as_deref(),
-        )
-        .await
-        .map_err(|error| Error {
-            kind: Kind::Verification,
-            result: Some(result.clone()),
-            ..error
-        })?;
+        let verification = verify_deployment(&sender, &result, verifier, url, key)
+            .await
+            .map_err(|error| Error {
+                kind: Kind::Verification,
+                result: Some(result.clone()),
+                ..error
+            })?;
         insert(&mut result, "verification", verification);
     }
     Ok(result)
+}
+
+fn add_upload(
+    upload: &Value,
+    dry_run: bool,
+    resolvers: &mut Vec<String>,
+    pending: &mut Vec<String>,
+) -> Result<()> {
+    let url = upload
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::new(Kind::Git, "the upload reported no URL"))?
+        .to_owned();
+    if dry_run && upload.get("alreadyPresent") != Some(&Value::Bool(true)) {
+        pending.push(url.clone());
+    }
+    if !resolvers.contains(&url) {
+        resolvers.push(url);
+    }
+    Ok(())
+}
+
+fn with_upload(error: Error, result: &Value) -> Error {
+    let mut partial = error.result.clone().unwrap_or_else(|| json!({}));
+    if let Some(upload) = result.get("upload") {
+        insert(&mut partial, "upload", upload.clone());
+    }
+    Error {
+        result: Some(partial),
+        ..error
+    }
+}
+
+async fn verify_deployment(
+    sender: &Sender,
+    result: &Value,
+    verifier: Verifier,
+    url: Option<String>,
+    key: Option<String>,
+) -> Result<Value> {
+    let reported = |name: &str| {
+        let missing = || {
+            Error::new(
+                Kind::Transaction,
+                format!("the deployment reported no {name}"),
+            )
+        };
+        result
+            .pointer(&format!("/deployment/{name}"))
+            .and_then(Value::as_str)
+            .ok_or_else(missing)
+            .map(str::to_owned)
+    };
+    let address = reported("address")?
+        .parse()
+        .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no address"))?;
+    let transaction = reported("transaction")?
+        .parse()
+        .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no transaction"))?;
+    let chain = &sender.chain;
+    let url = url.as_deref();
+    verify::verify(chain, address, transaction, verifier, url, key.as_deref()).await
 }

@@ -84,6 +84,29 @@ fn entries(tree: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+fn commit_blob(base: Option<&str>, hash_hex: &str, blob: &str) -> Result<String> {
+    let (dir, file) = hash_hex.split_at(2);
+    let inner = match base {
+        Some(base) if try_git(&["rev-parse", "--verify", &format!("{base}:{dir}")]).is_some() => {
+            entries(&format!("{base}:{dir}"))?
+        }
+        _ => Vec::new(),
+    };
+    let inner = mktree(inner, file, format!("100644 blob {blob}"))?;
+    let root = match base {
+        Some(base) => entries(base)?,
+        None => Vec::new(),
+    };
+    let root = mktree(root, dir, format!("040000 tree {inner}"))?;
+    let message = format!("keccak: add {hash_hex}");
+    let mut args = vec!["commit-tree", root.as_str()];
+    if let Some(base) = base {
+        args.extend(["-p", base]);
+    }
+    args.extend(["-m", message.as_str()]);
+    git(&args, None)
+}
+
 fn mktree(mut entries: Vec<(String, String)>, name: &str, meta: String) -> Result<String> {
     entries.retain(|(entry, _)| entry != name);
     entries.push((name.to_owned(), meta));
@@ -146,27 +169,7 @@ pub fn upload(
     let commit = if let (Some(base), true) = (&base, present) {
         base.clone()
     } else {
-        let inner = match &base {
-            Some(base)
-                if try_git(&["rev-parse", "--verify", &format!("{base}:{dir}")]).is_some() =>
-            {
-                entries(&format!("{base}:{dir}"))?
-            }
-            _ => Vec::new(),
-        };
-        let inner = mktree(inner, file, format!("100644 blob {blob}"))?;
-        let root = match &base {
-            Some(base) => entries(base)?,
-            None => Vec::new(),
-        };
-        let root = mktree(root, dir, format!("040000 tree {inner}"))?;
-        let message = format!("keccak: add {hash_hex}");
-        let mut args = vec!["commit-tree", root.as_str()];
-        if let Some(base) = &base {
-            args.extend(["-p", base.as_str()]);
-        }
-        args.extend(["-m", message.as_str()]);
-        git(&args, None)?
+        commit_blob(base.as_deref(), &hash_hex, &blob)?
     };
     git(
         &["update-ref", &format!("refs/heads/{branch}"), &commit],
