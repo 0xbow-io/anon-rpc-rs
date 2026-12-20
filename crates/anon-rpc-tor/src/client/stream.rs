@@ -24,14 +24,14 @@ pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
 
-struct PendingOpen {
-    request: RequestId,
-    isolation: IsolationKey,
-    target: Target,
-    attempts: u8,
-    worst: Option<Kind>,
+pub(crate) struct PendingOpen {
+    pub(crate) request: RequestId,
+    pub(crate) isolation: IsolationKey,
+    pub(crate) target: Target,
+    pub(crate) attempts: u8,
+    pub(crate) worst: Option<Kind>,
     circ: Option<CircId>,
-    deadline_ms: Option<u64>,
+    pub(crate) deadline_ms: Option<u64>,
     requested_ms: u64,
 }
 
@@ -112,7 +112,22 @@ impl Streams {
     }
 }
 
-fn is_onion(host: &str) -> bool {
+pub(crate) fn guard_pick_kind(error: PickError) -> Kind {
+    match error {
+        PickError::AllGuardsDown { .. } | PickError::TooManyPending => Kind::TransientFailure,
+        PickError::NeedFallback => Kind::NoPath,
+        PickError::RetriesExhausted => Kind::Internal,
+    }
+}
+
+pub(crate) fn path_kind(error: PathError) -> Kind {
+    match error {
+        PathError::RetriesExhausted => Kind::Internal,
+        _ => Kind::NoPath,
+    }
+}
+
+pub(crate) fn is_onion(host: &str) -> bool {
     host.rsplit_once('.')
         .is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("onion"))
 }
@@ -138,13 +153,6 @@ impl<T: Transport> Client<T> {
     pub(crate) fn open(&mut self, request: RequestId, isolation: IsolationKey, target: &Target) {
         if target.host.is_empty() || target.host.len() > HOST_LEN_MAX || target.port == 0 {
             return self.fail(Some(request), Kind::InvalidStreamTarget, "bad target");
-        }
-        if is_onion(&target.host) {
-            return self.fail(
-                Some(request),
-                Kind::OnionServiceConnectionFailed,
-                "onion services are not reachable yet",
-            );
         }
         if self.streams.pending.len() >= PENDING_MAX {
             return self.fail(Some(request), Kind::TransientFailure, "too many pending");
@@ -187,7 +195,30 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    pub(crate) fn hold_pending(&mut self, pending: PendingOpen) {
+        assert!(self.streams.pending.len() < PENDING_MAX);
+        self.streams.pending.push_back(pending);
+    }
+
+    pub(crate) fn onion_pending_failed(
+        &mut self,
+        identity: &[u8; 32],
+        isolation: IsolationKey,
+        kind: Kind,
+    ) {
+        for pending in &mut self.streams.pending {
+            let same = crate::onion::address::OnionAddress::from_host(&pending.target.host)
+                .is_ok_and(|address| address.identity == *identity);
+            if same && pending.isolation == isolation {
+                pending.worst = Some(worse(pending.worst, kind));
+            }
+        }
+    }
+
     fn serve_one(&mut self, mut pending: PendingOpen) {
+        if is_onion(&pending.target.host) {
+            return self.onion_serve(pending);
+        }
         let now_ms = self.now.mono_ms;
         let deadline_ms = *pending
             .deadline_ms
@@ -241,22 +272,11 @@ impl<T: Transport> Client<T> {
                 };
                 let pick = guards
                     .select_guard(rng, Some(dir), &usage, None, now)
-                    .map_err(|error| match error {
-                        PickError::AllGuardsDown { .. } | PickError::TooManyPending => {
-                            Kind::TransientFailure
-                        }
-                        PickError::NeedFallback => Kind::NoPath,
-                        PickError::RetriesExhausted => Kind::Internal,
-                    })?;
+                    .map_err(guard_pick_kind)?;
                 let guard = dir.by_ids(&pick.ids).ok_or(Kind::NoPath)?;
                 let ports = [TargetPort { ipv6: false, port }];
                 let path =
-                    exit_path(rng, dir, guard, ExitRequest::Ports(&ports)).map_err(|error| {
-                        match error {
-                            PathError::RetriesExhausted => Kind::Internal,
-                            _ => Kind::NoPath,
-                        }
-                    })?;
+                    exit_path(rng, dir, guard, ExitRequest::Ports(&ports)).map_err(path_kind)?;
                 Ok::<_, Kind>((path, pick.request))
             })
             .map_err(|_| Kind::TorDirectoryError)??;
@@ -288,7 +308,7 @@ impl<T: Transport> Client<T> {
         })
     }
 
-    fn begin(&mut self, pending: PendingOpen, circ: CircId) {
+    pub(crate) fn begin(&mut self, pending: PendingOpen, circ: CircId) {
         let Some(hop) = self.circs.get(circ).map(super::circ::Circ::last_hop) else {
             return self.streams.pending.push_back(pending);
         };
@@ -306,11 +326,12 @@ impl<T: Transport> Client<T> {
                 "no stream id",
             );
         };
-        let begin = relay::begin(
-            pending.target.host.as_bytes(),
-            pending.target.port,
-            BEGIN_FLAGS,
-        );
+        let host = if is_onion(&pending.target.host) {
+            &[][..]
+        } else {
+            pending.target.host.as_bytes()
+        };
+        let begin = relay::begin(host, pending.target.port, BEGIN_FLAGS);
         if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Begin, stream_id, &begin) {
             return self.close_circuit(circ, kind);
         }

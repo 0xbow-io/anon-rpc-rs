@@ -28,6 +28,9 @@ pub(crate) struct CircId(pub(crate) u32);
 pub(crate) enum Purpose {
     Dir,
     Exit,
+    HsDir,
+    Intro,
+    Rend,
 }
 
 const HOP_EVENTS: [&str; HOPS_MAX] = ["hop-1", "hop-2", "hop-3", "hop-4"];
@@ -93,6 +96,8 @@ pub(crate) struct Circ {
     pub(crate) exit_ports: Vec<PortRange>,
     pub(crate) dirty_since_ms: Option<u64>,
     pub(crate) streams: u32,
+    pub(crate) joined: bool,
+    pub(crate) onion: Option<[u8; 32]>,
 }
 
 impl Circ {
@@ -110,7 +115,24 @@ impl Circ {
 
     pub(crate) fn last_hop(&self) -> usize {
         assert!(!self.hops.is_empty());
-        self.hops.len() - 1
+        self.hops.len() - 1 + usize::from(self.joined)
+    }
+
+    pub(crate) fn serves_onion(
+        &self,
+        identity: &[u8; 32],
+        isolation: IsolationKey,
+        now_ms: u64,
+    ) -> bool {
+        let fresh = self
+            .dirty_since_ms
+            .is_none_or(|since_ms| now_ms.saturating_sub(since_ms) < DIRTY_MS_MAX);
+        self.purpose == Purpose::Rend
+            && self.joined
+            && self.onion.as_ref() == Some(identity)
+            && self.isolation.is_none_or(|key| key == isolation)
+            && fresh
+            && self.streams < STREAMS_PER_CIRCUIT_MAX
     }
 
     pub(crate) fn allows_port(&self, port: u16) -> bool {
@@ -263,6 +285,8 @@ impl<T: Transport> Client<T> {
             exit_ports: launch.exit_ports,
             dirty_since_ms: None,
             streams: 0,
+            joined: false,
+            onion: None,
         };
         let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
         self.span(Component::Circuit, "launch", "");
@@ -411,6 +435,7 @@ impl<T: Transport> Client<T> {
             self.store_cbt();
         }
         self.serve_fetches();
+        self.onion_circuit_built(id);
         self.serve_pending();
     }
 
@@ -422,6 +447,24 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn close_circuit(&mut self, id: CircId, kind: Kind) {
         self.drop_circuit(id, kind, true);
+    }
+
+    pub(crate) fn retire_circuit(&mut self, id: CircId) {
+        let Some(circ) = self.circs.remove(id) else {
+            return;
+        };
+        self.span(Component::Circuit, "retired", "");
+        let out = circ.wire().and_then(|wire| {
+            let (mux, out) = self
+                .chans
+                .get_mut(circ.conn)
+                .and_then(super::chan::Chan::conn)
+                .and_then(crate::conn::Conn::split)?;
+            Some((mux, out, wire))
+        });
+        if let Some((mux, out, wire)) = out {
+            mux.close(wire, out);
+        }
     }
 
     pub(crate) fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
@@ -537,6 +580,9 @@ impl<T: Transport> Client<T> {
         let command = RelayCommand::from_u8(command);
         if stream_id != 0 {
             return self.on_stream_relay(id, hop, command, stream_id, data);
+        }
+        if self.onion_relay(id, command, data) {
+            return;
         }
         match command {
             Some(RelayCommand::Sendme) => self.on_circuit_sendme(id, data),

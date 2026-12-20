@@ -587,6 +587,9 @@ impl<T: Transport> Client<T> {
         source: Source,
         result: Result<Vec<u8>, FetchError>,
     ) {
+        if let Doc::OnionDescriptor(..) = doc {
+            return self.descriptor_fetched(&doc, result);
+        }
         if matches!(self.boot.phase, Phase::Blocked(_)) {
             return;
         }
@@ -602,6 +605,7 @@ impl<T: Transport> Client<T> {
             Doc::Consensus => self.on_consensus(text, source),
             Doc::Certs(_) => self.on_certs(&text, source),
             Doc::Microdescs(digests) => self.on_microdescs(&text, &digests, source),
+            Doc::OnionDescriptor(..) => {}
         }
     }
 

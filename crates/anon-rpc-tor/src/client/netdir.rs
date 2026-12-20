@@ -5,6 +5,7 @@ use core::net::{IpAddr, SocketAddr};
 
 use crate::dir::{self, Consensus, MD_DIGEST_LEN, Microdesc, ProtoKind, RouterStatus, Weight};
 use crate::handshake::{Ntor3Key, NtorKey};
+use crate::onion::hsdir::SharedRandom as HsDirSrv;
 use crate::path::relay::{Bandwidth, FamilyId, Flags, PortPolicy, PortRange, Relay, RelayIds};
 use crate::path::select::{Directory, DirectoryError};
 use crate::relay::LinkSpecifier;
@@ -66,8 +67,8 @@ pub(crate) struct NetDir {
     pub(crate) valid_after_s: u64,
     pub(crate) fresh_until_s: u64,
     pub(crate) valid_until_s: u64,
-    pub(crate) shared_random_current: Option<[u8; 32]>,
-    pub(crate) shared_random_previous: Option<[u8; 32]>,
+    pub(crate) shared_random_current: Option<HsDirSrv>,
+    pub(crate) shared_random_previous: Option<HsDirSrv>,
 }
 
 fn flags_of(router: &RouterStatus<'_>) -> Flags {
@@ -141,8 +142,11 @@ pub(crate) fn md_of(md: &Microdesc<'_>) -> NetMd {
     }
 }
 
-fn shared_random(value: Option<&dir::SharedRandom>) -> Option<[u8; 32]> {
-    value.map(|shared| shared.value)
+fn shared_random(value: Option<&dir::SharedRandom>) -> Option<HsDirSrv> {
+    value.map(|shared| HsDirSrv {
+        value: shared.value,
+        timestamp_s: shared.timestamp_s.and_then(|at_s| u64::try_from(at_s).ok()),
+    })
 }
 
 fn seconds(value: i64) -> u64 {
@@ -230,6 +234,13 @@ impl NetDir {
         })
     }
 
+    pub(crate) fn by_ed(&self, ed25519_id: &[u8; 32]) -> Option<usize> {
+        (0..self.relays.len()).find(|&index| {
+            self.md(index)
+                .is_some_and(|md| md.ed25519_id == *ed25519_id)
+        })
+    }
+
     pub(crate) fn hop(&self, index: usize, ntor3_message: Option<&[u8]>) -> Option<HopSpec> {
         let relay = self.relays.get(index)?;
         let md = self.md(index)?;
@@ -252,6 +263,7 @@ impl NetDir {
             kind: key,
             message: ntor3_message.map(<[u8]>::to_vec).unwrap_or_default(),
             flow_control: supports(relay.flowctrl_mask, FLOWCTRL_CC),
+            verbatim: Vec::new(),
         })
     }
 
@@ -344,10 +356,14 @@ pub(crate) struct HopSpec {
     pub(crate) kind: HopKind,
     pub(crate) message: Vec<u8>,
     pub(crate) flow_control: bool,
+    pub(crate) verbatim: Vec<LinkSpecifier>,
 }
 
 impl HopSpec {
     pub(crate) fn specifiers(&self) -> Vec<LinkSpecifier> {
+        if !self.verbatim.is_empty() {
+            return self.verbatim.clone();
+        }
         let mut out = Vec::new();
         match self.address {
             SocketAddr::V4(v4) => out.push(LinkSpecifier::Ipv4(v4.ip().octets(), v4.port())),
