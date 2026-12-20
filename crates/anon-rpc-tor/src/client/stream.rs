@@ -19,6 +19,7 @@ pub(crate) const STREAMS_MAX: usize = 1_024;
 pub(crate) const PENDING_MAX: usize = 256;
 pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 4;
 pub(crate) const OPEN_TIMEOUT_MS: u64 = 60_000;
+pub(crate) const GUARD_WAIT_MS: u64 = 1_000;
 pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
 pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
@@ -33,6 +34,7 @@ pub(crate) struct PendingOpen {
     circ: Option<CircId>,
     pub(crate) deadline_ms: Option<u64>,
     pub(crate) requested_ms: u64,
+    wake_ms: Option<u64>,
 }
 
 pub(crate) struct Connecting {
@@ -130,7 +132,11 @@ impl Streams {
     }
 
     pub(crate) fn next_deadline_ms(&self) -> Option<u64> {
-        let pending = self.pending.iter().filter_map(|open| open.deadline_ms);
+        let pending = self
+            .pending
+            .iter()
+            .flat_map(|open| [open.deadline_ms, open.wake_ms])
+            .flatten();
         let retries = self.map.values().filter_map(|stream| match &stream.phase {
             StreamPhase::Open(open) => open.retry_at_ms,
             StreamPhase::Connecting(connecting) => connecting.pending.deadline_ms,
@@ -209,6 +215,7 @@ impl<T: Transport> Client<T> {
             circ: None,
             deadline_ms: None,
             requested_ms: self.now.mono_ms,
+            wake_ms: None,
         });
         assert!(self.streams.pending.len() <= PENDING_MAX);
         self.bootstrap();
@@ -270,6 +277,7 @@ impl<T: Transport> Client<T> {
             let kind = pending.worst.unwrap_or(Kind::TorNetworkTimeout);
             return self.fail(Some(pending.request), kind, "open timed out");
         }
+        pending.wake_ms = None;
         let ready = self.circs.iter().find(|(_, circ)| {
             circ.is_built() && circ.takes(pending.isolation, pending.target.port, now_ms)
         });
@@ -292,6 +300,10 @@ impl<T: Transport> Client<T> {
                 Err(Kind::NoPath)
                     if self.boot.md.remaining()
                         && !sim_canary!("client-no-path-while-fetching-fails") => {}
+                Err(Kind::TransientFailure) if !sim_canary!("client-guards-down-fails-open") => {
+                    pending.worst = Some(worse(pending.worst, Kind::TransientFailure));
+                    pending.wake_ms = Some(now_ms.saturating_add(GUARD_WAIT_MS));
+                }
                 Err(kind) => {
                     return self.fail(Some(pending.request), kind, "cannot build a circuit");
                 }

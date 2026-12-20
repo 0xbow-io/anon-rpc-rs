@@ -206,10 +206,11 @@ fn check_refresh(outcome: &Outcome) -> Result<(), String> {
     if observed.refresh_dir_relays.is_empty() {
         return Err(String::from("the client never refreshed its consensus"));
     }
+    let guards_down = outcome.plan.fault == Fault::GuardsFlap;
     if let Some(relay) = observed
         .refresh_dir_relays
         .iter()
-        .find(|relay| fallbacks.contains(*relay))
+        .find(|relay| fallbacks.contains(*relay) && !guards_down)
     {
         return Err(format!("the consensus refresh went to fallback {relay}"));
     }

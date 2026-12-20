@@ -16,7 +16,7 @@ const LARGE_SEEDS: &[u64] = &[0, 1];
 
 const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 
-const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2];
+const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))

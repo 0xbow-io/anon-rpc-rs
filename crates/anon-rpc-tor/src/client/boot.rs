@@ -671,7 +671,8 @@ impl<T: Transport> Client<T> {
 
     fn fetch_retry(&mut self, doc: Doc, source: Source, kind: Kind) {
         self.span(Component::Boot, "retry", kind.name());
-        let unreached_guard = kind == Kind::TorAccessFailed && source.guard.is_some();
+        let unreached_guard = kind == Kind::TorAccessFailed
+            && (source.guard.is_some() || !sim_canary!("client-unreached-fallback-spends-attempt"));
         let refund = unreached_guard && !sim_canary!("client-unreached-guard-spends-attempt");
         if refund && self.boot.refunds < DIR_REFUNDS_MAX {
             self.boot.refunds += 1;

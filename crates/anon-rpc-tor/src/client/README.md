@@ -74,9 +74,13 @@ while let Some(output) = client.poll_output() {
 - A fallback that fails is not asked again during that bootstrap, and
   at most eight requests are made before bootstrap fails with
   `TorDirectoryError`. Each answered microdescriptor batch starts the
-  count again. A directory guard the client couldn't reach doesn't use
-  up a request, because the guard manager marks it down and picks the
-  next one; up to 32 such guards are forgiven in a bootstrap.
+  count again. A directory cache the client couldn't reach, guard or
+  fallback, doesn't use up a request, because the client marks it down
+  and picks another; up to 32 such caches are forgiven in a bootstrap.
+- When every guard is down, an open waits and asks the guard manager
+  again each second until a guard comes back or the open's 60 seconds
+  run out, as Arti's circuit manager does. It no longer fails at once
+  with `TransientFailure`.
 - Once bootstrap has every microdescriptor it will get, guard state and
   build-time state are written on a timer, as Arti does: a change
   schedules a write 60 seconds later, and the changes made before it

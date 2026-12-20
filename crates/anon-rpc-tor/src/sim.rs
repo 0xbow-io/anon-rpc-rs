@@ -128,6 +128,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client writes guard and timeout state on every change instead of on a timer.",
     },
     Canary {
+        name: "client-unreached-fallback-spends-attempt",
+        sentence: "A fallback directory that can't be reached uses up a directory attempt, where an unreached guard does not.",
+    },
+    Canary {
+        name: "client-guards-down-fails-open",
+        sentence: "An open fails at once when every guard is down, where Arti waits for a guard to come back until the open times out.",
+    },
+    Canary {
         name: "client-unreached-guard-spends-attempt",
         sentence: "The client counts a directory guard it couldn't reach against the directory attempt budget.",
     },
