@@ -72,6 +72,7 @@ impl Events {
             wake: token == WAKE_TOKEN,
             read: events & READ_DONE != 0,
             write: events & WRITE_DONE != 0,
+            ended: events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR) != 0,
         })
     }
 }

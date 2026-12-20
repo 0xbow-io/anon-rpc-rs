@@ -54,7 +54,7 @@ impl Flag {
 
 kernel_queue! {
 mod queue {
-    use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
     pub(crate) struct Sequence(AtomicUsize);
 
@@ -72,16 +72,24 @@ mod queue {
         }
     }
 
-    pub(crate) struct Edges([AtomicU32; 2]);
+    pub(crate) struct Edges([AtomicU32; 2], AtomicBool);
 
     impl Edges {
         pub(crate) fn new() -> Self {
-            Self([AtomicU32::new(0), AtomicU32::new(0)])
+            Self([AtomicU32::new(0), AtomicU32::new(0)], AtomicBool::new(false))
         }
 
         fn get(&self, write: bool) -> &AtomicU32 {
             let [read_edges, write_edges] = &self.0;
             if write { write_edges } else { read_edges }
+        }
+
+        pub(crate) fn end(&self) {
+            self.1.store(true, Ordering::Release);
+        }
+
+        pub(crate) fn ended(&self) -> bool {
+            self.1.load(Ordering::Acquire)
         }
 
         pub(crate) fn seen(&self, write: bool) -> u32 {

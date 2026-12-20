@@ -3,11 +3,16 @@ kernel_queue! {
     pub(crate) use socket::open_stream;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "each flag is one bit of one kernel event that dispatch reads once"
+    )]
     pub(crate) struct Readiness {
         pub(crate) token: usize,
         pub(crate) wake: bool,
         pub(crate) read: bool,
         pub(crate) write: bool,
+        pub(crate) ended: bool,
     }
 
     fn last_error() -> std::io::ErrorKind {

@@ -162,6 +162,28 @@ fn a_peer_writes_first_and_closes() {
 }
 
 #[test]
+fn a_short_read_before_a_queued_close_still_reads_the_close() {
+    let net = runtime("short-then-close");
+    let (address, peers) = holding_server();
+    let mut stream = block_on(net.connect(address)).expect("connects");
+    let mut peer = peers.recv().expect("the peer accepts");
+    peer.write_all(b"abc").expect("the peer writes");
+    drop(peer);
+    thread::sleep(Duration::from_millis(50));
+    let (done, finished) = std_channel();
+    thread::spawn(move || {
+        let mut room = [0_u8; 64];
+        let first = block_on(poll_fn(|context| stream.poll_read(context, &mut room)));
+        let second = block_on(poll_fn(|context| stream.poll_read(context, &mut room)));
+        done.send((first, second)).ok();
+    });
+    let reads = finished
+        .recv_timeout(Duration::from_secs(WATCHDOG_S))
+        .expect("the close arrives after the short read");
+    assert_eq!(reads, (Ok(3), Ok(0)));
+}
+
+#[test]
 fn tasks_on_the_loop_echo_and_report_back() {
     let net = runtime("loop-tasks");
     let address = echo_server();

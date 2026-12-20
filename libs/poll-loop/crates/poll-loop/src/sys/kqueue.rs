@@ -11,6 +11,7 @@ const EV_ADD: u16 = 0x1;
 const EV_ONESHOT: u16 = 0x10;
 const EV_CLEAR: u16 = 0x20;
 const EV_ERROR: u16 = 0x4000;
+const EV_EOF: u16 = 0x8000;
 const NOTE_TRIGGER: u32 = 0x0100_0000;
 const F_SETFD: c_int = 2;
 const FD_CLOEXEC: c_int = 1;
@@ -102,6 +103,7 @@ impl Events {
             wake: event.filter == EVFILT_USER,
             read: event.filter == EVFILT_READ || failed,
             write: event.filter == EVFILT_WRITE || failed,
+            ended: event.flags & (EV_EOF | EV_ERROR) != 0,
         })
     }
 }

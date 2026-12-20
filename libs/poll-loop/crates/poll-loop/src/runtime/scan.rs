@@ -106,6 +106,10 @@ pub(crate) fn unchanged(_blocked: Option<Seen>, _seen: Seen) -> bool {
     false
 }
 
+pub(crate) fn drained_by_short_read(_socket: &Socket) -> bool {
+    false
+}
+
 pub(crate) fn seen(_socket: &Socket, _direction: Direction) -> Seen {
     0
 }

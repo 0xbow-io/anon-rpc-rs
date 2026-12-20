@@ -189,6 +189,10 @@ pub(crate) fn unchanged(blocked: Option<Seen>, seen: Seen) -> bool {
     blocked == Some(seen)
 }
 
+pub(crate) fn drained_by_short_read(socket: &Socket) -> bool {
+    !socket.token.edges.ended()
+}
+
 pub(crate) fn seen(socket: &Socket, direction: Direction) -> Seen {
     socket.token.edges.seen(is_write(direction))
 }
@@ -316,6 +320,9 @@ impl Waiter {
             return;
         };
         let woken = &mut self.woken;
+        if ready.ended {
+            socket.token.edges.end();
+        }
         socket.watch.with(|watch| {
             if ready.read {
                 socket.token.edges.bump(false);

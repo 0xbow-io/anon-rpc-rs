@@ -54,6 +54,7 @@ impl TcpByteStream {
         &mut self,
         context: &mut Context<'_>,
         direction: Direction,
+        wanted: usize,
         mut call: impl FnMut(&TcpStream) -> std::io::Result<usize>,
     ) -> Poll<Result<usize, NetError>> {
         if self.handle.shared.closed.is_set() {
@@ -75,7 +76,11 @@ impl TcpByteStream {
             let seen = readiness::seen(&self.socket, direction);
             match call(&self.socket.stream) {
                 Ok(done) => {
-                    *blocked = None;
+                    let drained = matches!(direction, Direction::Read)
+                        && done > 0
+                        && done < wanted
+                        && readiness::drained_by_short_read(&self.socket);
+                    *blocked = drained.then_some(seen);
                     return Poll::Ready(Ok(done));
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -101,7 +106,10 @@ impl ByteStream for TcpByteStream {
         context: &mut Context<'_>,
         buf: &mut [u8],
     ) -> Poll<Result<usize, NetError>> {
-        self.attempt(context, Direction::Read, |mut stream| stream.read(buf))
+        let wanted = buf.len();
+        self.attempt(context, Direction::Read, wanted, |mut stream| {
+            stream.read(buf)
+        })
     }
 
     fn poll_write(
@@ -109,7 +117,10 @@ impl ByteStream for TcpByteStream {
         context: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<Result<usize, NetError>> {
-        self.attempt(context, Direction::Write, |mut stream| stream.write(buf))
+        let wanted = buf.len();
+        self.attempt(context, Direction::Write, wanted, |mut stream| {
+            stream.write(buf)
+        })
     }
 
     fn poll_close(&mut self, _context: &mut Context<'_>) -> Poll<Result<(), NetError>> {
