@@ -43,6 +43,10 @@ pub const CANARIES: &[Canary] = &[
         name: "http-unbounded-interims",
         sentence: "Interim responses are read past their bound.",
     },
+    Canary {
+        name: "http-reuse-unended",
+        sentence: "A connection whose response did not end by its framing carries the next request.",
+    },
 ];
 
 const CLIENT_PREFIX: &str = "client-";

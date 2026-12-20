@@ -48,6 +48,7 @@ pub mod kind;
 pub mod link;
 pub mod mux;
 pub mod onion;
+pub mod order;
 pub mod path;
 pub mod relay;
 pub mod rng;

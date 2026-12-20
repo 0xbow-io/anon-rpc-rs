@@ -17,7 +17,7 @@ use tls_client::roots::Roots;
 use crate::bootstrap::Directory;
 use crate::driver::{Action, CallId, Event, Level, MS_PER_S, StorageError, StreamId};
 use crate::head::{self, HEAD_LEN_MAX, Parsed};
-use crate::http::{Exchange, FetchError, Request, Scheme, Step};
+use crate::http::{Exchange, FetchError, Request, Scheme, Step, Wire};
 use crate::provider::Provider;
 use crate::roots;
 
@@ -27,6 +27,8 @@ pub const ISOLATION_KEYS_MAX: usize = 4_096;
 pub const STREAMS_PER_CLIENT_MAX: StreamId = 1 << 24;
 pub const GUARDS_KEY: &str = "tor/guards";
 pub const CBT_KEY: &str = "tor/circuit-timeouts";
+pub const IDLE_MAX: usize = 16;
+pub const IDLE_AGE_MS: u64 = 15_000;
 const ANSWER_ROUNDS_MAX: usize = 65_536;
 const STATUS_OK: u16 = 200;
 
@@ -56,9 +58,36 @@ enum Reply {
     ConnectFailed(ConnId),
     Write(TorStreamId, Vec<u8>),
     Release(TorStreamId),
+    Start(CallId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Origin {
+    isolation: u64,
+    scheme: Scheme,
+    host: String,
+    port: u16,
+}
+
+impl Origin {
+    fn of(request: &Request, isolation: IsolationKey) -> Self {
+        Self {
+            isolation: isolation.0,
+            scheme: request.scheme,
+            host: request.host.clone(),
+            port: request.port,
+        }
+    }
+}
+
+struct Idle {
+    origin: Origin,
+    wire: Wire,
+    since_ms: u64,
 }
 
 struct Call {
+    origin: Origin,
     exchange: Exchange,
     stream: Option<TorStreamId>,
     started_ms: u64,
@@ -79,6 +108,7 @@ pub(crate) struct Tor {
     streams: BTreeMap<ConnId, StreamId>,
     calls: BTreeMap<CallId, Call>,
     call_streams: BTreeMap<TorStreamId, CallId>,
+    idle: BTreeMap<TorStreamId, Idle>,
     isolation_keys: BTreeMap<String, u64>,
     next_stream: StreamId,
     stream_end: StreamId,
@@ -184,6 +214,7 @@ impl Tor {
             streams: BTreeMap::new(),
             calls: BTreeMap::new(),
             call_streams: BTreeMap::new(),
+            idle: BTreeMap::new(),
             isolation_keys: BTreeMap::new(),
             next_stream,
             stream_end: next_stream.saturating_add(STREAMS_PER_CLIENT_MAX),
@@ -211,6 +242,7 @@ impl Tor {
         }
         self.tunnels.clear();
         self.streams.clear();
+        self.idle.clear();
         let calls = core::mem::take(&mut self.calls);
         for call in calls.into_keys() {
             out.push(Action::CallFailed {
@@ -229,7 +261,7 @@ impl Tor {
         }
         match event {
             Event::Tick if self.ready && self.roots.is_none() => self.load_roots(out),
-            Event::Tick => {}
+            Event::Tick => self.expire_idle(),
             Event::Opened { stream } => self.on_opened(stream, out),
             Event::OpenFailed { stream } | Event::Ended { stream } | Event::Reset { stream } => {
                 self.on_lost(stream, out);
@@ -348,6 +380,13 @@ impl Tor {
                 out,
             ),
             Reply::Release(stream) => self.feed(Input::Release { stream }, out),
+            Reply::Start(call) => {
+                let mut steps = Vec::new();
+                if let Some(entry) = self.calls.get_mut(&call) {
+                    entry.exchange.start(&mut steps);
+                }
+                self.apply(call, steps, out);
+            }
         }
     }
 
@@ -538,17 +577,28 @@ impl Tor {
         if request.scheme == Scheme::Https && self.roots.is_none() {
             self.load_roots(out);
         }
+        let Some(isolation) = self.isolation_key(isolation) else {
+            return call_failed(call, FetchError::Busy, out);
+        };
+        let origin = Origin::of(request, isolation);
+        if let Some((stream, wire)) = self.take_idle(&origin) {
+            return match Exchange::resume(wire, request) {
+                Ok(exchange) => self.resume(call, origin, stream, exchange),
+                Err(error) => {
+                    self.replies.push_back(Reply::Release(stream));
+                    call_failed(call, error, out);
+                }
+            };
+        }
         let wall_s = self.ticked_ms / MS_PER_S;
         let exchange = match Exchange::new(request, self.provider, self.roots.as_ref(), wall_s) {
             Ok(exchange) => exchange,
             Err(error) => return call_failed(call, error, out),
         };
-        let Some(isolation) = self.isolation_key(isolation) else {
-            return call_failed(call, FetchError::Busy, out);
-        };
         self.calls.insert(
             call,
             Call {
+                origin,
                 exchange,
                 stream: None,
                 started_ms: self.ticked_ms,
@@ -571,6 +621,56 @@ impl Tor {
             },
             out,
         );
+    }
+
+    fn resume(&mut self, call: CallId, origin: Origin, stream: TorStreamId, exchange: Exchange) {
+        let now_ms = self.ticked_ms;
+        self.call_streams.insert(stream, call);
+        self.calls.insert(
+            call,
+            Call {
+                origin,
+                exchange,
+                stream: Some(stream),
+                started_ms: now_ms,
+                opened_ms: Some(now_ms),
+                secured_ms: None,
+                head_ms: None,
+                body_bytes: 0,
+            },
+        );
+        self.replies.push_back(Reply::Start(call));
+    }
+
+    fn take_idle(&mut self, origin: &Origin) -> Option<(TorStreamId, Wire)> {
+        let now_ms = self.ticked_ms;
+        let stream = self
+            .idle
+            .iter()
+            .find(|(_, idle)| {
+                idle.origin == *origin && now_ms.saturating_sub(idle.since_ms) < IDLE_AGE_MS
+            })
+            .map(|(stream, _)| *stream)?;
+        self.idle.remove(&stream).map(|idle| (stream, idle.wire))
+    }
+
+    fn expire_idle(&mut self) {
+        let now_ms = self.ticked_ms;
+        let stale: Vec<TorStreamId> = self
+            .idle
+            .iter()
+            .filter(|(_, idle)| now_ms.saturating_sub(idle.since_ms) >= IDLE_AGE_MS)
+            .map(|(stream, _)| *stream)
+            .collect();
+        for stream in stale {
+            self.drop_idle(stream);
+        }
+    }
+
+    fn drop_idle(&mut self, stream: TorStreamId) {
+        if self.idle.remove(&stream).is_some() {
+            self.replies.push_back(Reply::Release(stream));
+        }
     }
 
     fn load_roots(&mut self, out: &mut Vec<Action>) {
@@ -631,7 +731,7 @@ impl Tor {
             }
             Output::Data { stream, bytes } => {
                 let Some(&call) = self.call_streams.get(&stream) else {
-                    return;
+                    return self.drop_idle(stream);
                 };
                 if let Some(entry) = self.calls.get_mut(&call) {
                     entry.exchange.receive(&bytes, &mut steps);
@@ -640,7 +740,7 @@ impl Tor {
             }
             Output::Ended { stream, kind } => {
                 let Some(call) = self.call_streams.remove(&stream) else {
-                    return;
+                    return self.drop_idle(stream);
                 };
                 if let Some(entry) = self.calls.get_mut(&call) {
                     entry.exchange.closed(kind, &mut steps);
@@ -734,9 +834,21 @@ impl Tor {
         let Some(entry) = self.calls.remove(&call) else {
             return;
         };
-        if let Some(stream) = entry.stream {
-            self.call_streams.remove(&stream);
-            self.replies.push_back(Reply::Release(stream));
+        let Some(stream) = entry.stream else {
+            return;
+        };
+        let ended = self.call_streams.remove(&stream).is_none();
+        let wire = entry.exchange.into_idle();
+        match wire {
+            Some(wire) if !ended && self.idle.len() < IDLE_MAX => {
+                let idle = Idle {
+                    origin: entry.origin,
+                    wire,
+                    since_ms: self.ticked_ms,
+                };
+                self.idle.insert(stream, idle);
+            }
+            _ => self.replies.push_back(Reply::Release(stream)),
         }
     }
 }

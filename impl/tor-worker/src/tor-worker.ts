@@ -11,7 +11,7 @@
 
 import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsStream } from "./spec-types.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
-import moduleBytes from "../build/anon_rpc_tor_wasm.wasm";
+import packedModule from "../build/anon_rpc_tor_wasm.wasm.deflate";
 
 declare const anonRpcWorker: AnonRpcWorkerApi;
 
@@ -56,7 +56,7 @@ const decoder = new TextDecoder();
 // The crossing the module's exports use (libs/host-glue/crates/wasm-abi).
 type Decoder = (view: Uint8Array, ptr: number, len: number) => unknown;
 type WasmAbi = {
-  initSync(bytes: Uint8Array): unknown;
+  init(source: Response): Promise<unknown>;
   call(name: string, build?: (h: Helpers) => unknown[], decode?: Decoder): unknown;
   u32: Decoder;
   bytes: Decoder;
@@ -97,8 +97,17 @@ class Worker {
   }
 
   start(): void {
+    const module = new Response(packedModule).body!.pipeThrough(new DecompressionStream("deflate-raw"));
+    this.#abi.init(new Response(module, { headers: { "content-type": "application/wasm" } })).then(
+      () => this.#boot(),
+      (error: unknown) => this.#guard(() => {
+        throw error;
+      }),
+    );
+  }
+
+  #boot(): void {
     this.#guard(() => {
-      this.#abi.initSync(moduleBytes);
       const seed = new Uint8Array(SEED_LEN);
       crypto.getRandomValues(seed);
       try {

@@ -26,10 +26,13 @@ failed call's error carries `code` and, for a failure inside Tor,
 ./build.sh
 ```
 
-The Rust toolchain is the one `rust-toolchain.toml` pins, and esbuild is
-the one `impl/bun.lock` pins. The script remaps every build path, so two
-checkouts at different paths give the same bytes. It writes the module to
-`build/` and the bundle to `dist/anon-rpc-tor-worker.js`.
+The Rust toolchain is the one `rust-toolchain.toml` pins, and esbuild and
+zopfli are the ones `impl/bun.lock` pins. The script remaps every build
+path, so two checkouts at different paths give the same bytes. It writes
+the module and its deflated copy to `build/` and the bundle to
+`dist/anon-rpc-tor-worker.js`. The bundle carries the module deflated and
+inflates it with `DecompressionStream("deflate-raw")` as it compiles, so
+it needs Chrome 103, Firefox 113 or Safari 16.4.
 
 ## Test
 
