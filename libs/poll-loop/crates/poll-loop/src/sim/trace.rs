@@ -63,6 +63,9 @@ pub(super) enum Event {
     Entropy {
         bytes: u64,
     },
+    Dropped {
+        address: SocketAddr,
+    },
 }
 
 fn address_word(address: &SocketAddr) -> u64 {
@@ -104,6 +107,7 @@ impl Event {
             Self::Load { found } => (15, [u64::from(found), 0, 0, 0]),
             Self::Store { bytes } => (16, [bytes, 0, 0, 0]),
             Self::Entropy { bytes } => (17, [bytes, 0, 0, 0]),
+            Self::Dropped { address } => (18, [address_word(&address), 0, 0, 0]),
         }
     }
 }

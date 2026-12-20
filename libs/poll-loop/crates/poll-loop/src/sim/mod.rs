@@ -109,6 +109,7 @@ pub(super) struct State {
     timers: BTreeMap<(u64, u64), std::task::Waker>,
     timer_seq: u64,
     listeners: BTreeMap<SocketAddr, ListenerState>,
+    black_holes: BTreeSet<SocketAddr>,
     names: BTreeMap<String, Vec<IpAddr>>,
     conns: BTreeMap<u64, Conn>,
     conn_seq: u64,
@@ -157,6 +158,7 @@ impl World {
             timers: BTreeMap::new(),
             timer_seq: 0,
             listeners: BTreeMap::new(),
+            black_holes: BTreeSet::new(),
             names: BTreeMap::new(),
             conns: BTreeMap::new(),
             conn_seq: 0,
@@ -215,6 +217,18 @@ impl World {
 
     pub fn listen(&self, address: SocketAddr) -> Result<SimListener, NetError> {
         pipe::listen(&self.inner, address)
+    }
+
+    pub fn black_hole(&self, address: SocketAddr) -> Result<(), NetError> {
+        self.inner.state.with(|state| {
+            let full =
+                u32::try_from(state.black_holes.len()).map_or(true, |count| count >= ADDRESSES_MAX);
+            if full && !state.black_holes.contains(&address) {
+                return Err(NetError::Full(Bound::Addresses));
+            }
+            state.black_holes.insert(address);
+            Ok(())
+        })
     }
 
     pub fn block_on<F: Future>(&self, future: F) -> Result<F::Output, SimError> {

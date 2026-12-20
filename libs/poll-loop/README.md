@@ -109,6 +109,7 @@ With the `sim` feature, `sim::World::new(seed)` builds a world whose clock, entr
 
 - `World::name` adds a host name, and `World::listen` opens a listener whose `accept` returns the server end of each connection.
 - `World::set_faults` sets a refusal rate and a reset rate in parts per thousand, and a largest delivery delay. `World::injected` counts the faults that fired.
+- `World::black_hole` makes connects to an address hang, as when a host drops the SYN. Each one fails with `NetError::Timeout` after `CONNECT_TIMEOUT_MS`, as the real loop's connect does.
 - A run that stops with no task ready, no timer and no delivery returns `SimError::Stalled`. One that runs past `STEPS_MAX` steps returns `SimError::StepsExhausted`.
 - `World::arm` turns on one canary, a defect planted on purpose. Each check that the seeds rely on has one: a clock that overshoots a timer, a pipe that drops a byte, a reader's lost wake, and faults that ignore their setting. `CANARIES` lists them.
 - `SIM_TRACE=1` prints each event of a run.

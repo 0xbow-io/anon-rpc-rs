@@ -7,7 +7,7 @@ use std::task::{Context, Poll, Waker};
 
 use super::trace::Event;
 use super::{BACKLOG_MAX, Inner, PIPE_BYTES_MAX, State, sim_canary};
-use crate::bounds::SOCKETS_MAX;
+use crate::bounds::{CONNECT_TIMEOUT_MS, SOCKETS_MAX};
 use crate::seam::{Bound, ByteStream, Net, NetError};
 
 const CLIENT: u8 = 0;
@@ -129,6 +129,22 @@ pub(super) async fn connect(
     inner: Arc<Inner>,
     address: SocketAddr,
 ) -> Result<Box<dyn ByteStream>, NetError> {
+    let dropped_ms = inner.state.with(|state| {
+        state
+            .black_holes
+            .contains(&address)
+            .then_some(state.now_ms + CONNECT_TIMEOUT_MS)
+    });
+    if let Some(deadline_ms) = dropped_ms {
+        let net = super::SimNet {
+            inner: Arc::clone(&inner),
+        };
+        net.sleep_until_ms(deadline_ms).await?;
+        inner
+            .state
+            .with(|state| state.record(&Event::Dropped { address }));
+        return Err(NetError::Timeout);
+    }
     let handshake_ms = inner.state.with(|state| {
         let delay_ms_max = state.faults.delay_ms_max;
         (delay_ms_max > 0).then(|| state.now_ms + state.rng.below(delay_ms_max + 1))
