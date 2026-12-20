@@ -447,7 +447,7 @@ fun SpecifierInit.toWire(): ByteArray = Wire.render(toJson())
 
 /**
  * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
- * constructor takes it.
+ * constructor takes it. A `direct` of false names no start.
  */
 @AnonRpcWireApi
 data class WorkerStart(
@@ -463,17 +463,23 @@ data class WorkerStart(
      * `anon_rpc_worker_from_bundle`.
      */
     val bundle: WorkerSettings? = null,
+    /**
+     * When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+     * call goes straight from this device.
+     */
+    val direct: Boolean? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun WorkerStart.Companion.fromJson(json: Any?): WorkerStart {
-    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle"))
+    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle", "direct"))
     return WorkerStart(
         tor = Wire.present(o, "tor")?.let { TorInit.fromJson(it) },
         specifier = Wire.present(o, "specifier")?.let { SpecifierInit.fromJson(it) },
         bundle = Wire.present(o, "bundle")?.let { WorkerSettings.fromJson(it) },
+        direct = Wire.present(o, "direct")?.let { Wire.bool(it, "WorkerStart") },
     )
 }
 
@@ -482,6 +488,7 @@ fun WorkerStart.toJson(): JSONObject = JSONObject().also { o ->
     tor?.let { o.put("tor", it.toJson()) }
     specifier?.let { o.put("specifier", it.toJson()) }
     bundle?.let { o.put("bundle", it.toJson()) }
+    direct?.let { o.put("direct", it) }
 }
 
 @AnonRpcWireApi

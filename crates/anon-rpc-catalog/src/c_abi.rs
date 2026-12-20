@@ -8,6 +8,7 @@ pub struct CAbiExport {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallShape {
     Version,
+    Create,
     JsonCreate,
     SpecifierCreate,
     BundleCreate,
@@ -45,7 +46,7 @@ const fn export(symbol: &'static str, shape: CallShape, ownership: Ownership) ->
 
 const EXPORTS: &[CAbiExport] = {
     use CallShape::{
-        BodyRead, BodyWrite, Buffer, BundleCreate, Check, FetchStart, Handle, HandleCreate,
+        BodyRead, BodyWrite, Buffer, BundleCreate, Check, Create, FetchStart, Handle, HandleCreate,
         JsonCreate, JsonOperation, ProviderOperation, ProviderRespond, SpecifierCreate,
         StartCreate, Version, Wait, WorkerOperation,
     };
@@ -53,6 +54,7 @@ const EXPORTS: &[CAbiExport] = {
     &[
         export("anon_rpc_abi_version", Version, Borrows),
         export("anon_rpc_worker_tor", JsonCreate, CreatesHandles),
+        export("anon_rpc_worker_direct", Create, CreatesHandles),
         export("anon_rpc_worker_new", SpecifierCreate, CreatesHandles),
         export("anon_rpc_worker_from_bundle", BundleCreate, CreatesHandles),
         export("anon_rpc_worker_replacing", StartCreate, CreatesHandles),

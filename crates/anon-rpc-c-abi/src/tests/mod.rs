@@ -7,21 +7,20 @@ use std::{
     time::Duration,
 };
 
-use anon_rpc::{AnonRpcWorker, ErrorCode};
+use anon_rpc::ErrorCode;
 use anon_rpc_catalog::ERROR_CODES;
 use serde_json::Value;
 
-use crate::{
-    abi::*,
-    error::status,
-    handles::{Object, insert},
-};
+use crate::{abi::*, error::status};
 
 const PROMPTLY: Duration = Duration::from_secs(5);
 const SHORTLY: Duration = Duration::from_millis(100);
 
 fn direct_worker() -> u64 {
-    insert(Object::Worker(AnonRpcWorker::direct_for_tests()))
+    let (mut worker, mut error) = (0, empty());
+    let status = unsafe { anon_rpc_worker_direct(&raw mut worker, &raw mut error) };
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{}", json(error));
+    worker
 }
 
 fn empty() -> AnonRpcBuffer {

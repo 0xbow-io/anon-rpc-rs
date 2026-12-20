@@ -29,6 +29,7 @@ fn stem(export: &CAbiExport) -> Result<&'static str, String> {
 fn kind(export: &CAbiExport) -> Result<&'static str, String> {
     Ok(match export.shape {
         CallShape::Version
+        | CallShape::Create
         | CallShape::JsonCreate
         | CallShape::SpecifierCreate
         | CallShape::BundleCreate
@@ -68,6 +69,7 @@ fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
     };
     Ok(Some(match export.shape {
         CallShape::Version => adapter.version(),
+        CallShape::Create => adapter.create(),
         CallShape::JsonCreate => adapter.json_create(),
         CallShape::SpecifierCreate => adapter.specifier_create(),
         CallShape::BundleCreate => adapter.bundle_create(),
@@ -93,6 +95,18 @@ impl Adapter {
     fn version(&self) -> (String, String) {
         let symbol = self.symbol;
         (String::new(), format!("    return (jint){symbol}();\n"))
+    }
+
+    fn create(&self) -> (String, String) {
+        (
+            "out: LongArray, error: Array<ByteArray?>".into(),
+            format!(
+                "    uint64_t handle = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                 put_handle(env, out, 0, handle);\n    store(env, error, failure);\n    \
+                 return status;\n",
+                self.call("&handle, &failure")
+            ),
+        )
     }
 
     fn json_create(&self) -> (String, String) {

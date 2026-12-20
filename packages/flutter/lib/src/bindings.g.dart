@@ -202,6 +202,14 @@ external int anon_rpc_worker_accept_log(
 external int anon_rpc_worker_close(int worker);
 
 @ffi.Native<
+  AnonRpcStatus Function(ffi.Pointer<ffi.Uint64>, ffi.Pointer<AnonRpcBuffer>)
+>()
+external int anon_rpc_worker_direct(
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint64,
     ffi.Pointer<ffi.Uint8>,

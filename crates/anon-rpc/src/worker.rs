@@ -163,7 +163,6 @@ impl AnonRpcWorker {
         AnonRpcWorker::spawn(&net, started, client, true, &roots)
     }
 
-    #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn direct_for_tests() -> AnonRpcWorker {
         AnonRpcWorker::with_mozilla("anon-rpc-test-worker", true, |net| {

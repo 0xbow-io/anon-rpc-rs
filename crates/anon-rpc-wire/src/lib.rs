@@ -196,6 +196,7 @@ pub struct WorkerStart {
     pub tor: Option<TorInit>,
     pub specifier: Option<SpecifierInit>,
     pub bundle: Option<WorkerSettings>,
+    pub direct: Option<bool>,
 }
 
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
@@ -213,19 +214,21 @@ impl WorkerStart {
         if !bundle.is_empty() && self.bundle.is_none() {
             return Err(WireError::unsupported("bundle bytes need a bundle start"));
         }
-        match (self.tor, self.specifier, self.bundle) {
+        let direct = self.direct == Some(true);
+        match (self.tor, self.specifier, self.bundle, direct) {
             #[cfg(feature = "tor")]
-            (Some(tor), None, None) => {
+            (Some(tor), None, None, false) => {
                 let config = tor.config();
                 Ok(Arc::new(move || AnonRpcWorker::tor(config.clone())))
             }
             #[cfg(not(feature = "tor"))]
-            (Some(_), None, None) => Err(WireError::unsupported(NO_TOR_CLIENT)),
-            (None, Some(_), None) | (None, None, Some(_)) => {
+            (Some(_), None, None, false) => Err(WireError::unsupported(NO_TOR_CLIENT)),
+            (None, None, None, true) => Ok(Arc::new(AnonRpcWorker::direct_for_tests)),
+            (None, Some(_), None, false) | (None, None, Some(_), false) => {
                 Err(WireError::unsupported(NO_BUNDLE_HOST))
             }
             _ => Err(WireError::unsupported(
-                "start names exactly one of tor, specifier and bundle",
+                "start names exactly one of tor, specifier, bundle and direct",
             )),
         }
     }

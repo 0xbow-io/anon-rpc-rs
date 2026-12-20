@@ -21,6 +21,7 @@ internal object Native {
 
     external fun abiVersion(): Int
     external fun workerTor(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerDirect(out: LongArray, error: Array<ByteArray?>): Int
     external fun workerNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerFromBundle(bundle: ByteArray, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerReplacing(bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int

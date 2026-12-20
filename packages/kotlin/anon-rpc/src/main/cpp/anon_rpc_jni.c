@@ -71,6 +71,15 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerTor(JNIEnv *env, jobj
     return status;
 }
 
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerDirect(JNIEnv *env, jobject self, jlongArray out, jobjectArray error) {
+    uint64_t handle = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_worker_direct(&handle, &failure);
+    put_handle(env, out, 0, handle);
+    store(env, error, failure);
+    return status;
+}
+
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_workerNew(JNIEnv *env, jobject self, jbyteArray json, jlongArray out, jobjectArray error) {
     jsize json_len = length(env, json);
     uint8_t *json_bytes = copy(env, json, 0, json_len);

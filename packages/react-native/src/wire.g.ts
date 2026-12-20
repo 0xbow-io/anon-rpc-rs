@@ -342,7 +342,7 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
 
 /**
  * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
- * constructor takes it.
+ * constructor takes it. A `direct` of false names no start.
  */
 export type WorkerStart = {
   /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
@@ -357,15 +357,21 @@ export type WorkerStart = {
    * `anon_rpc_worker_from_bundle`.
    */
   bundle?: WorkerSettings;
+  /**
+   * When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+   * call goes straight from this device.
+   */
+  direct?: boolean;
 };
 
 export function decodeWorkerStart(json: unknown): WorkerStart {
-  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle"]);
+  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle", "direct"]);
   const value: WorkerStart = {
   };
   if (o.tor != null) value.tor = decodeTorInit(o.tor);
   if (o.specifier != null) value.specifier = decodeSpecifierInit(o.specifier);
   if (o.bundle != null) value.bundle = decodeWorkerSettings(o.bundle);
+  if (o.direct != null) value.direct = boolean(o.direct, "WorkerStart");
   return value;
 }
 
@@ -374,6 +380,7 @@ export function encodeWorkerStart(value: WorkerStart): unknown {
   if (value.tor !== undefined) o.tor = encodeTorInit(value.tor);
   if (value.specifier !== undefined) o.specifier = encodeSpecifierInit(value.specifier);
   if (value.bundle !== undefined) o.bundle = encodeWorkerSettings(value.bundle);
+  if (value.direct !== undefined) o.direct = boolean(value.direct, "WorkerStart");
   return o;
 }
 
