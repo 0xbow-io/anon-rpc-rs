@@ -2,7 +2,7 @@ import Ecc.CurvesVectors.Harness
 import Lean.Data.Json
 
 /-!
-# secp256k1 and P-256 group vectors
+# P-256 group vectors
 
 Domain-parameter sanity, scalar multiples of `G`, CAVP key pairs, public-key validation and the
 ECC CDH primitive for P-256, and the P-256 nominal group of `draft-irtf-cfrg-concrete-hybrid-kems-04`.
@@ -50,28 +50,6 @@ def paiTable (C : Curve) (text : String) : M Unit := do
       | _, _, _ => check false s!"unparsed vector before {l}"
       k? := none; x? := none
     | _ => pure ()
-
-/-- `k256` 0.13.4 `src/test_vectors/group.rs`: `ADD_TEST_VECTORS` are `kG` for `k = 1, 2, …` in
-order, `MUL_TEST_VECTORS` are `(k, x, y)`. Every `hex!` literal is read in file order. -/
-def k256Group (text : String) : M Unit := do
-  let parts := text.splitOn "MUL_TEST_VECTORS"
-  let lits (s : String) : List Nat :=
-    ((s.splitOn "hex!(\"").drop 1).filterMap fun t => hexNat? ((t.splitOn "\"").headD "")
-  let C := Secp256k1.curve
-  match parts with
-  | [add, mul] =>
-    let addLits := lits add
-    let rec pairs : List Nat → List (Nat × Nat)
-      | x :: y :: rest => (x, y) :: pairs rest
-      | _ => []
-    for ((x, y), i) in (pairs addLits).zipIdx do
-      check (C.smul (i + 1) C.g == pointOf C x y) s!"ADD {i + 1}G"
-    let rec triples : List Nat → List (Nat × Nat × Nat)
-      | k :: x :: y :: rest => (k, x, y) :: triples rest
-      | _ => []
-    for (k, x, y) in triples (lits mul) do
-      check (C.smul k C.g == pointOf C x y) s!"MUL k = {hexNatOf k}"
-  | _ => check false "group.rs layout"
 
 /-- CAVP `KeyPair.rsp`: `d`, `Qx`, `Qy` with `Q = dG`. -/
 def cavpKeyPair (C : Curve) (text : String) : M Unit := do

@@ -1,12 +1,10 @@
 import Ecc.CurvesVectors.Harness
-import Lean.Data.Json
 
 /-!
 # ECDSA vectors
 
-Wycheproof (C2SP/wycheproof) on secp256k1 and P-256 with DER and IEEE P1363 signatures, and
-the Bitcoin variant with the low-s rule; ring's DER and fixed-length cases; NIST CAVP's FIPS 186-4
-signature generation and verification for P-256 and P-384; RFC 6979.
+Wycheproof (C2SP/wycheproof) on P-256 and P-384 with DER signatures; ring's DER and fixed-length
+cases; NIST CAVP's FIPS 186-4 signature generation and verification for P-256 and P-384; RFC 6979.
 -/
 
 namespace CurvesVectors
@@ -18,7 +16,6 @@ def curveByName? (name : String) : Option Curve :=
   match name with
   | "P-256" => some P256.curve
   | "P-384" => some P384.curve
-  | "secp256k1" => some Secp256k1.curve
   | _ => none
 
 /-- A public key from coordinates of any length (Wycheproof pads with a sign octet), as a
@@ -51,34 +48,6 @@ def wycheproofBlb (C : Curve) (hash : Bytes → Bytes) (data : ByteArray) (count
         check (got == pass) s!"record {i}: expected {pass}, sig {hexOf sig}"
         if pass ∧ !p1363 then
           check ((decoded.map Der.encodeSignature) == some sig) s!"record {i}: DER re-encoding"
-
-/-- Wycheproof `ecdsa_secp256k1_sha256_bitcoin_test.json` (`EcdsaBitcoinVerify`): a signature is
-valid when it is DER, low-s (BIP 62/146, the same `s ≤ n/2` as EIP-2) and verifies. One check
-per test, and one more per valid test for DER re-encoding. -/
-def wycheproofBitcoin (hash : Bytes → Bytes) (text : String) : M Unit := do
-  let C := Secp256k1.curve
-  match Lean.Json.parse text with
-  | .error e => check false s!"JSON: {e}"
-  | .ok j =>
-    for g in (j.getObjValD "testGroups").getArr?.toOption.getD #[] do
-      let pk := g.getObjValD "publicKey"
-      let str (o : Lean.Json) (k : String) : String := (o.getObjValAs? String k).toOption.getD "?"
-      if str pk "curve" ≠ "secp256k1" ∨ str g "sha" ≠ "SHA-256" then
-        check false "group is secp256k1 with SHA-256"
-      let key := (bytes? (str pk "uncompressed")).bind C.decodePoint?
-      for t in (g.getObjValD "tests").getArr?.toOption.getD #[] do
-        let tcId := (t.getObjValAs? Nat "tcId").toOption.getD 0
-        match key, bytes? (str t "msg"), bytes? (str t "sig") with
-        | some P, some msg, some sig =>
-          let decoded := Der.decodeSignature? sig
-          let got := match C.fullPublicKeyValidation P.toCandidate, decoded with
-            | some Q, some s => Evm.isLowS s && Ecdsa.verify C hash Q msg s
-            | _, _ => false
-          let valid := str t "result" == "valid"
-          check (got == valid) s!"tcId {tcId} ({str t "comment"}): expected {str t "result"}"
-          if valid then
-            check ((decoded.map Der.encodeSignature) == some sig) s!"tcId {tcId}: DER re-encoding"
-        | _, _, _ => check false s!"tcId {tcId}: unparsed"
 
 /-- ring 0.16.20's `ecdsa_verify_asn1_tests.txt` (DER) and `ecdsa_verify_fixed_tests.txt` (fixed
 length): `Curve`, `Digest`, `Msg` (hex, or a quoted ASCII string), `Q` (SEC 1), `Sig`, and

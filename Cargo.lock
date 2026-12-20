@@ -2144,7 +2144,6 @@ dependencies = [
 name = "ct-wipe"
 version = "0.1.0-alpha.0"
 dependencies = [
- "ecc-k256",
  "ecc-p256",
  "ecc-p384",
  "keccak-kmac",
@@ -2605,19 +2604,6 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-choice",
  "ct-wipe",
-]
-
-[[package]]
-name = "ecc-k256"
-version = "0.1.0-alpha.0"
-dependencies = [
- "ct-hex",
- "ct-wipe",
- "ecc-ecdsa",
- "ecc-field",
- "keccak-kmac",
- "serde_json",
- "sha2-hmac",
 ]
 
 [[package]]

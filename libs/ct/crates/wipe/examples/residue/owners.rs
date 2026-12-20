@@ -113,9 +113,6 @@ owners! {
         keys.iv.copy_from_slice(iv);
         keys
     };
-    "k256_secret_key" => K256Key: ecc_k256::SecretKey = |key| {
-        ecc_k256::SecretKey::from_bytes(&key_octets::<32>(key)).expect("below the group order")
-    };
     "p256_secret_key" => P256Key: ecc_p256::SecretKey = |key| {
         ecc_p256::SecretKey::from_bytes(&key_octets::<32>(key)).expect("below the group order")
     };

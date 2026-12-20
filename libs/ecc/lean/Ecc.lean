@@ -5,12 +5,10 @@ import Ecc.Spec.Sec1
 import Ecc.Spec.Ecdh
 import Ecc.Spec.P384
 import Ecc.Spec.NominalGroup
-import Ecc.Spec.Secp256k1
 import Ecc.Spec.P256
 import Ecc.Spec.Ecdsa
 import Ecc.Spec.Rfc6979
 import Ecc.Spec.Der
-import Ecc.Spec.Evm
 import Ecc.Spec.Montgomery
 import Ecc.Spec.Edwards
 import Ecc.Spec.Ed25519

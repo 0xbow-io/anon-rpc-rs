@@ -102,81 +102,6 @@ fn key_sweep(curve: &str, keys: &[&str], make: impl Fn(&[u8; 32]) -> Result<(), 
     println!("{curve}: {refused} key faults, none escaped");
 }
 
-mod k256 {
-    use ecc_k256::ecdsa::{self, RecoveryId};
-    use ecc_k256::{Error, SecretKey};
-
-    use super::{Outcomes, key_sweep, octets, sweep};
-
-    const POINTS: [&str; 10] = [
-        "ecdsa.e",
-        "ecdsa.k",
-        "ecdsa.x_r",
-        "ecdsa.r",
-        "ecdsa.d",
-        "ecdsa.rd",
-        "ecdsa.sum",
-        "ecdsa.k_inv",
-        "ecdsa.s",
-        "ecdsa.y_r",
-    ];
-
-    const CASES: [(&str, &str); 4] = [
-        (
-            "0000000000000000000000000000000000000000000000000000000000000001",
-            "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
-        ),
-        (
-            "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140",
-            "0000000000000000000000000000000000000000000000000000000000000000",
-        ),
-        (
-            "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
-            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-        ),
-        (
-            "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
-            "9c22ff5f21f0b81b113e63f7db6da94fedef11b2119b4088b89664fb9a3cb658",
-        ),
-    ];
-
-    type Signed = Result<([u8; 64], RecoveryId), bool>;
-
-    fn released(result: Result<(ecdsa::Signature, RecoveryId), Error>) -> Signed {
-        result
-            .map(|(signature, id)| (signature.to_bytes(), id))
-            .map_err(|err| err == Error::FaultDetected)
-    }
-
-    pub(super) fn run() {
-        let keys = CASES.map(|(key, _)| key);
-        key_sweep("ecc-k256", &keys, |octets| {
-            SecretKey::from_bytes(octets)
-                .map(drop)
-                .map_err(|err| err == Error::FaultDetected)
-        });
-        let mut seen = Outcomes::default();
-        for point in POINTS {
-            let mut changed = 0;
-            for (key, digest) in CASES {
-                let key = SecretKey::from_bytes(&octets(key)).expect("a key");
-                let digest = octets(digest);
-                changed += sweep(
-                    point,
-                    || released(ecdsa::sign_prehash(&key, &digest)),
-                    || released(ecdsa::sign_prehash_unhardened(&key, &digest)),
-                    &mut seen,
-                );
-            }
-            assert!(
-                changed > 0,
-                "{point}: no fault changes the unhardened signature"
-            );
-        }
-        seen.report("ecc-k256");
-    }
-}
-
 mod p256 {
     use ecc_p256::ecdsa;
     use ecc_p256::{Error, SecretKey};
@@ -295,7 +220,6 @@ mod c25519 {
 }
 
 fn main() {
-    k256::run();
     p256::run();
     c25519::run();
 }

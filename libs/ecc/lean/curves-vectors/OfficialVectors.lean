@@ -7,8 +7,8 @@ directory. `ecc-curves-vectors` runs `officialMain` when its first argument is
 rule.
 
 * `ecdsa curve hash qx qy msg enc sig result`: full public-key validation of `(qx, qy)`, the
-  signature decoded as DER (`der`, which also must re-encode to `sig` when valid), IEEE P1363
-  (`p1363`) or DER with `s ≤ n/2` (`der-lows`), then FIPS 186-5 verification.
+  signature decoded as DER (`der`, which also must re-encode to `sig` when valid) or IEEE P1363
+  (`p1363`), then FIPS 186-5 verification.
 * `ecdsa-rs curve hash qx qy msg r s result`: the same on `(r, s)`.
 * `ecdsa-sign curve hash d k msg r s qx qy`: `Q = dG`, `(r, s)` from `signWith` with `k`, and its
   verification.
@@ -35,13 +35,12 @@ namespace CurvesOfficial
 /-- Each vector file of a directory and the number of cases it holds. -/
 def expectedCounts : String → List (String × Nat)
   | "vectors-full" =>
-    [("acvp-ecdsa.txt", 103), ("cavp-ecdsa.txt", 181), ("wycheproof-ecdh-1.txt", 2309),
-     ("wycheproof-ecdh-2.txt", 48), ("wycheproof-ecdsa-1.txt", 2302),
-     ("wycheproof-ecdsa-2.txt", 1822), ("wycheproof-ecdsa-3.txt", 302)]
+    [("acvp-ecdsa.txt", 103), ("cavp-ecdsa.txt", 181), ("wycheproof-ecdh.txt", 1880),
+     ("wycheproof-ecdsa-1.txt", 1961), ("wycheproof-ecdsa-2.txt", 831)]
   | _ =>
     [("acvp-25519.txt", 114), ("acvp-ecdsa.txt", 299), ("cavp-ecdh.txt", 100),
      ("cavp-ecdsa-186-3-truncated.txt", 40), ("cavp-ecdsa.txt", 219), ("cavp-keys.txt", 44),
-     ("wycheproof-25519.txt", 728), ("wycheproof-ecdh.txt", 416), ("wycheproof-ecdsa.txt", 1382)]
+     ("wycheproof-25519.txt", 728), ("wycheproof-ecdh.txt", 402), ("wycheproof-ecdsa.txt", 956)]
 
 private def viaByteArray (f : ByteArray → ByteArray) (M : Bytes) : Bytes :=
   (f ⟨M.toArray⟩).data.toList
@@ -116,12 +115,12 @@ def evalLine (kind : String) (fs : Fields) : Except String (Option String) := do
     let sig ← fs.bytes "sig"
     let enc ← fs.str "enc"
     let decoded ← match enc with
-      | "der" | "der-lows" => pure (Der.decodeSignature? sig)
+      | "der" => pure (Der.decodeSignature? sig)
       | "p1363" => pure (Ecdsa.decodeFixed? C sig)
       | e => throw s!"unknown encoding '{e}'"
     let (qx, qy, M) := (← fs.nat "qx", ← fs.nat "qy", ← fs.bytes "msg")
     let got := match keyOf? C qx qy, decoded with
-      | some Q, some s => Ecdsa.verify C hash Q M s && (enc != "der-lows" || Evm.isLowS s)
+      | some Q, some s => Ecdsa.verify C hash Q M s
       | _, _ => false
     let want ← fs.result
     if let some m := expectBool want got then return some m

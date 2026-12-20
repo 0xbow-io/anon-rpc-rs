@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Extracts the portable core of ecc-field, ecc-ecdsa, ecc-p384, ecc-k256, ecc-p256 or ecc-25519 to Lean with Charon and Aeneas, with
+# Extracts the portable core of ecc-field, ecc-ecdsa, ecc-p384, ecc-p256 or ecc-25519 to Lean with Charon and Aeneas, with
 # the versions u256num's check pins, and fails on any warning or error from either tool. Proofs
 # build on the extraction later (floor plan section 8, step 5); this check keeps the code in a
 # form they can take.
 #
-# Usage: extract.sh <ecc-field|ecc-ecdsa|ecc-p384|ecc-k256|ecc-p256|ecc-25519> [<out>]   (default out: target/ecc-extraction/<crate>)
+# Usage: extract.sh <ecc-field|ecc-ecdsa|ecc-p384|ecc-p256|ecc-25519> [<out>]   (default out: target/ecc-extraction/<crate>)
 #
 # Two shapes Aeneas refuses, found while choosing the field's design (bench notes, step 1):
 # - a loop that rewrites a local array after a value was read out of it before the loop and is
@@ -34,7 +34,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
-crate_name=${1:?usage: extract.sh <ecc-field|ecc-ecdsa|ecc-p384|ecc-k256|ecc-p256|ecc-25519> [<out>]}
+crate_name=${1:?usage: extract.sh <ecc-field|ecc-ecdsa|ecc-p384|ecc-p256|ecc-25519> [<out>]}
 # The crate directory is the package name without "ecc-" (ecc-25519 is curve25519).
 crate_dir=${crate_name#ecc-}
 [[ $crate_dir == 25519 ]] && crate_dir=curve25519
@@ -77,20 +77,12 @@ case "$crate_name" in
     start_from=(crate::rfc6979 crate::der)
     opaque=(--opaque sha2_hmac)
     ;;
-  ecc-k256)
-    module=EccK256
-    start_from=(
-      crate::point crate::mul crate::sec1 crate::keys crate::ecdsa crate::field
-    )
-    # As for ecc-p384, and the nonce generator is ecc-ecdsa's, extracted there.
-    opaque=(--opaque crate::base_table::data --opaque ecc_ecdsa --opaque ecc_field::dit)
-    ;;
   ecc-p256)
     module=EccP256
     start_from=(
       crate::point crate::mul crate::sec1 crate::keys crate::ecdsa crate::hybrid crate::field
     )
-    # As for ecc-k256.
+    # As for ecc-p384, and the nonce generator is ecc-ecdsa's, extracted there.
     opaque=(--opaque crate::base_table::data --opaque ecc_ecdsa --opaque ecc_field::dit)
     ;;
   ecc-25519)

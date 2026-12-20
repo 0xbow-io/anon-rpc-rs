@@ -1,5 +1,5 @@
 /-
-Evaluates the secp256k1, P-256, ECDSA, RFC 6979, DER, EVM, X25519 and Ed25519 specifications in
+Evaluates the P-256, ECDSA, RFC 6979, DER, X25519 and Ed25519 specifications in
 `Ecc/Spec` on known-answer vectors and exits nonzero on any mismatch, or when a suite runs a
 different number of checks than its source holds. Run from this directory:
 `lake exe ecc-curves-vectors`, which reads `../vectors/`, or pass the vectors directory. Further
@@ -22,8 +22,6 @@ source's SHA-256.
 * `pai/nisttv-P256.txt`: lines 438 to 649 of point-at-infinity.org's `ecc/nisttv`.
 * `hybrid/concrete-hybrid-kems-04-B1.txt`: lines 720 to 2165 of
   `draft-irtf-cfrg-concrete-hybrid-kems-04.txt`, Appendix B.1 (MLKEM768-P256).
-* `wycheproof/ecdsa_secp256k1_sha256_bitcoin_test.json`: Wycheproof's file as libsecp256k1 vendors
-  it (`secp256k1-sys` 0.10.1 and 0.11.0, `depend/secp256k1/src/wycheproof/`).
 * `wycheproof/ecdsa_secp384r1_sha384_p1363_test.json`, `wycheproof/ecdsa_secp384r1_sha512_p1363_test.json`,
   `wycheproof/ecdsa_secp384r1_shake256_p1363_test.json`: `testvectors_v1/` of C2SP/wycheproof at
   commit c0cfeee0654850a5f407628a00381e6e685227cd, as the floor bench's
@@ -31,22 +29,17 @@ source's SHA-256.
   them: the specification has no SHAKE256.
 * `wycheproof/x25519_wycheproof.txt`: `libs/xwing-mlkem/crates/xwing-mlkem/tests/data/`'s compact
   form of Wycheproof's `x25519_test.json`.
-* `rustcrypto/k256-0.13.4-wycheproof.blb`, `rustcrypto/k256-0.14.0-wycheproof-p1316.blb`,
-  `rustcrypto/p256-0.13.2-wycheproof.blb`, `rustcrypto/p384-0.13.1-wycheproof.blb`: the crates'
+* `rustcrypto/p256-0.13.2-wycheproof.blb`, `rustcrypto/p384-0.13.1-wycheproof.blb`: the crates'
   `src/test_vectors/data/` files, RustCrypto's blobby form of Wycheproof's
-  `ecdsa_secp256k1_sha256_test.json`, `ecdsa_secp256k1_sha256_p1363_test.json`,
   `ecdsa_secp256r1_sha256_test.json` and `ecdsa_secp384r1_sha384_test.json` (public key
   coordinates, message, signature and a pass flag per test).
-* `rustcrypto/k256-0.13.4-group.rs`: the crate's `src/test_vectors/group.rs`.
 * `ring/ecdsa_verify_asn1_tests.txt`, `ring/ecdsa_verify_fixed_tests.txt`,
   `ring/ed25519_tests.txt`: ring 0.16.20's `tests/` files.
-* `evm/evm-transactions.json`: the repository's `fixtures/vectors/primitives/evm-transactions.json`.
 * `rfc7748/x25519.txt`, `rfc6979/rfc6979.txt`, `rfc6979/toy-retry.txt`,
   `ed25519/stellar-edge-cases.txt`: hand-written or generated, sources in their headers.
 -/
 import Ecc.CurvesVectors.Weierstrass
 import Ecc.CurvesVectors.Curve25519
-import Ecc.CurvesVectors.Evm
 import Ecc.CurvesVectors.Ecdsa
 import Ecc.CurvesVectors.Ed25519
 import Sha2.Spec.Bytes
@@ -83,10 +76,8 @@ def main (args : List String) : IO UInt32 := do
     else
       return true
   let mut ok := true
-  ok := (← runSuite "secp256k1-params" 41 (weierstrassParams Secp256k1.curve 32)) && ok
   ok := (← runSuite "p256-params" 41 (weierstrassParams P256.curve 32)) && ok
   ok := (← runSuite "p256-pai-kG" 104 (paiTable P256.curve (← read "pai/nisttv-P256.txt"))) && ok
-  ok := (← runSuite "secp256k1-k256-group" 45 (k256Group (← read "rustcrypto/k256-0.13.4-group.rs"))) && ok
   ok := (← runSuite "p256-cavp-keypair" 10 (cavpKeyPair P256.curve (← read "cavp/KeyPair-P256.rsp"))) && ok
   ok := (← runSuite "p256-cavp-pkv" 12 (cavpPkv P256.curve (← read "cavp/PKV-P256.rsp"))) && ok
   ok := (← runSuite "p256-cavp-cdh" 100 (cavpCdh P256.curve (← read "cavp/KAS_ECC_CDH_PrimitiveTest-P256.txt"))) && ok
@@ -98,20 +89,12 @@ def main (args : List String) : IO UInt32 := do
   ok := (← runSuite "montgomery-edwards-map" 7 montgomeryEdwards) && ok
   ok := (← runSuite "der-edges" 11 derEdges) && ok
   let h := hashes
-  ok := (← runSuite "evm-recovery" 15 (evmRecovery h.sha256 h.hmacSha256)) && ok
-  ok := (← runSuite "evm-transactions" 48 (evmTransactions h.hmacSha256 (← read "evm/evm-transactions.json"))) && ok
   ok := (← runSuite "rfc6979" 16 (rfc6979Suite h (← read "rfc6979/rfc6979.txt"))) && ok
   ok := (← runSuite "rfc6979-toy-retry" 15 (rfc6979ToyRetry h (← read "rfc6979/toy-retry.txt"))) && ok
-  ok := (← runSuite "secp256k1-wycheproof-der" 521
-    (wycheproofBlb Secp256k1.curve h.sha256 (← readBin "rustcrypto/k256-0.13.4-wycheproof.blb") false false)) && ok
-  ok := (← runSuite "secp256k1-wycheproof-p1363" 208
-    (wycheproofBlb Secp256k1.curve h.sha256 (← readBin "rustcrypto/k256-0.14.0-wycheproof-p1316.blb") true true)) && ok
   ok := (← runSuite "p256-wycheproof-der" 533
     (wycheproofBlb P256.curve h.sha256 (← readBin "rustcrypto/p256-0.13.2-wycheproof.blb") false false)) && ok
   ok := (← runSuite "p384-wycheproof-der" 575
     (wycheproofBlb P384.curve h.sha384 (← readBin "rustcrypto/p384-0.13.1-wycheproof.blb") false false)) && ok
-  ok := (← runSuite "secp256k1-wycheproof-bitcoin" 625
-    (wycheproofBitcoin h.sha256 (← read "wycheproof/ecdsa_secp256k1_sha256_bitcoin_test.json"))) && ok
   ok := (← runSuite "ring-ecdsa-der" 90 (ringEcdsa h false (← read "ring/ecdsa_verify_asn1_tests.txt"))) && ok
   ok := (← runSuite "ring-ecdsa-fixed" 26 (ringEcdsa h true (← read "ring/ecdsa_verify_fixed_tests.txt"))) && ok
   ok := (← runSuite "p256-cavp-siggen" 180 (cavpSigGen h (← read "cavp/SigGen-P256.txt"))) && ok
