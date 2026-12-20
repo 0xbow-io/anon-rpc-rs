@@ -53,7 +53,6 @@ elab "#audit_axioms" : command => do
 #print axioms Sha2Hmac.Hw512.sha512_compress_spec
 #print axioms Sha2Hmac.Hw256.block_pair_spec
 #print axioms Sha2Hmac.Hw256.sha256_compress_pair_spec
-#print axioms Sha2Hmac.Hw256.sha256_hmac_chain_spec
 #print axioms Sha2Hmac.Hw512.block_pair_spec
 #print axioms Sha2Hmac.Hw512.sha512_compress_pair_spec
 #print axioms Sha2Hmac.SpecBytes.sha224_eq
@@ -78,7 +77,6 @@ elab "#audit_axioms" : command => do
 #print axioms Sha2Hmac.C256.sha256_from_state_spec
 #print axioms Sha2Hmac.C256.sha224_from_state_spec
 #print axioms Sha2Hmac.C256.counter_pairs_spec
-#print axioms Sha2Hmac.C256.hmac_chain_spec
 #print axioms Sha2Hmac.C512.sha512_spec
 #print axioms Sha2Hmac.C512.sha512_new_spec
 #print axioms Sha2Hmac.C512.sha512_update_spec
@@ -115,7 +113,6 @@ elab "#audit_axioms" : command => do
 #print axioms Sha2Hmac.HmacP.verify_truncated_spec
 #print axioms Sha2Hmac.HmacP.verify_spec
 #print axioms Sha2Hmac.HmacP.hmac_spec
-#print axioms Sha2Hmac.HmacP.chain_spec
 #print axioms Sha2Hmac.C256.hmac_sha224_spec
 #print axioms Sha2Hmac.C256.hmac_sha256_spec
 #print axioms Sha2Hmac.C512.hmac_sha384_spec

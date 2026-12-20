@@ -2152,8 +2152,6 @@ dependencies = [
  "provisional-ed25519",
  "provisional-hkdf",
  "provisional-ml-kem",
- "provisional-pbkdf2",
- "provisional-scrypt",
  "sha2-hmac",
  "tls-client",
  "tls-client-floor",
@@ -5020,26 +5018,6 @@ dependencies = [
  "ct-hex",
  "ct-wipe",
  "keccak-kmac",
-]
-
-[[package]]
-name = "provisional-pbkdf2"
-version = "0.1.0-alpha.0"
-dependencies = [
- "ct-hex",
- "ct-wipe",
- "sha2-hmac",
-]
-
-[[package]]
-name = "provisional-scrypt"
-version = "0.1.0-alpha.0"
-dependencies = [
- "ct-choice",
- "ct-hex",
- "ct-wipe",
- "provisional-pbkdf2",
- "sha2-hmac",
 ]
 
 [[package]]

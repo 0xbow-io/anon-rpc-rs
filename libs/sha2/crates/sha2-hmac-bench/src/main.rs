@@ -6,7 +6,7 @@ mod peak;
 
 use peak::{CURRENT, PEAK};
 
-mod kdf;
+mod keyed;
 
 type Op = Box<dyn FnMut()>;
 
@@ -31,8 +31,8 @@ fn main() {
 }
 
 fn select(imp: &str, op: &str) -> Option<Op> {
-    if kdf::is_kdf(op) {
-        return kdf::select(imp, op);
+    if keyed::is_keyed(op) {
+        return keyed::select(imp, op);
     }
     match imp {
         "ours" => ours(op),
@@ -116,17 +116,6 @@ fn our_macs(name: &str, len: usize, m: Vec<u8>) -> Option<Op> {
             let mut mac = s::Hmac::<s::Sha256>::new(black_box(&KEY));
             mac.update(black_box(&m));
             black_box(mac.finalize());
-        }),
-        "pbkdf2_256" => Box::new(move || {
-            let mut derived = [0u8; 32];
-            pbkdf2::pbkdf2::<s::Sha256>(
-                black_box(&KEY),
-                SALT,
-                u32::try_from(len).expect("the iterations fit a u32"),
-                &mut derived,
-            )
-            .expect("within the bound");
-            black_box(derived);
         }),
         "hkdf256" => Box::new(move || {
             let hkdf = provisional_hkdf::Hkdf::<s::Sha256>::new(Some(SALT), black_box(&KEY));

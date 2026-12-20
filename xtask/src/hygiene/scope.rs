@@ -34,8 +34,6 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/rsa/crates/rsa-verify",
     "libs/sha1/crates/sha1",
     "libs/sha2/crates/hkdf",
-    "libs/sha2/crates/pbkdf2",
-    "libs/sha2/crates/scrypt",
     "libs/sha2/crates/sha2-hmac",
     "libs/tls/crates/tls-client",
     "libs/tls/crates/tls-client-floor",

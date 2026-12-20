@@ -2,14 +2,13 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-pub const FILES: [&str; 8] = [
+pub const FILES: [&str; 7] = [
     "boundaries-mac.txt",
     "boundaries-sha2.txt",
     "fips180-examples.txt",
     "fips180-text.txt",
     "go-stdlib.txt",
     "refusals.txt",
-    "rfc7914.txt",
     "rustcrypto.txt",
 ];
 

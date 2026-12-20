@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles the SHA-2, HMAC, HKDF, MGF1, PBKDF2 and scrypt specification and runs it on every
+# Compiles the SHA-2, HMAC, HKDF and MGF1 specification and runs it on every
 # vector file under vectors/ and vectors-long/, FIPS 180's million-byte and gigabyte messages.
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"

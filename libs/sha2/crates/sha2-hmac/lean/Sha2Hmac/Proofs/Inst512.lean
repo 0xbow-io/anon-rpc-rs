@@ -284,8 +284,6 @@ theorem lawful_sha512 : HmacP.Lawful sha512.Sha512.Insts.Sha2_hmacHashHashFuncti
   first_pair := sha512_pair
   counter_pairs := pair_available_spec
   xor_pairs := sha512_pairs
-  chain _ _ _ _ _ _ _ _ _ _ hu ht := by
-    simp [sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain, WP.spec_ok, hu, ht]
   finish_tail _ _ _ _ _ _ _ _ _ := by
     simp [WP.spec_ok, sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail]
 
@@ -456,8 +454,6 @@ theorem lawful_sha384 : HmacP.Lawful sha512.Sha384.Insts.Sha2_hmacHashHashFuncti
   first_pair := sha384_pair
   counter_pairs := pair_available_spec
   xor_pairs := sha384_pairs
-  chain _ _ _ _ _ _ _ _ _ _ hu ht := by
-    simp [sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain, WP.spec_ok, hu, ht]
   finish_tail _ _ _ _ _ _ _ _ _ := by
     simp [WP.spec_ok, sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail]
 
@@ -629,8 +625,6 @@ theorem lawful_sha512_224 : HmacP.Lawful sha512.Sha512_224.Insts.Sha2_hmacHashHa
   first_pair := sha512_224_pair
   counter_pairs := pair_available_spec
   xor_pairs := sha512_224_pairs
-  chain _ _ _ _ _ _ _ _ _ _ hu ht := by
-    simp [sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain, WP.spec_ok, hu, ht]
   finish_tail _ _ _ _ _ _ _ _ _ := by
     simp [WP.spec_ok, sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail]
 
@@ -802,8 +796,6 @@ theorem lawful_sha512_256 : HmacP.Lawful sha512.Sha512_256.Insts.Sha2_hmacHashHa
   first_pair := sha512_256_pair
   counter_pairs := pair_available_spec
   xor_pairs := sha512_256_pairs
-  chain _ _ _ _ _ _ _ _ _ _ hu ht := by
-    simp [sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain, WP.spec_ok, hu, ht]
   finish_tail _ _ _ _ _ _ _ _ _ := by
     simp [WP.spec_ok, sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail]
 

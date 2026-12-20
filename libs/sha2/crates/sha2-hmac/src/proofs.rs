@@ -70,27 +70,6 @@ fn sha256_compress_pair_stays_in_bounds() {
     aarch64::sha256_compress_pair(&mut kani::any(), &a, &mut kani::any(), &b);
 }
 
-const CHAIN_MAX: u32 = 2;
-
-#[kani::proof]
-#[kani::unwind(6)]
-#[kani::stub(core::arch::aarch64::vaddq_u32, words_of_two)]
-#[kani::stub(core::arch::aarch64::vsha256hq_u32, words_of_three)]
-#[kani::stub(core::arch::aarch64::vsha256h2q_u32, words_of_three)]
-#[kani::stub(core::arch::aarch64::vsha256su0q_u32, words_of_two)]
-#[kani::stub(core::arch::aarch64::vsha256su1q_u32, words_of_three)]
-fn sha256_hmac_chain_stays_in_bounds() {
-    let count: u32 = kani::any();
-    kani::assume(count <= CHAIN_MAX);
-    aarch64::sha256_hmac_chain(
-        &kani::any(),
-        &kani::any(),
-        &kani::any(),
-        &kani::any(),
-        count,
-    );
-}
-
 #[kani::proof]
 #[kani::unwind(6)]
 #[kani::stub(core::arch::aarch64::vaddq_u64, pair_of_two)]

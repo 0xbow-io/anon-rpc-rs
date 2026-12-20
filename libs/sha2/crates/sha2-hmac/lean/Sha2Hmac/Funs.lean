@@ -138,7 +138,7 @@ def sha256.min (a : Std.Usize) (b : Std.Usize) : Result Std.Usize := do
   else ok b
 
 /-- [sha2_hmac::sha256::xor_digest]: loop body 0:
-    Source: 'src/sha256.rs', lines 934:8-937:9 -/
+    Source: 'src/sha256.rs', lines 784:8-787:9 -/
 @[rust_loop_body]
 def sha256.xor_digest_loop0.body
   {N : Std.Usize} (digest : Array Std.U8 N) (whole : Array Std.U8 N)
@@ -156,7 +156,7 @@ def sha256.xor_digest_loop0.body
   else ok (done whole)
 
 /-- [sha2_hmac::sha256::xor_digest]: loop 0:
-    Source: 'src/sha256.rs', lines 934:8-937:9 -/
+    Source: 'src/sha256.rs', lines 784:8-787:9 -/
 @[rust_loop]
 def sha256.xor_digest_loop0
   {N : Std.Usize} (digest : Array Std.U8 N) (whole : Array Std.U8 N)
@@ -168,7 +168,7 @@ def sha256.xor_digest_loop0
     (whole, i)
 
 /-- [sha2_hmac::sha256::xor_digest]: loop body 1:
-    Source: 'src/sha256.rs', lines 941:8-944:9 -/
+    Source: 'src/sha256.rs', lines 791:8-794:9 -/
 @[rust_loop_body]
 def sha256.xor_digest_loop1.body
   {N : Std.Usize} (digest : Array Std.U8 N) (take : Std.Usize)
@@ -186,7 +186,7 @@ def sha256.xor_digest_loop1.body
   else ok (done out)
 
 /-- [sha2_hmac::sha256::xor_digest]: loop 1:
-    Source: 'src/sha256.rs', lines 941:8-944:9 -/
+    Source: 'src/sha256.rs', lines 791:8-794:9 -/
 @[rust_loop]
 def sha256.xor_digest_loop1
   {N : Std.Usize} (digest : Array Std.U8 N) (take : Std.Usize)
@@ -198,7 +198,7 @@ def sha256.xor_digest_loop1
     (out, i)
 
 /-- [sha2_hmac::sha256::xor_digest]:
-    Source: 'src/sha256.rs', lines 927:0-948:1 -/
+    Source: 'src/sha256.rs', lines 777:0-798:1 -/
 def sha256.xor_digest
   (N : Std.Usize) (data : Slice Std.U8) (offset : Std.Usize)
   (state : Array Std.U32 8#usize) :
@@ -233,7 +233,7 @@ def sha256.xor_digest
     ok (i3, data1)
 
 /-- [sha2_hmac::sha256::COUNTER_LEN]
-    Source: 'src/sha256.rs', lines 853:0-853:29 -/
+    Source: 'src/sha256.rs', lines 703:0-703:29 -/
 @[global_simps, irreducible] def sha256.COUNTER_LEN : Std.Usize := 4#usize
 
 /-- [sha2_hmac::sha256::SHA256_BLOCK_LEN]
@@ -608,7 +608,7 @@ def sha256.compress_portable
   sha256.compress_portable_loop state data 0#usize
 
 /-- [sha2_hmac::hw::aarch64::sha256::store]:
-    Source: 'src/hw/aarch64.rs', lines 511:4-520:5 -/
+    Source: 'src/hw/aarch64.rs', lines 446:4-455:5 -/
 def hw.aarch64.sha256.store
   (state : Array Std.U32 8#usize)
   (abcd : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -633,7 +633,7 @@ def hw.aarch64.sha256.store
   Array.update state7 7#usize i7
 
 /-- [sha2_hmac::hw::aarch64::sha256::next_words]:
-    Source: 'src/hw/aarch64.rs', lines 259:4-261:5 -/
+    Source: 'src/hw/aarch64.rs', lines 240:4-242:5 -/
 def hw.aarch64.sha256.next_words
   (m0 : core.core_arch.arm_shared.neon.uint32x4_t)
   (m1 : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -645,7 +645,7 @@ def hw.aarch64.sha256.next_words
   core.core_arch.arm_shared.neon.generated.vsha256su1q_u32 uxt m2 m3
 
 /-- [sha2_hmac::hw::aarch64::sha256::rounds4]:
-    Source: 'src/hw/aarch64.rs', lines 245:4-249:5 -/
+    Source: 'src/hw/aarch64.rs', lines 226:4-230:5 -/
 def hw.aarch64.sha256.rounds4
   (abcd : core.core_arch.arm_shared.neon.uint32x4_t)
   (efgh : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -660,7 +660,7 @@ def hw.aarch64.sha256.rounds4
   ok (abcd1, efgh1)
 
 /-- [sha2_hmac::hw::aarch64::sha256::compress_regs]: loop body 0:
-    Source: 'src/hw/aarch64.rs', lines 304:8-314:9 -/
+    Source: 'src/hw/aarch64.rs', lines 285:8-295:9 -/
 @[rust_loop_body]
 def hw.aarch64.sha256.compress_regs_loop.body
   (k : Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize)
@@ -709,7 +709,7 @@ def hw.aarch64.sha256.compress_regs_loop.body
   else ok (done (abcd, efgh, m0, m1, m2, m3))
 
 /-- [sha2_hmac::hw::aarch64::sha256::compress_regs]: loop 0:
-    Source: 'src/hw/aarch64.rs', lines 304:8-314:9 -/
+    Source: 'src/hw/aarch64.rs', lines 285:8-295:9 -/
 @[rust_loop]
 def hw.aarch64.sha256.compress_regs_loop
   (k : Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize)
@@ -733,7 +733,7 @@ def hw.aarch64.sha256.compress_regs_loop
     (abcd, efgh, m0, m1, m2, m3, i)
 
 /-- [sha2_hmac::hw::aarch64::sha256::compress_regs]:
-    Source: 'src/hw/aarch64.rs', lines 295:4-320:5 -/
+    Source: 'src/hw/aarch64.rs', lines 276:4-301:5 -/
 def hw.aarch64.sha256.compress_regs
   (state : (core.core_arch.arm_shared.neon.uint32x4_t ×
   core.core_arch.arm_shared.neon.uint32x4_t))
@@ -766,7 +766,7 @@ def hw.aarch64.sha256.compress_regs
   ok (uxt8, uxt9)
 
 /-- [sha2_hmac::hw::aarch64::sha256::k4]:
-    Source: 'src/hw/aarch64.rs', lines 229:4-235:5 -/
+    Source: 'src/hw/aarch64.rs', lines 210:4-216:5 -/
 def hw.aarch64.sha256.k4
   (k : Array Std.U32 64#usize) (i : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint32x4_t
@@ -789,7 +789,7 @@ def hw.aarch64.sha256.k4
 def hw.aarch64.K256 : Array Std.U32 64#usize := sha256.K
 
 /-- [sha2_hmac::hw::aarch64::sha256::round_constants]:
-    Source: 'src/hw/aarch64.rs', lines 271:4-291:5 -/
+    Source: 'src/hw/aarch64.rs', lines 252:4-272:5 -/
 def hw.aarch64.sha256.round_constants
   : Result (Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize) := do
   let table ← core.hint.black_box hw.aarch64.K256
@@ -816,7 +816,7 @@ def hw.aarch64.sha256.round_constants
       ])
 
 /-- [sha2_hmac::hw::aarch64::load16]:
-    Source: 'src/hw/aarch64.rs', lines 205:0-207:1 -/
+    Source: 'src/hw/aarch64.rs', lines 186:0-188:1 -/
 def hw.aarch64.load16
   (bytes : Slice Std.U8) (i : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint8x16_t
@@ -832,7 +832,7 @@ def hw.aarch64.load16
   hw.aarch64.load_u8x16 a
 
 /-- [sha2_hmac::hw::aarch64::sha256::words]:
-    Source: 'src/hw/aarch64.rs', lines 239:4-241:5 -/
+    Source: 'src/hw/aarch64.rs', lines 220:4-222:5 -/
 def hw.aarch64.sha256.words
   (block : Slice Std.U8) (i : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint32x4_t
@@ -843,7 +843,7 @@ def hw.aarch64.sha256.words
   core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 uxt1
 
 /-- [sha2_hmac::hw::aarch64::sha256::blocks]: loop body 0:
-    Source: 'src/hw/aarch64.rs', lines 328:8-336:9 -/
+    Source: 'src/hw/aarch64.rs', lines 309:8-317:9 -/
 @[rust_loop_body]
 def hw.aarch64.sha256.blocks_loop.body
   (k : Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize)
@@ -873,7 +873,7 @@ def hw.aarch64.sha256.blocks_loop.body
     ok (cont (iter1, abcd1, efgh1))
 
 /-- [sha2_hmac::hw::aarch64::sha256::blocks]: loop 0:
-    Source: 'src/hw/aarch64.rs', lines 328:8-336:9 -/
+    Source: 'src/hw/aarch64.rs', lines 309:8-317:9 -/
 @[rust_loop]
 def hw.aarch64.sha256.blocks_loop
   (iter : core.slice.iter.Iter (Array Std.U8 64#usize))
@@ -889,7 +889,7 @@ def hw.aarch64.sha256.blocks_loop
     (iter, abcd, efgh)
 
 /-- [sha2_hmac::hw::aarch64::sha256::blocks]:
-    Source: 'src/hw/aarch64.rs', lines 324:4-338:5 -/
+    Source: 'src/hw/aarch64.rs', lines 305:4-319:5 -/
 def hw.aarch64.sha256.blocks
   (state : Array Std.U32 8#usize) (data : Slice Std.U8) :
   Result (Array Std.U32 8#usize)
@@ -944,7 +944,7 @@ def sha256.compress
   else sha256.compress_portable state data
 
 /-- [sha2_hmac::hw::aarch64::sha256::rounds4_pair]:
-    Source: 'src/hw/aarch64.rs', lines 437:4-454:5 -/
+    Source: 'src/hw/aarch64.rs', lines 372:4-389:5 -/
 def hw.aarch64.sha256.rounds4_pair
   (abcd : core.core_arch.arm_shared.neon.uint32x4_t)
   (efgh : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -971,7 +971,7 @@ def hw.aarch64.sha256.rounds4_pair
   ok (abcd1, efgh1, pqrs1, tuvw1)
 
 /-- [sha2_hmac::hw::aarch64::sha256::block_pair]: loop body 0:
-    Source: 'src/hw/aarch64.rs', lines 486:8-500:9 -/
+    Source: 'src/hw/aarch64.rs', lines 421:8-435:9 -/
 @[rust_loop_body]
 def hw.aarch64.sha256.block_pair_loop.body
   (table : Array Std.U32 64#usize)
@@ -1043,7 +1043,7 @@ def hw.aarch64.sha256.block_pair_loop.body
   else ok (done (abcd, efgh, pqrs, tuvw, m0, m1, m2, m3, n0, n1, n2, n3))
 
 /-- [sha2_hmac::hw::aarch64::sha256::block_pair]: loop 0:
-    Source: 'src/hw/aarch64.rs', lines 486:8-500:9 -/
+    Source: 'src/hw/aarch64.rs', lines 421:8-435:9 -/
 @[rust_loop]
 def hw.aarch64.sha256.block_pair_loop
   (table : Array Std.U32 64#usize)
@@ -1079,7 +1079,7 @@ def hw.aarch64.sha256.block_pair_loop
     (abcd, efgh, pqrs, tuvw, m0, m1, m2, m3, n0, n1, n2, n3, i)
 
 /-- [sha2_hmac::hw::aarch64::sha256::block_pair]:
-    Source: 'src/hw/aarch64.rs', lines 464:4-507:5 -/
+    Source: 'src/hw/aarch64.rs', lines 399:4-442:5 -/
 def hw.aarch64.sha256.block_pair
   (state_a : Array Std.U32 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U32 8#usize) (block_b : Slice Std.U8) :
@@ -1154,7 +1154,7 @@ def hw.aarch64.sha256.block_pair
   ok (state_a1, state_b1)
 
 /-- [sha2_hmac::hw::aarch64::sha256_compress_pair]:
-    Source: 'src/hw/aarch64.rs', lines 133:0-147:1 -/
+    Source: 'src/hw/aarch64.rs', lines 114:0-128:1 -/
 def hw.aarch64.sha256_compress_pair
   (state_a : Array Std.U32 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U32 8#usize) (block_b : Slice Std.U8) :
@@ -1169,7 +1169,7 @@ def hw.aarch64.sha256_compress_pair
   hw.aarch64.sha256.block_pair state_a block_a state_b block_b
 
 /-- [sha2_hmac::sha256::compress_pair]:
-    Source: 'src/sha256.rs', lines 618:0-635:1 -/
+    Source: 'src/sha256.rs', lines 607:0-624:1 -/
 def sha256.compress_pair
   (state_a : Array Std.U32 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U32 8#usize) (block_b : Slice Std.U8) :
@@ -1198,7 +1198,7 @@ def sha256.compress_pair
 def mgf1.MGF1_MAX_BLOCKS : Result Std.U64 := 1#u64 <<< 32#i32
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Engine}::xor_counter_pairs]: loop body 0:
-    Source: 'src/sha256.rs', lines 877:8-916:9 -/
+    Source: 'src/sha256.rs', lines 727:8-766:9 -/
 @[rust_loop_body]
 def sha256.Engine.xor_counter_pairs_loop.body
   (N : Std.Usize) (state_a : Array Std.U32 8#usize) («at» : Std.Usize)
@@ -1278,7 +1278,7 @@ def sha256.Engine.xor_counter_pairs_loop.body
   else ok (done (data, a, b))
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Engine}::xor_counter_pairs]: loop 0:
-    Source: 'src/sha256.rs', lines 877:8-916:9 -/
+    Source: 'src/sha256.rs', lines 727:8-766:9 -/
 @[rust_loop]
 def sha256.Engine.xor_counter_pairs_loop
   (N : Std.Usize) (state_a : Array Std.U32 8#usize) (data : Slice Std.U8)
@@ -1295,7 +1295,7 @@ def sha256.Engine.xor_counter_pairs_loop
     (data, a, b, counter, offset)
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Engine}::xor_counter_pairs]:
-    Source: 'src/sha256.rs', lines 860:4-919:5 -/
+    Source: 'src/sha256.rs', lines 710:4-769:5 -/
 def sha256.Engine.xor_counter_pairs
   (N : Std.Usize) (self : sha256.Engine) (data : Slice Std.U8) :
   Result (Slice Std.U8)
@@ -1342,7 +1342,7 @@ def sha256.Engine.xor_counter_pairs
   ok data1
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::xor_counter_pairs]:
-    Source: 'src/sha256.rs', lines 560:12-562:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 560:12-562:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
   (self : sha256.Sha224) (data : Slice Std.U8) : Result (Slice Std.U8) := do
@@ -1385,7 +1385,7 @@ def sha256.finish_second_block
   ok digest
 
 /-- [sha2_hmac::sha256::tail_tag_portable]:
-    Source: 'src/sha256.rs', lines 720:0-740:1 -/
+    Source: 'src/sha256.rs', lines 681:0-701:1 -/
 def sha256.tail_tag_portable
   (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
   (tail : Array Std.U8 64#usize) (used : Std.Usize) (bits : Std.U64) :
@@ -1434,7 +1434,7 @@ def hw.aarch64.MARK : Array Std.U8 128#usize :=
     ]
 
 /-- [sha2_hmac::hw::aarch64::sha256::marked]:
-    Source: 'src/hw/aarch64.rs', lines 342:4-345:5 -/
+    Source: 'src/hw/aarch64.rs', lines 323:4-326:5 -/
 def hw.aarch64.sha256.marked
   (tail : Slice Std.U8) («at» : Std.Usize) (i : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint32x4_t
@@ -1458,7 +1458,7 @@ def hw.aarch64.TAIL_PAD : Array Std.U32 8#usize :=
     ]
 
 /-- [sha2_hmac::hw::aarch64::sha256::hmac_tail]:
-    Source: 'src/hw/aarch64.rs', lines 354:4-387:5 -/
+    Source: 'src/hw/aarch64.rs', lines 335:4-368:5 -/
 def hw.aarch64.sha256.hmac_tail
   (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
   (tail : Array Std.U8 64#usize) (used : Std.Usize) (bits : Std.U64) :
@@ -1545,7 +1545,7 @@ def hw.aarch64.sha256.hmac_tail
   sha256.digest_bytes 32#usize words1
 
 /-- [sha2_hmac::hw::aarch64::sha256_hmac_tail]:
-    Source: 'src/hw/aarch64.rs', lines 93:0-109:1 -/
+    Source: 'src/hw/aarch64.rs', lines 74:0-90:1 -/
 def hw.aarch64.sha256_hmac_tail
   (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
   (tail : Array Std.U8 64#usize) (used : Std.Usize) (bits : Std.U64) :
@@ -1558,7 +1558,7 @@ def hw.aarch64.sha256_hmac_tail
   hw.aarch64.sha256.hmac_tail inner outer tail used bits
 
 /-- [sha2_hmac::sha256::tail_tag]:
-    Source: 'src/sha256.rs', lines 701:0-713:1 -/
+    Source: 'src/sha256.rs', lines 662:0-674:1 -/
 def sha256.tail_tag
   (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
   (tail : Array Std.U8 64#usize) (used : Std.Usize) (bits : Std.U64) :
@@ -1575,7 +1575,7 @@ def sha256.tail_tag
 @[global_simps, irreducible] def sha256.SHA256_LEN : Std.Usize := 32#usize
 
 /-- [sha2_hmac::sha256::finish_tail]:
-    Source: 'src/sha256.rs', lines 688:0-698:1 -/
+    Source: 'src/sha256.rs', lines 649:0-659:1 -/
 def sha256.finish_tail
   (N : Std.Usize) (inner : sha256.Engine) (outer : Array Std.U32 8#usize)
   (out : Slice Std.U8) :
@@ -1606,7 +1606,7 @@ def sha256.finish_tail
         ok (true, out1)
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::finish_tail]:
-    Source: 'src/sha256.rs', lines 565:12-567:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 565:12-567:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   (inner : sha256.Sha224) (outer : Array Std.U32 8#usize) (out : Slice Std.U8)
@@ -1615,460 +1615,8 @@ def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   := do
   sha256.finish_tail 28#usize inner.engine outer out
 
-/-- [sha2_hmac::sha256::block_bytes]: loop body 0:
-    Source: 'src/sha256.rs', lines 846:4-849:5 -/
-@[rust_loop_body]
-def sha256.block_bytes_loop.body
-  (words : Array Std.U32 16#usize) (block : Array Std.U8 64#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 64#usize) × Std.Usize) (Array Std.U8
-    64#usize))
-  := do
-  if i < 16#usize
-  then
-    let i1 ← 4#usize * i
-    let i2 ← i1 + 4#usize
-    let (s, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) block
-        { start := i1, «end» := i2 }
-    let i3 ← Array.index_usize words i
-    let a ← lift (core.num.U32.to_be_bytes i3)
-    let s1 ← lift (Array.to_slice a)
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let i4 ← i + 1#usize
-    let block1 := index_mut_back s2
-    ok (cont (block1, i4))
-  else ok (done block)
-
-/-- [sha2_hmac::sha256::block_bytes]: loop 0:
-    Source: 'src/sha256.rs', lines 846:4-849:5 -/
-@[rust_loop]
-def sha256.block_bytes_loop
-  (words : Array Std.U32 16#usize) (block : Array Std.U8 64#usize)
-  (i : Std.Usize) :
-  Result (Array Std.U8 64#usize)
-  := do
-  loop
-    (fun (block1, i1) => sha256.block_bytes_loop.body words block1 i1)
-    (block, i)
-
-/-- [sha2_hmac::sha256::block_bytes]:
-    Source: 'src/sha256.rs', lines 842:0-851:1 -/
-def sha256.block_bytes
-  (words : Array Std.U32 16#usize) : Result (Array Std.U8 64#usize) := do
-  let block := Array.repeat 64#usize 0#u8
-  sha256.block_bytes_loop words block 0#usize
-
-/-- [sha2_hmac::sha256::compress_words]:
-    Source: 'src/sha256.rs', lines 827:0-835:1 -/
-def sha256.compress_words
-  (state : Array Std.U32 8#usize) (words : Array Std.U32 16#usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  let block ← sha256.block_bytes words
-  let s ← lift (Array.to_slice block)
-  sha256.compress state s
-
-/-- [sha2_hmac::sha256::xor_words]:
-    Source: 'src/sha256.rs', lines 813:0-824:1 -/
-def sha256.xor_words
-  (a : Array Std.U32 8#usize) (b : Array Std.U32 8#usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  let i ← Array.index_usize a 0#usize
-  let i1 ← Array.index_usize b 0#usize
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← Array.index_usize a 1#usize
-  let i4 ← Array.index_usize b 1#usize
-  let i5 ← lift (i3 ^^^ i4)
-  let i6 ← Array.index_usize a 2#usize
-  let i7 ← Array.index_usize b 2#usize
-  let i8 ← lift (i6 ^^^ i7)
-  let i9 ← Array.index_usize a 3#usize
-  let i10 ← Array.index_usize b 3#usize
-  let i11 ← lift (i9 ^^^ i10)
-  let i12 ← Array.index_usize a 4#usize
-  let i13 ← Array.index_usize b 4#usize
-  let i14 ← lift (i12 ^^^ i13)
-  let i15 ← Array.index_usize a 5#usize
-  let i16 ← Array.index_usize b 5#usize
-  let i17 ← lift (i15 ^^^ i16)
-  let i18 ← Array.index_usize a 6#usize
-  let i19 ← Array.index_usize b 6#usize
-  let i20 ← lift (i18 ^^^ i19)
-  let i21 ← Array.index_usize a 7#usize
-  let i22 ← Array.index_usize b 7#usize
-  let i23 ← lift (i21 ^^^ i22)
-  ok (Array.make 8#usize [ i2, i5, i8, i11, i14, i17, i20, i23 ])
-
-/-- [sha2_hmac::sha256::DIGEST_TAIL_BITS]
-    Source: 'src/sha256.rs', lines 659:0-659:36 -/
-@[global_simps, irreducible] def sha256.DIGEST_TAIL_BITS : Std.U32 := 768#u32
-
-/-- [sha2_hmac::sha256::pad_block]:
-    Source: 'src/sha256.rs', lines 791:0-810:1 -/
-def sha256.pad_block
-  (words : Array Std.U32 8#usize) : Result (Array Std.U32 16#usize) := do
-  let i ← Array.index_usize words 0#usize
-  let i1 ← Array.index_usize words 1#usize
-  let i2 ← Array.index_usize words 2#usize
-  let i3 ← Array.index_usize words 3#usize
-  let i4 ← Array.index_usize words 4#usize
-  let i5 ← Array.index_usize words 5#usize
-  let i6 ← Array.index_usize words 6#usize
-  let i7 ← Array.index_usize words 7#usize
-  ok
-    (Array.make 16#usize [
-      i, i1, i2, i3, i4, i5, i6, i7, 2147483648#u32, 0#u32, 0#u32, 0#u32,
-      0#u32, 0#u32, 0#u32, sha256.DIGEST_TAIL_BITS
-      ])
-
-/-- [sha2_hmac::hw::aarch64::sha256::hmac_chain]: loop body 0:
-    Source: 'src/hw/aarch64.rs', lines 422:8-427:9 -/
-@[rust_loop_body]
-def hw.aarch64.sha256.hmac_chain_loop.body
-  (count : Std.U32)
-  (k : Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize)
-  (uxt : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt1 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt2 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt3 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt4 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt5 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt6 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt7 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt8 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt9 : core.core_arch.arm_shared.neon.uint32x4_t) (j : Std.U32) :
-  Result (ControlFlow (core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t × Std.U32)
-    (core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t))
-  := do
-  if j < count
-  then
-    let (uxt10, uxt11) ←
-      hw.aarch64.sha256.compress_regs (uxt2, uxt3) (uxt6, uxt7, uxt, uxt1) k
-    let (uxt12, uxt13) ←
-      hw.aarch64.sha256.compress_regs (uxt4, uxt5) (uxt10, uxt11, uxt, uxt1) k
-    let uxt14 ← core.core_arch.arm_shared.neon.generated.veorq_u32 uxt8 uxt12
-    let uxt15 ← core.core_arch.arm_shared.neon.generated.veorq_u32 uxt9 uxt13
-    let j1 ← j + 1#u32
-    ok (cont (uxt12, uxt13, uxt14, uxt15, j1))
-  else ok (done (uxt6, uxt7, uxt8, uxt9))
-
-/-- [sha2_hmac::hw::aarch64::sha256::hmac_chain]: loop 0:
-    Source: 'src/hw/aarch64.rs', lines 422:8-427:9 -/
-@[rust_loop]
-def hw.aarch64.sha256.hmac_chain_loop
-  (count : Std.U32)
-  (k : Array core.core_arch.arm_shared.neon.uint32x4_t 16#usize)
-  (uxt : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt1 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt2 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt3 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt4 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt5 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt6 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt7 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt8 : core.core_arch.arm_shared.neon.uint32x4_t)
-  (uxt9 : core.core_arch.arm_shared.neon.uint32x4_t) (j : Std.U32) :
-  Result (core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t ×
-    core.core_arch.arm_shared.neon.uint32x4_t)
-  := do
-  loop
-    (fun (uxt10, uxt11, uxt12, uxt13, j1) =>
-      hw.aarch64.sha256.hmac_chain_loop.body count k uxt uxt1 uxt2 uxt3 uxt4
-      uxt5 uxt10 uxt11 uxt12 uxt13 j1)
-    (uxt6, uxt7, uxt8, uxt9, j)
-
-/-- [sha2_hmac::hw::aarch64::sha256::hmac_chain]:
-    Source: 'src/hw/aarch64.rs', lines 392:4-433:5 -/
-def hw.aarch64.sha256.hmac_chain
-  (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
-  (chained : Array Std.U32 8#usize) (sum : Array Std.U32 8#usize)
-  (count : Std.U32) :
-  Result ((Array Std.U32 8#usize) × (Array Std.U32 8#usize))
-  := do
-  let k ← hw.aarch64.sha256.round_constants
-  let s ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32))
-      hw.aarch64.TAIL_PAD { «end» := 4#usize }
-  let r ← core.array.TryFromSharedArraySlice.try_from 4#usize s
-  let a ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r (toStr
-      "four words")
-  let uxt ← hw.aarch64.load_u32x4 a
-  let s1 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U32))
-      hw.aarch64.TAIL_PAD { start := 4#usize }
-  let r1 ← core.array.TryFromSharedArraySlice.try_from 4#usize s1
-  let a1 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r1 (toStr
-      "four words")
-  let uxt1 ← hw.aarch64.load_u32x4 a1
-  let s2 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32)) inner
-      { «end» := 4#usize }
-  let r2 ← core.array.TryFromSharedArraySlice.try_from 4#usize s2
-  let a2 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r2 (toStr
-      "four words")
-  let uxt2 ← hw.aarch64.load_u32x4 a2
-  let s3 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U32)) inner
-      { start := 4#usize }
-  let r3 ← core.array.TryFromSharedArraySlice.try_from 4#usize s3
-  let a3 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r3 (toStr
-      "four words")
-  let uxt3 ← hw.aarch64.load_u32x4 a3
-  let s4 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32)) outer
-      { «end» := 4#usize }
-  let r4 ← core.array.TryFromSharedArraySlice.try_from 4#usize s4
-  let a4 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r4 (toStr
-      "four words")
-  let uxt4 ← hw.aarch64.load_u32x4 a4
-  let s5 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U32)) outer
-      { start := 4#usize }
-  let r5 ← core.array.TryFromSharedArraySlice.try_from 4#usize s5
-  let a5 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r5 (toStr
-      "four words")
-  let uxt5 ← hw.aarch64.load_u32x4 a5
-  let s6 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32)) chained
-      { «end» := 4#usize }
-  let r6 ← core.array.TryFromSharedArraySlice.try_from 4#usize s6
-  let a6 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r6 (toStr
-      "four words")
-  let uxt6 ← hw.aarch64.load_u32x4 a6
-  let s7 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U32)) chained
-      { start := 4#usize }
-  let r7 ← core.array.TryFromSharedArraySlice.try_from 4#usize s7
-  let a7 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r7 (toStr
-      "four words")
-  let uxt7 ← hw.aarch64.load_u32x4 a7
-  let s8 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32)) sum
-      { «end» := 4#usize }
-  let r8 ← core.array.TryFromSharedArraySlice.try_from 4#usize s8
-  let a8 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r8 (toStr
-      "four words")
-  let uxt8 ← hw.aarch64.load_u32x4 a8
-  let s9 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U32)) sum
-      { start := 4#usize }
-  let r9 ← core.array.TryFromSharedArraySlice.try_from 4#usize s9
-  let a9 ←
-    core.result.Result.expect core.fmt.DebugTryFromSliceError r9 (toStr
-      "four words")
-  let uxt9 ← hw.aarch64.load_u32x4 a9
-  let (uxt10, uxt11, uxt12, uxt13) ←
-    hw.aarch64.sha256.hmac_chain_loop count k uxt uxt1 uxt2 uxt3 uxt4 uxt5 uxt6
-      uxt7 uxt8 uxt9 0#u32
-  let last := Array.repeat 8#usize 0#u32
-  let last1 ← hw.aarch64.sha256.store last uxt10 uxt11
-  let total := Array.repeat 8#usize 0#u32
-  let total1 ← hw.aarch64.sha256.store total uxt12 uxt13
-  ok (last1, total1)
-
-/-- [sha2_hmac::hw::aarch64::sha256_hmac_chain]:
-    Source: 'src/hw/aarch64.rs', lines 74:0-86:1 -/
-def hw.aarch64.sha256_hmac_chain
-  (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
-  (chained : Array Std.U32 8#usize) (sum : Array Std.U32 8#usize)
-  (count : Std.U32) :
-  Result ((Array Std.U32 8#usize) × (Array Std.U32 8#usize))
-  := do
-  let b ← hw.aarch64.sha256_available
-  massert b
-  hw.aarch64.sha256.hmac_chain inner outer chained sum count
-
-/-- [sha2_hmac::sha256::chain_words]: loop body 0:
-    Source: 'src/sha256.rs', lines 776:4-785:5 -/
-@[rust_loop_body]
-def sha256.chain_words_loop.body
-  (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
-  (count : Std.U32) (chained : Array Std.U32 8#usize)
-  (sum : Array Std.U32 8#usize) (block : Array Std.U32 16#usize)
-  (hash : Array Std.U32 8#usize) (j : Std.U32) :
-  Result (ControlFlow ((Array Std.U32 8#usize) × (Array Std.U32 8#usize) ×
-    (Array Std.U32 16#usize) × (Array Std.U32 8#usize) × Std.U32) ((Array
-    Std.U32 8#usize) × (Array Std.U32 8#usize) × (Array Std.U32 16#usize) ×
-    (Array Std.U32 8#usize)))
-  := do
-  if j < count
-  then
-    let block1 ← sha256.pad_block chained
-    let inner1 ← sha256.compress_words inner block1
-    let block2 ← sha256.pad_block inner1
-    let outer1 ← sha256.compress_words outer block2
-    let sum1 ← sha256.xor_words sum outer1
-    let j1 ← j + 1#u32
-    ok (cont (outer1, sum1, block2, inner1, j1))
-  else ok (done (chained, sum, block, hash))
-
-/-- [sha2_hmac::sha256::chain_words]: loop 0:
-    Source: 'src/sha256.rs', lines 776:4-785:5 -/
-@[rust_loop]
-def sha256.chain_words_loop
-  (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
-  (chained : Array Std.U32 8#usize) (sum : Array Std.U32 8#usize)
-  (count : Std.U32) (block : Array Std.U32 16#usize)
-  (hash : Array Std.U32 8#usize) (j : Std.U32) :
-  Result ((Array Std.U32 8#usize) × (Array Std.U32 8#usize) × (Array Std.U32
-    16#usize) × (Array Std.U32 8#usize))
-  := do
-  loop
-    (fun (chained1, sum1, block1, hash1, j1) => sha256.chain_words_loop.body
-      inner outer count chained1 sum1 block1 hash1 j1)
-    (chained, sum, block, hash, j)
-
-/-- [sha2_hmac::sha256::chain_words]:
-    Source: 'src/sha256.rs', lines 760:0-788:1 -/
-def sha256.chain_words
-  (inner : Array Std.U32 8#usize) (outer : Array Std.U32 8#usize)
-  (chained : Array Std.U32 8#usize) (sum : Array Std.U32 8#usize)
-  (count : Std.U32) :
-  Result ((Array Std.U32 8#usize) × (Array Std.U32 8#usize))
-  := do
-  let b ← hw.aarch64.sha256_available
-  if b
-  then hw.aarch64.sha256_hmac_chain inner outer chained sum count
-  else
-    let block := Array.repeat 16#usize 0#u32
-    let hash := Array.repeat 8#usize 0#u32
-    let (chained1, sum1, block1, hash1) ←
-      sha256.chain_words_loop inner outer chained sum count block hash 0#u32
-    let _ ← wipe.wipe_block32 block1
-    let _ ← wipe.wipe_words32 hash1
-    ok (chained1, sum1)
-
-/-- [sha2_hmac::sha256::digest_words]: loop body 0:
-    Source: 'src/sha256.rs', lines 752:4-755:5 -/
-@[rust_loop_body]
-def sha256.digest_words_loop.body
-  (b : Slice Std.U8) (w : Array Std.U32 8#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 8#usize) × Std.Usize) (Array Std.U32
-    8#usize))
-  := do
-  if i < 8#usize
-  then
-    let i1 ← 4#usize * i
-    let i2 ← Slice.index_usize b i1
-    let i3 ← i1 + 1#usize
-    let i4 ← Slice.index_usize b i3
-    let i5 ← i1 + 2#usize
-    let i6 ← Slice.index_usize b i5
-    let i7 ← i1 + 3#usize
-    let i8 ← Slice.index_usize b i7
-    let i9 ←
-      lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i2, i4, i6, i8 ]))
-    let a ← Array.update w i i9
-    let i10 ← i + 1#usize
-    ok (cont (a, i10))
-  else ok (done w)
-
-/-- [sha2_hmac::sha256::digest_words]: loop 0:
-    Source: 'src/sha256.rs', lines 752:4-755:5 -/
-@[rust_loop]
-def sha256.digest_words_loop
-  (b : Slice Std.U8) (w : Array Std.U32 8#usize) (i : Std.Usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  loop
-    (fun (w1, i1) => sha256.digest_words_loop.body b w1 i1)
-    (w, i)
-
-/-- [sha2_hmac::sha256::digest_words]:
-    Source: 'src/sha256.rs', lines 747:0-757:1 -/
-def sha256.digest_words
-  (bytes : Slice Std.U8) : Result (Array Std.U32 8#usize) := do
-  let b ←
-    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
-      Std.U8) bytes { «end» := sha256.SHA256_LEN }
-  let w := Array.repeat 8#usize 0#u32
-  sha256.digest_words_loop b w 0#usize
-
-/-- [sha2_hmac::sha256::hmac_chain]:
-    Source: 'src/sha256.rs', lines 662:0-685:1 -/
-def sha256.hmac_chain
-  (N : Std.Usize) (inner : sha256.Engine) (outer : Array Std.U32 8#usize)
-  (u : Slice Std.U8) (t : Slice Std.U8) (count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  let fresh ←
-    if inner.blocks = 1#u64
-    then ok (inner.buffered = 0#usize)
-    else ok false
-  if N != sha256.SHA256_LEN
-  then ok (false, u, t)
-  else
-    if fresh
-    then
-      let i := Slice.len u
-      if i != sha256.SHA256_LEN
-      then ok (false, u, t)
-      else
-        let i1 := Slice.len t
-        if i1 != sha256.SHA256_LEN
-        then ok (false, u, t)
-        else
-          let chained ← sha256.digest_words u
-          let sum ← sha256.digest_words t
-          let (chained1, sum1) ←
-            sha256.chain_words inner.state outer chained sum count
-          let last ← sha256.digest_bytes 32#usize chained1
-          let total ← sha256.digest_bytes 32#usize sum1
-          let s ← lift (Array.to_slice last)
-          let u1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 u s
-          let s1 ← lift (Array.to_slice total)
-          let t1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 t s1
-          let _ ← wipe.wipe_words32 chained1
-          let _ ← wipe.wipe_words32 sum1
-          let (s2, _) ← lift (Array.to_slice_mut last)
-          let _ ← wipe.wipe_bytes s2
-          let (s3, _) ← lift (Array.to_slice_mut total)
-          let _ ← wipe.wipe_bytes s3
-          ok (true, u1, t1)
-    else ok (false, u, t)
-
-/-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::hmac_chain]:
-    Source: 'src/sha256.rs', lines 570:12-578:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
-    Visibility: public -/
-def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
-  (inner : sha256.Sha224) (outer : Array Std.U32 8#usize) (u : Slice Std.U8)
-  (t : Slice Std.U8) (count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  sha256.hmac_chain 28#usize inner.engine outer u t count
-
 /-- [sha2_hmac::sha256::pair_available]:
-    Source: 'src/sha256.rs', lines 605:0-615:1 -/
+    Source: 'src/sha256.rs', lines 594:0-604:1 -/
 def sha256.pair_available : Result Bool := do
   let b ← hw.aarch64.sha256_available
   if b
@@ -2076,7 +1624,7 @@ def sha256.pair_available : Result Bool := do
   else ok false
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::counter_pairs_available]:
-    Source: 'src/sha256.rs', lines 555:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 555:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def
   sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.counter_pairs_available
@@ -2084,14 +1632,14 @@ def
   sha256.pair_available
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::wipe_state]:
-    Source: 'src/sha256.rs', lines 550:12-552:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 550:12-552:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.wipe_state
   (state : Array Std.U32 8#usize) : Result (Array Std.U32 8#usize) := do
   wipe.wipe_words32 state
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::finish_second_block]:
-    Source: 'src/sha256.rs', lines 544:12-547:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 544:12-547:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_second_block
   (state : Array Std.U32 8#usize) (tail : Slice Std.U8) (out : Slice Std.U8) :
@@ -2124,7 +1672,7 @@ def sha256.Engine.Insts.CoreOpsDropDrop.drop
   ok { self with state := a, buffer := a1 }
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::from_state]:
-    Source: 'src/sha256.rs', lines 489:12-493:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 489:12-493:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.from_state
   (state : Array Std.U32 8#usize) (blocks : Std.U64) :
@@ -2134,7 +1682,7 @@ def sha256.Sha224.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::after_first_block]:
-    Source: 'src/sha256.rs', lines 539:12-541:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 539:12-541:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.after_first_block
   (state : Array Std.U32 8#usize) : Result sha256.Sha224 := do
@@ -2151,7 +1699,7 @@ def sha256.SHA224_IV : Array Std.U32 8#usize :=
     ]
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}::first_block]:
-    Source: 'src/sha256.rs', lines 531:12-536:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 531:12-536:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.first_block
   (block : Slice Std.U8) : Result (Array Std.U32 8#usize) := do
@@ -2160,7 +1708,7 @@ def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.first_block
   sha256.compress sha256.SHA224_IV block
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha224}]
-    Source: 'src/sha256.rs', lines 527:8-579:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57 -/
+    Source: 'src/sha256.rs', lines 527:8-568:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57 -/
 @[reducible]
 impl_def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328 :
   hash.sealed.Sealed sha256.Sha224 (Array Std.U32 8#usize) := {
@@ -2179,8 +1727,6 @@ impl_def sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328 :
     sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328
   counter_pairs_available :=
     sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.counter_pairs_available
-  hmac_chain :=
-    sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
   finish_tail :=
     sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   xor_counter_pairs :=
@@ -2199,7 +1745,7 @@ def sha256.Engine.Insts.CoreCloneClone.clone
   ok { state := a, buffer := a1, buffered := i, blocks := i1 }
 
 /-- [sha2_hmac::sha256::{impl core::clone::Clone for sha2_hmac::sha256::Sha224}::clone]:
-    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.CoreCloneClone.clone
   (self : sha256.Sha224) : Result sha256.Sha224 := do
@@ -2207,7 +1753,7 @@ def sha256.Sha224.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl core::clone::Clone for sha2_hmac::sha256::Sha224}]
-    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57 -/
+    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57 -/
 @[reducible]
 def sha256.Sha224.Insts.CoreCloneClone : core.clone.Clone sha256.Sha224 := {
   clone := sha256.Sha224.Insts.CoreCloneClone.clone
@@ -2219,7 +1765,7 @@ def sha256.Sha224.Insts.CoreCloneClone : core.clone.Clone sha256.Sha224 := {
 @[global_simps, irreducible] def sha256.SHA224_LEN : Std.Usize := 28#usize
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.OUTPUT_LEN
@@ -2227,7 +1773,7 @@ def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.OUTPUT_LEN
   sha256.SHA224_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.BLOCK_LEN
@@ -2270,7 +1816,7 @@ def sha256.Engine.finalize (self : sha256.Engine) : Result sha256.Engine := do
   ok { self with state := a4, buffer := a3 }
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::digest]:
-    Source: 'src/sha256.rs', lines 521:12-524:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57 -/
+    Source: 'src/sha256.rs', lines 521:12-524:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57 -/
 def sha256.Sha224.digest
   (self : sha256.Sha224) :
   Result ((Array Std.U8 28#usize) × sha256.Sha224)
@@ -2280,7 +1826,7 @@ def sha256.Sha224.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::finalize_unwiped]:
-    Source: 'src/sha256.rs', lines 516:12-518:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 516:12-518:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.finalize_unwiped
   (self : sha256.Sha224) :
@@ -2289,7 +1835,7 @@ def sha256.Sha224.finalize_unwiped
   sha256.Sha224.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def
   sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.finalize_unwiped
@@ -2410,7 +1956,7 @@ def sha256.Engine.update
     ok { state := a, buffer := a1, buffered := i4, blocks := i3 }
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::update_unwiped]:
-    Source: 'src/sha256.rs', lines 503:12-505:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 503:12-505:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.update_unwiped
   (self : sha256.Sha224) (data : Slice Std.U8) : Result sha256.Sha224 := do
@@ -2418,7 +1964,7 @@ def sha256.Sha224.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def
   sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.update_unwiped
@@ -2426,14 +1972,14 @@ def
   sha256.Sha224.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.zero_digest
   : Result (Array Std.U8 28#usize) := do
   ok (Array.repeat 28#usize 0#u8)
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::finalize]:
-    Source: 'src/sha256.rs', lines 508:12-512:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 508:12-512:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.finalize
   (self : sha256.Sha224) : Result (Array Std.U8 28#usize) := do
@@ -2442,14 +1988,14 @@ def sha256.Sha224.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.finalize
   (self : sha256.Sha224) : Result (Array Std.U8 28#usize) := do
   sha256.Sha224.finalize self
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::update]:
-    Source: 'src/sha256.rs', lines 496:12-499:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 496:12-499:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.update
   (self : sha256.Sha224) (data : Slice Std.U8) : Result sha256.Sha224 := do
@@ -2458,28 +2004,28 @@ def sha256.Sha224.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.update
   (self : sha256.Sha224) (data : Slice Std.U8) : Result sha256.Sha224 := do
   sha256.Sha224.update self data
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha224}::new]:
-    Source: 'src/sha256.rs', lines 478:12-482:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 478:12-482:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.new : Result sha256.Sha224 := do
   let e ← sha256.Engine.new sha256.SHA224_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52
     Visibility: public -/
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328.new
   : Result sha256.Sha224 := do
   sha256.Sha224.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u32; 8usize]> for sha2_hmac::sha256::Sha224}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 102:0-102:52 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 94:0-94:52 -/
 @[reducible]
 def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328 :
   hash.HashFunction sha256.Sha224 (Array Std.U8 28#usize) (Array Std.U32
@@ -2513,14 +2059,14 @@ def sha256.Sha224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU328 :
 }
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::xor_counter_pairs]:
-    Source: 'src/sha256.rs', lines 560:12-562:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 560:12-562:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
   (self : sha256.Sha256) (data : Slice Std.U8) : Result (Slice Std.U8) := do
   sha256.Engine.xor_counter_pairs 32#usize self.engine data
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::finish_tail]:
-    Source: 'src/sha256.rs', lines 565:12-567:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 565:12-567:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   (inner : sha256.Sha256) (outer : Array Std.U32 8#usize) (out : Slice Std.U8)
@@ -2529,18 +2075,8 @@ def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   := do
   sha256.finish_tail 32#usize inner.engine outer out
 
-/-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::hmac_chain]:
-    Source: 'src/sha256.rs', lines 570:12-578:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
-    Visibility: public -/
-def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
-  (inner : sha256.Sha256) (outer : Array Std.U32 8#usize) (u : Slice Std.U8)
-  (t : Slice Std.U8) (count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  sha256.hmac_chain 32#usize inner.engine outer u t count
-
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::counter_pairs_available]:
-    Source: 'src/sha256.rs', lines 555:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 555:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def
   sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.counter_pairs_available
@@ -2548,14 +2084,14 @@ def
   sha256.pair_available
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::wipe_state]:
-    Source: 'src/sha256.rs', lines 550:12-552:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 550:12-552:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.wipe_state
   (state : Array Std.U32 8#usize) : Result (Array Std.U32 8#usize) := do
   wipe.wipe_words32 state
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::finish_second_block]:
-    Source: 'src/sha256.rs', lines 544:12-547:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 544:12-547:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_second_block
   (state : Array Std.U32 8#usize) (tail : Slice Std.U8) (out : Slice Std.U8) :
@@ -2570,7 +2106,7 @@ def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_second_block
   core.slice.Slice.copy_from_slice core.marker.CopyU8 out s
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::from_state]:
-    Source: 'src/sha256.rs', lines 489:12-493:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 489:12-493:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.from_state
   (state : Array Std.U32 8#usize) (blocks : Std.U64) :
@@ -2580,7 +2116,7 @@ def sha256.Sha256.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::after_first_block]:
-    Source: 'src/sha256.rs', lines 539:12-541:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 539:12-541:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.after_first_block
   (state : Array Std.U32 8#usize) : Result sha256.Sha256 := do
@@ -2597,7 +2133,7 @@ def sha256.SHA256_IV : Array Std.U32 8#usize :=
     ]
 
 /-- [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}::first_block]:
-    Source: 'src/sha256.rs', lines 531:12-536:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 531:12-536:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.first_block
   (block : Slice Std.U8) : Result (Array Std.U32 8#usize) := do
@@ -2606,7 +2142,7 @@ def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.first_block
   sha256.compress sha256.SHA256_IV block
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}]
-    Source: 'src/sha256.rs', lines 527:8-579:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57 -/
+    Source: 'src/sha256.rs', lines 527:8-568:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57 -/
 @[reducible]
 impl_def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328 :
   hash.sealed.Sealed sha256.Sha256 (Array Std.U32 8#usize) := {
@@ -2625,8 +2161,6 @@ impl_def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328 :
     sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328
   counter_pairs_available :=
     sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.counter_pairs_available
-  hmac_chain :=
-    sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
   finish_tail :=
     sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   xor_counter_pairs :=
@@ -2634,7 +2168,7 @@ impl_def sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328 :
 }
 
 /-- [sha2_hmac::sha256::{impl core::clone::Clone for sha2_hmac::sha256::Sha256}::clone]:
-    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.CoreCloneClone.clone
   (self : sha256.Sha256) : Result sha256.Sha256 := do
@@ -2642,14 +2176,14 @@ def sha256.Sha256.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl core::clone::Clone for sha2_hmac::sha256::Sha256}]
-    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57 -/
+    Source: 'src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57 -/
 @[reducible]
 def sha256.Sha256.Insts.CoreCloneClone : core.clone.Clone sha256.Sha256 := {
   clone := sha256.Sha256.Insts.CoreCloneClone.clone
 }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.OUTPUT_LEN
@@ -2657,7 +2191,7 @@ def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.OUTPUT_LEN
   sha256.SHA256_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.BLOCK_LEN
@@ -2665,7 +2199,7 @@ def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.BLOCK_LEN
   sha256.SHA256_BLOCK_LEN
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::digest]:
-    Source: 'src/sha256.rs', lines 521:12-524:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57 -/
+    Source: 'src/sha256.rs', lines 521:12-524:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57 -/
 def sha256.Sha256.digest
   (self : sha256.Sha256) :
   Result ((Array Std.U8 32#usize) × sha256.Sha256)
@@ -2675,7 +2209,7 @@ def sha256.Sha256.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::finalize_unwiped]:
-    Source: 'src/sha256.rs', lines 516:12-518:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 516:12-518:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.finalize_unwiped
   (self : sha256.Sha256) :
@@ -2684,7 +2218,7 @@ def sha256.Sha256.finalize_unwiped
   sha256.Sha256.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def
   sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.finalize_unwiped
@@ -2694,7 +2228,7 @@ def
   sha256.Sha256.finalize_unwiped self
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::update_unwiped]:
-    Source: 'src/sha256.rs', lines 503:12-505:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 503:12-505:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.update_unwiped
   (self : sha256.Sha256) (data : Slice Std.U8) : Result sha256.Sha256 := do
@@ -2702,7 +2236,7 @@ def sha256.Sha256.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def
   sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.update_unwiped
@@ -2710,14 +2244,14 @@ def
   sha256.Sha256.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.zero_digest
   : Result (Array Std.U8 32#usize) := do
   ok (Array.repeat 32#usize 0#u8)
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::finalize]:
-    Source: 'src/sha256.rs', lines 508:12-512:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 508:12-512:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.finalize
   (self : sha256.Sha256) : Result (Array Std.U8 32#usize) := do
@@ -2726,14 +2260,14 @@ def sha256.Sha256.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.finalize
   (self : sha256.Sha256) : Result (Array Std.U8 32#usize) := do
   sha256.Sha256.finalize self
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::update]:
-    Source: 'src/sha256.rs', lines 496:12-499:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 496:12-499:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.update
   (self : sha256.Sha256) (data : Slice Std.U8) : Result sha256.Sha256 := do
@@ -2742,28 +2276,28 @@ def sha256.Sha256.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.update
   (self : sha256.Sha256) (data : Slice Std.U8) : Result sha256.Sha256 := do
   sha256.Sha256.update self data
 
 /-- [sha2_hmac::sha256::{sha2_hmac::sha256::Sha256}::new]:
-    Source: 'src/sha256.rs', lines 478:12-482:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 478:12-482:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.new : Result sha256.Sha256 := do
   let e ← sha256.Engine.new sha256.SHA256_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Visibility: public -/
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328.new
   : Result sha256.Sha256 := do
   sha256.Sha256.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52 -/
 @[reducible]
 def sha256.Sha256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU328 :
   hash.HashFunction sha256.Sha256 (Array Std.U8 32#usize) (Array Std.U32
@@ -2859,7 +2393,7 @@ def sha512.min (a : Std.Usize) (b : Std.Usize) : Result Std.Usize := do
   else ok b
 
 /-- [sha2_hmac::sha512::xor_digest]: loop body 0:
-    Source: 'src/sha512.rs', lines 799:8-802:9 -/
+    Source: 'src/sha512.rs', lines 788:8-791:9 -/
 @[rust_loop_body]
 def sha512.xor_digest_loop0.body
   {N : Std.Usize} (digest : Array Std.U8 N) (whole : Array Std.U8 N)
@@ -2877,7 +2411,7 @@ def sha512.xor_digest_loop0.body
   else ok (done whole)
 
 /-- [sha2_hmac::sha512::xor_digest]: loop 0:
-    Source: 'src/sha512.rs', lines 799:8-802:9 -/
+    Source: 'src/sha512.rs', lines 788:8-791:9 -/
 @[rust_loop]
 def sha512.xor_digest_loop0
   {N : Std.Usize} (digest : Array Std.U8 N) (whole : Array Std.U8 N)
@@ -2889,7 +2423,7 @@ def sha512.xor_digest_loop0
     (whole, i)
 
 /-- [sha2_hmac::sha512::xor_digest]: loop body 1:
-    Source: 'src/sha512.rs', lines 806:8-809:9 -/
+    Source: 'src/sha512.rs', lines 795:8-798:9 -/
 @[rust_loop_body]
 def sha512.xor_digest_loop1.body
   {N : Std.Usize} (digest : Array Std.U8 N) (take : Std.Usize)
@@ -2907,7 +2441,7 @@ def sha512.xor_digest_loop1.body
   else ok (done out)
 
 /-- [sha2_hmac::sha512::xor_digest]: loop 1:
-    Source: 'src/sha512.rs', lines 806:8-809:9 -/
+    Source: 'src/sha512.rs', lines 795:8-798:9 -/
 @[rust_loop]
 def sha512.xor_digest_loop1
   {N : Std.Usize} (digest : Array Std.U8 N) (take : Std.Usize)
@@ -2919,7 +2453,7 @@ def sha512.xor_digest_loop1
     (out, i)
 
 /-- [sha2_hmac::sha512::xor_digest]:
-    Source: 'src/sha512.rs', lines 792:0-813:1 -/
+    Source: 'src/sha512.rs', lines 781:0-802:1 -/
 def sha512.xor_digest
   (N : Std.Usize) (data : Slice Std.U8) (offset : Std.Usize)
   (state : Array Std.U64 8#usize) :
@@ -2954,7 +2488,7 @@ def sha512.xor_digest
     ok (i3, data1)
 
 /-- [sha2_hmac::sha512::COUNTER_LEN]
-    Source: 'src/sha512.rs', lines 718:0-718:29 -/
+    Source: 'src/sha512.rs', lines 707:0-707:29 -/
 @[global_simps, irreducible] def sha512.COUNTER_LEN : Std.Usize := 4#usize
 
 /-- [sha2_hmac::sha512::load_block]: loop body 0:
@@ -3363,7 +2897,7 @@ def sha512.compress_portable
   sha512.compress_portable_loop state data 0#usize
 
 /-- [sha2_hmac::hw::aarch64::sha512::next_words]:
-    Source: 'src/hw/aarch64.rs', lines 578:4-586:5 -/
+    Source: 'src/hw/aarch64.rs', lines 513:4-521:5 -/
 def hw.aarch64.sha512.next_words
   (s0 : core.core_arch.arm_shared.neon.uint64x2_t)
   (s1 : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -3377,7 +2911,7 @@ def hw.aarch64.sha512.next_words
   core.core_arch.aarch64.neon.generated.vsha512su1q_u64 uxt s7 uxt1
 
 /-- [sha2_hmac::hw::aarch64::sha512::k2]:
-    Source: 'src/hw/aarch64.rs', lines 542:4-544:5 -/
+    Source: 'src/hw/aarch64.rs', lines 477:4-479:5 -/
 def hw.aarch64.sha512.k2
   (k : Array Std.U64 80#usize) (t : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint64x2_t
@@ -3394,7 +2928,7 @@ def hw.aarch64.sha512.k2
   hw.aarch64.u64x2 a
 
 /-- [sha2_hmac::hw::aarch64::sha512::rounds2]:
-    Source: 'src/hw/aarch64.rs', lines 554:4-568:5 -/
+    Source: 'src/hw/aarch64.rs', lines 489:4-503:5 -/
 def hw.aarch64.sha512.rounds2
   (ab : core.core_arch.arm_shared.neon.uint64x2_t)
   (cd : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -3418,7 +2952,7 @@ def hw.aarch64.sha512.rounds2
   ok (cd1, gh1)
 
 /-- [sha2_hmac::hw::aarch64::sha512::words]:
-    Source: 'src/hw/aarch64.rs', lines 548:4-550:5 -/
+    Source: 'src/hw/aarch64.rs', lines 483:4-485:5 -/
 def hw.aarch64.sha512.words
   (block : Slice Std.U8) (i : Std.Usize) :
   Result core.core_arch.arm_shared.neon.uint64x2_t
@@ -3434,7 +2968,7 @@ def hw.aarch64.sha512.words
 def hw.aarch64.K512 : Array Std.U64 80#usize := sha512.K
 
 /-- [sha2_hmac::hw::aarch64::sha512::blocks]: loop body 0:
-    Source: 'src/hw/aarch64.rs', lines 627:8-647:9 -/
+    Source: 'src/hw/aarch64.rs', lines 562:8-582:9 -/
 @[rust_loop_body]
 def hw.aarch64.sha512.blocks_loop.body
   (iter : core.slice.iter.Iter (Array Std.U8 128#usize))
@@ -3615,7 +3149,7 @@ def hw.aarch64.sha512.blocks_loop.body
     ok (cont (iter1, ab21, cd21, ef21, gh21))
 
 /-- [sha2_hmac::hw::aarch64::sha512::blocks]: loop 0:
-    Source: 'src/hw/aarch64.rs', lines 627:8-647:9 -/
+    Source: 'src/hw/aarch64.rs', lines 562:8-582:9 -/
 @[rust_loop]
 def hw.aarch64.sha512.blocks_loop
   (iter : core.slice.iter.Iter (Array Std.U8 128#usize))
@@ -3634,7 +3168,7 @@ def hw.aarch64.sha512.blocks_loop
     (iter, ab, cd, ef, gh)
 
 /-- [sha2_hmac::hw::aarch64::sha512::blocks]:
-    Source: 'src/hw/aarch64.rs', lines 622:4-656:5 -/
+    Source: 'src/hw/aarch64.rs', lines 557:4-591:5 -/
 def hw.aarch64.sha512.blocks
   (state : Array Std.U64 8#usize) (data : Slice Std.U8) :
   Result (Array Std.U64 8#usize)
@@ -3673,7 +3207,7 @@ def hw.aarch64.sha512.blocks
   Array.update state7 7#usize i15
 
 /-- [sha2_hmac::hw::aarch64::sha512_compress]:
-    Source: 'src/hw/aarch64.rs', lines 116:0-126:1 -/
+    Source: 'src/hw/aarch64.rs', lines 97:0-107:1 -/
 def hw.aarch64.sha512_compress
   (state : Array Std.U64 8#usize) (data : Slice Std.U8) :
   Result (Array Std.U64 8#usize)
@@ -3697,7 +3231,7 @@ def sha512.compress
   else sha512.compress_portable state data
 
 /-- [sha2_hmac::hw::aarch64::sha512::add_store2]:
-    Source: 'src/hw/aarch64.rs', lines 777:4-781:5 -/
+    Source: 'src/hw/aarch64.rs', lines 712:4-716:5 -/
 def hw.aarch64.sha512.add_store2
   (state : Array Std.U64 8#usize) (i : Std.Usize)
   (v : core.core_arch.arm_shared.neon.uint64x2_t) :
@@ -3714,7 +3248,7 @@ def hw.aarch64.sha512.add_store2
   Array.update state1 i2 i5
 
 /-- [sha2_hmac::hw::aarch64::sha512::add_store]:
-    Source: 'src/hw/aarch64.rs', lines 764:4-769:5 -/
+    Source: 'src/hw/aarch64.rs', lines 699:4-704:5 -/
 def hw.aarch64.sha512.add_store
   (state : Array Std.U64 8#usize)
   (v : Array core.core_arch.arm_shared.neon.uint64x2_t 4#usize) :
@@ -3730,7 +3264,7 @@ def hw.aarch64.sha512.add_store
   hw.aarch64.sha512.add_store2 state3 6#usize uxt3
 
 /-- [sha2_hmac::hw::aarch64::sha512::block_pair]:
-    Source: 'src/hw/aarch64.rs', lines 699:4-760:5 -/
+    Source: 'src/hw/aarch64.rs', lines 634:4-695:5 -/
 def hw.aarch64.sha512.block_pair
   (state_a : Array Std.U64 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U64 8#usize) (block_b : Slice Std.U8) :
@@ -3969,7 +3503,7 @@ def hw.aarch64.sha512.block_pair
   ok (state_a1, state_b1)
 
 /-- [sha2_hmac::hw::aarch64::sha512_compress_pair]:
-    Source: 'src/hw/aarch64.rs', lines 154:0-169:1 -/
+    Source: 'src/hw/aarch64.rs', lines 135:0-150:1 -/
 def hw.aarch64.sha512_compress_pair
   (state_a : Array Std.U64 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U64 8#usize) (block_b : Slice Std.U8) :
@@ -3984,7 +3518,7 @@ def hw.aarch64.sha512_compress_pair
   hw.aarch64.sha512.block_pair state_a block_a state_b block_b
 
 /-- [sha2_hmac::sha512::compress_pair]:
-    Source: 'src/sha512.rs', lines 699:0-716:1 -/
+    Source: 'src/sha512.rs', lines 688:0-705:1 -/
 def sha512.compress_pair
   (state_a : Array Std.U64 8#usize) (block_a : Slice Std.U8)
   (state_b : Array Std.U64 8#usize) (block_b : Slice Std.U8) :
@@ -4007,7 +3541,7 @@ def sha512.compress_pair
 @[global_simps, irreducible] def sha512.LENGTH_FIELD : Std.Usize := 16#usize
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Engine}::xor_counter_pairs]: loop body 0:
-    Source: 'src/sha512.rs', lines 742:8-781:9 -/
+    Source: 'src/sha512.rs', lines 731:8-770:9 -/
 @[rust_loop_body]
 def sha512.Engine.xor_counter_pairs_loop.body
   (N : Std.Usize) (state_a : Array Std.U64 8#usize) («at» : Std.Usize)
@@ -4087,7 +3621,7 @@ def sha512.Engine.xor_counter_pairs_loop.body
   else ok (done (data, a, b))
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Engine}::xor_counter_pairs]: loop 0:
-    Source: 'src/sha512.rs', lines 742:8-781:9 -/
+    Source: 'src/sha512.rs', lines 731:8-770:9 -/
 @[rust_loop]
 def sha512.Engine.xor_counter_pairs_loop
   (N : Std.Usize) (state_a : Array Std.U64 8#usize) (data : Slice Std.U8)
@@ -4104,7 +3638,7 @@ def sha512.Engine.xor_counter_pairs_loop
     (data, a, b, counter, offset)
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Engine}::xor_counter_pairs]:
-    Source: 'src/sha512.rs', lines 725:4-784:5 -/
+    Source: 'src/sha512.rs', lines 714:4-773:5 -/
 def sha512.Engine.xor_counter_pairs
   (N : Std.Usize) (self : sha512.Engine) (data : Slice Std.U8) :
   Result (Slice Std.U8)
@@ -4152,14 +3686,14 @@ def sha512.Engine.xor_counter_pairs
   ok data1
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::xor_counter_pairs]:
-    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
   (self : sha512.Sha384) (data : Slice Std.U8) : Result (Slice Std.U8) := do
   sha512.Engine.xor_counter_pairs 48#usize self.engine data
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::finish_tail]:
-    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   (_inner : sha512.Sha384) (_outer : Array Std.U64 8#usize)
@@ -4168,18 +3702,8 @@ def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   := do
   ok (false, _out)
 
-/-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::hmac_chain]:
-    Source: 'src/sha512.rs', lines 627:12-635:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
-    Visibility: public -/
-def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
-  (_inner : sha512.Sha384) (_outer : Array Std.U64 8#usize) (_u : Slice Std.U8)
-  (_t : Slice Std.U8) (_count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  ok (false, _u, _t)
-
 /-- [sha2_hmac::sha512::pair_instructions]:
-    Source: 'src/sha512.rs', lines 678:0-684:1 -/
+    Source: 'src/sha512.rs', lines 667:0-673:1 -/
 def sha512.pair_instructions : Result Bool := do
   let b ← hw.aarch64.sha512_available
   if b
@@ -4187,7 +3711,7 @@ def sha512.pair_instructions : Result Bool := do
   else ok false
 
 /-- [sha2_hmac::sha512::pair_available]:
-    Source: 'src/sha512.rs', lines 687:0-696:1 -/
+    Source: 'src/sha512.rs', lines 676:0-685:1 -/
 def sha512.pair_available : Result Bool := do
   let b ← sha512.pair_instructions
   if b
@@ -4195,7 +3719,7 @@ def sha512.pair_available : Result Bool := do
   else ok false
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::counter_pairs_available]:
-    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def
   sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
@@ -4214,7 +3738,7 @@ def sha512.SHA384_IV : Array Std.U64 8#usize :=
     ]
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::first_block_pair]:
-    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   (a : Slice Std.U8) (b : Slice Std.U8) :
@@ -4223,14 +3747,14 @@ def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   sha512.compress_pair sha512.SHA384_IV a sha512.SHA384_IV b
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::keys_in_pairs]:
-    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.keys_in_pairs
   : Result Bool := do
   sha512.pair_instructions
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::wipe_state]:
-    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   (state : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
@@ -4273,7 +3797,7 @@ def sha512.finish_second_block
   ok digest
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::finish_second_block]:
-    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
   (state : Array Std.U64 8#usize) (tail : Slice Std.U8) (out : Slice Std.U8) :
@@ -4306,7 +3830,7 @@ def sha512.Engine.Insts.CoreOpsDropDrop.drop
   ok { self with state := a, buffer := a1 }
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::from_state]:
-    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.from_state
   (state : Array Std.U64 8#usize) (blocks : Std.U64) :
@@ -4316,14 +3840,14 @@ def sha512.Sha384.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::after_first_block]:
-    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.after_first_block
   (state : Array Std.U64 8#usize) : Result sha512.Sha384 := do
   sha512.Sha384.from_state state 1#u64
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}::first_block]:
-    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   (block : Slice Std.U8) : Result (Array Std.U64 8#usize) := do
@@ -4332,7 +3856,7 @@ def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   sha512.compress sha512.SHA384_IV block
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha384}]
-    Source: 'src/sha512.rs', lines 572:8-636:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57 -/
+    Source: 'src/sha512.rs', lines 572:8-625:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57 -/
 @[reducible]
 def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648 : hash.sealed.Sealed
   sha512.Sha384 (Array Std.U64 8#usize) := {
@@ -4351,8 +3875,6 @@ def sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648 : hash.sealed.Sealed
     sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   counter_pairs_available :=
     sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
-  hmac_chain :=
-    sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
   finish_tail :=
     sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   xor_counter_pairs :=
@@ -4371,7 +3893,7 @@ def sha512.Engine.Insts.CoreCloneClone.clone
   ok { state := a, buffer := a1, buffered := i, blocks := i1 }
 
 /-- [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha384}::clone]:
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.CoreCloneClone.clone
   (self : sha512.Sha384) : Result sha512.Sha384 := do
@@ -4379,7 +3901,7 @@ def sha512.Sha384.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha384}]
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57 -/
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57 -/
 @[reducible]
 def sha512.Sha384.Insts.CoreCloneClone : core.clone.Clone sha512.Sha384 := {
   clone := sha512.Sha384.Insts.CoreCloneClone.clone
@@ -4391,7 +3913,7 @@ def sha512.Sha384.Insts.CoreCloneClone : core.clone.Clone sha512.Sha384 := {
 @[global_simps, irreducible] def sha512.SHA384_LEN : Std.Usize := 48#usize
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.OUTPUT_LEN
@@ -4399,7 +3921,7 @@ def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.OUTPUT_LEN
   sha512.SHA384_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.BLOCK_LEN
@@ -4443,7 +3965,7 @@ def sha512.Engine.finalize (self : sha512.Engine) : Result sha512.Engine := do
   ok { self with state := a4, buffer := a3 }
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::digest]:
-    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57 -/
+    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57 -/
 def sha512.Sha384.digest
   (self : sha512.Sha384) :
   Result ((Array Std.U8 48#usize) × sha512.Sha384)
@@ -4453,7 +3975,7 @@ def sha512.Sha384.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::finalize_unwiped]:
-    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.finalize_unwiped
   (self : sha512.Sha384) :
@@ -4462,7 +3984,7 @@ def sha512.Sha384.finalize_unwiped
   sha512.Sha384.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def
   sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.finalize_unwiped
@@ -4583,7 +4105,7 @@ def sha512.Engine.update
     ok { state := a, buffer := a1, buffered := i4, blocks := i3 }
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::update_unwiped]:
-    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.update_unwiped
   (self : sha512.Sha384) (data : Slice Std.U8) : Result sha512.Sha384 := do
@@ -4591,7 +4113,7 @@ def sha512.Sha384.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def
   sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.update_unwiped
@@ -4599,14 +4121,14 @@ def
   sha512.Sha384.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.zero_digest
   : Result (Array Std.U8 48#usize) := do
   ok (Array.repeat 48#usize 0#u8)
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::finalize]:
-    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.finalize
   (self : sha512.Sha384) : Result (Array Std.U8 48#usize) := do
@@ -4615,14 +4137,14 @@ def sha512.Sha384.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.finalize
   (self : sha512.Sha384) : Result (Array Std.U8 48#usize) := do
   sha512.Sha384.finalize self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::update]:
-    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.update
   (self : sha512.Sha384) (data : Slice Std.U8) : Result sha512.Sha384 := do
@@ -4631,28 +4153,28 @@ def sha512.Sha384.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.update
   (self : sha512.Sha384) (data : Slice Std.U8) : Result sha512.Sha384 := do
   sha512.Sha384.update self data
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha384}::new]:
-    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.new : Result sha512.Sha384 := do
   let e ← sha512.Engine.new sha512.SHA384_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52
     Visibility: public -/
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648.new
   : Result sha512.Sha384 := do
   sha512.Sha384.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 48usize], [u64; 8usize]> for sha2_hmac::sha512::Sha384}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 104:0-104:52 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 96:0-96:52 -/
 @[reducible]
 def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648 :
   hash.HashFunction sha512.Sha384 (Array Std.U8 48#usize) (Array Std.U64
@@ -4686,14 +4208,14 @@ def sha512.Sha384.Insts.Sha2_hmacHashHashFunctionArrayU848ArrayU648 :
 }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::xor_counter_pairs]:
-    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
   (self : sha512.Sha512) (data : Slice Std.U8) : Result (Slice Std.U8) := do
   sha512.Engine.xor_counter_pairs 64#usize self.engine data
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::finish_tail]:
-    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   (_inner : sha512.Sha512) (_outer : Array Std.U64 8#usize)
@@ -4702,18 +4224,8 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   := do
   ok (false, _out)
 
-/-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::hmac_chain]:
-    Source: 'src/sha512.rs', lines 627:12-635:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
-    Visibility: public -/
-def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
-  (_inner : sha512.Sha512) (_outer : Array Std.U64 8#usize) (_u : Slice Std.U8)
-  (_t : Slice Std.U8) (_count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  ok (false, _u, _t)
-
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::counter_pairs_available]:
-    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def
   sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
@@ -4732,7 +4244,7 @@ def sha512.SHA512_IV : Array Std.U64 8#usize :=
     ]
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::first_block_pair]:
-    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   (a : Slice Std.U8) (b : Slice Std.U8) :
@@ -4741,21 +4253,21 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   sha512.compress_pair sha512.SHA512_IV a sha512.SHA512_IV b
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::keys_in_pairs]:
-    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.keys_in_pairs
   : Result Bool := do
   sha512.pair_instructions
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::wipe_state]:
-    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   (state : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   wipe.wipe_words64 state
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::finish_second_block]:
-    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
   (state : Array Std.U64 8#usize) (tail : Slice Std.U8) (out : Slice Std.U8) :
@@ -4770,7 +4282,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
   core.slice.Slice.copy_from_slice core.marker.CopyU8 out s
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::from_state]:
-    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.from_state
   (state : Array Std.U64 8#usize) (blocks : Std.U64) :
@@ -4780,14 +4292,14 @@ def sha512.Sha512.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::after_first_block]:
-    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.after_first_block
   (state : Array Std.U64 8#usize) : Result sha512.Sha512 := do
   sha512.Sha512.from_state state 1#u64
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}::first_block]:
-    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   (block : Slice Std.U8) : Result (Array Std.U64 8#usize) := do
@@ -4796,7 +4308,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   sha512.compress sha512.SHA512_IV block
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512}]
-    Source: 'src/sha512.rs', lines 572:8-636:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57 -/
+    Source: 'src/sha512.rs', lines 572:8-625:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57 -/
 @[reducible]
 def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648 : hash.sealed.Sealed
   sha512.Sha512 (Array Std.U64 8#usize) := {
@@ -4815,8 +4327,6 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648 : hash.sealed.Sealed
     sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   counter_pairs_available :=
     sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
-  hmac_chain :=
-    sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
   finish_tail :=
     sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   xor_counter_pairs :=
@@ -4824,7 +4334,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashSealedSealedArrayU648 : hash.sealed.Sealed
 }
 
 /-- [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512}::clone]:
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.CoreCloneClone.clone
   (self : sha512.Sha512) : Result sha512.Sha512 := do
@@ -4832,7 +4342,7 @@ def sha512.Sha512.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512}]
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57 -/
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57 -/
 @[reducible]
 def sha512.Sha512.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512 := {
   clone := sha512.Sha512.Insts.CoreCloneClone.clone
@@ -4844,7 +4354,7 @@ def sha512.Sha512.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512 := {
 @[global_simps, irreducible] def sha512.SHA512_LEN : Std.Usize := 64#usize
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.OUTPUT_LEN
@@ -4852,7 +4362,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.OUTPUT_LEN
   sha512.SHA512_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 @[global_simps, irreducible]
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.BLOCK_LEN
@@ -4860,7 +4370,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.BLOCK_LEN
   sha512.SHA512_BLOCK_LEN
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::digest]:
-    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57 -/
+    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57 -/
 def sha512.Sha512.digest
   (self : sha512.Sha512) :
   Result ((Array Std.U8 64#usize) × sha512.Sha512)
@@ -4870,7 +4380,7 @@ def sha512.Sha512.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::finalize_unwiped]:
-    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.finalize_unwiped
   (self : sha512.Sha512) :
@@ -4879,7 +4389,7 @@ def sha512.Sha512.finalize_unwiped
   sha512.Sha512.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def
   sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.finalize_unwiped
@@ -4889,7 +4399,7 @@ def
   sha512.Sha512.finalize_unwiped self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::update_unwiped]:
-    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.update_unwiped
   (self : sha512.Sha512) (data : Slice Std.U8) : Result sha512.Sha512 := do
@@ -4897,7 +4407,7 @@ def sha512.Sha512.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def
   sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.update_unwiped
@@ -4905,14 +4415,14 @@ def
   sha512.Sha512.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.zero_digest
   : Result (Array Std.U8 64#usize) := do
   ok (Array.repeat 64#usize 0#u8)
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::finalize]:
-    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.finalize
   (self : sha512.Sha512) : Result (Array Std.U8 64#usize) := do
@@ -4921,14 +4431,14 @@ def sha512.Sha512.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.finalize
   (self : sha512.Sha512) : Result (Array Std.U8 64#usize) := do
   sha512.Sha512.finalize self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::update]:
-    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.update
   (self : sha512.Sha512) (data : Slice Std.U8) : Result sha512.Sha512 := do
@@ -4937,28 +4447,28 @@ def sha512.Sha512.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.update
   (self : sha512.Sha512) (data : Slice Std.U8) : Result sha512.Sha512 := do
   sha512.Sha512.update self data
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512}::new]:
-    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.new : Result sha512.Sha512 := do
   let e ← sha512.Engine.new sha512.SHA512_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52
     Visibility: public -/
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648.new
   : Result sha512.Sha512 := do
   sha512.Sha512.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 64usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 105:0-105:52 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 97:0-97:52 -/
 @[reducible]
 def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648 :
   hash.HashFunction sha512.Sha512 (Array Std.U8 64#usize) (Array Std.U64
@@ -4992,7 +4502,7 @@ def sha512.Sha512.Insts.Sha2_hmacHashHashFunctionArrayU864ArrayU648 :
 }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::xor_counter_pairs]:
-    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
@@ -5002,7 +4512,7 @@ def
   sha512.Engine.xor_counter_pairs 28#usize self.engine data
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::finish_tail]:
-    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   (_inner : sha512.Sha512_224) (_outer : Array Std.U64 8#usize)
@@ -5011,18 +4521,8 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   := do
   ok (false, _out)
 
-/-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::hmac_chain]:
-    Source: 'src/sha512.rs', lines 627:12-635:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
-    Visibility: public -/
-def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
-  (_inner : sha512.Sha512_224) (_outer : Array Std.U64 8#usize)
-  (_u : Slice Std.U8) (_t : Slice Std.U8) (_count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  ok (false, _u, _t)
-
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::counter_pairs_available]:
-    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
@@ -5041,7 +4541,7 @@ def sha512.SHA512_224_IV : Array Std.U64 8#usize :=
     ]
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::first_block_pair]:
-    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   (a : Slice Std.U8) (b : Slice Std.U8) :
@@ -5050,21 +4550,21 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   sha512.compress_pair sha512.SHA512_224_IV a sha512.SHA512_224_IV b
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::keys_in_pairs]:
-    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.keys_in_pairs
   : Result Bool := do
   sha512.pair_instructions
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::wipe_state]:
-    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   (state : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   wipe.wipe_words64 state
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::finish_second_block]:
-    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
@@ -5080,7 +4580,7 @@ def
   core.slice.Slice.copy_from_slice core.marker.CopyU8 out s
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::from_state]:
-    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.from_state
   (state : Array Std.U64 8#usize) (blocks : Std.U64) :
@@ -5090,7 +4590,7 @@ def sha512.Sha512_224.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::after_first_block]:
-    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.after_first_block
@@ -5098,7 +4598,7 @@ def
   sha512.Sha512_224.from_state state 1#u64
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::first_block]:
-    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   (block : Slice Std.U8) : Result (Array Std.U64 8#usize) := do
@@ -5107,7 +4607,7 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   sha512.compress sha512.SHA512_224_IV block
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_224}]
-    Source: 'src/sha512.rs', lines 572:8-636:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1 -/
+    Source: 'src/sha512.rs', lines 572:8-625:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1 -/
 @[reducible]
 def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648 :
   hash.sealed.Sealed sha512.Sha512_224 (Array Std.U64 8#usize) := {
@@ -5126,8 +4626,6 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648 :
     sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   counter_pairs_available :=
     sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
-  hmac_chain :=
-    sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
   finish_tail :=
     sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   xor_counter_pairs :=
@@ -5135,7 +4633,7 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashSealedSealedArrayU648 :
 }
 
 /-- [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512_224}::clone]:
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.CoreCloneClone.clone
   (self : sha512.Sha512_224) : Result sha512.Sha512_224 := do
@@ -5143,7 +4641,7 @@ def sha512.Sha512_224.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512_224}]
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1 -/
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1 -/
 @[reducible]
 def sha512.Sha512_224.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512_224
   := {
@@ -5156,7 +4654,7 @@ def sha512.Sha512_224.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512_224
 @[global_simps, irreducible] def sha512.SHA512_224_LEN : Std.Usize := 28#usize
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -5165,7 +4663,7 @@ def
   sha512.SHA512_224_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -5174,7 +4672,7 @@ def
   sha512.SHA512_BLOCK_LEN
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::digest]:
-    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1 -/
+    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1 -/
 def sha512.Sha512_224.digest
   (self : sha512.Sha512_224) :
   Result ((Array Std.U8 28#usize) × sha512.Sha512_224)
@@ -5184,7 +4682,7 @@ def sha512.Sha512_224.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::finalize_unwiped]:
-    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.finalize_unwiped
   (self : sha512.Sha512_224) :
@@ -5193,7 +4691,7 @@ def sha512.Sha512_224.finalize_unwiped
   sha512.Sha512_224.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.finalize_unwiped
@@ -5203,7 +4701,7 @@ def
   sha512.Sha512_224.finalize_unwiped self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::update_unwiped]:
-    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.update_unwiped
   (self : sha512.Sha512_224) (data : Slice Std.U8) :
@@ -5213,7 +4711,7 @@ def sha512.Sha512_224.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.update_unwiped
@@ -5223,7 +4721,7 @@ def
   sha512.Sha512_224.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.zero_digest
@@ -5231,7 +4729,7 @@ def
   ok (Array.repeat 28#usize 0#u8)
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::finalize]:
-    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.finalize
   (self : sha512.Sha512_224) : Result (Array Std.U8 28#usize) := do
@@ -5240,7 +4738,7 @@ def sha512.Sha512_224.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def
   sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.finalize
@@ -5248,7 +4746,7 @@ def
   sha512.Sha512_224.finalize self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::update]:
-    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.update
   (self : sha512.Sha512_224) (data : Slice Std.U8) :
@@ -5259,7 +4757,7 @@ def sha512.Sha512_224.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.update
   (self : sha512.Sha512_224) (data : Slice Std.U8) :
@@ -5268,21 +4766,21 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.update
   sha512.Sha512_224.update self data
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_224}::new]:
-    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.new : Result sha512.Sha512_224 := do
   let e ← sha512.Engine.new sha512.SHA512_224_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60
     Visibility: public -/
 def sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648.new
   : Result sha512.Sha512_224 := do
   sha512.Sha512_224.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 28usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_224}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 106:0-106:60 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 98:0-98:60 -/
 @[reducible]
 def sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648 :
   hash.HashFunction sha512.Sha512_224 (Array Std.U8 28#usize) (Array Std.U64
@@ -5318,7 +4816,7 @@ def sha512.Sha512_224.Insts.Sha2_hmacHashHashFunctionArrayU828ArrayU648 :
 }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::xor_counter_pairs]:
-    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 617:12-619:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
@@ -5328,7 +4826,7 @@ def
   sha512.Engine.xor_counter_pairs 32#usize self.engine data
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::finish_tail]:
-    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 622:12-624:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   (_inner : sha512.Sha512_256) (_outer : Array Std.U64 8#usize)
@@ -5337,18 +4835,8 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   := do
   ok (false, _out)
 
-/-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::hmac_chain]:
-    Source: 'src/sha512.rs', lines 627:12-635:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
-    Visibility: public -/
-def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
-  (_inner : sha512.Sha512_256) (_outer : Array Std.U64 8#usize)
-  (_u : Slice Std.U8) (_t : Slice Std.U8) (_count : Std.U32) :
-  Result (Bool × (Slice Std.U8) × (Slice Std.U8))
-  := do
-  ok (false, _u, _t)
-
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::counter_pairs_available]:
-    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 605:12-607:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
@@ -5367,7 +4855,7 @@ def sha512.SHA512_256_IV : Array Std.U64 8#usize :=
     ]
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::first_block_pair]:
-    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 610:12-614:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   (a : Slice Std.U8) (b : Slice Std.U8) :
@@ -5376,21 +4864,21 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   sha512.compress_pair sha512.SHA512_256_IV a sha512.SHA512_256_IV b
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::keys_in_pairs]:
-    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 600:12-602:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.keys_in_pairs
   : Result Bool := do
   sha512.pair_instructions
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::wipe_state]:
-    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 595:12-597:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   (state : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   wipe.wipe_words64 state
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::finish_second_block]:
-    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 589:12-592:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
@@ -5406,7 +4894,7 @@ def
   core.slice.Slice.copy_from_slice core.marker.CopyU8 out s
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::from_state]:
-    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 534:12-538:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.from_state
   (state : Array Std.U64 8#usize) (blocks : Std.U64) :
@@ -5416,7 +4904,7 @@ def sha512.Sha512_256.from_state
   ok { engine := e }
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::after_first_block]:
-    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 584:12-586:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.after_first_block
@@ -5424,7 +4912,7 @@ def
   sha512.Sha512_256.from_state state 1#u64
 
 /-- [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::first_block]:
-    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 576:12-581:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   (block : Slice Std.U8) : Result (Array Std.U64 8#usize) := do
@@ -5433,7 +4921,7 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
   sha512.compress sha512.SHA512_256_IV block
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl sha2_hmac::hash::sealed::Sealed<[u64; 8usize]> for sha2_hmac::sha512::Sha512_256}]
-    Source: 'src/sha512.rs', lines 572:8-636:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1 -/
+    Source: 'src/sha512.rs', lines 572:8-625:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1 -/
 @[reducible]
 def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648 :
   hash.sealed.Sealed sha512.Sha512_256 (Array Std.U64 8#usize) := {
@@ -5452,8 +4940,6 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648 :
     sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block_pair
   counter_pairs_available :=
     sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.counter_pairs_available
-  hmac_chain :=
-    sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
   finish_tail :=
     sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   xor_counter_pairs :=
@@ -5461,7 +4947,7 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashSealedSealedArrayU648 :
 }
 
 /-- [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512_256}::clone]:
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.CoreCloneClone.clone
   (self : sha512.Sha512_256) : Result sha512.Sha512_256 := do
@@ -5469,7 +4955,7 @@ def sha512.Sha512_256.Insts.CoreCloneClone.clone
   ok { engine := e }
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::clone::Clone for sha2_hmac::sha512::Sha512_256}]
-    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1 -/
+    Source: 'src/sha512.rs', lines 516:17-516:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1 -/
 @[reducible]
 def sha512.Sha512_256.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512_256
   := {
@@ -5482,7 +4968,7 @@ def sha512.Sha512_256.Insts.CoreCloneClone : core.clone.Clone sha512.Sha512_256
 @[global_simps, irreducible] def sha512.SHA512_256_LEN : Std.Usize := 32#usize
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::OUTPUT_LEN]
-    Source: 'src/hash.rs', lines 66:12-66:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 58:12-58:43; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -5491,7 +4977,7 @@ def
   sha512.SHA512_256_LEN
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::BLOCK_LEN]
-    Source: 'src/hash.rs', lines 65:12-65:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 57:12-57:44; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -5500,7 +4986,7 @@ def
   sha512.SHA512_BLOCK_LEN
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::digest]:
-    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1 -/
+    Source: 'src/sha512.rs', lines 566:12-569:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1 -/
 def sha512.Sha512_256.digest
   (self : sha512.Sha512_256) :
   Result ((Array Std.U8 32#usize) × sha512.Sha512_256)
@@ -5510,7 +4996,7 @@ def sha512.Sha512_256.digest
   ok (a, { engine := e })
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::finalize_unwiped]:
-    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 561:12-563:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.finalize_unwiped
   (self : sha512.Sha512_256) :
@@ -5519,7 +5005,7 @@ def sha512.Sha512_256.finalize_unwiped
   sha512.Sha512_256.digest self
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::finalize_unwiped]:
-    Source: 'src/hash.rs', lines 95:12-97:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 87:12-89:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.finalize_unwiped
@@ -5529,7 +5015,7 @@ def
   sha512.Sha512_256.finalize_unwiped self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::update_unwiped]:
-    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 548:12-550:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.update_unwiped
   (self : sha512.Sha512_256) (data : Slice Std.U8) :
@@ -5539,7 +5025,7 @@ def sha512.Sha512_256.update_unwiped
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::update_unwiped]:
-    Source: 'src/hash.rs', lines 90:12-92:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 82:12-84:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.update_unwiped
@@ -5549,7 +5035,7 @@ def
   sha512.Sha512_256.update_unwiped self data
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::zero_digest]:
-    Source: 'src/hash.rs', lines 85:12-87:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 77:12-79:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.zero_digest
@@ -5557,7 +5043,7 @@ def
   ok (Array.repeat 32#usize 0#u8)
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::finalize]:
-    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 553:12-557:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.finalize
   (self : sha512.Sha512_256) : Result (Array Std.U8 32#usize) := do
@@ -5566,7 +5052,7 @@ def sha512.Sha512_256.finalize
   ok digest
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::finalize]:
-    Source: 'src/hash.rs', lines 80:12-82:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 72:12-74:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def
   sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.finalize
@@ -5574,7 +5060,7 @@ def
   sha512.Sha512_256.finalize self
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::update]:
-    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 541:12-544:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.update
   (self : sha512.Sha512_256) (data : Slice Std.U8) :
@@ -5585,7 +5071,7 @@ def sha512.Sha512_256.update
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::update]:
-    Source: 'src/hash.rs', lines 75:12-77:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 67:12-69:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.update
   (self : sha512.Sha512_256) (data : Slice Std.U8) :
@@ -5594,21 +5080,21 @@ def sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.update
   sha512.Sha512_256.update self data
 
 /-- [sha2_hmac::sha512::{sha2_hmac::sha512::Sha512_256}::new]:
-    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 523:12-527:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.new : Result sha512.Sha512_256 := do
   let e ← sha512.Engine.new sha512.SHA512_256_IV 0#u64
   ok { engine := e }
 
 /-- [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}::new]:
-    Source: 'src/hash.rs', lines 70:12-72:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60
+    Source: 'src/hash.rs', lines 62:12-64:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60
     Visibility: public -/
 def sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648.new
   : Result sha512.Sha512_256 := do
   sha512.Sha512_256.new
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u64; 8usize]> for sha2_hmac::sha512::Sha512_256}]
-    Source: 'src/hash.rs', lines 64:8-98:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 107:0-107:60 -/
+    Source: 'src/hash.rs', lines 56:8-90:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 99:0-99:60 -/
 @[reducible]
 def sha512.Sha512_256.Insts.Sha2_hmacHashHashFunctionArrayU832ArrayU648 :
   hash.HashFunction sha512.Sha512_256 (Array Std.U8 32#usize) (Array Std.U64
@@ -5830,7 +5316,7 @@ def hmac.MacError.Insts.CoreErrorError : core.error.Error hmac.MacError := {
 }
 
 /-- [sha2_hmac::hmac::xor_byte]: loop body 0:
-    Source: 'src/hmac.rs', lines 180:4-183:5 -/
+    Source: 'src/hmac.rs', lines 174:4-177:5 -/
 @[rust_loop_body]
 def hmac.xor_byte_loop.body
   (byte : Std.U8) (bytes : Slice Std.U8) (i : Std.Usize) :
@@ -5847,7 +5333,7 @@ def hmac.xor_byte_loop.body
   else ok (done bytes)
 
 /-- [sha2_hmac::hmac::xor_byte]: loop 0:
-    Source: 'src/hmac.rs', lines 180:4-183:5 -/
+    Source: 'src/hmac.rs', lines 174:4-177:5 -/
 @[rust_loop]
 def hmac.xor_byte_loop
   (bytes : Slice Std.U8) (byte : Std.U8) (i : Std.Usize) :
@@ -5858,14 +5344,14 @@ def hmac.xor_byte_loop
     (bytes, i)
 
 /-- [sha2_hmac::hmac::xor_byte]:
-    Source: 'src/hmac.rs', lines 177:0-184:1 -/
+    Source: 'src/hmac.rs', lines 171:0-178:1 -/
 @[reducible]
 def hmac.xor_byte
   (bytes : Slice Std.U8) (byte : Std.U8) : Result (Slice Std.U8) := do
   hmac.xor_byte_loop bytes byte 0#usize
 
 /-- [sha2_hmac::hmac::keyed_pair]:
-    Source: 'src/hmac.rs', lines 197:0-208:1 -/
+    Source: 'src/hmac.rs', lines 191:0-202:1 -/
 def hmac.keyed_pair
   {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
   (hashHashFunctionInst : hash.HashFunction H Clause0_Digest
@@ -6071,30 +5557,8 @@ def hmac.Hmac.finalize
   wipe.wipe_frames
   ok tag
 
-/-- [sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<H, Clause0_Digest, Clause0_Clause1_State>}::chain]:
-    Source: 'src/hmac.rs', lines 126:4-128:5
-    Visibility: public -/
-def hmac.Hmac.chain
-  {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
-  (hashHashFunctionInst : hash.HashFunction H Clause0_Digest
-  Clause0_Clause1_State)
-  (self : hmac.Hmac H Clause0_Digest Clause0_Clause1_State)
-  (u : Clause0_Digest) (t : Clause0_Digest) (count : Std.U32) :
-  Result (Bool × Clause0_Digest × Clause0_Digest)
-  := do
-  let t1 := self.outer
-  let (s, as_mut_back) ←
-    hashHashFunctionInst.coreconvertAsMutSelf_DigestSliceU8Inst.as_mut u
-  let (s1, as_mut_back1) ←
-    hashHashFunctionInst.coreconvertAsMutSelf_DigestSliceU8Inst.as_mut t
-  let (b, s2, s3) ←
-    hashHashFunctionInst.sealedSealedInst.hmac_chain self.inner t1 s s1 count
-  let u1 := as_mut_back s2
-  let t2 := as_mut_back1 s3
-  ok (b, u1, t2)
-
 /-- [sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<H, Clause0_Digest, Clause0_Clause1_State>}::verify_truncated]:
-    Source: 'src/hmac.rs', lines 141:4-151:5
+    Source: 'src/hmac.rs', lines 135:4-145:5
     Visibility: public -/
 def hmac.Hmac.verify_truncated
   {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
@@ -6128,7 +5592,7 @@ def hmac.Hmac.verify_truncated
       else ok (core.result.Result.Err ())
 
 /-- [sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<H, Clause0_Digest, Clause0_Clause1_State>}::verify]:
-    Source: 'src/hmac.rs', lines 130:4-135:5
+    Source: 'src/hmac.rs', lines 124:4-129:5
     Visibility: public -/
 def hmac.Hmac.verify
   {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
@@ -6145,7 +5609,7 @@ def hmac.Hmac.verify
   else hmac.Hmac.verify_truncated hashHashFunctionInst self tag
 
 /-- [sha2_hmac::hmac::mac]:
-    Source: 'src/hmac.rs', lines 166:0-170:1 -/
+    Source: 'src/hmac.rs', lines 160:0-164:1 -/
 def hmac.mac
   {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
   (hashHashFunctionInst : hash.HashFunction H Clause0_Digest
@@ -6158,7 +5622,7 @@ def hmac.mac
   ok t
 
 /-- [sha2_hmac::hmac::hmac]:
-    Source: 'src/hmac.rs', lines 159:0-163:1
+    Source: 'src/hmac.rs', lines 153:0-157:1
     Visibility: public -/
 def hmac.hmac
   {H : Type _} {Clause0_Digest : Type _} {Clause0_Clause1_State : Type _}
@@ -6528,13 +5992,13 @@ def sha256.Engine.Insts.CoreOpsDropDrop : core.ops.drop.Drop sha256.Engine := {
 }
 
 /-- [sha2_hmac::sha256::{impl core::default::Default for sha2_hmac::sha256::Sha256}::default]:
-    Source: 'src/sha256.rs', lines 582:12-584:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 571:12-573:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.Sha256.Insts.CoreDefaultDefault.default : Result sha256.Sha256 := do
   sha256.Sha256.new
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl core::default::Default for sha2_hmac::sha256::Sha256}]
-    Source: 'src/sha256.rs', lines 581:8-585:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57 -/
+    Source: 'src/sha256.rs', lines 570:8-574:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57 -/
 @[reducible]
 def sha256.Sha256.Insts.CoreDefaultDefault : core.default.Default sha256.Sha256
   := {
@@ -6542,7 +6006,7 @@ def sha256.Sha256.Insts.CoreDefaultDefault : core.default.Default sha256.Sha256
 }
 
 /-- [sha2_hmac::sha256::sha256]:
-    Source: 'src/sha256.rs', lines 589:8-596:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 578:8-585:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 def sha256.sha256 (data : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
   let engine ← sha256.Engine.new sha256.SHA256_IV 0#u64
@@ -6553,13 +6017,13 @@ def sha256.sha256 (data : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
   ok digest
 
 /-- [sha2_hmac::sha256::{impl core::default::Default for sha2_hmac::sha256::Sha224}::default]:
-    Source: 'src/sha256.rs', lines 582:12-584:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 571:12-573:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.Sha224.Insts.CoreDefaultDefault.default : Result sha256.Sha224 := do
   sha256.Sha224.new
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl core::default::Default for sha2_hmac::sha256::Sha224}]
-    Source: 'src/sha256.rs', lines 581:8-585:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57 -/
+    Source: 'src/sha256.rs', lines 570:8-574:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57 -/
 @[reducible]
 def sha256.Sha224.Insts.CoreDefaultDefault : core.default.Default sha256.Sha224
   := {
@@ -6567,7 +6031,7 @@ def sha256.Sha224.Insts.CoreDefaultDefault : core.default.Default sha256.Sha224
 }
 
 /-- [sha2_hmac::sha256::sha224]:
-    Source: 'src/sha256.rs', lines 589:8-596:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 578:8-585:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 def sha256.sha224 (data : Slice Std.U8) : Result (Array Std.U8 28#usize) := do
   let engine ← sha256.Engine.new sha256.SHA224_IV 0#u64
@@ -6578,7 +6042,7 @@ def sha256.sha224 (data : Slice Std.U8) : Result (Array Std.U8 28#usize) := do
   ok digest
 
 /-- [sha2_hmac::sha256::sha256_compress_pair]:
-    Source: 'src/sha256.rs', lines 638:0-646:1
+    Source: 'src/sha256.rs', lines 627:0-635:1
     Visibility: public -/
 def sha256.sha256_compress_pair
   (state_a : Array Std.U32 8#usize) (block_a : Array Std.U8 64#usize)
@@ -6592,7 +6056,7 @@ def sha256.sha256_compress_pair
   ok (state_a1, state_b1)
 
 /-- [sha2_hmac::sha256::sha256_compress_pair_unwiped]:
-    Source: 'src/sha256.rs', lines 650:0-657:1
+    Source: 'src/sha256.rs', lines 639:0-646:1
     Visibility: public -/
 def sha256.sha256_compress_pair_unwiped
   (state_a : Array Std.U32 8#usize) (block_a : Array Std.U8 64#usize)
@@ -6677,13 +6141,13 @@ def sha512.Engine.Insts.CoreOpsDropDrop : core.ops.drop.Drop sha512.Engine := {
 }
 
 /-- [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512}::default]:
-    Source: 'src/sha512.rs', lines 639:12-641:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 628:12-630:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.Sha512.Insts.CoreDefaultDefault.default : Result sha512.Sha512 := do
   sha512.Sha512.new
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512}]
-    Source: 'src/sha512.rs', lines 638:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57 -/
+    Source: 'src/sha512.rs', lines 627:8-631:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57 -/
 @[reducible]
 def sha512.Sha512.Insts.CoreDefaultDefault : core.default.Default sha512.Sha512
   := {
@@ -6691,7 +6155,7 @@ def sha512.Sha512.Insts.CoreDefaultDefault : core.default.Default sha512.Sha512
 }
 
 /-- [sha2_hmac::sha512::sha512]:
-    Source: 'src/sha512.rs', lines 646:8-653:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 635:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 def sha512.sha512 (data : Slice Std.U8) : Result (Array Std.U8 64#usize) := do
   let engine ← sha512.Engine.new sha512.SHA512_IV 0#u64
@@ -6702,13 +6166,13 @@ def sha512.sha512 (data : Slice Std.U8) : Result (Array Std.U8 64#usize) := do
   ok digest
 
 /-- [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha384}::default]:
-    Source: 'src/sha512.rs', lines 639:12-641:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 628:12-630:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.Sha384.Insts.CoreDefaultDefault.default : Result sha512.Sha384 := do
   sha512.Sha384.new
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha384}]
-    Source: 'src/sha512.rs', lines 638:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57 -/
+    Source: 'src/sha512.rs', lines 627:8-631:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57 -/
 @[reducible]
 def sha512.Sha384.Insts.CoreDefaultDefault : core.default.Default sha512.Sha384
   := {
@@ -6716,7 +6180,7 @@ def sha512.Sha384.Insts.CoreDefaultDefault : core.default.Default sha512.Sha384
 }
 
 /-- [sha2_hmac::sha512::sha384]:
-    Source: 'src/sha512.rs', lines 646:8-653:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 635:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 def sha512.sha384 (data : Slice Std.U8) : Result (Array Std.U8 48#usize) := do
   let engine ← sha512.Engine.new sha512.SHA384_IV 0#u64
@@ -6727,14 +6191,14 @@ def sha512.sha384 (data : Slice Std.U8) : Result (Array Std.U8 48#usize) := do
   ok digest
 
 /-- [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512_256}::default]:
-    Source: 'src/sha512.rs', lines 639:12-641:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 628:12-630:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.Sha512_256.Insts.CoreDefaultDefault.default
   : Result sha512.Sha512_256 := do
   sha512.Sha512_256.new
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512_256}]
-    Source: 'src/sha512.rs', lines 638:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1 -/
+    Source: 'src/sha512.rs', lines 627:8-631:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1 -/
 @[reducible]
 def sha512.Sha512_256.Insts.CoreDefaultDefault : core.default.Default
   sha512.Sha512_256 := {
@@ -6742,7 +6206,7 @@ def sha512.Sha512_256.Insts.CoreDefaultDefault : core.default.Default
 }
 
 /-- [sha2_hmac::sha512::sha512_256]:
-    Source: 'src/sha512.rs', lines 646:8-653:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 635:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 def sha512.sha512_256
   (data : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
@@ -6754,14 +6218,14 @@ def sha512.sha512_256
   ok digest
 
 /-- [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512_224}::default]:
-    Source: 'src/sha512.rs', lines 639:12-641:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 628:12-630:13; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.Sha512_224.Insts.CoreDefaultDefault.default
   : Result sha512.Sha512_224 := do
   sha512.Sha512_224.new
 
 /-- Trait implementation: [sha2_hmac::sha512::{impl core::default::Default for sha2_hmac::sha512::Sha512_224}]
-    Source: 'src/sha512.rs', lines 638:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1 -/
+    Source: 'src/sha512.rs', lines 627:8-631:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1 -/
 @[reducible]
 def sha512.Sha512_224.Insts.CoreDefaultDefault : core.default.Default
   sha512.Sha512_224 := {
@@ -6769,7 +6233,7 @@ def sha512.Sha512_224.Insts.CoreDefaultDefault : core.default.Default
 }
 
 /-- [sha2_hmac::sha512::sha512_224]:
-    Source: 'src/sha512.rs', lines 646:8-653:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 635:8-642:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 def sha512.sha512_224
   (data : Slice Std.U8) : Result (Array Std.U8 28#usize) := do
