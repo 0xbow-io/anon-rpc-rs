@@ -1072,11 +1072,7 @@ fn-length	crates/anon-rpc/src/fetch.rs	4e58301cdfcf878e
 fn-length	crates/anon-rpc/src/fetch.rs	9aa9718928d4085b
 fn-length	crates/anon-rpc/src/host/sandbox/bridge.rs	e5f140e064606e4d
 fn-length	crates/anon-rpc/src/host/sandbox/kps.rs	9697a5637b6acf2c
-fn-length	libs/ct/crates/choice/src/barrier.rs	a0861f38ea6e73e2
 fn-length	libs/ecc/crates/curve25519/src/field/radix25.rs	7b3120fb90b00480
-fn-length	libs/host-glue/crates/node-api/src/lib.rs	cd05887fd11d5915
-fn-length	libs/json/crates/json/src/de.rs	71b587602b58ed8d
-fn-length	libs/zstd-decoder/src/lib.rs	24ea13b86fee1993
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
