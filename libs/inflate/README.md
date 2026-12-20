@@ -128,6 +128,23 @@ The machine was an Apple M5 Max with 128 GiB, and the input that day's consensus
 | zlib level 9 | 872,818 | 2.447 | 2.425 | 2.749 |
 | gzip level 6 | 879,332 | 2.277 | 2.267 | 2.983 |
 
+Given a decoder, a stream and a count, the bench instead decodes that stream the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
+
+```sh
+/usr/bin/time -l libs/inflate/bench/target/release/consensus CONSENSUS_PATH ours zlib6 20
+```
+
+The decoder is `ours` or `theirs`, and the stream `zlib1`, `zlib6`, `zlib9` or `gzip6`. On 2026-12-20, at load averages from 11 to 24, the instructions per decode were:
+
+| Stream | Ours at `opt-level` 3 | zlib-rs at 3 | Ours at `z` | zlib-rs at `z` |
+| --- | --- | --- | --- | --- |
+| zlib level 1 | 23,606,267 | 30,802,692 | 61,223,123 | 47,762,497 |
+| zlib level 6 | 27,740,782 | 29,522,444 | 63,290,382 | 44,876,891 |
+| zlib level 9 | 28,972,217 | 29,467,424 | 66,173,387 | 44,960,532 |
+| gzip level 6 | 28,050,051 | 41,381,009 | 63,658,147 | 99,244,874 |
+
+anon-rpc's release build uses `z` for every crate it doesn't list for 3. At `z`, LLVM leaves the bit buffer's refill, the table lookups and the match copy out of line. It also keeps the loops with a constant trip count rolled and outlines repeated sequences into calls, so the decoder loses every zlib stream. Marking those helpers `#[inline(always)]` took 13 to 17% off at `z` but added 7 to 8% at 3. The crate keeps its attributes and needs `opt-level = 3` in the release profile.
+
 To run the bench as WebAssembly, build it for `wasm32-wasip1` and run it under Node.js:
 
 ```sh

@@ -616,6 +616,11 @@ impl Network {
             .nth(1)
             .expect("a request line names a path")
             .to_owned();
+        assert!(
+            !path.starts_with(anon_rpc_tor::onion::desc::FETCH_PATH_PREFIX)
+                || accept_encoding(&request) == Some(ANONYMIZED_ENCODINGS),
+            "an onion descriptor request admits only the encodings every client has"
+        );
         let relay = self.hop(at).relay;
         self.events.push(Event::DirRequest {
             relay,
@@ -690,6 +695,16 @@ impl Network {
         out.extend_from_slice(&crate::compress::encode(encoding, body.as_bytes()));
         out
     }
+}
+
+const ANONYMIZED_ENCODINGS: &str = "deflate, identity";
+
+fn accept_encoding(request: &str) -> Option<&str> {
+    request.split("\r\n").find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("accept-encoding")
+            .then_some(value.trim())
+    })
 }
 
 const ACK_SUCCESS: u16 = 0;
