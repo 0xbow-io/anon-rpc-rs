@@ -13,6 +13,7 @@ use tls_stream::TlsStream;
 use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
+pub(crate) const INBOX_BYTES_FIRST: usize = 4 * 1024;
 pub(crate) const INBOX_BYTES_MAX: usize = http1::HEAD_BYTES_MAX + READ_BYTES;
 pub(crate) const INTERIM_MAX: u32 = 16;
 pub(crate) const CHUNKS_MAX: u32 = 8;
@@ -22,6 +23,7 @@ const HEAD_FIELDS_MAX: usize = http1::REQUEST_HEADERS_MAX + 1;
 const LENGTH_DIGITS_MAX: usize = 20;
 
 const _: () = assert!(READ_BYTES <= http1::HEAD_BYTES_MAX && CHUNKS_MAX > 0);
+const _: () = assert!(INBOX_BYTES_FIRST < READ_BYTES);
 
 pub(crate) enum Transport {
     Plain(Box<dyn ByteStream>),
@@ -67,14 +69,16 @@ pub(crate) struct Inbox {
     bytes: Vec<u8>,
     start: usize,
     end: usize,
+    widen: bool,
 }
 
 impl Inbox {
     pub(crate) fn new() -> Inbox {
         Inbox {
-            bytes: vec![0; READ_BYTES],
+            bytes: vec![0; INBOX_BYTES_FIRST],
             start: 0,
             end: 0,
+            widen: false,
         }
     }
 
@@ -104,6 +108,7 @@ impl Inbox {
             "a read fills its room"
         );
         self.end += read_bytes;
+        self.widen = self.end == self.bytes.len() && self.bytes.len() < READ_BYTES;
     }
 
     fn room(&mut self) -> &mut [u8] {
@@ -112,7 +117,8 @@ impl Inbox {
             self.end -= self.start;
             self.start = 0;
         }
-        if self.end == self.bytes.len() && self.bytes.len() < INBOX_BYTES_MAX {
+        let widen = std::mem::take(&mut self.widen);
+        if (widen || self.end == self.bytes.len()) && self.bytes.len() < INBOX_BYTES_MAX {
             let mut grown = vec![0; (self.bytes.len() + READ_BYTES).min(INBOX_BYTES_MAX)];
             if let (Some(to), Some(from)) = (grown.get_mut(..self.end), self.bytes.get(..self.end))
             {
