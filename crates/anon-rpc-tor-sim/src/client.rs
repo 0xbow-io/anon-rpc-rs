@@ -34,6 +34,7 @@ pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
+const BROKEN_TLS_WRITES: u32 = 5;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
@@ -62,6 +63,7 @@ pub enum Fault {
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
     MitmTls { relay: usize },
+    BrokenTls { relay: usize },
     ClockSkew,
     ObsoleteSoftware,
     CorruptState,
@@ -155,6 +157,7 @@ fn fault(rng: &mut Drbg) -> Fault {
         13 => Fault::CacheReadFailed,
         14 => Fault::FullDisk,
         15 => Fault::LyingMicrodescs { relay: middle },
+        17 => Fault::BrokenTls { relay: fallback },
         _ => Fault::None,
     }
 }
@@ -201,6 +204,7 @@ pub fn plan(seed: u64) -> Plan {
 
 pub struct SimTransport {
     digests: BTreeMap<SocketAddr, [u8; 32]>,
+    broken: Option<SocketAddr>,
 }
 
 impl Transport for SimTransport {
@@ -212,8 +216,15 @@ impl Transport for SimTransport {
         rng: &mut Drbg,
         _wall_s: u64,
     ) -> Result<SimTls, TlsFailure> {
-        let digest = self.digests.get(&address).copied();
-        Ok(SimTls::new(digest.unwrap_or_else(|| rng.array())))
+        let digest = self
+            .digests
+            .get(&address)
+            .copied()
+            .unwrap_or_else(|| rng.array());
+        if self.broken == Some(address) {
+            return Ok(SimTls::breaking_after(digest, BROKEN_TLS_WRITES));
+        }
+        Ok(SimTls::new(digest))
     }
 }
 
@@ -423,7 +434,11 @@ fn transport(world: &World, plan: &Plan) -> SimTransport {
             (socket(index), digest)
         })
         .collect();
-    SimTransport { digests }
+    let broken = match plan.fault {
+        Fault::BrokenTls { relay } => Some(socket(relay)),
+        _ => None,
+    };
+    SimTransport { digests, broken }
 }
 
 pub(crate) struct Fs {

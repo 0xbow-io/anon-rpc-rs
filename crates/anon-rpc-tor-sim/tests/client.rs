@@ -9,6 +9,7 @@ use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
     0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 51, 68, 78, 89, 98, 100,
+    230,
 ];
 
 fn env(name: &str, default: u64) -> u64 {
