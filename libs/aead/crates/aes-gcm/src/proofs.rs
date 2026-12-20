@@ -100,6 +100,18 @@ mod aarch64 {
         assert!(cipher.gctr(&[5; 16], &mut text[..len]).is_some());
     }
 
+    #[kani::proof]
+    #[kani::unwind(18)]
+    #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
+    #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
+    fn armv8_gctr_of_twelve_rounds_stays_in_bounds() {
+        let keys = [[7; 16]; aes::MAX_ROUND_KEYS];
+        let mut text = [3; GCTR_MAX];
+        let len = kani::any();
+        kani::assume(len <= GCTR_MAX);
+        let _ = aes::armv8::gctr(&keys, 12, &[5; 16], &mut text[..len]);
+    }
+
     const HASH_MAX: usize = 16 * 8 + 16 + 15;
 
     #[kani::proof]
