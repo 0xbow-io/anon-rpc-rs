@@ -98,7 +98,7 @@ pub fn intro_attempts(experiences: &[Option<Experience>], rng: &mut Drbg) -> Vec
             ((rank, *experience, sort_rand), index)
         })
         .collect();
-    keyed.sort_by_key(|(key, _)| *key);
+    crate::order::sort_by_key(&mut keyed, |&(key, index)| (key, index));
     keyed
         .iter()
         .map(|(_, index)| *index)

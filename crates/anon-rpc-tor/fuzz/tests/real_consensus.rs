@@ -116,7 +116,11 @@ fn enough_paths_agree_with_arti() {
             let data = input(seed, 0xf3);
             let (exits, others) = (permille(&data, 0), permille(&data, 2));
             let keep = |index: usize, text: &str| {
-                let rate = if text.contains("\np accept") { exits } else { others };
+                let rate = if text.contains("\np accept") {
+                    exits
+                } else {
+                    others
+                };
                 let byte = data[4 + index % (data.len() - 4)];
                 let mixed = (index as u64)
                     .wrapping_mul(0x9e37_79b9)

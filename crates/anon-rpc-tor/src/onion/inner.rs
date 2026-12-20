@@ -353,7 +353,7 @@ fn protocols_check(text: &str) -> Option<()> {
             }
         }
     }
-    unknown.sort_unstable();
+    crate::order::sort_by_key(&mut unknown, |&name| name);
     if unknown.windows(2).any(|pair| pair.first() == pair.get(1)) {
         return None;
     }
