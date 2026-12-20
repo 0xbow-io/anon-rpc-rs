@@ -1,0 +1,33 @@
+[package]
+name = "http1"
+description = "A sans-I/O HTTP/1.1 client codec: response heads, body framing, chunked bodies and request heads, read as hyper's client reads them."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+publish = false
+
+[lib]
+name = "http1"
+
+[dependencies]
+# Reads the hex digits of a chunk size.
+ct-hex = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/hex", default-features = false }
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(kani)', 'cfg(fuzzing)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

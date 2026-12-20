@@ -1,0 +1,59 @@
+[package]
+name = "http1-fuzz"
+version = "0.0.0"
+description = "Compares http1's response head parser with httparse, and its chunked decoder, fed in pieces, with a model of the chunked grammar."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+http1 = { path = "../crates/http1" }
+httparse = "=1.10.1"
+
+[dev-dependencies]
+bytes = "=1.12.2"
+http = "=1.6.0"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.0", features = ["client", "http1"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libfuzzer-sys = "=0.4.13"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "head"
+path = "fuzz_targets/head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunked"
+path = "fuzz_targets/chunked.rs"
+test = false
+doc = false
+bench = false
