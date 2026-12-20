@@ -10,6 +10,7 @@ use super::{Client, Transport, Work};
 use crate::congestion::flow::StreamFlow;
 use crate::dirclient::{self, Encoding};
 use crate::kind::Kind;
+use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
 use crate::path::relay::RelayIds;
 use crate::relay::{RELAY_DATA_MAX, RelayCommand};
 use crate::stream::Kind as StreamKind;
@@ -44,6 +45,7 @@ impl Doc {
 pub(crate) struct Source {
     pub(crate) ids: RelayIds,
     pub(crate) address: SocketAddr,
+    pub(crate) guard: Option<GuardRequest>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -276,7 +278,19 @@ impl<T: Transport> Client<T> {
             return Err(Kind::TransientFailure);
         }
         let circ = match self.dir_circuit(source.ids) {
-            Some(circ) => circ,
+            Some(circ) => {
+                if let Some(request) = source.guard {
+                    let now = self.now;
+                    let reported = self.guards.report(
+                        &mut self.rng,
+                        request,
+                        GuardStatus::AttemptAbandoned,
+                        now,
+                    );
+                    self.note_guard_report(reported);
+                }
+                circ
+            }
             None => self.launch(Launch {
                 purpose: Purpose::Dir,
                 hops: alloc::vec![HopSpec {
@@ -286,7 +300,7 @@ impl<T: Transport> Client<T> {
                     message: Vec::new(),
                     flow_control: false,
                 }],
-                guard: None,
+                guard: source.guard,
                 params: circuit_params(&[], false),
                 isolation: None,
                 exit_ports: Vec::new(),

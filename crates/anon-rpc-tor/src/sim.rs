@@ -68,6 +68,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client starts from empty guard state when the stored state does not decode.",
     },
     Canary {
+        name: "client-dir-uses-fallback",
+        sentence: "A client that knows directory guards still fetches from fallbacks.",
+    },
+    Canary {
+        name: "client-never-refreshes",
+        sentence: "A client keeps its consensus past the time to fetch the next one.",
+    },
+    Canary {
         name: "client-fetch-never-expires",
         sentence: "A directory request that never answers is waited on forever.",
     },

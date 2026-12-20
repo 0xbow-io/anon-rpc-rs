@@ -1,6 +1,6 @@
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
-use anon_rpc_tor_sim::client::{self, Outcome, Plan, Verdict};
+use anon_rpc_tor_sim::client::{self, Outcome, Plan, Verdict, Warm};
 use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
@@ -120,9 +120,15 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
             smaller.opens.remove(index);
             candidates.push(smaller);
         }
-        if plan.warm {
+        if plan.warm != Warm::Cold {
             candidates.push(Plan {
-                warm: false,
+                warm: Warm::Cold,
+                ..plan.clone()
+            });
+        }
+        if plan.refresh {
+            candidates.push(Plan {
+                refresh: false,
                 ..plan.clone()
             });
         }
@@ -224,7 +230,7 @@ fn client_profile() {
     for seed in 0..count {
         let mut plan = client::plan(seed);
         plan.fault = client::Fault::None;
-        plan.warm = false;
+        plan.warm = Warm::Cold;
         let outcome = client::run_plan(seed, plan);
         if !matches!(verdict(&outcome), Verdict::Pass(_)) {
             continue;

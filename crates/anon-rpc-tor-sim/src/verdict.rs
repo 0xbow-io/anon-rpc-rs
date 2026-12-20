@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
+use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 
-use crate::client::{Fault, Outcome, Plan, Verdict};
+use crate::client::{FALLBACKS, FALLBACKS_FROM, Fault, Outcome, Plan, Verdict, Warm};
 use crate::relay::Event;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +146,10 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
 
 fn check_warm(outcome: &Outcome) -> Result<(), String> {
     let plan: &Plan = &outcome.plan;
-    if !plan.warm || outcome.observed.bootstrapped != 1 || plan.fault == Fault::FullDisk {
+    if plan.warm == Warm::Cold
+        || outcome.observed.bootstrapped != 1
+        || plan.fault == Fault::FullDisk
+    {
         return Ok(());
     }
     if outcome.observed.warm_bootstrapped != 1 {
@@ -160,6 +164,48 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
             "the warm start fetched a consensus it had stored",
         ));
     }
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    if let Some(relay) = outcome
+        .observed
+        .warm_connects
+        .iter()
+        .find(|relay| fallbacks.contains(*relay))
+    {
+        return Err(format!(
+            "the warm start reached fallback {relay} although it knew its directory guards"
+        ));
+    }
+    Ok(())
+}
+
+fn check_refresh(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if !outcome.plan.refresh || observed.bootstrapped != 1 || observed.boot_failure.is_some() {
+        return Ok(());
+    }
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    if observed.refresh_dir_relays.is_empty() {
+        return Err(String::from("the client never refreshed its consensus"));
+    }
+    if let Some(relay) = observed
+        .refresh_dir_relays
+        .iter()
+        .find(|relay| fallbacks.contains(*relay))
+    {
+        return Err(format!("the consensus refresh went to fallback {relay}"));
+    }
+    let installed = observed
+        .refresh_spans
+        .iter()
+        .any(|span| span.component == Component::Boot && span.event == "microdescs");
+    if !installed {
+        return Err(String::from("the refreshed consensus was never installed"));
+    }
+    if !observed.refresh_echoed && expect(outcome.plan.fault) != Expect::OpensOrTimesOut {
+        return Err(String::from(
+            "a stream opened after the refresh did not echo",
+        ));
+    }
     Ok(())
 }
 
@@ -171,7 +217,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     }
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_congestion(outcome))
-    .and_then(|()| check_warm(outcome));
+    .and_then(|()| check_warm(outcome))
+    .and_then(|()| check_refresh(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {

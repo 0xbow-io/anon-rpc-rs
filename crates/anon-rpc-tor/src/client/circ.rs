@@ -424,7 +424,7 @@ impl<T: Transport> Client<T> {
         self.drop_circuit(id, kind, true);
     }
 
-    fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
+    pub(crate) fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
         if let Err(error) = reported {
             self.span(Component::Circuit, "guard-report", error.kind().name());
         }

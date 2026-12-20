@@ -165,7 +165,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn serve_pending(&mut self) {
-        if !self.boot.is_ready() {
+        if !self.boot.is_usable() {
             return;
         }
         let count = self.streams.pending.len();

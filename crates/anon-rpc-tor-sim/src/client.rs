@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
+    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
     StorageError, StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
@@ -24,12 +24,17 @@ pub const RELAYS: usize = 16;
 pub const AUTHORITIES: usize = 3;
 pub const FALLBACKS: usize = 4;
 pub const GUARDS: usize = 6;
+pub const FALLBACKS_FROM: usize = GUARDS;
 pub const EXITS_FROM: usize = 10;
 pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
+pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
+pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
+pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
+const REFRESH_PAYLOAD_LEN: usize = 512;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 const ECHO_PORT: u16 = 443;
 
@@ -53,6 +58,13 @@ pub enum Fault {
     FullDisk,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warm {
+    Cold,
+    Everything,
+    WithoutMicrodescs,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenPlan {
     pub isolation: u64,
@@ -65,7 +77,8 @@ pub struct Plan {
     pub encodings: Vec<Encoding>,
     pub fault: Fault,
     pub opens: Vec<OpenPlan>,
-    pub warm: bool,
+    pub warm: Warm,
+    pub refresh: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +100,10 @@ pub struct Observed {
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
+    pub warm_connects: Vec<usize>,
+    pub refresh_dir_relays: Vec<usize>,
+    pub refresh_spans: Vec<Span>,
+    pub refresh_echoed: bool,
     pub sent: BTreeMap<u64, Vec<u8>>,
     pub connects: Vec<usize>,
     pub spans: Vec<Span>,
@@ -104,8 +121,9 @@ fn pick(rng: &mut Drbg, below: u64) -> usize {
 }
 
 fn fault(rng: &mut Drbg) -> Fault {
-    let fallback = pick(rng, FALLBACKS as u64);
-    let middle = GUARDS + pick(rng, (RELAYS - GUARDS) as u64);
+    let fallback = FALLBACKS_FROM + pick(rng, FALLBACKS as u64);
+    let middle =
+        FALLBACKS_FROM + FALLBACKS + pick(rng, (RELAYS - FALLBACKS_FROM - FALLBACKS) as u64);
     match rng.draw(24) {
         0 => Fault::RefuseConnect { relay: fallback },
         1 => Fault::GuardsDown,
@@ -149,7 +167,12 @@ pub fn plan(seed: u64) -> Plan {
         encodings,
         fault: fault(&mut rng),
         opens,
-        warm: rng.draw(4) == 0,
+        warm: match (rng.draw(4) == 0, rng.draw(2) == 0) {
+            (false, _) => Warm::Cold,
+            (true, false) => Warm::Everything,
+            (true, true) => Warm::WithoutMicrodescs,
+        },
+        refresh: rng.draw(4) == 0,
     }
 }
 
@@ -249,8 +272,17 @@ pub fn world(seed: u64, plan: &Plan) -> World {
 }
 
 fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
+    docs_at(plan, authorities, descs, VALID_AFTER_S)
+}
+
+fn docs_at(
+    plan: &Plan,
+    authorities: &[Authority],
+    descs: &[RelayDesc],
+    valid_after_s: u64,
+) -> dirauth::Docs {
     let consensus_plan = ConsensusPlan {
-        valid_after_s: NOW_S - NOW_S % 3_600,
+        valid_after_s,
         congestion_control: plan.congestion_control,
         future_protocols: plan.fault == Fault::ObsoleteSoftware,
     };
@@ -266,7 +298,7 @@ fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth:
 pub fn config(world: &World) -> Config {
     Config {
         authorities: world.authorities.iter().map(Authority::v3ident).collect(),
-        fallbacks: (0..FALLBACKS)
+        fallbacks: (FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS)
             .map(|index| {
                 let identity = &world.net.relays[index].identity;
                 Fallback {
@@ -573,7 +605,8 @@ impl Driver {
                     self.observed.echoed.get(request).map(Vec::len) == Some(sent.len())
                 })
                 .count();
-        self.observed.boot_failure.is_some() || resolved >= opens
+        self.observed.boot_failure.is_some()
+            || (self.observed.bootstrapped > 0 && resolved >= opens)
     }
 
     fn run(&mut self, plan: &Plan) {
@@ -610,6 +643,69 @@ impl Driver {
         self.release_all();
     }
 
+    fn refresh(&mut self, plan: &Plan, newer: dirauth::Docs) {
+        let events_from = self.net.events.len();
+        let spans_from = self.observed.spans.len();
+        self.net.dir.docs = newer;
+        self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
+        let settled = |driver: &Self| {
+            driver.observed.spans[spans_from..].iter().any(|span| {
+                span.component == Component::Boot
+                    && matches!(span.event, "microdescs" | "refresh-deferred")
+            }) || driver.observed.boot_failure.is_some()
+        };
+        self.pump(STEPS_MAX, settled);
+        let request = u64::try_from(plan.opens.len()).expect("few opens");
+        let payload: Vec<u8> = (0..REFRESH_PAYLOAD_LEN)
+            .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
+            .collect();
+        self.observed.sent.insert(request, payload);
+        let target = Target {
+            host: format!("iso0-req{request}.sim"),
+            port: ECHO_PORT,
+        };
+        self.feed(Input::Open {
+            request: RequestId(request),
+            isolation: IsolationKey(0),
+            target: &target,
+        });
+        let answered = |driver: &Self| {
+            driver.observed.failed.contains_key(&request)
+                || driver.observed.echoed.get(&request).map(Vec::len) == Some(REFRESH_PAYLOAD_LEN)
+        };
+        self.pump(STEPS_MAX, answered);
+        self.observed.refresh_echoed =
+            self.observed.echoed.get(&request) == self.observed.sent.get(&request);
+        self.observed.refresh_dir_relays = self.net.events[events_from..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::DirRequest { relay, path } if path.contains("consensus") => Some(*relay),
+                _ => None,
+            })
+            .collect();
+        self.observed.refresh_spans = self.observed.spans[spans_from..].to_vec();
+        self.release_all();
+    }
+
+    fn pump(&mut self, steps: u32, done: impl Fn(&Self) -> bool) {
+        self.feed(Input::Tick {
+            now: now(self.mono_ms, self.wall_offset_s),
+        });
+        for _ in 0..steps {
+            if done(self) {
+                return;
+            }
+            let delivered = self.deliver_pending();
+            let exchanged = self.exchange();
+            let busy = delivered
+                || exchanged
+                || self.links.values().any(|link| !link.from_client.is_empty());
+            if !self.tick(busy) {
+                return;
+            }
+        }
+    }
+
     fn release_all(&mut self) {
         let streams: Vec<StreamId> = self.observed.opened.values().copied().collect();
         for stream in streams {
@@ -625,20 +721,34 @@ pub fn run(seed: u64) -> Outcome {
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
-    let mut driver = Driver::new(seed, &plan, world(seed, &plan), BTreeMap::new());
+    let cold = world(seed, &plan);
+    let newer = plan
+        .refresh
+        .then(|| docs_at(&plan, &cold.authorities, &cold.descs, REFRESH_VALID_AFTER_S));
+    let mut driver = Driver::new(seed, &plan, cold, BTreeMap::new());
     driver.run(&plan);
+    if let Some(newer) = newer
+        && driver.observed.bootstrapped == 1
+        && driver.observed.boot_failure.is_none()
+    {
+        driver.refresh(&plan, newer);
+    }
     let mut observed = std::mem::take(&mut driver.observed);
     observed.events = std::mem::take(&mut driver.net.events);
     let mut transcript = driver.transcript;
-    if plan.warm && observed.bootstrapped == 1 {
+    if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
             opens: Vec::new(),
             ..plan.clone()
         };
-        let files = std::mem::take(&mut driver.fs.files);
+        let mut files = std::mem::take(&mut driver.fs.files);
+        if plan.warm == Warm::WithoutMicrodescs {
+            files.remove(&Key::Microdescs);
+        }
         let mut warm = Driver::new(seed ^ 1, &warm_plan, world(seed, &plan), files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
+        observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());
     }

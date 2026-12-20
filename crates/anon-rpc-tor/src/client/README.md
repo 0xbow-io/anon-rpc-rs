@@ -52,10 +52,24 @@ while let Some(output) = client.poll_output() {
   fetch, circuit hop, built circuit and opened stream. The embedding
   forwards them to its log, so a run's time splits by component without
   a tracing crate.
-- Bootstrap fetches from the fallback caches, as Arti does on a first
-  start. A cache that fails is not asked again during that bootstrap,
-  and at most eight requests are made before bootstrap fails with
+- Every directory request asks the guard manager for a directory guard
+  first, as Arti does. The guard manager answers with a guard from its
+  sample, and the client falls back to the fallback caches only when
+  the sample holds no usable directory cache. A first start has an
+  empty sample, so it fetches the consensus and microdescriptors from
+  the fallbacks. A client with stored guard state, and every consensus
+  refresh, goes through its directory guards, so fewer relays see the
+  client directly. Each response is reported back to the guard manager
+  as a directory-cache success or failure.
+- A fallback that fails is not asked again during that bootstrap, and
+  at most eight requests are made before bootstrap fails with
   `TorDirectoryError`.
+- The next consensus is fetched at the time Arti picks: a uniform draw
+  from three quarters into the first voting interval after the
+  consensus stops being fresh, over seven eighths of the time left
+  before it expires. The old consensus stays in use until the new one
+  and its microdescriptors are installed. A refresh that fails, or
+  that finds no newer consensus, is tried again after a minute.
 - Directory circuits are one hop with `CREATE_FAST`. Exit circuits go
   through the guard manager, the exit path chooser and the build-time
   estimate. Two unused exit circuits are kept ready.
@@ -83,9 +97,6 @@ while let Some(output) = client.poll_output() {
   reports `CantBootstrap`. This client stops with `ClockSkew` when the
   channels show a large skew, which is what Arti's bootstrap status
   then reports as the blockage.
-- Arti asks directory guards for microdescriptors once it has a
-  consensus. This client asks the fallback caches for every document
-  during bootstrap.
 - Onion-service targets fail with `OnionServiceConnectionFailed`. The
   `onion` module has every part the client needs, but the client does
   not drive them.
