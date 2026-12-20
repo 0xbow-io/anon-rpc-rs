@@ -156,6 +156,10 @@ They supervise each call as follows:
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
+## Driving responses on your thread
+
+A worker that runs its own network loop hands out a `poll_loop::Driver` for the calling thread with `AnonRpcWorker::driver`. Fetches polled on that thread then take their readiness from the driver's kernel queue, so a response wakes your thread directly instead of the worker's network thread first. Run the fetch with `Driver::block_on`, or register the driver's descriptor with your executor's reactor and call `Driver::turn` whenever it is readable. A thread holds one driver, and it has to keep turning it while fetches it polled are waiting. Replacing workers, pools and workers on a shared network return `unsupported`, as does a system without `kqueue` or `epoll`.
+
 ## Directories and runtime
 
 `TorConfig` sets the directories Arti uses:
@@ -204,9 +208,9 @@ cargo update -p libc --precise 0.2.189
 
 ## Benchmarks
 
-The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time and retired instructions per request subtract a run that only sets the client up.
+The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
 
-- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime.
+- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime that turns a `poll_loop::Driver` from an `AsyncFd`, so responses wake the runtime's thread and not the worker's network thread. `BENCH_DRIVER=0` runs the callers without the driver.
 - `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.
 - `hyper-resume` is the same client with resumption on, against a server that sends tickets.
 - `hyper-mt` is the `hyper` client on a multi-thread runtime.

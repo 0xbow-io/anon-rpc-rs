@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::shared::{Locked, Pending};
 use super::stream::net_error;
-use super::{Direction, Handle, MAILBOX_MAX, helpers, wake_socket};
+use super::{Direction, Handle, MAILBOX_MAX, helpers};
 use crate::bounds::{CONNECT_TIMEOUT_MS, SOCKETS_MAX};
 use crate::seam::NetError;
 use crate::sys;
@@ -72,17 +72,26 @@ pub(crate) fn open() -> Result<(Waiter, WakeSignal, Mailbox), NetError> {
     Ok((waiter, signal, mailbox))
 }
 
-pub(crate) async fn connect(
-    handle: &Arc<Handle>,
-    address: SocketAddr,
-) -> Result<Arc<Socket>, NetError> {
+pub(crate) struct Watched {
+    socket: Arc<Socket>,
+}
+
+fn wake_socket(socket: &Socket) {
+    let wakers = socket.watch.with(Watch::take_all);
+    for waker in wakers.into_iter().flatten() {
+        waker.wake();
+    }
+}
+
+pub(crate) async fn connect(handle: &Arc<Handle>, address: SocketAddr) -> Result<Watched, NetError> {
     let stream = helpers::run(&handle.shared, move || open_stream(address)).await?;
     let raw = sys::raw(&stream).ok_or(NetError::Io(ErrorKind::InvalidInput))?;
-    Ok(Arc::new(Socket {
+    let socket = Arc::new(Socket {
         stream,
         raw,
         watch: Locked::new(Watch::default()),
-    }))
+    });
+    Ok(Watched { socket })
 }
 
 fn open_stream(address: SocketAddr) -> Result<TcpStream, NetError> {
@@ -96,25 +105,49 @@ fn open_stream(address: SocketAddr) -> Result<TcpStream, NetError> {
     Ok(stream)
 }
 
-pub(crate) fn release(socket: &Socket) {
-    drop(socket.stream.shutdown(Shutdown::Both));
-}
-
 pub(crate) type Seen = u32;
 
 pub(crate) fn unchanged(_blocked: Option<Seen>, _seen: Seen) -> bool {
     false
 }
 
-pub(crate) fn drained_by_short_read(_socket: &Socket) -> bool {
-    false
+impl Watched {
+    pub(crate) fn stream(&self) -> &TcpStream {
+        &self.socket.stream
+    }
+
+    pub(crate) fn release(&self) {
+        drop(self.socket.stream.shutdown(Shutdown::Both));
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no edge is counted"
+    )]
+    pub(crate) fn drained_by_short_read(&self) -> bool {
+        false
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no edge is counted"
+    )]
+    pub(crate) fn seen(&self, _direction: Direction) -> Seen {
+        0
+    }
+
+    pub(crate) fn park(
+        &mut self,
+        handle: &Handle,
+        direction: Direction,
+        seen: Seen,
+        context: &Context<'_>,
+    ) -> Poll<Result<(), NetError>> {
+        interest(handle, &self.socket, direction, seen, context)
+    }
 }
 
-pub(crate) fn seen(_socket: &Socket, _direction: Direction) -> Seen {
-    0
-}
-
-pub(crate) fn interest(
+fn interest(
     handle: &Handle,
     socket: &Arc<Socket>,
     direction: Direction,
@@ -146,6 +179,24 @@ pub(crate) fn interest(
 }
 
 impl Waiter {
+    pub(crate) fn start(self, _runtime: usize) -> Self {
+        self
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no poll parks on the thread"
+    )]
+    pub(crate) fn enter(&self) -> bool {
+        true
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no poll parks on the thread"
+    )]
+    pub(crate) fn leave(&self) {}
+
     pub(crate) fn is_open(&self) -> bool {
         self.commands_open
     }

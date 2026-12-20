@@ -68,6 +68,7 @@ pub(crate) struct Own {
     mailbox: mpsc::Sender<Command>,
     closer: mpsc::Sender<Error>,
     context: fetch::Context,
+    runtime: Option<poll_loop::Runtime>,
 }
 
 pub(crate) enum Command {
@@ -140,9 +141,11 @@ impl AnonRpcWorker {
             name: "anon-rpc-test-worker".to_owned(),
             storage_dir: None,
         };
+        let mut started = None;
         let net: Arc<dyn Net> = if let Some(net) = net {
             net
         } else if let Ok(runtime) = poll_loop::Runtime::start(config) {
+            started = Some(runtime.clone());
             Arc::new(runtime)
         } else {
             return AnonRpcWorker::failed(Error::new(
@@ -156,7 +159,7 @@ impl AnonRpcWorker {
         };
         let shared = SharedClient::fixed(tor, &*net);
         let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
-        AnonRpcWorker::spawn(&net, client, true, &roots)
+        AnonRpcWorker::spawn(&net, started, client, true, &roots)
     }
 
     #[cfg(feature = "test-route")]
@@ -196,8 +199,9 @@ impl AnonRpcWorker {
         };
         match poll_loop::Runtime::start(config) {
             Ok(runtime) => {
-                let net: Arc<dyn Net> = Arc::new(runtime);
-                AnonRpcWorker::spawn(&net, client(net.clone()), logs_open, roots)
+                let net: Arc<dyn Net> = Arc::new(runtime.clone());
+                let client = client(net.clone());
+                AnonRpcWorker::spawn(&net, Some(runtime), client, logs_open, roots)
             }
             Err(_) => AnonRpcWorker::failed(Error::new(
                 ErrorCode::InternalError,
@@ -208,6 +212,7 @@ impl AnonRpcWorker {
 
     fn spawn(
         net: &Arc<dyn Net>,
+        runtime: Option<poll_loop::Runtime>,
         client: ClientStart,
         logs_open: bool,
         roots: &TlsRoots,
@@ -253,6 +258,7 @@ impl AnonRpcWorker {
             mailbox,
             closer,
             context,
+            runtime,
         }))
     }
 
@@ -312,6 +318,28 @@ impl AnonRpcWorker {
                 ErrorCode::Unsupported,
                 "a replacing worker has no log of its own",
             )),
+            Handle::Failed(error) => Err(error.clone()),
+        }
+    }
+
+    pub fn driver(&self) -> Result<poll_loop::Driver, Error> {
+        let unsupported = || {
+            Error::new(
+                ErrorCode::Unsupported,
+                "this worker has no network loop of its own to drive",
+            )
+        };
+        match &*self.handle {
+            Handle::Own(own) => {
+                let runtime = own.runtime.as_ref().ok_or_else(unsupported)?;
+                runtime.driver().map_err(|error| {
+                    Error::new(
+                        ErrorCode::Unsupported,
+                        format!("no driver on this thread: {error}"),
+                    )
+                })
+            }
+            Handle::Replacing(_) | Handle::Group(_) => Err(unsupported()),
             Handle::Failed(error) => Err(error.clone()),
         }
     }

@@ -1,10 +1,13 @@
 mod executor;
 mod helpers;
 kernel_queue! {
+    mod driver;
+    mod local;
     #[path = "queue.rs"]
     mod readiness;
 }
 no_kernel_queue! {
+    mod no_driver;
     #[path = "scan.rs"]
     mod readiness;
 }
@@ -24,7 +27,13 @@ use std::task::Waker;
 use crate::bounds::{SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use reactor::Reactor;
-use readiness::{Mailbox, Socket, WakeSignal, Watch};
+use readiness::{Mailbox, WakeSignal};
+kernel_queue! {
+    pub use driver::Driver;
+}
+no_kernel_queue! {
+    pub use no_driver::Driver;
+}
 use shared::{Clock, Counters, Flag, Locked, Pending, Permit};
 use timers::{TimerKey, Timers};
 
@@ -87,13 +96,6 @@ impl Drop for Handle {
     }
 }
 
-fn wake_socket(socket: &Socket) {
-    let wakers = socket.watch.with(Watch::take_all);
-    for waker in wakers.into_iter().flatten() {
-        waker.wake();
-    }
-}
-
 pub(crate) const MAILBOX_MAX: u32 = SOCKETS_MAX;
 pub(crate) const INTERRUPTS_MAX: u32 = 64;
 
@@ -115,8 +117,11 @@ impl Runtime {
             storage_dir: config.storage_dir,
             name: config.name,
         });
-        let reactor = Reactor::new(Arc::clone(&shared), waiter);
-        shared::start_thread(shared.name.clone(), move || reactor.run())?;
+        let looped = Arc::clone(&shared);
+        shared::start_thread(shared.name.clone(), move || {
+            let runtime = Arc::as_ptr(&looped).addr();
+            Reactor::new(looped, waiter.start(runtime)).run();
+        })?;
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
 

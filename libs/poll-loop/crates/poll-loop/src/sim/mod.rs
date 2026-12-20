@@ -1,5 +1,6 @@
 mod cell;
 mod executor;
+mod home;
 mod pipe;
 mod rng;
 mod timer;
@@ -16,6 +17,8 @@ use crate::key;
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use cell::Locked;
 use executor::{SimTask, TaskKey};
+use home::Homes;
+pub use home::{DRIVERS_MAX, SimDriver};
 pub use pipe::SimListener;
 use pipe::{Conn, ListenerState};
 use rng::SplitMix64;
@@ -61,6 +64,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "connect-times-out-early",
         sentence: "A connect whose handshake never answers times out at half of CONNECT_TIMEOUT_MS.",
+    },
+    Canary {
+        name: "driver-close-strands-wakers",
+        sentence: "A caller that stops turning its driver keeps the edges routed to it instead of handing them back.",
+    },
+    Canary {
+        name: "turn-drops-an-edge",
+        sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
     },
 ];
 
@@ -131,6 +142,7 @@ impl State {
 pub(super) struct Inner {
     state: Locked<State>,
     ready: Locked<BTreeSet<TaskKey>>,
+    homes: Locked<Homes>,
 }
 
 pub struct World {
@@ -173,6 +185,7 @@ impl World {
         let inner = Arc::new(Inner {
             state: Locked::new(state),
             ready: Locked::new(BTreeSet::new()),
+            homes: Locked::new(Homes::default()),
         });
         Self { inner, seed }
     }
@@ -215,7 +228,12 @@ impl World {
         }
         let armed = found.flatten().map(|known| known.name);
         self.inner.state.with(|state| state.armed = armed);
+        self.inner.homes.with(|homes| homes.arm(armed));
         true
+    }
+
+    pub fn driver(&self) -> Option<SimDriver> {
+        home::open(&self.inner)
     }
 
     pub fn name(&self, host: &str, addresses: &[IpAddr]) -> Result<(), NetError> {

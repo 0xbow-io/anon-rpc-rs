@@ -499,3 +499,48 @@ async fn refuses_an_isolation_key_that_is_not_a_short_string() {
     let error = worker.fetch(longest).await.unwrap_err();
     assert_ne!(error.code(), ErrorCode::Unsupported, "{error}");
 }
+
+const DRIVEN_ROUNDS: u32 = 16;
+
+fn driven_fetches(runtime: &poll_loop::Runtime, worker: &AnonRpcWorker, url: &str) {
+    let mut driver = runtime.driver().expect("a driver on this thread");
+    for _ in 0..DRIVEN_ROUNDS {
+        driver.block_on(async {
+            let response = worker.fetch(get(url)).await.unwrap();
+            assert_eq!(read_text(response).await, "ok");
+        });
+    }
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn callers_with_and_without_a_driver_share_one_connection() {
+    let server = ok_server().await;
+    let config = poll_loop::RuntimeConfig {
+        name: "anon-rpc-test-driven".to_owned(),
+        storage_dir: None,
+    };
+    let runtime = poll_loop::Runtime::start(config).unwrap();
+    let fake = Fake::ready_on(Arc::new(runtime.clone()));
+    let worker = fake.worker();
+    worker.ready().await.unwrap();
+    let url = server.url("/");
+    for _ in 0..2 {
+        let driven = (runtime.clone(), worker.clone(), url.clone());
+        tokio::task::spawn_blocking(move || driven_fetches(&driven.0, &driven.1, &driven.2))
+            .await
+            .unwrap();
+        let response = worker.fetch(get(&url)).await.unwrap();
+        assert_eq!(read_text(response).await, "ok");
+        sleep(CHECKIN).await;
+    }
+    assert_eq!(
+        server.connections(),
+        1,
+        "the connection moves between callers"
+    );
+    assert!(
+        fake.worker().driver().is_err(),
+        "a worker on a shared network has no loop of its own"
+    );
+}

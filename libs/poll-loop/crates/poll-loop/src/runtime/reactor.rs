@@ -35,6 +35,13 @@ impl Reactor {
     }
 
     pub(super) fn run(mut self) {
+        let entered = self.waiter.enter();
+        assert!(entered, "the loop thread runs one loop");
+        self.turns();
+        self.waiter.leave();
+    }
+
+    fn turns(&mut self) {
         // Bound: ends on shutdown or once no handle, stream, timer or task is left; a busy loop polls every BUSY_TURNS_MAX turns.
         loop {
             if self.shared.closed.is_set() {
