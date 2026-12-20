@@ -22,11 +22,10 @@ use std::{
 };
 
 use anon_rpc::{
-    Address, AnonRpcWorker, Body, BundleInit, ErrorCode, ReplacingOptions, RequestFields,
-    ResponseUrl, RpcProvider, TorConfig, WorkerInit, WorkerPoolOptions, paths,
+    AnonRpcWorker, Body, ErrorCode, Headers, Method, Parts, ReplacingOptions, Request,
+    RequestFields, TorConfig, WorkerPoolOptions, paths,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -171,13 +170,6 @@ impl TorInit {
     }
 }
 
-fn storage_dir(storage_dir: Option<String>, data_root: Option<&str>) -> PathBuf {
-    storage_dir.map_or_else(
-        || paths::worker_storage_dir(data_root.map(Path::new)),
-        PathBuf::from,
-    )
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerSettings {
@@ -193,16 +185,6 @@ pub struct WorkerSettings {
     pub data_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
-}
-
-impl WorkerSettings {
-    pub fn bundle_init(self) -> Result<BundleInit, WireError> {
-        let mut init = BundleInit::default();
-        init.config = self.config.as_ref().map(value).transpose()?;
-        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
-        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
-        Ok(init)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -227,32 +209,8 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-impl SpecifierInit {
-    pub fn worker_init(self, provider: Arc<dyn RpcProvider>) -> Result<WorkerInit, WireError> {
-        let address: Address = self.address.parse()?;
-        if self.specifier_chain_id == Some(0) {
-            return Err(WireError::unsupported(
-                "specifier_chain_id must be a positive integer",
-            ));
-        }
-        let expected_worker_hash = self
-            .expected_worker_hash
-            .as_deref()
-            .map(|text| {
-                anon_rpc::specifier::parse_hash(text).ok_or_else(|| {
-                    WireError::unsupported("expected_worker_hash must be 0x and 64 hex digits")
-                })
-            })
-            .transpose()?;
-        let mut init = WorkerInit::new(address, provider);
-        init.config = self.config.as_ref().map(value).transpose()?;
-        init.specifier_chain_id = self.specifier_chain_id;
-        init.expected_worker_hash = expected_worker_hash;
-        init.storage_dir = storage_dir(self.storage_dir, self.data_root.as_deref());
-        init.allow_private_networks = self.allow_private_networks.unwrap_or(false);
-        Ok(init)
-    }
-}
+pub const NO_BUNDLE_HOST: &str =
+    "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -273,28 +231,14 @@ impl WorkerStart {
     }
 
     pub fn data_dirs(&self) -> Vec<PathBuf> {
-        let settings = |storage: &Option<String>, data_root: &Option<String>| {
-            storage_dir(storage.clone(), data_root.as_deref())
-        };
-        [
-            self.tor.clone().map(|tor| tor.config().state_dir),
-            self.specifier
-                .as_ref()
-                .map(|init| settings(&init.storage_dir, &init.data_root)),
-            self.bundle
-                .as_ref()
-                .map(|init| settings(&init.storage_dir, &init.data_root)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        self.tor
+            .clone()
+            .map(|tor| tor.config().state_dir)
+            .into_iter()
+            .collect()
     }
 
-    pub fn starter(
-        self,
-        bundle: Vec<u8>,
-        provider: Option<Arc<dyn RpcProvider>>,
-    ) -> Result<Starter, WireError> {
+    pub fn starter(self, bundle: &[u8]) -> Result<Starter, WireError> {
         if !bundle.is_empty() && self.bundle.is_none() {
             return Err(WireError::unsupported("bundle bytes need a bundle start"));
         }
@@ -303,16 +247,8 @@ impl WorkerStart {
                 let config = tor.config();
                 Arc::new(move || AnonRpcWorker::tor(config.clone()))
             }
-            (None, Some(specifier), None) => {
-                let provider = provider.ok_or_else(|| {
-                    WireError::unsupported("a specifier start needs an RPC provider")
-                })?;
-                let init = specifier.worker_init(provider)?;
-                Arc::new(move || AnonRpcWorker::new(init.clone()))
-            }
-            (None, None, Some(settings)) => {
-                let init = settings.bundle_init()?;
-                Arc::new(move || AnonRpcWorker::from_bundle(bundle.clone(), init.clone()))
+            (None, Some(_), None) | (None, None, Some(_)) => {
+                return Err(WireError::unsupported(NO_BUNDLE_HOST));
             }
             _ => {
                 return Err(WireError::unsupported(
@@ -434,12 +370,11 @@ fn normalize_method(method: &str) -> Result<Method, WireError> {
         "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" => &upper,
         _ => method,
     };
-    Method::from_bytes(method.as_bytes())
-        .map_err(|_| WireError::unsupported("invalid request method"))
+    Method::new(method).map_err(|_| WireError::unsupported("invalid request method"))
 }
 
 impl RequestHead {
-    pub fn request(self, body: Body) -> Result<Request<Body>, WireError> {
+    pub fn request(self, body: Body) -> Result<Request, WireError> {
         let method = match &self.method {
             Some(method) => normalize_method(method)?,
             None => Method::GET,
@@ -449,37 +384,24 @@ impl RequestHead {
             Some(anon_rpc::Value::Map(entries)) => Some(RequestFields(entries)),
             Some(_) => return Err(WireError::unsupported("request fields are a map")),
         };
-        let mut request = Request::builder()
-            .method(method)
-            .uri(self.url)
-            .body(body)
-            .map_err(|_| WireError::unsupported("invalid request URL"))?;
+        let mut request = Request::new(method, self.url)
+            .with_body(body)
+            .with_redirect(anon_rpc::Redirect::from(self.redirect.unwrap_or_default()));
         for (name, value) in self.headers.unwrap_or_default() {
-            let name = HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| WireError::unsupported("invalid request header name"))?;
-            let value = HeaderValue::from_str(&value)
-                .map_err(|_| WireError::unsupported("invalid request header value"))?;
-            request.headers_mut().append(name, value);
+            request
+                .headers
+                .append(&name, value)
+                .map_err(|_| WireError::unsupported("invalid request header"))?;
         }
-        request
-            .extensions_mut()
-            .insert(anon_rpc::Redirect::from(self.redirect.unwrap_or_default()));
-        if let Some(fields) = fields {
-            request.extensions_mut().insert(fields);
-        }
+        request.fields = fields;
         Ok(request)
     }
 }
 
-pub fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
+pub fn header_pairs(headers: &Headers) -> Vec<(String, String)> {
     headers
         .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str().to_owned(),
-                String::from_utf8_lossy(value.as_bytes()).into_owned(),
-            )
-        })
+        .map(|(name, value)| (name.to_owned(), String::from_utf8_lossy(value).into_owned()))
         .collect()
 }
 
@@ -495,9 +417,9 @@ pub struct ResponseHead {
 impl ResponseHead {
     pub fn new(parts: &Parts, body: u64) -> Self {
         Self {
-            status: parts.status.as_u16(),
+            status: parts.status,
             headers: header_pairs(&parts.headers),
-            url: response_url(parts),
+            url: parts.url.clone(),
             body,
         }
     }
@@ -512,7 +434,7 @@ pub struct BufferedRequest {
 }
 
 impl BufferedRequest {
-    pub fn request(self) -> Result<Request<Body>, WireError> {
+    pub fn request(self) -> Result<Request, WireError> {
         let body = match self.body {
             None => Body::empty(),
             Some(encoded) => Body::from(
@@ -537,20 +459,12 @@ pub struct BufferedResponse {
 impl BufferedResponse {
     pub fn new(parts: &Parts, body: &[u8]) -> Self {
         Self {
-            status: parts.status.as_u16(),
+            status: parts.status,
             headers: header_pairs(&parts.headers),
-            url: response_url(parts),
+            url: parts.url.clone(),
             body: STANDARD.encode(body),
         }
     }
-}
-
-fn response_url(parts: &Parts) -> String {
-    parts
-        .extensions
-        .get::<ResponseUrl>()
-        .map(|url| url.0.to_string())
-        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

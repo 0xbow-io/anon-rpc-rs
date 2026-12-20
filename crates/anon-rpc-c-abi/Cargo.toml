@@ -35,8 +35,6 @@ anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 anon-rpc-wire = { path = "../anon-rpc-wire" }
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }
-http = "1"
-http-body-util = "0.1"
 # Arti's directory decompression links liblzma. Build it from source, so the
 # static library carries it whatever the build host has installed.
 liblzma = { version = "0.4", features = ["static"] }

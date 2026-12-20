@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/anon-rpc",
+    "crates/anon-rpc-alloy",
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
@@ -9,10 +10,16 @@ members = [
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
+    "crates/anon-rpc-tower",
     "crates/anon-rpc-wire",
+    "libs/channel/crates/channel",
     "libs/ct/crates/base64",
-    "libs/inflate",
+    "libs/http-url/crates/http-url",
     "libs/http1/crates/http1",
+    "libs/inflate",
+    "libs/platform-dirs/crates/platform-dirs",
+    "libs/poll-loop/crates/poll-loop",
+    "libs/tls-stream/crates/tls-stream",
     "bench",
     "xtask",
 ]
@@ -40,12 +47,30 @@ lto = true
 codegen-units = 1
 # Optimize for size, except where a bootstrap and a worker spend their
 # CPU time: Tor directory parsing and validation, its signature checks,
-# SQLite, and the QuickJS guest interpreter. At `z` throughout, a warm
-# bootstrap and a CPU-bound guest entry take twice as long; at the default
-# throughout, the library is a quarter larger.
+# SQLite, and the first-party TLS handshake and record crypto. At `z`
+# throughout, a warm bootstrap and an HTTPS handshake take more than twice
+# as long; at the default throughout, the library is a quarter larger.
 opt-level = "z"
 
 [profile.release.package]
+aead-ciphers = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
+ecc-ecdsa = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
 tor-netdoc = { opt-level = 3 }
 tor-dirmgr = { opt-level = 3 }
 tor-llcrypto = { opt-level = 3 }
@@ -68,6 +93,3 @@ regex-automata = { opt-level = 3 }
 regex-syntax = { opt-level = 3 }
 rusqlite = { opt-level = 3 }
 libsqlite3-sys = { opt-level = 3 }
-rquickjs = { opt-level = 3 }
-rquickjs-core = { opt-level = 3 }
-rquickjs-sys = { opt-level = 3 }

@@ -1,0 +1,374 @@
+mod support;
+
+use std::future::{pending, poll_fn};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+
+use channel::mpsc;
+use poll_loop::sim::{CANARIES, Faults, Injected, SimError, SimListener, World};
+use poll_loop::{
+    ADDRESSES_MAX, Bound, ByteStream, Net, NetError, SOCKETS_MAX, TASKS_MAX, TIMERS_MAX,
+};
+use support::{exchange, write_all};
+
+const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const CLIENTS: u32 = 6;
+const TIMERS: u32 = 8;
+const ATTEMPTS: u32 = 3;
+const PAYLOAD_BYTES_MAX: u32 = 150_000;
+const TIMER_MS_MAX: u64 = 1_000;
+const HOST: &str = "echo.sim";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Report {
+    Echoed { equal: bool },
+    Failed(NetError),
+    Woke { deadline_ms: u64, now_ms: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Verdict {
+    Pass,
+    Fail(String),
+    Inconclusive(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Outcome {
+    verdict: Verdict,
+    digest: u64,
+    injected: Injected,
+    reports: Vec<Report>,
+}
+
+fn faults(seed: u64) -> Faults {
+    match seed % 3 {
+        0 => Faults::default(),
+        1 => Faults {
+            connect_refused_per_mille: 300,
+            reset_per_mille: 50,
+            delay_ms_max: 0,
+        },
+        _ => Faults {
+            delay_ms_max: 40,
+            ..Faults::default()
+        },
+    }
+}
+
+fn draw(net: &dyn Net, bound: u64) -> u64 {
+    let mut bytes = [0_u8; 8];
+    net.fill_entropy(&mut bytes).expect("the world's entropy");
+    u64::from_le_bytes(bytes) % bound
+}
+
+async fn echo(mut stream: Box<dyn ByteStream>) {
+    let mut buffer = vec![0_u8; 16 * 1024];
+    while let Ok(read @ 1..) = poll_fn(|context| stream.poll_read(context, &mut buffer)).await {
+        if write_all(&mut *stream, &buffer[..read]).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn serve(net: Arc<dyn Net>, listener: SimListener) {
+    for _ in 0..CLIENTS * ATTEMPTS {
+        let Ok(stream) = listener.accept().await else {
+            return;
+        };
+        net.spawn(Box::pin(echo(stream))).expect("an echo task");
+    }
+}
+
+async fn client(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
+    let report = async {
+        let addresses = net.resolve(HOST, 443).await?;
+        let address = *addresses.first().ok_or(NetError::Resolve)?;
+        let length = 1 + draw(&*net, u64::from(PAYLOAD_BYTES_MAX));
+        let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
+        net.fill_entropy(&mut payload)?;
+        let mut refused = NetError::Refused;
+        for _ in 0..ATTEMPTS {
+            match net.connect(address).await {
+                Ok(mut stream) => {
+                    let received = exchange(&mut *stream, &payload).await?;
+                    return Ok(Report::Echoed {
+                        equal: received == payload,
+                    });
+                }
+                Err(error) => refused = error,
+            }
+        }
+        Err(refused)
+    };
+    let report = report.await.unwrap_or_else(Report::Failed);
+    reports.send(report).await.ok();
+}
+
+async fn timer(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
+    let deadline_ms = net.now_ms() + 1 + draw(&*net, TIMER_MS_MAX);
+    let report = match net.sleep_until_ms(deadline_ms).await {
+        Ok(()) => Report::Woke {
+            deadline_ms,
+            now_ms: net.now_ms(),
+        },
+        Err(error) => Report::Failed(error),
+    };
+    reports.send(report).await.ok();
+}
+
+async fn storage(net: &dyn Net) -> Result<(), String> {
+    let bytes = vec![7_u8; 3];
+    net.store("guards", bytes.clone())
+        .await
+        .map_err(|error| error.to_string())?;
+    if net.load("guards").await != Ok(Some(bytes)) || net.load("absent").await != Ok(None) {
+        return Err(String::from("storage lost a value"));
+    }
+    if net.load("../guards").await != Err(NetError::Storage(std::io::ErrorKind::InvalidInput)) {
+        return Err(String::from("storage took a path"));
+    }
+    Ok(())
+}
+
+fn run(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = World::new(seed);
+    assert!(world.arm(canary), "a known canary");
+    world.set_faults(faults(seed));
+    let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
+    world.name(HOST, &[server.ip()]).expect("a name");
+    let listener = world.listen(server).expect("a listener");
+    let net = world.net();
+    net.spawn(Box::pin(serve(Arc::clone(&net), listener)))
+        .expect("the server");
+    let (sender, mut receiver) = mpsc::channel(64);
+    for _ in 0..CLIENTS {
+        net.spawn(Box::pin(client(Arc::clone(&net), sender.clone())))
+            .expect("a client");
+    }
+    for _ in 0..TIMERS {
+        net.spawn(Box::pin(timer(Arc::clone(&net), sender.clone())))
+            .expect("a timer");
+    }
+    drop(sender);
+    let finished = world.block_on(async {
+        let stored = storage(&*net).await;
+        let mut reports = Vec::new();
+        while let Some(report) = receiver.recv().await {
+            reports.push(report);
+        }
+        (stored, reports)
+    });
+    let injected = world.injected();
+    let (verdict, reports) = match finished {
+        Ok((stored, reports)) => (judge(seed, stored, &reports, injected), reports),
+        Err(error) => (Verdict::Fail(error.to_string()), Vec::new()),
+    };
+    Outcome {
+        verdict,
+        digest: world.digest(),
+        injected,
+        reports,
+    }
+}
+
+fn judge(seed: u64, stored: Result<(), String>, reports: &[Report], injected: Injected) -> Verdict {
+    if let Err(reason) = stored {
+        return Verdict::Fail(reason);
+    }
+    let faulty = faults(seed) != Faults::default();
+    let mut last_wake_ms = 0;
+    let mut echoed = 0;
+    for report in reports {
+        match *report {
+            Report::Echoed { equal: false } => {
+                return Verdict::Fail(String::from("an echo differs"));
+            }
+            Report::Echoed { equal: true } => echoed += 1,
+            Report::Woke {
+                deadline_ms,
+                now_ms,
+            } if now_ms != deadline_ms => {
+                return Verdict::Fail(format!("a timer for {deadline_ms} ms woke at {now_ms} ms"));
+            }
+            Report::Woke { now_ms, .. } if now_ms < last_wake_ms => {
+                return Verdict::Fail(String::from("timers woke out of deadline order"));
+            }
+            Report::Woke { now_ms, .. } => last_wake_ms = now_ms,
+            Report::Failed(NetError::Refused | NetError::Reset) if faulty => {}
+            Report::Failed(ref error) => return Verdict::Fail(format!("a task failed: {error}")),
+        }
+    }
+    if reports.len() != usize::try_from(CLIENTS + TIMERS).expect("small") {
+        return Verdict::Fail(String::from("a task never reported"));
+    }
+    if !faulty && injected != Injected::default() {
+        return Verdict::Fail(String::from("a fault came up that nobody asked for"));
+    }
+    if echoed == 0 {
+        return Verdict::Inconclusive(String::from("faults refused or reset every client"));
+    }
+    Verdict::Pass
+}
+
+fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
+    let mut total = Injected::default();
+    for (seed, outcome) in outcomes {
+        if let Verdict::Fail(reason) = &outcome.verdict {
+            return Err(format!("seed {seed}: {reason}"));
+        }
+        total.refused += outcome.injected.refused;
+        total.resets += outcome.injected.resets;
+        total.delayed += outcome.injected.delayed;
+    }
+    if total.refused == 0 || total.resets == 0 || total.delayed == 0 {
+        return Err(format!(
+            "the seeds asked for faults that never came up: {total:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn run_set(canary: Option<&str>) -> Vec<(u64, Outcome)> {
+    SEEDS
+        .iter()
+        .map(|&seed| (seed, run(seed, canary)))
+        .collect()
+}
+
+#[test]
+fn committed_seeds_pass_and_replay() {
+    let first = run_set(None);
+    let again = run_set(None);
+    assert_eq!(first, again, "a seed replayed differently");
+    judge_set(&first).unwrap_or_else(|reason| panic!("{reason}"));
+    let digests: std::collections::BTreeSet<u64> =
+        first.iter().map(|(_, outcome)| outcome.digest).collect();
+    assert_eq!(
+        digests.len(),
+        SEEDS.len(),
+        "the digest tells every seed apart"
+    );
+}
+
+#[test]
+fn committed_seeds_catch_every_canary() {
+    let mut uncaught = Vec::new();
+    for canary in CANARIES {
+        match judge_set(&run_set(Some(canary.name))) {
+            Err(reason) => println!("canary {}: caught, {reason}", canary.name),
+            Ok(()) => uncaught.push(canary.name),
+        }
+    }
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
+}
+
+#[test]
+fn the_comparator_sees_a_changed_run() {
+    let first = run(1, None);
+    let mut changed = first.clone();
+    changed.digest ^= 1;
+    assert_ne!(first, changed);
+    assert_ne!(run(1, None).digest, run(2, None).digest);
+}
+
+#[test]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_TRACE prints each event"]
+fn hunt() {
+    let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
+    let count: u64 =
+        std::env::var("SIM_COUNT").map_or(512, |value| value.parse().expect("SIM_COUNT"));
+    let (mut passed, mut inconclusive, mut failed) = (0, 0, Vec::new());
+    for seed in from..from + count {
+        match run(seed, None).verdict {
+            Verdict::Pass => passed += 1,
+            Verdict::Inconclusive(_) => inconclusive += 1,
+            Verdict::Fail(reason) => failed.push(format!("seed {seed}: {reason}")),
+        }
+    }
+    println!(
+        "{count} seeds: {passed} passed, {} failed, {inconclusive} inconclusive",
+        failed.len()
+    );
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn the_world_keeps_its_bounds() {
+    let world = World::new(9);
+    let net = world.net();
+    let many =
+        vec![IpAddr::V4(Ipv4Addr::LOCALHOST); usize::try_from(ADDRESSES_MAX).expect("small") + 1];
+    assert_eq!(
+        world.name("many", &many),
+        Err(NetError::Full(Bound::Addresses))
+    );
+    for _ in 0..TASKS_MAX {
+        net.spawn(Box::pin(pending())).expect("under the bound");
+    }
+    assert_eq!(
+        net.spawn(Box::pin(async {})),
+        Err(NetError::Full(Bound::Tasks))
+    );
+    let mut context = Context::from_waker(Waker::noop());
+    let mut sleeps: Vec<_> = (0..TIMERS_MAX).map(|_| net.sleep_until_ms(10)).collect();
+    for sleep in &mut sleeps {
+        assert!(sleep.as_mut().poll(&mut context).is_pending());
+    }
+    let mut past = net.sleep_until_ms(10);
+    assert_eq!(
+        past.as_mut().poll(&mut context),
+        Poll::Ready(Err(NetError::Full(Bound::Timers)))
+    );
+    let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)), 80);
+    let listener = world.listen(server).expect("a listener");
+    assert_eq!(
+        world.listen(server).err(),
+        Some(NetError::Io(std::io::ErrorKind::AddrInUse))
+    );
+    let mut streams = Vec::new();
+    for _ in 0..SOCKETS_MAX {
+        let mut connect = net.connect(server);
+        let Poll::Ready(Ok(stream)) = connect.as_mut().poll(&mut context) else {
+            panic!("a connect under the bound succeeds at once");
+        };
+        streams.push(stream);
+        if streams.len() % 32 == 0 {
+            for _ in 0..32 {
+                assert!(listener.poll_accept(&mut context).is_ready());
+            }
+        }
+    }
+    let mut over = net.connect(server);
+    assert!(matches!(
+        over.as_mut().poll(&mut context),
+        Poll::Ready(Err(NetError::Full(Bound::Sockets)))
+    ));
+    let unknown = net.connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 3)), 80));
+    drop(unknown);
+    assert_eq!(
+        world.block_on(net.resolve("nowhere", 1)),
+        Ok(Err(NetError::Resolve))
+    );
+}
+
+#[test]
+fn a_stalled_world_says_so() {
+    let world = World::new(3);
+    let net = world.net();
+    let stalled = world.block_on(async move {
+        let mut stream = net
+            .connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 4)), 1))
+            .await;
+        assert_eq!(stream.as_ref().err(), Some(&NetError::Refused));
+        if let Ok(stream) = stream.as_mut() {
+            drop(poll_fn(|context| stream.poll_read(context, &mut [0_u8; 1])).await);
+        }
+        pending::<()>().await;
+    });
+    assert_eq!(stalled, Err(SimError::Stalled { now_ms: 0 }));
+}

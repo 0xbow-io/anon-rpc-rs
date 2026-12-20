@@ -30,8 +30,6 @@ anon-rpc = { path = "../anon-rpc" }
 base64 = "0.23"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }
-http = "1"
-http-body-util = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "sync"] }

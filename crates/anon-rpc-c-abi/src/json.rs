@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
+use anon_rpc::{Body, Error, Request, TorConfig};
 use anon_rpc_wire::{
-    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, PoolGroup, PoolInit,
-    ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
+    PoolInit, ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
     SpecifierInit, TorInit, WorkerSettings, parse,
 };
-use http::Request;
 use serde_json::Value;
 
 use crate::{
@@ -21,22 +20,13 @@ pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     crate::exclude_from_backup(&config.state_dir)?;
     Ok(config)
 }
-
-pub(crate) fn worker_init(
-    bytes: &[u8],
-    provider: Arc<dyn RpcProvider>,
-) -> Result<WorkerInit, AbiError> {
-    let init = parse::<SpecifierInit>(bytes, "worker init")?.worker_init(provider)?;
-    #[cfg(target_os = "ios")]
-    crate::exclude_from_backup(&init.storage_dir)?;
-    Ok(init)
+pub(crate) fn worker_init(bytes: &[u8]) -> Result<(), AbiError> {
+    parse::<SpecifierInit>(bytes, "worker init")?;
+    Err(AbiError::unsupported(NO_BUNDLE_HOST))
 }
-
-pub(crate) fn bundle_init(bytes: &[u8]) -> Result<BundleInit, AbiError> {
-    let init = parse::<WorkerSettings>(bytes, "bundle init")?.bundle_init()?;
-    #[cfg(target_os = "ios")]
-    crate::exclude_from_backup(&init.storage_dir)?;
-    Ok(init)
+pub(crate) fn bundle_init(bytes: &[u8]) -> Result<(), AbiError> {
+    parse::<WorkerSettings>(bytes, "bundle init")?;
+    Err(AbiError::unsupported(NO_BUNDLE_HOST))
 }
 
 pub(crate) fn replacing_init(bytes: &[u8]) -> Result<ReplacingInit, AbiError> {
@@ -55,11 +45,11 @@ pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, Ab
     Ok(parse::<ProviderResponse>(bytes, "provider response")?.into_result())
 }
 
-pub(crate) fn request(head: &[u8], body: Body) -> Result<Request<Body>, AbiError> {
+pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
     Ok(parse::<RequestHead>(head, "request head")?.request(body)?)
 }
 
-pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request<Body>, AbiError> {
+pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request, AbiError> {
     Ok(parse::<BufferedRequest>(bytes, "buffered request")?.request()?)
 }
 

@@ -14,18 +14,17 @@
 
 use std::{future::Future, panic::AssertUnwindSafe, sync::Arc};
 
-use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, RpcProvider, WorkerPool};
+use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host, parse,
+    Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
+    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host,
+    parse,
 };
 use bytes::Bytes;
-use futures_util::{FutureExt as _, future::BoxFuture};
-use http::{Request, Response};
+use futures_util::FutureExt as _;
 use napi::bindgen_prelude::{Buffer, Promise, within_runtime_if_available};
 use napi::threadsafe_function::ThreadsafeFunction;
 use napi_derive::napi;
-use serde_json::Value as Json;
 
 fn reject(code: ErrorCode, message: impl Into<String>, worker_code: Option<&str>) -> napi::Error {
     let failure = Failure::new(code, message, worker_code);
@@ -60,40 +59,14 @@ async fn guarded<T>(work: impl Future<Output = napi::Result<T>>) -> napi::Result
 
 type ProviderFn = ThreadsafeFunction<String, Promise<String>, String, napi::Status, false, true>;
 
-struct JsProvider(ProviderFn);
-
-impl RpcProvider for JsProvider {
-    fn request<'a>(&'a self, method: &'a str, params: Json) -> BoxFuture<'a, Result<Json, Error>> {
-        Box::pin(async move {
-            let call = RpcCall {
-                method: method.to_owned(),
-                params,
-            };
-            let request = String::from_utf8_lossy(&anon_rpc_wire::render(&call)).into_owned();
-            let promise = self
-                .0
-                .call_async(request)
-                .await
-                .map_err(|e| Error::provider(e.reason.clone()))?;
-            let result = promise
-                .await
-                .map_err(|e| Error::provider(e.reason.clone()))?;
-            serde_json::from_str(&result)
-                .map_err(|_| Error::provider("the provider returned invalid JSON"))
-        })
-    }
-}
-
 fn starter(
     start: WorkerStart,
     bundle: Option<Buffer>,
     provider: Option<ProviderFn>,
 ) -> napi::Result<Starter> {
-    let provider = provider.map(|p| Arc::new(JsProvider(p)) as Arc<dyn RpcProvider>);
-    let bundle = bundle.map(|bundle| bundle.to_vec()).unwrap_or_default();
-    start
-        .starter(bundle, provider)
-        .map_err(|error| wire(&error))
+    drop(provider);
+    let bundle = bundle.map(Vec::from).unwrap_or_default();
+    start.starter(&bundle).map_err(|error| wire(&error))
 }
 
 type Operation<T> = Arc<host::Operation<T, Error>>;
@@ -138,22 +111,17 @@ impl NativeWorker {
         init_json: String,
         #[napi(ts_arg_type = "(request: string) => Promise<string>")] provider: ProviderFn,
     ) -> napi::Result<Self> {
-        let init = parse::<SpecifierInit>(&init_json.into_bytes(), "worker init")
-            .and_then(|init| init.worker_init(Arc::new(JsProvider(provider))))
+        drop(provider);
+        parse::<SpecifierInit>(&init_json.into_bytes(), "worker init")
             .map_err(|error| wire(&error))?;
-        Ok(Self {
-            worker: within_runtime_if_available(|| AnonRpcWorker::new(init)),
-        })
+        Err(unsupported(NO_BUNDLE_HOST))
     }
     #[napi(factory, catch_unwind)]
     pub fn from_bundle(bundle: Buffer, settings_json: String) -> napi::Result<Self> {
-        let init = parse::<WorkerSettings>(&settings_json.into_bytes(), "bundle init")
-            .and_then(WorkerSettings::bundle_init)
+        drop(bundle);
+        parse::<WorkerSettings>(&settings_json.into_bytes(), "bundle init")
             .map_err(|error| wire(&error))?;
-        let bundle = Vec::from(bundle);
-        Ok(Self {
-            worker: within_runtime_if_available(|| AnonRpcWorker::from_bundle(bundle, init)),
-        })
+        Err(unsupported(NO_BUNDLE_HOST))
     }
     #[napi(factory, catch_unwind)]
     pub fn replacing(
@@ -217,7 +185,7 @@ impl NativeWorker {
     }
 }
 
-fn request(head: &[u8], body: Body) -> napi::Result<Request<Body>> {
+fn request(head: &[u8], body: Body) -> napi::Result<Request> {
     parse::<RequestHead>(head, "request head")
         .and_then(|head| head.request(body))
         .map_err(|error| wire(&error))
@@ -351,7 +319,7 @@ pub struct NativeResponse {
 }
 
 impl NativeResponse {
-    fn new(response: Response<Body>, worker: AnonRpcWorker) -> Self {
+    fn new(response: Response, worker: AnonRpcWorker) -> Self {
         let (parts, body) = response.into_parts();
         let head = ResponseHead::new(&parts, 0);
         Self {

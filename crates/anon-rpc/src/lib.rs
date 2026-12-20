@@ -1,33 +1,59 @@
 #![doc = include_str!("../README.md")]
-#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
 
-#[cfg(feature = "alloy")]
-mod alloy;
 mod body;
+mod client;
 mod error;
 mod fetch;
-mod host;
-mod kps;
 mod log;
+mod message;
 pub mod paths;
+mod policy;
 mod pool;
 mod replacing;
+mod rpc;
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    clippy::format_collect,
+    reason = "the specifier module belongs to the quorum branch, which clears these"
+)]
 pub mod specifier;
 mod tor;
+mod value;
 mod worker;
 
-#[cfg(test)]
-mod tests;
-
-#[cfg(feature = "alloy")]
-pub use alloy::AnonRpcTransport;
-pub use body::Body;
+pub use body::{Body, Stream};
 pub use error::{Error, ErrorCode};
-pub use fetch::{Redirect, RequestFields, ResponseUrl};
-pub use host::{Address, BundleInit, HttpRpcProvider, RpcProvider, Value, WorkerInit};
 pub use log::{LogArg, LogEntry, LogLevel};
+pub use message::{Headers, Method, Parts, Redirect, Request, RequestFields, Response};
 pub use pool::{WorkerPool, WorkerPoolOptions};
 pub use replacing::ReplacingOptions;
+pub use rpc::{Address, BoxFuture, HttpRpcProvider, RpcProvider};
 #[cfg(feature = "tor")]
 pub use tor::TorConfig;
+pub use value::Value;
 pub use worker::AnonRpcWorker;
+
+#[cfg(feature = "test-route")]
+#[doc(hidden)]
+pub mod vectors {
+    pub use crate::error::TOR_EXIT_FAILURE_KINDS;
+    pub use crate::policy::is_global;
+    pub use crate::replacing::{Outcome, RouteHealth, host_of};
+    pub use crate::tor::{Events, NoEvents, Tor, TorError};
+    #[cfg(feature = "tor")]
+    pub use crate::tor::{SharedTorClient, arti_client, blocked, tor_config_key};
+}
