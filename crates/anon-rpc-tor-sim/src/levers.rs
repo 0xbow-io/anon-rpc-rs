@@ -21,7 +21,7 @@ use tor_proto::client::stream::DataStream;
 use tor_rtcompat::Runtime;
 
 use crate::arti::{self, Pipe, Reactors, Script};
-use crate::client::{self as sim, Fault, Plan, SimTransport, Warm};
+use crate::client::{self as sim, DirectorySize, Fault, Plan, SimTransport, Warm};
 use crate::compress::Encoding;
 use crate::relay::{Link, Network};
 use crate::world::{self, Kind as HopKind, NOW_S, seeded};
@@ -263,6 +263,7 @@ fn ours_plan() -> Plan {
         refresh: false,
         onion: None,
         rotate_guards: false,
+        directory: DirectorySize::Small,
     }
 }
 

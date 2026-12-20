@@ -148,4 +148,6 @@ It leaves out these parts of Arti:
 - `tests/path_kat.rs`: timeouts for fixed histories, computed independently in
   decimal arithmetic, and the state formats with their refusals.
 - `fuzz/bench/path_bench.rs`: time, allocations and peak heap against Arti on
-  a consensus and its microdescriptors, and the distribution comparison.
+  a consensus and its microdescriptors, and the distribution comparison. The
+  `enough_paths` case times the usable-path check against Arti's
+  `PartialNetDir::have_enough_paths`.
