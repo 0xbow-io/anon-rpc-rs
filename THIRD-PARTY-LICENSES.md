@@ -17,104 +17,46 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | anon-rpc-tor | 0.4.0-beta.4 | MIT |
 | anon-rpc-tor-native | 0.4.0-beta.4 | MIT |
 | anon-rpc-wire | 0.4.0-beta.4 | MIT |
-| bitflags | 2.13.2 | MIT OR Apache-2.0 |
-| bytes | 1.12.2 | MIT |
-| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | channel | 0.1.0-alpha.0 | MIT |
-| convert_case | 0.12.0 | MIT |
-| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | ct-base64 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-choice | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-hex | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-wipe | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| ctor | 1.0.14 | Apache-2.0 OR MIT |
 | ecc-25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ecc-ecdsa | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ecc-field | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ecc-k256 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ecc-p256 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ecc-p384 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| futures | 0.3.34 | MIT OR Apache-2.0 |
-| futures-channel | 0.3.34 | MIT OR Apache-2.0 |
-| futures-core | 0.3.34 | MIT OR Apache-2.0 |
-| futures-executor | 0.3.34 | MIT OR Apache-2.0 |
-| futures-io | 0.3.34 | MIT OR Apache-2.0 |
-| futures-macro | 0.3.34 | MIT OR Apache-2.0 |
-| futures-sink | 0.3.34 | MIT OR Apache-2.0 |
-| futures-task | 0.3.34 | MIT OR Apache-2.0 |
-| futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | http-url | 0.1.0-alpha.0 | MIT |
 | http1 | 0.1.0-alpha.0 | MIT |
 | inflate-decoder | 0.1.0-alpha.0 | MIT |
-| itoa | 1.0.19 | MIT OR Apache-2.0 |
 | keccak-kmac | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| libc | 0.2.189 | MIT OR Apache-2.0 |
-| libloading | 0.9.1 | ISC |
-| memchr | 2.8.3 | Unlicense OR MIT |
 | ml-dsa-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| napi | 3.16.3 | MIT |
-| napi-derive | 3.7.2 | MIT |
-| napi-derive-backend | 8.0.0 | MIT |
-| napi-sys | 3.4.1 | MIT |
-| nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
-| pin-project-lite | 0.2.18 | Apache-2.0 OR MIT |
 | platform-dirs | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | poll-loop | 0.1.0-alpha.0 | MIT |
-| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | provisional-aes-gcm | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-chacha20-poly1305 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-ed25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-json | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-ml-kem | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-node-api | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-os-entropy | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-x25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| quote | 1.0.47 | MIT OR Apache-2.0 |
 | rsa-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
-| semver | 1.0.28 | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | sha1-digest | 0.1.0-alpha.0 | MIT |
 | sha2-hmac | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| slab | 0.4.12 | MIT |
-| syn | 3.0.10 | MIT OR Apache-2.0 |
 | tls-client | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | tls-client-floor | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | tls-stream | 0.1.0-alpha.0 | MIT |
-| tokio | 1.54.1 | MIT |
-| tokio-macros | 2.7.2 | MIT |
-| tokio-util | 0.7.20 | MIT |
-| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
-| unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
-| windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | x509-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| zmij | 1.0.23 | MIT |
 | zstd-decoder | 0.1.0-beta.1 | MIT OR Apache-2.0 |
 
 ## License texts
 
-### ISC License (ISC)
-
-Used by: libloading 0.9.1.
-
-```text
-Copyright © 2015, Simonas Kazlauskas
-
-Permission to use, copy, modify, and/or distribute this software for any purpose with or without
-fee is hereby granted, provided that the above copyright notice and this permission notice appear
-in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
-SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
-AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
-NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-```
-
 ### MIT License (MIT)
 
-Used by: aead-ciphers 0.1.0-alpha.0, channel 0.1.0-alpha.0, ct-base64 0.1.0-alpha.0, ct-choice 0.1.0-alpha.0, ct-hex 0.1.0-alpha.0, ct-wipe 0.1.0-alpha.0, ecc-25519 0.1.0-alpha.0, ecc-ecdsa 0.1.0-alpha.0, ecc-field 0.1.0-alpha.0, ecc-k256 0.1.0-alpha.0, ecc-p384 0.1.0-alpha.0, http-url 0.1.0-alpha.0, http1 0.1.0-alpha.0, inflate-decoder 0.1.0-alpha.0, keccak-kmac 0.1.0-alpha.0, ml-dsa-verify 0.1.0-alpha.0, platform-dirs 0.1.0-alpha.0, poll-loop 0.1.0-alpha.0, provisional-aes-gcm 0.1.0-alpha.0, provisional-chacha20-poly1305 0.1.0-alpha.0, provisional-ed25519 0.1.0-alpha.0, provisional-json 0.1.0-alpha.0, provisional-ml-kem 0.1.0-alpha.0, provisional-os-entropy 0.1.0-alpha.0, provisional-x25519 0.1.0-alpha.0, rsa-verify 0.1.0-alpha.0, sha2-hmac 0.1.0-alpha.0, tls-client 0.1.0-alpha.0, tls-stream 0.1.0-alpha.0, x509-verify 0.1.0-alpha.0.
+Used by: aead-ciphers 0.1.0-alpha.0, channel 0.1.0-alpha.0, ct-base64 0.1.0-alpha.0, ct-choice 0.1.0-alpha.0, ct-hex 0.1.0-alpha.0, ct-wipe 0.1.0-alpha.0, ecc-25519 0.1.0-alpha.0, ecc-ecdsa 0.1.0-alpha.0, ecc-field 0.1.0-alpha.0, ecc-k256 0.1.0-alpha.0, ecc-p384 0.1.0-alpha.0, http-url 0.1.0-alpha.0, http1 0.1.0-alpha.0, inflate-decoder 0.1.0-alpha.0, keccak-kmac 0.1.0-alpha.0, ml-dsa-verify 0.1.0-alpha.0, platform-dirs 0.1.0-alpha.0, poll-loop 0.1.0-alpha.0, provisional-aes-gcm 0.1.0-alpha.0, provisional-chacha20-poly1305 0.1.0-alpha.0, provisional-ed25519 0.1.0-alpha.0, provisional-json 0.1.0-alpha.0, provisional-ml-kem 0.1.0-alpha.0, provisional-node-api 0.1.0-alpha.0, provisional-os-entropy 0.1.0-alpha.0, provisional-x25519 0.1.0-alpha.0, rsa-verify 0.1.0-alpha.0, sha2-hmac 0.1.0-alpha.0, tls-client 0.1.0-alpha.0, tls-stream 0.1.0-alpha.0, x509-verify 0.1.0-alpha.0.
 
 ```text
 MIT License
@@ -170,7 +112,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc-c-abi 0.4.0-beta.4, anon-rpc-catalog 0.4.0-beta.4, anon-rpc-node 0.4.0-beta.4, anon-rpc-specifier 0.4.0-beta.4, anon-rpc-tor 0.4.0-beta.4, anon-rpc-tor-native 0.4.0-beta.4, anon-rpc-wire 0.4.0-beta.4, ecc-p256 0.1.0-alpha.0, napi 3.16.3, napi-derive 3.7.2, napi-derive-backend 8.0.0, napi-sys 3.4.1, sha1-digest 0.1.0-alpha.0, tls-client-floor 0.1.0-alpha.0, windows-link 0.2.1.
+Used by: anon-rpc-c-abi 0.4.0-beta.4, anon-rpc-catalog 0.4.0-beta.4, anon-rpc-node 0.4.0-beta.4, anon-rpc-specifier 0.4.0-beta.4, anon-rpc-tor 0.4.0-beta.4, anon-rpc-tor-native 0.4.0-beta.4, anon-rpc-wire 0.4.0-beta.4, ecc-p256 0.1.0-alpha.0, sha1-digest 0.1.0-alpha.0, tls-client-floor 0.1.0-alpha.0.
 
 ```text
 MIT License
@@ -191,443 +133,6 @@ LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE A
 EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: bitflags 2.13.2.
-
-```text
-Copyright (c) 2014 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: bytes 1.12.2.
-
-```text
-Copyright (c) 2018 Carl Lerche
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: cfg-if 1.0.5.
-
-```text
-Copyright (c) 2014 Alex Crichton
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: convert_case 0.12.0.
-
-```text
-MIT License
-
-Copyright (c) 2025 rutrum
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: core-foundation-sys 0.8.7.
-
-```text
-Copyright (c) 2012-2013 Mozilla Foundation
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: ctor 1.0.14.
-
-```text
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34.
-
-```text
-Copyright (c) 2016 Alex Crichton
-Copyright (c) 2017 The Tokio Authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: itoa 1.0.19, pin-project-lite 0.2.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, semver 1.0.28, serde_core 1.0.229, serde_json 1.0.157, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23.
-
-```text
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: libc 0.2.189.
-
-```text
-Copyright (c) The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: memchr 2.8.3.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Andrew Gallant
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: nohash-hasher 0.2.0.
-
-```text
-Copyright 2018 Parity Technologies (UK) Ltd.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
-OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: slab 0.4.12.
-
-```text
-Copyright (c) 2019 Carl Lerche
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: tokio 1.54.1, tokio-util 0.7.20.
-
-```text
-MIT License
-
-Copyright (c) Tokio Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: tokio-macros 2.7.2.
-
-```text
-MIT License
-
-Copyright (c) 2019 Yoshua Wuyts
-Copyright (c) Tokio Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: unicode-segmentation 1.13.3.
-
-```text
-Copyright (c) 2015 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -657,50 +162,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### Unicode License v3 (Unicode-3.0)
-
-Used by: unicode-ident 1.0.27.
-
-```text
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 1991-2023 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
 ```
