@@ -18,11 +18,16 @@ use crate::stream::Kind as StreamKind;
 pub(crate) const FETCHES_MAX: usize = 32;
 pub(crate) const DIR_REQUEST_TIMEOUT_MS: u64 = 60_000;
 pub(crate) const RESPONSE_LEN_MAX: usize = crate::dir::CONSENSUS_LEN_MAX;
-pub const DECODED_LEN_MAX: usize = crate::dir::DOCUMENTS_LEN_MAX;
+pub const DECODED_LEN_MAX: usize = 32 << 20;
 pub(crate) const DEFLATE_MEMBERS_MAX: u32 = 64;
 pub(crate) const ZSTD_ATTEMPTS_MAX: u32 = 4;
 pub(crate) const ZSTD_WINDOW_MAX: u64 = 8 << 20;
 pub(crate) const ZSTD_RATIO_GUESS: usize = 8;
+
+const _: () = assert!(
+    crate::dir::CONSENSUS_LEN_MAX <= DECODED_LEN_MAX
+        && DECODED_LEN_MAX <= crate::dir::DOCUMENTS_LEN_MAX
+);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Doc {

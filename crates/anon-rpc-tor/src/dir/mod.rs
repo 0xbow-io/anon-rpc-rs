@@ -22,7 +22,7 @@ pub use protover::{ProtoKind, Protocols};
 pub use args::Params;
 
 pub(crate) const CONSENSUS_LEN_MAX: usize = 16 << 20;
-pub(crate) const DOCUMENTS_LEN_MAX: usize = 32 << 20;
+pub(crate) const DOCUMENTS_LEN_MAX: usize = 64 << 20;
 pub(crate) const RELAYS_MAX: usize = 1 << 16;
 pub(crate) const AUTHORITY_ENTRIES_MAX: usize = 64;
 pub(crate) const SIGNATURES_MAX: usize = 64;

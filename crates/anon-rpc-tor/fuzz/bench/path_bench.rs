@@ -34,7 +34,7 @@ use anon_rpc_tor::path::guard::{GuardSet, GuardUsage, GuardUsageKind, Now};
 use anon_rpc_tor::path::manager::{GuardMgr, GuardStatus};
 use anon_rpc_tor::path::params::NetParams;
 use anon_rpc_tor::path::relay::{
-    Bandwidth, FamilyId, Flags, Microdesc, PortPolicy, PortRange, Relay,
+    Bandwidth, FamilyId, Flags, MicrodescInput, PortPolicy, PortRange, RelayInput, RelayTable,
 };
 use anon_rpc_tor::path::select::{Directory, Exclusion, Selector, SubnetConfig, TargetPort, Usage};
 use anon_rpc_tor::path::state::{decode_guards, encode_guards};
@@ -192,7 +192,7 @@ fn owned(consensus: &NetworkStatus, microdescs: &[MicrodescAndHash]) -> Vec<Owne
         .collect()
 }
 
-fn families(owned: &[Owned]) -> Vec<Vec<FamilyId<'_>>> {
+fn families(owned: &[Owned]) -> Vec<Vec<FamilyId>> {
     owned
         .iter()
         .map(|o| {
@@ -203,7 +203,7 @@ fn families(owned: &[Owned]) -> Vec<Vec<FamilyId<'_>>> {
                     .chain(
                         md.family_other
                             .iter()
-                            .map(|t| FamilyId::Unrecognized(t.as_bytes())),
+                            .map(|t| FamilyId::Unrecognized(Box::from(t.as_bytes()))),
                     )
                     .collect()
             })
@@ -211,11 +211,11 @@ fn families(owned: &[Owned]) -> Vec<Vec<FamilyId<'_>>> {
         .collect()
 }
 
-fn relays<'a>(owned: &'a [Owned], families: &'a [Vec<FamilyId<'a>>]) -> Vec<Relay<'a>> {
-    owned
+fn relays(owned: &[Owned], families: &[Vec<FamilyId>]) -> RelayTable {
+    let inputs: Vec<RelayInput<'_>> = owned
         .iter()
         .zip(families)
-        .map(|(o, family)| Relay {
+        .map(|(o, family)| RelayInput {
             rsa_id: o.rsa,
             ipv4: o.ipv4.0,
             or_port: o.ipv4.1,
@@ -223,7 +223,7 @@ fn relays<'a>(owned: &'a [Owned], families: &'a [Vec<FamilyId<'a>>]) -> Vec<Rela
             flags: Flags(o.flags),
             dir_cache_protocol: o.dir_cache,
             bandwidth: o.bandwidth,
-            microdesc: o.md.as_ref().map(|md| Microdesc {
+            microdesc: o.md.as_ref().map(|md| MicrodescInput {
                 ed25519_id: md.ed,
                 family_ids: family,
                 ipv4_policy: PortPolicy {
@@ -236,7 +236,8 @@ fn relays<'a>(owned: &'a [Owned], families: &'a [Vec<FamilyId<'a>>]) -> Vec<Rela
                 },
             }),
         })
-        .collect()
+        .collect();
+    RelayTable::from_inputs(&inputs)
 }
 
 fn consensus_list<'t>(text: &'t str, keyword: &str) -> Vec<(&'t str, i32)> {

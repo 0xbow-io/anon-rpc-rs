@@ -267,51 +267,41 @@ inductive path.cbt.Action where
 def path.cbt.quantile.closure := Std.U64
 
 /-- [anon_rpc_tor::path::relay::Flags]
-    Source: 'src/path/relay.rs', lines 2:0-2:26
+    Source: 'src/path/relay.rs', lines 7:0-7:26
     Visibility: public -/
 @[reducible]
 def path.relay.Flags := Std.U16
 
-/-- [anon_rpc_tor::path::relay::PortRange]
-    Source: 'src/path/relay.rs', lines 21:0-24:1
-    Visibility: public -/
-structure path.relay.PortRange where
-  low : Std.U16
-  high : Std.U16
-
-/-- [anon_rpc_tor::path::relay::PortPolicy]
-    Source: 'src/path/relay.rs', lines 27:0-30:1
-    Visibility: public -/
-structure path.relay.PortPolicy where
-  accept : Bool
-  ranges : Slice path.relay.PortRange
-
-/-- [anon_rpc_tor::path::relay::FamilyId]
-    Source: 'src/path/relay.rs', lines 64:0-67:1
-    Visibility: public -/
-@[discriminant isize]
-inductive path.relay.FamilyId where
-| Ed25519 : Array Std.U8 32#usize → path.relay.FamilyId
-| Unrecognized : Slice Std.U8 → path.relay.FamilyId
-
 /-- [anon_rpc_tor::path::relay::Bandwidth]
-    Source: 'src/path/relay.rs', lines 70:0-73:1
+    Source: 'src/path/relay.rs', lines 75:0-78:1
     Visibility: public -/
 structure path.relay.Bandwidth where
   value : Std.U32
   measured : Bool
 
+/-- [anon_rpc_tor::path::relay::Span]
+    Source: 'src/path/relay.rs', lines 101:0-104:1 -/
+structure path.relay.Span where
+  start : Std.U32
+  len : Std.U16
+
+/-- [anon_rpc_tor::path::relay::PolicySpan]
+    Source: 'src/path/relay.rs', lines 129:0-132:1 -/
+structure path.relay.PolicySpan where
+  accept : Bool
+  ranges : path.relay.Span
+
 /-- [anon_rpc_tor::path::relay::Microdesc]
-    Source: 'src/path/relay.rs', lines 76:0-81:1
+    Source: 'src/path/relay.rs', lines 135:0-140:1
     Visibility: public -/
 structure path.relay.Microdesc where
   ed25519_id : Array Std.U8 32#usize
-  family_ids : Slice path.relay.FamilyId
-  ipv4_policy : path.relay.PortPolicy
-  ipv6_policy : path.relay.PortPolicy
+  family_ids : path.relay.Span
+  ipv4_policy : path.relay.PolicySpan
+  ipv6_policy : path.relay.PolicySpan
 
 /-- [anon_rpc_tor::path::relay::Relay]
-    Source: 'src/path/relay.rs', lines 84:0-93:1
+    Source: 'src/path/relay.rs', lines 143:0-153:1
     Visibility: public -/
 structure path.relay.Relay where
   rsa_id : Array Std.U8 20#usize
@@ -322,9 +312,10 @@ structure path.relay.Relay where
   dir_cache_protocol : Bool
   bandwidth : path.relay.Bandwidth
   microdesc : Option path.relay.Microdesc
+  exits_some_port : Bool
 
 /-- [anon_rpc_tor::path::select::Fenwick]
-    Source: 'src/path/select.rs', lines 712:0-715:1 -/
+    Source: 'src/path/select.rs', lines 698:0-701:1 -/
 structure path.select.Fenwick where
   tree : alloc.vec.Vec Std.U64
   total : Std.U64

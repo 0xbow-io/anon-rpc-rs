@@ -163,7 +163,7 @@ fn usages<'p>(
     }
 }
 
-fn arti_relay<'d>(netdir: &'d NetDir, relay: &Relay<'_>) -> tor_netdir::Relay<'d> {
+fn arti_relay<'d>(netdir: &'d NetDir, relay: &Relay) -> tor_netdir::Relay<'d> {
     let ids = relay.ids().expect("usable relays have ids");
     netdir
         .by_ids(&arti_ids(&ids))
@@ -190,8 +190,8 @@ fn ids_of(relay: &tor_netdir::Relay<'_>) -> RelayIds {
     }
 }
 
-fn pick_usable<'a>(ctx: &Ctx<'a>, b: &mut Bytes<'_>) -> Option<(usize, &'a Relay<'a>)> {
-    let usable: Vec<(usize, &Relay<'_>)> = ctx.ours.usable().collect();
+fn pick_usable<'a>(ctx: &Ctx<'a>, b: &mut Bytes<'_>) -> Option<(usize, &'a Relay)> {
+    let usable: Vec<(usize, &Relay)> = ctx.ours.usable().collect();
     if usable.is_empty() {
         return None;
     }

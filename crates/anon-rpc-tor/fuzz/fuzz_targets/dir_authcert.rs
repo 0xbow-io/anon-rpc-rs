@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use anon_rpc_tor::dir::{AuthCert, ParseError, authcerts};
 use dir_common::{
-    POST_TOLERANCE, PRE_TOLERANCE, VALID_AFTER_S, real_certs, ruled_divergence, secs, v3idents,
+    FIXTURES, FIXTURES_LEN, POST_TOLERANCE, PRE_TOLERANCE, ruled_divergence, secs, v3idents,
 };
 use libfuzzer_sys::fuzz_target;
 use tor_checkable::Timebound;
@@ -18,11 +18,14 @@ fuzz_target!(|data: &[u8]| {
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
-    let now_s = VALID_AFTER_S.saturating_add_signed(i64::from(mode) * 30 * 86_400 - 128 * 86_400);
+    let fixture = &FIXTURES[data.len() % FIXTURES_LEN];
+    let now_s = fixture
+        .valid_after_s
+        .saturating_add_signed(i64::from(mode) * 30 * 86_400 - 128 * 86_400);
     if mode & 1 == 0 {
         documents(&String::from_utf8_lossy(rest), now_s);
     } else {
-        let mut text = real_certs().as_bytes().to_vec();
+        let mut text = fixture.certs().as_bytes().to_vec();
         for &[a, b, byte] in rest.as_chunks::<EDIT_LEN>().0.iter().take(EDITS_MAX) {
             let at = usize::from(u16::from_le_bytes([a, b])) % text.len();
             text[at] = byte & 0x7f;
