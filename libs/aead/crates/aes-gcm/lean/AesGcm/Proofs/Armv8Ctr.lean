@@ -655,23 +655,18 @@ theorem gctr_rest_spec (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14
 
 /-- SP 800-38D section 6.5 through the AES instructions: `gctr_aes` returns `CIPH_K(J_0)` and
 `GCTR_K(inc_32(J_0), X)`, octet by octet. -/
-theorem gctr_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR.val = 14)
+theorem gctr_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14)
     (keys : Array (Array Std.U8 16#usize) 15#usize) (W : _root_.Array Aes.Word)
     (hk : KeysOk keys W NR.val) (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
     aes.armv8.gctr_aes NR keys j0 buffer ⦃ p => blk p.1 = Aes.cipher (blk j0) NR.val W ∧
       CtrDone (fun B => Aes.cipher B NR.val W) (incN (int (blk j0)) 1) buffer p.2
         buffer.length ⦄ := by
   unfold aes.armv8.gctr_aes
-  have hpre : (if NR = 10#usize then (ok () : Result Unit)
-      else massert ((NR = 12#usize) || (NR = 14#usize))) = ok () := by
-    split
-    · rfl
-    · rename_i h10
-      simp only [massert]
-      rcases hnr with h | h | h
-      · exact absurd (UScalar.eq_of_val_eq (by simpa using h)) h10
-      · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (12#usize).val)]
-      · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (14#usize).val)]
+  have hpre : massert ((NR = 10#usize) || (NR = 14#usize)) = ok () := by
+    simp only [massert]
+    rcases hnr with h | h
+    · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (10#usize).val)]
+    · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (14#usize).val)]
   rw [hpre]
   simp only [bind_ok]
   have h1 : 1 ≤ NR.val := by omega
