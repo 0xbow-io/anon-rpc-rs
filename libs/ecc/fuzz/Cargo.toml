@@ -18,7 +18,6 @@ sim = ["ecc-25519/sim", "ecc-k256/sim", "ecc-p256/sim", "ed25519/sim"]
 
 [dependencies]
 ecc-25519 = { path = "../crates/curve25519", features = ["fuzz"] }
-ecc-bn254 = { path = "../crates/bn254", features = ["fuzz"] }
 ecc-field = { path = "../crates/field" }
 ecc-ecdsa = { path = "../crates/ecdsa" }
 ecc-k256 = { path = "../crates/k256" }
@@ -29,10 +28,6 @@ x25519 = { package = "provisional-x25519", path = "../crates/x25519", features =
 # The hex codec.
 ct-hex = { path = "../../ct/crates/hex" }
 # The oracles: the releases the ecc crates replace, and fiat-crypto's generated field arithmetic.
-# ark-bn254 is the oracle circom-groth16's differential already uses for the BN254 code.
-ark-bn254 = "=0.6.0"
-ark-ec = "=0.6.0"
-ark-ff = "=0.6.0"
 curve25519-dalek = { version = "5.1.0", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false }
 fiat-crypto = { version = "0.3.0", default-features = false }
@@ -69,13 +64,6 @@ must_use_candidate = "allow"
 [[bin]]
 name = "differential"
 path = "fuzz_targets/differential.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "bn254"
-path = "fuzz_targets/bn254.rs"
 test = false
 doc = false
 bench = false

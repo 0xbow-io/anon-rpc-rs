@@ -15,7 +15,7 @@ pub struct CbtParams {
     pub timeout_quantile_pct: u32,
     pub abandon_quantile_pct: u32,
     pub timeout_ms_min: u32,
-    pub initial_timeout_ms: u32,
+    pub timeout_ms_initial: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,7 @@ pub struct VanguardParams {
 pub struct NetParams {
     pub(crate) bw_weight_scale: u32,
     pub use_family_ids: bool,
+    pub(crate) paths_pct_min: u32,
     pub cbt: CbtParams,
     pub guard: GuardParams,
     pub vanguard: VanguardParams,
@@ -54,6 +55,7 @@ pub struct NetParams {
 enum Key {
     BwWeightScale,
     UseFamilyIds,
+    MinPathsPct,
     CbtDisabled,
     CbtModes,
     CbtRecentCount,
@@ -82,9 +84,10 @@ enum Key {
 
 const I32_MAX: i32 = i32::MAX;
 
-const KEYS: [(&str, Key, i32, i32); 26] = [
+const KEYS: [(&str, Key, i32, i32); 27] = [
     ("bwweightscale", Key::BwWeightScale, 1, I32_MAX),
     ("use-family-ids", Key::UseFamilyIds, 0, 1),
+    ("min_paths_for_circs_pct", Key::MinPathsPct, 25, 95),
     ("cbtdisabled", Key::CbtDisabled, 0, 1),
     ("cbtnummodes", Key::CbtModes, 1, 20),
     ("cbtrecentcount", Key::CbtRecentCount, 3, 1_000),
@@ -163,6 +166,7 @@ impl Default for NetParams {
         Self {
             bw_weight_scale: 10_000,
             use_family_ids: true,
+            paths_pct_min: 60,
             cbt: CbtParams {
                 learning_disabled: false,
                 xm_modes: 10,
@@ -172,7 +176,7 @@ impl Default for NetParams {
                 timeout_quantile_pct: 80,
                 abandon_quantile_pct: 99,
                 timeout_ms_min: 10,
-                initial_timeout_ms: 60_000,
+                timeout_ms_initial: 60_000,
             },
             guard: GuardParams {
                 lifetime_unconfirmed_s: 120 * SECONDS_PER_DAY,
@@ -211,13 +215,13 @@ impl NetParams {
             let clamped = u32::try_from(value.clamp(low, high)).unwrap_or(0);
             params.set(key, clamped, &mut l2_lifetime);
         }
-        let (min_s, max_s) = l2_lifetime;
+        let (s_min, s_max) = l2_lifetime;
         let defaults = Self::default().vanguard;
         (
             params.vanguard.l2_lifetime_min_s,
             params.vanguard.l2_lifetime_max_s,
-        ) = if min_s <= max_s {
-            (min_s, max_s)
+        ) = if s_min <= s_max {
+            (s_min, s_max)
         } else {
             (defaults.l2_lifetime_min_s, defaults.l2_lifetime_max_s)
         };
@@ -232,6 +236,7 @@ impl NetParams {
         match key {
             Key::BwWeightScale => self.bw_weight_scale = value,
             Key::UseFamilyIds => self.use_family_ids = value != 0,
+            Key::MinPathsPct => self.paths_pct_min = value,
             Key::CbtDisabled => cbt.learning_disabled = value != 0,
             Key::CbtModes => cbt.xm_modes = value,
             Key::CbtRecentCount => cbt.success_count = value,
@@ -240,7 +245,7 @@ impl NetParams {
             Key::CbtQuantile => cbt.timeout_quantile_pct = value,
             Key::CbtCloseQuantile => cbt.abandon_quantile_pct = value,
             Key::CbtMinTimeout => cbt.timeout_ms_min = value,
-            Key::CbtInitialTimeout => cbt.initial_timeout_ms = value,
+            Key::CbtInitialTimeout => cbt.timeout_ms_initial = value,
             Key::GuardLifetimeDays => guard.lifetime_unconfirmed_s = days_s,
             Key::GuardConfirmedDays => guard.lifetime_confirmed_s = days_s,
             Key::GuardInternetDown => guard.internet_down_s = seconds,

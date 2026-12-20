@@ -33,6 +33,14 @@ Apple M5 Max, aarch64-apple-darwin, 2026-12-20, load average 11 to 44. Instructi
 
 `channel` showed no change at any level, so it stays at `z`. The poll-loop throughput cases spend their time in the kernel, and their runs spread wider than any level's change. The http1 chunked body decoder stays slower than a loop over httparse's `parse_chunk_size` at every level (837 against 674 ns), so that gap is in the code.
 
+## Rows for the wipes
+
+Three rows, `ct-choice`, `ct-wipe` and `provisional-hkdf`, are there for the stack wipes, not for speed. The hash, MAC and cipher kernels size the wipes that follow them from the frames they take when inlined. At `z` they stay out of line and spill state that the wipes don't reach. The residue example of `ct-wipe` reads the stack and the freed heap blocks after each secret is wiped, and at `z` it found copies in 12 cases. With these rows and the `sha2-hmac`, `keccak-kmac`, `provisional-aes-gcm` and `provisional-chacha20-poly1305` rows, it finds none:
+
+```sh
+cargo run --release --locked -p ct-wipe --example residue
+```
+
 ## Whole-profile alternatives
 
 `anon-rpc-c-abi` for aarch64-apple-darwin at the direct branch tip `0e95c9e3`, stripped of local symbols:
@@ -56,14 +64,22 @@ The new rows add 0.6% because only `http-url`, `http1`, `tls-stream` and `poll-l
 
 ## Browser bundle
 
-`impl/tor-worker/build.sh` builds `anon-rpc-tor-wasm` at global 3 with `simd128`. Directory load in Node, minimum of 11 runs:
+The browser downloads the bundle before its first call, so `impl/tor-worker/build.sh` trades speed for size where the speed buys little. It builds `anon-rpc-tor-wasm` at global 3 with `simd128` and sets `s` for the parsers, the protocol state machines and the verify-only public-key crates: `ecc-ecdsa`, `ecc-p256`, `ecc-p384`, `http1`, `inflate-decoder`, `ml-dsa-verify`, `provisional-json`, `rsa-verify`, `tls-client`, `tls-client-floor` and `x509-verify`. The Tor client, its decoders and every crate that handles secrets stay at 3, so the stack wipes keep their inlined frames.
 
-| Module | Bytes | Directory load, ms |
-|---|---:|---:|
-| 3 with `simd128` (released) | 2,036,333 | 61.2 to 63.1 |
-| 2 with `simd128` | 1,993,204 | 64.6 to 66.3 |
-| `s` with `simd128` | 1,845,016 | 84.3 to 91.6 |
-| `z` with `simd128` | 1,779,028 | 152.4 to 159.3 |
-| 3 without `simd128` | 2,030,827 | 66.8 to 71.6 |
+At `s`, the verify-only crates still beat the RustCrypto crates tor-js uses at 3, in instructions per verify on aarch64:
 
-binaryen's `wasm-opt` shrank the module by 4.6 to 6.2% raw and by 0.1 to 1.8% after gzip or brotli. Directory load times stayed inside the runs' spread, so the build doesn't add it.
+| Verify | Ours at 3 | Ours at `s` | RustCrypto at 3 |
+|---|---:|---:|---:|
+| P-256 ECDSA | 1,248,318 | 1,745,271 | 2,083,210 |
+| P-384 ECDSA | 4,747,007 | 6,215,169 | 8,407,722 |
+| RSA-2048 PKCS#1 | 433,269 | 465,633 | 894,662 |
+
+The bundle carries the module deflated by zopfli, which `impl/bun.lock` pins, and inflates it with `DecompressionStream("deflate-raw")` into `WebAssembly.compileStreaming`. Against the module inlined as plain base64 at global 3, and tor-js 06fab6e's anon-rpc worker bundle:
+
+| Bundle | Raw bytes | gzip -9 | brotli -q 11 | Directory load in Node, median ms |
+|---|---:|---:|---:|---:|
+| This profile, deflated | 1,017,732 | 755,413 | 746,159 | 52.9 |
+| Global 3, base64 | 3,049,190 | 1,118,400 | 880,943 | 52.1 |
+| tor-js | 2,499,330 | 979,300 | 784,857 | 389.4 |
+
+The module sorts the directory with `anon_rpc_tor::order` in place of core's slice sorts, whose instances took 228 KB of it. binaryen's `wasm-opt` shrank the module by 5% raw but by under 1% after brotli, so the build doesn't add it. A module built at `s` throughout measures 1,488,970 bytes and loads the directory in 69.4 ms. The bootstrap crates at 3 bring that back to 52 ms for 300 KB.

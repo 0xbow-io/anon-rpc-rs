@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
-    StorageError, StreamId, Target, Transport,
+    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId,
+    SimLimits, Span, StorageError, StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
@@ -15,7 +15,7 @@ use sha2_hmac::Sha256;
 
 use crate::Draw;
 use crate::compress::Encoding;
-use crate::dirauth::{self, Authority, ConsensusPlan, OR_PORT, RelayDesc};
+use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
 use crate::onion::{
@@ -33,9 +33,15 @@ pub const FALLBACKS_FROM: usize = GUARDS;
 pub const EXITS_FROM: usize = 10;
 pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
+pub const SIM_MD_BATCH_MAX: usize = 2;
+pub const SIM_OUTBOX_LEN_MAX: usize = 4_096;
+pub const LISTED_ONLY_RELAYS: usize = 1_200;
+const LARGE_MD_BATCH_MAX: usize = 500;
+const WRITES_PER_STEP_MAX: usize = 64;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 const BROKEN_TLS_WRITES: u32 = 5;
+pub const GUARDS_BACK_MS: u64 = 30_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
@@ -57,7 +63,10 @@ pub const SHARED_RANDOM: dirauth::SharedRandom = dirauth::SharedRandom {
 pub enum Fault {
     None,
     RefuseConnect { relay: usize },
+    SilentConnect { relay: usize },
+    SilentFallbacks,
     GuardsDown,
+    GuardsFlap,
     SlowCache { relay: usize },
     LyingCache { relay: usize },
     AllCachesLying,
@@ -98,6 +107,13 @@ pub struct Plan {
     pub refresh: bool,
     pub onion: Option<OnionBehavior>,
     pub rotate_guards: bool,
+    pub directory: DirectorySize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectorySize {
+    Small,
+    Large,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +135,8 @@ pub struct Observed {
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
+    pub warm_held_consensus_len: usize,
+    pub warm_refetched: usize,
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
@@ -126,6 +144,7 @@ pub struct Observed {
     pub refresh_echoed: bool,
     pub refresh_dropped: Vec<usize>,
     pub refresh_creates: Vec<usize>,
+    pub refresh_refetched: usize,
     pub dropped_unlisted: usize,
     pub stalled: usize,
     pub stalls_open: Vec<(usize, u32)>,
@@ -133,6 +152,11 @@ pub struct Observed {
     pub connects: Vec<usize>,
     pub spans: Vec<Span>,
     pub cpu_ns: BTreeMap<&'static str, u128>,
+    pub redundant_stores: u32,
+    pub guard_stores_ms: Vec<u64>,
+    pub held_consensus_len: usize,
+    pub held_microdesc_len: usize,
+    pub idle_links: Option<usize>,
 }
 
 pub struct Outcome {
@@ -166,6 +190,7 @@ fn fault(rng: &mut Drbg) -> Fault {
         13 => Fault::CacheReadFailed,
         14 => Fault::FullDisk,
         15 => Fault::LyingMicrodescs { relay: middle },
+        16 => Fault::SilentConnect { relay: fallback },
         17 => Fault::BrokenTls { relay: fallback },
         _ => Fault::None,
     }
@@ -209,7 +234,88 @@ pub fn plan(seed: u64) -> Plan {
             _ => None,
         },
         rotate_guards: rng.draw(2) == 0,
+        directory: DirectorySize::Small,
     }
+}
+
+fn silent(fault: Fault, relay: usize) -> bool {
+    match fault {
+        Fault::SilentConnect { relay: silent } => silent == relay,
+        Fault::SilentFallbacks => (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(&relay),
+        _ => false,
+    }
+}
+
+pub fn guards_flap_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::GuardsFlap,
+        warm: Warm::WithoutMicrodescs,
+        opens: Vec::new(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn dead_fallbacks_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::SilentFallbacks,
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
+pub fn large_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        directory: DirectorySize::Large,
+        ..plan(seed)
+    }
+}
+
+fn limits(plan: &Plan) -> SimLimits {
+    let (md_batch_max, md_lanes_max) = match plan.directory {
+        DirectorySize::Large => (LARGE_MD_BATCH_MAX, 1),
+        DirectorySize::Small => (SIM_MD_BATCH_MAX, 4),
+    };
+    SimLimits {
+        md_batch_max,
+        md_lanes_max,
+        outbox_len_max: SIM_OUTBOX_LEN_MAX,
+    }
+}
+
+fn listed_only(index: usize, rng: &mut Drbg) -> RelayDesc {
+    let mut rsa_id = [0u8; 20];
+    rng.fill(&mut rsa_id);
+    let mut ntor = [0u8; 32];
+    rng.fill(&mut ntor);
+    let mut ed_id = [0u8; 32];
+    rng.fill(&mut ed_id);
+    let [_, _, hi, lo] = u32::try_from(index).expect("few").to_be_bytes();
+    RelayDesc {
+        nickname: format!("listed{index}"),
+        rsa_id,
+        address: [100, 64, hi, lo],
+        guard: false,
+        exit: false,
+        congestion_control: false,
+        bandwidth: 0,
+        microdesc: format!(
+            "onion-key\nntor-onion-key {}\np reject 1-65535\nid ed25519 {}\n",
+            dirauth::b64(&ntor),
+            dirauth::b64(&ed_id)
+        ),
+        listing: Listing::ListedOnly,
+    }
+}
+
+fn listed(plan: &Plan, descs: &[RelayDesc]) -> Vec<RelayDesc> {
+    let mut all = descs.to_vec();
+    if plan.directory == DirectorySize::Large {
+        let mut rng = seeded(0, b"client-listed-only");
+        all.extend((0..LISTED_ONLY_RELAYS).map(|index| listed_only(index, &mut rng)));
+    }
+    all
 }
 
 pub struct SimTransport {
@@ -301,6 +407,7 @@ pub fn world(seed: u64, plan: &Plan) -> World {
                 congestion_control: plan.congestion_control,
                 bandwidth: 1_000 + 37 * u32::try_from(index).expect("few"),
                 microdesc: dirauth::microdesc(&relay.identity, exit),
+                listing: Listing::Serving,
             }
         })
         .collect();
@@ -358,14 +465,17 @@ fn docs_at(
         shared_random: Some(SHARED_RANDOM),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
+    let descs = &listed(plan, descs);
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
     let certs: String = authorities
         .iter()
         .map(|authority| authority.cert(NOW_S - 86_400))
         .collect();
     let mut docs = dirauth::docs(consensus, certs, descs);
-    if let Fault::LyingMicrodescs { relay } = plan.fault {
-        let honest = &descs[relay].microdesc;
+    if let Fault::LyingMicrodescs { relay } = plan.fault
+        && let Some(desc) = descs.iter().find(|desc| desc.address == address(relay))
+    {
+        let honest = &desc.microdesc;
         let altered = honest.replacen("1-65535", "1-65534", 1);
         assert_ne!(&altered, honest, "the microdescriptor names a port range");
         docs.microdescs
@@ -516,6 +626,8 @@ pub(crate) struct Driver {
     refreshed: Vec<RelayDesc>,
     stall_ms: BTreeMap<(usize, u32), u64>,
     events_seen: usize,
+    unsent: BTreeMap<StreamId, Vec<u8>>,
+    exiting: bool,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -542,13 +654,14 @@ impl Driver {
         };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
-        let client = Client::new(
+        let mut client = Client::new(
             config(&world),
             transport(&world, plan),
             &entropy,
             now(0, wall_offset_s),
         )
         .expect("the simulated configuration is valid");
+        client.set_sim_limits(limits(plan));
         let World {
             net,
             authorities,
@@ -577,6 +690,8 @@ impl Driver {
             refreshed,
             stall_ms: BTreeMap::new(),
             events_seen: 0,
+            unsent: BTreeMap::new(),
+            exiting: false,
         }
     }
 
@@ -618,7 +733,13 @@ impl Driver {
                 if let Some(relay) = relay {
                     self.observed.connects.push(relay);
                 }
-                let ok = relay.is_some_and(|relay| !self.refused.contains(&relay));
+                if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
+                    return;
+                }
+                let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
+                let ok = relay.is_some_and(|relay| {
+                    !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
+                });
                 if let (true, Some(relay)) = (ok, relay) {
                     self.links.insert(conn, Link::new(relay));
                 }
@@ -635,6 +756,13 @@ impl Driver {
             Output::WakeAt { now_ms } => self.wake_ms = Some(now_ms),
             Output::Load { key } => self.pending.push(Pending::Loaded(key)),
             Output::Store { key, bytes } => {
+                let small = matches!(key, Key::Guards | Key::Cbt);
+                if small && self.fs.files.get(&key) == Some(&bytes) {
+                    self.observed.redundant_stores += 1;
+                }
+                if key == Key::Guards && !self.exiting {
+                    self.observed.guard_stores_ms.push(self.mono_ms);
+                }
                 let result = self.fs.store(key, bytes);
                 self.pending.push(Pending::Stored(key, result));
             }
@@ -669,22 +797,57 @@ impl Driver {
         let Some(payload) = self.observed.sent.get(&request.0).cloned() else {
             return;
         };
+        self.unsent.insert(stream, payload);
+        self.write_unsent();
+    }
+
+    fn write_unsent(&mut self) -> bool {
+        let streams: Vec<StreamId> = self.unsent.keys().copied().collect();
+        let mut wrote = false;
+        for stream in streams {
+            for _ in 0..WRITES_PER_STEP_MAX {
+                if !self.write_some(stream) {
+                    break;
+                }
+                wrote = true;
+            }
+        }
+        wrote
+    }
+
+    fn write_some(&mut self, stream: StreamId) -> bool {
+        let Some(room) = self.client.outbox_room(stream) else {
+            self.unsent.remove(&stream);
+            return false;
+        };
+        let Some(rest) = self.unsent.get_mut(&stream) else {
+            return false;
+        };
+        let take = room.min(rest.len());
+        if take == 0 {
+            return false;
+        }
+        let chunk: Vec<u8> = rest.drain(..take).collect();
+        if rest.is_empty() {
+            self.unsent.remove(&stream);
+        }
         self.feed(Input::Write {
             stream,
-            bytes: &payload,
+            bytes: &chunk,
         });
+        true
     }
 
     fn deliver_pending(&mut self) -> bool {
+        let wrote = self.write_unsent();
         let pending = std::mem::take(&mut self.pending);
-        let any = !pending.is_empty();
+        let any = wrote || !pending.is_empty();
         for item in pending {
             match item {
                 Pending::Connected(conn, true) => self.feed(Input::Connected { conn }),
                 Pending::Connected(conn, false) => self.feed(Input::ConnectFailed { conn }),
                 Pending::Loaded(key) => {
                     let result = self.fs.load(key).map(<[u8]>::to_vec);
-                    let result = result.as_deref().map_err(|error| *error);
                     self.feed(Input::Loaded { key, result });
                 }
                 Pending::Stored(key, result) => self.feed(Input::Stored { key, result }),
@@ -782,7 +945,14 @@ impl Driver {
                 })
                 .count();
         self.observed.boot_failure.is_some()
-            || (self.observed.bootstrapped > 0 && resolved >= opens)
+            || (self.observed.bootstrapped > 0 && resolved >= opens && self.md_settled())
+    }
+
+    fn md_settled(&self) -> bool {
+        self.observed.spans.iter().any(|span| {
+            span.component == Component::Boot
+                && matches!(span.event, "microdescs-complete" | "microdescs-deferred")
+        })
     }
 
     fn run(&mut self, plan: &Plan) {
@@ -822,6 +992,26 @@ impl Driver {
             self.await_stalls();
         }
         self.release_all();
+        if self.md_settled() {
+            let idle = self
+                .links
+                .values()
+                .filter(|link| self.net.holds_no_path(link))
+                .count();
+            self.observed.idle_links = Some(idle);
+        }
+        self.save_on_exit();
+    }
+
+    fn save_on_exit(&mut self) {
+        self.observed.held_consensus_len = self.client.held_consensus_len();
+        self.observed.held_microdesc_len = self.client.held_microdesc_len();
+        if self.client.has_unsaved_state() {
+            self.client.save_state();
+            self.exiting = true;
+            self.drain();
+            self.exiting = false;
+        }
     }
 
     fn await_stalls(&mut self) {
@@ -858,6 +1048,7 @@ impl Driver {
         } else {
             Vec::new()
         };
+        let stored = stored_md_digests(&self.fs.files, &self.net.dir.docs);
         let newer = self.refreshed_docs(plan, &dropped);
         self.observed.refresh_dropped = dropped;
         self.net.dir.docs = newer.clone();
@@ -894,6 +1085,17 @@ impl Driver {
                 || driver.observed.echoed.get(&request).map(Vec::len) == Some(REFRESH_PAYLOAD_LEN)
         };
         self.pump(STEPS_MAX, answered);
+        let md_settled = |driver: &Self| {
+            driver.observed.spans[spans_from..].iter().any(|span| {
+                span.component == Component::Boot
+                    && matches!(
+                        span.event,
+                        "microdescs-complete" | "microdescs-deferred" | "refresh-deferred"
+                    )
+            }) || driver.observed.boot_failure.is_some()
+        };
+        self.pump(STEPS_MAX, md_settled);
+        self.save_on_exit();
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);
         self.observed.refresh_dir_relays = self.net.events[events_from..]
@@ -904,6 +1106,9 @@ impl Driver {
             })
             .collect();
         self.observed.refresh_spans = self.observed.spans[spans_from..].to_vec();
+        self.observed.refresh_refetched = md_requests(&self.net.events[events_from..])
+            .filter(|digest| stored.contains(digest))
+            .count();
         self.observed.refresh_creates = self.net.events[installed_at..]
             .iter()
             .filter_map(|event| match event {
@@ -1038,6 +1243,11 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
             onion: None,
             ..plan.clone()
         };
+        let stored = if plan.warm == Warm::WithoutMicrodescs {
+            BTreeSet::new()
+        } else {
+            stored_md_digests(&driver.fs.files, &driver.net.dir.docs)
+        };
         let mut files = std::mem::take(&mut driver.fs.files);
         if plan.warm == Warm::WithoutMicrodescs {
             files.remove(&Key::Microdescs);
@@ -1049,6 +1259,10 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
+        observed.warm_held_consensus_len = warm.observed.held_consensus_len;
+        observed.warm_refetched = md_requests(&warm.net.events)
+            .filter(|digest| stored.contains(digest))
+            .count();
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());
@@ -1058,4 +1272,31 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         digest: transcript.finalize(),
         observed,
     }
+}
+
+fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::DirRequest { path, .. } => path.strip_prefix("/tor/micro/d/"),
+            _ => None,
+        })
+        .flat_map(|wanted| wanted.split('-'))
+        .filter_map(|name| {
+            let digest =
+                ct_base64::decode(name.as_bytes(), ct_base64::Alphabet::StandardUnpadded).ok()?;
+            digest.try_into().ok()
+        })
+}
+
+fn stored_md_digests(files: &BTreeMap<Key, Vec<u8>>, docs: &dirauth::Docs) -> BTreeSet<[u8; 32]> {
+    let Some(file) = files.get(&Key::Microdescs) else {
+        return BTreeSet::new();
+    };
+    let file = String::from_utf8_lossy(file);
+    docs.microdescs
+        .iter()
+        .filter(|(_, text)| file.contains(text.as_str()))
+        .map(|(digest, _)| *digest)
+        .collect()
 }

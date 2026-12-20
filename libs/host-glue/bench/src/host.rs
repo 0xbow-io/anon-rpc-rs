@@ -180,3 +180,183 @@ pub fn turn() {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::{
+        Callback, FUNCTIONS_MAX, TEXT, c_int, c_void, call, napi_call_threadsafe_function,
+        napi_create_external_buffer, napi_create_function, napi_create_threadsafe_function,
+        napi_get_cb_info, napi_get_typedarray_info, napi_get_value_string_utf8,
+        napi_release_threadsafe_function, ptr, token, turn,
+    };
+
+    static mut CALLED: usize = 0;
+    static mut FINALIZED: usize = 0;
+
+    unsafe extern "C" fn callback(env: *mut c_void, info: *mut c_void) -> *mut c_void {
+        let (mut argc, mut argv, mut data) = (0_usize, ptr::null_mut(), ptr::null_mut());
+        // SAFETY: the out-pointers are this frame's locals.
+        let status = unsafe {
+            napi_get_cb_info(
+                env,
+                info,
+                &raw mut argc,
+                &raw mut argv,
+                ptr::null_mut(),
+                &raw mut data,
+            )
+        };
+        assert!(status == 0 && argc == 1 && argv == token());
+        // SAFETY: the harness runs on one thread.
+        unsafe { CALLED += data.addr() };
+        token()
+    }
+
+    unsafe extern "C" fn finalize(_env: *mut c_void, _data: *mut c_void, _hint: *mut c_void) {
+        // SAFETY: the harness runs on one thread.
+        unsafe { FINALIZED += 1 };
+    }
+
+    unsafe extern "C" fn call_js(
+        _env: *mut c_void,
+        _f: *mut c_void,
+        _c: *mut c_void,
+        data: *mut c_void,
+    ) {
+        // SAFETY: the harness runs on one thread.
+        unsafe { CALLED += data.addr() };
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn registered_functions_are_called_with_their_data() {
+        let count: usize = kani::any();
+        kani::assume(count >= 1 && count <= FUNCTIONS_MAX);
+        let mut made = ptr::null_mut();
+        for at in 0..count {
+            let data = ptr::without_provenance_mut(at + 1);
+            let some: Option<Callback> = Some(callback);
+            // SAFETY: `made` is this frame's local, and the name is unused.
+            let status = unsafe {
+                napi_create_function(ptr::null_mut(), ptr::null(), 0, some, data, &raw mut made)
+            };
+            assert!(status == 0 && made == token());
+        }
+        let at: usize = kani::any();
+        kani::assume(at < count);
+        call(at);
+        // SAFETY: the harness runs on one thread.
+        assert!(unsafe { CALLED } == at + 1);
+    }
+
+    #[kani::proof]
+    fn values_are_written_through_the_out_pointers() {
+        let mut text = [0_u8; TEXT.len()];
+        let mut written = 0_usize;
+        let buffer = if kani::any() {
+            text.as_mut_ptr().cast()
+        } else {
+            ptr::null_mut()
+        };
+        // SAFETY: `buffer` is null or holds TEXT.len() octets, and `written` is a local.
+        let status = unsafe {
+            napi_get_value_string_utf8(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                buffer,
+                0,
+                &raw mut written,
+            )
+        };
+        assert!(status == 0 && written == TEXT.len());
+        assert!(buffer.is_null() || text == TEXT);
+        let (mut kind, mut length, mut data): (c_int, usize, *mut c_void) = (0, 0, ptr::null_mut());
+        // SAFETY: the out-pointers are locals, and the unused ones are null.
+        let status = unsafe {
+            napi_get_typedarray_info(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &raw mut kind,
+                &raw mut length,
+                &raw mut data,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        assert!(
+            status == 0
+                && kind == 1
+                && length == TEXT.len()
+                && data == TEXT.as_ptr().cast_mut().cast()
+        );
+    }
+
+    #[kani::proof]
+    fn an_external_buffer_is_finalized_once_after_the_call() {
+        let mut made = ptr::null_mut();
+        let some: Option<Callback> = Some(callback);
+        // SAFETY: `made` is a local.
+        unsafe {
+            napi_create_function(
+                ptr::null_mut(),
+                ptr::null(),
+                0,
+                some,
+                ptr::null_mut(),
+                &raw mut made,
+            )
+        };
+        // SAFETY: `made` is a local, and the buffer's data is never read.
+        let status = unsafe {
+            napi_create_external_buffer(
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                Some(finalize),
+                ptr::null_mut(),
+                &raw mut made,
+            )
+        };
+        assert!(status == 0);
+        call(0);
+        call(0);
+        // SAFETY: the harness runs on one thread.
+        assert!(unsafe { FINALIZED } == 1);
+    }
+
+    #[kani::proof]
+    fn a_threadsafe_function_calls_then_finalizes_once() {
+        let mut made = ptr::null_mut();
+        let data = ptr::without_provenance_mut(3);
+        // SAFETY: `made` is a local, and the other pointers are never read.
+        let status = unsafe {
+            napi_create_threadsafe_function(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+                1,
+                ptr::null_mut(),
+                Some(finalize),
+                ptr::null_mut(),
+                Some(call_js),
+                &raw mut made,
+            )
+        };
+        assert!(status == 0 && made == token());
+        // SAFETY: `data` is delivered to `call_js` once and never dereferenced.
+        unsafe { napi_call_threadsafe_function(made, data, 0) };
+        // SAFETY: the harness runs on one thread.
+        assert!(unsafe { CALLED } == 3);
+        turn();
+        // SAFETY: as above.
+        assert!(unsafe { FINALIZED } == 0);
+        // SAFETY: as above.
+        unsafe { napi_release_threadsafe_function(made, 0) };
+        turn();
+        turn();
+        // SAFETY: as above.
+        assert!(unsafe { FINALIZED } == 1);
+    }
+}

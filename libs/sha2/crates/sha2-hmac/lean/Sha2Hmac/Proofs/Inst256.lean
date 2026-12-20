@@ -1,4 +1,4 @@
-import Sha2Hmac.Proofs.Chain256
+import Sha2Hmac.Proofs.Pad256
 import Sha2Hmac.Proofs.Tail256
 import Sha2Hmac.Proofs.Hmac
 
@@ -266,84 +266,6 @@ theorem finish_tail_spec (N : Std.Usize) (S0 : Sha256.HashValue) (m : List Std.U
     scalar_tac
   · rw [out1_post, s_post, Array.val_to_slice, htag, tailTag, hash_pad S0 b outer hk, hM]
 
-/-- On digests, PBKDF2's loop with the keyed states of `ki` and `ko` is `chainW`. -/
-theorem iter_chain (S0 : Sha256.HashValue) (ki ko : List Std.U8) (si so : Array Std.U32 8#usize)
-    (hi : KS S0 ki si) (ho : KS S0 ko so) (n : Nat) (U T : Sha256.HashValue) :
-    HmacP.iterL (fun X => Model.digest32 (Model.hash256 S0 (ko.map w8 ++
-        Model.digest32 (Model.hash256 S0 (ki.map w8 ++ X))))) n
-        (Model.digest32 U, Model.digest32 T) =
-      (Model.digest32 (chainW (hv si) (hv so) n (U, T)).1,
-        Model.digest32 (chainW (hv si) (hv so) n (U, T)).2) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [HmacP.iterL, ih, chainW_succ]
-    rw [hash_pad S0 ki si hi, hash_pad S0 ko so ho, digest32_xor]
-    rfl
-
-/-- `hmac_chain` with a 32-byte digest and an engine keyed with one block runs PBKDF2's loop
-`count` times when it returns `true`, and returns its inputs otherwise. -/
-theorem hmac_chain_spec (N : Std.Usize) (S0 : Sha256.HashValue) (ki ko : List Std.U8)
-    (e : sha256.Engine) (outer : Array Std.U32 8#usize) (u t : Slice Std.U8) (count : Std.U32)
-    (hi : PAbs S0 ki e) (hki : ki.length = 64) (ho : KS S0 ko outer) :
-    sha256.hmac_chain N e outer u t count ⦃ b u' t' =>
-      u'.length = u.length ∧ t'.length = t.length ∧
-      (b = true → (u'.val.map w8, t'.val.map w8) =
-        HmacP.iterL (fun X => Model.digest32 (Model.hash256 S0 (ko.map w8 ++
-          Model.digest32 (Model.hash256 S0 (ki.map w8 ++ X))))) count.val
-          (u.val.map w8, t.val.map w8)) ∧
-      (b = false → u' = u ∧ t' = t) ⦄ := by
-  have hs : KS S0 ki e.state := by
-    obtain ⟨p, r, rfl, hp, he⟩ := hi
-    refine ⟨hki, ?_⟩
-    rw [he.1, List.map_append, blocks32_append _ _ (by simpa using hp), List.foldl_append]
-  have hno : (ok (false, u, t) : Result (Bool × Slice Std.U8 × Slice Std.U8)) ⦃ b u' t' =>
-      u'.length = u.length ∧ t'.length = t.length ∧
-      (b = true → (u'.val.map w8, t'.val.map w8) =
-        HmacP.iterL (fun X => Model.digest32 (Model.hash256 S0 (ko.map w8 ++
-          Model.digest32 (Model.hash256 S0 (ki.map w8 ++ X))))) count.val
-          (u.val.map w8, t.val.map w8)) ∧
-      (b = false → u' = u ∧ t' = t) ⦄ := by
-    simp [WP.spec_ok]
-  unfold sha256.hmac_chain
-  split <;> simp only [bind_ok]
-  all_goals split
-  all_goals try exact hno
-  all_goals split
-  all_goals try exact hno
-  all_goals split
-  all_goals try exact hno
-  all_goals split
-  all_goals try exact hno
-  all_goals
-    rename_i hu ht
-    have hul : u.length = 32 := by
-      simp [sha256.SHA256_LEN] at hu
-      scalar_tac
-    have htl : t.length = 32 := by
-      simp [sha256.SHA256_LEN] at ht
-      scalar_tac
-    step with digest_words_spec u hul as ⟨wu, hwu⟩
-    step with digest_words_spec t htl as ⟨wt, hwt⟩
-    step with chain_words_spec e.state outer wu wt count as ⟨c1, s1, hcs⟩
-    step with digest_bytes_spec 32#usize c1 (by simp) as ⟨last, hlast⟩
-    step with digest_bytes_spec 32#usize s1 (by simp) as ⟨total, htotal⟩
-    simp only [Hw256.lift_eq, bind_ok]
-    step with core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 u (Array.to_slice last)
-      (by simp [Slice.length, Array.val_to_slice]; scalar_tac) as ⟨u1, hu1⟩
-    step with core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 t (Array.to_slice total)
-      (by simp [Slice.length, Array.val_to_slice]; scalar_tac) as ⟨t1, ht1⟩
-    subst hu1 ht1
-    simp only [wipe.wipe_words32, sha2_hmac.wipe.wipe_frames, bind_ok, Array.to_slice_mut]
-    step
-    step
-    have hlen : ∀ a : Array Std.U8 32#usize, (Array.to_slice a).length = 32 := by
-      intro a; simp [Slice.length, Array.val_to_slice]
-    refine ⟨by rw [hlen, hul], by rw [hlen, htl], fun _ => ?_, fun h => by cases h⟩
-    rw [Array.val_to_slice, Array.val_to_slice, hlast, htotal, ← hwu, ← hwt,
-      iter_chain S0 ki ko e.state outer hs ho, ← hcs,
-      List.take_of_length_le (digest32_len _).le, List.take_of_length_le (digest32_len _).le]
-
 theorem engine_clone (e : sha256.Engine) :
     sha256.Engine.Insts.CoreCloneClone.clone e ⦃ e' => e' = e ⦄ := by
   unfold sha256.Engine.Insts.CoreCloneClone.clone
@@ -489,25 +411,6 @@ theorem i256_pairs (m : List Std.U8) (h : sha256.Sha256) (d : Slice Std.U8)
     (by simp) i256_hash_len (fun l => by rw [hl256, List.take_of_length_le (by simp [digest32_len])])
     p r hp h.engine he hb d hd
 
-theorem i256_chain (ki ko : List Std.U8) (h : sha256.Sha256) (st : Array Std.U32 8#usize)
-    (u t : Slice Std.U8) (count : Std.U32) (hi : PAbs Sha256.H0_256 ki h.engine)
-    (ho : KS Sha256.H0_256 ko st) (hki : ki.length = HashFunction.sha256.B)
-    (hu : u.length = HashFunction.sha256.L) (ht : t.length = HashFunction.sha256.L) :
-    sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain h st u t count ⦃ b u' t' =>
-      u'.length = HashFunction.sha256.L ∧ t'.length = HashFunction.sha256.L ∧
-      (b = true → (u'.val.map w8, t'.val.map w8) =
-        HmacP.iterL (fun U => HmacP.hl HashFunction.sha256 (ko.map w8 ++
-          HmacP.hl HashFunction.sha256 (ki.map w8 ++ U))) count.val
-          (u.val.map w8, t.val.map w8)) ∧
-      (b = false → u' = u ∧ t' = t) ⦄ := by
-  unfold sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
-  apply WP.spec_mono (hmac_chain_spec 32#usize Sha256.H0_256 ki ko h.engine st u t count hi
-    hki ho)
-  rintro ⟨b, u', t'⟩ ⟨h1, h2, h3, h4⟩
-  refine ⟨by rw [h1, hu], by rw [h2, ht], fun hb => ?_, h4⟩
-  rw [h3 hb]
-  simp only [hl256]
-
 theorem i256_tail (m : List Std.U8) (h : sha256.Sha256) (b : List Std.U8)
     (st : Array Std.U32 8#usize) (out : Slice Std.U8) (hm : PAbs Sha256.H0_256 m h.engine)
     (hk : KS Sha256.H0_256 b st) (hb : m.length < 2 ^ 64)
@@ -556,7 +459,6 @@ theorem lawful256 : HmacP.Lawful sha256.Sha256.Insts.Sha2_hmacHashHashFunctionAr
   first_pair := i256_pair
   counter_pairs := pair_available_spec
   xor_pairs := i256_pairs
-  chain := i256_chain
   finish_tail := i256_tail
 
 /-- HMAC-SHA-256 (RFC 2104 with FIPS 180-4's SHA-256) of any key and of any message shorter
@@ -689,21 +591,6 @@ theorem i224_pairs (m : List Std.U8) (h : sha256.Sha224) (d : Slice Std.U8)
     (by simp) i224_hash_len (fun l => by rw [hl224]; rfl)
     p r hp h.engine he hb d hd
 
-theorem i224_chain (ki ko : List Std.U8) (h : sha256.Sha224) (st : Array Std.U32 8#usize)
-    (u t : Slice Std.U8) (count : Std.U32) (hi : PAbs Sha256.H0_224 ki h.engine)
-    (ho : KS Sha256.H0_224 ko st) (hki : ki.length = HashFunction.sha224.B)
-    (hu : u.length = HashFunction.sha224.L) (ht : t.length = HashFunction.sha224.L) :
-    sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain h st u t count ⦃ b u' t' =>
-      u'.length = HashFunction.sha224.L ∧ t'.length = HashFunction.sha224.L ∧
-      (b = true → (u'.val.map w8, t'.val.map w8) =
-        HmacP.iterL (fun U => HmacP.hl HashFunction.sha224 (ko.map w8 ++
-          HmacP.hl HashFunction.sha224 (ki.map w8 ++ U))) count.val
-          (u.val.map w8, t.val.map w8)) ∧
-      (b = false → u' = u ∧ t' = t) ⦄ := by
-  unfold sha256.Sha224.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain sha256.hmac_chain
-  have hN : (28#usize != sha256.SHA256_LEN) = true := by simp [sha256.SHA256_LEN]
-  split <;> simp only [bind_ok, hN, ite_true] <;> simp [WP.spec_ok, hu, ht]
-
 theorem i224_tail (m : List Std.U8) (h : sha256.Sha224) (b : List Std.U8)
     (st : Array Std.U32 8#usize) (out : Slice Std.U8) (_hm : PAbs Sha256.H0_224 m h.engine)
     (_hk : KS Sha256.H0_224 b st) (_hb : m.length < 2 ^ 64)
@@ -754,7 +641,6 @@ theorem lawful224 : HmacP.Lawful sha256.Sha224.Insts.Sha2_hmacHashHashFunctionAr
   first_pair := i224_pair
   counter_pairs := pair_available_spec
   xor_pairs := i224_pairs
-  chain := i224_chain
   finish_tail := i224_tail
 
 /-- HMAC-SHA-224 (RFC 2104 with FIPS 180-4's SHA-224) of any key and of any message shorter

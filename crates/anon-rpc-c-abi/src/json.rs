@@ -1,10 +1,7 @@
-use std::sync::Arc;
-
-use anon_rpc::{Body, Error, Request, TorConfig};
+use anon_rpc::{Body, Request, TorConfig};
 use anon_rpc_wire::{
-    BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
-    PoolInit, ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, TorInit, Value, WorkerSettings, parse,
+    BufferedRequest, BufferedResponse, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead,
+    ResponseHead, TorInit, parse,
 };
 
 use crate::{
@@ -19,14 +16,6 @@ pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     crate::exclude_from_backup(&config.state_dir)?;
     Ok(config)
 }
-pub(crate) fn worker_init(bytes: &[u8]) -> Result<(), AbiError> {
-    parse::<SpecifierInit>(bytes, "worker init")?;
-    Err(AbiError::unsupported(NO_BUNDLE_HOST))
-}
-pub(crate) fn bundle_init(bytes: &[u8]) -> Result<(), AbiError> {
-    parse::<WorkerSettings>(bytes, "bundle init")?;
-    Err(AbiError::unsupported(NO_BUNDLE_HOST))
-}
 
 pub(crate) fn replacing_init(bytes: &[u8]) -> Result<ReplacingInit, AbiError> {
     Ok(parse(bytes, "replacing worker init")?)
@@ -38,10 +27,6 @@ pub(crate) fn pool_init(bytes: &[u8]) -> Result<PoolInit, AbiError> {
 
 pub(crate) fn pool_group(bytes: &[u8]) -> Result<PoolGroup, AbiError> {
     Ok(parse(bytes, "pool group")?)
-}
-
-pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, AbiError> {
-    Ok(parse::<ProviderResponse>(bytes, "provider response")?.into_result())
 }
 
 pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
@@ -56,27 +41,15 @@ pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request, AbiError> {
     Ok(request)
 }
 
-pub(crate) fn http_provider_url(bytes: &[u8]) -> Result<String, AbiError> {
-    Ok(parse::<HttpProviderInit>(bytes, "HTTP provider init")?.url)
-}
-
-pub(crate) fn rpc_call(bytes: &[u8]) -> Result<RpcCall, AbiError> {
-    Ok(parse(bytes, "RPC call")?)
-}
-
 pub(crate) fn render(done: Done) -> Vec<u8> {
     match done {
         Done::Ready => b"null".to_vec(),
         Done::Log(entry) => anon_rpc_wire::render(&LogEntry::new(&entry)),
         Done::Response(response) => {
             let (parts, body) = response.into_parts();
-            let body = insert(Object::Body(Arc::new(ResponseBody::new(body))));
+            let body = insert(Object::Body(ResponseBody::new(body)));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
         }
         Done::Buffered(parts, body) => anon_rpc_wire::render(&BufferedResponse::new(&parts, &body)),
-        Done::ProviderRequest { id, method, params } => {
-            anon_rpc_wire::render(&ProviderRequest { id, method, params })
-        }
-        Done::RpcResult(result) => anon_rpc_wire::render(&result),
     }
 }

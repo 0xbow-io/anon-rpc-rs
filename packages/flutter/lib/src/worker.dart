@@ -11,7 +11,6 @@ import 'client.dart';
 import 'error.dart';
 import 'error_code.g.dart';
 import 'native.dart';
-import 'provider.dart';
 import 'types.dart';
 import 'wire.g.dart';
 
@@ -19,7 +18,6 @@ part 'pool.dart';
 
 /// Frees the native handles of objects that are no longer referenced.
 final _workers = Finalizer<int>((handle) => anon_rpc_worker_free(handle));
-final _providers = Finalizer<int>((handle) => anon_rpc_provider_free(handle));
 final _bodies = Finalizer<int>((handle) => anon_rpc_body_free(handle));
 final _pools = Finalizer<int>((handle) => anon_rpc_pool_free(handle));
 
@@ -32,105 +30,16 @@ final _groupPools = Expando<WorkerPool>();
 /// body is.
 final _bodyWorkers = Expando<AnonRpcWorker>();
 
-/// An anon-rpc worker: a `fetch` served by a hash-pinned worker bundle in an
-/// embedded sandbox, or by a native Tor client.
+/// An anon-rpc worker: a `fetch` served by a native Tor client.
 ///
-/// The constructors return at once. A malformed init, such as an invalid
-/// address, throws [ErrorCode.unsupported] from the constructor, as in the
+/// The constructors return at once. A malformed init, such as a negative
+/// deadline, throws [ErrorCode.unsupported] from the constructor, as in the
 /// Swift and Kotlin packages; a failure to start fails [ready] and every
 /// call. Calls made before readiness wait for it. Blocking native calls run
 /// on isolates of their own, never on the calling one.
 class AnonRpcWorker {
   late final Future<int> _handle;
   bool _closed = false;
-
-  /// Start a worker from its specifier contract, as the JavaScript
-  /// `new AnonRpcWorker({address, preExisting: {rpcProvider}})` does.
-  ///
-  /// The worker reads the contract's `workerHash()` and `workerResolvers()`
-  /// through [rpcProvider], fetches the bundle with that hash, and runs it.
-  /// When [specifierChainId] is set, the worker first asks [rpcProvider] for
-  /// `eth_chainId`, and [ready] fails with `protocol-error` on any chain but
-  /// the one the specifier is published on. When [expectedWorkerHash] (`0x`
-  /// and 64 hex digits) is set, [ready] fails with `protocol-error`, before
-  /// any bundle is fetched, when the specifier pins another hash. See
-  /// [AnonRpcWorker.bundle] for [config], [storageDirectory] and
-  /// [allowPrivateNetworks].
-  AnonRpcWorker({
-    required String address,
-    Object? config = absent,
-    required RpcProvider rpcProvider,
-    int? specifierChainId,
-    String? expectedWorkerHash,
-    String? storageDirectory,
-    bool allowPrivateNetworks = false,
-  }) {
-    final start = AnonRpcWorkerStart.specifier(
-      address: address,
-      config: config,
-      rpcProvider: rpcProvider,
-      specifierChainId: specifierChainId,
-      expectedWorkerHash: expectedWorkerHash,
-      storageDirectory: storageDirectory,
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    _check(ANON_RPC_INIT_SPECIFIER, start._document().specifier!.toJson());
-    _start(() async {
-      final init = (await start._rooted()).specifier!;
-      final out = calloc<Uint64>(2);
-      try {
-        withBytes(renderWire(init.toJson()), (pointer, length) {
-          checked((error) => anon_rpc_worker_new(pointer, length, out, out + 1, error));
-        });
-        final provider = out[1];
-        _providers.attach(this, provider);
-        unawaited(serve(rpcProvider, provider));
-        return out[0];
-      } finally {
-        calloc.free(out);
-      }
-    });
-  }
-
-  /// Start a worker from [bundle], whose keccak256 hash is its identity.
-  ///
-  /// [config] reaches the worker as `anonRpcWorker.config`. It is null, a
-  /// `bool`, a finite `num`, a `String`, a `Uint8List` (bytes), or a `List`
-  /// or `Map<String, Object?>` of these; a map keeps its order and arrives
-  /// as a plain object. Leaving it out delivers `undefined`.
-  ///
-  /// Storage lives in [storageDirectory], by default `anon-rpc/worker-storage`
-  /// in the app's data directory, with one namespace per
-  /// specifier address or bundle hash. The worker's own `fetch` refuses
-  /// loopback and private networks unless [allowPrivateNetworks] is set.
-  AnonRpcWorker.bundle(
-    List<int> bundle, {
-    Object? config = absent,
-    String? storageDirectory,
-    bool allowPrivateNetworks = false,
-  }) {
-    final start = AnonRpcWorkerStart.bundle(
-      bundle,
-      config: config,
-      storageDirectory: storageDirectory,
-      allowPrivateNetworks: allowPrivateNetworks,
-    );
-    _check(ANON_RPC_INIT_BUNDLE, start._document().bundle!.toJson());
-    _start(() async {
-      final settings = (await start._rooted()).bundle!;
-      final out = calloc<Uint64>();
-      try {
-        withBytes(bundle, (bundle, bundleLength) {
-          withBytes(renderWire(settings.toJson()), (init, initLength) {
-            checked((error) => anon_rpc_worker_from_bundle(bundle, bundleLength, init, initLength, out, error));
-          });
-        });
-        return out.value;
-      } finally {
-        calloc.free(out);
-      }
-    });
-  }
 
   /// Start a worker over a native Tor client, which begins bootstrapping in
   /// the background. Its state lives in [stateDirectory] and its directory
@@ -154,6 +63,24 @@ class AnonRpcWorker {
     });
   }
 
+  /// Start a worker that sends every request straight from this device,
+  /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
+  /// does. It is for tests: run your code against local servers without
+  /// bootstrapping Tor. Its requests reach loopback and private networks,
+  /// and it anonymizes nothing.
+  AnonRpcWorker.direct() {
+    requireMatchingLibrary();
+    _start(() async {
+      final out = calloc<Uint64>();
+      try {
+        checked((error) => anon_rpc_worker_direct(out, error));
+        return out.value;
+      } finally {
+        calloc.free(out);
+      }
+    });
+  }
+
   /// A worker that starts a worker as [start] says at its first call, and
   /// starts a new one when that worker has failed or its route stops carrying
   /// calls, as the anon-rpc specification's `ReplacingWorker` does (§5.1).
@@ -167,9 +94,7 @@ class AnonRpcWorker {
   /// [ErrorCode.closed]. A call not done [callTimeout] after the worker is
   /// ready fails with [ErrorCode.timeout], its response body included. A
   /// worker not ready within [readyTimeout] is closed, and the next call
-  /// starts another. No call is sent twice. When the
-  /// bundle hash of a specifier start is refused, no other worker starts and
-  /// every call fails with that error until [close]. [acceptLog] fails with
+  /// starts another. No call is sent twice. [acceptLog] fails with
   /// [ErrorCode.unsupported].
   AnonRpcWorker.replacing(
     AnonRpcWorkerStart start, {
@@ -182,15 +107,7 @@ class AnonRpcWorker {
       readyTimeoutMs: _milliseconds(readyTimeout),
     );
     _check(ANON_RPC_INIT_REPLACING, init(start._document()).toJson());
-    _start(() async {
-      final wire = init(await start._rooted()).toJson();
-      final (handle, provider) = _create(start._bundle, wire, anon_rpc_worker_replacing);
-      if (provider != 0) {
-        _providers.attach(this, provider);
-        if (start._rpcProvider case final rpcProvider?) unawaited(serve(rpcProvider, provider));
-      }
-      return handle;
-    });
+    _start(() async => _create(init(await start._rooted()).toJson(), anon_rpc_worker_replacing));
   }
 
   AnonRpcWorker._group(WorkerPool pool, String key, Duration? idleClose) {
@@ -384,16 +301,10 @@ class AnonRpcWorker {
 /// How a replacing worker or a [WorkerPool] starts each worker: the options
 /// of one of [AnonRpcWorker]'s constructors.
 class AnonRpcWorkerStart {
-  AnonRpcWorkerStart._(this._document, this._bundle, this._rpcProvider, this._dataRoot, this._cacheRoot);
+  AnonRpcWorkerStart._(this._document, this._dataRoot, this._cacheRoot);
 
   /// The start document, naming the app's roots once they are known.
   final WorkerStart Function({String? dataRoot, String? cacheRoot}) _document;
-
-  /// The bundle bytes of a bundle start; empty for any other.
-  final List<int> _bundle;
-
-  /// The provider a specifier start reads through.
-  final RpcProvider? _rpcProvider;
 
   /// Whether the start leaves a directory to the library under the app's
   /// data root, and under its cache root.
@@ -415,60 +326,13 @@ class AnonRpcWorkerStart {
     ({dataRoot, cacheRoot}) => WorkerStart(
       tor: TorInit(stateDir: stateDirectory, cacheDir: cacheDirectory, dataRoot: dataRoot, cacheRoot: cacheRoot),
     ),
-    const [],
-    null,
     stateDirectory == null,
     cacheDirectory == null,
   );
 
-  /// As [AnonRpcWorker.new]; every worker reads its specifier through
-  /// [rpcProvider].
-  factory AnonRpcWorkerStart.specifier({
-    required String address,
-    Object? config = absent,
-    required RpcProvider rpcProvider,
-    int? specifierChainId,
-    String? expectedWorkerHash,
-    String? storageDirectory,
-    bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(
-    ({dataRoot, cacheRoot}) => WorkerStart(
-      specifier: SpecifierInit(
-        address: address,
-        config: config,
-        specifierChainId: specifierChainId,
-        expectedWorkerHash: expectedWorkerHash,
-        storageDir: storageDirectory,
-        dataRoot: dataRoot,
-        allowPrivateNetworks: allowPrivateNetworks,
-      ),
-    ),
-    const [],
-    rpcProvider,
-    storageDirectory == null,
-    false,
-  );
-
-  /// As [AnonRpcWorker.bundle].
-  factory AnonRpcWorkerStart.bundle(
-    List<int> bundle, {
-    Object? config = absent,
-    String? storageDirectory,
-    bool allowPrivateNetworks = false,
-  }) => AnonRpcWorkerStart._(
-    ({dataRoot, cacheRoot}) => WorkerStart(
-      bundle: WorkerSettings(
-        config: config,
-        storageDir: storageDirectory,
-        dataRoot: dataRoot,
-        allowPrivateNetworks: allowPrivateNetworks,
-      ),
-    ),
-    bundle,
-    null,
-    storageDirectory == null,
-    false,
-  );
+  /// As [AnonRpcWorker.direct]: for tests only.
+  factory AnonRpcWorkerStart.direct() =>
+      AnonRpcWorkerStart._(({dataRoot, cacheRoot}) => const WorkerStart(direct: true), false, false);
 }
 
 /// Throws what the constructor [kind] names would throw for [init], before
@@ -481,20 +345,18 @@ void _check(int kind, Object? init) {
   });
 }
 
-(int, int) _create(
-  List<int> bundle,
+/// Create a replacing worker or a pool from [init] with [create], returning
+/// its handle.
+int _create(
   Object? init,
-  int Function(Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint64>, Pointer<Uint64>, Pointer<AnonRpcBuffer>)
-  create,
+  int Function(Pointer<Uint8>, int, Pointer<Uint64>, Pointer<AnonRpcBuffer>) create,
 ) {
-  final out = calloc<Uint64>(2);
+  final out = calloc<Uint64>();
   try {
-    withBytes(bundle, (bundle, bundleLength) {
-      withBytes(renderWire(init), (init, initLength) {
-        checked((error) => create(bundle, bundleLength, init, initLength, out, out + 1, error));
-      });
+    withBytes(renderWire(init), (init, initLength) {
+      checked((error) => create(init, initLength, out, error));
     });
-    return (out[0], out[1]);
+    return out.value;
   } finally {
     calloc.free(out);
   }

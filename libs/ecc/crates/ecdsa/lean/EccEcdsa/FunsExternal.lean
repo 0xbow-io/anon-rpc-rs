@@ -52,14 +52,6 @@ def sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   _root_.sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail inner outer out
 
 @[rust_fun
-  "sha2_hmac::sha256::{sha2_hmac::hash::sealed::Sealed<sha2_hmac::sha256::Sha256, [u32; 8]>}::hmac_chain"]
-def sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
-    (inner : _root_.sha2_hmac.sha256.Sha256) (outer : Array Std.U32 8#usize) (u t : Slice Std.U8)
-    (count : Std.U32) : Result (Bool × Slice Std.U8 × Slice Std.U8) :=
-  _root_.sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
-    inner outer u t count
-
-@[rust_fun
   "sha2_hmac::sha256::{sha2_hmac::hash::sealed::Sealed<sha2_hmac::sha256::Sha256, [u32; 8]>}::xor_counter_pairs"]
 def sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
     (hasher : _root_.sha2_hmac.sha256.Sha256) (data : Slice Std.U8) : Result (Slice Std.U8) :=
@@ -85,7 +77,6 @@ def sha2_hmac.hash.sealed.Sealed.toSha2 (inst : sha2_hmac.hash.sealed.Sealed H S
       let s1 ← inst.first_block b
       ok (s, s1)
     counter_pairs_available := inst.counter_pairs_available
-    hmac_chain := inst.hmac_chain
     xor_counter_pairs := inst.xor_counter_pairs }
 
 /-- This crate's `HashFunction` instance as sha2-hmac's: the same functions. -/

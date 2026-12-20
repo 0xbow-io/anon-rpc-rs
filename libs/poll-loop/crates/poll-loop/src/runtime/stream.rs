@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use super::shared::Permit;
-use super::{Direction, Handle, INTERRUPTS_MAX, Socket, readiness};
+use super::{Direction, Handle, INTERRUPTS_MAX, readiness};
 use crate::seam::{Bound, ByteStream, NetError};
 
 pub(super) async fn connect(
@@ -15,9 +15,9 @@ pub(super) async fn connect(
         return Err(NetError::Shutdown);
     }
     let permit = Permit::take(&handle.shared.counters, Bound::Sockets)?;
-    let socket = readiness::connect(&handle, address).await?;
+    let watched = readiness::connect(&handle, address).await?;
     Ok(Box::new(TcpByteStream {
-        socket,
+        watched,
         handle,
         blocked: [None; 2],
         _permit: permit,
@@ -36,7 +36,7 @@ pub(super) fn net_error(error: &std::io::Error) -> NetError {
 }
 
 struct TcpByteStream {
-    socket: Arc<Socket>,
+    watched: readiness::Watched,
     handle: Arc<Handle>,
     blocked: [Option<readiness::Seen>; 2],
     _permit: Permit,
@@ -64,30 +64,29 @@ impl TcpByteStream {
         let Some(blocked) = blocked else {
             return Poll::Ready(Err(NetError::Io(ErrorKind::InvalidInput)));
         };
-        let seen = readiness::seen(&self.socket, direction);
+        let seen = self.watched.seen(direction);
         if readiness::unchanged(*blocked, seen) {
-            match readiness::interest(&self.handle, &self.socket, direction, seen, context) {
+            match self.watched.park(&self.handle, direction, seen, context) {
                 Poll::Ready(Ok(())) => {}
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending => return Poll::Pending,
             }
         }
         for _ in 0..INTERRUPTS_MAX {
-            let seen = readiness::seen(&self.socket, direction);
-            match call(&self.socket.stream) {
+            let seen = self.watched.seen(direction);
+            match call(self.watched.stream()) {
                 Ok(done) => {
                     let drained = matches!(direction, Direction::Read)
                         && done > 0
                         && done < wanted
-                        && readiness::drained_by_short_read(&self.socket);
+                        && self.watched.drained_by_short_read();
                     *blocked = drained.then_some(seen);
                     return Poll::Ready(Ok(done));
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     *blocked = Some(seen);
-                    match readiness::interest(&self.handle, &self.socket, direction, seen, context)
-                    {
+                    match self.watched.park(&self.handle, direction, seen, context) {
                         Poll::Ready(Ok(())) => {}
                         Poll::Pending => return Poll::Pending,
                         Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
@@ -127,7 +126,7 @@ impl ByteStream for TcpByteStream {
         if self.handle.shared.closed.is_set() {
             return Poll::Ready(Err(NetError::Shutdown));
         }
-        match self.socket.stream.shutdown(Shutdown::Write) {
+        match self.watched.stream().shutdown(Shutdown::Write) {
             Ok(()) => Poll::Ready(Ok(())),
             Err(error) if error.kind() == ErrorKind::NotConnected => Poll::Ready(Ok(())),
             Err(error) => Poll::Ready(Err(net_error(&error))),
@@ -137,6 +136,6 @@ impl ByteStream for TcpByteStream {
 
 impl Drop for TcpByteStream {
     fn drop(&mut self) {
-        readiness::release(&self.socket);
+        self.watched.release();
     }
 }

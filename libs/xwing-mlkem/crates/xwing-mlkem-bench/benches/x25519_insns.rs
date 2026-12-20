@@ -2,7 +2,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use curve25519_dalek::montgomery::MontgomeryPoint;
-use xwing_mlkem::x25519::{x25519, x25519_base, x25519_batch_in_place};
+use x25519::{x25519, x25519_base, x25519_batch_in_place};
 
 const REPS: usize = 7;
 

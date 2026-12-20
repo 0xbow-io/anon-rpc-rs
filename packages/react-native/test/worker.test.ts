@@ -1,13 +1,10 @@
 // The JavaScript facade over a mockNative native module.
 
-import type { ProviderRequest } from "../src/NativeAnonRpc";
-
 type Pending = { resolve: (value: string) => void; reject: (error: unknown) => void };
 
 const mockNative = {
   calls: [] as [string, ...unknown[]][],
   pending: new Map<number, Pending>(),
-  listener: undefined as ((request: ProviderRequest) => void) | undefined,
   /** Record a call; a synchronous create's `null` is its success. */
   record(name: string, ...args: unknown[]): null {
     mockNative.calls.push([name, ...args]);
@@ -26,8 +23,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   __esModule: true,
   default: {
     createTor: (...args: unknown[]) => mockNative.record("createTor", ...args),
-    createFromAddress: (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
-    createFromBundle: (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
+    createDirect: (...args: unknown[]) => mockNative.record("createDirect", ...args),
     createReplacing: (...args: unknown[]) => mockNative.record("createReplacing", ...args),
     createPool: (...args: unknown[]) => mockNative.record("createPool", ...args),
     poolGroup: (...args: unknown[]) => mockNative.record("poolGroup", ...args),
@@ -46,15 +42,10 @@ jest.mock("../src/NativeAnonRpc", () => ({
       mockNative.pending.get(callId)?.reject(Object.assign(new Error("operation cancelled"), { code: "cancelled" }));
     },
     close: (...args: unknown[]) => mockNative.record("close", ...args),
-    respondProvider: (...args: unknown[]) => mockNative.record("respondProvider", ...args),
-    onProviderRequest: (listener: (request: ProviderRequest) => void) => {
-      mockNative.listener = listener;
-      return { remove() {} };
-    },
   },
 }));
 
-import { AnonRpcWorker, ErrorCode, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
+import { AnonRpcWorker, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
 import native from "../src/NativeAnonRpc";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -70,7 +61,7 @@ beforeEach(() => {
 });
 
 test("fetch works as a free function and returns a WHATWG Response", async () => {
-  const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
+  const worker = AnonRpcWorker.direct();
   const { fetch } = worker;
   const response = fetch("https://rpc.example/", {
     method: "POST",
@@ -87,7 +78,7 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     },
     body: "aGk=",
   });
-  expect(mockNative.callsOf("createFromBundle")[0]).toEqual([workerId, "AQID", '{"allow_private_networks":true}']);
+  expect(mockNative.callsOf("createDirect")[0]).toEqual([workerId]);
   mockNative.pending.get(callId as number)!.resolve(
     JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
   );
@@ -99,7 +90,7 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
 });
 
 test("forwarded entries cross in the head, tagged, and one that is not plain rejects the fetch", async () => {
-  const worker = AnonRpcWorker.bundle(new Uint8Array([1, 2, 3]), { allowPrivateNetworks: true });
+  const worker = AnonRpcWorker.direct();
   const init = {
     mode: "cors",
     anonOptions: { isolationKey: "account-1" },
@@ -236,100 +227,26 @@ test("acceptLog decodes tagged arguments and an abort cancels it", async () => {
   expect(mockNative.callsOf("acceptLog")).toHaveLength(2);
 });
 
-test("the address constructor answers provider requests with its provider", async () => {
-  const requests: unknown[] = [];
-  const worker = new AnonRpcWorker({
-    address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-    config: { gateways: ["a"], bytes: new Uint8Array([255]) },
-    preExisting: {
-      rpcProvider: {
-        request: async (args) => {
-          requests.push(args);
-          if (args.method === "fail") throw new Error("rate limited");
-          return "0x01";
-        },
-      },
-    },
-  });
-  await worker.ready;
-  const [workerId, init] = mockNative.callsOf("createFromAddress")[0]!;
-  expect(JSON.parse(init as string)).toEqual({
-    address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-    config: { map: [["gateways", ["a"]], ["bytes", { bytes: "/w==" }]] },
-  });
-
-  mockNative.listener!({ workerId: workerId as number, requestId: 7, method: "eth_call", params: '[{"to":"0x"}]' });
-  mockNative.listener!({ workerId: workerId as number, requestId: 8, method: "fail", params: "[]" });
-  await tick();
-  expect(requests).toEqual([
-    { method: "eth_call", params: [{ to: "0x" }] },
-    { method: "fail", params: [] },
-  ]);
-  expect(mockNative.callsOf("respondProvider")).toEqual([
-    [workerId, 7, '{"result":"0x01"}'],
-    [workerId, 8, '{"error":"rate limited"}'],
-  ]);
-
-  worker.close();
-  await tick();
-  expect(mockNative.callsOf("close")).toEqual([[workerId]]);
-});
-
 test("each plain create passes its wire document to the native module", async () => {
-  const rpcProvider = { request: async () => null };
-  const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
-  const expectedWorkerHash = `0x${"ab".repeat(32)}`;
   const workers = [
     AnonRpcWorker.tor({ stateDir: "/state" }),
-    AnonRpcWorker.bundle(new Uint8Array([1]), { storageDir: "/storage" }),
-    new AnonRpcWorker({ address, specifierChainId: 11155111, expectedWorkerHash, preExisting: { rpcProvider } }),
-    new AnonRpcWorker({ address, preExisting: { rpcProvider } }),
+    AnonRpcWorker.tor({ stateDir: "/state", cacheDir: "/cache" }),
+    AnonRpcWorker.direct(),
   ];
   await Promise.all(workers.map((worker) => worker.ready));
   const documents = (name: string) => mockNative.callsOf(name).map((args) => args.slice(1));
-  expect(documents("createTor")).toEqual([['{"state_dir":"/state"}']]);
-  expect(documents("createFromBundle")).toEqual([["AQ==", '{"storage_dir":"/storage"}']]);
-  expect(documents("createFromAddress").map(([init]) => JSON.parse(init as string))).toEqual([
-    { address, specifier_chain_id: 11155111, expected_worker_hash: expectedWorkerHash },
-    { address },
-  ]);
+  expect(documents("createTor")).toEqual([['{"state_dir":"/state"}'], ['{"state_dir":"/state","cache_dir":"/cache"}']]);
+  expect(documents("createDirect")).toEqual([[]]);
   for (const worker of workers) worker.close();
 });
 
-test("the address constructor refuses what its document cannot carry before any native call", () => {
-  const rpcProvider = { request: async () => null };
-  const address = "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A";
-  const inits = [
-    ...[1.5, -1, NaN, Number.MAX_SAFE_INTEGER + 1].map((specifierChainId) => ({ specifierChainId })),
-    ...[null, 5].map((expectedWorkerHash) => ({ expectedWorkerHash: expectedWorkerHash as never })),
-  ];
-  for (const init of inits) {
-    expect(() => new AnonRpcWorker({ address, ...init, preExisting: { rpcProvider } })).toThrow(
-      expect.objectContaining({ code: ErrorCode.unsupported, message: "invalid SpecifierInit JSON" }),
-    );
-  }
-  expect(mockNative.callsOf("createFromAddress")).toEqual([]);
-});
-
-test("a config that is not a plain value throws a TypeError", () => {
-  for (const config of [{ at: new Date() }, [() => 1]]) {
-    expect(() => AnonRpcWorker.bundle(new Uint8Array(), { config: config as never })).toThrow(TypeError);
-  }
-});
-
 test("ReplacingWorker hands the native module its start and deadlines, and fetches through it", async () => {
-  const replacing = new ReplacingWorker({
-    start: { bundle: new Uint8Array([1, 2, 3]), init: { allowPrivateNetworks: true } },
-    callTimeoutMs: 90_000,
-  });
+  const replacing = new ReplacingWorker({ start: { direct: true }, callTimeoutMs: 90_000 });
   const response = replacing.fetch("https://rpc.example/");
   await tick();
-  const [workerId, init, bundle] = mockNative.callsOf("createReplacing")[0]!;
-  expect(JSON.parse(init as string)).toEqual({
-    start: { bundle: { allow_private_networks: true } },
-    call_timeout_ms: 90_000,
-  });
-  expect(bundle).toBe("AQID");
+  const [workerId, init, ...rest] = mockNative.callsOf("createReplacing")[0]!;
+  expect(JSON.parse(init as string)).toEqual({ start: { direct: true }, call_timeout_ms: 90_000 });
+  expect(rest).toEqual([]);
   expect(mockNative.callsOf("fetch")[0]![0]).toBe(workerId);
   mockNative.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
   expect((await response).status).toBe(200);
@@ -339,18 +256,6 @@ test("ReplacingWorker hands the native module its start and deadlines, and fetch
   replacing.close();
   await tick();
   expect(mockNative.callsOf("close")).toEqual([[workerId]]);
-});
-
-test("a specifier start answers the replacing worker's provider requests", async () => {
-  const provider = { request: async () => "0x1" };
-  new ReplacingWorker({ start: { specifier: { address: "0xaa", preExisting: { rpcProvider: provider } } } });
-  await tick();
-  const [workerId, init] = mockNative.callsOf("createReplacing")[0]!;
-  expect(JSON.parse(init as string).start).toEqual({ specifier: { address: "0xaa" } });
-  mockNative.listener!({ workerId: workerId as number, requestId: 7, method: "eth_chainId", params: "[]" });
-  await tick();
-  expect(mockNative.callsOf("respondProvider")).toEqual([[workerId, 7, JSON.stringify({ result: "0x1" })]]);
-  expect(() => new ReplacingWorker({ start: { specifier: { address: "0xaa" } } })).toThrow(TypeError);
 });
 
 test("WorkerPool gives each key one group over the native pool", async () => {
@@ -395,10 +300,10 @@ test("native refusals throw this package's RpcError from the constructor or grou
   jest.spyOn(native, "createPool").mockReturnValueOnce(JSON.stringify({ code: "unsupported", message: "max_workers must be at least 1" }));
   expect(thrown(() => new WorkerPool({ start: { tor: {} }, maxWorkers: 0 }))).toMatchObject({ code: "unsupported" });
 
-  jest.spyOn(native, "createFromAddress").mockReturnValueOnce(JSON.stringify({ code: "unsupported", message: "bad hash" }));
-  const worker = thrown(() => new AnonRpcWorker({ address: "0xaa", preExisting: { rpcProvider: { request: async () => null } } }));
+  jest.spyOn(native, "createTor").mockReturnValueOnce(JSON.stringify({ code: "permission-denied", message: "state dir" }));
+  const worker = thrown(() => AnonRpcWorker.tor({ stateDir: "/" }));
   expect(worker).toBeInstanceOf(RpcError);
-  expect(worker).toMatchObject({ code: "unsupported" });
+  expect(worker).toMatchObject({ code: "permission-denied" });
 });
 
 test("closing a pool releases every group's native handle, and each ready is its own call", async () => {

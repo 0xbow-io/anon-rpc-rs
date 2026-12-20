@@ -125,8 +125,7 @@ fn evaluate(function: &str, fields: &Fields<'_>) -> Verdict {
             (Some(be64(&state)), Some(field("out")))
         }
         "sha256-rounds" | "sha512-rounds" => return Verdict::Unchecked,
-        "hkdf-extract" | "hkdf-expand" | "hkdf" | "pbkdf2" | "scrypt" | "salsa20-8"
-        | "blockmix" | "romix" => return Verdict::Elsewhere,
+        "hkdf-extract" | "hkdf-expand" | "hkdf" => return Verdict::Elsewhere,
         "pad512" => padding(fields, 64),
         "pad1024" => padding(fields, 128),
         "constant" => {

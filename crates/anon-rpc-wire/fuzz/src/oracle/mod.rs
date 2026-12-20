@@ -131,6 +131,8 @@ pub struct WorkerStart {
     pub specifier: Option<SpecifierInit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<WorkerSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

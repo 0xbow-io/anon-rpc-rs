@@ -176,9 +176,7 @@ def aes.armv8.encrypt4_aes
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
   Result (Array (Array Std.U8 16#usize) 4#usize)
   := do
-  if rounds = 10#usize
-  then ok ()
-  else massert ((rounds = 12#usize) || (rounds = 14#usize))
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.encrypt4_aes_loop0 keys rounds rk 0#usize
@@ -428,7 +426,7 @@ def aes.armv8.expand
 @[global_simps, irreducible] def aes.armv8.CTR_STEP : Std.U32 := 8#u32
 
 /-- [aes_gcm::aes::armv8::counter_block]:
-    Source: 'src/aes/armv8.rs', lines 236:0-241:1 -/
+    Source: 'src/aes/armv8.rs', lines 238:0-243:1 -/
 def aes.armv8.counter_block
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
   (n : Std.U32) :
@@ -441,7 +439,7 @@ def aes.armv8.counter_block
   core.core_arch.arm_shared.neon.generated.vreinterpretq_u8_u32 uxt
 
 /-- [aes_gcm::aes::armv8::encrypt_block]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 227:4-230:5 -/
+    Source: 'src/aes/armv8.rs', lines 229:4-232:5 -/
 @[rust_loop_body]
 def aes.armv8.encrypt_block_loop.body
   (NR : Std.Usize)
@@ -460,7 +458,7 @@ def aes.armv8.encrypt_block_loop.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::encrypt_block]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 227:4-230:5 -/
+    Source: 'src/aes/armv8.rs', lines 229:4-232:5 -/
 @[rust_loop]
 def aes.armv8.encrypt_block_loop
   (NR : Std.Usize)
@@ -473,7 +471,7 @@ def aes.armv8.encrypt_block_loop
     (s, round)
 
 /-- [aes_gcm::aes::armv8::encrypt_block]:
-    Source: 'src/aes/armv8.rs', lines 220:0-232:1 -/
+    Source: 'src/aes/armv8.rs', lines 222:0-234:1 -/
 def aes.armv8.encrypt_block
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -488,7 +486,7 @@ def aes.armv8.encrypt_block
   core.core_arch.arm_shared.neon.generated.veorq_u8 uxt1 uxt2
 
 /-- [aes_gcm::aes::armv8::xor_partial]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 342:8-345:9 -/
+    Source: 'src/aes/armv8.rs', lines 344:8-347:9 -/
 @[rust_loop_body]
 def aes.armv8.xor_partial_loop.body
   (offset : Std.Usize) (len : Std.Usize) (pad : Array Std.U8 16#usize)
@@ -507,7 +505,7 @@ def aes.armv8.xor_partial_loop.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::xor_partial]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 342:8-345:9 -/
+    Source: 'src/aes/armv8.rs', lines 344:8-347:9 -/
 @[rust_loop]
 def aes.armv8.xor_partial_loop
   (buffer : Slice Std.U8) (offset : Std.Usize) (len : Std.Usize)
@@ -520,7 +518,7 @@ def aes.armv8.xor_partial_loop
     (buffer, i)
 
 /-- [aes_gcm::aes::armv8::xor_partial]:
-    Source: 'src/aes/armv8.rs', lines 324:0-348:1 -/
+    Source: 'src/aes/armv8.rs', lines 326:0-350:1 -/
 def aes.armv8.xor_partial
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -543,7 +541,7 @@ def aes.armv8.xor_partial
   else ok buffer
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 260:4-263:5 -/
+    Source: 'src/aes/armv8.rs', lines 262:4-265:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop0.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -563,7 +561,7 @@ def aes.armv8.gctr_aes_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 260:4-263:5 -/
+    Source: 'src/aes/armv8.rs', lines 262:4-265:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop0
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -576,7 +574,7 @@ def aes.armv8.gctr_aes_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 280:8-284:9 -/
+    Source: 'src/aes/armv8.rs', lines 282:8-286:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop0.body
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
@@ -597,7 +595,7 @@ def aes.armv8.gctr_aes_loop1_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 280:8-284:9 -/
+    Source: 'src/aes/armv8.rs', lines 282:8-286:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop0
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
@@ -612,7 +610,7 @@ def aes.armv8.gctr_aes_loop1_loop0
     (s, k, step)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 4:
-    Source: 'src/aes/armv8.rs', lines 290:12-293:13 -/
+    Source: 'src/aes/armv8.rs', lines 292:12-295:13 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop1_loop0.body
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -635,7 +633,7 @@ def aes.armv8.gctr_aes_loop1_loop1_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 4:
-    Source: 'src/aes/armv8.rs', lines 290:12-293:13 -/
+    Source: 'src/aes/armv8.rs', lines 292:12-295:13 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop1_loop0
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -649,7 +647,7 @@ def aes.armv8.gctr_aes_loop1_loop1_loop0
     (s, k)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 3:
-    Source: 'src/aes/armv8.rs', lines 287:8-295:9 -/
+    Source: 'src/aes/armv8.rs', lines 289:8-297:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop1.body
   (NR : Std.Usize)
@@ -669,7 +667,7 @@ def aes.armv8.gctr_aes_loop1_loop1.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 3:
-    Source: 'src/aes/armv8.rs', lines 287:8-295:9 -/
+    Source: 'src/aes/armv8.rs', lines 289:8-297:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop1
   (NR : Std.Usize)
@@ -684,7 +682,7 @@ def aes.armv8.gctr_aes_loop1_loop1
     (s, k, round)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 5:
-    Source: 'src/aes/armv8.rs', lines 298:8-303:9 -/
+    Source: 'src/aes/armv8.rs', lines 300:8-305:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop2.body
   (NR : Std.Usize)
@@ -712,7 +710,7 @@ def aes.armv8.gctr_aes_loop1_loop2.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 5:
-    Source: 'src/aes/armv8.rs', lines 298:8-303:9 -/
+    Source: 'src/aes/armv8.rs', lines 300:8-305:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop2
   (NR : Std.Usize) (buffer : Slice Std.U8)
@@ -728,7 +726,7 @@ def aes.armv8.gctr_aes_loop1_loop2
     (buffer, k)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 275:4-306:5 -/
+    Source: 'src/aes/armv8.rs', lines 277:4-308:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1.body
   (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
@@ -754,7 +752,7 @@ def aes.armv8.gctr_aes_loop1.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 275:4-306:5 -/
+    Source: 'src/aes/armv8.rs', lines 277:4-308:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1
   (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
@@ -770,7 +768,7 @@ def aes.armv8.gctr_aes_loop1
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 6:
-    Source: 'src/aes/armv8.rs', lines 308:4-313:5 -/
+    Source: 'src/aes/armv8.rs', lines 310:4-315:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop2.body
   (NR : Std.Usize)
@@ -795,7 +793,7 @@ def aes.armv8.gctr_aes_loop2.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 6:
-    Source: 'src/aes/armv8.rs', lines 308:4-313:5 -/
+    Source: 'src/aes/armv8.rs', lines 310:4-315:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop2
   (NR : Std.Usize) (buffer : Slice Std.U8)
@@ -810,15 +808,13 @@ def aes.armv8.gctr_aes_loop2
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]:
-    Source: 'src/aes/armv8.rs', lines 248:0-316:1 -/
+    Source: 'src/aes/armv8.rs', lines 250:0-318:1 -/
 def aes.armv8.gctr_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
   Result ((Array Std.U8 16#usize) × (Slice Std.U8))
   := do
-  if NR = 10#usize
-  then ok ()
-  else massert ((NR = 12#usize) || (NR = 14#usize))
+  massert ((NR = 10#usize) || (NR = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.gctr_aes_loop0 NR keys rk 0#usize
@@ -844,7 +840,7 @@ def aes.armv8.gctr_aes
   ok (tag_pad1, buffer3)
 
 /-- [aes_gcm::aes::armv8::gctr]:
-    Source: 'src/aes/armv8.rs', lines 194:0-212:1 -/
+    Source: 'src/aes/armv8.rs', lines 194:0-214:1 -/
 def aes.armv8.gctr
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -852,13 +848,13 @@ def aes.armv8.gctr
   := do
   let b ← aes.armv8.available
   massert b
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
   match rounds.val with
   | 10 => aes.armv8.gctr_aes 10#usize keys j0 buffer
-  | 12 => aes.armv8.gctr_aes 12#usize keys j0 buffer
   | _ => aes.armv8.gctr_aes 14#usize keys j0 buffer
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 368:4-373:5 -/
+    Source: 'src/aes/armv8.rs', lines 370:4-375:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop0.body
   (NR : Std.Usize)
@@ -883,7 +879,7 @@ def aes.armv8.gctr_rest_loop0.body
   else ok (done (buffer, n, offset))
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 368:4-373:5 -/
+    Source: 'src/aes/armv8.rs', lines 370:4-375:5 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop0
   (NR : Std.Usize)
@@ -899,7 +895,7 @@ def aes.armv8.gctr_rest_loop0
     (buffer, n, offset)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 383:8-386:9 -/
+    Source: 'src/aes/armv8.rs', lines 385:8-388:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop1.body
   (len : Std.Usize) (offset : Std.Usize) (pad : Array Std.U8 16#usize)
@@ -918,7 +914,7 @@ def aes.armv8.gctr_rest_loop1.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 383:8-386:9 -/
+    Source: 'src/aes/armv8.rs', lines 385:8-388:9 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop1
   (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
@@ -931,7 +927,7 @@ def aes.armv8.gctr_rest_loop1
     (buffer, i)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]:
-    Source: 'src/aes/armv8.rs', lines 356:0-389:1 -/
+    Source: 'src/aes/armv8.rs', lines 358:0-391:1 -/
 def aes.armv8.gctr_rest
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -960,7 +956,7 @@ def aes.armv8.gctr_rest
 @[global_simps, irreducible] def ghash.pmull.AGGREGATE : Std.Usize := 8#usize
 
 /-- [aes_gcm::aes::armv8::RUN_BYTES]
-    Source: 'src/aes/armv8.rs', lines 391:0-391:40 -/
+    Source: 'src/aes/armv8.rs', lines 393:0-393:40 -/
 @[global_simps, irreducible]
 def aes.armv8.RUN_BYTES : Result Std.Usize := 16#usize * ghash.pmull.AGGREGATE
 
@@ -1610,7 +1606,7 @@ def ghash.pmull.twisted
   ok { h := a2, swapped := a3 }
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 443:4-446:5 -/
+    Source: 'src/aes/armv8.rs', lines 447:4-450:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop0.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1630,7 +1626,7 @@ def aes.armv8.gcm_aes_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 443:4-446:5 -/
+    Source: 'src/aes/armv8.rs', lines 447:4-450:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop0
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1643,7 +1639,7 @@ def aes.armv8.gcm_aes_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 463:8-468:9 -/
+    Source: 'src/aes/armv8.rs', lines 467:8-472:9 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1_loop0.body
   (NR : Std.Usize)
@@ -1667,7 +1663,7 @@ def aes.armv8.gcm_aes_loop1_loop0.body
   else ok (done (n, run))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 463:8-468:9 -/
+    Source: 'src/aes/armv8.rs', lines 467:8-472:9 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1_loop0
   (NR : Std.Usize)
@@ -1682,7 +1678,7 @@ def aes.armv8.gcm_aes_loop1_loop0
     (n, run, k)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 456:4-473:5 -/
+    Source: 'src/aes/armv8.rs', lines 460:4-477:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1.body
   (NR : Std.Usize) («open» : Bool)
@@ -1733,7 +1729,7 @@ def aes.armv8.gcm_aes_loop1.body
   else ok (done (buffer, y, offset, n))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 456:4-473:5 -/
+    Source: 'src/aes/armv8.rs', lines 460:4-477:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1
   (NR : Std.Usize) (buffer : Slice Std.U8) («open» : Bool)
@@ -1751,7 +1747,7 @@ def aes.armv8.gcm_aes_loop1
     (buffer, y, offset, n)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]:
-    Source: 'src/aes/armv8.rs', lines 427:0-493:1 -/
+    Source: 'src/aes/armv8.rs', lines 431:0-497:1 -/
 def aes.armv8.gcm_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -1759,9 +1755,7 @@ def aes.armv8.gcm_aes
   (lengths : Array Std.U8 16#usize) («open» : Bool) :
   Result ((Array Std.U8 16#usize) × (Slice Std.U8))
   := do
-  if NR = 10#usize
-  then ok ()
-  else massert ((NR = 12#usize) || (NR = 14#usize))
+  massert ((NR = 10#usize) || (NR = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.gcm_aes_loop0 NR keys rk 0#usize
@@ -1831,7 +1825,7 @@ def aes.armv8.gcm_aes
   ok (tag, buffer2)
 
 /-- [aes_gcm::aes::armv8::gcm]:
-    Source: 'src/aes/armv8.rs', lines 397:0-419:1 -/
+    Source: 'src/aes/armv8.rs', lines 399:0-423:1 -/
 def aes.armv8.gcm
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -1843,9 +1837,9 @@ def aes.armv8.gcm
   massert b
   let b1 ← ghash.pmull.available
   massert b1
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
   match rounds.val with
   | 10 => aes.armv8.gcm_aes 10#usize keys powers j0 aad buffer lengths «open»
-  | 12 => aes.armv8.gcm_aes 12#usize keys powers j0 aad buffer lengths «open»
   | _ => aes.armv8.gcm_aes 14#usize keys powers j0 aad buffer lengths «open»
 
 /-- [aes_gcm::aes::bitsliced::spread]:

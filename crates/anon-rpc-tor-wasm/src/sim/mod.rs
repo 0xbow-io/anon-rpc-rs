@@ -88,6 +88,10 @@ impl Fault {
         matches!(self, Self::Healthy | Self::Demo | Self::Slow)
     }
 
+    fn serves_usable(self) -> bool {
+        self.serves() || self == Self::CorruptMicrodesc
+    }
+
     fn passes_metadata(self) -> bool {
         !matches!(
             self,
@@ -657,7 +661,7 @@ impl World<'_> {
         let fault = self.fault_of(handed.source);
         let honest = match handed.source {
             Source::Cache { .. } => self.plan.cache == Cache::Intact,
-            Source::Gateway { .. } => fault.serves() || fault == Fault::Laggard,
+            Source::Gateway { .. } => fault.serves_usable() || fault == Fault::Laggard,
         };
         if !honest {
             return Err(format!(
@@ -683,7 +687,7 @@ impl World<'_> {
         let any_metadata = gateways
             .iter()
             .any(|fault| fault.passes_metadata() && *fault != Fault::Laggard);
-        let any_serves = gateways.iter().any(|fault| fault.serves());
+        let any_serves = gateways.iter().any(|fault| fault.serves_usable());
         let expect_ready = (cache_live && any_metadata) || any_serves;
         let digest = self.digest.0;
         if let Some(Some(error)) = self.calls.get(&CALL_READY)

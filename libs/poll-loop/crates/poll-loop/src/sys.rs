@@ -15,6 +15,13 @@ kernel_queue! {
         pub(crate) ended: bool,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Writes {
+        Unwatched,
+        Once,
+        Watched,
+    }
+
     fn last_error() -> std::io::ErrorKind {
         std::io::Error::last_os_error().kind()
     }

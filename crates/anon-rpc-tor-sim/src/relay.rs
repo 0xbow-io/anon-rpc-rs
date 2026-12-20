@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::circuit::DESTROY_REASON_PROTOCOL;
@@ -60,6 +60,13 @@ pub enum Event {
     Stalled {
         circuit: (usize, u32),
     },
+    FirstData {
+        circuit: (usize, u32),
+        with_begin: bool,
+    },
+    MicrodescRequest {
+        with_begin: bool,
+    },
     Destroyed {
         circuit: (usize, u32),
     },
@@ -82,7 +89,7 @@ pub const SENDME_INC_CELLS: u8 = 31;
 const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
 const END_REASON_MISC: u8 = 1;
-const REQUEST_LEN_MAX: usize = 16_384;
+const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
 
@@ -116,6 +123,7 @@ pub(crate) struct Hop {
     circ_id: u32,
     streams: Vec<u16>,
     dir_streams: BTreeMap<u16, Vec<u8>>,
+    served_dir: bool,
     sendme_inc: u32,
     data_cells: u32,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
@@ -134,6 +142,8 @@ pub struct Link {
     pub to_client: Vec<u8>,
     pub(crate) open: bool,
     pub(crate) circuits: BTreeMap<u32, usize>,
+    carried: bool,
+    extended: bool,
 }
 
 impl Link {
@@ -144,6 +154,8 @@ impl Link {
             to_client: Vec::new(),
             open: false,
             circuits: BTreeMap::new(),
+            carried: false,
+            extended: false,
         }
     }
 }
@@ -158,6 +170,8 @@ pub struct Network {
     pub onion: Option<crate::onion::Service>,
     pending_back: Vec<(usize, RelayCommand, u16, Vec<u8>)>,
     last_cc: bool,
+    begun_now: BTreeSet<(usize, u16)>,
+    fed: BTreeSet<(usize, u16)>,
 }
 
 pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
@@ -174,6 +188,8 @@ impl Network {
             onion: None,
             pending_back: Vec::new(),
             last_cc: false,
+            begun_now: BTreeSet::new(),
+            fed: BTreeSet::new(),
         }
     }
 
@@ -190,6 +206,7 @@ impl Network {
     }
 
     pub fn serve(&mut self, link: &mut Link) {
+        self.begun_now.clear();
         for _ in 0..CELLS_PER_STEP_MAX {
             let circ_id_len = if link.open {
                 CIRC_ID_LEN
@@ -326,6 +343,7 @@ impl Network {
         };
         let hop = self.push_hop(link.relay, &created, None, raw.circ_id);
         link.circuits.insert(raw.circ_id, hop);
+        link.carried = true;
         self.events.push(Event::Create { relay: link.relay });
         if htype.is_none() {
             cell::encode_fixed(
@@ -359,6 +377,7 @@ impl Network {
             circ_id,
             streams: Vec::new(),
             dir_streams: BTreeMap::new(),
+            served_dir: false,
             sendme_inc: if self.last_cc {
                 u32::from(SENDME_INC_CELLS)
             } else {
@@ -419,6 +438,18 @@ impl Network {
         }
     }
 
+    pub fn holds_no_path(&self, link: &Link) -> bool {
+        link.open
+            && link.carried
+            && !link.extended
+            && link.circuits.values().all(|&first| {
+                self.hops
+                    .get(first)
+                    .and_then(Option::as_ref)
+                    .is_none_or(|hop| hop.next.is_none() && hop.served_dir)
+            })
+    }
+
     pub(crate) fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
         let cell = RelayCell::decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
@@ -426,14 +457,26 @@ impl Network {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
             Some(RelayCommand::BeginDir) => {
                 self.hop(at).dir_streams.insert(stream_id, Vec::new());
+                self.hop(at).served_dir = true;
+                self.begun_now.insert((at, stream_id));
                 self.send_back(link, at, RelayCommand::Connected, stream_id, &[]);
             }
             Some(RelayCommand::Data) if self.hop(at).dir_streams.contains_key(&stream_id) => {
+                let first = self
+                    .hop(at)
+                    .dir_streams
+                    .get(&stream_id)
+                    .is_some_and(Vec::is_empty);
+                if first && data.starts_with(b"GET /tor/micro/d/") {
+                    let with_begin = self.begun_now.contains(&(at, stream_id));
+                    self.events.push(Event::MicrodescRequest { with_begin });
+                }
                 self.dir_data(link, at, stream_id, &data);
             }
             Some(RelayCommand::Begin) => {
                 self.log_begin(link, at, &data);
                 self.hop(at).streams.push(stream_id);
+                self.begun_now.insert((at, stream_id));
                 let relay = self.hop(at).relay;
                 if self.relays[relay].behavior == Behavior::DataBeforeConnected {
                     self.send_back(link, at, RelayCommand::Data, stream_id, b"early");
@@ -444,6 +487,15 @@ impl Network {
             }
             Some(RelayCommand::Data) => {
                 if self.hop(at).streams.contains(&stream_id) {
+                    if self.fed.insert((at, stream_id)) {
+                        let with_begin = self.begun_now.contains(&(at, stream_id));
+                        let first = self.first_hop(at);
+                        let circuit = (link.relay, self.hop(first).circ_id);
+                        self.events.push(Event::FirstData {
+                            circuit,
+                            with_begin,
+                        });
+                    }
                     self.send_back(link, at, RelayCommand::Data, stream_id, &data);
                     let relay = self.hop(at).relay;
                     if self.relays[relay].behavior == Behavior::StrayStream {
@@ -452,6 +504,7 @@ impl Network {
                 }
             }
             Some(RelayCommand::End) => {
+                self.fed.remove(&(at, stream_id));
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }
@@ -468,6 +521,7 @@ impl Network {
     }
 
     fn extend(&mut self, link: &mut Link, at: usize, data: &[u8]) {
+        link.extended = true;
         let mut pos = 1;
         let mut target = None;
         for _ in 0..data[0] {
@@ -662,7 +716,7 @@ impl Network {
             }
             return Some(consensus);
         }
-        if path.starts_with("/tor/keys/fp-sk/") {
+        if path.starts_with("/tor/keys/fp-sk/") || path.starts_with("/tor/keys/fp/") {
             return Some(docs.certs.clone());
         }
         let wanted = path.strip_prefix("/tor/micro/d/")?;

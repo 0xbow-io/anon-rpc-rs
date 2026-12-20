@@ -355,7 +355,7 @@ set_option maxHeartbeats 1000000 in
 `gcm_aes` leaves `GCTR_K(inc_32(J_0), X)` in the buffer and returns
 `GHASH_H(A || 0^v || C || 0^u || lengths) ⊕ CIPH_K(J_0)`, with `C` the buffer it was given when
 opening and the one it returns when sealing. -/
-theorem gcm_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR.val = 14)
+theorem gcm_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14)
     (keys : Array (Array Std.U8 16#usize) 15#usize) (W : _root_.Array Aes.Word)
     (hk : KeysOk keys W NR.val) (H : Block) (ps : Array Std.U128 8#usize)
     (hp : PowersOk ps (ψ H)) (j0 : Array Std.U8 16#usize) (aad buffer : Slice Std.U8)
@@ -368,16 +368,11 @@ theorem gcm_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR.
           padBlocks (u8s (if op then buffer.val else p.2.val)) ++ [blk lengths]))
         (Aes.cipher (blk j0) NR.val W) ⦄ := by
   unfold aes.armv8.gcm_aes ghash.pmull.state
-  have hpre : (if NR = 10#usize then (ok () : Result Unit)
-      else massert ((NR = 12#usize) || (NR = 14#usize))) = ok () := by
-    split
-    · rfl
-    · rename_i h10
-      simp only [massert]
-      rcases hnr with h | h | h
-      · exact absurd (UScalar.eq_of_val_eq (by simpa using h)) h10
-      · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (12#usize).val)]
-      · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (14#usize).val)]
+  have hpre : massert ((NR = 10#usize) || (NR = 14#usize)) = ok () := by
+    simp only [massert]
+    rcases hnr with h | h
+    · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (10#usize).val)]
+    · simp [UScalar.eq_of_val_eq (by simpa using h : NR.val = (14#usize).val)]
   rw [hpre]
   simp only [bind_ok]
   have h1 : 1 ≤ NR.val := by omega
@@ -491,7 +486,7 @@ theorem gcm_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR.
 /-- `gcm` on a CPU that has the AES and `PMULL` instructions. -/
 theorem gcm_spec (hcpu : cpuHasAes = true) (hpm : cpuHasPmull = true)
     (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
-    (hnr : rounds.val = 10 ∨ rounds.val = 12 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
+    (hnr : rounds.val = 10 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
     (hk : KeysOk keys W rounds.val) (H : Block) (ps : Array Std.U128 8#usize)
     (hp : PowersOk ps (ψ H)) (j0 : Array Std.U8 16#usize) (aad buffer : Slice Std.U8)
     (lengths : Array Std.U8 16#usize) (op : Bool) :
@@ -504,9 +499,12 @@ theorem gcm_spec (hcpu : cpuHasAes = true) (hpm : cpuHasPmull = true)
         (Aes.cipher (blk j0) rounds.val W) ⦄ := by
   unfold aes.armv8.gcm aes.armv8.available ghash.pmull.available
   simp only [hcpu, hpm, bind_ok, massert, ↓reduceIte]
-  rcases hnr with h | h | h <;> rw [h] <;> simp only <;> rw [h] at hk
-  · exact gcm_aes_spec 10#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
-  · exact gcm_aes_spec 12#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
-  · exact gcm_aes_spec 14#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
+  rcases hnr with h | h
+  · obtain rfl : rounds = 10#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.true_or, ↓reduceIte, bind_ok]
+    exact gcm_aes_spec 10#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
+  · obtain rfl : rounds = 14#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.or_true, ↓reduceIte, bind_ok]
+    exact gcm_aes_spec 14#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
 
 end AesGcm.Armv8

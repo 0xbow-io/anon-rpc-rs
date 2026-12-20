@@ -145,12 +145,14 @@
         { "name": "tor", "json": {"tor": {}} },
         { "name": "specifier", "json": {"specifier": {"address": "0x00000000000000000000000000000000000000aa", "config": {"bytes": "AQI="}, "expected_worker_hash": "0x00000000000000000000000000000000000000000000000000000000000000aa"}} },
         { "name": "bundle", "json": {"bundle": {"storage_dir": "/data"}} },
+        { "name": "direct", "json": {"direct": true} },
         { "name": "empty", "json": {} }
       ],
       "invalid": [
         { "name": "unknown form", "json": {"nym": {}} },
         { "name": "specifier without address", "json": {"specifier": {"storage_dir": "/data"}} },
-        { "name": "tor as a string", "json": {"tor": "/data"} }
+        { "name": "tor as a string", "json": {"tor": "/data"} },
+        { "name": "direct as an object", "json": {"direct": {}} }
       ]
     },
     "ReplacingInit": {

@@ -1,4 +1,4 @@
-import Sha2Hmac.Proofs.Chain256
+import Sha2Hmac.Proofs.Pad256
 import Sha2Hmac.Proofs.Final256
 
 /-!

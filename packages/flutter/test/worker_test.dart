@@ -1,5 +1,5 @@
-// The embedded worker host through the C ABI, against local servers: the
-// streaming guest forwards each call with its own `fetch`.
+// Direct workers through the C ABI, against local servers: the package's
+// fetch, bodies, logs, client and pools, without Tor.
 
 import 'dart:async';
 import 'dart:convert';
@@ -11,21 +11,15 @@ import 'package:http/http.dart' as http;
 
 import 'support.dart';
 
-final streaming = fixture('streaming-worker.js');
-final passthrough = fixture('passthrough-worker.js');
-
-final passthroughHash = workerHash('passthrough-worker.js');
-const address = '0x4fd77be300f31c5fe6ab266d35d27750a3478d27';
-
 Matcher throwsCode(ErrorCode code) => throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', code));
 
 void main() {
-  test('the passthrough bundle serves a fetch', () async {
+  test('a direct worker serves a fetch', () async {
     final server = await LocalServer.start((connection) async {
       await connection.readHead();
       connection.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
     });
-    final worker = bundleWorker(passthrough);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -44,7 +38,7 @@ void main() {
       await rest.future;
       connection.write('4\r\nrest\r\n0\r\n\r\n');
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -98,7 +92,7 @@ void main() {
         connection.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
       }
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -122,7 +116,7 @@ void main() {
       await connection.closed;
       closed.complete();
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -146,7 +140,7 @@ void main() {
         connection.write('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n');
       }
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -178,7 +172,7 @@ void main() {
       await connection.closed;
       closed.complete();
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(server.close);
     final response = await worker.fetch(AnonRpcRequest(server.url()));
     final chunks = StreamIterator(response.body);
@@ -198,7 +192,7 @@ void main() {
             : 'HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\ndone',
       );
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -209,18 +203,18 @@ void main() {
   });
 
   test('client routes requests through the worker', () async {
-    final worker = bundleWorker('''
-      (async () => {
-        anonRpcWorker.signalReady();
-        for (;;) {
-          const call = await anonRpcWorker.acceptCall();
-          const body = new TextEncoder().encode("from the worker: " + call.url);
-          call.respond({ status: 200, headers: [["content-type", "text/plain"]], body });
-        }
-      })();''');
-    addTearDown(worker.close);
-    final response = await worker.client.get(Uri.parse('http://x.invalid/path'));
-    expect(response.body, 'from the worker: http://x.invalid/path');
+    final server = await LocalServer.start((connection) async {
+      final head = await connection.readHead();
+      final body = 'from the server: ${head.split(' ')[1]}';
+      connection.write('HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: ${body.length}\r\n\r\n$body');
+    });
+    final worker = AnonRpcWorker.direct();
+    addTearDown(() {
+      worker.close();
+      return server.close();
+    });
+    final response = await worker.client.get(server.url('/path'));
+    expect(response.body, 'from the server: /path');
     expect(response.headers['content-type'], 'text/plain');
   });
 
@@ -238,7 +232,7 @@ void main() {
         connection.write('HTTP/1.1 302 Found\r\nconnection: close\r\nlocation: /echo\r\ncontent-length: 0\r\n\r\n');
       }
     });
-    final worker = bundleWorker(streaming);
+    final worker = AnonRpcWorker.direct();
     addTearDown(() {
       worker.close();
       return server.close();
@@ -272,244 +266,56 @@ void main() {
     expect((await worker.client.post(server.url('/echo'), body: 'ping')).body, 'pong');
   });
 
-  test('a worker receives forwarded entries beside the request members', () async {
-    const echo = '''
-      (async () => {
-        anonRpcWorker.signalReady();
-        for (;;) {
-          const call = await anonRpcWorker.acceptCall();
-          const i = call.requestInit;
-          const out = { key: i.anonOptions.isolationKey, bytes: [...i.bytes], method: i.method, mode: i.mode, nan: Number.isNaN(i.n) };
-          call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
-        }
-      })();''';
-    final worker = bundleWorker(echo);
-    addTearDown(worker.close);
+  test('a worker checks forwarded entries beside the request members', () async {
+    final server = await LocalServer.start((connection) async {
+      while (await connection.received('\r\n\r\n')) {
+        await connection.readHead();
+        connection.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
+      }
+    });
+    final worker = AnonRpcWorker.direct();
+    addTearDown(() {
+      worker.close();
+      return server.close();
+    });
     final response = await worker.fetch(
       AnonRpcRequest(
-        Uri.parse('http://x.invalid/'),
+        server.url(),
         fields: {
           'anonOptions': {'isolationKey': 'account-1'},
           'bytes': Uint8List.fromList([1, 2]),
-          'mode': 'cors',
-          'n': double.nan,
         },
       ),
     );
-    expect(jsonDecode(utf8.decode(await http.ByteStream(response.body).toBytes())), {
-      'key': 'account-1',
-      'bytes': [1, 2],
-      'method': 'GET',
-      'mode': 'cors',
-      'nan': true,
-    });
+    expect(utf8.decode(await http.ByteStream(response.body).toBytes()), 'ok');
+    // The crate reads `anonOptions.isolationKey` from the entries that crossed.
     await expectLater(
-      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'), fields: {'method': 'PUT'})),
+      worker.fetch(
+        AnonRpcRequest(
+          server.url(),
+          fields: {
+            'anonOptions': {'isolationKey': 7},
+          },
+        ),
+      ),
       throwsCode(ErrorCode.unsupported),
     );
-  });
-
-  test('a worker receives its typed config', () async {
-    const echo = '''
-      (async () => {
-        anonRpcWorker.signalReady();
-        const call = await anonRpcWorker.acceptCall();
-        const c = anonRpcWorker.config;
-        const out = { bytes: [...c.bytes], list: c.list, map: c.map, keys: Object.keys(c) };
-        call.respond({ status: 200, headers: [], body: new TextEncoder().encode(JSON.stringify(out)) });
-      })();''';
-    final worker = bundleWorker(
-      echo,
-      config: {
-        'bytes': Uint8List.fromList([1, 2, 255]),
-        'list': [1.5, 'two', null, true],
-        'map': {r'$bytes': 'x'},
-      },
-    );
-    addTearDown(worker.close);
-    final response = await worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/')));
-    expect(jsonDecode(utf8.decode(await http.ByteStream(response.body).toBytes())), {
-      'bytes': [1, 2, 255],
-      'list': [1.5, 'two', null, true],
-      'map': {r'$bytes': 'x'},
-      'keys': ['bytes', 'list', 'map'],
-    });
-
-    expect(() => bundleWorker(echo, config: DateTime(2026)), throwsCode(ErrorCode.unsupported));
-  });
-
-  test('a rejected call keeps its worker code', () async {
-    final worker = bundleWorker('''
-      (async () => {
-        anonRpcWorker.signalReady();
-        const call = await anonRpcWorker.acceptCall();
-        call.respond(Promise.reject(Object.assign(new Error("chain 7"), { code: "unsupported-chain" })));
-      })();''');
-    addTearDown(worker.close);
     await expectLater(
-      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'))),
-      throwsA(isA<AnonRpcException>().having((error) => error.workerCode, 'workerCode', 'unsupported-chain')),
-    );
-  });
-
-  test('a rejected call keeps its details', () async {
-    final worker = bundleWorker('''
-      (async () => {
-        anonRpcWorker.signalReady();
-        const call = await anonRpcWorker.acceptCall();
-        call.respond(Promise.reject(
-          Object.assign(new Error("x"), { code: "network-error", torKind: "RemoteStreamError" })
-        ));
-      })();''');
-    addTearDown(worker.close);
-    await expectLater(
-      worker.fetch(AnonRpcRequest(Uri.parse('http://x.invalid/'))),
-      throwsA(
-        isA<AnonRpcException>()
-            .having((error) => error.code, 'code', ErrorCode.networkError)
-            .having((error) => error.details, 'details', {'torKind': 'RemoteStreamError'}),
-      ),
+      worker.fetch(AnonRpcRequest(server.url(), fields: {'method': 'PUT'})),
+      throwsCode(ErrorCode.unsupported),
     );
   });
 
   test('a retained log entry is read after close', () async {
-    final worker = bundleWorker(
-      'anonRpcWorker.log.info("retained", undefined, NaN, new Uint8Array([7]), { k: [1] }); '
-      'anonRpcWorker.signalReady();',
-    );
+    final worker = AnonRpcWorker.direct();
     await worker.ready;
+    expect((await worker.acceptLog()).args, ['Tor is ready']);
     worker.close();
-    final entry = await worker.acceptLog();
-    expect(entry.level, LogLevel.info);
-    expect(entry.args.take(2), ['retained', absent]);
-    expect((entry.args[2] as double).isNaN, isTrue);
-    expect(entry.args.skip(3), [
-      [7],
-      {
-        'k': [1.0],
-      },
-    ]);
     expect((await worker.acceptLog()).args, ['worker closed']);
     await expectLater(worker.acceptLog(), throwsCode(ErrorCode.closed));
   });
 
-  /// Serves `workerHash()` and `workerResolvers()` for the passthrough bundle.
-  RpcProvider specifier(Uri resolver) => RpcProvider((method, params) async {
-    expect(method, 'eth_call');
-    final call = params[0] as Map<String, Object?>;
-    expect(call['to'], address);
-    return call['data'] == '0x3898587d' ? passthroughHash : abiStrings([resolver.toString()]);
-  });
-
-  test('a provider answers the address constructor', () async {
-    final resolver = await LocalServer.start((connection) async {
-      await connection.readHead();
-      connection.write('HTTP/1.1 200 OK\r\ncontent-length: ${passthrough.length}\r\n\r\n');
-      connection.writeBytes(passthrough);
-    });
-    final target = await LocalServer.start((connection) async {
-      await connection.readHead();
-      connection.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
-    });
-    final worker = AnonRpcWorker(
-      address: address,
-      rpcProvider: specifier(resolver.url('/w.js')),
-      storageDirectory: temporaryDirectory(),
-      allowPrivateNetworks: true,
-    );
-    addTearDown(() {
-      worker.close();
-      return Future.wait([resolver.close(), target.close()]);
-    });
-    await worker.ready;
-    final response = await worker.fetch(AnonRpcRequest(target.url()));
-    expect(utf8.decode(await http.ByteStream(response.body).toBytes()), 'ok');
-  });
-
-  test('a provider failure fails ready', () async {
-    final worker = AnonRpcWorker(
-      address: address,
-      rpcProvider: RpcProvider((_, _) async => throw AnonRpcException(ErrorCode.networkError, 'rate limited')),
-      storageDirectory: temporaryDirectory(),
-    );
-    addTearDown(worker.close);
-    await expectLater(
-      worker.ready,
-      throwsA(
-        isA<AnonRpcException>()
-            .having((error) => error.code, 'code', ErrorCode.networkError)
-            .having((error) => error.message, 'message', 'rate limited'),
-      ),
-    );
-    expect(
-      () => AnonRpcWorker(address: '0x1234', rpcProvider: specifier(Uri()), storageDirectory: temporaryDirectory()),
-      throwsCode(ErrorCode.unsupported),
-    );
-  });
-
-  test('a malformed expectedWorkerHash is unsupported', () {
-    expect(
-      () => AnonRpcWorker(
-        address: address,
-        rpcProvider: RpcProvider((_, _) async => '0x1'),
-        expectedWorkerHash: '0x1234',
-        storageDirectory: temporaryDirectory(),
-      ),
-      throwsCode(ErrorCode.unsupported),
-    );
-  });
-
-  test('specifierChainId refuses a provider on another chain before the specifier read', () async {
-    final methods = <String>[];
-    final worker = AnonRpcWorker(
-      address: address,
-      rpcProvider: RpcProvider((method, _) async {
-        methods.add(method);
-        return '0x1';
-      }),
-      specifierChainId: 11155111,
-      storageDirectory: temporaryDirectory(),
-    );
-    addTearDown(worker.close);
-    await expectLater(
-      worker.ready,
-      throwsA(
-        isA<AnonRpcException>()
-            .having((error) => error.code, 'code', ErrorCode.protocolError)
-            .having(
-              (error) => error.message,
-              'message',
-              'the bootstrap RPC is on chain 1, but the specifier is published on chain 11155111',
-            ),
-      ),
-    );
-    expect(methods, ['eth_chainId']);
-    for (final id in [0, -1]) {
-      expect(
-        () => AnonRpcWorker(
-          address: address,
-          rpcProvider: RpcProvider((_, _) async => '0x1'),
-          specifierChainId: id,
-          storageDirectory: temporaryDirectory(),
-        ),
-        throwsCode(ErrorCode.unsupported),
-      );
-    }
-  });
-
-  test('close during an outstanding provider request', () async {
-    final worker = AnonRpcWorker(
-      address: address,
-      rpcProvider: RpcProvider((_, _) => Completer<Object?>().future),
-      storageDirectory: temporaryDirectory(),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    worker.close();
-    await expectLater(worker.ready, throwsCode(ErrorCode.closed));
-  });
-
-  AnonRpcWorkerStart passthroughStart() =>
-      AnonRpcWorkerStart.bundle(passthrough, storageDirectory: temporaryDirectory(), allowPrivateNetworks: true);
+  AnonRpcWorkerStart directStart() => AnonRpcWorkerStart.direct();
 
   /// A server that answers every request `ok`, one per connection.
   Future<LocalServer> okServer() => LocalServer.start((connection) async {
@@ -522,7 +328,7 @@ void main() {
 
   test('a replacing worker answers after a failed call', () async {
     final server = await okServer();
-    final worker = AnonRpcWorker.replacing(passthroughStart(), callTimeout: const Duration(seconds: 5));
+    final worker = AnonRpcWorker.replacing(directStart(), callTimeout: const Duration(seconds: 5));
     addTearDown(() {
       worker.close();
       return server.close();
@@ -533,33 +339,10 @@ void main() {
     await expectLater(worker.acceptLog(), throwsCode(ErrorCode.unsupported));
   });
 
-  test('a replacing specifier worker reads through its provider', () async {
-    final resolver = await LocalServer.start((connection) async {
-      await connection.readHead();
-      connection.write('HTTP/1.1 200 OK\r\ncontent-length: ${passthrough.length}\r\n\r\n');
-      connection.writeBytes(passthrough);
-    });
-    final server = await okServer();
-    final worker = AnonRpcWorker.replacing(
-      AnonRpcWorkerStart.specifier(
-        address: address,
-        rpcProvider: specifier(resolver.url('/w.js')),
-        storageDirectory: temporaryDirectory(),
-        allowPrivateNetworks: true,
-      ),
-    );
-    addTearDown(() {
-      worker.close();
-      return Future.wait([resolver.close(), server.close()]);
-    });
-    await worker.ready;
-    expect(await text(worker, server.url()), 'ok');
-  });
-
   test('a pool gives each key one group and closes them all', () async {
     final server = await okServer();
     addTearDown(server.close);
-    final pool = WorkerPool(passthroughStart(), maxWorkers: 1);
+    final pool = WorkerPool(directStart(), maxWorkers: 1);
     expect(await text(pool.group('a'), server.url()), 'ok');
     // Another worker for the key serves the same group; with a budget of
     // one, another group's worker would wait.
@@ -571,7 +354,7 @@ void main() {
   });
 
   test("a group's ready asks the pool again on each read", () async {
-    final pool = WorkerPool(passthroughStart(), maxWorkers: 1);
+    final pool = WorkerPool(directStart(), maxWorkers: 1);
     addTearDown(pool.close);
     final group = pool.group('a');
     await group.ready;
@@ -581,21 +364,18 @@ void main() {
 
   test('a pool refuses a budget it cannot keep when it is constructed', () {
     for (final pool in <WorkerPool Function()>[
-      () => WorkerPool(passthroughStart(), maxWorkers: 0),
-      () => WorkerPool(passthroughStart(), maxWorkers: 1, spare: 2),
-      () => WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(seconds: -1)),
-      () => WorkerPool(passthroughStart(), maxWorkers: 1, idleClose: const Duration(microseconds: -1)),
+      () => WorkerPool(directStart(), maxWorkers: 0),
+      () => WorkerPool(directStart(), maxWorkers: 1, spare: 2),
+      () => WorkerPool(directStart(), maxWorkers: 1, idleClose: const Duration(seconds: -1)),
+      () => WorkerPool(directStart(), maxWorkers: 1, idleClose: const Duration(microseconds: -1)),
     ]) {
       expect(pool, throwsCode(ErrorCode.unsupported));
     }
   });
 
-  test('a replacing worker and a pool refuse a malformed start when they are constructed', () {
-    final start = AnonRpcWorkerStart.specifier(address: '0x1234', rpcProvider: RpcProvider((_, _) async => '0x1'));
-    expect(() => AnonRpcWorker.replacing(start), throwsCode(ErrorCode.unsupported));
-    expect(() => WorkerPool(start, maxWorkers: 1), throwsCode(ErrorCode.unsupported));
+  test('a replacing worker refuses a negative deadline when it is constructed', () {
     expect(
-      () => AnonRpcWorker.replacing(passthroughStart(), callTimeout: const Duration(milliseconds: -1)),
+      () => AnonRpcWorker.replacing(directStart(), callTimeout: const Duration(milliseconds: -1)),
       throwsCode(ErrorCode.unsupported),
     );
   });
@@ -605,7 +385,7 @@ void main() {
 /// caller holds no reference to; neither the response nor its stream is
 /// kept. The weak reference shows when the worker is collected.
 Future<(StreamIterator<List<int>>, WeakReference<AnonRpcWorker>)> firstChunkFromUnreferencedWorker(Uri url) async {
-  final worker = bundleWorker(streaming);
+  final worker = AnonRpcWorker.direct();
   final chunks = StreamIterator((await worker.fetch(AnonRpcRequest(url))).body);
   expect(await chunks.moveNext().timeout(const Duration(seconds: 10)), isTrue);
   return (chunks, WeakReference(worker));

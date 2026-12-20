@@ -1,9 +1,7 @@
-use super::{locked, taken};
-use crate::browser::{Browser, Engine};
-use crate::env::{Env, Keyed};
+use crate::browser::{Browser, Engine, Ice};
+use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
 use serde_json::{Value, json};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const STEPS: [&str; 6] = [
@@ -120,7 +118,7 @@ fn encode(text: &str) -> String {
 
 fn one_cell(env: &Env, plan: &Plan, provider: &str, engine: Engine) -> (Verdict, String, Value) {
     let result = (|| -> Result<Value, String> {
-        let browser = Browser::launch(engine)?;
+        let browser = Browser::launch(engine, Ice::Host)?;
         let answer = (|| {
             let page = browser.new_page(&env.config.preload(provider), false)?;
             page.navigate(&format!(
@@ -165,30 +163,29 @@ fn one_cell(env: &Env, plan: &Plan, provider: &str, engine: Engine) -> (Verdict,
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
-    let outcomes = Mutex::new(Vec::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
-    for provider in &plan.providers {
-        for &engine in &plan.engines {
-            let outcomes = &outcomes;
-            tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
-                let began = Instant::now();
-                let (verdict, reason, report) = one_cell(env, plan, provider, engine);
-                env.record(
-                    "e2e",
-                    &json!({ "at": crate::env::unix_now(), "provider": provider, "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "report": report, "wall_s": began.elapsed().as_secs_f64() }),
-                );
-                locked(outcomes).push(Outcome {
-                    lane: "e2e".into(),
-                    cell: format!("{provider} {}", engine.name()),
-                    verdict,
-                    reason,
-                    wall_s: began.elapsed().as_secs_f64(),
-                });
-            }) });
+    gathered(|outcomes| {
+        let mut tasks: Vec<Keyed<'_>> = Vec::new();
+        for provider in &plan.providers {
+            for &engine in &plan.engines {
+                tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
+                    let began = Instant::now();
+                    let (verdict, reason, report) = one_cell(env, plan, provider, engine);
+                    env.record(
+                        "e2e",
+                        &json!({ "at": crate::env::unix_now(), "provider": provider, "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "report": report, "wall_s": began.elapsed().as_secs_f64() }),
+                    );
+                    let _ = outcomes.send(Outcome {
+                        lane: "e2e".into(),
+                        cell: format!("{provider} {}", engine.name()),
+                        verdict,
+                        reason,
+                        wall_s: began.elapsed().as_secs_f64(),
+                    });
+                }) });
+            }
         }
-    }
-    env.slots.run(&super::provider_cap, tasks);
-    taken(outcomes)
+        env.slots.run(&super::provider_cap, tasks);
+    })
 }
 
 #[cfg(test)]

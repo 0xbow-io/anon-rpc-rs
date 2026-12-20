@@ -11,7 +11,7 @@ over `M`. The bridges at the end rewrite it at the crate's rates and domain byte
 SHAKE128, SHAKE256, SHA3-256 and SHA3-512.
 -/
 import MlKemCrate.Proofs.Common
-import XwingMlkem.Spec.XWing
+import XwingMlkem.Spec.Keccak
 import KeccakKmac.Proofs.Multi
 
 open Aeneas Aeneas.Std Result

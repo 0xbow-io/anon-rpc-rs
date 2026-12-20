@@ -28,7 +28,7 @@ theorem sha512.compress.host_eq : @sha512.compress = @sha2_hmac.sha512.compress 
 
 carry_pairs
 
-carry_chain
+carry_tail
 
 carry from sha2_hmac except sha256.pair_available, sha512.pair_instructions
 

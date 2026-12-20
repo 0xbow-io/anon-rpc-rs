@@ -388,10 +388,11 @@ impl SimListener {
         &self,
         context: &mut Context<'_>,
     ) -> Poll<Result<Box<dyn ByteStream>, NetError>> {
+        let waker = super::home::route(&self.inner, context.waker());
         let accepted = self
             .inner
             .state
-            .with(|state| state.accept(self.address, context.waker()));
+            .with(|state| state.accept(self.address, &waker));
         accepted.map(|conn| {
             conn.map(|conn| {
                 Box::new(SimStream {
@@ -428,9 +429,10 @@ impl ByteStream for SimStream {
         buf: &mut [u8],
     ) -> Poll<Result<usize, NetError>> {
         let (conn, side) = (self.conn, self.side);
+        let waker = super::home::route(&self.inner, context.waker());
         self.inner
             .state
-            .with(|state| state.read(conn, side, context.waker(), buf))
+            .with(|state| state.read(conn, side, &waker, buf))
     }
 
     fn poll_write(
@@ -439,9 +441,10 @@ impl ByteStream for SimStream {
         buf: &[u8],
     ) -> Poll<Result<usize, NetError>> {
         let (conn, side) = (self.conn, self.side);
+        let waker = super::home::route(&self.inner, context.waker());
         self.inner
             .state
-            .with(|state| state.write(conn, side, context.waker(), buf))
+            .with(|state| state.write(conn, side, &waker, buf))
     }
 
     fn poll_close(&mut self, _context: &mut Context<'_>) -> Poll<Result<(), NetError>> {

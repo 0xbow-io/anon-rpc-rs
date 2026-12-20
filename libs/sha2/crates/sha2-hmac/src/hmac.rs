@@ -121,12 +121,6 @@ impl<H: HashFunction> Hmac<H> {
         tag
     }
 
-    #[doc(hidden)]
-    #[inline]
-    pub fn chain(&self, u: &mut H::Digest, t: &mut H::Digest, count: u32) -> bool {
-        H::hmac_chain(&self.inner, &self.outer.0, u.as_mut(), t.as_mut(), count)
-    }
-
     pub fn verify(self, tag: &[u8]) -> Result<(), MacError> {
         if tag.len() != H::OUTPUT_LEN {
             return Err(MacError);

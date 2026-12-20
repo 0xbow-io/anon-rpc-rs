@@ -490,3 +490,117 @@ fn an_idle_loop_wakes_for_every_registration_from_another_thread() {
         assert_eq!(answer, Ok((Ok(()), Ok(1), round)), "round {round}");
     }
 }
+
+#[test]
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn a_driver_takes_its_callers_readiness_both_ways() {
+    let net = runtime("driver-both-ways");
+    let address = echo_server();
+    let mut driver = net.driver().expect("a driver on this thread");
+    assert!(net.driver().is_err(), "a thread holds one driver");
+    let mut stream = driver.block_on(net.connect(address)).expect("connects");
+    let sent = pattern(4 << 20, 11);
+    let received = driver
+        .block_on(exchange(&mut *stream, &sent))
+        .expect("exchanges");
+    assert_eq!(received, sent, "the echo returns every byte in order");
+    for round in 0..64_u64 {
+        let small = pattern(97, round);
+        let echoed = driver
+            .block_on(exchange(&mut *stream, &small))
+            .expect("echoes");
+        assert_eq!(echoed, small);
+    }
+}
+
+#[test]
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn a_stream_moves_between_drivers_and_the_loop_mid_exchange() {
+    let net = runtime("driver-moves");
+    let address = echo_server();
+    let mut stream = block_on(net.connect(address)).expect("connects");
+    for round in 0..24_u64 {
+        let sent = pattern(64 << 10, round);
+        let (moved, received) = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let mut driver = net.driver().expect("a driver on this thread");
+                    let mut half = vec![0_u8; sent.len() / 2];
+                    driver
+                        .block_on(write_all(&mut *stream, &sent))
+                        .expect("writes");
+                    let read = driver
+                        .block_on(read_exact(&mut *stream, half.len()))
+                        .expect("reads half");
+                    half.copy_from_slice(&read);
+                    drop(driver);
+                    (stream, half)
+                })
+                .join()
+                .expect("the driver thread")
+        });
+        stream = moved;
+        let rest = block_on(read_exact(&mut *stream, sent.len() - received.len()))
+            .expect("reads the rest");
+        assert_eq!(
+            [received, rest].concat(),
+            sent,
+            "no byte is lost as the stream moves"
+        );
+    }
+}
+
+#[test]
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn a_driver_that_stops_turning_hands_its_callers_back() {
+    let net = runtime("driver-stops");
+    let (address, accepted) = holding_server();
+    let mut stream = block_on(net.connect(address)).expect("connects");
+    let mut peer = accepted.recv().expect("the peer");
+    let mut driver = net.driver().expect("a driver on this thread");
+    let mut buf = [0_u8; 4];
+    let pending = driver.block_on(poll_fn(|context| {
+        Poll::Ready(stream.poll_read(context, &mut buf).is_pending())
+    }));
+    assert!(pending, "nothing to read yet");
+    drop(driver);
+    peer.write_all(b"late").expect("the peer writes");
+    let read = block_on(read_exact(&mut *stream, 4)).expect("another caller reads");
+    assert_eq!(read, b"late");
+}
+
+#[test]
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn two_drivers_race_for_one_streams_edges() {
+    let net = runtime("drivers-race");
+    let address = echo_server();
+    let stream = block_on(net.connect(address)).expect("connects");
+    let (hand_a, take_a) = std::sync::mpsc::channel::<Box<dyn ByteStream>>();
+    let (hand_b, take_b) = std::sync::mpsc::channel::<Box<dyn ByteStream>>();
+    hand_a.send(stream).expect("starts");
+    let rounds = 200_u64;
+    thread::scope(|scope| {
+        let ends = [(take_a, hand_b.clone()), (take_b, hand_a.clone())];
+        for (index, (take, hand)) in ends.into_iter().enumerate() {
+            let net = &net;
+            scope.spawn(move || {
+                let mut driver = net.driver().expect("a driver on this thread");
+                for round in 0..rounds / 2 {
+                    let Ok(mut stream) = take.recv() else { return };
+                    let sent = pattern(
+                        1 + usize::try_from(round).unwrap_or(0) * 31,
+                        round * 2 + index as u64,
+                    );
+                    let echoed = driver
+                        .block_on(exchange(&mut *stream, &sent))
+                        .expect("echoes");
+                    assert_eq!(echoed, sent);
+                    if hand.send(stream).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop((hand_a, hand_b));
+    });
+}

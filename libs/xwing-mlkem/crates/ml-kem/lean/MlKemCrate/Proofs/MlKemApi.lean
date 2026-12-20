@@ -20,8 +20,7 @@ abbrev W768 := mlkem768.EncapsulationKey.Insts.Ml_kemMlkemWrapperEncapsulationKe
 
 theorem mlkem768_params : Params 3#usize 1184#usize 1088#usize := Or.inl ⟨rfl, rfl, rfl⟩
 
-/-- `SharedSecret::new` keeps the bytes it is given: the hybrids return their combiners' hashes
-in it. -/
+/-- `SharedSecret::new` keeps the bytes it is given. -/
 @[step]
 theorem shared_secret_new_spec (bytes : Std.Array Std.U8 32#usize) :
     mlkem.SharedSecret.new bytes ⦃ s => s = bytes ⦄ := by

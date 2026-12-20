@@ -1,6 +1,6 @@
 # channel
 
-Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The code comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK, copied without change. The SDK crate's `workers` and `batches` modules aren't copied, because nothing here uses them.
+Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The public API comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK. The shared state under it is rewritten here without a lock. The SDK crate's `workers` and `batches` modules aren't copied, because nothing here uses them.
 
 ```rust
 use std::future::Future;
@@ -30,7 +30,17 @@ assert_eq!(
 
 ## Shared state
 
-Each channel's state sits behind one lock, because its two sides live on different threads. The lock is held only to move a value or a waker. A poisoned lock is taken over.
+The crate shares state through atomics instead of a lock. Its one module with `unsafe` code, `raw`, holds the state the two sides share behind a safe API, and the `mpsc` and `oneshot` modules are safe code over it.
+
+- A `oneshot` channel is one allocation: a state byte, a slot for the value and a slot for each side's waker. Each side changes the state byte with one atomic read-modify-write, so whichever side acts second sees the first. The sender writes the value before it marks the channel sent, and the receiver reads the value only after it sees that mark. A side changes its waker only while its waker's flag is down, and the other side reads that waker only after it saw the flag up.
+- An `mpsc` channel allocates its shared state and a table of entries when it's made, and no value cells. Each entry stands for one block of cells. A block holds 32 cells, or the capacity rounded up to a power of two when that's fewer. The table has an entry for each block the capacity fills, plus one more. The first send into an entry's block allocates the block, or takes a spare one.
+- A send claims the next position by moving `tail` forward while `tail - head` is below the capacity, so the capacity bounds the queued values exactly. It writes its value into the position's cell, then raises the cell's bit in the entry's ready word. The receiver reads the cell at `head` once that bit is up, and after it reads a block's last cell it clears the entry. It keeps the block as one of `SPARES_MAX` spares, or frees it when every spare slot is taken.
+- A claim stays less than the capacity ahead of `head`, so a send reaches an entry only after the receiver cleared that entry's last block. Memory follows the queued values: a channel holds the blocks its queued values sit in and at most `SPARES_MAX` spares. A send allocates only when its entry has no block and every spare slot is empty, and a receive allocates nothing.
+- One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a cell while senders wait takes the whole stack and wakes each node once.
+- When the receiver drops, it drops the values left in the queue. A send that finds the receiver gone after it wrote its value asks for a drain. A count of drain requests lets one thread drain at a time, and the draining thread drains again for each request that arrived while it drained.
+- A claim that keeps losing its race gives up after `TRIES_MAX` tries and takes the waiting path, which tries again after it raises its flag.
+
+The crate denies `unsafe_code` and allows it on `raw` alone. Each `unsafe` block holds one operation, with a `// SAFETY:` comment that says why it's sound, and Clippy's `undocumented_unsafe_blocks` and `multiple_unsafe_ops_per_block` lints deny any other block.
 
 ## Checks
 
@@ -74,8 +84,25 @@ Two commands run the seeds:
 
 ### Loom
 
-The loom models explore every interleaving of the two sides. For `mpsc` they cover deliveries in turn from two senders on a full queue, two waiting clones that both deliver, a clone that drops while another waits, order through a full queue, and a waiting sender that sees the receiver drop. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. Run them from `loom`:
+The loom models explore every interleaving of the two sides. The models with two senders run with at most two preemptions, the model with three senders with at most one, and the rest with at most three. For `mpsc` they cover deliveries in turn from two senders on a full queue, two senders that race to fill a block no send has used, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. A send that races the receiver's drop has a model, which checks that the value is let go either way. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
 
 ```sh
 RUSTFLAGS="--cfg loom" cargo test --release --lib
 ```
+
+### Kani
+
+`cargo kani` in `crates/channel` runs the proofs in `src/raw/proofs.rs`, which reach every `unsafe` block of `raw`:
+
+- `an_atomic_waker_keeps_the_last_waker_and_wakes_it_once` covers the waker cell of a receiver or a waiting sender, and `a_wake_during_a_register_reaches_the_registered_waker` covers the take that a register makes when a wake arrived during it.
+- `a_oneshot_hands_its_value_over_once_in_any_order` covers the value and waker slots of a `oneshot` across every order of polls, waker changes, sends and drops.
+- `a_queue_returns_its_values_in_order_and_drops_the_rest` covers the cells and blocks of an `mpsc` queue at a capacity of two across every order of eight pushes and pops. That takes the queue around its table of entries and back, through spare blocks, and drops the values left. It checks that the values come out in order.
+- `a_closed_queue_drops_each_value_once` covers the drains of a closed queue: the receiver's drain, a request that arrives before it, and a send after it.
+- `a_wait_stack_wakes_each_node_once_and_lets_go_of_it` covers the nodes of the stack of waiting senders.
+
+Kani runs one thread, so the proofs check memory safety and order, and the loom models check the interleavings.
+
+### Miri
+
+`cargo +nightly miri test -p channel` runs the committed seeds and the example at the top of this page under Miri, which checks every access the `unsafe` blocks make for undefined behavior. The loom models don't run under Miri, because loom replaces the atomics and cells that Miri checks.
+

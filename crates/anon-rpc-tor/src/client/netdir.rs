@@ -8,11 +8,13 @@ use core::net::{IpAddr, SocketAddr};
 use crate::dir::{self, Consensus, MD_DIGEST_LEN, Microdesc, ProtoKind, RouterStatus, Weight};
 use crate::handshake::{Ntor3Key, NtorKey};
 use crate::onion::hsdir::SharedRandom as HsDirSrv;
+use crate::path::params::NetParams;
 use crate::path::relay::{
     Bandwidth, FamilyId, Flags, MicrodescInput, PortPolicy, PortRange, RelayIds, RelayInput,
     RelayTable,
 };
 use crate::path::select::{Directory, DirectoryError, DirectoryIndex};
+use crate::path::weights::{Weights, has_enough_paths};
 use crate::relay::LinkSpecifier;
 
 pub(crate) const MICRODESCS_MAX: usize = dir::RELAYS_MAX;
@@ -190,10 +192,14 @@ fn missing_by_digest(relays: &[NetRelay]) -> Vec<u32> {
     let mut missing: Vec<u32> = (0..relays.len())
         .filter_map(|position| u32::try_from(position).ok())
         .collect();
-    missing.sort_unstable_by(|&left, &right| {
-        let digest = |position: u32| relays.get(position as usize).map(|relay| relay.md_digest);
-        digest(left).cmp(&digest(right))
-    });
+    let digest = |position: u32| relays.get(position as usize).map(|relay| relay.md_digest);
+    crate::order::sort_by_prefix(
+        &mut missing,
+        |&position| {
+            digest(position).map_or(u64::MAX, |digest| crate::order::digest_prefix(&digest))
+        },
+        |&position| digest(position),
+    );
     missing
 }
 
@@ -255,6 +261,10 @@ impl NetDir {
         self.valid_after_s
     }
 
+    pub(crate) fn has_every_microdesc(&self) -> bool {
+        self.missing.is_empty()
+    }
+
     pub(crate) fn missing_digests(&self) -> Vec<[u8; MD_DIGEST_LEN]> {
         self.relays
             .iter()
@@ -265,7 +275,11 @@ impl NetDir {
 
     pub(crate) fn add_microdescs(&mut self, found: &BTreeMap<[u8; MD_DIGEST_LEN], NetMd>) -> usize {
         let mut matched = self.matched(found);
-        matched.sort_unstable_by_key(|&(position, _)| position);
+        crate::order::sort_by_prefix(
+            &mut matched,
+            |&(position, _)| u64::try_from(position).unwrap_or(u64::MAX),
+            |&(position, _)| position,
+        );
         let mut added = 0usize;
         for (position, md) in matched {
             if self.ntor_keys.len() >= MICRODESCS_MAX {
@@ -296,6 +310,43 @@ impl NetDir {
             self.index = OnceCell::new();
         }
         added
+    }
+
+    pub(crate) fn missing_by_bandwidth(&self) -> Vec<[u8; MD_DIGEST_LEN]> {
+        let rows = self.table.relays();
+        let mut missing: Vec<(u32, [u8; MD_DIGEST_LEN])> = self
+            .missing
+            .iter()
+            .filter_map(|&position| {
+                let row = rows.get(position as usize)?;
+                let relay = self.relays.get(position as usize)?;
+                Some((row.bandwidth.value, relay.md_digest))
+            })
+            .collect();
+        crate::order::sort_by_prefix(
+            &mut missing,
+            |&(bandwidth, digest)| {
+                let high = u64::from(u32::MAX - bandwidth);
+                high << 32 | crate::order::digest_prefix(&digest) >> 32
+            },
+            |&(bandwidth, digest)| (core::cmp::Reverse(bandwidth), digest),
+        );
+        missing.into_iter().map(|(_, digest)| digest).collect()
+    }
+
+    pub(crate) fn has_enough_paths(&self) -> bool {
+        let pairs = self.param_pairs();
+        let Ok(params) = NetParams::from_pairs(&pairs) else {
+            return false;
+        };
+        let weights: Vec<(&str, i32)> = self
+            .weights
+            .iter()
+            .map(|(name, value)| (name.as_str(), *value))
+            .collect();
+        let relays = self.table.relays();
+        Weights::new(relays, &weights, params.bw_weight_scale)
+            .is_ok_and(|weights| has_enough_paths(relays, &weights, params.paths_pct_min))
     }
 
     fn matched<'f>(

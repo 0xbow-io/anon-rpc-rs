@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use crate::wipe::{wipe_block32, wipe_bytes, wipe_frames, wipe_portable_frames, wipe_words32};
+use crate::wipe::{wipe_bytes, wipe_frames, wipe_portable_frames, wipe_words32};
 
 pub const SHA256_BLOCK_LEN: usize = 64;
 
@@ -565,17 +565,6 @@ macro_rules! hasher {
             fn finish_tail(inner: &Self, outer: &Self::State, out: &mut [u8]) -> bool {
                 finish_tail::<$len>(&inner.engine, outer, out)
             }
-
-            #[inline]
-            fn hmac_chain(
-                inner: &Self,
-                outer: &Self::State,
-                u: &mut [u8],
-                t: &mut [u8],
-                count: u32,
-            ) -> bool {
-                hmac_chain::<$len>(&inner.engine, outer, u, t, count)
-            }
         }
 
         impl Default for $name {
@@ -656,34 +645,6 @@ pub fn sha256_compress_pair_unwiped(
     compress_pair(state_a, block_a, state_b, block_b);
 }
 
-const DIGEST_TAIL_BITS: u32 = 0x300;
-
-#[inline]
-fn hmac_chain<const N: usize>(
-    inner: &Engine,
-    outer: &[u32; 8],
-    u: &mut [u8],
-    t: &mut [u8],
-    count: u32,
-) -> bool {
-    let fresh = inner.blocks == 1 && inner.buffered == 0;
-    if N != SHA256_LEN || !fresh || u.len() != SHA256_LEN || t.len() != SHA256_LEN {
-        return false;
-    }
-    let mut chained = digest_words(u);
-    let mut sum = digest_words(t);
-    chain_words(&inner.state, outer, &mut chained, &mut sum, count);
-    let mut last = digest_bytes::<SHA256_LEN>(&chained);
-    let mut total = digest_bytes::<SHA256_LEN>(&sum);
-    u.copy_from_slice(&last);
-    t.copy_from_slice(&total);
-    wipe_words32(&mut chained);
-    wipe_words32(&mut sum);
-    wipe_bytes(&mut last);
-    wipe_bytes(&mut total);
-    true
-}
-
 #[inline]
 fn finish_tail<const N: usize>(inner: &Engine, outer: &[u32; 8], out: &mut [u8]) -> bool {
     let end = SHA256_BLOCK_LEN - LENGTH_FIELD;
@@ -737,117 +698,6 @@ fn tail_tag_portable(
     wipe_words32(&mut hash);
     wipe_bytes(&mut digest);
     tag
-}
-
-#[expect(
-    clippy::indexing_slicing,
-    reason = "`C256.digest_words_spec` proves every index in bounds"
-)]
-#[inline]
-fn digest_words(bytes: &[u8]) -> [u32; 8] {
-    let b = &bytes[..SHA256_LEN];
-    let mut w = [0u32; 8];
-    let mut i = 0;
-    // Bound: one iteration for each of the 8 words.
-    while i < 8 {
-        w[i] = u32::from_be_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
-        i += 1;
-    }
-    w
-}
-
-#[inline]
-fn chain_words(
-    inner: &[u32; 8],
-    outer: &[u32; 8],
-    chained: &mut [u32; 8],
-    sum: &mut [u32; 8],
-    count: u32,
-) {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    if crate::hw::aarch64::sha256_available() {
-        (*chained, *sum) = crate::hw::aarch64::sha256_hmac_chain(inner, outer, chained, sum, count);
-        return;
-    }
-    let mut block = [0u32; 16];
-    let mut hash = [0u32; 8];
-    let mut j = 0;
-    // Bound: `count`, a `u32`.
-    while j < count {
-        block = pad_block(chained);
-        hash = *inner;
-        compress_words(&mut hash, &block);
-        block = pad_block(&hash);
-        *chained = *outer;
-        compress_words(chained, &block);
-        *sum = xor_words(sum, chained);
-        j += 1;
-    }
-    wipe_block32(&mut block);
-    wipe_words32(&mut hash);
-}
-
-#[inline]
-fn pad_block(words: &[u32; 8]) -> [u32; 16] {
-    [
-        words[0],
-        words[1],
-        words[2],
-        words[3],
-        words[4],
-        words[5],
-        words[6],
-        words[7],
-        0x8000_0000,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        DIGEST_TAIL_BITS,
-    ]
-}
-
-#[inline]
-fn xor_words(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] {
-    [
-        a[0] ^ b[0],
-        a[1] ^ b[1],
-        a[2] ^ b[2],
-        a[3] ^ b[3],
-        a[4] ^ b[4],
-        a[5] ^ b[5],
-        a[6] ^ b[6],
-        a[7] ^ b[7],
-    ]
-}
-
-#[inline(never)]
-fn compress_words(state: &mut [u32; 8], words: &[u32; 16]) {
-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-    if crate::hw::wasm32::sha256_available() {
-        crate::hw::wasm32::sha256_compress_words(state, words);
-        return;
-    }
-    let block = block_bytes(words);
-    compress(state, &block);
-}
-
-#[expect(
-    clippy::indexing_slicing,
-    reason = "`C256.block_bytes_spec` proves every range in bounds"
-)]
-#[inline]
-fn block_bytes(words: &[u32; 16]) -> [u8; SHA256_BLOCK_LEN] {
-    let mut block = [0u8; SHA256_BLOCK_LEN];
-    let mut i = 0;
-    // Bound: one iteration for each of the 16 words.
-    while i < 16 {
-        block[4 * i..4 * i + 4].copy_from_slice(&words[i].to_be_bytes());
-        i += 1;
-    }
-    block
 }
 
 const COUNTER_LEN: usize = 4;

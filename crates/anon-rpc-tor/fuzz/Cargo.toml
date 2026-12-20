@@ -271,3 +271,10 @@ path = "fuzz_targets/client_response.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "order"
+path = "fuzz_targets/order.rs"
+test = false
+doc = false
+bench = false

@@ -98,7 +98,7 @@ impl Vegas {
             }
         } else {
             let us_min = rtt.us_min().and_then(|v| u32::try_from(v).ok());
-            let ewma_us = rtt.ewma_us().and_then(|v| u32::try_from(v).ok());
+            let ewma_us = rtt.us_ewma().and_then(|v| u32::try_from(v).ok());
             cwnd.saturating_mul(us_min.unwrap_or(u32::MAX))
                 .saturating_div(ewma_us.unwrap_or(u32::MAX).max(1))
         };

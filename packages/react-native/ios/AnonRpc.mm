@@ -1,14 +1,12 @@
 // The AnonRpc native module: forwards each call to AnonRpcBridge, which uses
 // the public AnonRpc Swift SDK. On the New Architecture it is a TurboModule
-// over the codegen spec; on the legacy architecture, an event emitter whose
-// methods the bridge finds through RCT_EXPORT_METHOD.
+// over the codegen spec; on the legacy architecture, a module whose methods
+// the bridge finds through RCT_EXPORT_METHOD.
 
 #import <React/RCTBridgeModule.h>
 #import <React/RCTInvalidating.h>
 #ifdef RCT_NEW_ARCH_ENABLED
 #import <AnonRpcSpec/AnonRpcSpec.h>
-#else
-#import <React/RCTEventEmitter.h>
 #endif
 
 #if __has_include(<AnonRpcReactNative/AnonRpcReactNative-Swift.h>)
@@ -20,7 +18,7 @@
 #ifdef RCT_NEW_ARCH_ENABLED
 @interface AnonRpc : NativeAnonRpcSpecBase <NativeAnonRpcSpec, RCTInvalidating>
 #else
-@interface AnonRpc : RCTEventEmitter <RCTBridgeModule, RCTInvalidating>
+@interface AnonRpc : NSObject <RCTBridgeModule, RCTInvalidating>
 #endif
 @end
 
@@ -34,14 +32,6 @@ RCT_EXPORT_MODULE(AnonRpc)
 {
   if (self = [super init]) {
     _bridge = [AnonRpcBridge new];
-    __weak AnonRpc *weakSelf = self;
-    _bridge.emitProviderRequest = ^(NSDictionary *request) {
-#ifdef RCT_NEW_ARCH_ENABLED
-      [weakSelf emitOnProviderRequest:request];
-#else
-      [weakSelf sendEventWithName:@"onProviderRequest" body:request];
-#endif
-    };
   }
   return self;
 }
@@ -57,13 +47,6 @@ RCT_EXPORT_MODULE(AnonRpc)
 {
   [_bridge invalidate];
 }
-
-#ifndef RCT_NEW_ARCH_ENABLED
-- (NSArray<NSString *> *)supportedEvents
-{
-  return @[ @"onProviderRequest" ];
-}
-#endif
 
 static void (^Resolver(RCTPromiseResolveBlock resolve))(id)
 {
@@ -82,30 +65,19 @@ RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createTor:(double)workerId initJ
   return [_bridge createTor:(NSInteger)workerId initJson:initJson];
 }
 
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromAddress:(double)workerId initJson:(NSString *)initJson)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createDirect:(double)workerId)
 {
-  return [_bridge createFromAddress:(NSInteger)workerId initJson:initJson];
+  return [_bridge createDirect:(NSInteger)workerId];
 }
 
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromBundle:(double)workerId
-                                    bundleBase64:(NSString *)bundleBase64
-                                    settingsJson:(NSString *)settingsJson)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createReplacing:(double)workerId initJson:(NSString *)initJson)
 {
-  return [_bridge createFromBundle:(NSInteger)workerId bundleBase64:bundleBase64 settingsJson:settingsJson];
+  return [_bridge createReplacing:(NSInteger)workerId initJson:initJson];
 }
 
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createReplacing:(double)workerId
-                                    initJson:(NSString *)initJson
-                                    bundleBase64:(NSString *)bundleBase64)
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createPool:(double)poolId initJson:(NSString *)initJson)
 {
-  return [_bridge createReplacing:(NSInteger)workerId initJson:initJson bundleBase64:bundleBase64];
-}
-
-RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createPool:(double)poolId
-                                    initJson:(NSString *)initJson
-                                    bundleBase64:(NSString *)bundleBase64)
-{
-  return [_bridge createPool:(NSInteger)poolId initJson:initJson bundleBase64:bundleBase64];
+  return [_bridge createPool:(NSInteger)poolId initJson:initJson];
 }
 
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, poolGroup:(double)poolId
@@ -154,11 +126,6 @@ RCT_EXPORT_METHOD(cancel:(double)callId)
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, close:(double)workerId)
 {
   return [_bridge close:(NSInteger)workerId];
-}
-
-RCT_EXPORT_METHOD(respondProvider:(double)workerId requestId:(double)requestId responseJson:(NSString *)responseJson)
-{
-  [_bridge respondProvider:(NSInteger)workerId requestId:(NSInteger)requestId responseJson:responseJson];
 }
 
 #ifdef RCT_NEW_ARCH_ENABLED

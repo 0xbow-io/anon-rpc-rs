@@ -374,7 +374,7 @@ extension TorInit {
     }
 }
 
-/// The configuration of `anon_rpc_worker_from_bundle`.
+/// The settings of a worker started from bundle bytes, which only a browser lane runs.
 @_spi(AnonRpcWire) public struct WorkerSettings: Sendable {
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
     public var config: AnonRpcValue?
@@ -431,7 +431,7 @@ extension WorkerSettings {
     }
 }
 
-/// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
+/// The configuration of a worker that reads its specifier contract, which only a browser lane runs.
 @_spi(AnonRpcWire) public struct SpecifierInit: Sendable {
     /// The specifier contract's address.
     public var address: String
@@ -513,30 +513,34 @@ extension SpecifierInit {
 }
 
 /// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
-/// constructor takes it.
+/// constructor takes it. A `direct` of false names no start.
 @_spi(AnonRpcWire) public struct WorkerStart: Sendable {
     /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
     public var tor: TorInit?
-    /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
-    /// through one provider.
+    /// Start each worker from its specifier contract, every one reading through one provider. A
+    /// native build refuses it with `unsupported`.
     public var specifier: SpecifierInit?
-    /// Start each worker from the bundle bytes passed beside this document, as
-    /// `anon_rpc_worker_from_bundle`.
+    /// Start each worker from bundle bytes. A native build refuses it with `unsupported`.
     public var bundle: WorkerSettings?
+    /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+    /// call goes straight from this device.
+    public var direct: Bool?
 
-    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil) {
+    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil, direct: Bool? = nil) {
         self.tor = tor
         self.specifier = specifier
         self.bundle = bundle
+        self.direct = direct
     }
 }
 
 extension WorkerStart {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle"])
+        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle", "direct"])
         self.tor = try Wire.present(object["tor"]).map { try TorInit(json: $0) }
         self.specifier = try Wire.present(object["specifier"]).map { try SpecifierInit(json: $0) }
         self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
+        self.direct = try Wire.present(object["direct"]).map { try Wire.bool($0, "WorkerStart") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -549,6 +553,9 @@ extension WorkerStart {
         }
         if let bundle {
             object["bundle"] = bundle.json()
+        }
+        if let direct {
+            object["direct"] = direct
         }
         return object
     }
@@ -1016,7 +1023,7 @@ extension ProviderResponse {
     }
 }
 
-/// The configuration of `anon_rpc_http_provider_new`.
+/// The configuration of an RPC provider that posts JSON-RPC to a URL.
 @_spi(AnonRpcWire) public struct HttpProviderInit: Sendable {
     /// The JSON-RPC endpoint, reached over the plain network.
     public var url: String
@@ -1048,8 +1055,7 @@ extension HttpProviderInit {
     }
 }
 
-/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
-/// it to a JavaScript provider.
+/// One JSON-RPC request to an RPC provider.
 @_spi(AnonRpcWire) public struct RpcCall {
     /// The JSON-RPC method.
     public var method: String

@@ -10,7 +10,8 @@ import AesGcm.Proofs.PmullHash
 `Aes` (`src/aes/mod.rs`) and `ghash::Key` (`src/ghash/mod.rs`) each hold the portable form or the
 Armv8 one. `AesHolds c nr W` says that `c` holds the key schedule `W` in either form, and
 `KeyHolds k H` that `k` holds the subkey `H`; the Armv8 forms also need a CPU that has the
-instructions, because `expand` and `powers` panic otherwise. Counter mode and GHASH return the
+instructions, because `expand` and `powers` panic otherwise, and an Armv8 schedule has 10 or 14
+rounds, because `expand` takes only 16- and 32-octet keys. Counter mode and GHASH return the
 same octets for both forms (`gctr_spec`, `hash_spec`), and the constructors establish the
 predicates (`aes_new_spec`, `key_new_spec`).
 -/
@@ -27,7 +28,7 @@ open Aead.Spec Aead.Spec.Gcm AesGcm.Gf128 AesGcm.GhashHash AesGcm.GcmCtr
 
 /-- `c` holds the schedule `W` for `nr` rounds, on either backend. -/
 def AesHolds (c : aes.Aes) (nr : Nat) (W : _root_.Array Aes.Word) : Prop :=
-  PortableAes c nr W ∨ cpuHasAes = true ∧ c.rounds.val = nr ∧
+  PortableAes c nr W ∨ cpuHasAes = true ∧ (nr = 10 ∨ nr = 14) ∧ c.rounds.val = nr ∧
     ∃ keys, c.schedule = aes.Schedule.Armv8 keys ∧ Armv8.KeysOk keys W nr
 
 theorem int_inc32 (X : Block) : int (inc32 X) = incN (int X) 1 :=
@@ -46,11 +47,11 @@ theorem ctrDone_inc (ciph : Block → Block) (J : Block) (b0 b : Slice Std.U8)
     (hnr : nr = 10 ∨ nr = 12 ∨ nr = 14) (j0 : Std.Array Std.U8 16#usize) (buffer : Slice Std.U8) :
     gcm.Gcm.gctr g j0 buffer ⦃ p => blk p.1 = Aes.cipher (blk j0) nr W ∧
       bytesOf p.2.val = gctr (fun B => Aes.cipher B nr W) (inc32 (blk j0)) (bytesOf buffer.val) ⦄ := by
-  rcases hc with hc | ⟨hcpu, hr, keys, hs, hk⟩
+  rcases hc with hc | ⟨hcpu, h14, hr, keys, hs, hk⟩
   · exact GcmSeal.gctr_spec g nr W hc hnr j0 buffer
   · subst hr
     obtain ⟨⟨p, c⟩, e, hp, hd⟩ := eq_ok_of_spec
-      (Armv8.gctr_spec hcpu keys g.aes.rounds hnr W hk j0 buffer)
+      (Armv8.gctr_spec hcpu keys g.aes.rounds h14 W hk j0 buffer)
     unfold gcm.Gcm.gctr aes.Aes.gctr
     rw [hs]
     simp only [e, bind_ok]
@@ -63,13 +64,13 @@ theorem ctrDone_inc (ciph : Block → Block) (J : Block) (b0 b : Slice Std.U8)
 theorem encrypt1_spec (c : aes.Aes) (nr : Nat) (W : _root_.Array Aes.Word) (hc : AesHolds c nr W)
     (hnr : nr = 10 ∨ nr = 12 ∨ nr = 14) (block : Std.Array Std.U8 16#usize) :
     aes.Aes.encrypt1 c block ⦃ r => blk r = Aes.cipher (blk block) nr W ⦄ := by
-  rcases hc with hc | ⟨hcpu, hr, keys, hs, hk⟩
+  rcases hc with hc | ⟨hcpu, h14, hr, keys, hs, hk⟩
   · exact encrypt1_portable_spec c nr W hc hnr block
   · subst hr
     unfold aes.Aes.encrypt1
     rw [hs]
     simp only [lift, bind_ok, Array.to_slice_mut]
-    step with Armv8.gctr_spec hcpu keys c.rounds hnr W hk block _ as ⟨p, c, hp, hd⟩
+    step with Armv8.gctr_spec hcpu keys c.rounds h14 W hk block _ as ⟨p, c, hp, hd⟩
     exact hp
 
 /-- `Aes::new` expands a 16- or 32-octet key with FIPS 197's Algorithm 2, on either backend. -/
@@ -96,11 +97,11 @@ theorem aes_new_spec (key : Slice Std.U8) (h : key.length = 16 ∨ key.length = 
     · have e : nk.val = 4 ∧ nr.val = 10 := by unfold Params at hp; omega
       simp [h]
       step with Armv8.expand128_spec key h as ⟨ks, hks⟩
-      refine ⟨4, 10, by unfold Params; omega, Or.inr ⟨hcpu, e.2, ks, rfl, hks⟩⟩
+      refine ⟨4, 10, by unfold Params; omega, Or.inr ⟨hcpu, Or.inl rfl, e.2, ks, rfl, hks⟩⟩
     · have e : nk.val = 8 ∧ nr.val = 14 := by unfold Params at hp; omega
       simp [h]
       step with Armv8.expand256_spec key h as ⟨ks, hks⟩
-      refine ⟨8, 14, by unfold Params; omega, Or.inr ⟨hcpu, e.2, ks, rfl, hks⟩⟩
+      refine ⟨8, 14, by unfold Params; omega, Or.inr ⟨hcpu, Or.inr rfl, e.2, ks, rfl, hks⟩⟩
 
 theorem aes_detect_spec :
     aes.Backend.detect ⦃ b => b = .Armv8 → cpuHasAes = true ⦄ := by

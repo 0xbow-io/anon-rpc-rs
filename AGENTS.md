@@ -3,7 +3,7 @@
 ## Commands
 
 - `cargo clippy -p <crate> --all-targets` and `cargo test -p <crate> --locked` check one crate. Run only the checks for the crate you change while planned work remains, and the full validation once, on the final commit.
-- `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, function length, recursion, debug assertions, lint suppressions, lint tables and crate-root lints, and copies of code with one home. It also fails on a crate listed neither in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs` nor in `TOOLING` in `xtask/src/hygiene/coverage.rs`, so add a new crate to one of them. `xtask/README.md` describes each check and the allowlist, which is empty and only shrinks.
+- `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, function length, recursion, debug assertions, lint suppressions, lint tables and crate-root lints, copies of code with one home, and locks. It also fails on a crate listed neither in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs` nor in `TOOLING` in `xtask/src/hygiene/coverage.rs`, so add a new crate to one of them. `xtask/README.md` describes each check and the allowlist, which only shrinks.
 - Each library under `libs/` keeps its own checks: `libs/<lib>/lean/check.sh` and `libs/<lib>/crates/<crate>/lean/check.sh` run its Lean specification and proofs through `lean/harness/check.sh`, and `libs/<lib>/fuzz` is a separate cargo workspace for `cargo +nightly fuzz run <target>`.
 - `crates/anon-rpc-tor/fuzz` runs the Tor client's parsers beside Arti 0.49's: `cargo +nightly fuzz run link`.
 - The simulation seeds run with their crate's `sim` feature: `cargo test -p anon-rpc-tor-native --features sim --test sim` and `cargo test -p anon-rpc --features test-route,sim --test sim`. `cargo test -p anon-rpc-tor-sim` runs the simulated Tor network's seeds, and its `arti` feature adds the Arti differentials. `SIM_TRACE`, `SIM_FROM`, `SIM_COUNT` and `SIM_SHRINK` drive a hunt, as `crates/anon-rpc-tor-native/README.md` shows.
@@ -34,6 +34,7 @@ A seed checks whole operations under every interleaving and fault the simulator 
 - Rust carries no comments except `// SAFETY:` comments, the `# Safety` section of an unsafe item's documentation, `// Bound:` loop markers and markers a tool reads. A fact goes in a name, a type, a named constant or an assertion; a spec reference or a rationale goes on the docs page for that code.
 - Suppress a lint only where the code can't change, with `#[expect(<lint>, reason = "...")]` on the narrowest item.
 - Keep functions at 70 lines or fewer, and write loops instead of recursion.
+- Give state in a release crate one owner instead of a `Mutex`, `RwLock` or `Condvar`: an actor behind a bounded mailbox, a oneshot, std atomics, or thread park and unpark for a blocked C caller. A lock that an OS or FFI boundary forces takes an allowlist row that states the boundary.
 - Never allocate from a length a peer sent; read it against the bytes in hand first.
 - Change a docs page in the commit that changes the code it describes.
 - The root `Cargo.toml` sets the release `opt-level` per crate. `docs/release-profile.md` gives the measurement behind each row; change a row with its measurement on that page.

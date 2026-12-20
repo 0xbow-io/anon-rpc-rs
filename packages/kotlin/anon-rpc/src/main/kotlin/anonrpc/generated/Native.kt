@@ -7,7 +7,7 @@ package anonrpc.generated
  * with outputs in the arrays it is given.
  */
 internal object Native {
-    const val ABI_VERSION = 2
+    const val ABI_VERSION = 3
     const val STATUS_OK = 0
     const val STATUS_INVALID_HANDLE = 100
     const val BODY_NONE = 0
@@ -21,9 +21,8 @@ internal object Native {
 
     external fun abiVersion(): Int
     external fun workerTor(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
-    external fun workerNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
-    external fun workerFromBundle(bundle: ByteArray, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
-    external fun workerReplacing(bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerDirect(out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerReplacing(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun workerReady(worker: Long, out: LongArray): Int
     external fun workerAcceptLog(worker: Long, out: LongArray): Int
     external fun workerFetch(worker: Long, head: ByteArray, bodyKind: Int, body: ByteArray?, out: LongArray, error: Array<ByteArray?>): Int
@@ -39,13 +38,7 @@ internal object Native {
     external fun requestBodyWrite(requestBody: Long, data: ByteArray, offset: Int, count: Int, error: Array<ByteArray?>): Int
     external fun requestBodyFinish(requestBody: Long): Int
     external fun requestBodyFree(requestBody: Long): Int
-    external fun providerNext(provider: Long, out: LongArray): Int
-    external fun providerRespond(provider: Long, id: Long, json: ByteArray, error: Array<ByteArray?>): Int
-    external fun providerFree(provider: Long): Int
-    external fun httpProviderNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
-    external fun httpProviderRequest(httpProvider: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
-    external fun httpProviderFree(httpProvider: Long): Int
-    external fun poolNew(bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun poolNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun poolGroup(pool: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun poolClose(pool: Long): Int
     external fun poolFree(pool: Long): Int

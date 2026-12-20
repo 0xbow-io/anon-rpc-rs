@@ -113,7 +113,7 @@ A Tor directory left out goes inside the `anon-rpc` directory under its root: th
 
 ## Starts
 
-A worker start holds exactly one form: Tor, specifier, or bundle. `bundle` holds the bytes of a bundle start and is empty for any other form. A specifier start reads through the provider.
+A worker start holds exactly one form: Tor, direct, specifier, or bundle. A direct start, `{"direct": true}`, starts `AnonRpcWorker::direct_for_tests` with or without the `tor` feature, and `{"direct": false}` names no form. `WorkerStart::starter` refuses a specifier or bundle start with `unsupported` and `NO_BUNDLE_HOST`, because worker bundles run only in the browser lanes.
 
 ## Host operations
 

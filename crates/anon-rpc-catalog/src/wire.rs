@@ -314,13 +314,13 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "WorkerSettings",
-        doc: "The configuration of `anon_rpc_worker_from_bundle`.",
+        doc: "The settings of a worker started from bundle bytes, which only a browser lane runs.",
         visibility: Visibility::Binding,
         fields: &[CONFIG, STORAGE_DIR, DATA_ROOT, ALLOW_PRIVATE_NETWORKS],
     }),
     Def::Record(Record {
         name: "SpecifierInit",
-        doc: "The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.",
+        doc: "The configuration of a worker that reads its specifier contract, which only a browser lane runs.",
         visibility: Visibility::Binding,
         fields: &[
             Field {
@@ -349,7 +349,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "WorkerStart",
-        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it.",
+        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it. A `direct` of false names no start.",
         visibility: Visibility::Binding,
         fields: &[
             Field {
@@ -360,14 +360,20 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "specifier",
-                doc: "Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.",
+                doc: "Start each worker from its specifier contract, every one reading through one provider. A native build refuses it with `unsupported`.",
                 ty: Ty::Named("SpecifierInit"),
                 presence: Presence::Optional,
             },
             Field {
                 name: "bundle",
-                doc: "Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.",
+                doc: "Start each worker from bundle bytes. A native build refuses it with `unsupported`.",
                 ty: Ty::Named("WorkerSettings"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "direct",
+                doc: "When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight from this device.",
+                ty: Ty::Bool,
                 presence: Presence::Optional,
             },
         ],
@@ -542,7 +548,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "HttpProviderInit",
-        doc: "The configuration of `anon_rpc_http_provider_new`.",
+        doc: "The configuration of an RPC provider that posts JSON-RPC to a URL.",
         visibility: Visibility::Binding,
         fields: &[Field {
             name: "url",
@@ -553,7 +559,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "RpcCall",
-        doc: "One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript provider.",
+        doc: "One JSON-RPC request to an RPC provider.",
         visibility: Visibility::Binding,
         fields: &[METHOD, PARAMS],
     }),

@@ -188,3 +188,60 @@ fn apply(bandwidth_fn: BandwidthFn, relay: &Relay) -> u32 {
         BandwidthFn::MeasuredOnly => 0,
     }
 }
+
+const FRACTION_BITS: u32 = 32;
+const PERCENT: u128 = 100;
+
+#[derive(Clone, Copy, Default)]
+struct RoleTotals {
+    total_weight: u128,
+    have_weight: u128,
+    total_count: u128,
+    have_count: u128,
+}
+
+impl RoleTotals {
+    fn add(&mut self, weight: u64, have: bool) {
+        self.total_weight += u128::from(weight);
+        self.total_count += 1;
+        if have {
+            self.have_weight += u128::from(weight);
+            self.have_count += 1;
+        }
+    }
+
+    fn fraction(self) -> u128 {
+        let (have, total) = if self.total_weight > 0 {
+            (self.have_weight, self.total_weight)
+        } else {
+            (self.have_count, self.total_count)
+        };
+        if total == 0 {
+            return 0;
+        }
+        (have << FRACTION_BITS) / total
+    }
+}
+
+pub(crate) fn has_enough_paths(relays: &[Relay], weights: &Weights, paths_pct_min: u32) -> bool {
+    let mut guard = RoleTotals::default();
+    let mut middle = RoleTotals::default();
+    let mut exit = RoleTotals::default();
+    for relay in relays {
+        let have = relay.usable().is_some();
+        if relay.is_suitable_as_guard() {
+            guard.add(weights.weight(relay, WeightRole::Guard), have);
+        }
+        middle.add(weights.weight(relay, WeightRole::Middle), have);
+        if relay.flags.has(Flags::EXIT) {
+            exit.add(weights.weight(relay, WeightRole::Exit), have);
+        }
+    }
+    let exit_fraction = if exit.total_count > 0 {
+        exit.fraction()
+    } else {
+        middle.fraction()
+    };
+    let product = guard.fraction() * middle.fraction() * exit_fraction;
+    product * PERCENT >= u128::from(paths_pct_min) << (3 * FRACTION_BITS)
+}

@@ -8,9 +8,15 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 17, 18, 19, 20, 26, 29, 37, 39, 42, 51, 68, 78, 89, 98, 100,
-    230,
+    0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 13, 17, 18, 19, 26, 29, 31, 37, 39, 42, 58, 68, 78, 95, 98,
+    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825,
 ];
+
+const LARGE_SEEDS: &[u64] = &[0, 1];
+
+const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
+
+const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -25,6 +31,31 @@ fn client_canaries() -> impl Iterator<Item = &'static str> {
 
 fn fails(seed: u64) -> bool {
     matches!(verdict(&client::run(seed)), Verdict::Fail(_))
+}
+
+fn large_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::large_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn dead_fallbacks_fail(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn guards_flap_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::guards_flap_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn worlds_catch() -> bool {
+    LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
+        || DEAD_FALLBACK_SEEDS
+            .iter()
+            .any(|&seed| dead_fallbacks_fail(seed))
+        || GUARDS_FLAP_SEEDS
+            .iter()
+            .any(|&seed| guards_flap_fails(seed))
 }
 
 fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
@@ -142,10 +173,41 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
         }
     }
+    for &seed in LARGE_SEEDS {
+        let outcome = client::run_plan(seed, client::large_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("large directory seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in DEAD_FALLBACK_SEEDS {
+        let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("dead fallbacks seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in GUARDS_FLAP_SEEDS {
+        let outcome = client::run_plan(seed, client::guards_flap_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("guards flap seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
     let mut uncaught = Vec::new();
     for name in client_canaries() {
         arm(Some(name));
-        let caught = SEEDS.iter().find(|&&seed| fails(seed));
+        let caught = SEEDS
+            .iter()
+            .find(|&&seed| fails(seed))
+            .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
+            .or_else(|| {
+                DEAD_FALLBACK_SEEDS
+                    .iter()
+                    .find(|&&seed| dead_fallbacks_fail(seed))
+            })
+            .or_else(|| {
+                GUARDS_FLAP_SEEDS
+                    .iter()
+                    .find(|&&seed| guards_flap_fails(seed))
+            });
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -260,8 +322,12 @@ fn find_client_seeds() {
     let mut seeds = std::collections::BTreeSet::new();
     for name in client_canaries() {
         arm(Some(name));
-        let caught = (0..count).find(|&seed| fails(seed));
+        let large = worlds_catch();
+        let caught = (0..count).find(|&seed| !large && fails(seed));
         arm(None);
+        if large {
+            continue;
+        }
         let seed = caught.unwrap_or_else(|| panic!("no seed under {count} catches {name}"));
         assert!(
             matches!(verdict(&client::run(seed)), Verdict::Pass(_)),

@@ -188,44 +188,39 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-pub const NO_BUNDLE_HOST: &str =
-    "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
+pub const NO_BUNDLE_HOST: &str = "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerStart {
     pub tor: Option<TorInit>,
     pub specifier: Option<SpecifierInit>,
     pub bundle: Option<WorkerSettings>,
+    pub direct: Option<bool>,
 }
 
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 
 impl WorkerStart {
-    pub fn reads_specifier(&self) -> bool {
-        self.specifier.is_some()
-    }
-
     pub fn data_dirs(&self) -> Vec<PathBuf> {
         self.tor.iter().map(TorInit::state_dir).collect()
     }
 
-    pub fn starter(self, bundle: &[u8]) -> Result<Starter, WireError> {
-        if !bundle.is_empty() && self.bundle.is_none() {
-            return Err(WireError::unsupported("bundle bytes need a bundle start"));
-        }
-        match (self.tor, self.specifier, self.bundle) {
+    pub fn starter(self) -> Result<Starter, WireError> {
+        let direct = self.direct == Some(true);
+        match (self.tor, self.specifier, self.bundle, direct) {
             #[cfg(feature = "tor")]
-            (Some(tor), None, None) => {
+            (Some(tor), None, None, false) => {
                 let config = tor.config();
                 Ok(Arc::new(move || AnonRpcWorker::tor(config.clone())))
             }
             #[cfg(not(feature = "tor"))]
-            (Some(_), None, None) => Err(WireError::unsupported(NO_TOR_CLIENT)),
-            (None, Some(_), None) | (None, None, Some(_)) => {
+            (Some(_), None, None, false) => Err(WireError::unsupported(NO_TOR_CLIENT)),
+            (None, None, None, true) => Ok(Arc::new(AnonRpcWorker::direct_for_tests)),
+            (None, Some(_), None, false) | (None, None, Some(_), false) => {
                 Err(WireError::unsupported(NO_BUNDLE_HOST))
             }
             _ => Err(WireError::unsupported(
-                "start names exactly one of tor, specifier and bundle",
+                "start names exactly one of tor, specifier, bundle and direct",
             )),
         }
     }

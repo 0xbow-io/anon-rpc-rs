@@ -1,6 +1,6 @@
-use super::{insert, locked, share, taken};
-use crate::browser::{Browser, Engine, Page};
-use crate::env::{Env, Keyed};
+use super::{insert, share};
+use crate::browser::{Browser, Engine, Ice, Page};
+use crate::env::{Env, Keyed, gathered};
 use crate::js;
 use crate::relay::{DropMode, Relay};
 use crate::serve::{Site, serve};
@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const WINDOW_CAP_NOX: usize = 4;
@@ -277,7 +276,7 @@ fn one_sample(env: &Env, cell: &Cell, origin: &str) -> Result<Value, String> {
     let gateway = relay
         .as_ref()
         .map_or(env.config.gateway.as_str(), |r| r.address.as_str());
-    let browser = Browser::launch(cell.engine)?;
+    let browser = Browser::launch(cell.engine, Ice::Loopback)?;
     let result = (|| {
         let page = browser.new_page("() => {}", false)?;
         page.navigate(&format!("{origin}/"))?;
@@ -300,51 +299,55 @@ fn one_sample(env: &Env, cell: &Cell, origin: &str) -> Result<Value, String> {
 }
 
 pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
-    crate::browser::LOOPBACK_ICE.store(true, std::sync::atomic::Ordering::SeqCst);
-    let collected: Mutex<BTreeMap<usize, (Vec<Summary>, usize)>> = Mutex::new(BTreeMap::new());
     let began = Instant::now();
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
-    let most = cells.iter().map(|c| c.samples).max().unwrap_or(0);
-    for sample in 0..most {
-        for (index, cell) in cells.iter().enumerate() {
-            if sample >= cell.samples {
-                continue;
-            }
-            let collected = &collected;
-            tasks.push(Keyed { key: cell.provider.clone(), run: Box::new(move || {
-                let started = Instant::now();
-                let result = one_sample(env, cell, origin);
-                let base = json!({
-                    "at": crate::env::unix_now(), "cell": cell.name, "provider": cell.provider, "setup": cell.setup,
-                    "engine": cell.engine.name(), "sample": sample, "busy": env.busy.since(started),
-                    "wall_s": started.elapsed().as_secs_f64(),
-                });
-                let mut map = locked(collected);
-                let entry = map.entry(index).or_default();
-                match result {
-                    Ok(detail) => {
-                        let summary = summarize(
-                            detail.get("result").unwrap_or(&Value::Null),
-                            detail.get("up_ms").and_then(Value::as_f64),
-                        );
-                        let mut line = base;
-                        insert(&mut line, "detail", detail);
-                        insert(&mut line, "summary", json!({ "calls": summary.calls, "answered": summary.answered, "after": summary.after, "first_after": summary.first_after, "workers": summary.workers, "dead": summary.dead_workers, "replaced": summary.replaced, "errors": summary.errors }));
-                        env.record("transport", &line);
-                        entry.0.push(summary);
-                    }
-                    Err(error) => {
-                        let mut line = base;
-                        insert(&mut line, "error", json!(error));
-                        env.record("transport", &line);
-                        entry.1 += 1;
-                    }
+    let results: Vec<(usize, Option<Summary>)> = gathered(|results| {
+        let mut tasks: Vec<Keyed<'_>> = Vec::new();
+        let most = cells.iter().map(|c| c.samples).max().unwrap_or(0);
+        for sample in 0..most {
+            for (index, cell) in cells.iter().enumerate() {
+                if sample >= cell.samples {
+                    continue;
                 }
-            }) });
+                tasks.push(Keyed { key: cell.provider.clone(), run: Box::new(move || {
+                    let started = Instant::now();
+                    let result = one_sample(env, cell, origin);
+                    let base = json!({
+                        "at": crate::env::unix_now(), "cell": cell.name, "provider": cell.provider, "setup": cell.setup,
+                        "engine": cell.engine.name(), "sample": sample, "busy": env.busy.since(started),
+                        "wall_s": started.elapsed().as_secs_f64(),
+                    });
+                    match result {
+                        Ok(detail) => {
+                            let summary = summarize(
+                                detail.get("result").unwrap_or(&Value::Null),
+                                detail.get("up_ms").and_then(Value::as_f64),
+                            );
+                            let mut line = base;
+                            insert(&mut line, "detail", detail);
+                            insert(&mut line, "summary", json!({ "calls": summary.calls, "answered": summary.answered, "after": summary.after, "first_after": summary.first_after, "workers": summary.workers, "dead": summary.dead_workers, "replaced": summary.replaced, "errors": summary.errors }));
+                            env.record("transport", &line);
+                            let _ = results.send((index, Some(summary)));
+                        }
+                        Err(error) => {
+                            let mut line = base;
+                            insert(&mut line, "error", json!(error));
+                            env.record("transport", &line);
+                            let _ = results.send((index, None));
+                        }
+                    }
+                }) });
+            }
+        }
+        env.slots.run(&window_cap, tasks);
+    });
+    let mut collected: BTreeMap<usize, (Vec<Summary>, usize)> = BTreeMap::new();
+    for (index, summary) in results {
+        let entry = collected.entry(index).or_default();
+        match summary {
+            Some(summary) => entry.0.push(summary),
+            None => entry.1 += 1,
         }
     }
-    env.slots.run(&window_cap, tasks);
-    let collected = taken(collected);
     cells
         .iter()
         .enumerate()

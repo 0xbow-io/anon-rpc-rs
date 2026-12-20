@@ -239,7 +239,7 @@ export function encodeTorInit(value: TorInit): unknown {
   return o;
 }
 
-/** The configuration of `anon_rpc_worker_from_bundle`. */
+/** The settings of a worker started from bundle bytes, which only a browser lane runs. */
 export type WorkerSettings = {
   /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
   config?: AnonRpcValue;
@@ -280,7 +280,9 @@ export function encodeWorkerSettings(value: WorkerSettings): unknown {
   return o;
 }
 
-/** The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract. */
+/**
+ * The configuration of a worker that reads its specifier contract, which only a browser lane runs.
+ */
 export type SpecifierInit = {
   /** The specifier contract's address. */
   address: string;
@@ -342,30 +344,33 @@ export function encodeSpecifierInit(value: SpecifierInit): unknown {
 
 /**
  * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
- * constructor takes it.
+ * constructor takes it. A `direct` of false names no start.
  */
 export type WorkerStart = {
   /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
   tor?: TorInit;
   /**
-   * Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
-   * through one provider.
+   * Start each worker from its specifier contract, every one reading through one provider. A native
+   * build refuses it with `unsupported`.
    */
   specifier?: SpecifierInit;
-  /**
-   * Start each worker from the bundle bytes passed beside this document, as
-   * `anon_rpc_worker_from_bundle`.
-   */
+  /** Start each worker from bundle bytes. A native build refuses it with `unsupported`. */
   bundle?: WorkerSettings;
+  /**
+   * When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+   * call goes straight from this device.
+   */
+  direct?: boolean;
 };
 
 export function decodeWorkerStart(json: unknown): WorkerStart {
-  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle"]);
+  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle", "direct"]);
   const value: WorkerStart = {
   };
   if (o.tor != null) value.tor = decodeTorInit(o.tor);
   if (o.specifier != null) value.specifier = decodeSpecifierInit(o.specifier);
   if (o.bundle != null) value.bundle = decodeWorkerSettings(o.bundle);
+  if (o.direct != null) value.direct = boolean(o.direct, "WorkerStart");
   return value;
 }
 
@@ -374,6 +379,7 @@ export function encodeWorkerStart(value: WorkerStart): unknown {
   if (value.tor !== undefined) o.tor = encodeTorInit(value.tor);
   if (value.specifier !== undefined) o.specifier = encodeSpecifierInit(value.specifier);
   if (value.bundle !== undefined) o.bundle = encodeWorkerSettings(value.bundle);
+  if (value.direct !== undefined) o.direct = boolean(value.direct, "WorkerStart");
   return o;
 }
 
@@ -683,7 +689,7 @@ export function encodeProviderResponse(value: ProviderResponse): unknown {
   return decodeProviderResponse(value);
 }
 
-/** The configuration of `anon_rpc_http_provider_new`. */
+/** The configuration of an RPC provider that posts JSON-RPC to a URL. */
 export type HttpProviderInit = {
   /** The JSON-RPC endpoint, reached over the plain network. */
   url: string;
@@ -703,10 +709,7 @@ export function encodeHttpProviderInit(value: HttpProviderInit): unknown {
   return o;
 }
 
-/**
- * One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
- * it to a JavaScript provider.
- */
+/** One JSON-RPC request to an RPC provider. */
 export type RpcCall = {
   /** The JSON-RPC method. */
   method: string;

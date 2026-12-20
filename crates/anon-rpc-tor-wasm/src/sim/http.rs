@@ -249,10 +249,9 @@ fn check_request(plan: &HttpPlan, sent: &Request, bytes: &[u8]) -> Result<(), St
     let checks = [
         (text.starts_with(&line), "the request line"),
         (text.contains("Host: echo.test:8080\r\n"), "the Host line"),
-        (text.contains("Connection: close\r\n"), "Connection: close"),
         (
-            !text.contains("keep-alive"),
-            "the caller's Connection dropped",
+            !text.contains("Connection"),
+            "the caller's Connection dropped, the connection kept open",
         ),
         (
             !text.contains("Transfer-Encoding"),
@@ -318,7 +317,28 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
         }
         digest.add(line.as_bytes());
     }
-    check(plan, &sent, &wire, &steps, &expected(plan, &wire, cut))?;
+    let first = expected(plan, &wire, cut);
+    check(plan, &sent, &wire, &steps, &first)?;
+    let reusable = first.end == End::Done && wire.framing != Framing::UntilClose;
+    let conn = match (exchange.into_idle(), reusable) {
+        (Some(conn), true) => conn,
+        (None, false) => return Ok(Verdict::Pass { digest: digest.0 }),
+        (None, true) => return Err("a response ended by its framing closed the connection".into()),
+        (Some(_), false) => return Err("a response not ended by its framing kept it open".into()),
+    };
+    let mut again = Exchange::resume(conn, &sent)
+        .map_err(|error| format!("the open connection refused the request: {error:?}"))?;
+    let mut steps = Vec::new();
+    again.start(&mut steps);
+    again.receive(&wire.bytes, &mut steps);
+    digest.add(format!("again {steps:?}").as_bytes());
+    check(
+        plan,
+        &sent,
+        &wire,
+        &steps,
+        &expected(plan, &wire, wire.bytes.len()),
+    )?;
     Ok(Verdict::Pass { digest: digest.0 })
 }
 

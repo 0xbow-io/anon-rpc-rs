@@ -11,9 +11,6 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     /// has any, as JSON under `details`.
     public typealias Reject = (String, String, NSError?) -> Void
 
-    /// Emits a provider request to JavaScript.
-    @objc public var emitProviderRequest: ((NSDictionary) -> Void)?
-
     private let lock = NSLock()
     private var workers: [Int: AnonRpcWorker] = [:]
     /// Workers with a log, which stay after JavaScript closes them until their
@@ -21,12 +18,6 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
     private var logged: Set<Int> = []
     private var pools: [Int: WorkerPool] = [:]
     private var calls: [Int: Task<Void, Never>] = [:]
-    /// Provider requests awaiting JavaScript's `ProviderResponse` JSON, with
-    /// the worker each belongs to.
-    private var providerRequests: [Int: (workerId: Int, continuation: CheckedContinuation<Data, Never>)] = [:]
-    private var nextRequest = 1
-    /// Whether JavaScript has gone, after which no provider request waits for it.
-    private var invalidated = false
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -109,34 +100,17 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         create(id, logged: true) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
     }
 
-    @objc public func createFromAddress(_ id: Int, initJson: String) -> String? {
-        create(id, logged: true) {
-            try AnonRpcWorker(
-                wire: SpecifierInit(wire: Data(initJson.utf8)),
-                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
-        }
+    @objc public func createDirect(_ id: Int) -> String? {
+        create(id, logged: true) { try .direct() }
     }
 
-    @objc public func createFromBundle(_ id: Int, bundleBase64: String, settingsJson: String) -> String? {
-        create(id, logged: true) {
-            try AnonRpcWorker(
-                wire: WorkerSettings(wire: Data(settingsJson.utf8)), bundle: try Self.bundle(bundleBase64))
-        }
+    @objc public func createReplacing(_ id: Int, initJson: String) -> String? {
+        create(id) { try AnonRpcWorker.replacing(wire: ReplacingInit(wire: Data(initJson.utf8))) }
     }
 
-    @objc public func createReplacing(_ id: Int, initJson: String, bundleBase64: String?) -> String? {
-        create(id) {
-            try AnonRpcWorker.replacing(
-                wire: ReplacingInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
-                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
-        }
-    }
-
-    @objc public func createPool(_ id: Int, initJson: String, bundleBase64: String?) -> String? {
+    @objc public func createPool(_ id: Int, initJson: String) -> String? {
         do {
-            let pool = try WorkerPool(
-                wire: PoolInit(wire: Data(initJson.utf8)), bundle: try Self.bundle(bundleBase64),
-                rpcProvider: JavaScriptProvider(bridge: self, workerId: id))
+            let pool = try WorkerPool(wire: PoolInit(wire: Data(initJson.utf8)))
             locked { pools[id] = pool }
             return nil
         } catch {
@@ -155,7 +129,6 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     @objc public func closePool(_ id: Int) -> String? {
         locked { pools.removeValue(forKey: id) }?.close()
-        answerProviderRequests(of: id)
         return nil
     }
 
@@ -210,14 +183,12 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
 
     @objc public func close(_ id: Int) -> String? {
         locked { logged.contains(id) ? workers[id] : workers.removeValue(forKey: id) }?.close()
-        answerProviderRequests(of: id)
         return nil
     }
 
     /// Close every worker and pool, as when JavaScript reloads.
     @objc public func invalidate() {
         let (closing, closingPools) = locked {
-            invalidated = true
             defer {
                 workers.removeAll()
                 logged.removeAll()
@@ -228,79 +199,5 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         locked { Array(calls.values) }.forEach { $0.cancel() }
         closing.forEach { $0.close() }
         closingPools.forEach { $0.close() }
-        answerProviderRequests()
     }
-
-    /// The answer to a provider request whose worker has closed; the library
-    /// has stopped waiting for it.
-    private static let closedResponse = providerError("worker closed")
-
-    /// End the provider requests of the worker or pool `id`, or of every one,
-    /// whose relay would otherwise wait for JavaScript forever.
-    private func answerProviderRequests(of id: Int? = nil) {
-        let pending = locked {
-            let pending = providerRequests.filter { id == nil || $0.value.workerId == id }
-            pending.keys.forEach { providerRequests.removeValue(forKey: $0) }
-            return pending.values.map(\.continuation)
-        }
-        pending.forEach { $0.resume(returning: Self.closedResponse) }
-    }
-
-    /// Ask JavaScript, and wait for its `ProviderResponse` JSON.
-    fileprivate func request(workerId: Int, method: String, params: Data) async -> Data {
-        await withCheckedContinuation { continuation in
-            let requestId: Int? = locked {
-                if invalidated { return nil }
-                defer { nextRequest += 1 }
-                providerRequests[nextRequest] = (workerId, continuation)
-                return nextRequest
-            }
-            guard let requestId else {
-                continuation.resume(returning: Self.closedResponse)
-                return
-            }
-            guard let emit = emitProviderRequest else {
-                _ = locked { providerRequests.removeValue(forKey: requestId) }
-                continuation.resume(returning: providerError("no provider listener"))
-                return
-            }
-            emit([
-                "workerId": workerId, "requestId": requestId, "method": method,
-                "params": String(decoding: params, as: UTF8.self),
-            ])
-        }
-    }
-
-    /// Pass JavaScript's `ProviderResponse` JSON to the library, which
-    /// validates it.
-    @objc public func respondProvider(_ workerId: Int, requestId: Int, responseJson: String) {
-        locked({ providerRequests.removeValue(forKey: requestId)?.continuation })?
-            .resume(returning: Data(responseJson.utf8))
-    }
-
-    /// Bundle bytes from base64; empty for none.
-    private static func bundle(_ base64: String?) throws -> Data {
-        guard let base64 else { return Data() }
-        guard let bundle = Data(base64Encoded: base64) else {
-            throw AnonRpcError(code: .unsupported, message: "the bundle is not base64")
-        }
-        return bundle
-    }
-}
-
-/// Reads the specifier through the JavaScript provider of the worker,
-/// relaying JavaScript's answer as it is.
-private struct JavaScriptProvider: WireRpcProvider, @unchecked Sendable {
-    weak var bridge: AnonRpcBridge?
-    let workerId: Int
-
-    func respond(method: String, params: Data) async -> Data {
-        guard let bridge else { return providerError("the module is gone") }
-        return await bridge.request(workerId: workerId, method: method, params: params)
-    }
-}
-
-/// `ProviderResponse` JSON failing a provider request with `message`.
-private func providerError(_ message: String) -> Data {
-    try! ProviderResponse.error(message).wire()
 }

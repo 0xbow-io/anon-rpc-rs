@@ -28,7 +28,7 @@ use tor_proto::client::stream::DataStream;
 use tor_rtcompat::Runtime;
 
 use crate::arti::{self, Pipe, Reactors, Script};
-use crate::client::{self as sim, Fault, Plan, SimTransport, Warm};
+use crate::client::{self as sim, DirectorySize, Fault, Plan, SimTransport, Warm};
 use crate::compress::Encoding;
 use crate::dirauth::Authority;
 use crate::relay::{Link, Network};
@@ -161,7 +161,7 @@ impl Ours<'_> {
                 Pending::Connected(conn) => self.feed(Input::ConnectFailed { conn }),
                 Pending::Loaded(key) => {
                     let bytes = self.files.get(&key).cloned();
-                    let result = bytes.as_deref().ok_or(StorageError::Missing);
+                    let result = bytes.ok_or(StorageError::Missing);
                     self.feed(Input::Loaded { key, result });
                 }
                 Pending::Stored(key) => self.feed(Input::Stored {
@@ -272,6 +272,7 @@ fn ours_plan() -> Plan {
         refresh: false,
         onion: None,
         rotate_guards: false,
+        directory: DirectorySize::Small,
     }
 }
 

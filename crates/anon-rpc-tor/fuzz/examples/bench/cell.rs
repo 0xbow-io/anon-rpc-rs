@@ -27,6 +27,7 @@ fn relay_stream() -> Vec<u8> {
 pub fn run(meter: &Meter, channel: &Channel) {
     codec(meter);
     handshake_messages(meter, channel);
+    challenge_netinfo(meter);
     certs(meter, channel);
 }
 
@@ -124,6 +125,9 @@ fn handshake_messages(meter: &Meter, channel: &Channel) {
             }),
         ],
     );
+}
+
+fn challenge_netinfo(meter: &Meter) {
     let mut challenge = vec![0x42; 32];
     challenge.extend_from_slice(&[0, 2, 0, 1, 0, 3]);
     meter.compare(

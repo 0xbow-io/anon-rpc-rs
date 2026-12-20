@@ -327,7 +327,7 @@ fun TorInit.Companion.fromWire(bytes: ByteArray): TorInit = fromJson(Wire.parse(
 @AnonRpcWireApi
 fun TorInit.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_worker_from_bundle`. */
+/** The settings of a worker started from bundle bytes, which only a browser lane runs. */
 @AnonRpcWireApi
 data class WorkerSettings(
     /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
@@ -376,7 +376,9 @@ fun WorkerSettings.Companion.fromWire(bytes: ByteArray): WorkerSettings = fromJs
 @AnonRpcWireApi
 fun WorkerSettings.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract. */
+/**
+ * The configuration of a worker that reads its specifier contract, which only a browser lane runs.
+ */
 @AnonRpcWireApi
 data class SpecifierInit(
     /** The specifier contract's address. */
@@ -447,33 +449,36 @@ fun SpecifierInit.toWire(): ByteArray = Wire.render(toJson())
 
 /**
  * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
- * constructor takes it.
+ * constructor takes it. A `direct` of false names no start.
  */
 @AnonRpcWireApi
 data class WorkerStart(
     /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
     val tor: TorInit? = null,
     /**
-     * Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
-     * through one provider.
+     * Start each worker from its specifier contract, every one reading through one provider. A
+     * native build refuses it with `unsupported`.
      */
     val specifier: SpecifierInit? = null,
-    /**
-     * Start each worker from the bundle bytes passed beside this document, as
-     * `anon_rpc_worker_from_bundle`.
-     */
+    /** Start each worker from bundle bytes. A native build refuses it with `unsupported`. */
     val bundle: WorkerSettings? = null,
+    /**
+     * When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+     * call goes straight from this device.
+     */
+    val direct: Boolean? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun WorkerStart.Companion.fromJson(json: Any?): WorkerStart {
-    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle"))
+    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle", "direct"))
     return WorkerStart(
         tor = Wire.present(o, "tor")?.let { TorInit.fromJson(it) },
         specifier = Wire.present(o, "specifier")?.let { SpecifierInit.fromJson(it) },
         bundle = Wire.present(o, "bundle")?.let { WorkerSettings.fromJson(it) },
+        direct = Wire.present(o, "direct")?.let { Wire.bool(it, "WorkerStart") },
     )
 }
 
@@ -482,6 +487,7 @@ fun WorkerStart.toJson(): JSONObject = JSONObject().also { o ->
     tor?.let { o.put("tor", it.toJson()) }
     specifier?.let { o.put("specifier", it.toJson()) }
     bundle?.let { o.put("bundle", it.toJson()) }
+    direct?.let { o.put("direct", it) }
 }
 
 @AnonRpcWireApi
@@ -880,7 +886,7 @@ fun ProviderResponse.Companion.fromWire(bytes: ByteArray): ProviderResponse = fr
 @AnonRpcWireApi
 fun ProviderResponse.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_http_provider_new`. */
+/** The configuration of an RPC provider that posts JSON-RPC to a URL. */
 @AnonRpcWireApi
 data class HttpProviderInit(
     /** The JSON-RPC endpoint, reached over the plain network. */
@@ -908,10 +914,7 @@ fun HttpProviderInit.Companion.fromWire(bytes: ByteArray): HttpProviderInit = fr
 @AnonRpcWireApi
 fun HttpProviderInit.toWire(): ByteArray = Wire.render(toJson())
 
-/**
- * One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
- * it to a JavaScript provider.
- */
+/** One JSON-RPC request to an RPC provider. */
 @AnonRpcWireApi
 data class RpcCall(
     /** The JSON-RPC method. */

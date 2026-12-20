@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 
 use super::fetch::{Doc, FetchError, Source};
+use super::mdfetch::MdFetch;
 use super::netdir::{NetDir, NetMd, md_of};
 use super::progress::{self, ConnStatus, DirStatus, SKEW_NOTEWORTHY_MS};
 use super::span::Component;
@@ -19,14 +20,15 @@ use crate::path::relay::RelayIds;
 use crate::rng::RetriesExhausted;
 
 pub(crate) const DIR_ATTEMPTS_MAX: u32 = 8;
-pub(crate) const MD_BATCH_MAX: usize = 500;
-pub(crate) const MD_FETCHES_PARALLEL_MAX: usize = 4;
 pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
+const MD_TEXT_MARGIN_DIVISOR: usize = 4;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
 pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
+pub(crate) const CONSENSUS_RACE_MAX: usize = 3;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
+pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
 const MS_PER_S: u64 = 1_000;
 
@@ -60,8 +62,6 @@ pub(crate) struct FetchCerts {
 pub(crate) struct FetchMicrodescs {
     started_ms: u64,
     want: u32,
-    queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>,
-    in_flight: usize,
 }
 pub(crate) struct Ready {
     started_ms: u64,
@@ -169,17 +169,10 @@ impl FetchConsensus {
         (next, elapsed(self.started_ms, now_ms))
     }
 
-    fn accepted(
-        self,
-        want: u32,
-        queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>,
-        now_ms: u64,
-    ) -> (FetchMicrodescs, u64) {
+    fn accepted(self, want: u32, now_ms: u64) -> (FetchMicrodescs, u64) {
         let next = FetchMicrodescs {
             started_ms: now_ms,
             want,
-            queued,
-            in_flight: 0,
         };
         (next, elapsed(self.started_ms, now_ms))
     }
@@ -191,16 +184,11 @@ impl FetchCerts {
         (next, elapsed(self.started_ms, now_ms))
     }
 
-    fn accepted(
-        self,
-        want: u32,
-        queued: Vec<Vec<[u8; MD_DIGEST_LEN]>>,
-        now_ms: u64,
-    ) -> (FetchMicrodescs, u64) {
+    fn accepted(self, want: u32, now_ms: u64) -> (FetchMicrodescs, u64) {
         FetchConsensus {
             started_ms: self.started_ms,
         }
-        .accepted(want, queued, now_ms)
+        .accepted(want, now_ms)
     }
 }
 
@@ -236,13 +224,16 @@ pub(crate) struct Boot {
     pub(crate) net: Option<NetDir>,
     consensus_text: String,
     pending_consensus: Option<String>,
+    pending_net: Option<NetDir>,
     certs_text: String,
     mds_text: String,
-    attempts: u32,
-    tried: Vec<[u8; 20]>,
+    pub(super) md: MdFetch,
+    pub(super) attempts: u32,
+    pub(super) refunds: u32,
+    pub(super) tried: Vec<[u8; 20]>,
     conn: ConnStatus,
     skew: Skew,
-    announced: bool,
+    pub(super) announced: bool,
     usable: bool,
     began_ms: u64,
     preemptive_next_ms: u64,
@@ -256,9 +247,12 @@ impl Boot {
             net: None,
             consensus_text: String::new(),
             pending_consensus: None,
+            pending_net: None,
             certs_text: String::new(),
             mds_text: String::new(),
+            md: MdFetch::new(),
             attempts: 0,
+            refunds: 0,
             tried: Vec::new(),
             conn: ConnStatus::Unknown,
             skew: Skew::None,
@@ -285,6 +279,10 @@ impl Boot {
         }
     }
 
+    pub(super) fn fetching_microdescs(&self) -> bool {
+        matches!(self.phase, Phase::Microdescs(_))
+    }
+
     fn refreshing(&self) -> bool {
         self.usable && !matches!(self.phase, Phase::Ready(_) | Phase::Blocked(_))
     }
@@ -293,12 +291,24 @@ impl Boot {
         &self.consensus_text
     }
 
+    pub(crate) fn take_consensus_text(&mut self) -> String {
+        core::mem::take(&mut self.consensus_text)
+    }
+
     pub(crate) fn certs_text(&self) -> &str {
         &self.certs_text
     }
 
     pub(crate) fn mds_text(&self) -> &str {
         &self.mds_text
+    }
+
+    pub(crate) fn take_mds_text(&mut self) -> String {
+        core::mem::take(&mut self.mds_text)
+    }
+
+    pub(crate) fn reloading(&self) -> bool {
+        self.pending_net.is_some()
     }
 
     fn dir_status(&self) -> DirStatus {
@@ -441,6 +451,7 @@ impl<T: Transport> Client<T> {
             }
         };
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         if !self.boot.announced {
             self.boot.began_ms = now_ms;
@@ -462,21 +473,20 @@ impl<T: Transport> Client<T> {
         self.fail_pending(kind);
     }
 
-    pub(crate) fn boot_loaded(&mut self, key: Key, bytes: &[u8]) {
-        let text = core::str::from_utf8(bytes).ok();
+    pub(crate) fn boot_loaded(&mut self, key: Key, bytes: Vec<u8>) {
         let result = match key {
-            Key::Guards => self.decode_guards(bytes),
-            Key::Cbt => self.decode_cbt(bytes),
+            Key::Guards => self.decode_guards(&bytes),
+            Key::Cbt => self.decode_cbt(&bytes),
             Key::Consensus => {
-                self.boot.pending_consensus = text.map(String::from);
+                self.boot.pending_consensus = String::from_utf8(bytes).ok();
                 Ok(())
             }
             Key::AuthCerts => {
-                self.boot.certs_text = text.map(String::from).unwrap_or_default();
+                self.boot.certs_text = String::from_utf8(bytes).unwrap_or_default();
                 Ok(())
             }
             Key::Microdescs => {
-                self.boot.mds_text = text.map(String::from).unwrap_or_default();
+                self.boot.mds_text = String::from_utf8(bytes).unwrap_or_default();
                 Ok(())
             }
         };
@@ -496,13 +506,17 @@ impl<T: Transport> Client<T> {
         if let Some(text) = self.boot.pending_consensus.take()
             && let Verdict::Accepted(net) = self.judge_consensus(&text)
         {
-            self.boot.consensus_text = text;
+            if sim_canary!("client-keeps-loaded-consensus-text") {
+                self.boot.consensus_text = text;
+            } else {
+                drop(text);
+            }
             return self.install(net);
         }
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn pick_source(&mut self) -> Result<Option<Source>, Kind> {
+    pub(super) fn pick_source(&mut self, avoid: &[RelayIds]) -> Result<Option<Source>, Kind> {
         if !sim_canary!("client-dir-uses-fallback") {
             match self.guard_source() {
                 Ok(source) => return Ok(Some(source)),
@@ -513,7 +527,7 @@ impl<T: Transport> Client<T> {
                 }
             }
         }
-        self.fallback_source().map_err(RetriesExhausted::kind)
+        self.fallback_source(avoid).map_err(RetriesExhausted::kind)
     }
 
     fn guard_source(&mut self) -> Result<Source, PickError> {
@@ -542,14 +556,21 @@ impl<T: Transport> Client<T> {
         })
     }
 
-    fn fallback_source(&mut self) -> Result<Option<Source>, RetriesExhausted> {
+    fn fallback_source(&mut self, avoid: &[RelayIds]) -> Result<Option<Source>, RetriesExhausted> {
         let tried = &self.boot.tried;
-        let candidates: Vec<&super::Fallback> = self
+        let avoided =
+            |fallback: &&super::Fallback| avoid.iter().any(|ids| ids.rsa == fallback.rsa_id);
+        let untried = |fallback: &&super::Fallback| !tried.contains(&fallback.rsa_id);
+        let mut candidates: Vec<&super::Fallback> = self
             .config
             .fallbacks
             .iter()
-            .filter(|fallback| !tried.contains(&fallback.rsa_id))
+            .filter(untried)
+            .filter(|fallback| !avoided(fallback))
             .collect();
+        if candidates.is_empty() {
+            candidates = self.config.fallbacks.iter().filter(untried).collect();
+        }
         let Some(count) = u64::try_from(candidates.len())
             .ok()
             .filter(|count| *count > 0)
@@ -578,10 +599,23 @@ impl<T: Transport> Client<T> {
             return self.boot_block(Kind::TorDirectoryError, "no directory cache answered");
         }
         self.boot.attempts += 1;
-        let started = match self.pick_source() {
-            Ok(Some(source)) => self.start_fetch(doc, source),
+        let race = doc == Doc::Consensus;
+        let picked = if self.boot.announced {
+            self.pick_source(&[])
+        } else {
+            self.md_source(&[], false)
+        };
+        let started = match picked {
+            Ok(Some(source)) => self.start_fetch(doc, source).map(|()| source),
             Ok(None) => Err(Kind::TorDirectoryError),
             Err(kind) => Err(kind),
+        };
+        let started = match started {
+            Ok(source) if race => {
+                self.race_consensus(source);
+                Ok(())
+            }
+            other => other.map(drop),
         };
         match started {
             Ok(()) => {}
@@ -589,6 +623,31 @@ impl<T: Transport> Client<T> {
                 self.end_refresh("no directory cache can be reached");
             }
             Err(kind) => self.boot_block(kind, "no directory cache can be reached"),
+        }
+    }
+
+    fn race_consensus(&mut self, first: Source) {
+        let fallback = |source: &Source| {
+            self.config
+                .fallbacks
+                .iter()
+                .any(|fallback| fallback.rsa_id == source.ids.rsa)
+        };
+        if !fallback(&first) || sim_canary!("client-consensus-from-one-fallback") {
+            return;
+        }
+        let mut racing = alloc::vec![first.ids];
+        for _ in 1..CONSENSUS_RACE_MAX {
+            let Ok(Some(source)) = self.fallback_source(&racing) else {
+                return;
+            };
+            if racing.contains(&source.ids) {
+                return;
+            }
+            racing.push(source.ids);
+            if self.start_fetch(Doc::Consensus, source).is_err() {
+                return;
+            }
         }
     }
 
@@ -615,12 +674,13 @@ impl<T: Transport> Client<T> {
         match doc {
             Doc::Consensus => self.on_consensus(text, source),
             Doc::Certs(_) => self.on_certs(&text, source),
+            Doc::CurrentCerts(_) => self.on_prefetched_certs(&text, source),
             Doc::Microdescs(digests) => self.on_microdescs(&text, &digests, source),
             Doc::OnionDescriptor(..) => {}
         }
     }
 
-    fn note_dir_cache(&mut self, source: &Source, ok: bool) {
+    pub(super) fn note_dir_cache(&mut self, source: &Source, ok: bool) {
         let now = self.now;
         self.guards
             .note_dir_cache_result(&mut self.rng, &source.ids, ok, now);
@@ -629,14 +689,24 @@ impl<T: Transport> Client<T> {
 
     fn fetch_retry(&mut self, doc: Doc, source: Source, kind: Kind) {
         self.span(Component::Boot, "retry", kind.name());
+        let unreached_guard = kind == Kind::TorAccessFailed
+            && (source.guard.is_some() || !sim_canary!("client-unreached-fallback-spends-attempt"));
+        let refund = unreached_guard && !sim_canary!("client-unreached-guard-spends-attempt");
+        if refund && self.boot.refunds < DIR_REFUNDS_MAX {
+            self.boot.refunds += 1;
+            self.boot.attempts = self.boot.attempts.saturating_sub(1);
+        }
         self.note_dir_cache(&source, false);
         if self.boot.tried.len() < TRIED_SOURCES_MAX {
             self.boot.tried.push(source.ids.rsa);
         }
-        if let Doc::Microdescs(_) = &doc
-            && let Phase::Microdescs(mds) = &mut self.boot.phase
-        {
-            mds.in_flight = mds.in_flight.saturating_sub(1);
+        match &doc {
+            Doc::Microdescs(digests) => return self.md_failed(digests, &source),
+            Doc::CurrentCerts(_) => return,
+            _ => {}
+        }
+        if self.fetches.has_doc(&doc) {
+            return;
         }
         self.fetch_doc(doc);
     }
@@ -689,7 +759,21 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn on_certs(&mut self, text: &str, source: Source) {
+    pub(super) fn certs_unknown(&self) -> Vec<[u8; 20]> {
+        let known = verified_certs(
+            &self.boot.certs_text,
+            &self.config.authorities,
+            self.now.wall_s,
+        );
+        self.config
+            .authorities
+            .iter()
+            .filter(|identity| !known.iter().any(|cert| cert.identity() == **identity))
+            .copied()
+            .collect()
+    }
+
+    fn add_certs(&mut self, text: &str) {
         let authorities = self.config.authorities.clone();
         let now_s = self.now.wall_s;
         let known: Vec<([u8; 20], [u8; 20])> =
@@ -708,14 +792,36 @@ impl<T: Transport> Client<T> {
         }
         self.boot.certs_text.push_str(&added);
         self.store_key(Key::AuthCerts);
+    }
+
+    fn on_prefetched_certs(&mut self, text: &str, source: Source) {
+        self.add_certs(text);
+        if let Some(consensus) = self.boot.pending_consensus.take() {
+            self.settle_certs(consensus, source, true);
+        }
+    }
+
+    fn on_certs(&mut self, text: &str, source: Source) {
+        self.add_certs(text);
         let Some(consensus) = self.boot.pending_consensus.take() else {
             return self.refetch_consensus();
         };
+        self.settle_certs(consensus, source, false);
+    }
+
+    fn settle_certs(&mut self, consensus: String, source: Source, prefetched: bool) {
         match self.judge_consensus(&consensus) {
             Verdict::Accepted(net) => {
                 self.boot.consensus_text = consensus;
                 self.store_key(Key::Consensus);
+                self.cancel_cert_fetches();
                 self.install(net);
+            }
+            Verdict::NeedCerts(missing) if prefetched => {
+                self.boot.pending_consensus = Some(consensus);
+                if !self.fetches.has_certs() {
+                    self.fetch_doc(Doc::Certs(missing));
+                }
             }
             Verdict::NeedCerts(missing) => {
                 self.boot.pending_consensus = Some(consensus);
@@ -742,62 +848,76 @@ impl<T: Transport> Client<T> {
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn install(&mut self, mut net: NetDir) {
+    fn install(&mut self, net: NetDir) {
+        let reload = self.boot.mds_text.is_empty() && self.store_loaded();
+        if reload && !sim_canary!("client-skips-stored-microdescs") {
+            self.boot.pending_net = Some(net);
+            return self.load_key(Key::Microdescs);
+        }
+        self.install_loaded(net);
+    }
+
+    pub(crate) fn install_reloaded(&mut self) {
+        if let Some(net) = self.boot.pending_net.take() {
+            self.install_loaded(net);
+        }
+    }
+
+    fn install_loaded(&mut self, mut net: NetDir) {
         let mut found = parse_mds(&self.boot.mds_text, None);
         if sim_canary!("client-skip-md-digest") {
             found = take_strays(found, &net.missing_digests());
         }
         net.add_microdescs(&found);
-        let missing = net.missing_digests();
+        let missing = net.missing_by_bandwidth();
         let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
-        let queued: Vec<Vec<[u8; MD_DIGEST_LEN]>> =
-            missing.chunks(MD_BATCH_MAX).map(<[_]>::to_vec).collect();
+        let enough =
+            net.has_enough_paths() && !sim_canary!("client-waits-for-every-microdescriptor");
         self.boot.net = Some(net);
+        if self.boot.is_usable() && !sim_canary!("client-refresh-keeps-dropped-guards") {
+            self.refresh_guards();
+        }
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         let now_ms = self.now.mono_ms;
         let phase = self.take_phase();
         let left = phase.name();
         let (mds, elapsed_ms) = match phase {
-            Phase::Consensus(consensus) => consensus.accepted(want, queued, now_ms),
-            Phase::Certs(certs) => certs.accepted(want, queued, now_ms),
+            Phase::Consensus(consensus) => consensus.accepted(want, now_ms),
+            Phase::Certs(certs) => certs.accepted(want, now_ms),
             other => {
                 self.boot.phase = other;
                 return;
             }
         };
-        let done = mds.queued.is_empty();
         self.enter(left, elapsed_ms, Phase::Microdescs(mds));
-        if done {
-            return self.boot_ready();
+        if missing.is_empty() || enough {
+            self.boot_ready();
         }
-        self.fetch_microdescs();
+        self.md_begin(&missing);
     }
 
-    fn fetch_microdescs(&mut self) {
-        for _ in 0..MD_FETCHES_PARALLEL_MAX {
-            let Phase::Microdescs(mds) = &mut self.boot.phase else {
-                return;
-            };
-            if mds.in_flight >= MD_FETCHES_PARALLEL_MAX {
-                return;
-            }
-            let Some(batch) = mds.queued.pop() else {
-                return;
-            };
-            mds.in_flight += 1;
-            self.fetch_doc(Doc::Microdescs(batch));
+    fn reserve_mds_text(&mut self, added_len: usize, added_count: usize) {
+        let needed = self.boot.mds_text.len() + added_len;
+        if needed <= self.boot.mds_text.capacity() {
+            return;
         }
+        let per_md = added_len / added_count.max(1);
+        let projected = self.boot.md.digests_left().saturating_mul(per_md);
+        let margin = projected / MD_TEXT_MARGIN_DIVISOR;
+        let target = needed.saturating_add(projected).saturating_add(margin);
+        let target = needed.max(target.min(TEXT_LEN_MAX));
+        self.boot
+            .mds_text
+            .reserve_exact(target - self.boot.mds_text.len());
+        assert!(self.boot.mds_text.capacity() >= needed);
     }
 
     fn on_microdescs(&mut self, text: &str, digests: &[[u8; MD_DIGEST_LEN]], source: Source) {
         let found = parse_mds(text, Some(digests));
         if found.is_empty() {
-            return self.fetch_retry(
-                Doc::Microdescs(digests.to_vec()),
-                source,
-                Kind::TorDirectoryError,
-            );
+            return self.md_unanswered(digests, &source);
         }
         let mut added = String::new();
         for document in dir::microdescs(text) {
@@ -809,34 +929,22 @@ impl<T: Transport> Client<T> {
         if self.boot.mds_text.len() + added.len() > TEXT_LEN_MAX {
             self.boot.mds_text.clear();
         }
+        self.reserve_mds_text(added.len(), found.len());
         self.boot.mds_text.push_str(&added);
         if let Some(net) = self.boot.net.as_mut() {
             net.add_microdescs(&found);
         }
-        let Phase::Microdescs(mds) = &mut self.boot.phase else {
-            return;
-        };
         self.boot.attempts = 0;
-        mds.in_flight = mds.in_flight.saturating_sub(1);
         let unanswered: Vec<[u8; MD_DIGEST_LEN]> = digests
             .iter()
             .filter(|digest| !found.contains_key(*digest))
             .copied()
             .collect();
-        if !unanswered.is_empty() {
-            mds.queued.push(unanswered);
-        }
-        let done = mds.in_flight == 0 && mds.queued.is_empty();
         self.progress();
-        if done {
-            self.store_key(Key::Microdescs);
-            self.boot_ready();
-        } else {
-            self.fetch_microdescs();
-        }
+        self.md_answered(digests, unanswered);
     }
 
-    fn boot_ready(&mut self) {
+    pub(super) fn boot_ready(&mut self) {
         let phase = self.take_phase();
         let Phase::Microdescs(mds) = phase else {
             self.boot.phase = phase;
@@ -845,6 +953,19 @@ impl<T: Transport> Client<T> {
         let refresh_at = self.pick_refresh_at();
         let (ready, elapsed_ms) = mds.ready(self.now.mono_ms, refresh_at);
         self.boot.usable = true;
+        self.refresh_guards();
+        self.enter("microdescs", elapsed_ms, Phase::Ready(ready));
+        if !self.boot.announced {
+            self.boot.announced = true;
+            let boot_ms = self.now.mono_ms.saturating_sub(self.boot.began_ms);
+            self.span_elapsed(Component::Boot, "bootstrap", boot_ms, "");
+            self.emit(Output::Bootstrapped);
+        }
+        self.keep_preemptive();
+        self.serve_pending();
+    }
+
+    pub(super) fn refresh_guards(&mut self) {
         let now = self.now;
         if let Some(net) = self.boot.net.as_ref() {
             let guards = &mut self.guards;
@@ -855,15 +976,6 @@ impl<T: Transport> Client<T> {
             }
         }
         self.store_guards();
-        self.enter("microdescs", elapsed_ms, Phase::Ready(ready));
-        if !self.boot.announced {
-            self.boot.announced = true;
-            let boot_ms = self.now.mono_ms.saturating_sub(self.boot.began_ms);
-            self.span_elapsed(Component::Boot, "bootstrap", boot_ms, "");
-            self.emit(Output::Bootstrapped);
-        }
-        self.keep_preemptive();
-        self.serve_pending();
     }
 
     pub(crate) fn keep_preemptive(&mut self) {
@@ -887,6 +999,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn boot_tick(&mut self) {
+        self.md_hedge();
         if !self.boot.is_usable() {
             return;
         }
@@ -924,6 +1037,7 @@ impl<T: Transport> Client<T> {
         };
         let (consensus, elapsed_ms) = ready.refresh(self.now.mono_ms);
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         self.enter("ready", elapsed_ms, Phase::Consensus(consensus));
         self.fetch_doc(Doc::Consensus);
@@ -999,12 +1113,20 @@ pub(super) fn parse_mds(
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
     let mut found = BTreeMap::new();
     let mut strays = Vec::new();
+    let sorted = wanted.map(|wanted| {
+        let mut sorted = wanted.to_vec();
+        crate::order::sort_by_prefix(&mut sorted, crate::order::digest_prefix, |digest| *digest);
+        sorted
+    });
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {
         let Ok(md) = document.parsed else {
             continue;
         };
         let digest = dir::microdesc_digest(document.text);
-        if wanted.is_some_and(|wanted| !wanted.contains(&digest)) {
+        if sorted
+            .as_ref()
+            .is_some_and(|sorted| sorted.binary_search(&digest).is_err())
+        {
             if sim_canary!("client-skip-md-digest") {
                 strays.push(md_of(&md));
             }

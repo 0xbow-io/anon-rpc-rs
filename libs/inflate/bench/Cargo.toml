@@ -1,7 +1,7 @@
 [package]
 name = "inflate-decoder-bench"
 version = "0.0.0"
-description = "Times inflate-decoder and zlib-rs on a Tor consensus compressed with zlib, and counts their peak heap."
+description = "Times inflate-decoder and zlib-rs on a Tor consensus compressed with zlib, and counts their peak heap, and times the checksums against zlib-rs, crc32fast and adler2."
 edition = "2024"
 license = "MIT"
 publish = false
@@ -10,10 +10,18 @@ publish = false
 name = "consensus"
 path = "src/main.rs"
 
+[[bin]]
+name = "checksums"
+path = "src/bin/checksums.rs"
+
 [dependencies]
-inflate-decoder = { path = ".." }
+inflate-decoder = { path = "..", features = ["checksums"] }
 # The decoder Arti's directory client uses, with the backend the fuzz target compares against.
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+# The checksums of zlib-rs, of crc32fast and of adler2, which miniz_oxide uses.
+zlib-rs = { version = "=0.6.9", default-features = false, features = ["std"] }
+crc32fast = { version = "=1.5.6", default-features = false, features = ["std"] }
+adler2 = { version = "=2.0.1", default-features = false, features = ["std"] }
 
 [workspace]
 
@@ -27,6 +35,7 @@ rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "deny"
 unused_lifetimes = "deny"
 unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

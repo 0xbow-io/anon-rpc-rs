@@ -178,6 +178,27 @@ The fast loop reads literals through a pair table of 4,096 entries, indexed by t
 
 The portable CRC-32 folds seven lanes of 1,024 bytes at a time, then three lanes of 512 bytes, then words and bytes. The lanes run independently, so a CPU or a WebAssembly engine overlaps their table lookups.
 
+The `checksums` binary of `bench/` times the checksums on their own against zlib-rs 0.6.9, `crc32fast` 1.5.6, which flate2 computes gzip's CRC-32 with, and `adler2` 2.0.1, the Adler-32 of `miniz_oxide`. Each round times every implementation once on each length, and the bench reports the best and the median of 21 rounds:
+
+```sh
+cargo run --release --manifest-path libs/inflate/bench/Cargo.toml --bin checksums
+```
+
+On the same machine on 2026-12-20, natively on arm64 at a load average near 7, the best times in nanoseconds were:
+
+| Checksum | Bytes | `inflate-decoder` | zlib-rs | `crc32fast` or `adler2` |
+| --- | ---: | ---: | ---: | ---: |
+| CRC-32 | 64 | 7.5 | 7.0 | 10.3 |
+| CRC-32 | 509 | 50.0 | 46.5 | 23.1 |
+| CRC-32 | 16,384 | 596.3 | 1,452.3 | 158.3 |
+| CRC-32 | 1,048,576 | 34,794.2 | 31,583.3 | 9,944.0 |
+| Adler-32 | 64 | 6.7 | 22.5 | 12.2 |
+| Adler-32 | 509 | 11.8 | 32.0 | 64.4 |
+| Adler-32 | 16,384 | 343.6 | 396.5 | 1,828.3 |
+| Adler-32 | 1,048,576 | 21,946.6 | 24,894.5 | 124,641.9 |
+
+Adler-32, which a zlib stream ends with, is the fastest of the three at every length. CRC-32, which a gzip stream ends with, runs at about 28 GiB/s on the CRC32 instructions in three lanes, against about 97 GiB/s for `crc32fast`, which folds 16-byte lanes with carry-less multiplies (PMULL) from 64 bytes on. The CRC-32 kernel is the relayer's. A PMULL folding kernel, with its Kani harness and a run of the `checksums` fuzz target, is the next step for gzip.
+
 ## Safety
 
 The crate denies `unsafe` code, `unsafe_op_in_unsafe_fn`, `clippy::missing_safety_doc`, `clippy::multiple_unsafe_ops_per_block` and `clippy::undocumented_unsafe_blocks`. One module, `arch::aarch64`, allows `unsafe` behind a safe API. It holds the relayer's NEON Adler-32 kernel and its CRC-32 kernel on the Armv8 CRC32 instructions, and builds only for little-endian aarch64 with NEON. The module has three `unsafe` blocks, each one operation with a `// SAFETY:` comment, and no `unsafe fn`:

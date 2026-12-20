@@ -26,7 +26,10 @@ const CRATES: [&str; 9] = [
 ];
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
 static TRACED: Mutex<BTreeMap<usize, (usize, String)>> = Mutex::new(BTreeMap::new());
+static AT_PEAK: Mutex<(usize, Vec<(usize, String)>)> = Mutex::new((0, Vec::new()));
+const PEAK_STEP: usize = 256 * 1024;
 
 thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
@@ -71,6 +74,12 @@ fn traced_in(address: usize, size: usize) {
         let site = site();
         if let Ok(mut traced) = TRACED.lock() {
             traced.insert(address, (size, site));
+            let live = LIVE.load(Ordering::Relaxed);
+            if let Ok(mut at_peak) = AT_PEAK.lock()
+                && live > at_peak.0 + PEAK_STEP
+            {
+                *at_peak = (live, traced.values().cloned().collect());
+            }
         }
     });
 }
@@ -91,7 +100,8 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's layout passes through to the system allocator unchanged.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
-            LIVE.fetch_add(layout.size(), Ordering::Relaxed);
+            let live = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            PEAK.fetch_max(live, Ordering::Relaxed);
             traced_in(pointer.addr(), layout.size());
         }
         pointer
@@ -101,7 +111,8 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's layout passes through to the system allocator unchanged.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
-            LIVE.fetch_add(layout.size(), Ordering::Relaxed);
+            let live = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            PEAK.fetch_max(live, Ordering::Relaxed);
             traced_in(pointer.addr(), layout.size());
         }
         pointer
@@ -121,7 +132,8 @@ unsafe impl GlobalAlloc for Counting {
         if !moved.is_null() {
             traced_out(old_address, layout.size());
             LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
-            LIVE.fetch_add(new_size, Ordering::Relaxed);
+            let live = LIVE.fetch_add(new_size, Ordering::Relaxed) + new_size;
+            PEAK.fetch_max(live, Ordering::Relaxed);
             traced_in(moved.addr(), new_size);
         }
         moved
@@ -141,11 +153,24 @@ pub(crate) fn report(phase: &str) {
             entry.1 += 1;
         }
         let traced_bytes: usize = by_site.values().map(|(bytes, _)| bytes).sum();
-        eprintln!("heap {phase} live_bytes={live} traced_bytes={traced_bytes}");
+        let peak = PEAK.load(Ordering::Relaxed);
+        eprintln!("heap {phase} live_bytes={live} peak_bytes={peak} traced_bytes={traced_bytes}");
         let mut sites: Vec<_> = by_site.into_iter().collect();
         sites.sort_by_key(|(_, (bytes, _))| std::cmp::Reverse(*bytes));
         for (site, (bytes, count)) in sites.into_iter().take(SITES_SHOWN) {
             eprintln!("heap {phase} site bytes={bytes} count={count} {site}");
+        }
+        if let Ok(at_peak) = AT_PEAK.lock() {
+            let mut by_site: BTreeMap<&str, usize> = BTreeMap::new();
+            for (size, site) in &at_peak.1 {
+                *by_site.entry(site.as_str()).or_default() += size;
+            }
+            for (site, bytes) in by_site {
+                eprintln!(
+                    "heap {phase} at-peak live={} bytes={bytes} {site}",
+                    at_peak.0
+                );
+            }
         }
     });
 }

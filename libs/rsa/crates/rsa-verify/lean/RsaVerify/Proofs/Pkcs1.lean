@@ -1,6 +1,7 @@
 /-
 `src/pkcs1.rs` against RFC 8017 section 9.2: `emsa_pkcs1v15_matches` returns the encoding's error,
-or whether `em` equals `EMSA-PKCS1-v1_5-ENCODE(M, emLen)`.
+or whether `em` equals `EMSA-PKCS1-v1_5-ENCODE(M, emLen)`, and `emsa_pkcs1v15_unprefixed_matches`
+the same for the encoding with the data in place of the DigestInfo.
 -/
 import RsaVerify.Proofs.Mgf1
 
@@ -278,5 +279,139 @@ theorem emsa_pkcs1v15_matches_spec (law : Lawful inst hashes hashOf) (id : hash_
     simp only [this, hsplit, h1, false_and, decide_false, WP.spec_ok, Bool.false_eq_true, ite_false]
 
 end
+
+/-- The unprefixed encoding's padding loop, the same as `padding_loop_spec`'s. -/
+theorem unprefixed_loop_spec (em : Slice Std.U8) (ps_len : Std.Usize)
+    (hl : 2 + ps_len.val ≤ em.length) :
+    pkcs1.emsa_pkcs1v15_unprefixed_matches_loop em ps_len true 0#usize ⦃ r =>
+      r = true ↔ ∀ i < ps_len.val, em.val[2 + i]! = 255#u8 ⦄ := by
+  have hl' : 2 + ps_len.val ≤ em.val.length := hl
+  unfold pkcs1.emsa_pkcs1v15_unprefixed_matches_loop
+  apply loop.spec_decr_nat (fun (x : Bool × Std.Usize) => ps_len.val - x.2.val)
+    (fun x => x.2.val ≤ ps_len.val ∧ (x.1 = true ↔ ∀ i < x.2.val, em.val[2 + i]! = 255#u8))
+  · rintro ⟨b, i⟩ ⟨hi, hb⟩
+    simp only at hi hb ⊢
+    unfold pkcs1.emsa_pkcs1v15_unprefixed_matches_loop.body
+    split
+    · rename_i hlt
+      have hlt' : i.val < ps_len.val := by scalar_tac
+      step as ⟨i1, hi1⟩
+      step as ⟨x, hx⟩
+      step as ⟨i3, hi3⟩
+      have hx' : x = em.val[2 + i.val]! := by
+        rw [hx, getElem!_pos em.val _ (by omega)]; simp [hi1]
+      refine ⟨by omega, ?_, by omega⟩
+      simp only [Bool.and_eq_true, hb, decide_eq_true_eq, hi3, hx']
+      constructor
+      · rintro ⟨h1, h2⟩ j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | h
+        · exact h1 j h
+        · rw [h]; exact h2
+      · intro h
+        exact ⟨fun j hj => h j (by omega), h _ (by omega)⟩
+    · rename_i hge
+      have hge' : i.val = ps_len.val := by scalar_tac
+      rw [WP.spec_ok, ← hge']
+      exact hb
+  · exact ⟨by simp, by simp⟩
+
+/-- What `emsa_pkcs1v15_unprefixed_matches` returns against the specification's encoding. -/
+def UnprefixedPost (data em : Slice Std.U8) (r : core.result.Result Bool pkcs1.EncodeError) :
+    Prop :=
+  match Rsa.Spec.emsaPkcs1v15EncodeUnprefixed (oct data.val) em.length with
+  | .error .messageTooLong => r = .Err .MessageTooLong
+  | .error .emLenTooShort => r = .Err .EmLenTooShort
+  | .ok EM' => r = .Ok (decide (oct em.val = EM'))
+
+/-- The specification's unprefixed encoding as one conditional. -/
+theorem encode_unprefixed_eq (D : ByteArray) (emLen : Nat) :
+    Rsa.Spec.emsaPkcs1v15EncodeUnprefixed D emLen =
+      if emLen < D.size + 11 then .error .emLenTooShort
+      else .ok (⟨#[0x00, 0x01]⟩ ++ Sha2.Spec.repeatByte 0xff (emLen - D.size - 3) ++
+        ⟨#[0x00]⟩ ++ D) := by
+  unfold Rsa.Spec.emsaPkcs1v15EncodeUnprefixed
+  by_cases h : emLen < D.size + 11
+  · simp only [h, ite_true]; rfl
+  · simp only [h, ite_false]; rfl
+
+/-- The data is any slice Rust can build: its length is at most `isize::MAX`, so the bound on
+`emLen` doesn't overflow. -/
+theorem emsa_pkcs1v15_unprefixed_matches_spec (data em : Slice Std.U8)
+    (hdata : data.length + 11 ≤ Usize.max) :
+    pkcs1.emsa_pkcs1v15_unprefixed_matches data em ⦃ r => UnprefixedPost data em r ⦄ := by
+  unfold pkcs1.emsa_pkcs1v15_unprefixed_matches UnprefixedPost
+  rw [encode_unprefixed_eq, size_oct]
+  unfold pkcs1.MIN_OVERHEAD
+  have hdl : data.length = data.val.length := rfl
+  step as ⟨i1, hi1⟩
+  split
+  · rename_i hlt
+    have : em.length < data.val.length + 11 := by scalar_tac
+    simp [this, WP.spec_ok]
+  rename_i hge
+  have hge' : ¬ em.length < data.val.length + 11 := by scalar_tac
+  have hel : em.length = em.val.length := rfl
+  simp only [hge', ite_false]
+  step as ⟨i3, hi3⟩
+  step as ⟨ps_len, hps⟩
+  have hps' : ps_len.val = em.val.length - data.val.length - 3 := by
+    rw [hps, hi3]; simp
+  step as ⟨x0, hx0⟩
+  have get : ∀ (i : Std.Usize) (x : Std.U8) (hi : i.val < em.val.length),
+      x = em.val[i.val] → x = em.val[i.val]! := by
+    intro i x hi hx
+    rw [hx, getElem!_pos em.val _ hi]
+  apply WP.spec_bind (Pₘ := fun (r : Bool) =>
+    (r = true ↔ em.val[0]! = 0#u8 ∧ em.val[1]! = 1#u8 ∧ em.val[2 + ps_len.val]! = 0#u8))
+  · have hx0' : x0 = em.val[0]! := get 0#usize x0 (by simp; omega) (by simpa using hx0)
+    split
+    · rename_i h0
+      rw [hx0'] at h0
+      step as ⟨x1, hx1⟩
+      have hx1' : x1 = em.val[1]! := get 1#usize x1 (by simp; omega) (by simpa using hx1)
+      split
+      · rename_i h1
+        rw [hx1'] at h1
+        step as ⟨i6, hi6⟩
+        step as ⟨x2, hx2⟩
+        have hx2' : x2 = em.val[2 + ps_len.val]! := by
+          rw [get i6 x2 (by omega) hx2, hi6]
+        simp [h0, h1, hx2']
+      · rename_i h1
+        rw [hx1'] at h1
+        rw [WP.spec_ok]
+        exact ⟨fun h => absurd h (by simp), fun h => absurd h.2.1 h1⟩
+    · rename_i h0
+      rw [hx0'] at h0
+      rw [WP.spec_ok]
+      exact ⟨fun h => absurd h (by simp), fun h => absurd h.1 h0⟩
+  intro head hhead
+  step with unprefixed_loop_spec em ps_len (by omega) as ⟨padding, hpad⟩
+  have hEM : (⟨#[0x00, 0x01]⟩ ++ Sha2.Spec.repeatByte 0xff (em.length - data.val.length - 3) ++
+      ⟨#[0x00]⟩ ++ oct data.val : ByteArray) =
+        oct ([0#u8, 1#u8] ++ List.replicate ps_len.val 255#u8 ++ [0#u8] ++ data.val) := by
+    have e1 : (⟨#[0x00, 0x01]⟩ : ByteArray) = oct [0#u8, 1#u8] := by decide
+    have e2 : (⟨#[0x00]⟩ : ByteArray) = oct [0#u8] := by decide
+    have e3 : Sha2.Spec.repeatByte 0xff (em.length - data.val.length - 3) =
+        oct (List.replicate ps_len.val 255#u8) := by
+      rw [hel, ← hps']
+      apply ByteArray.ext
+      simp only [Sha2.Spec.repeatByte, oct_data, List.map_replicate, List.toArray_replicate]
+      rfl
+    rw [e1, e2, e3, oct_append, oct_append, oct_append]
+  have hgoal : em.val = [0#u8, 1#u8] ++ List.replicate ps_len.val 255#u8 ++ [0#u8] ++ data.val ↔
+      head = true ∧ padding = true ∧ em.val.drop (3 + ps_len.val) = data.val := by
+    rw [layout_iff em.val data.val ps_len.val (by omega), hhead, hpad]
+  simp only [hEM, oct_eq_iff, hgoal]
+  cases head
+  · simp [WP.spec_ok]
+  cases padding
+  · simp [WP.spec_ok]
+  simp only [ite_true, true_and]
+  step as ⟨i5, hi5⟩
+  step as ⟨s, hs, hsl⟩
+  step with slice_eq_spec s data as ⟨b, hb⟩
+  have hs' : s.val = em.val.drop (3 + ps_len.val) := by rw [hs]; simp [hi5]
+  rw [hb, hs']
 
 end RsaVerify

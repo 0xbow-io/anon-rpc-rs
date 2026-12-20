@@ -1,13 +1,11 @@
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::sync::Arc;
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 
 use super::executor::Executor;
 use super::readiness::Waiter;
 use super::shared::Pending;
-use super::{Shared, TimerKey};
-use crate::bounds::TIMERS_MAX;
+use super::{Loose, Shared};
+use crate::bounds::{HELPER_WAITERS_MAX, TASKS_MAX};
 
 const WAIT_FOREVER: i32 = -1;
 pub(crate) const BUSY_TURNS_MAX: u32 = 16;
@@ -16,25 +14,33 @@ pub(super) struct Reactor {
     shared: Arc<Shared>,
     waiter: Waiter,
     executor: Executor,
-    timers: BinaryHeap<Reverse<(u64, TimerKey)>>,
+    loose: Option<Loose>,
     due: Vec<Waker>,
     busy_turns: u32,
 }
 
 impl Reactor {
-    pub(super) fn new(shared: Arc<Shared>, waiter: Waiter) -> Self {
+    pub(super) fn new(shared: Arc<Shared>, waiter: Waiter, loose: Loose) -> Self {
         let executor = Executor::new(Arc::clone(&shared.signal));
         Self {
             shared,
             waiter,
             executor,
-            timers: BinaryHeap::new(),
+            loose: Some(loose),
             due: Vec::new(),
             busy_turns: 0,
         }
     }
 
     pub(super) fn run(mut self) {
+        let entered = self.waiter.enter();
+        assert!(entered, "the loop thread runs one loop");
+        self.turns();
+        self.release_loose();
+        self.waiter.leave();
+    }
+
+    fn turns(&mut self) {
         // Bound: ends on shutdown or once no handle, stream, timer or task is left; a busy loop polls every BUSY_TURNS_MAX turns.
         loop {
             if self.shared.closed.is_set() {
@@ -56,7 +62,9 @@ impl Reactor {
                     self.busy_turns = 0;
                 }
             } else {
-                self.shared.timers.drop_released(&mut self.timers);
+                if let Some(loose) = self.loose.as_mut() {
+                    loose.armed.drop_released(&self.shared.timers);
+                }
                 let timeout_ms = self.timeout_ms();
                 self.waiter.wait(&self.shared.signal, timeout_ms);
                 self.busy_turns = 0;
@@ -74,8 +82,12 @@ impl Reactor {
     fn gather(&mut self) -> bool {
         let pending = self.shared.pending.take();
         let mut more = false;
-        if pending & Pending::TIMERS != 0 {
-            self.shared.timers.move_armed(&mut self.timers);
+        if pending & Pending::TIMERS != 0 && self.receive_arms() {
+            self.shared.pending.mark(Pending::TIMERS);
+            more = true;
+        }
+        if pending & Pending::HELPERS != 0 {
+            self.wake_helper_waiters();
         }
         if pending & Pending::MAILBOX != 0 && self.waiter.receive() {
             self.shared.pending.mark(Pending::MAILBOX);
@@ -88,17 +100,47 @@ impl Reactor {
         more || self.executor.has_ready()
     }
 
+    fn receive_arms(&mut self) -> bool {
+        let Some(loose) = self.loose.as_mut() else {
+            return false;
+        };
+        loose.armed.receive(&self.shared.timers)
+    }
+
+    fn wake_helper_waiters(&mut self) {
+        let Some(loose) = self.loose.as_mut() else {
+            return;
+        };
+        let mut quiet = Context::from_waker(Waker::noop());
+        // Bound: one waker a turn, at most HELPER_WAITERS_MAX, the queue's capacity.
+        for _ in 0..HELPER_WAITERS_MAX {
+            let Poll::Ready(Some(waker)) = loose.helper_waiters.poll_recv(&mut quiet) else {
+                break;
+            };
+            self.due.push(waker);
+        }
+        for waker in self.due.drain(..) {
+            waker.wake();
+        }
+    }
+
     fn adopt(&mut self) {
-        let executor = &mut self.executor;
-        self.shared.spawns.with(|spawns| {
-            for spawned in spawns.queue.drain(..) {
-                executor.adopt(spawned);
-            }
-        });
+        let Some(loose) = self.loose.as_mut() else {
+            return;
+        };
+        let mut quiet = Context::from_waker(Waker::noop());
+        // Bound: one task a turn, at most TASKS_MAX, since each queued task holds a permit.
+        for _ in 0..TASKS_MAX {
+            let Poll::Ready(Some(spawned)) = loose.spawns.poll_recv(&mut quiet) else {
+                break;
+            };
+            self.executor.adopt(spawned);
+        }
     }
 
     fn timeout_ms(&self) -> i32 {
-        let Some(Reverse((deadline_ms, _))) = self.timers.peek() else {
+        let first_ms = self.loose.as_ref().and_then(|loose| loose.armed.first_ms());
+        let Some(deadline_ms) = first_ms else {
             return WAIT_FOREVER;
         };
         let wait_ms = deadline_ms.saturating_sub(self.shared.clock.tick_ms());
@@ -106,22 +148,29 @@ impl Reactor {
     }
 
     fn fire_timers(&mut self) {
-        let Some(Reverse((first_ms, _))) = self.timers.peek() else {
+        let Some(loose) = self.loose.as_mut() else {
+            return;
+        };
+        let Some(first_ms) = loose.armed.first_ms() else {
             return;
         };
         let now_ms = self.shared.clock.tick_ms();
-        if *first_ms > now_ms {
+        if first_ms > now_ms {
             return;
         }
-        let timers = &mut self.timers;
-        let due = (0..TIMERS_MAX).map_while(|_| {
-            let Reverse((deadline_ms, _)) = timers.peek()?;
-            if *deadline_ms > now_ms {
-                return None;
-            }
-            timers.pop().map(|Reverse((_, key))| key)
-        });
-        self.shared.timers.fire(due, &mut self.due);
+        loose.armed.fire(&self.shared.timers, now_ms, &mut self.due);
+        for waker in self.due.drain(..) {
+            waker.wake();
+        }
+    }
+
+    fn release_loose(&mut self) {
+        self.wake_helper_waiters();
+        let Some(mut loose) = self.loose.take() else {
+            return;
+        };
+        loose.armed.close(&mut self.due);
+        drop(loose);
         for waker in self.due.drain(..) {
             waker.wake();
         }
@@ -129,17 +178,7 @@ impl Reactor {
 
     fn close(&mut self) {
         self.waiter.close();
-        super::helpers::wake_waiters(&self.shared);
-        self.timers.clear();
-        self.shared.timers.wake_all(&mut self.due);
-        for waker in self.due.drain(..) {
-            waker.wake();
-        }
+        self.release_loose();
         self.executor.close();
-        let queued = self.shared.spawns.with(|spawns| {
-            spawns.sealed = true;
-            std::mem::take(&mut spawns.queue)
-        });
-        drop(queued);
     }
 }

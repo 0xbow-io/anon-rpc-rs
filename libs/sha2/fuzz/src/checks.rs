@@ -1,6 +1,3 @@
-#[cfg(feature = "oracle")]
-use core::num::NonZeroU32;
-
 use sha2_hmac as ours;
 use sha2_hmac::HashFunction;
 
@@ -18,8 +15,6 @@ const HKDF_EXTRACT: usize = 11;
 const HKDF_EXPAND: usize = 12;
 const HKDF_FROM_PRK: usize = 13;
 const MGF1: usize = 14;
-const PBKDF2: usize = 15;
-const SCRYPT: usize = 16;
 
 pub(crate) fn chunked(data: &[u8], chunk: usize, mut update: impl FnMut(&[u8])) {
     for piece in data.chunks(chunk) {
@@ -106,7 +101,6 @@ fn hash<O: Oracle>(input: &Input<'_>, counts: &mut Counts) {
     hkdfs::<O>(input, counts);
     from_prks::<O>(input, counts);
     masks::<O>(input, counts);
-    pbkdf2s::<O>(input, counts);
 }
 
 fn digests<O: Oracle>(input: &Input<'_>, counts: &mut Counts) {
@@ -367,83 +361,4 @@ fn masks<O: Oracle>(input: &Input<'_>, counts: &mut Counts) {
     agree(MGF1, "the message XOR MGF1 over sha2", &data, &expected);
     counts.evaluate(MGF1);
     counts.absorb(&mask);
-}
-
-fn pbkdf2s<O: Oracle>(input: &Input<'_>, counts: &mut Counts) {
-    let (password, salt) = (input.key, input.salt.unwrap_or(input.info));
-    let iterations = input.iterations();
-    let mut out = vec![0u8; input.out_len];
-    let ours_out = provisional_pbkdf2::pbkdf2::<O::Ours>(password, salt, iterations, &mut out)
-        .ok()
-        .map(|()| out);
-    agree(
-        PBKDF2,
-        "RFC 8018's positive iteration count",
-        &outcome(ours_out.as_ref().map(|_| &[][..])),
-        &outcome((iterations > 0).then_some(&[][..])),
-    );
-    if let (Some(ours_out), true) = (&ours_out, iterations > 0) {
-        agree(
-            PBKDF2,
-            "pbkdf2",
-            ours_out,
-            &O::pbkdf2(password, salt, iterations, input.out_len),
-        );
-        #[cfg(feature = "oracle")]
-        if let (Some(algorithm), Some(rounds)) = (O::ring_pbkdf2(), NonZeroU32::new(iterations)) {
-            let mut theirs = vec![0u8; input.out_len];
-            ring::pbkdf2::derive(algorithm, rounds, salt, password, &mut theirs);
-            agree(PBKDF2, "ring", ours_out, &theirs);
-        }
-    }
-    counts.evaluate(PBKDF2);
-    counts.absorb(&outcome(ours_out.as_deref()));
-}
-
-pub(crate) fn scrypts(input: &Input<'_>, counts: &mut Counts) {
-    let (password, salt) = (input.key, input.salt.unwrap_or(input.info));
-    let (log_n, r, p) = input.scrypt_cost();
-    let cost = provisional_scrypt::ScryptCost { log_n, r, p };
-    let len = 1 + input.out_len % 96;
-    let blocks = cost.scratch_blocks().expect("a small cost");
-    let mut scratch = vec![provisional_scrypt::ScryptBlock::default(); blocks];
-    let mut out = vec![0u8; len];
-    provisional_scrypt::scrypt(password, salt, cost, &mut scratch, &mut out).expect("a small cost");
-    let theirs = oracle_or!(
-        {
-            let params = scrypt::Params::new(
-                u8::try_from(log_n).expect("below 5"),
-                u32::try_from(r).expect("below 4"),
-                u32::try_from(p).expect("below 3"),
-            )
-            .expect("a small cost");
-            let mut theirs = vec![0u8; len];
-            scrypt::scrypt(password, salt, &params, &mut theirs).expect("a nonempty output");
-            theirs
-        },
-        out.clone()
-    );
-    agree(SCRYPT, "scrypt", &out, &theirs);
-    let wiped = scratch
-        .iter()
-        .all(|block| *block == provisional_scrypt::ScryptBlock::default());
-    agree(
-        SCRYPT,
-        "a wiped scratch",
-        &outcome(wiped.then_some(&[][..])),
-        &outcome(Some(&[])),
-    );
-    let mut short = vec![provisional_scrypt::ScryptBlock::default(); blocks - 1];
-    agree(
-        SCRYPT,
-        "a scratch one block short",
-        &outcome(
-            provisional_scrypt::scrypt(password, salt, cost, &mut short, &mut out)
-                .ok()
-                .map(|()| &[][..]),
-        ),
-        &outcome(None),
-    );
-    counts.evaluate(SCRYPT);
-    counts.absorb(&theirs);
 }

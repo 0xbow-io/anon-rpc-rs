@@ -99,6 +99,50 @@ fn hsdirs_agree(fixture: &dir_common::Fixture) {
     }
 }
 
+const ENOUGH_SEEDS: u64 = 48;
+const KEEP_PERMILLE_MIN: u64 = 500;
+const PERMILLE: u64 = 1_000;
+
+fn permille(data: &[u8], at: usize) -> u64 {
+    KEEP_PERMILLE_MIN
+        + u64::from(u16::from_le_bytes([data[at], data[at + 1]])) % (PERMILLE - KEEP_PERMILLE_MIN)
+}
+
+#[test]
+fn enough_paths_agree_with_arti() {
+    let mut verdicts = BTreeSet::new();
+    for fixture in &FIXTURES {
+        for seed in 0..ENOUGH_SEEDS {
+            let data = input(seed, 0xf3);
+            let (exits, others) = (permille(&data, 0), permille(&data, 2));
+            let keep = |index: usize, text: &str| {
+                let rate = if text.contains("\np accept") {
+                    exits
+                } else {
+                    others
+                };
+                let byte = data[4 + index % (data.len() - 4)];
+                let mixed = (index as u64)
+                    .wrapping_mul(0x9e37_79b9)
+                    .wrapping_add(u64::from(byte));
+                mixed % PERMILLE < rate
+            };
+            let ours = fixture
+                .verified_with(keep)
+                .with_directory(|dir| dir.has_enough_paths())
+                .expect("the client's directory builds");
+            let arti = fixture.partial(keep).have_enough_paths();
+            let name = fixture.name;
+            assert_eq!(
+                ours, arti,
+                "{name} seed {seed}: keep {exits} of exits, {others} of the rest, per mille"
+            );
+            verdicts.insert(ours);
+        }
+    }
+    assert_eq!(verdicts.len(), 2, "the cases reach both verdicts");
+}
+
 #[test]
 fn synthetic_path_inputs_agree_with_arti() {
     for seed in 0..SYNTHETIC_SEEDS {

@@ -30,14 +30,6 @@ pub(crate) mod sealed {
 
         fn counter_pairs_available() -> bool;
 
-        fn hmac_chain(
-            inner: &Self,
-            outer: &Self::State,
-            u: &mut [u8],
-            t: &mut [u8],
-            count: u32,
-        ) -> bool;
-
         fn finish_tail(inner: &Self, outer: &Self::State, out: &mut [u8]) -> bool;
 
         fn xor_counter_pairs(&self, data: &mut [u8]);

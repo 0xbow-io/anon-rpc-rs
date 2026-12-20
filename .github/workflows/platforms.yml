@@ -107,6 +107,11 @@ jobs:
         env:
           BROWSERS: chromium,firefox
 
+      # A specifier repointed onchain reaches the next worker a page starts:
+      # anon-rpc-specifier deploys and repoints it on a local anvil chain, and
+      # Chromium boots the workers.
+      - run: npm --prefix browser-harness run test:browser:anvil
+
       # Browser e2e: builds all workspaces, boots the in-process kps peers
       # (@kpstreams/server), and drives headless Chromium and Firefox,
       # including real WebRTC to the peers and IndexedDB persistence across
@@ -145,7 +150,7 @@ jobs:
 
       - run: bun install --frozen-lockfile --cwd packages/node
 
-      # Builds the add-on with napi, then runs node --test; the live tests
+      # Builds the add-on with cargo, then runs node --test; the live tests
       # are skipped without ANON_RPC_LIVE=1.
       - run: npm --prefix packages/node test
 

@@ -31,7 +31,7 @@ impl Wake for SimWaker {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if let Some(inner) = self.inner.upgrade() {
-            inner.ready.with(|ready| ready.insert(self.key));
+            inner.wakes.send(self.key).unwrap_or(());
         }
     }
 }
@@ -49,7 +49,7 @@ fn index(slot: u32) -> usize {
 
 pub(super) fn spawn(inner: &Arc<Inner>, task: BoxFuture<()>) -> Result<(), NetError> {
     let key = inner.state.with(|state| state.adopt(task))?;
-    inner.ready.with(|ready| ready.insert(key));
+    inner.wakes.send(key).unwrap_or(());
     Ok(())
 }
 
@@ -129,11 +129,11 @@ pub(super) fn block_on<F: Future>(inner: &Arc<Inner>, future: F) -> Result<F::Ou
     let mut future = pin!(future);
     let main = waker(inner, TaskKey::Main);
     let mut context = Context::from_waker(&main);
-    inner.ready.with(|ready| ready.insert(TaskKey::Main));
+    inner.wakes.send(TaskKey::Main).unwrap_or(());
     for _ in 0..STEPS_MAX {
         let picked = inner
             .state
-            .with(|state| inner.ready.with(|ready| state.pick(ready)));
+            .with(|state| inner.ready.with(|ready| state.pick(ready.gather())));
         match picked {
             Some(TaskKey::Main) => {
                 inner

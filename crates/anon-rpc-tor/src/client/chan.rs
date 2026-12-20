@@ -70,6 +70,14 @@ impl<S: Tls> Chans<S> {
         self.map.get_mut(&conn)
     }
 
+    pub(crate) fn open_ids(&self) -> Vec<ConnId> {
+        self.map
+            .iter()
+            .filter(|(_, chan)| chan.open)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     pub(crate) fn is_open(&self, conn: ConnId) -> bool {
         self.map.get(&conn).is_some_and(|chan| chan.open)
     }
@@ -189,6 +197,32 @@ impl<T: Transport> Client<T> {
             .and_then(|chan| chan.conn().and_then(|link| link.failed()))
             .map_or(Kind::TorAccessFailed, ConnError::kind);
         self.chan_failed(conn, kind);
+    }
+
+    pub(crate) fn close_idle_channels(&mut self) {
+        if sim_canary!("client-keeps-idle-channels") {
+            return;
+        }
+        let idle: Vec<super::circ::CircId> = self
+            .circs
+            .iter()
+            .filter(|(id, circ)| {
+                circ.purpose == super::circ::Purpose::Dir
+                    && circ.is_built()
+                    && circ.streams == 0
+                    && !self.fetches.uses(*id)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in idle {
+            self.retire_circuit(id);
+        }
+        for conn in self.chans.open_ids() {
+            if self.circs.on_conn(conn).is_empty() && self.chans.remove(conn).is_some() {
+                self.span(Component::Channel, "closed", "idle");
+                self.emit(Output::Close { conn });
+            }
+        }
     }
 
     pub(crate) fn chan_failed(&mut self, conn: ConnId, kind: Kind) {

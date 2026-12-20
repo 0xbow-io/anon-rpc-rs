@@ -2,80 +2,88 @@ use crate::ws;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
-type Waiter = Sender<Result<Value, String>>;
-
 const CLOSED: &str = "the browser closed the connection";
-type OnEvent = Box<dyn Fn(&Conn, Value) + Send + Sync>;
+const CONN_MAILBOX_CAPACITY: usize = 256;
+const REPLY_MAILBOX_CAPACITY: usize = 2;
+type OnEvent = Box<dyn Fn(&Conn, Value) + Send>;
 
+enum Command {
+    Call {
+        method: String,
+        params: Value,
+        session: Option<String>,
+        reply: Option<SyncSender<Reply>>,
+    },
+    Cancel(u64),
+    Answer {
+        id: u64,
+        result: Result<Value, String>,
+    },
+    Pong(Vec<u8>),
+    Closed,
+}
+
+enum Reply {
+    Sent(Result<u64, String>),
+    Done(Result<Value, String>),
+}
+
+#[derive(Clone)]
 pub(crate) struct Conn {
-    writer: Mutex<ws::Writer>,
-    next: AtomicU64,
-    pending: Mutex<HashMap<u64, Waiter>>,
-    closed: AtomicBool,
-    on_event: OnEvent,
+    mailbox: SyncSender<Command>,
+}
+
+struct Owner {
+    writer: ws::Writer,
+    next_id: u64,
+    pending: HashMap<u64, SyncSender<Reply>>,
+    closed: bool,
 }
 
 impl Conn {
-    pub(crate) fn connect(url: &str, on_event: OnEvent) -> io::Result<Arc<Self>> {
+    pub(crate) fn connect(url: &str, on_event: OnEvent) -> io::Result<Self> {
         let (mut reader, writer) = ws::connect(url)?;
-        let conn = Arc::new(Self {
-            writer: Mutex::new(writer),
-            next: AtomicU64::new(1),
-            pending: Mutex::new(HashMap::new()),
-            closed: AtomicBool::new(false),
-            on_event,
-        });
+        let (mailbox, inbox) = sync_channel(CONN_MAILBOX_CAPACITY);
+        let owner = Owner {
+            writer,
+            next_id: 1,
+            pending: HashMap::new(),
+            closed: false,
+        };
+        std::thread::spawn(move || owner.serve(inbox));
+        let conn = Self { mailbox };
         let serving = conn.clone();
         std::thread::spawn(move || {
             // Bound: ends when the browser closes the socket: a Close frame, EOF or a read error.
             while let Ok(message) = reader.next() {
                 match message {
-                    ws::Message::Text(text) => serving.dispatch(&text),
-                    ws::Message::Ping(payload) => {
-                        let _ = serving
-                            .writer
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .pong(&payload);
-                    }
+                    ws::Message::Text(text) => serving.dispatch(&text, &on_event),
+                    ws::Message::Ping(payload) => serving.tell(Command::Pong(payload)),
                     ws::Message::Close => break,
                 }
             }
-            serving.closed.store(true, Ordering::SeqCst);
-            let waiters = std::mem::take(
-                &mut *serving
-                    .pending
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner),
-            );
-            for waiter in waiters.into_values() {
-                let _ = waiter.send(Err(CLOSED.into()));
-            }
+            serving.tell(Command::Closed);
         });
         Ok(conn)
     }
 
-    fn dispatch(&self, text: &str) {
+    fn tell(&self, command: Command) {
+        let _ = self.mailbox.send(command);
+    }
+
+    fn dispatch(&self, text: &str, on_event: &OnEvent) {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return;
         };
         match value.get("id").and_then(Value::as_u64) {
-            Some(id) => {
-                let waiter = self
-                    .pending
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&id);
-                if let Some(waiter) = waiter {
-                    let _ = waiter.send(reply(&value));
-                }
-            }
-            None => (self.on_event)(self, value),
+            Some(id) => self.tell(Command::Answer {
+                id,
+                result: reply(&value),
+            }),
+            None => on_event(self, value),
         }
     }
 
@@ -86,51 +94,106 @@ impl Conn {
         session: Option<&str>,
         timeout: Duration,
     ) -> Result<Value, String> {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(CLOSED.into());
+        let (reply, replies) = sync_channel(REPLY_MAILBOX_CAPACITY);
+        let call = Command::Call {
+            method: method.to_owned(),
+            params,
+            session: session.map(str::to_owned),
+            reply: Some(reply),
+        };
+        self.mailbox.send(call).map_err(|_| CLOSED.to_owned())?;
+        let id = match replies.recv() {
+            Ok(Reply::Sent(sent)) => sent?,
+            Ok(Reply::Done(_)) | Err(_) => return Err(CLOSED.into()),
+        };
+        match replies.recv_timeout(timeout) {
+            Ok(Reply::Done(result)) => result,
+            Ok(Reply::Sent(_)) | Err(RecvTimeoutError::Disconnected) => Err(CLOSED.into()),
+            Err(RecvTimeoutError::Timeout) => {
+                self.tell(Command::Cancel(id));
+                Err(format!("{method}: no reply in {} s", timeout.as_secs()))
+            }
         }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, tx);
-        self.send(id, method, params, session)?;
-        if let Ok(result) = rx.recv_timeout(timeout) {
-            return result;
-        }
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
-        Err(format!("{method}: no reply in {} s", timeout.as_secs()))
     }
 
     pub(crate) fn post(&self, method: &str, params: Value, session: Option<&str>) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let _ = self.send(id, method, params, session);
+        self.tell(Command::Call {
+            method: method.to_owned(),
+            params,
+            session: session.map(str::to_owned),
+            reply: None,
+        });
+    }
+}
+
+impl Owner {
+    fn serve(mut self, inbox: Receiver<Command>) {
+        for command in inbox {
+            match command {
+                Command::Call {
+                    method,
+                    params,
+                    session,
+                    reply,
+                } => self.call(&method, params, session.as_deref(), reply),
+                Command::Cancel(id) => {
+                    self.pending.remove(&id);
+                }
+                Command::Answer { id, result } => {
+                    if let Some(waiter) = self.pending.remove(&id) {
+                        let _ = waiter.send(Reply::Done(result));
+                    }
+                }
+                Command::Pong(payload) => {
+                    let _ = self.writer.pong(&payload);
+                }
+                Command::Closed => {
+                    self.closed = true;
+                    for (_, waiter) in self.pending.drain() {
+                        let _ = waiter.send(Reply::Done(Err(CLOSED.into())));
+                    }
+                }
+            }
+        }
     }
 
-    fn send(
-        &self,
-        id: u64,
+    fn call(
+        &mut self,
         method: &str,
         params: Value,
         session: Option<&str>,
-    ) -> Result<(), String> {
-        let mut message = serde_json::Map::new();
-        message.insert("id".to_owned(), json!(id));
-        message.insert("method".to_owned(), json!(method));
-        message.insert("params".to_owned(), params);
-        if let Some(session) = session {
-            message.insert("sessionId".to_owned(), json!(session));
+        reply: Option<SyncSender<Reply>>,
+    ) {
+        let sent = if self.closed {
+            Err(CLOSED.to_owned())
+        } else {
+            let id = self.next_id;
+            self.next_id += 1;
+            let text = message(id, method, params, session);
+            self.writer
+                .text(&text)
+                .map(|()| id)
+                .map_err(|e| format!("{method}: {e}"))
+        };
+        let Some(reply) = reply else {
+            return;
+        };
+        if let Ok(id) = sent {
+            self.pending.insert(id, reply.clone());
         }
-        self.writer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .text(&Value::Object(message).to_string())
-            .map_err(|e| format!("{method}: {e}"))
+        let _ = reply.send(Reply::Sent(sent));
     }
+}
+
+fn message(id: u64, method: &str, params: Value, session: Option<&str>) -> String {
+    let mut message = serde_json::Map::new();
+    message.insert("id".to_owned(), json!(id));
+    message.insert("method".to_owned(), json!(method));
+    message.insert("params".to_owned(), params);
+    if let Some(session) = session {
+        message.insert("sessionId".to_owned(), json!(session));
+    }
+    Value::Object(message).to_string()
 }
 
 fn reply(value: &Value) -> Result<Value, String> {

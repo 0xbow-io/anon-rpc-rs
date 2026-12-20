@@ -13,7 +13,7 @@ constants and, through them, the portable compressions. `carry_pairs` runs once 
 compressions are proved equal to the host's and adds the paired ones. `carry from sha2_hmac` then
 covers the rest of the crate, where only the flags that choose the paired loops differ, and
 `carry_hashes` gives each hash's trait instance, which holds the flags, the facts that the proofs of
-HMAC and MGF1, and the HKDF and PBKDF2 packages, take (`HmacP.Lawful`).
+HMAC and MGF1, and the HKDF package, take (`HmacP.Lawful`).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -82,16 +82,9 @@ macro "carry_pairs" : command => `(
     exact Sha2Hmac.C512.compress_spec state data hn)
 
 set_option hygiene false in
-/-- In a target's namespace, after `compress_words.host_eq` or what proves it: PBKDF2's loop on
-words is the host's, and so is `chain_words`, which on the host takes the portable loop or the
-aarch64 kernel, both of which compute it. The HMAC finish from a buffered tail is the host's
-portable function, and so is `tail_tag`, which on the host takes it or the aarch64 kernel. -/
-macro "carry_chain" : command => `(
-  carry_def sha256.chain_words_loop from sha2_hmac
-  theorem sha256.chain_words.host_eq : @sha256.chain_words = @sha2_hmac.sha256.chain_words := by
-    rw [Sha2Hmac.C256.chain_words_eq]
-    funext inner outer chained sum count
-    simp only [sha256.chain_words, sha256.chain_words_loop.host_eq]
+/-- In a target's namespace: the HMAC finish from a buffered tail is the host's portable function,
+and so is `tail_tag`, which on the host takes it or the aarch64 kernel. -/
+macro "carry_tail" : command => `(
   carry_def sha256.tail_tag_portable from sha2_hmac
   theorem sha256.tail_tag.host_eq : @sha256.tail_tag = @sha2_hmac.sha256.tail_tag := by
     rw [Sha2Hmac.C256.tail_tag_eq]

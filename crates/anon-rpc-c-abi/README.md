@@ -42,15 +42,15 @@ A handle is never 0 and never reused. The caller frees each handle it receives w
 
 Each constructor returns at once. On success, `*out_worker` receives a worker handle, which the caller frees with `anon_rpc_worker_free`.
 
-- `anon_rpc_worker_tor` starts a worker over the native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `unsupported`. Each worker runs its own Tor client; [Tor state](#tor-state) describes what it keeps on disk.
-- `anon_rpc_worker_new` and `anon_rpc_worker_from_bundle` started a worker from a specifier contract and from bundle bytes in ABI 1. In ABI 2 the library runs no worker bundles: each checks its JSON as ABI 1 did, then fails with `unsupported` and starts nothing. The message names the browser lanes, which still run bundles by address.
+- `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `permission-denied`. Each worker runs its own Tor client; [Tor state](#tor-state) describes what it keeps on disk.
+- `anon_rpc_worker_direct` starts a worker that sends every call straight from this device, without Tor, as `AnonRpcWorker::direct_for_tests` does in Rust, and takes only its output pointers. Its calls reach loopback and private networks, and it anonymizes nothing, so use it only in tests.
 - `anon_rpc_worker_replacing` starts a replacing worker (§5.1). It starts a worker at the first call, and starts a new one when the worker's route stops carrying calls. Its JSON is `{"start", "call_timeout_ms", "ready_timeout_ms"}`, where only `start` is required. The replacing worker's `anon_rpc_worker_accept_log` fails with `unsupported`.
 
-A `start` holds exactly one way to start each worker: `{"tor": {...}}` takes what `anon_rpc_worker_tor` takes. A `{"specifier": {...}}` or `{"bundle": {...}}` start fails with `unsupported`, as its constructor does. The bundle bytes must be empty, and `*out_provider` receives 0.
+A `start` holds exactly one way to start each worker. `{"tor": {...}}` takes what `anon_rpc_worker_tor` takes, and `{"direct": true}` starts what `anon_rpc_worker_direct` starts. A `direct` of `false` names no start. The wire catalog's `{"specifier": {...}}` and `{"bundle": {...}}` starts fail with `unsupported`, because worker bundles run only in the browser lanes. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
 
 On iOS, the library creates each Tor state directory before a worker uses it. It excludes the directory from iCloud and device backups, because Tor state belongs to the device. A directory it can't create or exclude fails the worker. The empty path, which a worker refuses, is left alone.
 
-`anon_rpc_init_check` checks a constructor's JSON, as the constructor that its `kind` selects checks it (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_SPECIFIER`, `ANON_RPC_INIT_BUNDLE`, `ANON_RPC_INIT_REPLACING` or `ANON_RPC_INIT_POOL`), and starts nothing. The check fails with that constructor's failure and succeeds where that constructor succeeds, so the specifier and bundle kinds always fail. A host that looks up its directories before it constructs uses the check to refuse a malformed init when the host's constructor is called. An unknown `kind` fails with `unsupported`.
+`anon_rpc_init_check` checks a constructor's JSON, as the constructor that its `kind` selects checks it (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_REPLACING` or `ANON_RPC_INIT_POOL`), and starts nothing. The check fails with that constructor's failure and succeeds where that constructor succeeds. A host that looks up its directories before it constructs uses the check to refuse a malformed init when the host's constructor is called. An unknown `kind` fails with `unsupported`.
 
 ### Tor state
 
@@ -110,19 +110,9 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 
 The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel` and `anon_rpc_worker_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
 
-## Providers
-
-In ABI 1 a specifier worker read its contract through a provider the caller served. No constructor of ABI 2 returns a provider handle, so `anon_rpc_provider_next`, `anon_rpc_provider_respond` and `anon_rpc_provider_free` fail with `ANON_RPC_STATUS_INVALID_HANDLE`. They stay in the export table so that a caller built against ABI 1 still links.
-
-The plain HTTP provider posts JSON-RPC requests over the plain network, without anonymity:
-
-- `anon_rpc_http_provider_new` takes `{"url"}` and returns an HTTP provider handle, which the caller frees with `anon_rpc_http_provider_free`.
-- `anon_rpc_http_provider_request` takes `{"method", "params"}` and returns an operation whose result is the JSON-RPC result. A JSON-RPC error, an HTTP error status or an unreachable endpoint fails the operation with `network-error`.
-- `anon_rpc_http_provider_free` frees the handle. Requests in flight keep their operations.
-
 ## Pools
 
-- `anon_rpc_pool_new` creates a worker pool (§5.2): replacing workers for isolation groups under one budget of live workers. Its JSON is `{"start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"}`, where `start` and `max_workers` are required. `start`, the bundle bytes and `*out_provider` are as for `anon_rpc_worker_replacing`. It fails with `unsupported` when `max_workers` is 0 or `spare` exceeds it.
+- `anon_rpc_pool_new` creates a worker pool (§5.2): replacing workers for isolation groups under one budget of live workers. Its JSON is `{"start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"}`, where `start` and `max_workers` are required. `start` is as for `anon_rpc_worker_replacing`. It fails with `unsupported` when `max_workers` is 0 or `spare` exceeds it.
 - `anon_rpc_pool_group` returns the pool's isolation group for `{"key", "idle_close_ms"}` as a worker handle, which the caller frees with `anon_rpc_worker_free`. `idle_close_ms` replaces the pool's for a group this call makes. Every handle for one key refers to one group until the group closes. Each call returns a handle of its own. `anon_rpc_worker_close` closes the group and frees its place, and freeing a handle leaves it open. After the pool closes, the call fails with `closed`.
 - `anon_rpc_pool_close` closes every group and spare of the pool. Calls waiting for a place and later calls on its groups fail with `closed`. Closing twice has no further effect.
 - `anon_rpc_pool_free` frees the pool handle, which closes the pool.
@@ -135,4 +125,4 @@ On Apple targets, `build.rs` makes the shared library's install name relative to
 
 ## Tests
 
-The tests in `src/tests/` call the exports as a C caller does. They check what crosses the boundary: JSON in and out, handles, statuses, buffers, blocking calls woken from another thread, and the provider bridge. `tests/exports.rs` holds the export table, the header and the library's symbols equal.
+The tests in `src/tests/` call the exports as a C caller does. They check what crosses the boundary: JSON in and out, handles, statuses, buffers, and blocking calls woken from another thread. `tests/exports.rs` holds the export table, the header and the library's symbols equal.

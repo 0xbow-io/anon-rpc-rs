@@ -56,8 +56,7 @@ class TorConfig private constructor(internal val init: TorInit) {
 /**
  * A request for [AnonRpcWorker.fetch]. Header order and duplicates are kept.
  *
- * [fields] are forwarded entries (SPEC §9.1), delivered to a worker bundle as
- * members of its `requestInit`, such as `anonOptions` (§9.3), whose
+ * [fields] are forwarded entries (SPEC §9.1), such as `anonOptions` (§9.3), whose
  * `isolationKey` asks that calls under different keys not be linkable. A name
  * §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`) fails the
  * request with `unsupported`.

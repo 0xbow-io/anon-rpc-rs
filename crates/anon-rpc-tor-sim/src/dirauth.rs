@@ -43,6 +43,13 @@ pub struct RelayDesc {
     pub congestion_control: bool,
     pub bandwidth: u32,
     pub microdesc: String,
+    pub listing: Listing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listing {
+    Serving,
+    ListedOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +159,9 @@ pub fn microdesc(identity: &Identity, exit: bool) -> String {
 }
 
 fn flags(relay: &RelayDesc) -> String {
+    if relay.listing == Listing::ListedOnly {
+        return String::from("Running Valid");
+    }
     let mut flags = Vec::new();
     if relay.exit {
         flags.push("Exit");

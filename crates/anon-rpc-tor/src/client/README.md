@@ -26,6 +26,7 @@ while let Some(output) = client.poll_output() {
 | `mod`       | The `Input` and `Output` types, the configuration and the dispatch loop.                               |
 | `boot`      | Bootstrap phases, consensus checks, the protocol check and the cache it stores.                        |
 | `fetch`     | Directory requests over `BEGIN_DIR` streams, the HTTP head, deflate and zstd.                          |
+| `mdfetch`   | Microdescriptor batches: lanes over open directory circuits, hedging and the background backlog.       |
 | `netdir`    | The relay view built from the consensus and microdescriptors, and the path views over it.              |
 | `chan`      | Channels: connect, link handshake, clock skew from `NETINFO`.                                          |
 | `circ`      | Circuit build hop by hop, build-time tracking, congestion-control negotiation, circuit `SENDME` cells. |
@@ -72,7 +73,65 @@ while let Some(output) = client.poll_output() {
   as a directory-cache success or failure.
 - A fallback that fails is not asked again during that bootstrap, and
   at most eight requests are made before bootstrap fails with
-  `TorDirectoryError`.
+  `TorDirectoryError`. Each answered microdescriptor batch starts the
+  count again. A directory cache the client couldn't reach, guard or
+  fallback, doesn't use up a request, because the client marks it down
+  and picks another; up to 32 such caches are forgiven in a bootstrap.
+- When every guard is down, an open waits and asks the guard manager
+  again each second until a guard comes back or the open's 60 seconds
+  run out, as Arti's circuit manager does. It no longer fails at once
+  with `TransientFailure`.
+- When the microdescriptor backlog is done, the client retires every
+  directory circuit no fetch is using and closes each channel that is
+  left with no circuit. Arti keeps such circuits until they're ten
+  minutes dirty and closes a channel after 180 to 270 seconds unused;
+  the client frees their buffers once bootstrap needs them no more.
+- The accepted consensus text moves into its `Output::Store` and the
+  client drops it, so it holds no copy after the store. The
+  microdescriptor text stays in memory, because the next refresh's
+  store needs the microdescriptors it doesn't fetch again.
+- Once bootstrap has every microdescriptor it will get, guard state and
+  build-time state are written on a timer, as Arti does: a change
+  schedules a write 60 seconds later, and the changes made before it
+  fires go out in that one write. During bootstrap each change is
+  written at once. `Client::has_unsaved_state`
+  says whether a write is waiting, and `Client::save_state` writes it
+  now, for a driver that is about to exit.
+- A first start asks three fallbacks for the consensus at once, as Arti
+  opens three channels. The first copy whose stream connects sends the
+  request, and the others end their streams before they ask. Their
+  circuits stay open as lanes for the certificates and the
+  microdescriptors.
+- The client reports `Bootstrapped` when the directory can build enough
+  paths by Arti's rule. That rule takes the weighted fraction of
+  guards, middles and exits that have microdescriptors and multiplies
+  them. The product must reach the consensus's
+  `min_paths_for_circs_pct`, 60 by default. The client fetches the
+  rest in the background. A span named `microdescs-complete` marks the
+  end, or `microdescs-deferred` when no cache answers for the
+  remainder. An open that finds no path while microdescriptors are
+  still arriving waits for them instead of failing.
+- Microdescriptors are fetched in batches of 500, most bandwidth first,
+  over up to four lanes. A lane is an open one-hop directory circuit.
+  A batch takes an idle lane. With fewer than four lanes it opens a new
+  one to another cache, and otherwise it shares the least-loaded lane.
+  Lanes whose circuit is built come before lanes still connecting, so a
+  dead cache doesn't hold a request while a live lane sits idle. A
+  batch still unanswered after twice the mean batch time, between half
+  a second and three seconds, is asked again on the least-loaded built
+  lane. The first answer wins and the other copy's stream ends.
+  Digests a cache didn't answer go to the back of the queue, so they're
+  asked for again after every batch not yet sent.
+- A directory request other than the consensus race goes out right
+  behind its `BEGIN_DIR`, without waiting for `CONNECTED`, as Arti's
+  directory streams do. The consensus copies still wait, because the
+  first `CONNECTED` picks the copy that asks.
+- A cache that answers with none of the asked microdescriptors isn't
+  counted as a failed directory guard. The batch goes back in the
+  queue for another cache.
+- Directory request cells count against the circuit window like any
+  stream data, so the cache's circuit `SENDME` after a long run of
+  requests on one lane is expected.
 - The next consensus is fetched at the time Arti picks: a uniform draw
   from three quarters into the first voting interval after the
   consensus stops being fresh, over seven eighths of the time left
@@ -82,6 +141,16 @@ while let Some(output) = client.poll_output() {
 - Directory circuits are one hop with `CREATE_FAST`. Exit circuits go
   through the guard manager, the exit path chooser and the build-time
   estimate. Two unused exit circuits are kept ready.
+- A stream to a relay-network host is announced with `Output::Opened` as
+  soon as its `BEGIN` is sent, and the bytes written to it go out right
+  behind the `BEGIN`, as C tor's optimistic data does. The request and
+  the TLS `ClientHello` then reach the exit without waiting a round
+  trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
+  ends the stream with `Output::Ended` and the failure's kind. Onion
+  streams still wait for `CONNECTED`.
+- `Client::outbox_room` says how many more bytes a stream's outbox
+  accepts. A driver writes at most that much and waits for room,
+  because a write past it ends the stream with `BadApiUsage`.
 - Congestion control is requested on the last hop when the consensus
   enables it and the exit lists `FlowCtrl=2`. Otherwise the circuit uses
   the fixed window. Streams on congestion-controlled circuits use
@@ -124,6 +193,22 @@ while let Some(output) = client.poll_output() {
   is logged as a span and the client goes on, as Arti does.
 
 ## Where this client differs from Arti
+
+- Arti waits for `CONNECTED` before a stream carries data unless the
+  caller asks for an optimistic stream. This client sends a stream's
+  first bytes behind its `BEGIN`, so an exit refusal surfaces after
+  `Output::Opened` rather than as `Output::Failed`.
+- Arti looks up an onion descriptor on the HSDir ring of whatever
+  directory it holds. A ring built before every microdescriptor arrives
+  lacks the relays still missing one, so the lookup can ask HSDirs that
+  never got the descriptor. This client holds an onion open until the
+  microdescriptor backlog is fetched or given up.
+- Arti waits on a slow microdescriptor request until it times out.
+  This client asks a second cache once the batch runs past twice the
+  mean.
+- A refresh that can't fetch every microdescriptor goes on with the
+  new directory when it has enough paths. Arti keeps the old directory
+  until the new one has enough paths.
 
 - Arti keeps retrying a consensus that is outside its lifetime and
   reports `CantBootstrap`. This client stops with `ClockSkew` when the

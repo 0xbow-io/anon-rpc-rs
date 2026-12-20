@@ -199,7 +199,11 @@ fn headers_match_a_list_model_through_appends_inserts_and_removals() {
         match (state >> 8) % 4 {
             0 | 1 => {
                 headers.append(name, value.clone()).unwrap();
-                model.push((name.to_ascii_lowercase(), value));
+                let after = model
+                    .iter()
+                    .rposition(|(field, _)| field.eq_ignore_ascii_case(name))
+                    .map_or(model.len(), |last| last + 1);
+                model.insert(after, (name.to_ascii_lowercase(), value));
             }
             2 => {
                 headers.insert(name, value.clone()).unwrap();

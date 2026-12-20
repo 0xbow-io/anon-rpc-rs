@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Writes the official bulk vector sets for ML-KEM and X-Wing beside this script
+"""Writes the official bulk vector sets for ML-KEM beside this script
 (vectors-official/) and, with --full, into ../vectors-full/. `xwing-mlkem-vectors vectors-official`
 (or `vectors-full`) runs them.
 
 Sources, read from a download directory given as the only argument and checked against the
 SHA-256 digests in SOURCES before anything is written:
   - NIST ACVP-Server's gen-val/json-files (internalProjection.json) for ML-KEM-keyGen-FIPS203,
-    ML-KEM-encapDecap-FIPS203, ML-KEM-encapDecap-FIPS203-tr1, X-WING-keyGen-1.0 and
-    X-WING-encapDecap-1.0, under acvp-server/;
+    ML-KEM-encapDecap-FIPS203 and ML-KEM-encapDecap-FIPS203-tr1, under acvp-server/;
   - C2SP Wycheproof's testvectors_v1 mlkem_512_{test,encaps_test,keygen_seed_test,
     semi_expanded_decaps_test}.json, under wycheproof/.
 
 Kept: every case of these files, for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. Wycheproof's
 ML-KEM-768 and ML-KEM-1024 files are left out because they are byte-identical (same SHA-256) to
-the ones crates/xwing-mlkem/tests/data/convert.py read into crates/ml-kem/tests/data, and
+the ones crates/ml-kem/tests/data/convert.py read into crates/ml-kem/tests/data, and
 `xwing-mlkem-vectors` already runs every case of them. The tests/data ACVP files come from ACVP-Server 975de31e, ML-KEM-768 and
 ML-KEM-1024 only; the ACVP files here are a later generation with other cases.
 
@@ -30,22 +29,6 @@ Line kinds (space-separated, hex octets, `-` for an empty value):
                                      seed or ciphertext that the type checks refuse.
   ekcheck SET ID EK RESULT           The section 7.2 encapsulation key check.
   dkcheck SET ID DK RESULT           The section 7.3 type and hash checks on dk.
-  xwing-keygen ID SK PK              GenerateKeyPairDerand(sk) gives (sk, pk).
-  xwing-encaps ID SK PK ESEED CT SS  EncapsulateDerand(pk, eseed) gives (ss, ct), and
-                                     Decapsulate(ct, sk) gives ss. No source here uses it (see
-                                     ACVP X-Wing below).
-  xwing-decaps ID SK CT SS           Decapsulate(ct, sk) gives ss.
-
-ACVP X-Wing. Two defects in X-WING-encapDecap-1.0 make part of it uncheckable, so the script
-asserts each defect and keeps what still has a stated answer:
-  - Encapsulation: the first 32 octets of every eseed (the ML-KEM randomness) are zero, and
-    ct_M follows from neither half of eseed, while ct_X is X25519(eseed[32:64], 9) as draft-11
-    orders it. The script asserts both, then keeps each case as `xwing-decaps` of the listed
-    (ct, ss) under dk, which the listed values satisfy.
-  - Decapsulation: the 10 `modified ctM` and `modified ctX` cases list a key that neither the
-    Lean spec nor pycryptodome 4.7's X-Wing derives (masked or unmasked X25519, and ML-KEM
-    implicit rejection with z from each 32-octet part of the expanded key). They are left out
-    and counted; the `valid decapsulation` cases are kept.
 
 Verdicts. ACVP's decapsulation cases list the key the IUT must return, an implicit rejection
 included, so they are all `valid`; testPassed is ACVP's verdict for the key checks. Wycheproof's
@@ -76,8 +59,6 @@ SOURCES = {
     "acvp-server/gen-val/json-files/ML-KEM-encapDecap-FIPS203-tr1/internalProjection.json": "d27b2713e9080430de259dc7dead23cdbec7debf392f09c0d032d444fe94c87f",
     "acvp-server/gen-val/json-files/ML-KEM-encapDecap-FIPS203/internalProjection.json": "42d4cf0816c9998fd43259ffd28773944be096a94dff2140346fa3f6de75f055",
     "acvp-server/gen-val/json-files/ML-KEM-keyGen-FIPS203/internalProjection.json": "1708c2d54d17a53577cd56694c002ef7a6687baaf05d567a077fee770a56d713",
-    "acvp-server/gen-val/json-files/X-WING-encapDecap-1.0/internalProjection.json": "36bc3d0ade80cdeb79c1f40837d078f50d74fbd822b7e27fb5b0d030e3f7ae55",
-    "acvp-server/gen-val/json-files/X-WING-keyGen-1.0/internalProjection.json": "d9f110671dc82c358dca3105d23b9859f7486abc142e120d505f534dd85b982d",
     "wycheproof/testvectors_v1/mlkem_512_encaps_test.json": "85a69664f2e8243f5085f01fb22f9635b100b16a8935cf2b2ac94c127511a20c",
     "wycheproof/testvectors_v1/mlkem_512_keygen_seed_test.json": "877ae6f5550d0e802086e5812bdbd23c16afa31cd3bff9669cd9661d3fbf2d85",
     "wycheproof/testvectors_v1/mlkem_512_semi_expanded_decaps_test.json": "bb90c7997dc3695e52882608b7c79675a012c031dd50dc08e76c4775a762ad14",
@@ -208,63 +189,6 @@ def acvp_mlkem(root, w, used, counts):
         w.emit(stem, [f"NIST ACVP-Server {ACVP_COMMIT} {rel}"], cases)
 
 
-def acvp_xwing(root, w, used, counts):
-    rel_k, j = acvp(root, used, "X-WING-keyGen-1.0")
-    cases = []
-    for g in j["testGroups"]:
-        for t in g["tests"]:
-            if t["seed"] != t["dk"]:
-                raise ValueError(f"X-Wing keyGen seed and dk differ: tcId {t['tcId']}")
-            cases.append(("keygen", f"xwing-keygen {t['tcId']} {octets(t['dk'])} {octets(t['pk'])}"))
-            count(counts, "acvp X-Wing keyGen")
-    rel_e, j = acvp(root, used, "X-WING-encapDecap-1.0")
-    for g in j["testGroups"]:
-        for t in g["tests"]:
-            fn, reason = g["function"], t.get("reason")
-            if fn == "encapsulation":
-                eseed, ct = bytes.fromhex(t["eseed"]), bytes.fromhex(t["ct"])
-                if eseed[:32] != bytes(32) or ct[1088:] != x25519_base(eseed[32:]):
-                    raise ValueError(f"X-Wing encapsulation tcId {t['tcId']} no longer has the known defect")
-            elif fn == "decapsulation":
-                if reason in ("modified ctM", "modified ctX"):
-                    count(counts, f"skipped acvp X-Wing decapsulation {reason}")
-                    continue
-                if reason != "valid decapsulation":
-                    raise ValueError(f"unknown X-Wing decapsulation reason {reason}")
-            else:
-                raise ValueError(f"unknown function {fn}")
-            l = f"xwing-decaps {t['tcId']} {octets(t['dk'])} {octets(t['ct'])} {octets(t['ss'])}"
-            cases.append(((fn, reason), l))
-            count(counts, f"acvp X-Wing {fn} {reason}")
-    w.emit("acvp-xwing", [f"NIST ACVP-Server {ACVP_COMMIT} {rel_k}",
-                          f"NIST ACVP-Server {ACVP_COMMIT} {rel_e}"], cases)
-
-
-def x25519_base(k):
-    """RFC 7748 X25519(k, 9), for the encapsulation defect check."""
-    p = 2**255 - 19
-    k = bytearray(k)
-    k[0] &= 248
-    k[31] = (k[31] & 127) | 64
-    n = int.from_bytes(k, "little")
-    x2, z2, x3, z3, swap = 1, 0, 9, 1, 0
-    for i in reversed(range(255)):
-        b = (n >> i) & 1
-        if swap ^ b:
-            x2, x3, z2, z3 = x3, x2, z3, z2
-        swap = b
-        a, bb = (x2 + z2) % p, (x2 - z2) % p
-        aa, b2 = a * a % p, bb * bb % p
-        e = (aa - b2) % p
-        c, d = (x3 + z3) % p, (x3 - z3) % p
-        da, cb = d * a % p, c * bb % p
-        x3, z3 = (da + cb) ** 2 % p, 9 * (da - cb) ** 2 % p
-        x2, z2 = aa * b2 % p, e * (aa + 121665 * e) % p
-    if swap:
-        x2, z2 = x3, z3
-    return (x2 * pow(z2, p - 2, p) % p).to_bytes(32, "little")
-
-
 def wycheproof(root, used, name):
     rel = f"wycheproof/testvectors_v1/{name}"
     used.add(rel)
@@ -314,7 +238,6 @@ def main():
     root = Path(args[0]).resolve()
     w, used, counts = Writer("--full" in sys.argv), set(), {}
     acvp_mlkem(root, w, used, counts)
-    acvp_xwing(root, w, used, counts)
     wycheproof_mlkem(root, w, used, counts)
     check_sources(root, used)
     w.flush()

@@ -307,7 +307,11 @@ impl HsDirRing {
             ring.push((relay_index(ed_identity, &params), position));
             position += 1;
         }
-        ring.sort_unstable();
+        crate::order::sort_by_prefix(
+            &mut ring,
+            |(index, _)| crate::order::digest_prefix(index),
+            |&entry| entry,
+        );
         Ok(Self { params, ring })
     }
 

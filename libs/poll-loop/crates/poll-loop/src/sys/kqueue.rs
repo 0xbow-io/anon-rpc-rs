@@ -1,13 +1,14 @@
 use core::ffi::c_int;
 use std::io::ErrorKind;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
-use super::{Raw, Readiness, last_error};
+use super::{Raw, Readiness, Writes, last_error};
 
 const EVFILT_READ: i16 = -1;
 const EVFILT_WRITE: i16 = -2;
 const EVFILT_USER: i16 = -10;
 const EV_ADD: u16 = 0x1;
+const EV_DELETE: u16 = 0x2;
 const EV_ONESHOT: u16 = 0x10;
 const EV_CLEAR: u16 = 0x20;
 const EV_ERROR: u16 = 0x4000;
@@ -153,18 +154,33 @@ impl Poller {
         Ok(())
     }
 
-    pub(crate) fn register(
-        &self,
-        raw: Raw,
-        token: usize,
-        connecting: bool,
-    ) -> Result<(), ErrorKind> {
+    pub(crate) fn register(&self, raw: Raw, token: usize, writes: Writes) -> Result<(), ErrorKind> {
         let read = socket_change(raw, token, EVFILT_READ, EV_ADD | EV_CLEAR)?;
-        if !connecting {
-            return self.change(&[read]);
-        }
-        let write = socket_change(raw, token, EVFILT_WRITE, EV_ADD | EV_ONESHOT)?;
+        let flags = match writes {
+            Writes::Unwatched => return self.change(&[read]),
+            Writes::Once => EV_ADD | EV_ONESHOT,
+            Writes::Watched => EV_ADD | EV_CLEAR,
+        };
+        let write = socket_change(raw, token, EVFILT_WRITE, flags)?;
         self.change(&[read, write])
+    }
+
+    pub(crate) fn deregister(&self, raw: Raw, token: usize, writes: Writes) {
+        let filters = [EVFILT_READ, EVFILT_WRITE];
+        let count = if matches!(writes, Writes::Unwatched) {
+            1
+        } else {
+            2
+        };
+        for filter in filters.into_iter().take(count) {
+            if let Ok(change) = socket_change(raw, token, filter, EV_DELETE) {
+                self.change(&[change]).unwrap_or(());
+            }
+        }
+    }
+
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        self.queue.as_raw_fd()
     }
 
     pub(crate) fn watch_writes(&self, raw: Raw, token: usize) -> Result<(), ErrorKind> {
