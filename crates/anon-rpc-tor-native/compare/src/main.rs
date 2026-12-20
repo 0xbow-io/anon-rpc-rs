@@ -145,6 +145,29 @@ fn on_loop(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>, tor: &Tor) -> Result<(), St
     answered.recv().map_err(|error| error.to_string())?
 }
 
+fn repeats_on_loop(
+    net: &Arc<dyn Net>,
+    tls: &Arc<TlsConfig>,
+    tor: &Tor,
+) -> Result<Vec<u128>, String> {
+    let (answer, answered) = std::sync::mpsc::channel();
+    let (net_task, tls, tor) = (Arc::clone(net), Arc::clone(tls), tor.clone());
+    net.spawn(Box::pin(async move {
+        let mut repeat_ms = Vec::new();
+        for _ in 0..repeats() {
+            let started = Instant::now();
+            if let Err(error) = ours_request(&net_task, &tls, &tor).await {
+                let _ = answer.send(Err(error));
+                return;
+            }
+            repeat_ms.push(started.elapsed().as_millis());
+        }
+        let _ = answer.send(Ok(repeat_ms));
+    }))
+    .map_err(|error| error.to_string())?;
+    answered.recv().map_err(|error| error.to_string())?
+}
+
 async fn ours_request(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>, tor: &Tor) -> Result<(), String> {
     let mut errors = Vec::new();
     for host in RPC_HOSTS {
@@ -229,12 +252,7 @@ fn ours() -> Result<Sample, String> {
     let (first, first_ms) = timed(|| on_loop(&net, &tls, &tor));
     first?;
     mark("first");
-    let mut repeat_ms = Vec::new();
-    for _ in 0..repeats() {
-        let (answer, took_ms) = timed(|| on_loop(&net, &tls, &tor));
-        answer?;
-        repeat_ms.push(took_ms);
-    }
+    let repeat_ms = repeats_on_loop(&net, &tls, &tor)?;
     mark("repeats");
     let keyed = tor.isolated();
     let (answer, keyed_ms) = timed(|| on_loop(&net, &tls, &keyed));

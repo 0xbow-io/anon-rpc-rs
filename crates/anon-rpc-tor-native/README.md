@@ -208,8 +208,9 @@ The `native-driver-linux` and `native-driver-macos` jobs in
 a bootstrap, a first `eth_chainId`, repeat requests on the same isolation key
 and one on a new key. Each engine's requests run on the engine's own thread:
 ours as a task on the poll loop, as anon-rpc's worker runs them, and Arti's on
-its single-thread runtime. Run each under `time` for the peak resident set
-size:
+its single-thread runtime. The repeats run in one task, as Arti's run inside
+one `block_on`, so no hand-off between threads counts in the per-request
+figures. Run each under `time` for the peak resident set size:
 
 ```sh
 cargo build --release -p anon-rpc-tor-native-compare
