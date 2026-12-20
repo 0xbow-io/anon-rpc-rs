@@ -76,12 +76,10 @@ class WireTest {
                 val name = case.getString("name")
                 val headers = Wire.pairs(case.get("request"), name) + ("x-respond" to case.get("response").toString())
                 worker.fetch(AnonRpcRequest(server.url(), headers = headers)).use { response ->
-                    // The crate keeps fields in wire order, so the ordered lane's
-                    // expectations hold name by name: each name's values, in order.
                     val fields = response.headers.filter { it.first != "content-length" }
-                    assertEquals(name, byName(Wire.pairs(fields)), byName(case.get("ordered")))
+                    assertTrue(name, same(Wire.pairs(fields), case.get("ordered")))
                     val received = Wire.parse(response.body.bytes(), name)
-                    assertEquals(name, byName(received), byName(case.get("received")))
+                    assertTrue(name, same(received, case.get("received")))
                 }
             }
         }
@@ -90,13 +88,6 @@ class WireTest {
 }
 
 private fun objects(array: JSONArray) = List(array.length()) { array.getJSONObject(it) }
-
-/** Each field name of a JSON list of pairs, with its values in order. */
-private fun byName(json: Any?): Map<String, List<String>> {
-    val pairs = json as JSONArray
-    return (0 until pairs.length()).map { pairs.getJSONArray(it) }
-        .groupBy({ it.getString(0) }, { it.getString(1) })
-}
 
 /** Whether two JSON trees are equal, comparing numbers by value and objects without regard to field order. */
 private fun same(a: Any?, b: Any?): Boolean = when {

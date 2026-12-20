@@ -25,14 +25,6 @@ bool same(Object? a, Object? b) => switch ((a, b)) {
 
 List<(String, String)> pairs(Object? json) => [for (final pair in json as List) (pair[0] as String, pair[1] as String)];
 
-/// Each field name of [fields], with its values in order.
-Map<String, List<String>> byName(List<(String, String)> fields) {
-  final names = <String, List<String>>{};
-  for (final (name, value) in fields) {
-    (names[name] ??= []).add(value);
-  }
-  return names;
-}
 
 /// A server that answers each request with the header fields it received,
 /// as a JSON body, and with the response fields its `x-respond` field
@@ -104,12 +96,10 @@ void main() {
         headers: [...pairs(test['request']), ('x-respond', jsonEncode(test['response']))],
       );
       final response = await worker.fetch(request);
-      // The crate keeps fields in wire order, so the ordered lane's
-      // expectations hold name by name: each name's values, in order.
       final fields = response.headers.where((field) => field.$1 != 'content-length').toList();
-      expect(byName(fields), byName(pairs(test['ordered'])), reason: name);
+      expect(fields, pairs(test['ordered']), reason: name);
       final body = jsonDecode(utf8.decode(await http.ByteStream(response.body).toBytes()));
-      expect(byName(pairs(body)), byName(pairs(test['received'])), reason: name);
+      expect(pairs(body), pairs(test['received']), reason: name);
     }
   });
 

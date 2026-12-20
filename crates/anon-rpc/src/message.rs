@@ -105,6 +105,13 @@ struct Field {
     value_end: u32,
 }
 
+fn fingerprint(name: &str) -> u32 {
+    let lower = |byte: Option<&u8>| u32::from(byte.copied().unwrap_or(0).to_ascii_lowercase());
+    let bytes = name.as_bytes();
+    let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    (length.wrapping_mul(31) ^ lower(bytes.first()).wrapping_mul(7) ^ lower(bytes.last())) % 64
+}
+
 fn at(offset: u32) -> usize {
     usize::try_from(offset).unwrap_or(usize::MAX)
 }
@@ -121,6 +128,47 @@ impl Own {
             self.bytes
                 .reserve(HEADER_BYTES_FIRST.max(name.len() + value.len()));
         }
+        let index = self
+            .fields
+            .iter()
+            .rposition(|field| self.name_of(field).eq_ignore_ascii_case(name.as_bytes()))
+            .map_or(self.fields.len(), |last| last + 1);
+        if index == self.fields.len() {
+            return self.push_last(name, value);
+        }
+        let start = self
+            .fields
+            .get(index)
+            .map_or(self.offset(), |field| field.start);
+        let entry = name
+            .bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .chain(value.iter().copied());
+        self.bytes.splice(at(start)..at(start), entry);
+        let length = u32::try_from(name.len() + value.len()).unwrap_or(u32::MAX);
+        for field in self.fields.get_mut(index..).unwrap_or_default() {
+            field.start += length;
+            field.name_end += length;
+            field.value_end += length;
+        }
+        let name_end = start + u32::try_from(name.len()).unwrap_or(u32::MAX);
+        self.fields.insert(
+            index,
+            Field {
+                start,
+                name_end,
+                value_end: start + length,
+            },
+        );
+        assert!(self.bytes.len() <= HEADER_BYTES_MAX as usize);
+        #[cfg(feature = "sim")]
+        {
+            let mut pairs = self.fields.iter().zip(self.fields.iter().skip(1));
+            assert!(pairs.all(|(first, next)| first.value_end == next.start));
+        }
+    }
+
+    fn push_last(&mut self, name: &str, value: &[u8]) {
         let start = self.offset();
         self.bytes
             .extend(name.bytes().map(|byte| byte.to_ascii_lowercase()));
@@ -133,6 +181,27 @@ impl Own {
             value_end,
         });
         assert!(self.bytes.len() <= HEADER_BYTES_MAX as usize);
+    }
+
+    fn name_of(&self, field: &Field) -> &[u8] {
+        self.bytes
+            .get(at(field.start)..at(field.name_end))
+            .unwrap_or_default()
+    }
+
+    fn grouped(head: &http1::ResponseHead) -> bool {
+        let name = |at: usize| head.header(at).map_or("", |(name, _)| name);
+        let mut seen = 0u64;
+        (0..head.header_count()).all(|later| {
+            let current = name(later);
+            let bit = 1u64 << fingerprint(current);
+            let maybe_seen = seen & bit != 0;
+            seen |= bit;
+            if !maybe_seen || name(later.saturating_sub(1)).eq_ignore_ascii_case(current) {
+                return true;
+            }
+            !(0..later).any(|at| name(at).eq_ignore_ascii_case(current))
+        })
     }
 
     fn copied(head: &http1::ResponseHead) -> Own {
@@ -199,9 +268,12 @@ impl Headers {
     }
 
     pub(crate) fn from_head(head: http1::ResponseHead) -> Result<Headers, Error> {
-        let headers = Headers {
-            storage: Storage::Head(head),
+        let storage = if Own::grouped(&head) {
+            Storage::Head(head)
+        } else {
+            Storage::Own(Own::copied(&head))
         };
+        let headers = Headers { storage };
         let fields_valid = headers.len() <= HEADERS_MAX as usize
             && headers.iter().all(|(name, value)| is_field(name, value));
         if !fields_valid || headers.byte_count() > HEADER_BYTES_MAX as usize {

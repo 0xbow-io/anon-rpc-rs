@@ -65,10 +65,8 @@ import Testing
             let (body, response) = try await worker.data(for: request)
             let name = test["name"] as! String
             let fields = response.headerFieldList.filter { $0.name != "content-length" }
-            // The crate keeps fields in wire order, so the ordered lane's
-            // expectations hold name by name: each name's values, in order.
-            #expect(byName(Wire.pairs(fields)) == byName(test["ordered"]!), "\(name)")
-            #expect(byName(try JSONSerialization.jsonObject(with: body)) == byName(test["received"]!), "\(name)")
+            #expect(same(Wire.pairs(fields), test["ordered"]!), "\(name)")
+            #expect(same(try JSONSerialization.jsonObject(with: body), test["received"]!), "\(name)")
         }
     }
 
@@ -100,13 +98,6 @@ import Testing
         }
         #expect(error?.code == .networkError)
     }
-}
-
-/// Each field name of a JSON list of pairs, with its values in order.
-private func byName(_ json: Any) -> [String: [String]] {
-    var names = [String: [String]]()
-    for pair in json as! [[String]] { names[pair[0], default: []].append(pair[1]) }
-    return names
 }
 
 private func pairs(_ json: Any?) -> [(name: String, value: String)] {
