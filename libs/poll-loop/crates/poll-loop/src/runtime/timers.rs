@@ -1,12 +1,17 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use std::task::{Context, Waker};
+use std::task::{Context, Poll, Waker};
 
-use super::shared::Locked;
+use channel::mpsc;
+
+use super::shared::Claims;
 use crate::bounds::TIMERS_MAX;
 use crate::seam::{Bound, NetError};
 
 const HEAP_SLACK: usize = 32;
+pub(crate) const ARMS_MAX: u32 = TIMERS_MAX;
+
+const _: () = assert!(ARMS_MAX > 0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TimerKey {
@@ -14,147 +19,168 @@ pub(crate) struct TimerKey {
     generation: u64,
 }
 
-struct Slot {
-    generation: u64,
-    live: bool,
-    fired: bool,
-    waker: Option<Waker>,
+pub(crate) struct Arm {
+    key: TimerKey,
+    deadline_ms: u64,
+    waker: Waker,
 }
 
-#[derive(Default)]
-struct Slab {
-    slots: Vec<Slot>,
-    free: Vec<u32>,
-    armed: Vec<(u64, TimerKey)>,
+pub(crate) struct Timers {
+    claims: Claims,
+    arms: mpsc::Sender<Arm>,
 }
 
-impl Slab {
-    fn grow(&mut self) -> Option<u32> {
-        let index = u32::try_from(self.slots.len()).ok()?;
-        if index >= TIMERS_MAX {
-            return None;
-        }
-        self.slots.push(Slot {
-            generation: 0,
-            live: false,
-            fired: false,
-            waker: None,
-        });
-        Some(index)
-    }
-
-    fn get(&mut self, key: TimerKey) -> Option<&mut Slot> {
-        let slot = self.slots.get_mut(usize::try_from(key.slot).ok()?)?;
-        (slot.live && slot.generation == key.generation).then_some(slot)
-    }
+pub(crate) struct Armed {
+    arms: Option<mpsc::Receiver<Arm>>,
+    wakers: Vec<Option<(u64, Waker)>>,
+    heap: BinaryHeap<Reverse<(u64, TimerKey)>>,
 }
 
-fn live(slots: &[Slot], key: TimerKey) -> bool {
-    usize::try_from(key.slot)
-        .ok()
-        .and_then(|index| slots.get(index))
-        .is_some_and(|slot| slot.live && slot.generation == key.generation)
+pub(crate) enum Sent {
+    Armed,
+    Full,
+    Closed,
 }
-
-impl Slab {}
-
-pub(crate) struct Timers(Locked<Slab>);
 
 impl Timers {
-    pub(crate) fn new() -> Self {
-        Self(Locked::new(Slab::default()))
+    pub(crate) fn open() -> (Timers, Armed) {
+        let (arms, receiver) = mpsc::channel(ARMS_MAX);
+        let timers = Timers {
+            claims: Claims::new(),
+            arms,
+        };
+        let armed = Armed {
+            arms: Some(receiver),
+            wakers: Vec::new(),
+            heap: BinaryHeap::new(),
+        };
+        (timers, armed)
     }
 
-    pub(crate) fn claim(
-        &self,
-        deadline_ms: u64,
-        context: &Context<'_>,
-    ) -> Result<TimerKey, NetError> {
-        self.0.with(|slab| {
-            let index = slab.free.pop().or_else(|| slab.grow());
-            let slot = index.and_then(|index| slab.slots.get_mut(usize::try_from(index).ok()?));
-            let (Some(index), Some(slot)) = (index, slot) else {
-                return Err(NetError::Full(Bound::Timers));
-            };
-            assert!(!slot.live, "a free slot is not live");
-            slot.live = true;
-            slot.fired = false;
-            slot.waker = Some(context.waker().clone());
-            let key = TimerKey {
-                slot: index,
-                generation: slot.generation,
-            };
-            if slab.armed.len() >= usize::try_from(TIMERS_MAX).unwrap_or(usize::MAX) {
-                let slots = &slab.slots;
-                slab.armed.retain(|(_, key)| live(slots, *key));
-            }
-            slab.armed.push((deadline_ms, key));
-            assert!(
-                slab.armed.len() <= usize::try_from(TIMERS_MAX).unwrap_or(usize::MAX),
-                "every armed entry names a live slot"
-            );
-            Ok(key)
-        })
+    pub(crate) fn claim(&self) -> Result<TimerKey, NetError> {
+        let (slot, generation) = self.claims.claim().ok_or(NetError::Full(Bound::Timers))?;
+        Ok(TimerKey { slot, generation })
     }
 
-    pub(crate) fn wait(&self, key: TimerKey, context: &Context<'_>) -> bool {
-        self.0.with(|slab| {
-            let Some(slot) = slab.get(key) else {
-                return true;
-            };
-            if !slot.fired {
-                match &mut slot.waker {
-                    Some(kept) => kept.clone_from(context.waker()),
-                    None => slot.waker = Some(context.waker().clone()),
-                }
-            }
-            slot.fired
-        })
+    pub(crate) fn arm(&self, key: TimerKey, deadline_ms: u64, context: &Context<'_>) -> Sent {
+        let mut arm = Some(Arm {
+            key,
+            deadline_ms,
+            waker: context.waker().clone(),
+        });
+        let mut quiet = Context::from_waker(Waker::noop());
+        match self.arms.poll_send(&mut arm, &mut quiet) {
+            Poll::Ready(Ok(())) => Sent::Armed,
+            Poll::Ready(Err(_)) => Sent::Closed,
+            Poll::Pending => Sent::Full,
+        }
     }
 
     pub(crate) fn release(&self, key: TimerKey) {
-        let waker = self.0.with(|slab| {
-            let slot = slab.get(key)?;
-            assert!(slot.generation < u64::MAX, "a generation never wraps");
-            slot.generation += 1;
-            slot.live = false;
-            let waker = slot.waker.take();
-            slab.free.push(key.slot);
-            waker
-        });
-        drop(waker);
+        self.claims.release(key.slot, key.generation);
     }
 
-    pub(crate) fn fire(&self, keys: impl IntoIterator<Item = TimerKey>, wakers: &mut Vec<Waker>) {
-        self.0.with(|slab| {
-            for key in keys {
-                if let Some(slot) = slab.get(key) {
-                    slot.fired = true;
-                    wakers.extend(slot.waker.take());
-                }
-            }
-        });
+    fn live(&self, key: TimerKey) -> bool {
+        self.claims.live(key.slot, key.generation)
+    }
+}
+
+impl Armed {
+    pub(crate) fn receive(&mut self, timers: &Timers) -> bool {
+        let Some(mut arms) = self.arms.take() else {
+            return false;
+        };
+        let mut quiet = Context::from_waker(Waker::noop());
+        let mut more = true;
+        // Bound: one arm a turn, at most ARMS_MAX, the queue's capacity; the rest wait for the next pass.
+        for _ in 0..ARMS_MAX {
+            let Poll::Ready(Some(arm)) = arms.poll_recv(&mut quiet) else {
+                more = false;
+                break;
+            };
+            self.take(timers, arm);
+        }
+        self.arms = Some(arms);
+        more
     }
 
-    pub(crate) fn move_armed(&self, heap: &mut BinaryHeap<Reverse<(u64, TimerKey)>>) {
+    fn take(&mut self, timers: &Timers, arm: Arm) {
+        if !timers.live(arm.key) {
+            return;
+        }
+        let Ok(index) = usize::try_from(arm.key.slot) else {
+            return;
+        };
+        if self.wakers.len() <= index {
+            self.wakers.resize_with(index + 1, || None);
+        }
+        let Some(kept) = self.wakers.get_mut(index) else {
+            return;
+        };
+        let rearmed = kept
+            .as_ref()
+            .is_some_and(|(generation, _)| *generation == arm.key.generation);
+        *kept = Some((arm.key.generation, arm.waker));
+        if !rearmed {
+            self.push(timers, arm.deadline_ms, arm.key);
+        }
+    }
+
+    fn push(&mut self, timers: &Timers, deadline_ms: u64, key: TimerKey) {
         let max = usize::try_from(TIMERS_MAX).unwrap_or(usize::MAX);
-        self.0.with(|slab| {
-            let live_count = slab.slots.len() - slab.free.len();
-            for (deadline_ms, key) in slab.armed.drain(..) {
-                if heap.len() >= max || heap.len() >= HEAP_SLACK.max(2 * live_count) {
-                    heap.retain(|Reverse((_, kept))| live(&slab.slots, *kept));
-                }
-                assert!(heap.len() < max, "every live timer holds a slot");
-                heap.push(Reverse((deadline_ms, key)));
-            }
-        });
+        let live_count = usize::try_from(timers.claims.live_count()).unwrap_or(usize::MAX);
+        if self.heap.len() >= max || self.heap.len() >= HEAP_SLACK.max(2 * live_count) {
+            self.heap.retain(|Reverse((_, kept))| timers.live(*kept));
+        }
+        assert!(self.heap.len() < max, "every live timer holds a slot");
+        self.heap.push(Reverse((deadline_ms, key)));
     }
 
-    pub(crate) fn wake_all(&self, wakers: &mut Vec<Waker>) {
-        self.0.with(|slab| {
-            for slot in &mut slab.slots {
-                wakers.extend(slot.waker.take());
+    pub(crate) fn first_ms(&self) -> Option<u64> {
+        self.heap
+            .peek()
+            .map(|Reverse((deadline_ms, _))| *deadline_ms)
+    }
+
+    pub(crate) fn fire(&mut self, timers: &Timers, now_ms: u64, wakers: &mut Vec<Waker>) {
+        // Bound: one timer a turn, at most TIMERS_MAX, the heap's bound.
+        for _ in 0..TIMERS_MAX {
+            match self.heap.peek() {
+                Some(Reverse((deadline_ms, _))) if *deadline_ms <= now_ms => {}
+                _ => return,
             }
-        });
+            let Some(Reverse((_, key))) = self.heap.pop() else {
+                return;
+            };
+            let kept = usize::try_from(key.slot)
+                .ok()
+                .and_then(|index| self.wakers.get_mut(index));
+            let Some(kept) = kept else {
+                continue;
+            };
+            if kept
+                .as_ref()
+                .is_some_and(|(generation, _)| *generation == key.generation)
+                && let Some((_, waker)) = kept.take()
+                && timers.live(key)
+            {
+                wakers.push(waker);
+            }
+        }
+    }
+
+    pub(crate) fn close(&mut self, wakers: &mut Vec<Waker>) {
+        if let Some(mut arms) = self.arms.take() {
+            let mut quiet = Context::from_waker(Waker::noop());
+            // Bound: one arm a turn, at most ARMS_MAX, the queue's capacity.
+            for _ in 0..ARMS_MAX {
+                let Poll::Ready(Some(arm)) = arms.poll_recv(&mut quiet) else {
+                    break;
+                };
+                wakers.push(arm.waker);
+            }
+        }
+        self.heap.clear();
+        wakers.extend(self.wakers.drain(..).flatten().map(|(_, waker)| waker));
     }
 }

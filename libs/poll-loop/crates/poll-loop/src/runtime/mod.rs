@@ -22,9 +22,9 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 
-use crate::bounds::{SOCKETS_MAX, TASKS_MAX};
+use crate::bounds::{HELPER_WAITERS_MAX, SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use reactor::Reactor;
 use readiness::{Mailbox, WakeSignal};
@@ -34,7 +34,8 @@ kernel_queue! {
 no_kernel_queue! {
     pub use no_driver::Driver;
 }
-use shared::{Clock, Counters, Flag, Locked, Pending, Permit};
+use channel::mpsc;
+use shared::{Clock, Counters, Flag, Pending, Permit};
 use timers::{TimerKey, Timers};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,8 +60,8 @@ pub(crate) struct Shared {
     timers: Timers,
     clock: Clock,
     signal: Arc<WakeSignal>,
-    spawns: Locked<Spawns>,
-    helper_waiters: Locked<Vec<Waker>>,
+    spawns: mpsc::Sender<Spawned>,
+    helper_waiters: mpsc::Sender<Waker>,
     storage_dir: Option<PathBuf>,
     name: String,
 }
@@ -70,10 +71,10 @@ pub(crate) struct Spawned {
     permit: Permit,
 }
 
-#[derive(Default)]
-pub(crate) struct Spawns {
-    queue: Vec<Spawned>,
-    sealed: bool,
+pub(crate) struct Loose {
+    spawns: mpsc::Receiver<Spawned>,
+    helper_waiters: mpsc::Receiver<Waker>,
+    armed: timers::Armed,
 }
 
 #[derive(Clone, Copy)]
@@ -104,23 +105,31 @@ const _: () = assert!(MAILBOX_MAX > 0 && INTERRUPTS_MAX > 0);
 impl Runtime {
     pub fn start(config: RuntimeConfig) -> Result<Self, NetError> {
         let (waiter, signal, mailbox) = readiness::open()?;
+        let (timers, armed) = Timers::open();
+        let (spawns, spawned) = mpsc::channel(TASKS_MAX);
+        let (helper_waiters, waiting) = mpsc::channel(HELPER_WAITERS_MAX);
+        let loose = Loose {
+            spawns: spawned,
+            helper_waiters: waiting,
+            armed,
+        };
         let shared = Arc::new(Shared {
             closed: Flag::new(false),
             released: Flag::new(false),
             pending: Pending::new(),
             counters: Arc::new(Counters::new()),
-            timers: Timers::new(),
+            timers,
             clock: Clock::start(),
             signal: Arc::new(signal),
-            spawns: Locked::new(Spawns::default()),
-            helper_waiters: Locked::new(Vec::new()),
+            spawns,
+            helper_waiters,
             storage_dir: config.storage_dir,
             name: config.name,
         });
         let looped = Arc::clone(&shared);
         shared::start_thread(shared.name.clone(), move || {
             let runtime = Arc::as_ptr(&looped).addr();
-            Reactor::new(looped, waiter.start(runtime)).run();
+            Reactor::new(looped, waiter.start(runtime), loose).run();
         })?;
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
@@ -166,18 +175,14 @@ impl Net for Runtime {
             return Err(NetError::Shutdown);
         }
         let permit = Permit::take(&shared.counters, Bound::Tasks)?;
-        let refused = shared.spawns.with(|spawns| {
-            if spawns.sealed {
-                return Some(Spawned { task, permit });
-            }
-            spawns.queue.push(Spawned { task, permit });
-            assert!(
-                spawns.queue.len() <= usize::try_from(TASKS_MAX).unwrap_or(usize::MAX),
-                "every queued task holds a permit"
-            );
-            None
-        });
-        if refused.is_some() {
+        let mut spawned = Some(Spawned { task, permit });
+        let mut quiet = Context::from_waker(Waker::noop());
+        let sent = shared.spawns.poll_send(&mut spawned, &mut quiet);
+        assert!(
+            sent.is_ready(),
+            "every queued task holds one of TASKS_MAX permits"
+        );
+        if !matches!(sent, Poll::Ready(Ok(()))) {
             return Err(NetError::Shutdown);
         }
         shared.queued(Pending::SPAWNS);

@@ -17,6 +17,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 ### Changed
 
 - On a kernel queue, a stream polled from a thread without a driver sends its waker to the loop through the mailbox instead of storing it under the stream's lock.
+- The crate's own code takes no lock. Sleeps claim timer slots from atomic bits and send their deadlines and wakers to the loop; spawned tasks, helper waiters and, without a kernel queue, parked stream wakers reach the loop through channels; the simulated world keeps its state in cells of its thread.
 
 - With a kernel queue, `connect` runs on the loop instead of a helper thread, and a connect still in progress can return `Full(Bound::Timers)`.
 - `resolve` returns an IP address literal without a helper thread.

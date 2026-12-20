@@ -2,20 +2,21 @@ use std::future::poll_fn;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 
 use channel::oneshot;
 
 use super::Shared;
-use super::shared::{Permit, start_thread};
-use crate::bounds::{ADDRESSES_MAX, HELPER_WAITERS_MAX};
+use super::shared::{Pending, Permit, start_thread};
+use crate::bounds::ADDRESSES_MAX;
 use crate::seam::{Bound, NetError};
 
 pub(super) async fn run<T: Send + 'static>(
     shared: &Arc<Shared>,
     job: impl FnOnce() -> Result<T, NetError> + Send + 'static,
 ) -> Result<T, NetError> {
-    let permit = poll_fn(|cx| poll_permit(shared, cx)).await?;
+    let mut queued_with = None;
+    let permit = poll_fn(|cx| poll_permit(shared, &mut queued_with, cx)).await?;
     let (answer, answered) = oneshot::channel();
     let releaser = Arc::clone(shared);
     let started = start_thread(format!("{}-helper", shared.name), move || {
@@ -35,25 +36,31 @@ pub(super) async fn run<T: Send + 'static>(
     result
 }
 
-fn poll_permit(shared: &Shared, cx: &mut Context<'_>) -> Poll<Result<Permit, NetError>> {
+fn poll_permit(
+    shared: &Shared,
+    queued_with: &mut Option<Waker>,
+    cx: &mut Context<'_>,
+) -> Poll<Result<Permit, NetError>> {
     if shared.closed.is_set() {
         return Poll::Ready(Err(NetError::Shutdown));
     }
     if let Ok(permit) = Permit::take(&shared.counters, Bound::Helpers) {
         return Poll::Ready(Ok(permit));
     }
-    let queued = shared.helper_waiters.with(|waiters| {
-        if waiters.iter().any(|kept| kept.will_wake(cx.waker())) {
-            return true;
-        }
-        if waiters.len() >= usize::try_from(HELPER_WAITERS_MAX).unwrap_or(usize::MAX) {
-            return false;
-        }
-        waiters.push(cx.waker().clone());
-        true
-    });
+    let queued = queued_with
+        .as_ref()
+        .is_some_and(|kept| kept.will_wake(cx.waker()));
     if !queued {
-        return Poll::Ready(Err(NetError::Full(Bound::Helpers)));
+        let mut waiter = Some(cx.waker().clone());
+        let mut quiet = Context::from_waker(Waker::noop());
+        match shared.helper_waiters.poll_send(&mut waiter, &mut quiet) {
+            Poll::Ready(Ok(())) => *queued_with = Some(cx.waker().clone()),
+            Poll::Ready(Err(_)) => return Poll::Ready(Err(NetError::Shutdown)),
+            Poll::Pending => return Poll::Ready(Err(NetError::Full(Bound::Helpers))),
+        }
+        if shared.closed.is_set() {
+            return Poll::Ready(Err(NetError::Shutdown));
+        }
     }
     match Permit::take(&shared.counters, Bound::Helpers) {
         Ok(permit) => Poll::Ready(Ok(permit)),
@@ -62,10 +69,7 @@ fn poll_permit(shared: &Shared, cx: &mut Context<'_>) -> Poll<Result<Permit, Net
 }
 
 pub(super) fn wake_waiters(shared: &Shared) {
-    let waiters = shared.helper_waiters.with(std::mem::take);
-    for waiter in waiters {
-        waiter.wake();
-    }
+    shared.queued(Pending::HELPERS);
 }
 
 pub(super) fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, NetError> {

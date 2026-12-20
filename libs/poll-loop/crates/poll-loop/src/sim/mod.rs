@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::bounds::{ADDRESSES_MAX, STORED_BYTES_MAX};
 use crate::key;
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
-use cell::Locked;
+use cell::Kept;
 use executor::{SimTask, TaskKey};
 use home::Homes;
 pub use home::{DRIVERS_MAX, SimDriver};
@@ -139,10 +139,30 @@ impl State {
     }
 }
 
+pub(super) struct Ready {
+    set: BTreeSet<TaskKey>,
+    woken: std::sync::mpsc::Receiver<TaskKey>,
+}
+
+impl Ready {
+    fn gather(&mut self) -> &mut BTreeSet<TaskKey> {
+        // Bound: one wake a turn; each task is queued at most once a wake, and wakes happen on the world's thread between turns.
+        while let Ok(key) = self.woken.try_recv() {
+            self.set.insert(key);
+        }
+        &mut self.set
+    }
+
+    fn clear(&mut self) {
+        self.gather().clear();
+    }
+}
+
 pub(super) struct Inner {
-    state: Locked<State>,
-    ready: Locked<BTreeSet<TaskKey>>,
-    homes: Locked<Homes>,
+    state: Kept<State>,
+    ready: Kept<Ready>,
+    wakes: std::sync::mpsc::Sender<TaskKey>,
+    homes: Kept<Homes>,
 }
 
 pub struct World {
@@ -182,10 +202,16 @@ impl World {
             conn_seq: 0,
             storage: BTreeMap::new(),
         };
+        let (wakes, woken) = std::sync::mpsc::channel();
+        let ready = Ready {
+            set: BTreeSet::new(),
+            woken,
+        };
         let inner = Arc::new(Inner {
-            state: Locked::new(state),
-            ready: Locked::new(BTreeSet::new()),
-            homes: Locked::new(Homes::default()),
+            state: Kept::new(state),
+            ready: Kept::new(ready),
+            wakes,
+            homes: Kept::new(Homes::default()),
         });
         Self { inner, seed }
     }
@@ -278,7 +304,7 @@ impl Drop for World {
             )
         });
         drop(parts);
-        self.inner.ready.with(BTreeSet::clear);
+        self.inner.ready.with(Ready::clear);
     }
 }
 

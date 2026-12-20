@@ -47,7 +47,8 @@ impl Wake for Routed {
         };
         let woken = inner
             .homes
-            .with(|homes| homes.defer(self.home, &self.waker));
+            .try_with(|homes| homes.defer(self.home, &self.waker))
+            .unwrap_or_else(|| [Some(self.waker.clone()), None]);
         for waker in woken.into_iter().flatten() {
             waker.wake();
         }
