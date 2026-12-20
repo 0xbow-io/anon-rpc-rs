@@ -2738,3 +2738,753 @@ err:Keyword:0
 err:Keyword:0
 err:Keyword:0
 err:Keyword:0
+link-versions-body 00040005
+link-versions none
+link-versions odd
+link-versions ok 4
+link-versions ok 5
+link-versions none
+link-versions none
+link-versions odd
+link-versions ok 5
+link-versions ok 5
+link-versions ok 5
+link-versions ok 5
+link-versions ok 4
+link-versions ok 5
+link-versions ok 4
+link-versions none
+link-certs truncated
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-certs truncated
+link-certs truncated
+link-certs truncated
+link-certs ok 1: mommmmmm -,=,-,-,-,-,-,-
+link-certs ok 1:41 mommmmmm -,=41,-,-,-,-,-,-
+link-certs ok 1:4141 mommmmmm -,=4141,-,-,-,-,-,-
+link-certs ok 1:41,1:42 mdmmmmmm -,=41,-,-,-,-,-,-
+link-certs ok 1:41,1:42 mdmmmmmm -,=41,-,-,-,-,-,-
+link-certs ok 1:41,2:42 moommmmm -,=41,=42,-,-,-,-,-
+link-certs ok 1:41,2:42,7:43 moommmmo -,=41,=42,-,-,-,-,=43
+link-certs truncated
+link-certs truncated
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-certs truncated
+link-certs ok 0:,1:,2:,3:,4:,5:,6:,7: oooooooo =,=,=,=,=,=,=,=
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo ok 0 other
+link-netinfo ok 0 v4:c0a80001
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo ok 1600085855 v6:20010db8000000000000000000000001
+link-netinfo ok 4294967295 other
+link-netinfo ok 0 other
+link-netinfo ok 0 other
+link-netinfo ok 1 v4:01020304
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo ok 0 other
+link-certs ok 0:61a6ab1b220ca6990cb10c45,4:19461a2f50ff71 ommmommm =61a6ab1b220ca6990cb10c45,-,-,-,=19461a2f50ff71,-,-,-
+link-netinfo ok 2317554405 v4:8ba3a758
+link-certs ok 8:999037b8beabd18b111408e0068bb2776915925808,8:7389930ab305f636353fec2b595a,1:568ba9d7eb mommmmmm -,=568ba9d7eb,-,-,-,-,-,-
+link-netinfo truncated
+link-netinfo ok 716800408 v4:a53db3b8
+link-versions ok 4
+link-netinfo ok 1354815167 other
+link-versions none
+link-certs ok 7:eb4c4c1389a1118c450225f7786e809b243e1c,3:298aa5913569aaa62ffbd4468ccdfccd7f mmmommmo -,-,-,=298aa5913569aaa62ffbd4468ccdfccd7f,-,-,-,=eb4c4c1389a1118c450225f7786e809b243e1c
+link-netinfo truncated
+link-certs ok 1:218e69598fe992a32a1ab3b9c18cd609c664c8a1,5:89758f,4:4e75,3:f5ebcf63f2da4b41ee78222bd8,2:b0191d0176c1e3d538ef mooooomm -,=218e69598fe992a32a1ab3b9c18cd609c664c8a1,=b0191d0176c1e3d538ef,=f5ebcf63f2da4b41ee78222bd8,=4e75,=89758f,-,-
+link-netinfo ok 1006184474 v4:767f2b1c
+link-versions odd
+link-certs ok 5:4ce36c0d34dbf02701d37c36,8:3b9b,7:6187a6 mmmmmomo -,-,-,-,-,=4ce36c0d34dbf02701d37c36,-,=6187a6
+link-netinfo truncated
+link-versions odd
+link-certs ok 6:dc233664ba770ffd35fa,5:9ca1acb1353f,8:9545a1,7:329fc30d3d0eec6f7b725db1648376968938dcdd,5:a8bedebd2efdf15df899495a mmmmmdoo -,-,-,-,-,=9ca1acb1353f,=dc233664ba770ffd35fa,=329fc30d3d0eec6f7b725db1648376968938dcdd
+link-netinfo ok 3300515897 v6:bb253592ae4e615b6f717e94209b239f
+link-versions odd
+link-certs ok 6:7f mmmmmmom -,-,-,-,-,-,=7f,-
+link-netinfo ok 2200873977 other
+link-versions ok 5
+link-certs ok 5:2c124f58928622ad78400086ca62e4dc298b2dd182e4,4:9e987193ec5dcd,2:679ab01ceb35824bff06ba255a01 mmomoomm -,-,=679ab01ceb35824bff06ba255a01,-,=9e987193ec5dcd,=2c124f58928622ad78400086ca62e4dc298b2dd182e4,-,-
+link-netinfo ok 2467857548 other
+link-versions none
+link-netinfo ok 3776722357 other
+link-certs ok 3:0994beb9c0b7354583fd4536b540c45ac4b6280e,7:,8:fe9092e0,6:1a4698672d3f22cebc633e198cbd0a041ea1e202b64560,8:63e00b1d9f65c06a7dbc31 mmmommoo -,-,-,=0994beb9c0b7354583fd4536b540c45ac4b6280e,-,-,=1a4698672d3f22cebc633e198cbd0a041ea1e202b64560,=
+link-netinfo ok 469187763 v4:d0b3dbf6
+link-certs ok 2:b3537f83eb18 mmommmmm -,-,=b3537f83eb18,-,-,-,-,-
+link-netinfo ok 366825464 other
+link-certs truncated
+link-netinfo truncated
+link-versions none
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo ok 299654047 other
+link-certs ok 1:d265160997854a3ccf mommmmmm -,=d265160997854a3ccf,-,-,-,-,-,-
+link-netinfo ok 925557729 other
+link-versions none
+link-certs truncated
+link-netinfo ok 32642104 other
+link-certs ok 3:cff51374,7:cdc544b088f75d58540207297da1a7 mmmommmo -,-,-,=cff51374,-,-,-,=cdc544b088f75d58540207297da1a7
+link-netinfo truncated
+link-versions odd
+link-certs ok 2:,4:c14eee039422f72b24d8ca2c02d611fb80499e911d97 mmomommm -,-,=,-,=c14eee039422f72b24d8ca2c02d611fb80499e911d97,-,-,-
+link-netinfo ok 829799058 v6:89bc983d13211d4988d03e38a64a1151
+link-versions ok 5
+link-certs ok 1:207e1e5fec298709ba1c1522411b666ad50cdd,6:88292bf0f2a35ad1c8275f16,2:3bbc52 moommmom -,=207e1e5fec298709ba1c1522411b666ad50cdd,=3bbc52,-,-,-,=88292bf0f2a35ad1c8275f16,-
+link-netinfo ok 1691936862 v6:ec7f019b61637fdda05e0f26ad2f615f
+link-versions none
+link-certs ok 5:5f888cbc659079af,0:d5,3:d492ebf1441d48e4e64bf29ec1ee1975,6:b6c8deaa05fe46a279b9ed8a,8:241a3663d9999ef34d1846 ommomoom =d5,-,-,=d492ebf1441d48e4e64bf29ec1ee1975,-,=5f888cbc659079af,=b6c8deaa05fe46a279b9ed8a,-
+link-netinfo ok 1130061856 other
+link-certs ok 7:e30a0f,6:3d71989afb200d76cfa8f365de61e0,7:6e8a50636780ac,7:1a8ef024c4a67e151622af919b mmmmmmod -,-,-,-,-,-,=3d71989afb200d76cfa8f365de61e0,=e30a0f
+link-netinfo ok 1469382910 v6:6c258dd4b5739f859b6888a93a32e7b6
+link-versions ok 5
+link-certs ok 6:740f mmmmmmom -,-,-,-,-,-,=740f,-
+link-netinfo ok 2610939641 other
+link-versions odd
+link-certs truncated
+link-netinfo truncated
+link-certs ok 8:fb24299a1b,0:c82c5c,8:8b23a8302f7007699ad9d353d5e4f55f28611c61,7:565a47 ommmmmmo =c82c5c,-,-,-,-,-,-,=565a47
+link-netinfo ok 131021833 other
+link-certs ok 3:8eedd092b9cd011416d5b2df,3:,3:85f334ad4c791e104fb125fd32431457f95f2955 mmmdmmmm -,-,-,=8eedd092b9cd011416d5b2df,-,-,-,-
+link-netinfo ok 496421533 v6:b58ce11f0cd9b4988d7a685182d317d2
+link-netinfo ok 2474312053 other
+link-certs ok 2:8e363ceb16015df2e1d502596d61fd789b973136d3 mmommmmm -,-,=8e363ceb16015df2e1d502596d61fd789b973136d3,-,-,-,-,-
+link-netinfo ok 2090114366 other
+link-certs ok 1:fc300c2039c8e29e1f6525fd,3:07957e262d81f8aa106afece394fa9af4565fb,0:ea27e941c515c6093002870ad0eeaca1d654a4 oomommmm =ea27e941c515c6093002870ad0eeaca1d654a4,=fc300c2039c8e29e1f6525fd,-,=07957e262d81f8aa106afece394fa9af4565fb,-,-,-,-
+link-netinfo ok 1273974659 other
+link-certs ok 5:cf9d0550,1:91123c6e619e mommmomm -,=91123c6e619e,-,-,-,=cf9d0550,-,-
+link-netinfo ok 1761552602 v6:1d0c70319d41d4a5f06ac4990158918f
+link-certs ok 8:4addc2269415b6f074,2:313cd6,6:cec4329160054b5170e046f5f180e0f51b8d7e mmommmom -,-,=313cd6,-,-,-,=cec4329160054b5170e046f5f180e0f51b8d7e,-
+link-netinfo ok 1992876707 v6:33fe7fa7b690eac480402e7a9291fa8f
+link-versions ok 5
+link-certs ok 5:cd4bea78,2:b4263287a578d3c097fd0574c9fc80,7:fa487eb72989cd34b17f55abfea9682ac223a41d mmommomo -,-,=b4263287a578d3c097fd0574c9fc80,-,-,=cd4bea78,-,=fa487eb72989cd34b17f55abfea9682ac223a41d
+link-netinfo ok 4110260470 other
+link-versions none
+link-certs ok 1:9993d8bf,2:7d moommmmm -,=9993d8bf,=7d,-,-,-,-,-
+link-netinfo ok 3525697284 other
+link-versions ok 4
+link-certs ok 3:8f1e7526690fc08af87a96 mmmommmm -,-,-,=8f1e7526690fc08af87a96,-,-,-,-
+link-netinfo ok 4250804919 other
+link-versions ok 5
+link-netinfo ok 1978823218 v4:f49fde3c
+link-versions none
+link-netinfo truncated
+link-certs ok 6:0d6523,1:12020dc29787e65a26e92a2e,5:839488bb8cf9d95bb2159dd6757644f75d875752,3: momomoom -,=12020dc29787e65a26e92a2e,-,=,-,=839488bb8cf9d95bb2159dd6757644f75d875752,=0d6523,-
+link-netinfo ok 818781908 v4:3896512d
+link-versions odd
+link-certs ok 8: mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions ok 5
+link-netinfo ok 3440596052 v4:0b6804e3
+link-certs ok 6:d866cf42ab634a19fb7d909278ff9700605ded5cf1 mmmmmmom -,-,-,-,-,-,=d866cf42ab634a19fb7d909278ff9700605ded5cf1,-
+link-netinfo ok 3067975812 v6:e5ed40490ae4898a2c83a2a29b9acd27
+link-versions none
+link-certs ok 8:4d102c46b14b9e,7:e88f09506c6bb739b13a51d99352e0302637c7,8:0f050df63fcf9a10e9f6a7aede01 mmmmmmmo -,-,-,-,-,-,-,=e88f09506c6bb739b13a51d99352e0302637c7
+link-netinfo ok 98896558 other
+link-versions odd
+link-netinfo ok 3612424319 other
+link-versions ok 5
+link-certs ok 5:47fd9bef2e04cfdeb745c0a6cc20da29,6:74491a7c4623c24bd85c8cd5638b mmmmmoom -,-,-,-,-,=47fd9bef2e04cfdeb745c0a6cc20da29,=74491a7c4623c24bd85c8cd5638b,-
+link-netinfo ok 715915622 other
+link-certs ok 0:3ff799e31987a596dc0fa6 ommmmmmm =3ff799e31987a596dc0fa6,-,-,-,-,-,-,-
+link-netinfo ok 1328219234 other
+link-versions odd
+link-certs ok 6:6e3c273dc1734e9c281a6d6854ce3c40 mmmmmmom -,-,-,-,-,-,=6e3c273dc1734e9c281a6d6854ce3c40,-
+link-netinfo ok 2758060451 other
+link-certs truncated
+link-netinfo ok 1910162050 other
+link-versions none
+link-certs ok 3:348eda69ec1b021431cfaad16b752701e12eb9,8:96aa4e28e9b6f81608,3:52844a5227413ee64d9307f67f513d42c8f9eaed9f6aa1 mmmdmmmm -,-,-,=348eda69ec1b021431cfaad16b752701e12eb9,-,-,-,-
+link-netinfo ok 1006661209 other
+link-versions none
+link-certs truncated
+link-netinfo ok 1842321805 other
+link-versions none
+link-certs ok 2:8da3664afaba1b522507691d7ae761f2b61706,4:a9749ec4f4bf757d,8:cc4dd5cd79c485cad3373b5403598b16fff78ae6392ca4 mmomommm -,-,=8da3664afaba1b522507691d7ae761f2b61706,-,=a9749ec4f4bf757d,-,-,-
+link-netinfo ok 3093728568 other
+link-versions ok 4
+link-certs ok 8:28772f1f8f36272a0d95005d1f7d,8:6bc4c0274f6c818560,6:fe5fdc,1:58ff56715dad9137,0:c2bcc8452091e063445bec oommmmom =c2bcc8452091e063445bec,=58ff56715dad9137,-,-,-,-,=fe5fdc,-
+link-netinfo truncated
+link-versions none
+link-certs ok 8:83618d674626e81b9a88ab18da2d0627ee,6:af0c5e71e7a4914911 mmmmmmom -,-,-,-,-,-,=af0c5e71e7a4914911,-
+link-netinfo ok 3084868555 other
+link-certs ok 0:622a,6:de74a13f8b9b9b1f5422cbc51f7f80,2:4cc8ed34624b1d1b8796eb913caeffe1e2,8:3812a07df2f5f63fd23a53d3f1d74b77dccc5a omommmom =622a,-,=4cc8ed34624b1d1b8796eb913caeffe1e2,-,-,-,=de74a13f8b9b9b1f5422cbc51f7f80,-
+link-netinfo ok 868277034 v4:9f4d7385
+link-versions ok 5
+link-netinfo ok 4184865451 v6:c19bc3a99ccb08fd85125299de5e39a5
+link-versions none
+link-certs truncated
+link-netinfo ok 42194679 v4:07718d79
+link-versions ok 5
+link-netinfo ok 3815846625 other
+link-certs ok 1:e33daebb70e46e852cd1587bf28135b3bfe4b6cf,4:308ee1d13f9ee9050ecf3db3acee,5:958faf6fb9de26b4407f,5:,1:501f mdmmodmm -,=e33daebb70e46e852cd1587bf28135b3bfe4b6cf,-,-,=308ee1d13f9ee9050ecf3db3acee,=958faf6fb9de26b4407f,-,-
+link-netinfo ok 3346471206 other
+link-versions odd
+link-netinfo ok 2677989452 other
+link-versions none
+link-certs ok 7:,0:ab,5:c750020f8fb62d1ac7a7811eb2,0:b910567c1f7f8e8eb67f3d0931,1:f57b2454057d2d0a7a58 dommmomo =ab,=f57b2454057d2d0a7a58,-,-,-,=c750020f8fb62d1ac7a7811eb2,-,=
+link-netinfo ok 2135348089 other
+link-versions none
+link-certs ok 6:6dae8afcd1304b1f93f6465bd067737e438f4bfaf70994,2:936e203444d03d3e1ff2de91421230400d96,0:37a7b1617ac1dd942811f5670eed,3:aa4b554a52cc0979 omoommom =37a7b1617ac1dd942811f5670eed,-,=936e203444d03d3e1ff2de91421230400d96,=aa4b554a52cc0979,-,-,=6dae8afcd1304b1f93f6465bd067737e438f4bfaf70994,-
+link-netinfo ok 1601837913 other
+link-versions ok 4
+link-certs ok 4:1d85d2eaa8bcc4ecb2836a206ad64e34c1766cec,4:dda1021ab7,1:42892b0a4a5d70937ac80193f8 mommdmmm -,=42892b0a4a5d70937ac80193f8,-,-,=1d85d2eaa8bcc4ecb2836a206ad64e34c1766cec,-,-,-
+link-netinfo ok 1787251182 v4:223d1df7
+link-certs ok 5:f86dd040d4f8809d5583 mmmmmomm -,-,-,-,-,=f86dd040d4f8809d5583,-,-
+link-netinfo truncated
+link-versions none
+link-certs truncated
+link-netinfo ok 4215897969 other
+link-versions ok 5
+link-certs ok 0:d1526e077938,4:b5bd3923f79a38b01b1040f7997f7b52895c995c25acd4 ommmommm =d1526e077938,-,-,-,=b5bd3923f79a38b01b1040f7997f7b52895c995c25acd4,-,-,-
+link-netinfo ok 753915023 other
+link-versions none
+link-certs ok 3:d8325703a7ef834e727350,1:bf66f07902433f513bdba32f00402ff3,0:f2b57055abb3c174b787a8264376abfe,6:1c8b4b4a1c880b32539b15b1 oomommom =f2b57055abb3c174b787a8264376abfe,=bf66f07902433f513bdba32f00402ff3,-,=d8325703a7ef834e727350,-,-,=1c8b4b4a1c880b32539b15b1,-
+link-netinfo ok 1557116931 v6:56356fcbbdeb0fcd5c6d208b228b699e
+link-certs truncated
+link-netinfo ok 134026946 v6:44fdd08efd2c8af5a9e0a4c0c8952bf6
+link-versions ok 4
+link-certs ok 2:97eb39b0b00532756120a23baf653a0bbf6686 mmommmmm -,-,=97eb39b0b00532756120a23baf653a0bbf6686,-,-,-,-,-
+link-netinfo ok 931357820 other
+link-versions odd
+link-certs ok 1:b5f8aa6f5719f339ea1d0bc0,1:21743c72a3f142,4:513f0abfbf,7:5b567c28e3e1e4,1:ea93234fbdb28d8d87ce3b087db5cb1852badfe7d15641 mdmmommo -,=b5f8aa6f5719f339ea1d0bc0,-,-,=513f0abfbf,-,-,=5b567c28e3e1e4
+link-netinfo ok 987960017 v4:ffc061f2
+link-certs ok 4:fe38f0955faa47b135a6f6974cf0c1eaa0bf7f,1:b6bc61c94a,5:070e4c5e66e2731d6a390fc8697502b5d6228f9338,0:4d4283d7bbf58b2edb61f43fd5b953fb97bf013afefb oommoomm =4d4283d7bbf58b2edb61f43fd5b953fb97bf013afefb,=b6bc61c94a,-,-,=fe38f0955faa47b135a6f6974cf0c1eaa0bf7f,=070e4c5e66e2731d6a390fc8697502b5d6228f9338,-,-
+link-netinfo truncated
+link-versions ok 4
+link-certs ok 1:96,1:7a,1:e8fd1600bbc3214f10fc06,0:2e02648240713469089af6fb96fa00987e odmmmmmm =2e02648240713469089af6fb96fa00987e,=96,-,-,-,-,-,-
+link-netinfo ok 1209685221 other
+link-versions ok 5
+link-netinfo truncated
+link-versions none
+link-certs ok 2:426e4ea59c564db15b159d3b5da59623299d8c726fa9,5:2587b2892a4f4d7af5,0:2cd4a3264160a442 omommomm =2cd4a3264160a442,-,=426e4ea59c564db15b159d3b5da59623299d8c726fa9,-,-,=2587b2892a4f4d7af5,-,-
+link-netinfo ok 3994555447 v6:025c20f4db90b889f2d999aecc1a1577
+link-versions ok 5
+link-certs ok 5:7addbb791013089715,4:8347a6aa3d10d55ea571f2495b8d71553fe9efcf16,4:fbc7cc5858be2db7164c mmmmdomm -,-,-,-,=8347a6aa3d10d55ea571f2495b8d71553fe9efcf16,=7addbb791013089715,-,-
+link-netinfo ok 3934187308 v6:0b5ebf9e63bf5b4c4ebab72cbe11a508
+link-versions ok 5
+link-netinfo ok 2633004690 other
+link-versions odd
+link-certs ok 6:e5611845cb87,1:87481fe14802cb5ad545bf2843a7e2da0ae893776054 mommmmom -,=87481fe14802cb5ad545bf2843a7e2da0ae893776054,-,-,-,-,=e5611845cb87,-
+link-netinfo ok 3906293969 v4:399b8b27
+link-versions ok 4
+link-netinfo ok 1674141342 other
+link-certs truncated
+link-netinfo ok 1116880017 other
+link-versions ok 4
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo ok 1697687822 v4:cc7421cd
+link-versions ok 5
+link-netinfo ok 749299535 other
+link-certs ok 7:ec7bfece0f56c48e05075bde760d2f,5:f98e86c9273877a12e7d4f0ef3604f448536,6:90b03d40593e215e3ef13e96adf5251b,5:0e4b145c32781de2d2998e655d374c77648daf908f9037 mmmmmdoo -,-,-,-,-,=f98e86c9273877a12e7d4f0ef3604f448536,=90b03d40593e215e3ef13e96adf5251b,=ec7bfece0f56c48e05075bde760d2f
+link-netinfo ok 1212536192 other
+link-versions ok 4
+link-certs truncated
+link-netinfo ok 2707295100 other
+link-versions none
+link-certs ok 7:0c6a83ec08a48939ac57,5:74,2:5e09c726857cda6fac4c9d5fbc8284 mmommomo -,-,=5e09c726857cda6fac4c9d5fbc8284,-,-,=74,-,=0c6a83ec08a48939ac57
+link-netinfo ok 3087134097 v4:bb7fad49
+link-versions odd
+link-netinfo ok 2491737992 v6:0680f34128dfdd99a1a0309f982b7d01
+link-certs truncated
+link-netinfo ok 2232106822 other
+link-versions odd
+link-certs ok 7:8a39ec807741c916def0919d144615d2a73510e8 mmmmmmmo -,-,-,-,-,-,-,=8a39ec807741c916def0919d144615d2a73510e8
+link-netinfo ok 1038714550 other
+link-versions ok 5
+link-netinfo ok 2849764913 other
+link-netinfo ok 1432888836 v4:15cc8b7a
+link-versions none
+link-certs truncated
+link-netinfo ok 2724175066 other
+link-certs ok 5:719ce5c54be75addda7ab47771,0:1cc1bf734d7a6703c6711359888e8975839f ommmmomm =1cc1bf734d7a6703c6711359888e8975839f,-,-,-,-,=719ce5c54be75addda7ab47771,-,-
+link-netinfo truncated
+link-certs ok 0:715e3cd665d623e7eeeed6 ommmmmmm =715e3cd665d623e7eeeed6,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions ok 4
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo ok 4086842667 other
+link-netinfo truncated
+link-versions odd
+link-certs truncated
+link-netinfo ok 609226894 other
+link-netinfo truncated
+link-certs ok 4:bba6b4f10ee708a9f7922918e0 mmmmommm -,-,-,-,=bba6b4f10ee708a9f7922918e0,-,-,-
+link-netinfo ok 593666784 v6:41b46a500297b402deb5e21b01ec6a83
+link-certs ok 3:3adc795c6ad79762bb49f6 mmmommmm -,-,-,=3adc795c6ad79762bb49f6,-,-,-,-
+link-netinfo ok 2986635469 other
+link-versions none
+link-certs ok 7:256e4f5b264347d9284fab088e,0:2dbdf2c51f11,1:d9a5d3a1152932b3bef043 oommmmmo =2dbdf2c51f11,=d9a5d3a1152932b3bef043,-,-,-,-,-,=256e4f5b264347d9284fab088e
+link-netinfo ok 1209162284 other
+link-certs ok 3:405a26b56ef3020bf4a629a3,8:e4d79d8b8f3210b1446c57fa50f2c752,3:1b943d10d312a884261959,4:1498c5503a69341e8df9ca1d,7: mmmdommo -,-,-,=405a26b56ef3020bf4a629a3,=1498c5503a69341e8df9ca1d,-,-,=
+link-netinfo ok 614618424 v4:4ee46fde
+link-versions ok 5
+link-certs ok 1:d59e99ee9c730995435f2ecc90fb82f457bd24,8:5aa1eaf795481952175162f5a41d19ec70d162,2:fbf7,5:bc1432a93309c56afa47223c2072589f9684,0: ooommomm =,=d59e99ee9c730995435f2ecc90fb82f457bd24,=fbf7,-,-,=bc1432a93309c56afa47223c2072589f9684,-,-
+link-netinfo ok 3646820928 v6:c5e74b073cc93ffc152988d5c3a42d82
+link-certs ok 6:2312,6:a47558687e52fd1d80459b29ee7c,6:7f4464ef369937314d101eae70a0d322,3:00d75168a92ed528e5eaf0b0c999a8c77f69e01a26 mmmommdm -,-,-,=00d75168a92ed528e5eaf0b0c999a8c77f69e01a26,-,-,=2312,-
+link-netinfo ok 1865321970 v4:e8143861
+link-versions none
+link-certs ok 6:d0b2a38a69,8:494347d61d838e0e6902,2:f36bd73892d71fed705197f81d,7:3db8ffeec6a8560cd3b6696339bcee33,4:42 mmomomoo -,-,=f36bd73892d71fed705197f81d,-,=42,-,=d0b2a38a69,=3db8ffeec6a8560cd3b6696339bcee33
+link-netinfo truncated
+link-versions ok 5
+link-certs ok 1:184a94bdcec41fc9f24bdfc6aa5408c9,6:ddc407c2890e118661252ee1 mommmmom -,=184a94bdcec41fc9f24bdfc6aa5408c9,-,-,-,-,=ddc407c2890e118661252ee1,-
+link-netinfo ok 1212748445 v4:f9776b15
+link-versions ok 5
+link-certs ok 3:a6c39716f6c02bcf95d159aabdae2c0d,6:711f6a2b,6:4202922fc1dd9227ef1c5582e77169 mmmommdm -,-,-,=a6c39716f6c02bcf95d159aabdae2c0d,-,-,=711f6a2b,-
+link-netinfo ok 1735277971 other
+link-versions none
+link-certs truncated
+link-netinfo truncated
+link-versions ok 5
+link-certs ok 1:532535f2be2aef37eab0549494dc1080ef3ff9 mommmmmm -,=532535f2be2aef37eab0549494dc1080ef3ff9,-,-,-,-,-,-
+link-netinfo ok 4079244890 other
+link-versions ok 5
+link-netinfo ok 3668993973 other
+link-versions none
+link-certs ok 3:206b26ad5e21d49138a840531e27eb29 mmmommmm -,-,-,=206b26ad5e21d49138a840531e27eb29,-,-,-,-
+link-netinfo ok 2482366314 v4:d313fe31
+link-certs truncated
+link-netinfo ok 1276191159 v4:7145c6a3
+link-versions none
+link-certs ok 1:23e2929a761b77ff9412173403,1:0ca4df9ca75db16a3d,0:cfc28c7ff084cd96 odmmmmmm =cfc28c7ff084cd96,=23e2929a761b77ff9412173403,-,-,-,-,-,-
+link-netinfo ok 3567315632 other
+link-netinfo ok 3547523191 other
+link-netinfo ok 2733757923 other
+link-certs ok 2:417a06d093ffd20d0d4e8208c718,2:f815d4cd907d263246cdd4a8364af853,4:13c08facd05ee1680e6257f318,5:c249aaae48b618010e8589c2f44216257c,1:2e modmoomm -,=2e,=417a06d093ffd20d0d4e8208c718,-,=13c08facd05ee1680e6257f318,=c249aaae48b618010e8589c2f44216257c,-,-
+link-netinfo ok 1811208808 other
+link-versions none
+link-certs ok 5:66c7eac0ab853fa723c529be4031bdbfe9558c90604b9b,1:b3839784193c5ea99e4db6,2:adb48a,7:9aa92bba33d4d7c854,7:0d moommomd -,=b3839784193c5ea99e4db6,=adb48a,-,-,=66c7eac0ab853fa723c529be4031bdbfe9558c90604b9b,-,=9aa92bba33d4d7c854
+link-netinfo ok 3909206489 v4:c2f958ac
+link-versions ok 4
+link-certs truncated
+link-netinfo truncated
+link-versions odd
+link-certs truncated
+link-netinfo ok 457671746 v4:0fbdeab8
+link-versions odd
+link-certs ok 0:13d1a8c33223a45dce5f14a15d9f,7:476ab6141de3acb9 ommmmmmo =13d1a8c33223a45dce5f14a15d9f,-,-,-,-,-,-,=476ab6141de3acb9
+link-netinfo ok 2327442912 other
+link-versions none
+link-certs ok 6:7b,0:7fba3d73,2:8db12935e3208803eabd5b58a79ed153847bfdde2e6f omommmom =7fba3d73,-,=8db12935e3208803eabd5b58a79ed153847bfdde2e6f,-,-,-,=7b,-
+link-netinfo truncated
+link-versions ok 5
+link-certs ok 6:b9 mmmmmmom -,-,-,-,-,-,=b9,-
+link-netinfo ok 3810530872 other
+link-versions ok 5
+link-netinfo ok 1052444855 other
+link-versions none
+link-certs ok 5:0b1aa58a0f3f5968a55d03dd79fbb4bbbc,3:8f986dfea3e907e50d54,5:58822c1c88dd626441,1:408d3dbd9a037b13d3a2e52edf,5:2904 momomdmm -,=408d3dbd9a037b13d3a2e52edf,-,=8f986dfea3e907e50d54,-,=0b1aa58a0f3f5968a55d03dd79fbb4bbbc,-,-
+link-netinfo ok 2374801152 v4:cff66e8c
+link-versions odd
+link-certs ok 0:c01e25c70b419f34ce4a5bdb36e6626c4e16402a1ae736 ommmmmmm =c01e25c70b419f34ce4a5bdb36e6626c4e16402a1ae736,-,-,-,-,-,-,-
+link-netinfo ok 3625178115 v6:4c27c0fd980d44faa1db6a72104c1eb8
+link-versions ok 5
+link-certs ok 6:a659dcf2197a3675b4,4:ad6afe5e400f61a5f3a7cb1d6774c9d0 mmmmomom -,-,-,-,=ad6afe5e400f61a5f3a7cb1d6774c9d0,-,=a659dcf2197a3675b4,-
+link-netinfo ok 3774583093 v4:10dca182
+link-versions ok 5
+link-certs ok 1:743ed1ba39f9e2 mommmmmm -,=743ed1ba39f9e2,-,-,-,-,-,-
+link-netinfo truncated
+link-certs ok 6:79a0e1298eedb4b6,7:c1c6e48b32 mmmmmmoo -,-,-,-,-,-,=79a0e1298eedb4b6,=c1c6e48b32
+link-netinfo truncated
+link-versions odd
+link-certs ok 6:fa,5:0c42f360056444,7:7158934454,8:9f91a90c31abb683af008827d505272c289c6feb mmmmmooo -,-,-,-,-,=0c42f360056444,=fa,=7158934454
+link-netinfo ok 3963283750 v4:505a9c3e
+link-versions ok 4
+link-certs ok 4:1f33b62538c610cbcff5821f1a7c815af0f12a5c4f8b,1:49696759308f01b732c1e7c0a3eae35e43 mommommm -,=49696759308f01b732c1e7c0a3eae35e43,-,-,=1f33b62538c610cbcff5821f1a7c815af0f12a5c4f8b,-,-,-
+link-versions none
+link-netinfo ok 2059307856 other
+link-certs ok 5:f3227aa11d4f1847d476,2:4f47a00df156200576c7fcbd1c2d3504f4bd9322b091,2:02690e5c6df9a52d3604,7:c58ab27e3fe90d37bf7841,1:7afb097d672a1ecf9877da112ed35c10 modmmomo -,=7afb097d672a1ecf9877da112ed35c10,=4f47a00df156200576c7fcbd1c2d3504f4bd9322b091,-,-,=f3227aa11d4f1847d476,-,=c58ab27e3fe90d37bf7841
+link-netinfo ok 2084540213 v6:c57b3cded0331409b402722f121f39bf
+link-versions ok 5
+link-certs ok 1:bc0127c1f5b470cded,4:c0bc1ff80de9340f5b2266a0154a mommommm -,=bc0127c1f5b470cded,-,-,=c0bc1ff80de9340f5b2266a0154a,-,-,-
+link-netinfo ok 1272303188 other
+link-versions odd
+link-certs ok 3:c0b80a4a37602942450b4bf56b,0:5489f830d92ecfb7a1a85e00,3:0bc5f7a2b8904e9e4e5d1547b923acf0fb3c403625040b ommdmmmm =5489f830d92ecfb7a1a85e00,-,-,=c0b80a4a37602942450b4bf56b,-,-,-,-
+link-netinfo truncated
+link-versions ok 5
+link-certs ok 0:65702c,8:311d38f20f8e867b9b502abbc05d2a81,8:0ea650fd96fada3103c663396eac3e89cbec4107,1:4f10d4b585ef0c65790768,3:5c67912bf5e7ad8da896 oomommmm =65702c,=4f10d4b585ef0c65790768,-,=5c67912bf5e7ad8da896,-,-,-,-
+link-netinfo ok 1967529352 v4:7ae5a6f3
+link-versions none
+link-certs ok 1:58c6670ab0687f9cf0230a9f11eb,0:005ce9,3:206df61cd9ea76aaab,6:350c1a5878659e0ea5d6431c5b3190513092898cfdc8,3:f4a68a5d9d oomdmmom =005ce9,=58c6670ab0687f9cf0230a9f11eb,-,=206df61cd9ea76aaab,-,-,=350c1a5878659e0ea5d6431c5b3190513092898cfdc8,-
+link-netinfo ok 3479618173 other
+link-versions none
+link-certs truncated
+link-netinfo ok 4265053000 v6:729a420be96a74dd0ed128c0e3713bc7
+link-versions ok 5
+link-certs ok 7:e62c6d854421ff0ec83dd5c488a914,0:9044be31d1a2c2ddbb5dfff6266e2ea1f5,2:0e1f0bef1d9f4ccf57f9 omommmmo =9044be31d1a2c2ddbb5dfff6266e2ea1f5,-,=0e1f0bef1d9f4ccf57f9,-,-,-,-,=e62c6d854421ff0ec83dd5c488a914
+link-netinfo ok 1686946053 other
+link-versions ok 5
+link-certs ok 5:bf33377ffa43c36c8d4ee388dd6b46,7:d96eaaeb0ba24c5f,2:cb9e32e48fbb18632c3665f14f7738fd mmommomo -,-,=cb9e32e48fbb18632c3665f14f7738fd,-,-,=bf33377ffa43c36c8d4ee388dd6b46,-,=d96eaaeb0ba24c5f
+link-netinfo ok 1629190149 other
+link-versions ok 5
+link-certs truncated
+link-netinfo truncated
+link-versions none
+link-netinfo ok 1493168308 other
+link-netinfo truncated
+link-certs ok 6:2366cb4954b9ed,3:bb35560e7d86b05d22b1e15bf197b1,1:a729a6a167,8:6187 momommom -,=a729a6a167,-,=bb35560e7d86b05d22b1e15bf197b1,-,-,=2366cb4954b9ed,-
+link-netinfo ok 882052491 v6:06a14dc9c1da9087733df57f373a6524
+link-versions ok 4
+link-certs ok 2:783ddd62c6428bd5c4e3a5 mmommmmm -,-,=783ddd62c6428bd5c4e3a5,-,-,-,-,-
+link-netinfo ok 2490809432 v4:f2ccbb1f
+link-certs ok 4:c13e11ee,7:33864a8fabf430f0a67290f40ae542687b194fbc mmmmommo -,-,-,-,=c13e11ee,-,-,=33864a8fabf430f0a67290f40ae542687b194fbc
+link-netinfo truncated
+link-versions ok 4
+link-certs ok 4:e62eb1,5:6b2d9c035210dc48f193ca5007026be8a67cbfe6dc,0:eae0,8:d3619edede,2:c781d112aa91b1eb81a986 omomoomm =eae0,-,=c781d112aa91b1eb81a986,-,=e62eb1,=6b2d9c035210dc48f193ca5007026be8a67cbfe6dc,-,-
+link-netinfo ok 4065266006 other
+link-versions odd
+link-certs ok 2:3d84,0:32b7d73d69c3e07722f329d0bd,4:98767f16656afce9a5332c800d62c796a4 omomommm =32b7d73d69c3e07722f329d0bd,-,=3d84,-,=98767f16656afce9a5332c800d62c796a4,-,-,-
+link-netinfo ok 3671497668 v4:fd0ac9fc
+link-versions odd
+link-certs ok 6:1c,1:aa29381677da0092803b,6:b28040 mommmmdm -,=aa29381677da0092803b,-,-,-,-,=1c,-
+link-versions ok 5
+link-certs ok 0:09dc101f3794ed7f9db10be71bb7 ommmmmmm =09dc101f3794ed7f9db10be71bb7,-,-,-,-,-,-,-
+link-netinfo ok 2418004589 v4:7219b945
+link-certs ok 6:75b39be8fe99b5bd5db2c0bf1b,5:7765a81456d29159,7:df369464030de831cec37a05eb,2:19a929040f15aebdde,5:a19857ff3fa32f5d42ab175c7e674e7b82f70785 mmommdoo -,-,=19a929040f15aebdde,-,-,=7765a81456d29159,=75b39be8fe99b5bd5db2c0bf1b,=df369464030de831cec37a05eb
+link-netinfo ok 2985827634 other
+link-certs ok 2:24fb68f7a6ea5d220882316dac543ca2d8 mmommmmm -,-,=24fb68f7a6ea5d220882316dac543ca2d8,-,-,-,-,-
+link-netinfo truncated
+link-versions none
+link-certs truncated
+link-netinfo truncated
+link-versions none
+link-certs ok 7:7d5c16bd214981279ca3ce26bb24,7:924f7c55f53cbdd7b0,4:70d51ba6 mmmmommd -,-,-,-,=70d51ba6,-,-,=7d5c16bd214981279ca3ce26bb24
+link-netinfo ok 2627513629 v6:4d6dd972e6fa99cd1352c02fae00d7b9
+link-versions none
+link-netinfo truncated
+link-versions none
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions ok 4
+link-certs ok 5:8831f4319daaaf7bbd953693feadce,5: mmmmmdmm -,-,-,-,-,=8831f4319daaaf7bbd953693feadce,-,-
+link-netinfo ok 555063740 v4:b239dc48
+link-versions odd
+link-certs ok 0:895081,7:9e096e54eb7bec08c1851470 ommmmmmo =895081,-,-,-,-,-,-,=9e096e54eb7bec08c1851470
+link-netinfo ok 306383388 other
+link-versions odd
+link-netinfo truncated
+link-versions odd
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions ok 4
+link-netinfo ok 1142046894 other
+link-versions none
+link-certs truncated
+link-netinfo truncated
+link-certs ok 2:dd2e31c8b6d9745b,0:4d9d01864048b209ac70a9bf6cef3024d1ad4253,8:7621acdf852b28,3:547da4291053c779af9707dbb013d404488442,6:a72ed2bdb00c5a1dab302e37 omoommom =4d9d01864048b209ac70a9bf6cef3024d1ad4253,-,=dd2e31c8b6d9745b,=547da4291053c779af9707dbb013d404488442,-,-,=a72ed2bdb00c5a1dab302e37,-
+link-netinfo ok 3841159827 v6:99d05e61e688989b404753f7ea323727
+link-versions ok 5
+link-certs ok 7:3d0afc7dcda6427182c87207e3,5:bb7a91f2d006541d363123,6:701fecf8259ef25c2af7424a89351feebe,3:c53308bf0161fcfe883f2b6ace mmmomooo -,-,-,=c53308bf0161fcfe883f2b6ace,-,=bb7a91f2d006541d363123,=701fecf8259ef25c2af7424a89351feebe,=3d0afc7dcda6427182c87207e3
+link-netinfo ok 762742924 other
+link-versions none
+link-certs ok 5:3e0bc4f987bfc7ab1cb6c659afe0c5668ff81538 mmmmmomm -,-,-,-,-,=3e0bc4f987bfc7ab1cb6c659afe0c5668ff81538,-,-
+link-netinfo truncated
+link-versions ok 5
+link-certs truncated
+link-netinfo ok 1038021639 other
+link-versions odd
+link-certs truncated
+link-netinfo ok 1496036861 other
+link-versions none
+link-certs ok 0:2a9f83b3f4bc0d40283af3b83ac8375a7fbd2daea633,0:f3f92f8bb866a6b1b885,4:f7993a1295b3bb38d82dd2,6:5dbf37aca3119b807a96dc69bb,0: dmmmomom =2a9f83b3f4bc0d40283af3b83ac8375a7fbd2daea633,-,-,-,=f7993a1295b3bb38d82dd2,-,=5dbf37aca3119b807a96dc69bb,-
+link-netinfo truncated
+link-versions none
+link-certs ok 2:1ad121f4cddfada77b541c6b884f17332dfc11,8:702138d1,6:ef477ee7d33d9745a05fec1f9dd2f08339 mmommmom -,-,=1ad121f4cddfada77b541c6b884f17332dfc11,-,-,-,=ef477ee7d33d9745a05fec1f9dd2f08339,-
+link-netinfo ok 3495093016 v4:b260fd62
+link-versions ok 4
+link-certs ok 1:b2cb2543f6f2085a00c083d7,0:c861b8c7,4:1fb007a40ec1c5400225,0:8ffb2fa28711155f3c35 dommommm =c861b8c7,=b2cb2543f6f2085a00c083d7,-,-,=1fb007a40ec1c5400225,-,-,-
+link-netinfo ok 589682549 v4:721383b1
+link-versions odd
+link-certs ok 2:aba8d9a8be5f8d41239c0c87906439e2428552566a,5:90eb02579dcd31e9145bbd mmommomm -,-,=aba8d9a8be5f8d41239c0c87906439e2428552566a,-,-,=90eb02579dcd31e9145bbd,-,-
+link-netinfo ok 4165043683 v4:6b0ab89a
+link-versions odd
+link-certs ok 0:,1:59c25b00fd1b,1:dcba2310f744c3968c86e1e3f51d62a4 odmmmmmm =,=59c25b00fd1b,-,-,-,-,-,-
+link-netinfo truncated
+link-versions ok 4
+link-netinfo ok 1360553254 other
+link-certs ok 0:d53bab80d8,6:1773acf4,2:cb omommmom =d53bab80d8,-,=cb,-,-,-,=1773acf4,-
+link-netinfo ok 2483058196 v6:8bdbd5955e43f318618230f6ccb7ee6b
+link-versions odd
+link-certs ok 3:6bcf4d482b950d36415c,2:fbdbe485964469f2b09150c7963e31b74bb3cc1d mmoommmm -,-,=fbdbe485964469f2b09150c7963e31b74bb3cc1d,=6bcf4d482b950d36415c,-,-,-,-
+link-netinfo ok 4052246937 v6:2c5f2c148316c9bf62f617851d4016b3
+link-versions odd
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions odd
+link-certs truncated
+link-netinfo ok 3318129152 v6:81fad26461f503d2edd63200892bddbc
+link-versions ok 5
+link-certs truncated
+link-netinfo ok 3080634548 other
+link-certs ok 3:53bc22ac0ada155b693ba424f7e92403b557a67f,5:ee41692d,3:04273b08cd885e665e58f7687fcba684f78413ff357e mmmdmomm -,-,-,=53bc22ac0ada155b693ba424f7e92403b557a67f,-,=ee41692d,-,-
+link-netinfo ok 702259658 v4:0bf7cdb8
+link-versions odd
+link-certs ok 6:79650fb3802c,5:f9b04e7c99c43f5ea650b46fc3,3:0c859ad392ead36f1c063f715141d1975d,7:491e43fbc9da1d2e920279bfc48fcbac83,2:3ad008b9ea8241 mmoomooo -,-,=3ad008b9ea8241,=0c859ad392ead36f1c063f715141d1975d,-,=f9b04e7c99c43f5ea650b46fc3,=79650fb3802c,=491e43fbc9da1d2e920279bfc48fcbac83
+link-netinfo ok 2047015263 other
+link-versions ok 4
+link-netinfo ok 3895631605 v6:86868b7d934f7d1e869d840845cd481e
+link-certs ok 8:258dd231eff298079c68626ab4e847,0:6e260afd9403f6ed369ce461f108ad2c23,2:50fd7c2e4a85a56d97ae63,0:4d9211faef43 dmommmmm =6e260afd9403f6ed369ce461f108ad2c23,-,=50fd7c2e4a85a56d97ae63,-,-,-,-,-
+link-netinfo ok 118867894 other
+link-certs ok 0:524664,5:c527b2afadda3c0e522c3b978c8c27,5:,7:b159be13e4e5a5c69a973adea699a5274443,0: dmmmmdmo =524664,-,-,-,-,=c527b2afadda3c0e522c3b978c8c27,-,=b159be13e4e5a5c69a973adea699a5274443
+link-netinfo ok 1810837360 other
+link-versions ok 4
+link-certs ok 2:df50e3cc436d8376b5450b078bd6d7,5:df1cde872cbc34c441f397a4cd3e78,2:f5ba869d5890ef327305b9c3ea,0:fdd15e52,2:8fb1e66c52cb9f24d4678cde2d31a633948e omdmmomm =fdd15e52,-,=df50e3cc436d8376b5450b078bd6d7,-,-,=df1cde872cbc34c441f397a4cd3e78,-,-
+link-netinfo truncated
+link-versions none
+link-certs ok 5:22ba,4:682748f61d4f4c5e15fa8608 mmmmoomm -,-,-,-,=682748f61d4f4c5e15fa8608,=22ba,-,-
+link-netinfo ok 1281020626 other
+link-versions odd
+link-certs ok 3:7c70c3f19f85,3:ad,3:831723d4d09be0,8:b410eb28366ea5f8c101d3b8c8573b7e88 mmmdmmmm -,-,-,=7c70c3f19f85,-,-,-,-
+link-netinfo truncated
+link-versions odd
+link-certs ok 3:dc6e607e2f23f09bf387b4fcf2c929d98aad,2:6c6e8aff71c9bd335cb3471f,3:16860b65607ec24c88aaa64799 mmodmmmm -,-,=6c6e8aff71c9bd335cb3471f,=dc6e607e2f23f09bf387b4fcf2c929d98aad,-,-,-,-
+link-netinfo ok 675103066 other
+link-versions none
+link-certs ok 4:74d3f1e25b565c,6:e3535f14617f9fcd mmmmomom -,-,-,-,=74d3f1e25b565c,-,=e3535f14617f9fcd,-
+link-netinfo ok 2783582259 other
+link-versions odd
+link-certs ok 3:0eebbec0cb3684aa7e mmmommmm -,-,-,=0eebbec0cb3684aa7e,-,-,-,-
+link-netinfo ok 4073279067 other
+link-versions odd
+link-certs ok 6:b5f2,7:ffff82721d78ba590a73e5,6:af379f7983b216652180d0c76c63,0:c0b565f4ab1822e35a7e31db64ef ommmmmdo =c0b565f4ab1822e35a7e31db64ef,-,-,-,-,-,=b5f2,=ffff82721d78ba590a73e5
+link-netinfo ok 69801777 other
+link-certs ok 2:eac9d9f3acd6d0d898b1d204392bc2ee52,4:8b9545aafed7bd6630f48e87223b,8:ec66537648c5783a4e741a,7:037b2bc924039d48149ff65f0619d0677426 mmomommo -,-,=eac9d9f3acd6d0d898b1d204392bc2ee52,-,=8b9545aafed7bd6630f48e87223b,-,-,=037b2bc924039d48149ff65f0619d0677426
+link-netinfo truncated
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-versions none
+link-certs ok 5:0632e6 mmmmmomm -,-,-,-,-,=0632e6,-,-
+link-netinfo ok 1763589499 v4:1caf029b
+link-versions none
+link-netinfo ok 3745428437 other
+link-versions ok 5
+link-certs ok 6:1e86274d17ff,6:89dfedeacd51b2b5d2,2:55a34b4ef3d941d082b67b22e4c53fed130be34a3bfe3b,6:b2a34423028bbdc6d25f4263942b1c99,8:acdcbddc8776e3339efa5ed84dcfbc9e5525c9 mmommmdm -,-,=55a34b4ef3d941d082b67b22e4c53fed130be34a3bfe3b,-,-,-,=1e86274d17ff,-
+link-netinfo ok 1639850210 other
+link-certs ok - mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo ok 531250718 other
+link-certs ok 6:d1319235458c697502cb,1:0834a06ad0a5770f313b97,7:3de355,8:c67387c0ac0d0b6587d003 mommmmoo -,=0834a06ad0a5770f313b97,-,-,-,-,=d1319235458c697502cb,=3de355
+link-netinfo ok 12886176 other
+link-versions none
+link-certs truncated
+link-netinfo ok 554009929 other
+link-certs ok 3:54a4928eb2d9e7 mmmommmm -,-,-,=54a4928eb2d9e7,-,-,-,-
+link-netinfo ok 3929561135 other
+link-versions odd
+link-netinfo ok 1023259174 other
+link-certs ok 8:59817fd993885d4131,3:,0:835c97914f274e ommommmm =835c97914f274e,-,-,=,-,-,-,-
+link-netinfo ok 3470609911 v6:21c673396d8fc8b8f982099afb3965b3
+link-netinfo ok 1847093931 v6:926737034c5729b4250605b79f988d12
+link-certs ok 2:9a79ff5371745865fca2e607,2:403cfbea29b5f3d691f04801de09b886f32d032267f7,0:cfe50286fe2f6c581f5788c55fe658d7d3af350d omdmmmmm =cfe50286fe2f6c581f5788c55fe658d7d3af350d,-,=9a79ff5371745865fca2e607,-,-,-,-,-
+link-netinfo ok 2895483543 v6:7e390f1ead674e9e43915c7b49de4da0
+link-versions odd
+link-certs ok 3:c91c9742faf9953867e5979343e09f09c64759ac83c3,8:48b298f26bffc1ed654bf7acd3b0104c,4:fff790bd81c0bff511f476076e,5:ce8cfa1b215fd0b0f1bb3b7d6296d884 mmmooomm -,-,-,=c91c9742faf9953867e5979343e09f09c64759ac83c3,=fff790bd81c0bff511f476076e,=ce8cfa1b215fd0b0f1bb3b7d6296d884,-,-
+link-netinfo ok 3789702262 other
+link-certs ok 2:905d6e1d0370c3e6466e515580,3:a3afa109ce97ea348a02813dbb3e382715f1 mmoommmm -,-,=905d6e1d0370c3e6466e515580,=a3afa109ce97ea348a02813dbb3e382715f1,-,-,-,-
+link-netinfo ok 1768369025 other
+link-versions ok 5
+link-netinfo truncated
+link-versions odd
+link-netinfo truncated
+link-netinfo truncated
+link-certs truncated
+link-versions ok 5
+link-versions odd
+link-versions none
+link-netinfo ok 1028 other
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo ok 3688618971 other
+link-certs ok 0:,40:,0:,16:,32:,0:,0:,0:,1:,7:,0:,0: dommmmmo =,=,-,-,-,-,-,=
+link-certs truncated
+link-certs truncated
+link-versions ok 4
+link-netinfo truncated
+link-certs truncated
+link-certs ok 0:,0:,0:,2: dmommmmm =,-,=,-,-,-,-,-
+link-netinfo truncated
+link-certs truncated
+link-versions ok 5
+link-versions ok 4
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,0:,96:,0:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,48:,0:,0:,0:,0:,0:,0:,0:,91:,0:,255:,0:,37:,0: dmmmmmom =,-,-,-,-,-,=,-
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,50:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo truncated
+link-certs truncated
+link-netinfo truncated
+link-versions ok 5
+link-netinfo truncated
+link-certs truncated
+link-netinfo truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000000000000000000000000000000000000000000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,50:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-versions odd
+link-netinfo truncated
+link-versions ok 5
+link-certs truncated
+link-netinfo truncated
+link-certs ok 0:000000d1ff01000000010000,40:00,0:00,0:00,31:,0:,32:,0:,0:0000000000000c,0:000000280001000000010000,40:00,0:02 dmmmmmmm =000000d1ff01000000010000,-,-,-,-,-,-,-
+link-versions none
+link-versions ok 5
+link-netinfo truncated
+link-certs ok 0:,0:,37:,0:,0:,6:,32:,3:,0:,0:,0:,1:,167:,0:,0:,58:,0:,2:,0:,64:00000300000000000000000000000100006000000000000000003a0000000000,2:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,16:,50:,0:,0:,91:,0: dodommom =,=,=,=,-,-,=,-
+link-versions none
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-certs truncated
+link-netinfo truncated
+link-certs ok 0:,0:,255:,22:,0:,2: dmommmmm =,-,=,-,-,-,-,-
+link-netinfo truncated
+link-netinfo truncated
+link-certs ok 0:,40:,0:,0:,0:,0:,7:,0:,0:,0:,31:,0: dmmmmmmo =,-,-,-,-,-,-,=
+link-certs ok 0:,40:,0:,0:,32:,50:,0:,0:,0:,7:,0:,0: dmmmmmmo =,-,-,-,-,-,-,=
+link-versions none
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-certs ok 0:,0:,37:,0:,6:,32:,3:,0:,0:,0:,1:,96:,0:,0:,58:,0:,2:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,0:,50:,0:,0:,91:,0:,255:,0:,0:,10: dooommom =,=,=,=,-,-,=,-
+link-versions ok 5
+link-versions none
+link-certs truncated
+link-netinfo truncated
+link-certs ok 0: ommmmmmm =,-,-,-,-,-,-,-
+link-versions odd
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00,9:6f1f6f6f000100,0:00,7:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,50:000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo truncated
+link-netinfo truncated
+link-versions none
+link-netinfo ok 0 other
+link-versions none
+link-netinfo truncated
+link-certs ok 0:,0:,37:,6:,32:,3:,0:,0:,0:,1:,167:,0:,0:,58:,0:,2:,0:,64:00000300000000000000000000000100006000000000000000003a0000000000,2:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,16:,50:,0:,0:,91:,0:,255:,0: dodommom =,=,=,=,-,-,=,-
+link-versions ok 5
+link-certs ok 0:00000027f601000000010000,40:00,0:00,31:,0:,32:,0:,0:00000000003c00,7:,0:,0:,0: dmmmmmmo =00000027f601000000010000,-,-,-,-,-,-,=
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,0:,96:,0:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,48:,0:,0:0000ee00,0:,0:,255:,50:,0:,0:,91:,0:,0:,0:,0: dmmmmmom =,-,-,-,-,-,=,-
+link-certs ok 37:,0:,0:,0:,0:,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,50:,64:,0:,0:,0:,0:,48:,0:,0:,0:,255:,0:,0:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-certs ok 0:,32:,0:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-versions ok 5
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,1:,96:00,0:,0:00,0:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,0:,0:,255:,50:,0:,0:,91:,0: dommmmom =,=,-,-,-,-,=,-
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-certs ok 37:,0:,0:,0:,0:,32:,0:,0:,0:,1:08,0:,0:,96:,0:,0:,0:,0:,0:,0:,64:,0:,0:,0:,0:,48:,0:,0:,0:,0:,0:,0:,0:,0:,0:,91:,0:,255: dommmmmm =,=08,-,-,-,-,-,-
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:000000000000000000,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,8:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,52:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-versions none
+link-certs ok 0:00,0:,0:00,0: dmmmmmmm =00,-,-,-,-,-,-,-
+link-netinfo truncated
+link-certs truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00,9:6f1f6f6f000100,0:00,7:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,43:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo truncated
+link-netinfo ok 4278255424 other
+link-netinfo ok 256 other
+link-versions none
+link-certs ok 40:,255:,50: mmmmmmmm -,-,-,-,-,-,-,-
+link-versions none
+link-versions none
+link-certs truncated
+link-certs truncated
+link-versions none
+link-netinfo truncated
+link-certs truncated
+link-versions ok 5
+link-versions odd
+link-versions ok 5
+link-certs truncated
+link-certs ok 0: ommmmmmm =,-,-,-,-,-,-,-
+link-certs truncated
+link-netinfo truncated
+link-certs ok 0:,0:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-certs truncated
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-certs truncated
+link-versions odd
+link-certs truncated
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,1:,96:,0:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,255: dommmmom =,=,-,-,-,-,=,-
+link-netinfo truncated
+link-certs ok 64:,59:,0:,0:,0:,0:,0:,255:,50:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-certs truncated
+link-certs ok 0: ommmmmmm =,-,-,-,-,-,-,-
+link-netinfo truncated
+link-certs truncated
+link-certs truncated
+link-netinfo ok 32512 v4:80000000
+link-certs truncated
+link-netinfo truncated
+link-certs truncated
+link-versions ok 5
+link-netinfo truncated
+link-certs ok 0:,40:,0:,0:,16:,0:,16:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-netinfo truncated
+link-certs ok 0:,0:,37:,32:,6:,32:,3:,0:,0:,0:,1:,96:,0:,0:,58:,0:,2:,0:,64:00000300000000000000000000000100006000000000000000003a0000000000,2:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,16:,50:,0:,0:,91:,0:,10: dodommom =,=,=,=,-,-,=,-
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00008700,0:,0:04000a0087001a00000000000001000000000000000000000000000000000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00076a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-versions ok 5
+link-versions ok 4
+link-netinfo truncated
+link-netinfo truncated
+link-versions ok 5
+link-certs ok 0:,0:,37:,0:,6:,32:,0:,0:,0:,0:,1:,96:,0:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,0:,50:,0:,0:,91:,0:,255:,1:,0:,0:01 ddmmmmom =,=,-,-,-,-,=,-
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,49:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,39:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo ok 986895 other
+link-certs ok 0:28,127:00,0:,0:00,0:,0:,32:,0:,0:,0:,249: dmmmmmmm =28,-,-,-,-,-,-,-
+link-versions ok 5
+link-netinfo truncated
+link-versions odd
+link-versions ok 5
+link-certs ok 255:ff mmmmmmmm -,-,-,-,-,-,-,-
+link-netinfo truncated
+link-netinfo ok 8061440 v6:00000000000103030000003200000500
+link-netinfo truncated
+link-versions ok 4
+link-certs ok 1:,9:,0:,0: dommmmmm =,=,-,-,-,-,-,-
+link-versions ok 5
+link-versions none
+link-certs truncated
+link-versions ok 5
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,103:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo ok 394752 other
+link-certs ok 255:,0: ommmmmmm =,-,-,-,-,-,-,-
+link-versions none
+link-certs truncated
+link-certs truncated
+link-certs truncated
+link-netinfo truncated
+link-netinfo truncated
+link-certs truncated
+link-netinfo truncated
+link-versions none
+link-netinfo truncated
+link-certs ok 0:,0:,37:,6:,32:,3:,0:,0:,1:,167:,0:,0:,58:,0:,2:,0:,64:00000300000000000000000000000100006000000000000000003a0000000000,2:,0:,64:,9:,0:,0:,0:,48:,0:,0:00000000,0:,16:,50:,0:,0:,91:,0:,255:,0:,0: dodommom =,=,=,=,-,-,=,-
+link-versions none
+link-versions ok 5
+link-certs truncated
+link-netinfo truncated
+link-netinfo ok 256 other
+link-netinfo truncated
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,0:,96:,49:,0:,199:,0:,0:,0:,64:,9:,0:,0:,0:,53:04,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmom =,-,-,-,-,-,=,-
+link-netinfo truncated
+link-netinfo truncated
+link-certs truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f00010000,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00076a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-netinfo ok 32512 v4:00000000
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,128:,0:,0:,0:,0:,9:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,4:,0:,0:,0:,0:,103:,0: dmmmommd =00,-,-,-,=,-,-,=
+link-netinfo truncated
+link-netinfo truncated
+link-netinfo truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-versions none
+link-netinfo truncated
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,0:,96:,0:,0:,199:,0:,0:,4:,64:,9:,0:,0:,0:,48:,0:,0:,0:,0:,0:,0:,0:,0:,0:,91:,0:,0:,0: dmmmomom =,-,-,-,=,-,=,-
+link-certs ok 37:,0:,0:,0:,6:,32:,0:,0:,0:,0:,1:,96:,0:,0:,199:,0:,0:,0:,64:,0:,9:,0:,0:,48:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0: dommmmom =,=,-,-,-,-,=,-
+link-certs ok 255:,0:,0:,0:,0:,0:,0:,11:,0:,0:,0:,0:,0:,0:,0:,0:,0: dmmmmmmm =,-,-,-,-,-,-,-
+link-versions none
+link-versions ok 5
+link-versions none
+link-netinfo truncated
+link-netinfo truncated
+link-certs ok 0:00,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,9:6a0000006f6f6f,0:16161616161616161616161616161600000000000000,0:,0:00,0:00,7:,0:00,32:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:00800000,0:,0:,0:00,0:00,7:00,7:,0:00,9:6f1f6f6f000100,0:00,7:,0:00,9:6f6f6f6f000100,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:0000000000000000000000000000090000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,0:,0:,0:,0:,49:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,39:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:,0:000000000000,0:,0:,0:,0:,0:,0:,0:00800000,0: dmmmmmmd =00,-,-,-,-,-,-,=
+link-versions ok 5
+link-netinfo truncated

@@ -1,4 +1,4 @@
-axiom-audit: 4493 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4896 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -78,3 +78,10 @@ axiom-audit: 4493 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Spec.Http.encoding_advertised' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.keyword_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.read_cert_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.auth_challenge_parse_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.read_address_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.write_address_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.client_body_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.read_write_address' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Link.readCert_writeCert' depends on axioms: [propext, Classical.choice, Quot.sound]

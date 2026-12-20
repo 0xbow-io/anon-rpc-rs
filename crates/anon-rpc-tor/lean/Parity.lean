@@ -1,6 +1,6 @@
 /-
 The parity runner: the Lean models of the code Aeneas can't extract, run on `parity/vectors.txt`
-against `parity/expected.txt`; `tests/lean_parity.rs` runs the crate on the same files.
+against `parity/expected.txt`; `tests/lean_parity` runs the crate on the same files.
 `Parity <file>` prints one line per vector of the file, in order. A vector's first word is its
 kind, and the module of its model documents it:
 
@@ -9,8 +9,11 @@ kind, and the module of its model documents it:
   (`AnonRpcTor.Parity.Tor1`).
 - `head`, `lex`: the directory client's response-head reader and the document lexer
   (`AnonRpcTor.Parity.Dir`).
+- `link-versions`, `link-versions-body`, `link-certs`, `link-netinfo`: the link handshake's
+  VERSIONS, CERTS and NETINFO loops (`AnonRpcTor.Parity.Link`).
 -/
 import AnonRpcTor.Parity.Dir
+import AnonRpcTor.Parity.Link
 import AnonRpcTor.Parity.Path
 import AnonRpcTor.Parity.Tor1
 
@@ -19,6 +22,7 @@ def judge (line : String) : Except String String :=
   match line.splitOn " " with
   | kind :: _ =>
     if kind.startsWith "tor1-" then .ok (Parity.Tor1.run line)
+    else if kind.startsWith "link-" then .ok (Parity.Link.run line)
     else if kind = "head" ∨ kind = "lex" then Parity.Dir.judge line
     else Parity.Path.judge line
   | [] => .error "empty vector"

@@ -6,6 +6,7 @@ are the headline theorems; `check.sh` compares their output with `axioms.expecte
 is a visible change.
 -/
 import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Link
 import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Fenwick
@@ -120,3 +121,10 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.Http.encoding_advertised
 #print axioms AnonRpcTor.Proofs.keyword_spec
 #print axioms AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine
+#print axioms AnonRpcTor.Proofs.read_cert_spec
+#print axioms AnonRpcTor.Proofs.auth_challenge_parse_spec
+#print axioms AnonRpcTor.Proofs.read_address_spec
+#print axioms AnonRpcTor.Proofs.write_address_spec
+#print axioms AnonRpcTor.Proofs.client_body_spec
+#print axioms AnonRpcTor.Proofs.read_write_address
+#print axioms AnonRpcTor.Spec.Link.readCert_writeCert

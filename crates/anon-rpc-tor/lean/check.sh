@@ -12,8 +12,8 @@ source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lea
 
 readonly LIB=AnonRpcTor
 CRATE=$(dirname "$LEAN_PACKAGE")
-# relay.rs, crypt.rs, path selection, dirclient and dir::lex at function granularity: a module
-# root would pull in the derived `PartialEq` of `Answer`, whose slice comparison Aeneas can't
+# link.rs, relay.rs, crypt.rs, path selection, dirclient and dir::lex at function granularity: a
+# module root would pull in the derived `PartialEq` of `Answer`, whose slice comparison Aeneas can't
 # translate, iterator chains, early returns inside loops, which Aeneas leaves out, matches on slice
 # patterns, and str patterns (find, strip_prefix, split_once), whose signatures Aeneas can't
 # translate.
@@ -35,7 +35,9 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::path::fixed::log2 crate::path::fixed::exp_fraction crate::path::fixed::exp2_scaled
   crate::path::fixed::ln_ratio crate::dirclient::request crate::dirclient::Cursor::newline
   crate::dirclient::token crate::dirclient::is_token crate::dirclient::is_text
-  crate::dirclient::skip_empty_lines crate::dir::lex::keyword)
+  crate::dirclient::skip_empty_lines crate::dir::lex::keyword crate::link::AuthChallenge::parse
+  crate::link::Netinfo::client_body
+  crate::link::read_address crate::link::read_cert)
 # No extracted function calls the derived `Debug` impls. The generator in `rng` is opaque: its
 # state is AES and SHAKE256 from other crates, and `relay::encode` only asks it for padding.
 # SHA-1 and AES-CTR stay opaque, so the relay cell crypto is proved over any hash and keystream
@@ -83,8 +85,8 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   sha1.Sha1.finalize sha1.Sha1.update)
 readonly RELATIVE_SOURCES=true
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
-# tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/path.py and
-# parity/tor1.py write the vectors of each kind.
+# tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,
+# parity/path.py and parity/tor1.py write the vectors of each kind.
 readonly PARITY_TEST=(-p anon-rpc-tor --test lean_parity)
 
 lean_check "$@"

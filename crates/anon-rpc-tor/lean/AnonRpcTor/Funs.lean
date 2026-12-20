@@ -1603,6 +1603,252 @@ def dirclient.skip_empty_lines
   := do
   dirclient.skip_empty_lines_loop cursor
 
+/-- [anon_rpc_tor::link::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::link::LinkError}::from]:
+    Source: 'src/link.rs', lines 19:4-21:5
+    Visibility: public -/
+def link.LinkError.Insts.CoreConvertFromTruncated.from
+  (t : wire.Truncated) : Result link.LinkError := do
+  ok link.LinkError.Truncated
+
+/-- Trait implementation: [anon_rpc_tor::link::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::link::LinkError}]
+    Source: 'src/link.rs', lines 18:0-22:1 -/
+@[reducible]
+def link.LinkError.Insts.CoreConvertFromTruncated : core.convert.From
+  link.LinkError wire.Truncated := {
+  «from» := link.LinkError.Insts.CoreConvertFromTruncated.from
+}
+
+/-- [anon_rpc_tor::link::read_cert]:
+    Source: 'src/link.rs', lines 93:0-98:1 -/
+def link.read_cert
+  (reader : wire.Reader) :
+  Result ((core.result.Result link.CertEntry wire.Truncated) × wire.Reader)
+  := do
+  let (r, reader1) ← wire.Reader.u8 reader
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r1, reader2) ← wire.Reader.u16 reader1
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let i ← lift (core.convert.num.FromUsizeU16.from val1)
+      let (r2, reader3) ← wire.Reader.take reader2 i
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        ok (core.result.Result.Ok { cert_type := val, body := val2 }, reader3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            link.CertEntry (core.convert.FromSame wire.Truncated) residual
+        ok (r3, reader3)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          link.CertEntry (core.convert.FromSame wire.Truncated) residual
+      ok (r2, reader2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        link.CertEntry (core.convert.FromSame wire.Truncated) residual
+    ok (r1, reader1)
+
+/-- [anon_rpc_tor::link::{anon_rpc_tor::link::AuthChallenge}::parse]:
+    Source: 'src/link.rs', lines 107:4-113:5
+    Visibility: public -/
+def link.AuthChallenge.parse
+  (body : Slice Std.U8) :
+  Result (core.result.Result link.AuthChallenge link.LinkError)
+  := do
+  let reader ← wire.Reader.new body
+  let (r, reader1) ← wire.Reader.array 32#usize reader
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r1, reader2) ← wire.Reader.u16 reader1
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let i ← lift (core.convert.num.FromUsizeU16.from val1)
+      let i1 ← i * 2#usize
+      let (r2, _) ← wire.Reader.take reader2 i1
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok { challenge := val, methods := val1 })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          link.AuthChallenge link.LinkError.Insts.CoreConvertFromTruncated
+          residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        link.AuthChallenge link.LinkError.Insts.CoreConvertFromTruncated
+        residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      link.AuthChallenge link.LinkError.Insts.CoreConvertFromTruncated residual
+
+/-- [anon_rpc_tor::link::write_address]:
+    Source: 'src/link.rs', lines 161:0-173:1 -/
+def link.write_address
+  (address : link.NetAddress) (out : alloc.vec.Vec Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  match address with
+  | link.NetAddress.V4 octets =>
+    let a := Array.repeat 2#usize 4#u8
+    let s ← lift (Array.to_slice a)
+    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+    let s1 ← lift (Array.to_slice octets)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  | link.NetAddress.V6 octets =>
+    let s ← lift (Array.to_slice (Array.make 2#usize [ 6#u8, 16#u8 ]))
+    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+    let s1 ← lift (Array.to_slice octets)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  | link.NetAddress.Other =>
+    let a := Array.repeat 2#usize 0#u8
+    let s ← lift (Array.to_slice a)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+
+/-- [anon_rpc_tor::link::{anon_rpc_tor::link::Netinfo}::client_body]:
+    Source: 'src/link.rs', lines 141:4-147:5
+    Visibility: public -/
+def link.Netinfo.client_body
+  (relay : link.NetAddress) : Result (alloc.vec.Vec Std.U8) := do
+  let a ← lift (core.num.U32.to_be_bytes 0#u32)
+  let s ← lift (Array.to_slice a)
+  let body ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+      Std.U8) s
+  let body1 ← link.write_address relay body
+  alloc.vec.Vec.push body1 0#u8
+
+/-- [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure#1}}::call_once]:
+    Source: 'src/link.rs', lines 156:59-156:83 -/
+def
+  link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
+  (c : link.read_address.closure_1)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result link.LinkError
+  := do
+  ok link.LinkError.Truncated
+
+/-- Trait implementation: [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure#1}}]
+    Source: 'src/link.rs', lines 156:59-156:83 -/
+@[reducible]
+def
+  link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
+  : core.ops.function.FnOnce link.read_address.closure_1
+  core.array.TryFromSliceError link.LinkError := {
+  call_once :=
+    link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
+}
+
+/-- [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure}}::call_once]:
+    Source: 'src/link.rs', lines 155:58-155:82 -/
+def
+  link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
+  (c : link.read_address.closure) (tupled_args : core.array.TryFromSliceError)
+  :
+  Result link.LinkError
+  := do
+  ok link.LinkError.Truncated
+
+/-- Trait implementation: [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure}}]
+    Source: 'src/link.rs', lines 155:58-155:82 -/
+@[reducible]
+def
+  link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
+  : core.ops.function.FnOnce link.read_address.closure
+  core.array.TryFromSliceError link.LinkError := {
+  call_once :=
+    link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
+}
+
+/-- [anon_rpc_tor::link::read_address]:
+    Source: 'src/link.rs', lines 150:0-159:1 -/
+def link.read_address
+  (reader : wire.Reader) :
+  Result ((core.result.Result link.NetAddress link.LinkError) × wire.Reader)
+  := do
+  let (r, reader1) ← wire.Reader.u8 reader
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r1, reader2) ← wire.Reader.u8 reader1
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let i ← lift (core.convert.num.FromUsizeU8.from val1)
+      let (r2, reader3) ← wire.Reader.take reader2 i
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        let i1 := Slice.len val2
+        match val with
+        | 4#uscalar =>
+          match i1.val with
+          | 4 =>
+            let r3 ←
+              core.array.TryFromArrayCopySlice.try_from 4#usize
+                core.marker.CopyU8 val2
+            let r4 ←
+              core.result.Result.map_err
+                link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
+                r3 ()
+            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf3 with
+            | core.ops.control_flow.ControlFlow.Continue val3 =>
+              ok (core.result.Result.Ok (link.NetAddress.V4 val3), reader3)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r5 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  link.NetAddress (core.convert.FromSame link.LinkError)
+                  residual
+              ok (r5, reader3)
+          | _ => ok (core.result.Result.Ok link.NetAddress.Other, reader3)
+        | 6#uscalar =>
+          match i1.val with
+          | 16 =>
+            let r3 ←
+              core.array.TryFromArrayCopySlice.try_from 16#usize
+                core.marker.CopyU8 val2
+            let r4 ←
+              core.result.Result.map_err
+                link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
+                r3 ()
+            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf3 with
+            | core.ops.control_flow.ControlFlow.Continue val3 =>
+              ok (core.result.Result.Ok (link.NetAddress.V6 val3), reader3)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r5 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  link.NetAddress (core.convert.FromSame link.LinkError)
+                  residual
+              ok (r5, reader3)
+          | _ => ok (core.result.Result.Ok link.NetAddress.Other, reader3)
+        | _ => ok (core.result.Result.Ok link.NetAddress.Other, reader3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            link.NetAddress link.LinkError.Insts.CoreConvertFromTruncated
+            residual
+        ok (r3, reader3)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          link.NetAddress link.LinkError.Insts.CoreConvertFromTruncated
+          residual
+      ok (r2, reader2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        link.NetAddress link.LinkError.Insts.CoreConvertFromTruncated residual
+    ok (r1, reader1)
+
 /-- [anon_rpc_tor::path::cbt::BUCKET_WIDTH_MS]
     Source: 'src/path/cbt.rs', lines 7:0-7:36
     Visibility: public -/

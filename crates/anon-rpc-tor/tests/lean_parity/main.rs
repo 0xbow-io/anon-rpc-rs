@@ -4,6 +4,7 @@
 //! driver is in its own module.
 
 mod dir;
+mod link;
 mod path;
 mod tor1;
 
@@ -22,6 +23,7 @@ fn crate_matches_lean_model() {
         let fields: Vec<&str> = line.split(' ').collect();
         let (kind, rest) = fields.split_first().unwrap();
         let got = dir::run(kind, rest)
+            .or_else(|| link::run(kind, rest))
             .or_else(|| path::run(kind, rest))
             .or_else(|| tor1::run(kind, rest))
             .unwrap_or_else(|| panic!("unknown vector {line}"));
