@@ -127,4 +127,5 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.write_address_spec
 #print axioms AnonRpcTor.Proofs.client_body_spec
 #print axioms AnonRpcTor.Proofs.read_write_address
+#print axioms AnonRpcTor.Proofs.versions_body_spec
 #print axioms AnonRpcTor.Spec.Link.readCert_writeCert

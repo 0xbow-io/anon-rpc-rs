@@ -37,7 +37,7 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::path::fixed::ln_ratio crate::dirclient::request crate::dirclient::Cursor::newline
   crate::dirclient::token crate::dirclient::is_token crate::dirclient::is_text
   crate::dirclient::skip_empty_lines crate::dir::lex::keyword crate::link::AuthChallenge::parse
-  crate::link::Netinfo::client_body
+  crate::link::Netinfo::client_body crate::link::versions_body
   crate::link::read_address crate::link::read_cert)
 # No extracted function calls the derived `Debug` impls. The generator in `rng` is opaque: its
 # state is AES and SHAKE256 from other crates, and `relay::encode` only asks it for padding.

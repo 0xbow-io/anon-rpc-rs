@@ -3,10 +3,10 @@
 input, `read_cert`, `AuthChallenge::parse` and `read_address` read one CERTS certificate, the
 AUTH_CHALLENGE body and one NETINFO address as the specification does. `write_address` and
 `Netinfo::client_body` write as the specification writes, and reading a written address gives
-it back.
+it back. `versions_body` is the VERSIONS body that lists `LINK_VERSIONS`.
 
-`negotiate`, `Certs::parse`, `Netinfo::parse` and `versions_body` loop over iterators or return
-early from loops, which Aeneas can't extract; the parity vectors check them against the models
+`negotiate`, `Certs::parse` and `Netinfo::parse` loop over iterators or return early from
+loops, which Aeneas can't extract; the parity vectors check them against the models
 in `AnonRpcTor.Parity.Link`.
 -/
 import AnonRpcTor.Proofs.Relay
@@ -214,5 +214,19 @@ theorem client_body_spec (a : link.NetAddress) :
 theorem read_write_address (a : link.NetAddress) (rest : List Nat) :
     readAddr (writeAddr (netAddrView a) ++ rest) = some (netAddrView a, rest) :=
   readAddr_writeAddr _ _ (netAddrView_valid a)
+
+/-- `versions_body` is the VERSIONS body that lists `LINK_VERSIONS`. -/
+theorem versions_body_spec :
+    link.versions_body ⦃ b => nats b.val = versionsBody (link.LINK_VERSIONS.val.map (·.val)) ⦄ := by
+  unfold link.versions_body
+  have h4 := u16_to_be (link.LINK_VERSIONS.val[0]!)
+  have h5 := u16_to_be (link.LINK_VERSIONS.val[1]!)
+  simp only [link.LINK_VERSIONS] at h4 h5 ⊢
+  simp [lift, Array.index_usize, versionsBody, nats, Array.make] at h4 h5 ⊢
+  rw [← h4, ← h5]
+  generalize core.num.U16.to_be_bytes 4#u16 = a, core.num.U16.to_be_bytes 5#u16 = c
+  obtain ⟨a0, a1, ha⟩ := List.length_eq_two.mp (by simp : a.val.length = 2)
+  obtain ⟨c0, c1, hc⟩ := List.length_eq_two.mp (by simp : c.val.length = 2)
+  simp [ha, hc]
 
 end AnonRpcTor.Proofs

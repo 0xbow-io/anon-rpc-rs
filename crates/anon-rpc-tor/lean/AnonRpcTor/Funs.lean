@@ -1735,6 +1735,13 @@ def dirclient.skip_empty_lines
   := do
   dirclient.skip_empty_lines_loop cursor
 
+/-- [anon_rpc_tor::link::LINK_VERSIONS]
+    Source: 'src/link.rs', lines 5:0-5:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def link.LINK_VERSIONS : Array Std.U16 2#usize :=
+  Array.make 2#usize [ 4#u16, 5#u16 ]
+
 /-- [anon_rpc_tor::link::AUTH_METHOD_LEN]
     Source: 'src/link.rs', lines 9:0-9:33 -/
 @[global_simps, irreducible] def link.AUTH_METHOD_LEN : Std.Usize := 2#usize
@@ -1781,6 +1788,19 @@ def link.LinkError.Insts.CoreConvertFromTruncated : core.convert.From
   link.LinkError wire.Truncated := {
   «from» := link.LinkError.Insts.CoreConvertFromTruncated.from
 }
+
+/-- [anon_rpc_tor::link::versions_body]:
+    Source: 'src/link.rs', lines 41:0-46:1 -/
+def link.versions_body : Result (Array Std.U8 4#usize) := do
+  let lower ← Array.index_usize link.LINK_VERSIONS 0#usize
+  let higher ← Array.index_usize link.LINK_VERSIONS 1#usize
+  let a ← lift (core.num.U16.to_be_bytes lower)
+  let lower_high ← Array.index_usize a 0#usize
+  let lower_low ← Array.index_usize a 1#usize
+  let a1 ← lift (core.num.U16.to_be_bytes higher)
+  let higher_high ← Array.index_usize a1 0#usize
+  let higher_low ← Array.index_usize a1 1#usize
+  ok (Array.make 4#usize [ lower_high, lower_low, higher_high, higher_low ])
 
 /-- [anon_rpc_tor::link::read_cert]:
     Source: 'src/link.rs', lines 108:0-113:1 -/
