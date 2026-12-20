@@ -128,6 +128,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client sends a directory request to a lane still connecting while a built lane sits idle.",
     },
     Canary {
+        name: "client-waits-for-connected",
+        sentence: "The client holds a stream's first bytes until the exit answers BEGIN with CONNECTED.",
+    },
+    Canary {
         name: "client-certs-after-consensus",
         sentence: "The client asks for authority certificates only after the consensus arrives.",
     },

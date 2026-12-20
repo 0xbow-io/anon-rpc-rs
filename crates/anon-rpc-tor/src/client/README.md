@@ -113,6 +113,13 @@ while let Some(output) = client.poll_output() {
 - Directory circuits are one hop with `CREATE_FAST`. Exit circuits go
   through the guard manager, the exit path chooser and the build-time
   estimate. Two unused exit circuits are kept ready.
+- A stream to a relay-network host is announced with `Output::Opened` as
+  soon as its `BEGIN` is sent, and the bytes written to it go out right
+  behind the `BEGIN`, as C tor's optimistic data does. The request and
+  the TLS `ClientHello` then reach the exit without waiting a round
+  trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
+  ends the stream with `Output::Ended` and the failure's kind. Onion
+  streams still wait for `CONNECTED`.
 - `Client::outbox_room` says how many more bytes a stream's outbox
   accepts. A driver writes at most that much and waits for room,
   because a write past it ends the stream with `BadApiUsage`.
@@ -158,6 +165,11 @@ while let Some(output) = client.poll_output() {
   is logged as a span and the client goes on, as Arti does.
 
 ## Where this client differs from Arti
+
+- Arti waits for `CONNECTED` before a stream carries data unless the
+  caller asks for an optimistic stream. This client sends a stream's
+  first bytes behind its `BEGIN`, so an exit refusal surfaces after
+  `Output::Opened` rather than as `Output::Failed`.
 
 - Arti waits on a slow microdescriptor request until it times out.
   This client asks a second cache once the batch runs past twice the

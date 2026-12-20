@@ -371,6 +371,29 @@ fn check_certs(outcome: &Outcome) -> Result<(), String> {
     ))
 }
 
+fn check_early_data(outcome: &Outcome) -> Result<(), String> {
+    if outcome.plan.fault != Fault::None {
+        return Ok(());
+    }
+    let mut circuits: BTreeMap<(usize, u32), bool> = BTreeMap::new();
+    for event in &outcome.observed.events {
+        if let Event::FirstData {
+            circuit,
+            with_begin,
+        } = event
+        {
+            *circuits.entry(*circuit).or_default() |= *with_begin;
+        }
+    }
+    let late = circuits.values().filter(|early| !**early).count();
+    if late > 0 {
+        return Err(format!(
+            "on {late} circuits no stream sent its first bytes with its BEGIN"
+        ));
+    }
+    Ok(())
+}
+
 fn check_stores(outcome: &Outcome) -> Result<(), String> {
     let redundant = outcome.observed.redundant_stores;
     if redundant > 0 && outcome.plan.fault != Fault::FullDisk {
@@ -514,7 +537,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_onion(outcome))
     .and_then(|()| check_md(outcome))
     .and_then(|()| check_stores(outcome))
-    .and_then(|()| check_certs(outcome));
+    .and_then(|()| check_certs(outcome))
+    .and_then(|()| check_early_data(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {

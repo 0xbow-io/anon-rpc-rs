@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::circuit::DESTROY_REASON_PROTOCOL;
@@ -59,6 +59,10 @@ pub enum Event {
     },
     Stalled {
         circuit: (usize, u32),
+    },
+    FirstData {
+        circuit: (usize, u32),
+        with_begin: bool,
     },
     Destroyed {
         circuit: (usize, u32),
@@ -158,6 +162,8 @@ pub struct Network {
     pub onion: Option<crate::onion::Service>,
     pending_back: Vec<(usize, RelayCommand, u16, Vec<u8>)>,
     last_cc: bool,
+    begun_now: BTreeSet<(usize, u16)>,
+    fed: BTreeSet<(usize, u16)>,
 }
 
 pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
@@ -174,6 +180,8 @@ impl Network {
             onion: None,
             pending_back: Vec::new(),
             last_cc: false,
+            begun_now: BTreeSet::new(),
+            fed: BTreeSet::new(),
         }
     }
 
@@ -190,6 +198,7 @@ impl Network {
     }
 
     pub fn serve(&mut self, link: &mut Link) {
+        self.begun_now.clear();
         for _ in 0..CELLS_PER_STEP_MAX {
             let circ_id_len = if link.open {
                 CIRC_ID_LEN
@@ -434,6 +443,7 @@ impl Network {
             Some(RelayCommand::Begin) => {
                 self.log_begin(link, at, &data);
                 self.hop(at).streams.push(stream_id);
+                self.begun_now.insert((at, stream_id));
                 let relay = self.hop(at).relay;
                 if self.relays[relay].behavior == Behavior::DataBeforeConnected {
                     self.send_back(link, at, RelayCommand::Data, stream_id, b"early");
@@ -444,6 +454,15 @@ impl Network {
             }
             Some(RelayCommand::Data) => {
                 if self.hop(at).streams.contains(&stream_id) {
+                    if self.fed.insert((at, stream_id)) {
+                        let with_begin = self.begun_now.contains(&(at, stream_id));
+                        let first = self.first_hop(at);
+                        let circuit = (link.relay, self.hop(first).circ_id);
+                        self.events.push(Event::FirstData {
+                            circuit,
+                            with_begin,
+                        });
+                    }
                     self.send_back(link, at, RelayCommand::Data, stream_id, &data);
                     let relay = self.hop(at).relay;
                     if self.relays[relay].behavior == Behavior::StrayStream {
@@ -452,6 +471,7 @@ impl Network {
                 }
             }
             Some(RelayCommand::End) => {
+                self.fed.remove(&(at, stream_id));
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }

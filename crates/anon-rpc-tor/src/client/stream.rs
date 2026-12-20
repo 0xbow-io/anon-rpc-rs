@@ -37,6 +37,7 @@ pub(crate) struct PendingOpen {
 
 pub(crate) struct Connecting {
     pending: PendingOpen,
+    early: Option<StreamFlow>,
 }
 
 pub(crate) struct Open {
@@ -51,14 +52,37 @@ pub(crate) enum StreamPhase {
 }
 
 impl Connecting {
-    fn connected(self, flow: StreamFlow) -> (Open, RequestId) {
+    fn connected(self, flow: StreamFlow) -> (Open, Option<RequestId>) {
+        let announced = self.early.is_some();
         (
             Open {
-                flow,
+                flow: self.early.unwrap_or(flow),
                 retry_at_ms: None,
             },
-            self.pending.request,
+            (!announced).then_some(self.pending.request),
         )
+    }
+}
+
+impl StreamPhase {
+    fn writable(&self) -> bool {
+        match self {
+            Self::Open(_) => true,
+            Self::Connecting(connecting) => connecting.early.is_some(),
+            Self::Ended => false,
+        }
+    }
+
+    fn announced(&self) -> bool {
+        matches!(self, Self::Connecting(Connecting { early: Some(_), .. }))
+    }
+
+    fn flow_mut(&mut self) -> Option<&mut StreamFlow> {
+        match self {
+            Self::Open(open) => Some(&mut open.flow),
+            Self::Connecting(connecting) => connecting.early.as_mut(),
+            Self::Ended => None,
+        }
     }
 }
 
@@ -96,7 +120,7 @@ impl Streams {
 
     pub(crate) fn outbox_room(&self, id: StreamId) -> Option<usize> {
         let stream = self.map.get(&id)?;
-        if !matches!(stream.phase, StreamPhase::Open(_)) || stream.shutdown {
+        if !stream.phase.writable() || stream.shutdown {
             return None;
         }
         if sim_canary!("client-outbox-room-ignores-queue") {
@@ -368,18 +392,38 @@ impl<T: Transport> Client<T> {
         let id = StreamId(self.streams.next_id);
         self.streams.next_id = self.streams.next_id.wrapping_add(1).max(1);
         self.span(Component::Stream, "begin", "");
+        let early = self.early_flow(circ, &pending);
+        let request = early.is_some().then_some(pending.request);
         self.streams.map.insert(
             id,
             AppStream {
                 circ,
                 stream_id,
                 hop,
-                phase: StreamPhase::Connecting(Connecting { pending }),
+                phase: StreamPhase::Connecting(Connecting { pending, early }),
                 outbox: VecDeque::new(),
                 shutdown: false,
             },
         );
         assert!(self.streams.map.len() <= STREAMS_MAX);
+        if let Some(request) = request {
+            self.emit(Output::Opened {
+                request,
+                stream: id,
+            });
+        }
+    }
+
+    fn early_flow(&self, circ: CircId, pending: &PendingOpen) -> Option<StreamFlow> {
+        if is_onion(&pending.target.host) || sim_canary!("client-waits-for-connected") {
+            return None;
+        }
+        let circ = self.circs.get(circ)?;
+        Some(StreamFlow::new(
+            circ.cc.as_ref()?,
+            &circ.params,
+            self.now_us(),
+        ))
     }
 
     pub(crate) fn open_stream_id(
@@ -445,10 +489,12 @@ impl<T: Transport> Client<T> {
         stream.phase = StreamPhase::Open(open);
         let open_ms = self.now.mono_ms.saturating_sub(requested_ms);
         self.span_elapsed(Component::Stream, "open", open_ms, "");
-        self.emit(Output::Opened {
-            request,
-            stream: id,
-        });
+        if let Some(request) = request {
+            self.emit(Output::Opened {
+                request,
+                stream: id,
+            });
+        }
         self.pump_stream(id);
     }
 
@@ -484,8 +530,8 @@ impl<T: Transport> Client<T> {
             .get_mut(&id)
             .map(|stream| &mut stream.phase)
         {
-            Some(StreamPhase::Open(open)) => open.flow.data_received(),
-            _ => false,
+            Some(phase) => phase.flow_mut().is_some_and(StreamFlow::data_received),
+            None => false,
         };
         let failed = if sendme {
             self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[])
@@ -536,6 +582,12 @@ impl<T: Transport> Client<T> {
             .get_mut(&id)
             .map(|stream| core::mem::replace(&mut stream.phase, StreamPhase::Ended));
         match phase {
+            Some(StreamPhase::Connecting(Connecting { early: Some(_), .. })) => {
+                self.emit(Output::Ended {
+                    stream: id,
+                    kind: Some(kind),
+                });
+            }
             Some(StreamPhase::Connecting(connecting)) => {
                 self.streams.map.remove(&id);
                 self.fail(
@@ -592,13 +644,16 @@ impl<T: Transport> Client<T> {
                 continue;
             };
             match stream.phase {
-                StreamPhase::Connecting(connecting) => {
-                    let mut pending = connecting.pending;
+                StreamPhase::Connecting(Connecting {
+                    early: None,
+                    pending,
+                }) => {
+                    let mut pending = pending;
                     pending.worst = Some(worse(pending.worst, kind));
                     pending.circ = None;
                     self.streams.pending.push_back(pending);
                 }
-                StreamPhase::Open(_) => {
+                StreamPhase::Open(_) | StreamPhase::Connecting(_) => {
                     self.emit(Output::Ended {
                         stream: id,
                         kind: Some(kind),
@@ -651,6 +706,20 @@ impl<T: Transport> Client<T> {
             self.send_end(stream.circ, stream.hop, stream.stream_id);
             if let StreamPhase::Connecting(connecting) = stream.phase {
                 let kind = connecting.pending.worst.unwrap_or(Kind::TorNetworkTimeout);
+                if connecting.early.is_some() {
+                    self.emit(Output::Ended {
+                        stream: id,
+                        kind: Some(kind),
+                    });
+                    self.streams.map.insert(
+                        id,
+                        AppStream {
+                            phase: StreamPhase::Ended,
+                            ..stream
+                        },
+                    );
+                    continue;
+                }
                 self.fail(
                     Some(connecting.pending.request),
                     kind,
@@ -667,7 +736,7 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.get_mut(&id) else {
             return;
         };
-        if !matches!(stream.phase, StreamPhase::Open(_)) || stream.shutdown {
+        if !stream.phase.writable() || stream.shutdown {
             return self.emit(Output::Ended {
                 stream: id,
                 kind: Some(Kind::BadApiUsage),
@@ -691,7 +760,7 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.remove(&id) else {
             return;
         };
-        if let StreamPhase::Open(_) = stream.phase {
+        if matches!(stream.phase, StreamPhase::Open(_)) || stream.phase.announced() {
             self.send_end(stream.circ, stream.hop, stream.stream_id);
         }
     }
@@ -714,7 +783,7 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.get_mut(&id) else {
             return;
         };
-        let was_open = matches!(stream.phase, StreamPhase::Open(_));
+        let was_open = matches!(stream.phase, StreamPhase::Open(_)) || stream.phase.announced();
         stream.phase = StreamPhase::Ended;
         let (circ, hop, stream_id) = (stream.circ, stream.hop, stream.stream_id);
         if was_open {
@@ -753,10 +822,11 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.get_mut(&id) else {
             return Ok(false);
         };
-        let StreamPhase::Open(open) = &mut stream.phase else {
+        let phase = &mut stream.phase;
+        let Some(flow) = phase.flow_mut() else {
             return Ok(false);
         };
-        if stream.outbox.is_empty() || !open.flow.can_send_data() {
+        if stream.outbox.is_empty() || !flow.can_send_data() {
             return Ok(false);
         }
         let circ_ok = self
@@ -768,15 +838,19 @@ impl<T: Transport> Client<T> {
             return Ok(false);
         }
         let wanted = u64::try_from(stream.outbox.len().min(RELAY_DATA_MAX)).unwrap_or(0);
-        let granted = match open.flow.admit(now_us, wanted) {
+        let granted = match flow.admit(now_us, wanted) {
             Admission::Bytes(bytes) => bytes,
             Admission::RetryAtUs(at_us) => {
-                open.retry_at_ms = Some(at_us / 1_000 + 1);
+                if let StreamPhase::Open(open) = phase {
+                    open.retry_at_ms = Some(at_us / 1_000 + 1);
+                }
                 return Ok(false);
             }
             Admission::Blocked => return Ok(false),
         };
-        open.retry_at_ms = None;
+        if let StreamPhase::Open(open) = phase {
+            open.retry_at_ms = None;
+        }
         let take = usize::try_from(granted)
             .unwrap_or(0)
             .min(RELAY_DATA_MAX)
@@ -795,7 +869,12 @@ impl<T: Transport> Client<T> {
         crate::wire::release_deque(&mut stream.outbox);
         let chunk = &*chunk;
         let len = u16::try_from(take).unwrap_or(0);
-        open.flow.data_sent(len).map_err(|_| Kind::Internal)?;
+        stream
+            .phase
+            .flow_mut()
+            .ok_or(Kind::Internal)?
+            .data_sent(len)
+            .map_err(|_| Kind::Internal)?;
         let (circ, hop, stream_id) = (stream.circ, stream.hop, stream.stream_id);
         let tag = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk)?;
         if let Some(cc) = self.circs.get_mut(circ).and_then(|circ| circ.cc.as_mut()) {
