@@ -194,11 +194,11 @@ Practical notes:
   compares it with `workerHash()` before fetching anything, and when they
   differ it fails with a `WorkerHashMismatchError` (`protocol-error` in the
   native packages).
-- Workers of one specifier in one page share their boot. For the life of the
-  page, the harness runs the chain check and the specifier reads once per
-  `rpcProvider` object, and fetches and verifies the bundle once per hash. A
-  failed read is not kept. A worker started later sees a changed specifier
-  only through another provider object or after a reload.
+- Workers of one specifier that boot at the same time through one
+  `rpcProvider` object share the chain check and the specifier reads. A
+  worker that boots later, such as the next worker of a `ReplacingWorker`,
+  reads the specifier again and runs whatever it pins by then. The page fetches
+  and verifies each bundle once per hash. A failed read is not kept.
 
 ## Networks and runtimes
 

@@ -715,7 +715,7 @@ async function framesReach(dom: ReturnType<typeof installDom>, n: number): Promi
   assert.equal(dom.frames.length, n);
 }
 
-test("workers booting together through one provider read the specifier and fetch the bundle once", async () => {
+test("workers booting together share one specifier read; a later one reads again and reuses the bundle", async () => {
   const dom = installDom();
   const { provider, reads } = specProvider(["https://a.example/w.js"]);
   const fetched: string[] = [];
@@ -728,10 +728,11 @@ test("workers booting together through one provider read the specifier and fetch
       await framesReach(dom, 3);
       assert.equal(reads.length, 2, "one workerHash() and one workerResolvers() read");
       assert.deepEqual(fetched, ["https://a.example/w.js"]);
-      // A worker started later reuses both.
+      // A worker started after the read settled reads the specifier again,
+      // which may have changed onchain since, and reuses the verified bundle.
       const late = new AnonRpcWorker({ address: ADDRESS.toUpperCase().replace("0X", "0x"), preExisting: { rpcProvider: provider } });
       await framesReach(dom, 4);
-      assert.equal(reads.length, 2);
+      assert.equal(reads.length, 4, "the late worker read workerHash() and workerResolvers() again");
       assert.equal(fetched.length, 1);
       for (const w of [...workers, late]) w.close();
     });
