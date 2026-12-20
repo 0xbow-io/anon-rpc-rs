@@ -85,7 +85,12 @@ assert_eq!(ct_base64::decode(b"-_8", Alphabet::UrlUnpadded).unwrap(), [0xfb, 0xf
 assert!(Base64::decode_vec("aGl=").is_err());
 ```
 
-Each symbol's value and each value's symbol come from masks, so no branch, index or table lookup depends on a symbol or a byte. A decode refuses a symbol outside the alphabet, padding anywhere but at the end of a padded text, a padded text whose length is not a multiple of 4, and a last symbol with bits set that no encoder writes, so every byte string has exactly one text. Whether a decode refuses, and the decoded length, which a padded text's last two symbols give, are public.
+Every function but one computes each symbol's value and each value's symbol with masks, so no branch, index or table lookup depends on a symbol or a byte:
+
+- The constant-time functions are `decode`, `decode_padding_optional`, `encode`, `encode_to_slice` and the `Encoding` trait. Use them for keys, secrets and any text whose content timing must not reveal.
+- `vartime_decode_in_place` takes the text as a `Vec<u8>` and returns the bytes in the same allocation. It looks each symbol up in a 256-entry table, so its memory accesses depend on the symbols, and it returns early when the padding is malformed. Use it only for public data, such as a request or response body, where the decode's cost matters and its timing reveals nothing. It accepts and refuses exactly the texts `decode` does and returns the same bytes. A refused text is lost, because the decode overwrites it as it goes. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) doesn't cover it.
+
+A decode refuses a symbol outside the alphabet, padding anywhere but at the end of a padded text, a padded text whose length is not a multiple of 4, and a last symbol with bits set that no encoder writes, so every byte string has exactly one text. Whether a decode refuses, and the decoded length, which a padded text's last two symbols give, are public.
 
 Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onion-key` values and digests in the standard alphabet, some with padding and some without. `decode_padding_optional` reads them the way `tor-netdoc` 0.49's `B64` does: a text whose length is a multiple of 4 decodes with `Alphabet::Standard`, and any other with `Alphabet::StandardUnpadded`. So it takes a text exactly when it is the canonical padded or the canonical unpadded encoding of some bytes, and it refuses the same non-canonical last symbols. A PEM object's body decodes with `Alphabet::Standard` once its line breaks are dropped, as `tor-netdoc` reads it.
 
