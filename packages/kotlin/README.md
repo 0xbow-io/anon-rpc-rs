@@ -1,6 +1,6 @@
 # anon-rpc for Kotlin
 
-Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
+Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): construct it from a specifier address, optionally call `ready()`, fetch, pull logs, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor(...)` sends every request over a native Tor client in your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
 The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`) has the following requirements:
 
@@ -144,7 +144,7 @@ Failures are `AnonRpcException` errors. `AnonRpcException` extends `IOException`
 
 `acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, close, and the logs of an embedded worker. Up to 1,000 undelivered entries are kept.
 
-`TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Each worker runs its own Tor client; the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block a coroutine dispatcher, and canceling a coroutine takes effect at once.
 
