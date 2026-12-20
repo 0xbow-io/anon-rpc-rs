@@ -8,7 +8,7 @@ use std::{
 };
 
 use channel::{mpsc, oneshot};
-use poll_loop::{ByteStream, NetError};
+use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
 use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin, shelf::Shelf};
@@ -443,30 +443,46 @@ pub(crate) struct Pump {
     pub(crate) back: Option<oneshot::Sender<Box<Conn>>>,
 }
 
-pub(crate) fn incoming(shelf: Arc<Shelf>) -> (Pump, Body) {
+pub(crate) fn incoming(shelf: Arc<Shelf>) -> (Pump, Incoming) {
     let (chunks, receiver) = mpsc::channel(CHUNKS_MAX);
     let (ended, ending) = oneshot::channel();
     let (back, home) = oneshot::channel();
-    let body = Body::chunks(Box::pin(Incoming {
+    let incoming = Incoming {
         chunks: receiver,
         ending: Some(ending),
         home: Some((home, shelf)),
-    }));
+        pumping: None,
+    };
     let pump = Pump {
         chunks,
         ended,
         back: Some(back),
     };
-    (pump, body)
+    (pump, incoming)
 }
 
-struct Incoming {
+pub(crate) struct Incoming {
     chunks: mpsc::Receiver<Result<Vec<u8>, Error>>,
     ending: Option<oneshot::Receiver<Error>>,
     home: Option<(oneshot::Receiver<Box<Conn>>, Arc<Shelf>)>,
+    pumping: Option<BoxFuture<()>>,
 }
 
 impl Incoming {
+    pub(crate) fn pumped_by(mut self, pumping: BoxFuture<()>) -> Body {
+        self.pumping = Some(pumping);
+        Body::chunks(Box::pin(self))
+    }
+
+    fn pump(&mut self, cx: &mut Context<'_>) {
+        let Some(pumping) = self.pumping.as_mut() else {
+            return;
+        };
+        if pumping.as_mut().poll(cx).is_ready() {
+            self.pumping = None;
+        }
+    }
+
     fn shelve(&mut self) {
         let Some((mut back, idle)) = self.home.take() else {
             return;
@@ -483,6 +499,7 @@ impl Stream for Incoming {
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
+        this.pump(cx);
         if let Some(ending) = this.ending.as_mut()
             && let Poll::Ready(ended) = Pin::new(ending).poll(cx)
         {

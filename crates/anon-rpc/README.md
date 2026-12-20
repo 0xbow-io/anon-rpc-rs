@@ -53,7 +53,7 @@ The quick start is also the `eth_block_number` example. To run it, replace `RPC_
 cargo run -p anon-rpc --example eth_block_number -- RPC_URL
 ```
 
-`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` returns when the response headers arrive, and the body streams as you read it: reading the body is what reads the connection, on your thread. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
 Redirects follow the Fetch standard. Set `Request::redirect` to `Redirect::Manual` or `Redirect::Error` to change the default, `Redirect::Follow`. `Response::url` is the final URL.
 
