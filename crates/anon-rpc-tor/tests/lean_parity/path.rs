@@ -1,6 +1,6 @@
 use anon_rpc_tor::path::cbt::{Action, Cbt};
 use anon_rpc_tor::path::params::NetParams;
-use anon_rpc_tor::path::relay::{Bandwidth, Flags, Relay};
+use anon_rpc_tor::path::relay::{Bandwidth, Flags, RelayInput, RelayTable};
 use anon_rpc_tor::path::weights::{WeightRole, Weights};
 
 fn number<T: std::str::FromStr>(text: &str) -> T
@@ -23,12 +23,12 @@ fn role(text: &str) -> WeightRole {
     }
 }
 
-fn relay(text: &str) -> Relay<'static> {
+fn relay(text: &str) -> RelayInput<'static> {
     let fields: Vec<&str> = text.split(':').collect();
     let [flags, value, measured] = fields.as_slice() else {
         panic!("bad relay {text}");
     };
-    Relay {
+    RelayInput {
         rsa_id: [0; 20],
         ipv4: [0; 4],
         or_port: 0,
@@ -58,12 +58,14 @@ fn weight(fields: &[&str]) -> String {
             })
             .collect()
     };
-    let relays: Vec<Relay<'static>> = if *relays == "-" {
+    let inputs: Vec<RelayInput<'static>> = if *relays == "-" {
         Vec::new()
     } else {
         relays.split(',').map(relay).collect()
     };
-    let weights = Weights::new(&relays, &pairs, number(scale)).unwrap();
+    let table = RelayTable::from_inputs(&inputs);
+    let relays = table.relays();
+    let weights = Weights::new(relays, &pairs, number(scale)).unwrap();
     let role = role(role_name);
     relays
         .iter()
