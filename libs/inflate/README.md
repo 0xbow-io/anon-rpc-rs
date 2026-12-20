@@ -161,7 +161,7 @@ The fast loop reads literals through a pair table of 4,096 entries, indexed by t
 
 The portable CRC-32 folds seven lanes of 1,024 bytes at a time, then three lanes of 512 bytes, then words and bytes. The lanes run independently, so a CPU or a WebAssembly engine overlaps their table lookups.
 
-The `checksums` binary of `bench/` times the checksums on their own against zlib-rs 0.6.9, `crc32fast` 1.5.6, which flate2 computes gzip's CRC-32 with, and `adler2` 2.0.1, the Adler-32 of miniz_oxide. Each round times every implementation once on each length, and the bench reports the best and the median of 21 rounds:
+The `checksums` binary of `bench/` times the checksums on their own against zlib-rs 0.6.9, `crc32fast` 1.5.6, which flate2 computes gzip's CRC-32 with, and `adler2` 2.0.1, the Adler-32 of `miniz_oxide`. Each round times every implementation once on each length, and the bench reports the best and the median of 21 rounds:
 
 ```sh
 cargo run --release --manifest-path libs/inflate/bench/Cargo.toml --bin checksums
