@@ -5021,6 +5021,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-node-api"
+version = "0.1.0-alpha.0"
+
+[[package]]
+name = "provisional-os-entropy"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "provisional-wasm-abi"
 version = "0.1.0-alpha.0"
 dependencies = [

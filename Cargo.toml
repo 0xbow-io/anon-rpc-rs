@@ -13,6 +13,8 @@ members = [
     "libs/ct/crates/base64",
     "libs/inflate",
     "libs/http1/crates/http1",
+    "libs/host-glue/crates/node-api",
+    "libs/os-entropy/crates/os-entropy",
     "bench",
     "xtask",
 ]
