@@ -1,8 +1,3 @@
-//! The crate against the Lean models on the parity vectors (`lean/parity/vectors.txt`): every line
-//! runs through the crate and must give the line the Lean model printed
-//! (`lean/parity/expected.txt`). `lean/check.sh` runs this test after the Lean side. Each kind's
-//! driver is in its own module.
-
 mod dir;
 mod link;
 mod path;

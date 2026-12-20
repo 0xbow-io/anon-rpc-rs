@@ -12,6 +12,8 @@ layers and bodies drawn from SHAKE-256 of a label, so they are reproducible with
       the relay at hop K originates each body toward the client, the relays before it add their
       layers, and a client holding `client` decrypts it. A client whose material differs from
       the relays' in one hop's backward digest seed decrypts the body but must not recognize it.
+      A relay seals and encrypts a backward cell with its backward digest and key, so the Rust
+      runner plays the relays with `ClientCrypt` over materials whose halves are swapped.
   tor1-recv layers=M,... cells=C,C,...
       the client decrypts each cell in turn.
 

@@ -1,6 +1,3 @@
-//! The link kinds (`lean/AnonRpcTor/Parity/Link.lean` documents them) drive `negotiate`,
-//! `Certs` and `Netinfo::parse`.
-
 use std::fmt::Write;
 
 use anon_rpc_tor::link::{self, Certs, LinkError, NetAddress, Netinfo};

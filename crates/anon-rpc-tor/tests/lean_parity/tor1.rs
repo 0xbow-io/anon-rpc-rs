@@ -1,8 +1,3 @@
-//! The tor1 kinds (`lean/parity/tor1.py` documents them) drive `ClientCrypt`. A relay that
-//! originates a backward cell seals it with its backward digest and encrypts it with its backward
-//! key, which is what `ClientCrypt::encrypt` does with a layer whose material has its forward and
-//! backward halves swapped.
-
 use anon_rpc_tor::crypt::{ClientCrypt, TOR1_MATERIAL_LEN, Tor1Layer};
 
 const BODY_LEN: usize = 509;
@@ -38,13 +33,11 @@ fn body(octets: &[u8]) -> [u8; BODY_LEN] {
     octets.try_into().unwrap()
 }
 
-/// A client with one layer per material; with `swap`, each layer's forward state is the one the
-/// material gives the backward direction, as the relay holds it.
-fn client(materials: &str, swap: bool) -> ClientCrypt {
+fn client(materials: &str, as_relay: bool) -> ClientCrypt {
     let mut crypt = ClientCrypt::new();
     for material in list(materials) {
         let mut material: [u8; TOR1_MATERIAL_LEN] = material.try_into().unwrap();
-        if swap {
+        if as_relay {
             let (digests, rest) = material.split_at_mut(40);
             let (df, db) = digests.split_at_mut(20);
             df.swap_with_slice(db);

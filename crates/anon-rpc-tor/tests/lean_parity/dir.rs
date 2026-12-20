@@ -47,15 +47,13 @@ fn head(octets: &str) -> String {
     }
 }
 
-/// FNV-1a, 64 bits.
-fn fnv(text: &str) -> u64 {
+fn fnv1a_64(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// The lexer's position, which only its `Debug` shows outside the crate.
-fn position(lexer: &Lexer<'_>) -> usize {
+fn position_from_debug(lexer: &Lexer<'_>) -> usize {
     let debug = format!("{lexer:?}");
     let (_, tail) = debug.rsplit_once("position: ").unwrap();
     tail.trim_end_matches(" }").parse().unwrap()
@@ -73,18 +71,18 @@ fn lex(text: &str) -> String {
                 break;
             }
             Err(error) => {
-                tokens.push(format!("err:{error:?}:{}", position(&lexer)));
+                tokens.push(format!("err:{error:?}:{}", position_from_debug(&lexer)));
                 break;
             }
             Ok(Some(item)) => {
                 let mut token = format!(
                     "i{}:{}:{}",
-                    position(&lexer),
+                    position_from_debug(&lexer),
                     hex(item.keyword().as_bytes()),
                     u8::from(item.has_object()),
                 );
                 if text.is_ascii() {
-                    write!(token, ":{:016x}", fnv(&format!("{item:?}"))).unwrap();
+                    write!(token, ":{:016x}", fnv1a_64(&format!("{item:?}"))).unwrap();
                 }
                 tokens.push(token);
             }
