@@ -768,7 +768,6 @@ dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
  "anon-rpc-wire",
- "bytes",
  "core-foundation-sys",
  "futures-util",
  "liblzma",
@@ -789,7 +788,6 @@ version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
- "bytes",
  "futures-util",
  "napi",
  "napi-build",
@@ -912,13 +910,9 @@ version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
- "base64 0.23.1",
- "bytes",
- "futures-util",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
+ "channel",
+ "ct-base64",
+ "provisional-json",
 ]
 
 [[package]]

@@ -2,11 +2,21 @@
 
 `anon-rpc-wire` holds the JSON that crosses anon-rpc's native bindings, the C ABI and the Node add-on.
 
-The crate's serde types are the reference codec. The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
+The crate's types are the reference codec. They read and write their JSON through `provisional-json` (`libs/json`), and bodies and bytes through `ct-base64` (`libs/ct`). The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
+
+The crate depends only on first-party crates: `anon-rpc`, `channel`, `ct-base64` and `provisional-json`. It builds `anon-rpc` without its default features. The `tor` feature turns on the Tor client of `anon-rpc` and the Tor start, which the C ABI and the Node add-on enable. Without it, a Tor start is `unsupported`.
+
+## Agreement with the serde codec
+
+Until `provisional-json` replaced it, the crate read and wrote its documents with `serde_json` 1.0.157 and its bodies with `base64` 0.23.1. The codec writes the same bytes for every document and reads the same documents, with the same line and column in each refusal, except in three cases:
+
+- A struct given as a JSON array is refused. `serde_json` read an array's elements as the struct's fields in order.
+- An object that repeats a key is refused, in a document and in any value inside one. `serde_json` kept the last value of a repeated key in a value, and refused a repeated field.
+- In a document that isn't UTF-8, both refuse, but the line and column can differ. The codec reports the first byte that isn't UTF-8, where `serde_json` reported the first fault it read up to.
 
 ## Checks
 
-- `tests/conformance.rs` holds the serde types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
+- `tests/conformance.rs` holds the types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
 - `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
 
@@ -56,7 +66,8 @@ A worker start holds exactly one form: Tor, specifier, or bundle. `bundle` holds
 
 The `host` module holds the operations both native bindings run for a host. Each binding brings its runtime. These types own none and never block.
 
-- An operation is a call the host waits for or cancels. Cancelling wins over a result that arrives at the same time. The host gets the result once, the first time it asks. An operation whose task ends without a result, as when the task panics, finishes with `internal-error`.
+- An operation is a call the host waits for or cancels. Cancelling wins over a result that arrives at the same time. The host gets the result once, the first time it asks. An operation whose task ends without a result, as when the task panics, finishes with `internal-error`. At most `WAITERS_MAX` callers (64) wait on one operation at once; the next one gets `queue-full`.
 - A request body writer feeds a streamed request body. A write waits until the request takes its data, and an empty write sends nothing. After the fetch fails, a write reports that failure. Dropping the writer before it finishes fails the body.
-- A response body returns its next nonempty chunk, or the end. A failure repeats on every later read. Cancelling fails a blocked or later read with `cancelled`.
+- A response body returns its next nonempty chunk, or the end. A failure repeats on every later read. Cancelling fails a blocked or later read with `cancelled`. Reads that overlap take turns, and at most `WAITERS_MAX` wait for a turn; the next one gets `queue-full`.
+- The operations wait and wake through the bounded queue of `channel` and their own waiter lists, so they run on any executor.
 - A poisoned lock is taken as it is, because a panic reports `internal-error` and leaves the guarded state consistent.

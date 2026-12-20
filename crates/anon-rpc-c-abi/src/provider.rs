@@ -104,7 +104,7 @@ impl Provider {
         Ok(Done::ProviderRequest {
             id,
             method: request.method,
-            params: request.params,
+            params: crate::json::from_rpc(&request.params),
         })
     }
 
