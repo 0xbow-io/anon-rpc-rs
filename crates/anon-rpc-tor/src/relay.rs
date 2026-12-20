@@ -10,8 +10,10 @@ pub const PADDING_ZEROS: usize = 4;
 pub const SENDME_V1_TAG_LEN: usize = 20;
 
 pub const LINK_SPECIFIERS_MAX: usize = 8;
+const PORT_DIGITS_MAX: usize = 5;
 
 const _: () = assert!(RELAY_HEADER_LEN + RELAY_DATA_MAX == crate::cell::CELL_BODY_LEN);
+const _: () = assert!(u16::MAX.ilog10() as usize + 1 == PORT_DIGITS_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -143,11 +145,40 @@ pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], drbg: &mut Drb
     body
 }
 
+fn decimal_digit(value: u16, place: u16) -> u8 {
+    let [digit, _] = (value / place % 10).to_le_bytes();
+    b'0' + digit
+}
+
+fn port_digits(port: u16) -> ([u8; PORT_DIGITS_MAX], usize) {
+    let digits = [
+        decimal_digit(port, 10_000),
+        decimal_digit(port, 1_000),
+        decimal_digit(port, 100),
+        decimal_digit(port, 10),
+        decimal_digit(port, 1),
+    ];
+    let start = if port >= 10_000 {
+        0
+    } else if port >= 1_000 {
+        1
+    } else if port >= 100 {
+        2
+    } else if port >= 10 {
+        3
+    } else {
+        4
+    };
+    (digits, start)
+}
+
 pub fn begin(host: &[u8], port: u16, flags: u32) -> Vec<u8> {
     let mut data = Vec::new();
     data.extend_from_slice(host);
     data.push(b':');
-    data.extend_from_slice(alloc::string::ToString::to_string(&port).as_bytes());
+    let (digits, start) = port_digits(port);
+    let (_, significant) = digits.split_at(start);
+    data.extend_from_slice(significant);
     data.push(0);
     if flags != 0 {
         data.extend_from_slice(&flags.to_be_bytes());
