@@ -9,6 +9,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "crates/anon-rpc-tor",
     "crates/anon-rpc-wire",
     "libs/aead/crates/aead-ciphers",
+    "libs/channel/crates/channel",
     "libs/aead/crates/aes-gcm",
     "libs/aead/crates/chacha20-poly1305",
     "libs/ct/crates/base64",

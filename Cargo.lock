@@ -1723,6 +1723,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "channel"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
