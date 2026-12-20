@@ -1,8 +1,9 @@
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use anon_rpc_tor_sim::relay::{Link, Network};
-use poll_loop::ByteStream;
 use poll_loop::sim::SimListener;
+use poll_loop::{ByteStream, Net};
 
 const PASSES_MAX: u32 = 256;
 const READ_BYTES: usize = 16 * 1024;
@@ -13,19 +14,37 @@ struct Served {
     link: Link,
     out_at: usize,
     open: bool,
+    muted: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutedLink {
+    pub accepted_ms: u64,
+    pub closed_ms: Option<u64>,
 }
 
 pub struct Relays {
     pub net: Network,
+    pub muted_links: Vec<MutedLink>,
+    clock: Arc<dyn Net>,
+    muted: Option<usize>,
     listeners: Vec<(usize, SimListener)>,
     links: Vec<Served>,
     buf: Vec<u8>,
 }
 
 impl Relays {
-    pub fn new(net: Network, listeners: Vec<(usize, SimListener)>) -> Relays {
+    pub fn new(
+        net: Network,
+        listeners: Vec<(usize, SimListener)>,
+        clock: Arc<dyn Net>,
+        muted: Option<usize>,
+    ) -> Relays {
         Relays {
             net,
+            muted_links: Vec::new(),
+            clock,
+            muted,
             listeners,
             links: Vec::new(),
             buf: vec![0; READ_BYTES],
@@ -51,11 +70,19 @@ impl Relays {
         for (relay, listener) in &self.listeners {
             // Bound: each accept takes one connection the driver dialed, and it dials at most CONNS_MAX.
             while let Poll::Ready(Ok(stream)) = listener.poll_accept(cx) {
+                let muted = (Some(*relay) == self.muted).then(|| {
+                    self.muted_links.push(MutedLink {
+                        accepted_ms: self.clock.now_ms(),
+                        closed_ms: None,
+                    });
+                    self.muted_links.len() - 1
+                });
                 self.links.push(Served {
                     stream,
                     link: Link::new(*relay),
                     out_at: 0,
                     open: true,
+                    muted,
                 });
                 moved = true;
             }
@@ -70,8 +97,12 @@ impl Relays {
                 match served.stream.poll_read(cx, &mut self.buf) {
                     Poll::Ready(Ok(0) | Err(_)) => {
                         served.open = false;
+                        if let Some(at) = served.muted {
+                            self.muted_links[at].closed_ms = Some(self.clock.now_ms());
+                        }
                         break;
                     }
+                    Poll::Ready(Ok(_)) if served.muted.is_some() => {}
                     Poll::Ready(Ok(read)) => {
                         served.link.from_client.extend_from_slice(&self.buf[..read]);
                         moved = true;

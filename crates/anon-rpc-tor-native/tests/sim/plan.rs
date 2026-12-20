@@ -14,6 +14,8 @@ pub enum Fault {
     None,
     RefusedConnect { relay: usize },
     SilentRelay { relay: usize },
+    BlackHole { relay: usize },
+    MuteRelay { relay: usize },
     LoopFaults,
     FullDisk,
     PermissionDenied,
@@ -54,7 +56,7 @@ fn pick(rng: &mut Drbg, below: usize) -> usize {
 fn fault(rng: &mut Drbg) -> Fault {
     let fallback = FALLBACKS_FROM + pick(rng, FALLBACKS);
     let middle = FALLBACKS_FROM + FALLBACKS + pick(rng, RELAYS - FALLBACKS_FROM - FALLBACKS);
-    match rng.draw(14) {
+    match rng.draw(16) {
         0 => Fault::RefusedConnect { relay: fallback },
         1 => Fault::SilentRelay { relay: middle },
         2 => Fault::LoopFaults,
@@ -63,6 +65,8 @@ fn fault(rng: &mut Drbg) -> Fault {
         5 => Fault::CorruptState,
         6 => Fault::ClockSkew,
         7 | 8 => Fault::TearGuards,
+        9 => Fault::BlackHole { relay: fallback },
+        10 => Fault::MuteRelay { relay: fallback },
         _ => Fault::None,
     }
 }

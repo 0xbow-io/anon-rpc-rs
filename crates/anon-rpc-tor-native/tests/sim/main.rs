@@ -10,7 +10,7 @@ use crate::plan::{Fault, Plan, plan, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::verdict::{Verdict, verdict};
 
-const SEEDS: &[u64] = &[0, 1, 2, 5, 8, 9, 14, 20, 24, 29];
+const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 1009];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))

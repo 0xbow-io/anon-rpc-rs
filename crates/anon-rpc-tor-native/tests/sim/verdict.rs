@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::state;
-use anon_rpc_tor_native::Area;
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::onion_expect;
 
@@ -90,7 +90,7 @@ fn booted(outcome: &Outcome) -> bool {
 fn failure_allowed(outcome: &Outcome, opened: &Opened) -> bool {
     match outcome.plan.fault {
         Fault::LoopFaults => true,
-        Fault::SilentRelay { .. } => matches!(
+        Fault::SilentRelay { .. } | Fault::BlackHole { .. } | Fault::MuteRelay { .. } => matches!(
             opened,
             Opened::Refused(failure) if failure.kind() == Some(Kind::TorNetworkTimeout)
         ),
@@ -183,6 +183,8 @@ fn check_files(outcome: &Outcome) -> Result<(), String> {
         Fault::None
             | Fault::RefusedConnect { .. }
             | Fault::SilentRelay { .. }
+            | Fault::BlackHole { .. }
+            | Fault::MuteRelay { .. }
             | Fault::CorruptState
     );
     if !booted(outcome) || !healthy {
@@ -247,6 +249,27 @@ fn check_idle(outcome: &Outcome) -> Result<(), String> {
         .ok_or_else(|| String::from("the client never woke to refresh its consensus while idle"))
 }
 
+fn check_deadlines(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    for span in &observed.spans {
+        let bounded =
+            span.component == "net" && matches!(span.event, "connect-failed" | "handshake-timeout");
+        if bounded && span.elapsed_ms > CONNECT_MS_MAX {
+            return Err(format!("a {} took {} ms", span.event, span.elapsed_ms));
+        }
+    }
+    for link in &observed.muted_links {
+        let closed_ms = link.closed_ms.unwrap_or(observed.end_ms);
+        if closed_ms - link.accepted_ms > CONNECT_MS_MAX {
+            return Err(format!(
+                "a link to the muted relay stayed open {} ms",
+                closed_ms - link.accepted_ms
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn unexercised(outcome: &Outcome) -> Option<String> {
     let observed = &outcome.observed;
     let fired = match outcome.plan.fault {
@@ -259,6 +282,10 @@ fn unexercised(outcome: &Outcome) -> Option<String> {
             .is_some_and(|injected| injected.refused + injected.resets > 0),
         Fault::TearGuards => observed.files.torn,
         Fault::FullDisk => observed.files.refused_writes > 0,
+        Fault::BlackHole { .. } => observed.spans.iter().any(|span| {
+            span.component == "net" && span.event == "connect-failed" && span.detail == "timed out"
+        }),
+        Fault::MuteRelay { .. } => !observed.muted_links.is_empty(),
         _ => true,
     };
     (!fired).then(|| format!("{:?} never came into play", outcome.plan.fault))
@@ -275,6 +302,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         .and_then(|()| check_files(outcome))
         .and_then(|()| check_full_disk(outcome))
         .and_then(|()| check_idle(outcome))
+        .and_then(|()| check_deadlines(outcome))
         .and_then(|()| check_warm(outcome));
     match (checked, unexercised(outcome)) {
         (Err(reason), _) => Verdict::Fail(reason),

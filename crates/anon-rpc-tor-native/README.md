@@ -49,7 +49,7 @@ the client's outputs:
 
 | Client output | What the driver does |
 | --- | --- |
-| `Connect` | `Net::connect`, bounded by `CONNECT_MS_MAX`, then `Connected` or `ConnectFailed`. The client wraps the socket in link TLS. |
+| `Connect` | `Net::connect`, then `Connected` or `ConnectFailed`. The client wraps the socket in link TLS. `CONNECT_MS_MAX` bounds the connect, the TLS and the link handshake together. |
 | `Send`, `Close` | Queue bytes on the socket, or drop it. |
 | `WakeAt` | Replace the timer. When it fires, the client gets a `Tick`. |
 | `Load`, `Store` | Ask storage, then feed `Loaded` or `Stored` with a typed error. |
@@ -95,7 +95,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `OPENS_MAX` | 256 opens | `Failure::Full("pending opens")`. |
 | `STREAMS_MAX` | 1,024 streams | `Failure::Full("streams")`. |
 | `CONNS_MAX` | 32 sockets | The client gets `ConnectFailed`. |
-| `CONNECT_MS_MAX` | 5,000 ms | The dial fails with `NetError::Timeout`. |
+| `CONNECT_MS_MAX` | 5,000 ms | A dial fails with `NetError::Timeout`, or a socket whose link isn't open closes. |
 | `CONN_OUT_BYTES_MAX` | 8 MiB per socket | The socket closes. |
 | `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
@@ -103,9 +103,13 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
 
-`CONNECT_MS_MAX` matches the timeout Arti puts on a direct channel. Without it,
-a relay that drops the SYN holds the bootstrap for the poll loop's
-connect timeout of 15 seconds.
+`CONNECT_MS_MAX` matches the timeout Arti puts on a direct channel, which
+covers the same three steps. Without it, a relay that drops the SYN holds the
+bootstrap for the poll loop's connect timeout of 15 seconds. One that accepts
+the connection and then stays silent holds it longer. The client
+doesn't report which socket a channel opened on, so the driver credits the
+client's channel `open` span to the socket whose input produced it. Feeds
+never nest, which makes that attribution exact.
 
 ## Differences from Arti
 
@@ -113,8 +117,6 @@ connect timeout of 15 seconds.
   `Kind::Internal`. Arti applies back-pressure through the circuit window.
 - The client accepts up to 1 MiB of unsent data per stream and doesn't report
   when it drains, so a writer can't wait for room. Arti's `DataStream` waits.
-- The connect bound covers the TCP connect only. Arti's covers the link TLS
-  and the channel handshake too.
 - A bootstrap waits for every microdescriptor. Arti reports a usable directory
   when it holds enough to build paths.
 
@@ -131,6 +133,8 @@ consensus lifetime, or a restart on the stored state.
 The faults:
 
 - Refused connects to one relay.
+- A relay whose connects never complete, through the poll loop's `World::black_hole`.
+- A relay that accepts connections and never answers.
 - A silent relay.
 - Refusals, resets and delays from the poll loop.
 - A full disk.
@@ -150,11 +154,14 @@ replay to the same digest twice. The verdict checks:
 - The stored files.
 - The store failure on a full disk.
 - A consensus refresh while idle.
+- No connect or link handshake outlives `CONNECT_MS_MAX`.
 - The restart.
 
 Each canary in `src/sim.rs` arms one driver mistake:
 
 - A store in place.
+- A connect that runs past `CONNECT_MS_MAX`.
+- A link handshake that runs past `CONNECT_MS_MAX`.
 - A dropped `WakeAt`.
 - Merged isolation keys.
 - Data dropped for a full stream.

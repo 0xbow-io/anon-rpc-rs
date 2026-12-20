@@ -11,17 +11,28 @@ use crate::bounds::{CONN_OUT_BYTES_MAX, CONNECT_MS_MAX, CONNS_MAX, READS_PER_CON
 
 const WRITES_PER_CONN_MAX: u32 = 64;
 
+type Deadline = Option<BoxFuture<Result<(), NetError>>>;
+
 pub(super) struct Conn {
     stream: Box<dyn ByteStream>,
     out: Vec<u8>,
     out_at: usize,
+    started_ms: u64,
+    deadline: Deadline,
 }
 
 struct Dial {
     conn: ConnId,
     started_ms: u64,
     future: BoxFuture<Result<Box<dyn ByteStream>, NetError>>,
-    deadline: BoxFuture<Result<(), NetError>>,
+    deadline: Deadline,
+}
+
+fn expired(deadline: &mut Deadline, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+    match deadline.as_mut() {
+        Some(sleep) => sleep.as_mut().poll(cx),
+        None => Poll::Pending,
+    }
 }
 
 impl Dial {
@@ -29,7 +40,7 @@ impl Dial {
         if let Poll::Ready(dialed) = self.future.as_mut().poll(cx) {
             return Poll::Ready(dialed);
         }
-        match self.deadline.as_mut().poll(cx) {
+        match expired(&mut self.deadline, cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(())) => Poll::Ready(Err(NetError::Timeout)),
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
@@ -104,7 +115,8 @@ impl<T: Transport> Driver<T> {
         }
         let started_ms = self.net.now_ms();
         let future = self.net.connect(address);
-        let deadline = self.net.sleep_until_ms(started_ms + CONNECT_MS_MAX);
+        let deadline = (!sim_canary!(self.armed, "ignore-connect-deadline"))
+            .then(|| self.net.sleep_until_ms(started_ms + CONNECT_MS_MAX));
         self.conns.dialing.push(Dial {
             conn,
             started_ms,
@@ -132,6 +144,12 @@ impl<T: Transport> Driver<T> {
         }
     }
 
+    pub(super) fn linked(&mut self, conn: ConnId) {
+        if let Some(live) = self.conns.live.get_mut(&conn) {
+            live.deadline = None;
+        }
+    }
+
     pub(super) fn close(&mut self, conn: ConnId) {
         self.conns.live.remove(&conn);
         self.conns.dialing.retain(|dial| dial.conn != conn);
@@ -150,7 +168,7 @@ impl<T: Transport> Driver<T> {
             };
             let dial = self.conns.dialing.remove(index);
             progressed = true;
-            self.dialed(cx, dial.conn, dial.started_ms, dialed);
+            self.dialed(cx, dial, dialed);
         }
         progressed
     }
@@ -158,10 +176,15 @@ impl<T: Transport> Driver<T> {
     fn dialed(
         &mut self,
         cx: &mut Context<'_>,
-        conn: ConnId,
-        started_ms: u64,
+        dial: Dial,
         dialed: Result<Box<dyn ByteStream>, NetError>,
     ) {
+        let Dial {
+            conn,
+            started_ms,
+            deadline,
+            ..
+        } = dial;
         match dialed {
             Ok(stream) => {
                 self.span("net", "connect", started_ms, "");
@@ -169,6 +192,9 @@ impl<T: Transport> Driver<T> {
                     stream,
                     out: Vec::new(),
                     out_at: 0,
+                    started_ms,
+                    deadline: deadline
+                        .filter(|_| !sim_canary!(self.armed, "ignore-handshake-deadline")),
                 };
                 assert!(self.conns.live.insert(conn, live).is_none());
                 self.feed(cx, Input::Connected { conn });
@@ -197,6 +223,13 @@ impl<T: Transport> Driver<T> {
         let Some(live) = self.conns.live.get_mut(&id) else {
             return false;
         };
+        if expired(&mut live.deadline, cx).is_ready() {
+            let started_ms = live.started_ms;
+            self.conns.live.remove(&id);
+            self.span("net", "handshake-timeout", started_ms, "");
+            self.feed(cx, Input::Closed { conn: id });
+            return true;
+        }
         let mut progressed = match live.flush(cx) {
             Flushed::Idle => false,
             Flushed::Wrote => true,

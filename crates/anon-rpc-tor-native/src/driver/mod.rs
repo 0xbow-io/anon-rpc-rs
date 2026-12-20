@@ -72,7 +72,15 @@ pub(crate) struct Driver<T: Transport> {
     deferred: VecDeque<Deferred>,
     closing: bool,
     read_buf: Box<[u8]>,
+    feeding: Feeding,
     armed: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Feeding {
+    Idle,
+    Conn(ConnId),
+    Other,
 }
 
 fn now(net: &dyn Net) -> Now {
@@ -120,6 +128,7 @@ impl<T: Transport> Driver<T> {
             deferred: VecDeque::new(),
             closing: false,
             read_buf: vec![0; READ_BYTES].into_boxed_slice(),
+            feeding: Feeding::Idle,
             armed,
         }
     }
@@ -156,11 +165,17 @@ impl<T: Transport> Driver<T> {
     }
 
     fn feed(&mut self, cx: &mut Context<'_>, input: Input<'_>) {
+        assert!(self.feeding == Feeding::Idle, "a feed never nests");
         let Ok(client) = &mut self.client else {
             return;
         };
+        self.feeding = match input {
+            Input::Connected { conn } | Input::Received { conn, .. } => Feeding::Conn(conn),
+            _ => Feeding::Other,
+        };
         client.handle(input);
         self.drain(cx);
+        self.feeding = Feeding::Idle;
     }
 
     fn drain(&mut self, cx: &mut Context<'_>) {

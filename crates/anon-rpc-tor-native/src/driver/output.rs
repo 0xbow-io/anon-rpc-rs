@@ -1,9 +1,9 @@
 use std::task::Context;
 
-use anon_rpc_tor::client::{Output, RequestId, Transport};
+use anon_rpc_tor::client::{Component, Output, RequestId, Transport};
 use anon_rpc_tor::kind::Kind;
 
-use super::{Boot, Driver};
+use super::{Boot, Driver, Feeding};
 use crate::event::Event;
 use crate::failure::Failure;
 use crate::stream::Chunk;
@@ -21,7 +21,14 @@ impl<T: Transport> Driver<T> {
                 self.last_progress = Some(text.clone());
                 self.publish(&Event::Progress(text));
             }
-            Output::Span(span) => self.publish(&Event::Span(span.into())),
+            Output::Span(span) => {
+                if let (Component::Channel, "open", Feeding::Conn(conn)) =
+                    (span.component, span.event, self.feeding)
+                {
+                    self.linked(conn);
+                }
+                self.publish(&Event::Span(span.into()));
+            }
             Output::Bootstrapped => self.bootstrapped(),
             Output::Opened { request, stream } => self.opened(request, stream),
             Output::Data { stream, bytes } => self.deliver(cx, stream, Chunk::Data(bytes)),

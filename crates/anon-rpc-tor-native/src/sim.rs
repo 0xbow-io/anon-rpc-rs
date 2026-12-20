@@ -24,4 +24,12 @@ pub const CANARIES: &[Canary] = &[
         name: "storage-permission-untyped",
         sentence: "A refused read reaches the client as an access failure, not a permission failure.",
     },
+    Canary {
+        name: "ignore-connect-deadline",
+        sentence: "A connect or link handshake runs past CONNECT_MS_MAX instead of failing at it.",
+    },
+    Canary {
+        name: "ignore-handshake-deadline",
+        sentence: "The deadline covers the TCP connect but not the link TLS and handshake after it.",
+    },
 ];

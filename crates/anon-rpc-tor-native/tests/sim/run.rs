@@ -21,7 +21,7 @@ use sha2_hmac::Sha256;
 
 use crate::disk::{DiskFault, Files, SimDisk};
 use crate::plan::{Fault, OpenPlan, Plan, network_plan, seeded};
-use crate::relays::Relays;
+use crate::relays::{MutedLink, Relays};
 
 pub const ECHO_PORT: u16 = 443;
 pub const ONION_PORT: u16 = 443;
@@ -57,6 +57,8 @@ pub struct Observed {
     pub world_digest: u64,
     pub boot_ms: u64,
     pub done_ms: u64,
+    pub muted_links: Vec<MutedLink>,
+    pub end_ms: u64,
 }
 
 pub struct Outcome {
@@ -141,6 +143,13 @@ fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> S
         .filter(|index| Some(*index) != refused)
         .map(|index| (index, world.listen(socket(index)).expect("a free address")))
         .collect();
+    if let Fault::BlackHole { relay } = plan.fault {
+        world.black_hole(socket(relay)).expect("one address");
+    }
+    let muted = match plan.fault {
+        Fault::MuteRelay { relay } => Some(relay),
+        _ => None,
+    };
     let digests = (0..RELAYS)
         .map(|index| (socket(index), sim.net.relays[index].identity.tls_digest))
         .collect();
@@ -155,7 +164,7 @@ fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> S
     let onion = sim.net.onion.as_ref().map(|service| service.name.clone());
     Started {
         world,
-        relays: Relays::new(sim.net, listeners),
+        relays: Relays::new(sim.net, listeners, Arc::clone(&net), muted),
         tor,
         net,
         disk,
@@ -405,6 +414,8 @@ pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
     };
     absorb(&mut observed, events);
     observed.relay_events = std::mem::take(&mut started.relays.net.events);
+    observed.muted_links = std::mem::take(&mut started.relays.muted_links);
+    observed.end_ms = started.world.now_ms();
     observed.injected = Some(started.world.injected());
     observed.world_digest = started.world.digest();
     observed.files = started.disk.files();
