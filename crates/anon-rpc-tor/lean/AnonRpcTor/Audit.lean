@@ -7,6 +7,7 @@ is a visible change.
 -/
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.Weights
 
@@ -87,3 +88,13 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.draw_iff
 #print axioms AnonRpcTor.Spec.draw_count
 #print axioms AnonRpcTor.Spec.query_eq_prefix
+#print axioms AnonRpcTor.Proofs.bucket_center_spec
+#print axioms AnonRpcTor.Proofs.timeout_scale_spec
+#print axioms AnonRpcTor.Proofs.scaled_ms_spec
+#print axioms AnonRpcTor.Proofs.scaled_ms_build
+#print axioms AnonRpcTor.Proofs.mul_spec
+#print axioms AnonRpcTor.Proofs.exp_fraction_spec
+#print axioms AnonRpcTor.Proofs.exp2_scaled_spec
+#print axioms AnonRpcTor.Proofs.quantile_spec
+#print axioms AnonRpcTor.Spec.quantile_log2_form
+#print axioms AnonRpcTor.Spec.invAlpha_log2_form

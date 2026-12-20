@@ -1,4 +1,4 @@
-axiom-audit: 2949 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 3197 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -49,3 +49,13 @@ axiom-audit: 2949 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Spec.draw_iff' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.draw_count' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.query_eq_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.bucket_center_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.timeout_scale_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.scaled_ms_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.scaled_ms_build' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.exp_fraction_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.exp2_scaled_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.quantile_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.quantile_log2_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.invAlpha_log2_form' depends on axioms: [propext, Classical.choice, Quot.sound]
