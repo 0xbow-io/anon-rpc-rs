@@ -4,23 +4,11 @@ use poll_loop::Net;
 use tls_client_floor::Entropy;
 use x509_verify::DateTime;
 
-use crate::pool::Pool;
-
-pub(crate) struct SeamEntropy {
-    net: Arc<dyn Net>,
-    pool: Pool,
-}
-
-impl SeamEntropy {
-    pub(crate) fn new(net: Arc<dyn Net>) -> SeamEntropy {
-        let pool = Pool::filled(&*net);
-        SeamEntropy { net, pool }
-    }
-}
+pub(crate) struct SeamEntropy(pub(crate) Arc<dyn Net>);
 
 impl Entropy for SeamEntropy {
     fn fill(&self, out: &mut [u8]) -> bool {
-        self.pool.take(out) || self.net.fill_entropy(out).is_ok()
+        self.0.fill_entropy(out).is_ok()
     }
 }
 

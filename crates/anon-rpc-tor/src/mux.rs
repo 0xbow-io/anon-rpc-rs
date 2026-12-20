@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
@@ -140,7 +141,7 @@ impl Cause {
 pub struct Mux {
     input: Vec<u8>,
     consumed: usize,
-    tunnels: BTreeMap<u32, Tunnel>,
+    tunnels: BTreeMap<u32, Box<Tunnel>>,
     half_closed: BTreeMap<u32, u16>,
 }
 
@@ -169,7 +170,7 @@ impl Mux {
     }
 
     pub fn tunnel(&mut self, circ_id: u32) -> Option<&mut Tunnel> {
-        self.tunnels.get_mut(&circ_id)
+        self.tunnels.get_mut(&circ_id).map(Box::as_mut)
     }
 
     pub fn create(
@@ -192,7 +193,8 @@ impl Mux {
                 Err(error) => return Ok(Err(error)),
             };
             let streams = StreamMap::new(rng);
-            self.tunnels.insert(id, Tunnel { circuit, streams });
+            self.tunnels
+                .insert(id, Box::new(Tunnel { circuit, streams }));
             return Ok(Ok(id));
         }
         Err(MuxError::CircIdsExhausted)

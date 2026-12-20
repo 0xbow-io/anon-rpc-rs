@@ -4,9 +4,8 @@ use anon_rpc::{Body, Error, Request, TorConfig};
 use anon_rpc_wire::{
     BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
     PoolInit, ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
-    SpecifierInit, TorInit, WorkerSettings, parse,
+    SpecifierInit, TorInit, Value, WorkerSettings, parse,
 };
-use serde_json::Value;
 
 use crate::{
     error::AbiError,
@@ -46,11 +45,15 @@ pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, Ab
 }
 
 pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
-    Ok(parse::<RequestHead>(head, "request head")?.request(body)?)
+    let request = parse::<RequestHead>(head, "request head")?.request(body)?;
+    request.check_url()?;
+    Ok(request)
 }
 
 pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request, AbiError> {
-    Ok(parse::<BufferedRequest>(bytes, "buffered request")?.request()?)
+    let request = parse::<BufferedRequest>(bytes, "buffered request")?.request()?;
+    request.check_url()?;
+    Ok(request)
 }
 
 pub(crate) fn http_provider_url(bytes: &[u8]) -> Result<String, AbiError> {

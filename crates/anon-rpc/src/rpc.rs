@@ -1,8 +1,10 @@
 use std::{future::Future, pin::Pin};
 
-use serde_json::{Value, json};
+use json::{Value, Writer};
 
 use crate::{AnonRpcWorker, Body, Error, ErrorCode, Request};
+
+const REQUEST_ROOM: usize = 128;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -49,6 +51,16 @@ impl std::fmt::Debug for Address {
     }
 }
 
+fn request_body(method: &str, params: &Value) -> String {
+    let mut writer = Writer::with_capacity(REQUEST_ROOM + method.len());
+    writer.raw(r#"{"id":1,"jsonrpc":"2.0","method":"#);
+    writer.str(method);
+    writer.raw(r#","params":"#);
+    json::Encode::encode(params, &mut writer);
+    writer.raw("}");
+    writer.into_string()
+}
+
 pub trait RpcProvider: Send + Sync {
     fn request<'a>(&'a self, method: &'a str, params: Value)
     -> BoxFuture<'a, Result<Value, Error>>;
@@ -83,12 +95,10 @@ impl RpcProvider for HttpRpcProvider {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, Error>> {
         Box::pin(async move {
-            let id = 1;
-            let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
             let request = Request::post(self.url.as_str())
                 .header("content-type", "application/json")
                 .map_err(|_| Error::provider("invalid RPC provider URL"))?
-                .with_body(Body::from(body.to_string()));
+                .with_body(Body::from(request_body(method, &params)));
             let response = self.network.fetch(request).await?;
             let status = response.status();
             if !(200..300).contains(&status) {
@@ -97,7 +107,7 @@ impl RpcProvider for HttpRpcProvider {
                 )));
             }
             let bytes = response.into_body().bytes().await?;
-            let mut reply: Value = serde_json::from_slice(&bytes)
+            let mut reply: Value = json::from_slice(&bytes)
                 .map_err(|_| Error::provider("RPC provider answered with invalid JSON"))?;
             if let Some(error) = reply.get("error") {
                 let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);

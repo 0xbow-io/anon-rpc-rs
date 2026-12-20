@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:browser": "node test/bootstrap.browser.mjs",
     "measure": "node test/measure.mjs build/anon_rpc_tor_wasm.wasm",
+    "measure:tor-js": "node test/tor-js.mjs",
     "test:live": "node test/live.browser.mjs"
   },
   "devDependencies": {

@@ -1,3 +1,5 @@
+mod support;
+
 use std::{
     collections::VecDeque,
     pin::Pin,
@@ -5,26 +7,18 @@ use std::{
     task::{Context, Poll},
 };
 
-use anon_rpc::{Body, Error, ErrorCode};
+use anon_rpc::{Body, BoxFuture, Error, ErrorCode};
 use anon_rpc_wire::host::{Operation, RequestBody, ResponseBody};
-use bytes::Bytes;
-use futures_util::future::BoxFuture;
-use serde_json::{Value, json};
+use json::{Value, json};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("../vectors/host.json")).unwrap()
+    json::from_str(include_str!("../vectors/host.json")).unwrap()
 }
 
 fn cases<'a>(vectors: &'a Value, group: &str) -> &'a [Value] {
     let cases = vectors[group].as_array().unwrap();
     assert!(!cases.is_empty(), "{group} has no cases");
     cases
-}
-
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
 }
 
 fn failure(error: &Error) -> Value {
@@ -60,7 +54,6 @@ fn response_body(frames: &[Value]) -> ResponseBody {
 
 #[test]
 fn response_bodies() {
-    let runtime = runtime();
     let vectors = vectors();
     for case in cases(&vectors, "response_body") {
         let body = response_body(case["frames"].as_array().unwrap());
@@ -68,7 +61,7 @@ fn response_bodies() {
         let outcomes: Vec<Value> = steps
             .iter()
             .map(|step| match step.as_str() {
-                Some("read") => match runtime.block_on(body.next()) {
+                Some("read") => match support::block_on(body.next()) {
                     Ok(Some(chunk)) => json!({"chunk": String::from_utf8_lossy(&chunk)}),
                     Ok(None) => json!({"end": true}),
                     Err(error) => failure(&error),
@@ -86,24 +79,22 @@ fn response_bodies() {
 
 #[test]
 fn request_bodies() {
-    let runtime = runtime();
     let vectors = vectors();
     for case in cases(&vectors, "request_body") {
         let (writer, body) = RequestBody::new();
-        let read = runtime.spawn(body.bytes());
+        let read = std::thread::spawn(move || support::block_on(body.bytes()));
         let mut writer = Some(writer);
         for step in case["steps"].as_array().unwrap() {
             match (step.as_str(), step["write"].as_str(), writer.as_ref()) {
                 (Some("finish"), _, Some(writer)) => writer.finish(),
                 (Some("drop"), _, Some(_)) => writer = None,
                 (None, Some(data), Some(writer)) => {
-                    let data = Bytes::from(data.to_owned());
-                    runtime.block_on(writer.write(data)).unwrap();
+                    support::block_on(writer.write(data.as_bytes().to_vec())).unwrap();
                 }
                 _ => panic!("{}: unknown step {step}", case["name"]),
             }
         }
-        let outcome = match runtime.block_on(read).unwrap() {
+        let outcome = match read.join().unwrap() {
             Ok(collected) => json!({"data": String::from_utf8_lossy(&collected)}),
             Err(_) => json!({"error": true}),
         };
@@ -113,7 +104,6 @@ fn request_bodies() {
 
 #[test]
 fn operations() {
-    let runtime = runtime();
     let vectors = vectors();
     for case in cases(&vectors, "operation") {
         let task = Arc::new(Mutex::new(None::<BoxFuture<'static, ()>>));
@@ -133,11 +123,11 @@ fn operations() {
                 }
                 Some("run") => {
                     let future = task.lock().unwrap().take().unwrap();
-                    runtime.block_on(future);
+                    support::block_on(future);
                     Value::Null
                 }
                 Some("finished") => {
-                    runtime.block_on(operation.finished());
+                    support::block_on(operation.finished()).unwrap();
                     Value::Null
                 }
                 Some("take") => match operation.take() {

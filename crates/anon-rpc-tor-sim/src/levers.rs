@@ -6,15 +6,22 @@ use std::task::Poll;
 
 use anon_rpc_tor::client::{
     Client, Component, ConnId, Input, IsolationKey, Key, Output, RequestId, StorageError, StreamId,
-    Target,
+    Target, VerifiedDirectory,
 };
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::SEED_LEN;
 use futures::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::{Duration, UNIX_EPOCH};
+use tor_checkable::Timebound as _;
 use tor_linkspec::OwnedCircTarget;
 use tor_llcrypto::pk::curve25519::PublicKey as NtorPublic;
 use tor_llcrypto::pk::ed25519::Ed25519Identity;
 use tor_llcrypto::pk::rsa::RsaIdentity;
+use tor_netdir::{MdReceiver as _, NetDir, PartialNetDir};
+use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
+use tor_netdoc::doc::microdesc::{Microdesc, MicrodescAndHash};
+use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified;
+use tor_netdoc::parse2::{self, ParseInput};
 use tor_proto::ClientTunnel;
 use tor_proto::channel::Channel;
 use tor_proto::client::stream::DataStream;
@@ -23,6 +30,7 @@ use tor_rtcompat::Runtime;
 use crate::arti::{self, Pipe, Reactors, Script};
 use crate::client::{self as sim, Fault, Plan, SimTransport, Warm};
 use crate::compress::Encoding;
+use crate::dirauth::Authority;
 use crate::relay::{Link, Network};
 use crate::world::{self, Kind as HopKind, NOW_S, seeded};
 
@@ -55,6 +63,7 @@ pub struct Shape {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Built {
     pub circuits: u64,
+    pub ready_circuits: u64,
 }
 
 enum Pending {
@@ -302,13 +311,35 @@ fn ours_client(seed: u64, meter: &mut dyn Meter) -> Result<Ours<'_>, String> {
     })
 }
 
+fn ours_directory(seed: u64, meter: &mut dyn Meter) -> Result<(), String> {
+    let text = directory_text(seed);
+    meter.sim(false);
+    let directory = VerifiedDirectory::verify(
+        &text.trusted,
+        &text.consensus,
+        &text.certs,
+        &text.microdescs,
+        NOW_S,
+    );
+    meter.sim(true);
+    let directory = directory.map_err(|error| format!("{error:?}"))?;
+    meter.phase("directory", 1);
+    meter.sim(false);
+    drop(directory);
+    meter.sim(true);
+    meter.phase("dropped", 1);
+    Ok(())
+}
+
 pub fn ours(seed: u64, shape: Shape, meter: &mut dyn Meter) -> Result<Built, String> {
+    ours_directory(seed, meter)?;
     let mut ours = ours_client(seed, meter)?;
     ours.feed(Input::Bootstrap);
     ours.pump(|ours| ours.bootstrapped)?;
     ours.settle();
     ours.meter.phase("ready", 1);
     let built_before = ours.built;
+    let ready_circuits = ours.built;
     for index in 0..shape.circuits {
         ours.open(index, index + 1);
     }
@@ -316,6 +347,7 @@ pub fn ours(seed: u64, shape: Shape, meter: &mut dyn Meter) -> Result<Built, Str
     ours.settle();
     let built = Built {
         circuits: ours.built - built_before,
+        ready_circuits,
     };
     ours.meter.phase("circuits", count(shape.circuits));
     for index in 0..shape.streams {
@@ -486,7 +518,7 @@ pub fn arti(seed: u64, shape: Shape, meter: &mut dyn Meter) -> Result<(), String
         let rt = tor_rtcompat::tokio::TokioNativeTlsRuntime::current()
             .map_err(|error| error.to_string());
         let result = match rt {
-            Ok(rt) => arti_scenario(rt, &mut wire, &script, shape, meter).await,
+            Ok(rt) => arti_scenario(rt, &mut wire, (seed, &script), shape, meter).await,
             Err(error) => Err(error),
         };
         meter.sim(true);
@@ -541,10 +573,11 @@ async fn arti_circuits<R: Runtime>(
 async fn arti_scenario<R: Runtime>(
     rt: R,
     wire: &mut ArtiWire,
-    script: &Script,
+    (seed, script): (u64, &Script),
     shape: Shape,
     meter: &mut dyn Meter,
 ) -> Result<(), String> {
+    let directory = arti_directory(seed, meter)?;
     let Held {
         channel,
         tunnels,
@@ -559,8 +592,75 @@ async fn arti_scenario<R: Runtime>(
     meter.phase("streams", count(shape.streams));
     let stream = streams.swap_remove(0);
     let result = arti_data(wire, stream, shape, meter).await;
-    drop((extra, streams, tunnels, channel));
+    drop((extra, streams, tunnels, channel, directory));
     result
+}
+
+struct DirectoryText {
+    consensus: String,
+    certs: String,
+    microdescs: String,
+    trusted: Vec<[u8; 20]>,
+}
+
+fn directory_text(seed: u64) -> DirectoryText {
+    let world = sim::world(seed, &ours_plan());
+    let docs = &world.net.dir.docs;
+    DirectoryText {
+        consensus: docs.consensus.clone(),
+        certs: docs.certs.clone(),
+        microdescs: docs.microdescs.values().map(String::as_str).collect(),
+        trusted: world.authorities.iter().map(Authority::v3ident).collect(),
+    }
+}
+
+fn arti_directory(seed: u64, meter: &mut dyn Meter) -> Result<Arc<NetDir>, String> {
+    meter.sim(true);
+    let text = directory_text(seed);
+    let trusted: Vec<RsaIdentity> = text
+        .trusted
+        .iter()
+        .copied()
+        .map(RsaIdentity::from)
+        .collect();
+    meter.sim(false);
+    let now = UNIX_EPOCH + Duration::from_secs(NOW_S);
+    let certs: Vec<AuthCert> = parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(
+        &ParseInput::new(&text.certs, ""),
+    )
+    .map_err(|error| error.to_string())?
+    .into_iter()
+    .filter_map(|(cert, _, _)| cert.ok()?.verify(&trusted).ok()?.if_valid_at(&now).ok())
+    .collect();
+    let consensus =
+        parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(&text.consensus, ""))
+            .map_err(|error| error.to_string())?
+            .verify(&trusted, &certs)
+            .map_err(|error| format!("{error:?}"))?
+            .if_valid_at(&now)
+            .map_err(|error| error.to_string())?;
+    let mut partial = PartialNetDir::new(consensus, None);
+    let input = ParseInput::new(&text.microdescs, "");
+    let parsed = parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&input)
+        .map_err(|error| error.to_string())?;
+    for (md, start, end) in parsed {
+        let bytes = text
+            .microdescs
+            .as_bytes()
+            .get(start..end)
+            .ok_or("a microdescriptor")?;
+        let md = md.map_err(|error| error.to_string())?;
+        let sha256 = sha2_hmac::sha256(bytes);
+        partial.add_microdesc(MicrodescAndHash { md, sha256 });
+    }
+    let directory = partial
+        .unwrap_if_sufficient()
+        .map_err(|_| "the simulated directory is insufficient")?;
+    meter.sim(true);
+    drop(text);
+    meter.phase("directory", 1);
+    meter.sim(false);
+    Ok(Arc::new(directory))
 }
 
 async fn arti_data(

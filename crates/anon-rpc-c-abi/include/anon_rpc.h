@@ -42,7 +42,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ANON_RPC_ABI_VERSION 1
+#define ANON_RPC_ABI_VERSION 2
 
 #define ANON_RPC_BODY_NONE 0
 

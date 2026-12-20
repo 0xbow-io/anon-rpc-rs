@@ -411,6 +411,10 @@ impl Request {
         self.fields = Some(fields);
         self
     }
+
+    pub fn check_url(&self) -> Result<(), Error> {
+        crate::fetch::request_url(&self.url).map(drop)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

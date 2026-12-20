@@ -20,7 +20,6 @@ use anon_rpc_wire::{
     ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host,
     parse,
 };
-use bytes::Bytes;
 use futures_util::FutureExt as _;
 use napi::bindgen_prelude::{Buffer, Promise, within_runtime_if_available};
 use napi::threadsafe_function::ThreadsafeFunction;
@@ -83,7 +82,10 @@ fn start<T: Send + 'static>(
 }
 
 async fn join<T: Send + 'static>(operation: &Operation<T>) -> napi::Result<T> {
-    operation.finished().await;
+    operation
+        .finished()
+        .await
+        .map_err(|error| failure(&error))?;
     let result = operation.take();
     result
         .ok_or_else(|| unsupported("the result was already taken"))?
@@ -274,7 +276,7 @@ impl FetchCall {
                 .as_ref()
                 .ok_or_else(|| unsupported("the request body is already finished"))?;
             writer
-                .write(Bytes::from(chunk.to_vec()))
+                .write(chunk.to_vec())
                 .await
                 .map_err(|error| failure(&error))
         })
@@ -357,7 +359,7 @@ impl NativeResponse {
     pub async fn read(&self) -> napi::Result<Option<Buffer>> {
         guarded(async {
             let chunk = self.body.next().await.map_err(|error| failure(&error))?;
-            Ok(chunk.map(|chunk| chunk.to_vec().into()))
+            Ok(chunk.map(Buffer::from))
         })
         .await
     }

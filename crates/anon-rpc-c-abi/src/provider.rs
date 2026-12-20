@@ -9,7 +9,7 @@ use std::{
 };
 
 use anon_rpc::{Error, ErrorCode, RpcProvider};
-use serde_json::Value;
+use anon_rpc_wire::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 

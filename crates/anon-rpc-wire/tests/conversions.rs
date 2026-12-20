@@ -1,3 +1,5 @@
+mod support;
+
 use std::{path::Path, time::Duration};
 
 use anon_rpc::{Body, RequestFields};
@@ -5,11 +7,10 @@ use anon_rpc_wire::{
     BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, TorInit, WireError,
     WorkerStart, log_arg, value,
 };
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use json::{Value, json};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("../vectors/conversions.json")).unwrap()
+    json::from_str(include_str!("../vectors/conversions.json")).unwrap()
 }
 
 fn cases<'a>(vectors: &'a Value, group: &str) -> &'a [Value] {
@@ -18,8 +19,8 @@ fn cases<'a>(vectors: &'a Value, group: &str) -> &'a [Value] {
     cases
 }
 
-fn decoded<T: DeserializeOwned>(json: &Value) -> T {
-    serde_json::from_value(json.clone()).unwrap()
+fn decoded<T: json::Decode>(json: &Value) -> T {
+    json::from_value(json.clone()).unwrap()
 }
 
 fn refused(case: &Value, error: &WireError) {
@@ -72,16 +73,13 @@ fn request_heads() {
 
 #[test]
 fn buffered_requests() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     let vectors = vectors();
     for case in cases(&vectors, "buffered_request") {
         let buffered: BufferedRequest = decoded(&case["request"]);
         match buffered.request() {
             Ok(request) if case["error"].is_null() => {
                 delivered(case, &request);
-                let body = runtime.block_on(request.body.bytes()).unwrap();
+                let body = support::block_on(request.body.bytes()).unwrap();
                 assert_eq!(
                     body.as_slice(),
                     case["body"].as_str().unwrap().as_bytes(),
@@ -136,11 +134,11 @@ fn replacing_options_and_group_idle_close() {
 fn default_directories() {
     let vectors = vectors();
     for case in cases(&vectors, "tor_directories") {
-        let config = decoded::<TorInit>(&case["init"]).config();
+        let init = decoded::<TorInit>(&case["init"]);
         let state = Path::new(case["state_dir"].as_str().unwrap());
-        assert_eq!(config.state_dir, state, "{}", case["name"]);
+        assert_eq!(init.state_dir(), state, "{}", case["name"]);
         let cache = Path::new(case["cache_dir"].as_str().unwrap());
-        assert_eq!(config.cache_dir, cache, "{}", case["name"]);
+        assert_eq!(init.cache_dir(), cache, "{}", case["name"]);
     }
 }
 

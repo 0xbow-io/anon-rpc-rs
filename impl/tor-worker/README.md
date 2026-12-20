@@ -49,3 +49,27 @@ client's directory load in Node. `test:live` boots against the
 demonstration gateway in `adopters.json5`, or the one `GATEWAY` names, and
 asks a public Ethereum RPC, or the one `RPC` names, for `eth_chainId` over
 Tor.
+
+### Directory load against tor-js
+
+```sh
+npm run measure:tor-js -- <anon-rpc-worker.js> [bootstrap.zip.zst] [runs]
+```
+
+`measure:tor-js` times the directory load against tor-js on one
+bootstrap archive, in Node and in headless Chromium. Its arguments are
+the tor-js anon-rpc worker bundle, a `/bootstrap.zip.zst` saved from a
+gateway, and the run count, which defaults to 7. With the archive
+argument empty or left out, it uses the fixture archive.
+
+Ours is `tor_directory_load` up to a ready client. tor-js runs under a
+stub `anonRpcWorker` whose gateway never connects, timed from taking the
+archive until its directory manager reports the directory complete. Both
+read a clock pinned ten minutes after the consensus's valid-after, so an
+old archive loads too. Each tor-js run starts cold in a new Node process
+or browser context. The first run of ours is the cold one.
+
+For each place the script prints one JSON line: the median, minimum and
+maximum time of each client, and the linear memory of each. Set `WASM`
+to time a module other than the one in `build/`, and `CHROMIUM_PATH` as
+for `test:browser`.

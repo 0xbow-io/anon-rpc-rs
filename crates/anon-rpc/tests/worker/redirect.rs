@@ -31,6 +31,9 @@ async fn handle(request: hyper::Request<Incoming>) -> HttpResponse {
             .insert(LOCATION, target.parse().unwrap());
         return response;
     }
+    if path == "/early" {
+        return text(StatusCode::PAYLOAD_TOO_LARGE, "too large");
+    }
     if path == "/auth" {
         let auth = request
             .headers()
@@ -125,6 +128,40 @@ async fn sends_a_streamed_body_chunked() {
         .unwrap();
 
     assert_eq!(read_text(response).await, "POST|data|text/plain");
+}
+
+struct Stalled(Option<Vec<u8>>);
+
+impl anon_rpc::Stream for Stalled {
+    type Item = Result<Vec<u8>, anon_rpc::Error>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        match self.get_mut().0.take() {
+            Some(chunk) => std::task::Poll::Ready(Some(Ok(chunk))),
+            None => std::task::Poll::Pending,
+        }
+    }
+}
+
+#[tokio::test]
+async fn reads_an_answer_sent_before_the_streamed_body_ends() {
+    let server = server().await;
+    let worker = Fake::ready().worker();
+    let body = Body::from_stream(Stalled(Some(b"partial".to_vec())));
+
+    let fetched = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        worker.fetch(post(&server.url("/early"), body)),
+    )
+    .await
+    .expect("the answer arrives while the body stalls")
+    .unwrap();
+
+    assert_eq!(fetched.status(), 413);
+    assert_eq!(read_text(fetched).await, "too large");
 }
 
 #[tokio::test]

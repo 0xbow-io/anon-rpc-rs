@@ -4,13 +4,13 @@ use anon_rpc::{
     ErrorCode,
     vectors::{Outcome, RouteHealth, TOR_EXIT_FAILURE_KINDS, host_of, is_global},
 };
-use serde_json::Value;
+use json::Value;
 
 const ROUTE_HEALTH: &str = include_str!("../src/tests/fixtures/route-health.json");
 
 #[test]
 fn route_health_matches_the_shared_cases() {
-    let fixture: Value = serde_json::from_str(ROUTE_HEALTH).unwrap();
+    let fixture: Value = json::from_str(ROUTE_HEALTH).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert_ne!(cases.len(), 0);
     println!("route-health.json: {} cases", cases.len());

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anon_rpc::{AnonRpcWorker, Error, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions};
 use hyper::{StatusCode, body::Bytes};
-use serde_json::Value as Json;
+use json::Value as Json;
 use tokio::time::{sleep, timeout};
 
 use super::{
@@ -87,7 +87,7 @@ impl Case<'_> {
             let error = call.expect(&context).unwrap().expect_err(&context);
             assert_eq!(error.code().as_str(), step["code"], "{context}");
         } else if let Some(fail) = step.get("failStarts") {
-            self.workers.start_as(Some(fail != true));
+            self.workers.start_as(Some(*fail != true));
         } else if let Some(ms) = step["idle"].as_u64() {
             sleep(Duration::from_millis(ms)).await;
         } else if let Some(key) = step.get("closeGroup") {
@@ -115,7 +115,7 @@ impl Case<'_> {
 
 #[tokio::test]
 async fn worker_pools_match_the_shared_cases() {
-    let fixture: Json = serde_json::from_str(WORKER_POOL).unwrap();
+    let fixture: Json = json::from_str(WORKER_POOL).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert_ne!(cases.len(), 0);
     println!("worker-pool.json: {} cases", cases.len());

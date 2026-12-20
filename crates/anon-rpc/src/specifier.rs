@@ -1,5 +1,4 @@
-use serde_json::json;
-use sha3::{Digest as _, Keccak256};
+use json::{Value, json};
 
 use crate::{Address, Error, ErrorCode, RpcProvider};
 
@@ -13,7 +12,7 @@ pub struct Specifier {
 }
 
 pub fn keccak256(bytes: &[u8]) -> [u8; 32] {
-    Keccak256::digest(bytes).into()
+    keccak_kmac::keccak256(bytes)
 }
 
 pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<(), Error> {
@@ -23,7 +22,9 @@ pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<()
             "the specifier chain id must be a positive integer",
         ));
     }
-    let result = provider.request("eth_chainId", json!([])).await?;
+    let result = provider
+        .request("eth_chainId", Value::Array(Vec::new()))
+        .await?;
     let actual = result.as_str().and_then(parse_quantity).ok_or_else(|| {
         Error::new(
             ErrorCode::ProtocolError,
