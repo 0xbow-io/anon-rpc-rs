@@ -31,8 +31,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_choiceTraitsCtSelect.ct_select Array.Inst
   keccak_kmac.x2.SpongeX2.squeeze_blocks)
 readonly RELATIVE_SOURCES=true
 
-# xwing-mlkem's and tls-client-floor's packages import this extraction with others that declare an
-# `Error`.
+# tls-client-floor's package imports this extraction with others that declare an `Error`.
 extraction_extra() {
   drop_discriminant "$1" mlkem.Error
 }
