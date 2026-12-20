@@ -95,7 +95,10 @@ pub fn unpack(packed: &[u8], archive_len: u32) -> Result<Vec<u8>, BootstrapError
     Ok(archive)
 }
 
-fn text<'a>(entries: &[zip::Entry<'a>], name: &'static str) -> Result<(&'a str, Range<usize>), BootstrapError> {
+fn text<'a>(
+    entries: &[zip::Entry<'a>],
+    name: &'static str,
+) -> Result<(&'a str, Range<usize>), BootstrapError> {
     let entry = zip::find(entries, name).ok_or(BootstrapError::Missing(name))?;
     let text = core::str::from_utf8(entry.data).map_err(|_| BootstrapError::Utf8(name))?;
     Ok((text, entry.data_at..entry.data_at + entry.data.len()))
@@ -165,7 +168,8 @@ fn verify_consensus(
         consensus.verify(&certs, now_s)
     }
     .map_err(BootstrapError::Verify)?;
-    let relays = u32::try_from(consensus.relays.len()).map_err(|_| BootstrapError::TooManyRelays)?;
+    let relays =
+        u32::try_from(consensus.relays.len()).map_err(|_| BootstrapError::TooManyRelays)?;
     let mut wanted: Vec<[u8; MD_DIGEST_LEN]> = Vec::new();
     for relay in &consensus.relays {
         wanted.push(relay.md_digest);

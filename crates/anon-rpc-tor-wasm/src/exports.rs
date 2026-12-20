@@ -30,7 +30,9 @@ const TIME_MS_MAX: f64 = 9_007_199_254_740_991.0;
 )]
 fn time_ms(now_ms: f64) -> Result<u64, Thrown> {
     if !(0.0..=TIME_MS_MAX).contains(&now_ms) || now_ms.fract() != 0.0 {
-        return Err(Thrown::plain("the time is not a whole number of milliseconds"));
+        return Err(Thrown::plain(
+            "the time is not a whole number of milliseconds",
+        ));
     }
     Ok(now_ms as u64)
 }
@@ -61,8 +63,9 @@ pub extern "C" fn tor_bundle_new(
             .try_into()
             .map_err(|_| Thrown::plain("the seed has the wrong length"))?;
         let addresses: Vec<&str> = gateways.split('\n').collect();
-        let gateways = Gateway::list(&addresses)
-            .map_err(|error| Thrown::new("bad-config", alloc::format!("config.gateways: {error:?}")))?;
+        let gateways = Gateway::list(&addresses).map_err(|error| {
+            Thrown::new("bad-config", alloc::format!("config.gateways: {error:?}"))
+        })?;
         DRIVERS.add(Driver::new(gateways, &seed, time_ms(now_ms)?))
     })
 }
@@ -74,7 +77,11 @@ pub extern "C" fn tor_bundle_free(driver: u32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn tor_bundle_poll(driver: u32) -> u32 {
-    finish(|| DRIVERS.using(driver, |driver| Ok(driver.poll().map(codec::encode).unwrap_or_default())))
+    finish(|| {
+        DRIVERS.using(driver, |driver| {
+            Ok(driver.poll().map(codec::encode).unwrap_or_default())
+        })
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -116,7 +123,11 @@ pub extern "C" fn tor_bundle_reset(driver: u32, now_ms: f64, stream: StreamId) -
     handle_event(driver, now_ms, Event::Reset { stream })
 }
 
-fn loaded_result(status: u32, ptr: usize, len: usize) -> Result<Result<Option<Vec<u8>>, StorageError>, Thrown> {
+fn loaded_result(
+    status: u32,
+    ptr: usize,
+    len: usize,
+) -> Result<Result<Option<Vec<u8>>, StorageError>, Thrown> {
     match status {
         LOADED_ABSENT => Ok(Ok(None)),
         LOADED_PRESENT => Ok(Ok(Some(take_bytes(ptr, len)?))),
@@ -154,7 +165,11 @@ pub extern "C" fn tor_bundle_stored(
 ) -> u32 {
     match take_string(key_ptr, key_len) {
         Ok(key) => {
-            let result = if stored == 1 { Ok(()) } else { Err(StorageError) };
+            let result = if stored == 1 {
+                Ok(())
+            } else {
+                Err(StorageError)
+            };
             handle_event(driver, now_ms, Event::Stored { key, result })
         }
         Err(thrown) => finish(|| Err::<(), _>(thrown)),
@@ -162,7 +177,12 @@ pub extern "C" fn tor_bundle_stored(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn tor_directory_verify(ptr: usize, len: usize, archive_len: u32, now_ms: f64) -> u32 {
+pub extern "C" fn tor_directory_verify(
+    ptr: usize,
+    len: usize,
+    archive_len: u32,
+    now_ms: f64,
+) -> u32 {
     finish(|| {
         let packed = take_bytes(ptr, len)?;
         let archive = bootstrap::unpack(&packed, archive_len)
@@ -174,7 +194,10 @@ pub extern "C" fn tor_directory_verify(ptr: usize, len: usize, archive_len: u32,
         let summary = directory.summary;
         Ok(alloc::format!(
             "{} {} {} {}",
-            summary.certs, summary.relays, summary.microdescs, summary.valid_until_s
+            summary.certs,
+            summary.relays,
+            summary.microdescs,
+            summary.valid_until_s
         ))
     })
 }

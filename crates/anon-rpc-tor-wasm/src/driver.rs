@@ -35,28 +35,69 @@ pub struct StorageError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    Open { stream: StreamId, gateway: u16 },
-    Write { stream: StreamId, bytes: Vec<u8> },
-    CloseWrite { stream: StreamId },
-    Close { stream: StreamId },
-    Load { key: &'static str },
-    Store { key: &'static str, bytes: Vec<u8> },
-    WakeAt { at_ms: u64 },
-    Log { level: Level, span: &'static str, text: String },
+    Open {
+        stream: StreamId,
+        gateway: u16,
+    },
+    Write {
+        stream: StreamId,
+        bytes: Vec<u8>,
+    },
+    CloseWrite {
+        stream: StreamId,
+    },
+    Close {
+        stream: StreamId,
+    },
+    Load {
+        key: &'static str,
+    },
+    Store {
+        key: &'static str,
+        bytes: Vec<u8>,
+    },
+    WakeAt {
+        at_ms: u64,
+    },
+    Log {
+        level: Level,
+        span: &'static str,
+        text: String,
+    },
     Ready,
-    Failed { code: &'static str, text: String },
+    Failed {
+        code: &'static str,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Tick,
-    Opened { stream: StreamId },
-    OpenFailed { stream: StreamId },
-    Received { stream: StreamId, bytes: Vec<u8> },
-    Ended { stream: StreamId },
-    Reset { stream: StreamId },
-    Loaded { key: String, result: Result<Option<Vec<u8>>, StorageError> },
-    Stored { key: String, result: Result<(), StorageError> },
+    Opened {
+        stream: StreamId,
+    },
+    OpenFailed {
+        stream: StreamId,
+    },
+    Received {
+        stream: StreamId,
+        bytes: Vec<u8>,
+    },
+    Ended {
+        stream: StreamId,
+    },
+    Reset {
+        stream: StreamId,
+    },
+    Loaded {
+        key: String,
+        result: Result<Option<Vec<u8>>, StorageError>,
+    },
+    Stored {
+        key: String,
+        result: Result<(), StorageError>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,8 +184,14 @@ enum Step {
 enum Phase {
     Cache,
     Gateway(Probe),
-    Verify { source: Source, step: Step },
-    Hand { directory: Directory, source: Source },
+    Verify {
+        source: Source,
+        step: Step,
+    },
+    Hand {
+        directory: Directory,
+        source: Source,
+    },
     Tor(Box<Tor>),
     Done,
 }
@@ -220,7 +267,10 @@ impl Driver {
     }
 
     fn measured(&mut self, span: &'static str, text: String) {
-        assert!(self.measured.is_none(), "a step ends before the next one runs");
+        assert!(
+            self.measured.is_none(),
+            "a step ends before the next one runs"
+        );
         self.measured = Some((span, text));
     }
 
@@ -304,7 +354,11 @@ impl Driver {
 
     fn pick_gateway(&mut self) -> u16 {
         let count = u64::try_from(self.gateways.len()).unwrap_or(1);
-        let index = self.drbg.below(count).ok().and_then(|index| u16::try_from(index).ok());
+        let index = self
+            .drbg
+            .below(count)
+            .ok()
+            .and_then(|index| u16::try_from(index).ok());
         index.unwrap_or(0)
     }
 
@@ -326,7 +380,10 @@ impl Driver {
     fn start(&mut self, first: u16, tried: u16, route: Route) {
         let stream = self.next_stream;
         self.next_stream = self.next_stream.checked_add(1).unwrap_or(StreamId::MAX);
-        assert!(stream < StreamId::MAX, "a driver opens a bounded number of streams");
+        assert!(
+            stream < StreamId::MAX,
+            "a driver opens a bounded number of streams"
+        );
         let timeout_ms = match route {
             Route::Metadata => METADATA_TIMEOUT_MS,
             Route::Archive => ARCHIVE_TIMEOUT_MS,
@@ -376,7 +433,10 @@ impl Driver {
         if let Exchange::Opening(opening) = core::mem::replace(&mut probe.exchange, placeholder) {
             probe.exchange = Exchange::Open(opening.opened());
         }
-        self.push(Action::Write { stream, bytes: request });
+        self.push(Action::Write {
+            stream,
+            bytes: request,
+        });
         self.push(Action::CloseWrite { stream });
     }
 
@@ -420,10 +480,19 @@ impl Driver {
         }
     }
 
-    fn finished(&mut self, first: u16, tried: u16, route: Route, response: Response) -> Result<(), Abandoned> {
+    fn finished(
+        &mut self,
+        first: u16,
+        tried: u16,
+        route: Route,
+        response: Response,
+    ) -> Result<(), Abandoned> {
         let gateway = self.gateway_index(first, tried);
         let len = response.body().len();
-        self.span("gateway", &format!("gateway {gateway} served {} ({len} bytes)", route.path()));
+        self.span(
+            "gateway",
+            &format!("gateway {gateway} served {} ({len} bytes)", route.path()),
+        );
         match route {
             Route::Metadata => {
                 let metadata = metadata::parse(response.body()).map_err(Abandoned::Metadata)?;
@@ -497,7 +566,10 @@ impl Driver {
     fn step(&mut self, source: Source, step: Step) {
         self.span_ms = self.now_ms;
         let done = match step {
-            Step::Unpack { packed, archive_len } => self.unpack(source, &packed, archive_len),
+            Step::Unpack {
+                packed,
+                archive_len,
+            } => self.unpack(source, &packed, archive_len),
             Step::Check { archive } => self.check(source, archive),
             Step::Match { checked } => {
                 let directory = checked.match_microdescs();
@@ -516,19 +588,28 @@ impl Driver {
                 self.log(Level::Warn, "cache", text);
                 self.probe();
             }
-            (Err(abandoned), Source::Gateway { first, tried }) => self.next_gateway(first, tried, abandoned),
+            (Err(abandoned), Source::Gateway { first, tried }) => {
+                self.next_gateway(first, tried, abandoned);
+            }
         }
     }
 
-    fn unpack(&mut self, source: Source, packed: &Response, archive_len: u32) -> Result<(), Abandoned> {
-        let archive = bootstrap::unpack(packed.body(), archive_len).map_err(Abandoned::Directory)?;
+    fn unpack(
+        &mut self,
+        source: Source,
+        packed: &Response,
+        archive_len: u32,
+    ) -> Result<(), Abandoned> {
+        let archive =
+            bootstrap::unpack(packed.body(), archive_len).map_err(Abandoned::Directory)?;
         self.measured("directory", format!("unpacked {archive_len} bytes"));
         self.verify(source, Step::Check { archive });
         Ok(())
     }
 
     fn check(&mut self, source: Source, archive: Vec<u8>) -> Result<(), Abandoned> {
-        let checked = bootstrap::check_consensus(archive, self.now_s()).map_err(Abandoned::Directory)?;
+        let checked =
+            bootstrap::check_consensus(archive, self.now_s()).map_err(Abandoned::Directory)?;
         let summary = checked.summary();
         if source == Source::Cache && !self.live(&summary) && !sim_canary!("accept-stale-cache") {
             return Err(Abandoned::Stale);
@@ -541,7 +622,8 @@ impl Driver {
 
     fn on_stored(&mut self, key: &str, result: Result<(), StorageError>) {
         if key == CACHE_KEY && result.is_err() {
-            let text = String::from("storage refused the directory; the next start fetches it again");
+            let text =
+                String::from("storage refused the directory; the next start fetches it again");
             self.log(Level::Warn, "cache", text);
         }
     }
@@ -579,7 +661,10 @@ impl Driver {
                 self.phase = Phase::Tor(tor);
                 self.push_all(out);
             }
-            Err(error) => self.fail("internal-error", format!("the Tor configuration is invalid: {error:?}")),
+            Err(error) => self.fail(
+                "internal-error",
+                format!("the Tor configuration is invalid: {error:?}"),
+            ),
         }
     }
 

@@ -50,7 +50,10 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
             None => uncaught.push(canary.name),
         }
     }
-    assert!(uncaught.is_empty(), "no committed seed catches {uncaught:?}");
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
 }
 
 #[test]
@@ -71,7 +74,10 @@ fn hunt() {
             Err(failure) => failures.push(failure),
         }
     }
-    println!("pass {passed}, inconclusive {inconclusive}, fail {}", failures.len());
+    println!(
+        "pass {passed}, inconclusive {inconclusive}, fail {}",
+        failures.len()
+    );
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
@@ -85,9 +91,13 @@ fn find_seeds() {
         arm(Some(canary.name));
         let caught = (0..count).find(|&seed| judge(seed, &fixture).is_err());
         arm(None);
-        let seed = caught.unwrap_or_else(|| panic!("no seed under {count} catches {}", canary.name));
+        let seed =
+            caught.unwrap_or_else(|| panic!("no seed under {count} catches {}", canary.name));
         assert!(judge(seed, &fixture).is_ok(), "seed {seed} fails unarmed");
         seeds.insert(seed);
     }
-    println!("const SEEDS: &[u64] = &{:?};", seeds.into_iter().collect::<Vec<_>>());
+    println!(
+        "const SEEDS: &[u64] = &{:?};",
+        seeds.into_iter().collect::<Vec<_>>()
+    );
 }

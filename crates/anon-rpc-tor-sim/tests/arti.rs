@@ -152,7 +152,10 @@ fn committed_seeds_agree_with_arti_and_catch_canaries() {
         .filter(|seed| !found.contains(seed))
         .collect();
     let mut uncaught = Vec::new();
-    for canary in CANARIES.iter().filter(|canary| !canary.name.starts_with("client-")) {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = agreeing.iter().find(|&&seed| differential(seed).is_some());
         arm(None);
@@ -221,7 +224,10 @@ fn find_seeds() {
         .filter(|&seed| differential(seed).is_none())
         .collect();
     let mut seeds = std::collections::BTreeSet::new();
-    for canary in CANARIES.iter().filter(|canary| !canary.name.starts_with("client-")) {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = agreeing
             .iter()
