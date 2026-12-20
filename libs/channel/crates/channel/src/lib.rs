@@ -34,8 +34,30 @@ pub mod oneshot;
 mod raw;
 
 #[cfg(test)]
+#[cfg(not(loom))]
+const _: () = {
+    use std::cell::Cell;
+    use std::panic::{RefUnwindSafe, UnwindSafe};
+
+    const fn shared<T: Send + Sync + Unpin + UnwindSafe + RefUnwindSafe>() {}
+
+    shared::<mpsc::Sender<Cell<u8>>>();
+    shared::<mpsc::Receiver<Cell<u8>>>();
+    shared::<oneshot::Sender<Cell<u8>>>();
+    shared::<oneshot::Receiver<Cell<u8>>>();
+};
+
+#[cfg(test)]
 #[cfg(loom)]
 const PREEMPTIONS_MAX: usize = 3;
+
+#[cfg(test)]
+#[cfg(loom)]
+const PREEMPTIONS_TWO_SENDERS_MAX: usize = 2;
+
+#[cfg(test)]
+#[cfg(loom)]
+const PREEMPTIONS_THREE_SENDERS_MAX: usize = 1;
 
 #[cfg(test)]
 #[cfg(loom)]
@@ -49,4 +71,16 @@ fn bounded(preemptions_max: usize, model: impl Fn() + Sync + Send + 'static) {
 #[cfg(loom)]
 pub(crate) fn model(model: impl Fn() + Sync + Send + 'static) {
     bounded(PREEMPTIONS_MAX, model);
+}
+
+#[cfg(test)]
+#[cfg(loom)]
+pub(crate) fn model_two_senders(model: impl Fn() + Sync + Send + 'static) {
+    bounded(PREEMPTIONS_TWO_SENDERS_MAX, model);
+}
+
+#[cfg(test)]
+#[cfg(loom)]
+pub(crate) fn model_three_senders(model: impl Fn() + Sync + Send + 'static) {
+    bounded(PREEMPTIONS_THREE_SENDERS_MAX, model);
 }

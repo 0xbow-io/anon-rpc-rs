@@ -80,8 +80,24 @@ Two commands run the seeds:
 
 ### Loom
 
-The loom models explore every interleaving of the two sides. For `mpsc` they cover deliveries in turn from two senders on a full queue, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
+The loom models explore every interleaving of the two sides. The model with two senders runs with at most two preemptions, the model with three senders with at most one, and the rest with at most three. For `mpsc` they cover deliveries in turn from two senders on a full queue, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
 
 ```sh
 RUSTFLAGS="--cfg loom" cargo test --release --lib
 ```
+
+### Kani
+
+`cargo kani` in `crates/channel` runs the proofs in `src/raw/proofs.rs`, which reach every `unsafe` block of `raw`:
+
+- `an_atomic_waker_keeps_the_last_waker_and_wakes_it_once` covers the waker cell of a receiver or a waiting sender, and `a_wake_during_a_register_reaches_the_registered_waker` covers the take that a register makes when a wake arrived during it.
+- `a_oneshot_hands_its_value_over_once_in_any_order` covers the value and waker slots of a `oneshot` across every order of polls, waker changes, sends and drops.
+- `a_ring_returns_its_values_in_order_and_drops_the_rest` covers the ring's slots at a capacity of two across every order of four pushes and pops, which takes the ring past its first lap. It checks that the values come out in order.
+- `a_wait_stack_wakes_each_node_once_and_lets_go_of_it` covers the nodes of the stack of waiting senders.
+
+Kani runs one thread, so the proofs check memory safety and order, and the loom models check the interleavings.
+
+### Miri
+
+`cargo +nightly miri test -p channel` runs the committed seeds and the example at the top of this page under Miri, which checks every access the `unsafe` blocks make for undefined behavior. The loom models don't run under Miri, because loom replaces the atomics and cells that Miri checks.
+

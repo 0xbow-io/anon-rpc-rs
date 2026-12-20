@@ -13,4 +13,4 @@ The channel library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
-- Both channels share state through atomics instead of a lock. A `oneshot` allocates once, and an `mpsc` send or receive allocates nothing. The `unsafe` code sits in one module.
+- Both channels share state through atomics instead of a lock. A `oneshot` allocates once, and an `mpsc` send or receive allocates nothing. The `unsafe` code sits in one module, with a Kani proof for each block.

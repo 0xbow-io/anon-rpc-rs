@@ -16,9 +16,12 @@ pub(crate) use std::sync::Arc;
 #[cfg(not(loom))]
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering, fence};
 
-#[cfg(not(loom))]
+#[cfg(kani)]
+mod proofs;
+
+#[cfg(not(any(kani, loom)))]
 const TRIES_MAX: u32 = 64;
-#[cfg(loom)]
+#[cfg(any(kani, loom))]
 const TRIES_MAX: u32 = 2;
 
 const RING_CAPACITY_MAX: u32 = 1 << 30;

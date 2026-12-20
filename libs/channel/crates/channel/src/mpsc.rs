@@ -197,7 +197,7 @@ mod models {
 
     #[test]
     fn two_senders_on_a_full_queue_each_deliver_in_turn() {
-        crate::model(|| {
+        crate::model_two_senders(|| {
             let (first, mut receiver) = channel::<u32>(1);
             let second = first.clone();
             let sending_one = thread::spawn(move || loom::future::block_on(first.send(1)));
@@ -216,7 +216,7 @@ mod models {
 
     #[test]
     fn two_clones_waiting_on_a_full_queue_both_deliver() {
-        crate::model(|| {
+        crate::model_three_senders(|| {
             let (first, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(first.send(0)).is_ok());
             let second = first.clone();
