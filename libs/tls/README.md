@@ -214,7 +214,7 @@ A third target, `link12`, runs `LinkClient` on both providers beside the rustls 
 - A handshake message flipped, dropped, repeated, truncated, extended or swapped with the next.
 - The ServerHello's suite, `legacy_version`, or one extension removed or added.
 - The ServerKeyExchange's curve, signature scheme or signature.
-- A record inserted, dropped or repeated, the first record's version, or the flight cut short.
+- A record inserted, dropped or repeated, the first record's version, or the flight cut short. An inserted HelloRequest goes between two handshake messages of the flight, or in a record of its own after the handshake, so it never splits a message whose octets differ between the copies.
 
 The input also picks how the flight's plaintext messages are split into records: all in one, one per message, or fragments of 1 to 64 octets. A change lands at the same message and offset in every copy. Each server signs afresh and an ECDSA signature's length varies, so the target runs an input again, up to `MAX_ATTEMPTS` times, until every copy of the changed flight has the same message lengths.
 
