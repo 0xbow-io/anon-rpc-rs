@@ -506,7 +506,7 @@ fn fields_of(kind: usize) -> &'static [&'static str] {
 
 fn same_document<N, O>(bytes: &[u8], counts: &mut Counts) -> Option<(N, O)>
 where
-    N: json::Decode + json::Encode,
+    N: json::Decode + wire::Document,
     O: DeserializeOwned + Serialize,
 {
     counts.documents += 1;

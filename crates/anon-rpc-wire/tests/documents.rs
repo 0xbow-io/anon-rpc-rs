@@ -3,9 +3,9 @@ use anon_rpc_wire::{
     PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
     ResponseHead, RpcCall, SpecifierInit, TorInit, WorkerSettings, WorkerStart,
 };
-use json::{Decode, Encode, Value};
+use json::{Decode, Value};
 
-fn outcome<T: Decode + Encode>(document: &str) -> Result<String, String> {
+fn outcome<T: Decode + anon_rpc_wire::Document>(document: &str) -> Result<String, String> {
     let parsed = anon_rpc_wire::parse::<T>(document.as_bytes(), "case")
         .map_err(|error| error.message().to_owned())?;
     Ok(String::from_utf8(anon_rpc_wire::render(&parsed)).unwrap())

@@ -81,8 +81,14 @@ pub fn parse<T: json::Decode>(bytes: &[u8], what: &str) -> Result<T, WireError> 
     })
 }
 
-pub fn render<T: json::Encode + ?Sized>(document: &T) -> Vec<u8> {
-    json::encode_string(document).into_bytes()
+pub trait Document: json::Encode {
+    fn room(&self) -> usize;
+}
+
+pub fn render<T: Document + ?Sized>(document: &T) -> Vec<u8> {
+    let mut writer = json::Writer::with_capacity(document.room());
+    document.encode(&mut writer);
+    writer.into_string().into_bytes()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -313,17 +319,32 @@ pub struct RequestHead {
     pub fields: Option<Value>,
 }
 
+const FORBIDDEN_METHODS: [&str; 3] = ["CONNECT", "TRACE", "TRACK"];
+
+const NORMALIZED_METHODS: [(&str, Method); 6] = [
+    ("DELETE", Method::DELETE),
+    ("GET", Method::GET),
+    ("HEAD", Method::HEAD),
+    ("OPTIONS", Method::OPTIONS),
+    ("POST", Method::POST),
+    ("PUT", Method::PUT),
+];
+
 fn normalize_method(method: &str) -> Result<Method, WireError> {
-    let upper = method.to_ascii_uppercase();
-    let method = match upper.as_str() {
-        "CONNECT" | "TRACE" | "TRACK" => {
-            return Err(WireError::unsupported(format!(
-                "{method} is a forbidden method"
-            )));
-        }
-        "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" => &upper,
-        _ => method,
-    };
+    if FORBIDDEN_METHODS
+        .iter()
+        .any(|forbidden| method.eq_ignore_ascii_case(forbidden))
+    {
+        return Err(WireError::unsupported(format!(
+            "{method} is a forbidden method"
+        )));
+    }
+    if let Some((_, normalized)) = NORMALIZED_METHODS
+        .iter()
+        .find(|(name, _)| method.eq_ignore_ascii_case(name))
+    {
+        return Ok(normalized.clone());
+    }
     Method::new(method).map_err(|_| WireError::unsupported("invalid request method"))
 }
 

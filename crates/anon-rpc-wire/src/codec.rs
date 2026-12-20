@@ -1,17 +1,141 @@
 use json::{Decode, Encode, Parser, Writer, de};
 
 use crate::{
-    BufferedRequest, BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup,
-    PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
-    ResponseHead, RpcCall, SpecifierInit, TorInit, WorkerSettings, WorkerStart,
+    BufferedRequest, BufferedResponse, Document, Failure, HttpProviderInit, LogEntry, LogLevel,
+    PoolGroup, PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
+    ResponseHead, RpcCall, SpecifierInit, TorInit, Value, WorkerSettings, WorkerStart,
 };
 
 fn built<T>(parser: &Parser<'_>, build: impl FnOnce() -> json::Result<T>) -> json::Result<T> {
     build().map_err(|error| de::fix(parser, error))
 }
 
+const PAIR: &str = "a tuple of size 2";
+const NUMBER_ROOM: usize = 24;
+const VALUE_ROOM: usize = 64;
+const DOCUMENT_ROOM: usize = 128;
+
+pub(crate) trait Room {
+    fn room(&self) -> usize;
+}
+
+impl Room for String {
+    fn room(&self) -> usize {
+        self.len().saturating_add(2)
+    }
+}
+
+impl Room for bool {
+    fn room(&self) -> usize {
+        5
+    }
+}
+
+impl Room for u16 {
+    fn room(&self) -> usize {
+        5
+    }
+}
+
+impl Room for u64 {
+    fn room(&self) -> usize {
+        NUMBER_ROOM
+    }
+}
+
+impl Room for f64 {
+    fn room(&self) -> usize {
+        NUMBER_ROOM
+    }
+}
+
+impl Room for Value {
+    fn room(&self) -> usize {
+        match self {
+            Self::String(text) => Room::room(text),
+            _ => VALUE_ROOM,
+        }
+    }
+}
+
+impl<T: Room> Room for Option<T> {
+    fn room(&self) -> usize {
+        self.as_ref().map_or(0, Room::room)
+    }
+}
+
+impl<T: Room> Room for Vec<T> {
+    fn room(&self) -> usize {
+        self.iter().fold(2, |room, item| {
+            room.saturating_add(Room::room(item)).saturating_add(1)
+        })
+    }
+}
+
+impl Room for (String, String) {
+    fn room(&self) -> usize {
+        Room::room(&self.0)
+            .saturating_add(Room::room(&self.1))
+            .saturating_add(3)
+    }
+}
+
+impl Document for Value {
+    fn room(&self) -> usize {
+        DOCUMENT_ROOM.max(Room::room(self))
+    }
+}
+
+pub(crate) struct Pairs(Vec<(String, String)>);
+
+struct Pushed<'v>(&'v mut Vec<(String, String)>);
+
+#[derive(Default)]
+struct Pair {
+    name: Option<String>,
+    value: Option<String>,
+}
+
+impl<'a> de::Elements<'a> for Pair {
+    #[inline]
+    fn element(&mut self, parser: &mut Parser<'a>, index: usize) -> json::Result<()> {
+        let text = de::decode_string(parser)?;
+        if index == 0 {
+            self.name = Some(text);
+        } else {
+            self.value = Some(text);
+        }
+        Ok(())
+    }
+}
+
+impl<'a> de::Elements<'a> for Pushed<'_> {
+    #[inline]
+    fn element(&mut self, parser: &mut Parser<'a>, _: usize) -> json::Result<()> {
+        let mut pair = Pair::default();
+        de::decode_tuple_into(parser, PAIR, PAIR, 2, &mut pair)?;
+        assert!(
+            pair.name.is_some() && pair.value.is_some(),
+            "decode_tuple_into reads both elements of a pair or fails"
+        );
+        match (pair.name, pair.value) {
+            (Some(name), Some(value)) => self.0.push((name, value)),
+            _ => return Err(json::Error::custom(PAIR)),
+        }
+        Ok(())
+    }
+}
+
+impl Decode for Pairs {
+    fn decode(parser: &mut Parser<'_>) -> json::Result<Self> {
+        let mut pairs = Vec::new();
+        de::decode_elements_into(parser, &mut Pushed(&mut pairs))?;
+        Ok(Self(pairs))
+    }
+}
+
 macro_rules! wire_struct {
-    ($name:ident { $($index:literal => $field:ident: $kind:ident $key:literal),* $(,)? }) => {
+    ($name:ident { $($index:literal => $field:ident: $kind:ident $key:literal $(via $via:ident)?),* $(,)? }) => {
         impl Decode for $name {
             const FIELDS: Option<&'static [&'static str]> = Some(&[$($key),*]);
 
@@ -33,8 +157,24 @@ macro_rules! wire_struct {
                     Ok(())
                 })?;
                 built(parser, || {
-                    Ok(Self { $($field: wire_struct!(@take $kind $field $key),)* })
+                    Ok(Self { $($field: wire_struct!(@take $kind $field $key $($via)?),)* })
                 })
+            }
+        }
+
+        impl Room for $name {
+            fn room(&self) -> usize {
+                let mut room: usize = 2;
+                $(room = room
+                    .saturating_add(concat!("\"", $key, "\":,").len())
+                    .saturating_add(Room::room(&self.$field));)*
+                room
+            }
+        }
+
+        impl Document for $name {
+            fn room(&self) -> usize {
+                Room::room(self)
             }
         }
 
@@ -47,6 +187,8 @@ macro_rules! wire_struct {
             }
         }
     };
+    (@take req $field:ident $key:literal Pairs) => { de::take::<Pairs>($field, $key)?.0 };
+    (@take opt $field:ident $key:literal Pairs) => { $field.flatten().map(|pairs: Pairs| pairs.0) };
     (@take req $field:ident $key:literal) => { de::take($field, $key)? };
     (@take opt $field:ident $key:literal) => { $field.flatten() };
     (@take present $field:ident $key:literal) => { $field };
@@ -75,6 +217,18 @@ macro_rules! wire_unit_enum {
                     $($index => Ok(Self::$variant),)*
                     index => Err(json::Error::custom(format_args!("variant index {index}"))),
                 }
+            }
+        }
+
+        impl Room for $name {
+            fn room(&self) -> usize {
+                8
+            }
+        }
+
+        impl Document for $name {
+            fn room(&self) -> usize {
+                8
             }
         }
 
@@ -159,14 +313,14 @@ wire_struct!(PoolGroup {
 wire_struct!(RequestHead {
     0 => method: opt "method",
     1 => url: req "url",
-    2 => headers: opt "headers",
+    2 => headers: opt "headers" via Pairs,
     3 => redirect: opt "redirect",
     4 => fields: opt "fields",
 });
 
 wire_struct!(ResponseHead {
     0 => status: req "status",
-    1 => headers: req "headers",
+    1 => headers: req "headers" via Pairs,
     2 => url: req "url",
     3 => body: req "body",
 });
@@ -178,7 +332,7 @@ wire_struct!(BufferedRequest {
 
 wire_struct!(BufferedResponse {
     0 => status: req "status",
-    1 => headers: req "headers",
+    1 => headers: req "headers" via Pairs,
     2 => url: req "url",
     3 => body: req "body",
 });
@@ -227,6 +381,16 @@ impl Decode for ProviderResponse {
             Ok(())
         })?;
         out.ok_or_else(|| json::Error::custom("a provider response names no variant"))
+    }
+}
+
+impl Document for ProviderResponse {
+    fn room(&self) -> usize {
+        match self {
+            Self::Result(result) => Room::room(result),
+            Self::Error(message) => Room::room(message),
+        }
+        .saturating_add(12)
     }
 }
 

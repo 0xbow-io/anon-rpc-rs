@@ -6,6 +6,12 @@ The crate's types are the reference codec. They read and write their JSON throug
 
 The crate depends only on first-party crates: `anon-rpc`, `channel`, `ct-base64` and `provisional-json`. It builds `anon-rpc` without its default features. The `tor` feature turns on the Tor client of `anon-rpc` and the Tor start, which the C ABI and the Node add-on enable. Without it, a Tor start is `unsupported`.
 
+## Reading and writing
+
+- `render` sizes its buffer from the document it writes, through the `Document` trait, so a body of any size takes one allocation. A document's `room` is the length its keys and strings take, plus a fixed allowance for each number and value.
+- A request's headers read through a decoder of their own, which reads each `[name, value]` pair without the general tuple reader's closure.
+- A method that the Fetch standard normalizes matches in any letter case without an uppercase copy.
+
 ## Agreement with the serde codec
 
 Until `provisional-json` replaced it, the crate read and wrote its documents with `serde_json` 1.0.157 and its bodies with `base64` 0.23.1. The codec writes the same bytes for every document and reads the same documents, with the same line and column in each refusal, except in three cases:
