@@ -75,6 +75,9 @@ impl TcpByteStream {
         if self.handle.shared.closed.is_set() {
             return Poll::Ready(Err(NetError::Shutdown));
         }
+        if self.waiting(context, direction) {
+            return Poll::Pending;
+        }
         for _ in 0..INTERRUPTS_MAX {
             match call(&self.socket.stream) {
                 Ok(done) => return Poll::Ready(Ok(done)),
@@ -86,6 +89,18 @@ impl TcpByteStream {
             }
         }
         Poll::Ready(Err(NetError::Io(ErrorKind::Interrupted)))
+    }
+
+    fn waiting(&self, context: &mut Context<'_>, direction: Direction) -> bool {
+        self.socket.watch.with(|watch| {
+            let slot = match direction {
+                Direction::Read => &mut watch.read,
+                Direction::Write => &mut watch.write,
+            };
+            slot.as_mut()
+                .map(|kept| kept.clone_from(context.waker()))
+                .is_some()
+        })
     }
 
     fn interest(
