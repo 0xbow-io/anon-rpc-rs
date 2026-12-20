@@ -18,7 +18,7 @@ use tor_netdoc::doc::netstatus::{
 use tor_netdoc::types::family::HappyFamilyId;
 use tor_netdoc::types::relay_flags::{RelayFlag, RelayFlags};
 
-pub const RELAYS: usize = 40;
+pub const RELAYS: u8 = 40;
 
 const POLICIES: [&[(u16, u16)]; 8] = [
     &[(80, 80)],
@@ -139,20 +139,20 @@ impl Spec {
             (3, Flags::MIDDLE_ONLY),
             (6, Flags::NO_ED_CONSENSUS),
         ] {
-            if (rare >> shift) & 7 == 0 {
+            if (rare >> shift).trailing_zeros() >= 3 {
                 flags |= flag;
             }
         }
         let dir_cache = b.bool();
         let bandwidth = u32::from(b.u8() % 32) * 1000;
-        let measured = b.u8() % 8 != 0;
+        let measured = !b.u8().is_multiple_of(8);
         let family_byte = b.u8();
         let family = (0..family_byte % 3)
             .map(|k| FamilyId::Ed25519([(family_byte >> 2).wrapping_add(k) % 6; 32]))
             .collect();
         let ipv4_policy = Policy::pick(b);
         let ipv6_policy = b.bool().then(|| Policy::pick(b));
-        let omit_md = b.u8() % 16 == 0;
+        let omit_md = b.u8().is_multiple_of(16);
         Self {
             rsa,
             ed,
@@ -259,9 +259,7 @@ pub struct Net {
 
 impl Net {
     pub fn pick(b: &mut Bytes<'_>, valid_after_s: u64) -> Self {
-        let mut specs: Vec<Spec> = (0..RELAYS as u8)
-            .map(|index| Spec::pick(b, index))
-            .collect();
+        let mut specs: Vec<Spec> = (0..RELAYS).map(|index| Spec::pick(b, index)).collect();
         specs.sort_by_key(|spec| spec.rsa);
         let mut weights = Vec::new();
         let mask = b.u32();
@@ -280,7 +278,7 @@ impl Net {
         let param_mask = b.u8();
         for (bit, name) in PARAM_NAMES.iter().enumerate() {
             if param_mask & (1 << bit) != 0 {
-                let value = i32::from(b.u16() as i16);
+                let value = i32::from(b.u16().cast_signed());
                 params.retain(|(key, _)| key != name);
                 params.push((name, value));
             }
@@ -303,8 +301,8 @@ impl Net {
         let valid_after = SystemTime::UNIX_EPOCH + Duration::from_secs(self.valid_after_s);
         let lifetime = Lifetime::new(
             valid_after,
-            valid_after + Duration::from_secs(3600),
-            valid_after + Duration::from_secs(3 * 3600),
+            valid_after + Duration::from_hours(1),
+            valid_after + Duration::from_hours(3),
         )
         .ok()?;
         let by_index: Vec<&Spec> = {

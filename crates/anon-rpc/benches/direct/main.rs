@@ -63,6 +63,8 @@ struct Measured {
     instructions: u64,
     peak_bytes: u64,
     resident_bytes: u64,
+    voluntary: u64,
+    involuntary: u64,
 }
 
 fn field(report: &str, name: &str) -> u64 {
@@ -126,6 +128,8 @@ fn measure(
         instructions: field(&report, "instructions retired"),
         peak_bytes: field(&report, "peak memory footprint"),
         resident_bytes: field(&report, "maximum resident set size"),
+        voluntary: field(&report, " voluntary context switches"),
+        involuntary: field(&report, "involuntary context switches"),
     })
 }
 
@@ -191,6 +195,14 @@ fn spread(mut values: Vec<f64>) -> String {
     )
 }
 
+fn setup_switches(setup: &Measured, count: fn(&Measured) -> u64) -> u64 {
+    count(setup)
+}
+
+fn per_thousand(count: u64, requests: f64) -> f64 {
+    f64::from(u32::try_from(count).unwrap_or(u32::MAX)) * 1000.0 / requests
+}
+
 fn report(
     scenario: Scenario,
     client: &str,
@@ -235,9 +247,20 @@ fn report(
     let kib = |bytes: u64| f64::from(u32::try_from(bytes / 1024).unwrap_or(u32::MAX));
     let peak = spread(timed.iter().map(|run| kib(run.peak_bytes)).collect());
     let resident = spread(timed.iter().map(|run| kib(run.resident_bytes)).collect());
+    let switches = |count: fn(&Measured) -> u64| {
+        let base = setup_switches(&setup, count);
+        spread(
+            timed
+                .iter()
+                .map(|run| per_thousand(count(run).saturating_sub(base), requests))
+                .collect(),
+        )
+    };
+    let voluntary = switches(|run| run.voluntary);
+    let involuntary = switches(|run| run.involuntary);
     let timed = median(timed, |run| word_after(&run.inner, "rps"));
     println!(
-        "{:<10} {client:<13} {}\n    instr/req {instructions} | allocs/req {allocations} | cpu/req us {cpu_us} | rps {rps} | rss KiB {resident} | peak KiB {peak}",
+        "{:<10} {client:<13} {}\n    instr/req {instructions} | allocs/req {allocations} | cpu/req us {cpu_us} | rps {rps} | rss KiB {resident} | peak KiB {peak}\n    switches/1k req voluntary {voluntary} involuntary {involuntary}",
         scenario.name, timed.inner,
     );
 }

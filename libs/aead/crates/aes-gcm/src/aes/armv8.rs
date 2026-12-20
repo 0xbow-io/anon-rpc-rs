@@ -40,7 +40,7 @@ fn store(block: &mut Block, value: uint8x16_t) {
     unsafe { vst1q_u8(block.as_mut_ptr(), value) }
 }
 
-pub(super) fn encrypt4(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Block; 4]) {
+pub(crate) fn encrypt4(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Block; 4]) {
     assert!(
         available(),
         "the AES backend runs only where the CPU has the instructions"
@@ -201,11 +201,13 @@ pub(crate) fn gctr(
         available(),
         "the AES backend runs only where the CPU has the instructions"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `gctr_aes` enables.
         10 => unsafe { gctr_aes::<10>(keys, j0, buffer) },
-        // SAFETY: as for 10 rounds.
-        12 => unsafe { gctr_aes::<12>(keys, j0, buffer) },
         // SAFETY: as for 10 rounds.
         _ => unsafe { gctr_aes::<14>(keys, j0, buffer) },
     }
@@ -408,11 +410,13 @@ pub(super) fn gcm(
         available() && pmull::available(),
         "the fused pass runs only where the CPU has AES and PMULL"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `gcm_aes` enables.
         10 => unsafe { gcm_aes::<10>(keys, powers, j0, aad, buffer, lengths, open) },
-        // SAFETY: as for 10 rounds.
-        12 => unsafe { gcm_aes::<12>(keys, powers, j0, aad, buffer, lengths, open) },
         // SAFETY: as for 10 rounds.
         _ => unsafe { gcm_aes::<14>(keys, powers, j0, aad, buffer, lengths, open) },
     }
@@ -510,4 +514,145 @@ fn store_at(buffer: &mut [u8], at: usize, value: uint8x16_t) {
     // SAFETY: the assertion keeps the 16 octets from `at` inside `buffer`, and `vst1q_u8` has
     // no alignment requirement.
     unsafe { vst1q_u8(block, value) }
+}
+
+#[inline(never)]
+pub(crate) fn encrypt_one(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &Block) -> Block {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    match rounds {
+        // SAFETY: `available` found the `aes` feature, the only one `encrypt_one_aes` enables.
+        10 => unsafe { encrypt_one_aes::<10>(keys, block) },
+        // SAFETY: as for 10 rounds.
+        _ => unsafe { encrypt_one_aes::<14>(keys, block) },
+    }
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`NR` is 10, 12 or 14, asserted, and the key array has 15 slots; Kani's \
+              `armv8_encrypt_one_stays_in_bounds` checks each"
+)]
+fn encrypt_one_aes<const NR: usize>(keys: &[Block; MAX_ROUND_KEYS], block: &Block) -> Block {
+    assert!(
+        NR == 10 || NR == 12 || NR == 14,
+        "AES has 10, 12 or 14 rounds"
+    );
+    let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
+    let mut i = 0;
+    // Bound: `NR + 1` round keys.
+    while i <= NR {
+        rk[i] = load(&keys[i]);
+        i += 1;
+    }
+    let mut out = [0u8; 16];
+    store(&mut out, encrypt_block::<NR>(&rk, load(block)));
+    out
+}
+
+#[inline(never)]
+pub(crate) fn ctr_xor(
+    keys: &[Block; MAX_ROUND_KEYS],
+    rounds: usize,
+    counter: &Block,
+    data: &mut [u8],
+) {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    match rounds {
+        10 => ctr_xor_rounds::<10>(keys, counter, data),
+        _ => ctr_xor_rounds::<14>(keys, counter, data),
+    }
+}
+
+#[inline]
+fn ctr_xor_rounds<const NR: usize>(
+    keys: &[Block; MAX_ROUND_KEYS],
+    counter: &Block,
+    data: &mut [u8],
+) {
+    assert!(
+        data.len().is_multiple_of(16) && (32..=64).contains(&data.len()),
+        "two to four whole blocks"
+    );
+    match data.len() / 16 {
+        // SAFETY: `ctr_xor` asserted the `aes` feature, the only one `ctr_xor_aes` enables.
+        2 => unsafe { ctr_xor_aes::<NR, 2>(keys, counter, data) },
+        // SAFETY: as for two blocks.
+        3 => unsafe { ctr_xor_aes::<NR, 3>(keys, counter, data) },
+        // SAFETY: as for two blocks.
+        _ => unsafe { ctr_xor_aes::<NR, 4>(keys, counter, data) },
+    }
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`NR` is 10, 12 or 14 and `N` 2 to 4, asserted, so every index is below the \
+              arrays' lengths; Kani's `armv8_ctr_xor_stays_in_bounds` checks each"
+)]
+fn ctr_xor_aes<const NR: usize, const N: usize>(
+    keys: &[Block; MAX_ROUND_KEYS],
+    counter: &Block,
+    data: &mut [u8],
+) {
+    assert!(
+        NR == 10 || NR == 12 || NR == 14,
+        "AES has 10, 12 or 14 rounds"
+    );
+    assert!(
+        (2..=4).contains(&N) && data.len() == 16 * N,
+        "`N` whole blocks"
+    );
+    let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
+    let mut i = 0;
+    // Bound: `NR + 1` round keys.
+    while i <= NR {
+        rk[i] = load(&keys[i]);
+        i += 1;
+    }
+    let base = vreinterpretq_u32_u8(load(counter));
+    let first = u32::from_be_bytes([counter[12], counter[13], counter[14], counter[15]]);
+    let mut s = [vdupq_n_u8(0); N];
+    let mut k = 0;
+    let mut step = 0u32;
+    // Bound: `N` blocks.
+    while k < N {
+        s[k] = counter_block(base, first, step);
+        k += 1;
+        step += 1;
+    }
+    let mut round = 0;
+    // Bound: `NR - 1` middle rounds.
+    while round + 1 < NR {
+        k = 0;
+        // Bound: `N` blocks.
+        while k < N {
+            s[k] = vaesmcq_u8(vaeseq_u8(s[k], rk[round]));
+            k += 1;
+        }
+        round += 1;
+    }
+    k = 0;
+    // Bound: `N` blocks.
+    while k < N {
+        let pad = veorq_u8(vaeseq_u8(s[k], rk[NR - 1]), rk[NR]);
+        store_at(data, 16 * k, veorq_u8(load_at(data, 16 * k), pad));
+        k += 1;
+    }
 }

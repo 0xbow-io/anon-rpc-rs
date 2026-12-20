@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use crate::bytes::Bytes;
 use anon_rpc_tor::path::guard::{Guard, GuardSet, GuardUsage, GuardUsageKind, Now, OrAddrs};
 use anon_rpc_tor::path::manager::{GuardMgr, GuardStatus, PickError, RequestId};
-use anon_rpc_tor::path::relay::RelayIds;
+use anon_rpc_tor::path::relay::{Relay, RelayIds};
 use anon_rpc_tor::path::select::Directory;
 use anon_rpc_tor::rng::Drbg;
 use futures::FutureExt as _;
@@ -132,7 +132,7 @@ fn ids_for(dir: &Directory<'_>, rsa: [u8; 20]) -> RelayIds {
     dir.relays()
         .iter()
         .find(|r| r.rsa_id == rsa)
-        .and_then(|r| r.ids())
+        .and_then(Relay::ids)
         .expect("sampled guards are usable relays")
 }
 
@@ -232,7 +232,7 @@ impl Run<'_> {
                 Err(tor_guardmgr::PickGuardError::AllGuardsDown { .. }),
             ) => {}
             (Err(PickError::NeedFallback), Err(_)) => {
-                assert_eq!(kind, GuardUsageKind::OneHopDirectory)
+                assert_eq!(kind, GuardUsageKind::OneHopDirectory);
             }
             (ours, theirs) => panic!(
                 "managers disagree: {ours:?} against {:?}",

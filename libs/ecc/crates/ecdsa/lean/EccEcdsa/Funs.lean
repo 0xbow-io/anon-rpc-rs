@@ -60,7 +60,7 @@ def ct_wipe.wipe.Wipe.Blanket {T : Type _} (PlainInst : ct_wipe.wipe.Plain T) :
 }
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl sha2_hmac::hash::sealed::Sealed<[u32; 8usize]> for sha2_hmac::sha256::Sha256}]
-    Source: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 527:8-527:50; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 527:8-527:50; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Name pattern: [sha2_hmac::hash::sealed::Sealed<sha2_hmac::sha256::Sha256, [u32; 8]>] -/
 @[reducible, rust_trait_impl
   "sha2_hmac::hash::sealed::Sealed<sha2_hmac::sha256::Sha256, [u32; 8]>"]
@@ -78,8 +78,6 @@ def sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328 :
     sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.wipe_state
   counter_pairs_available :=
     sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.counter_pairs_available
-  hmac_chain :=
-    sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
   finish_tail :=
     sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   xor_counter_pairs :=
@@ -87,7 +85,7 @@ def sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328 :
 }
 
 /-- Trait implementation: [sha2_hmac::sha256::{impl core::clone::Clone for sha2_hmac::sha256::Sha256}]
-    Source: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 471:17-471:22; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Name pattern: [core::clone::Clone<sha2_hmac::sha256::Sha256>] -/
 @[reducible, rust_trait_impl "core::clone::Clone<sha2_hmac::sha256::Sha256>"]
 def sha2_hmac.sha256.Sha256.Insts.CoreCloneClone : core.clone.Clone
@@ -96,7 +94,7 @@ def sha2_hmac.sha256.Sha256.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [sha2_hmac::hash::{impl sha2_hmac::hash::HashFunction<[u8; 32usize], [u32; 8usize]> for sha2_hmac::sha256::Sha256}]
-    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 64:8-64:35; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 103:0-103:52
+    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 56:8-56:35; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 95:0-95:52
     Name pattern: [sha2_hmac::hash::HashFunction<sha2_hmac::sha256::Sha256, [u8; 32], [u32; 8]>] -/
 @[reducible, rust_trait_impl
   "sha2_hmac::hash::HashFunction<sha2_hmac::sha256::Sha256, [u8; 32], [u32; 8]>"]

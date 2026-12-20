@@ -3,14 +3,15 @@ use std::{
     io,
     pin::Pin,
     pin::pin,
+    sync::Arc,
     task::{Context, Poll, Waker},
 };
 
 use channel::{mpsc, oneshot};
-use poll_loop::{ByteStream, NetError};
+use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
-use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin};
+use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin, shelf::Shelf};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
 pub(crate) const INBOX_BYTES_FIRST: usize = 4 * 1024;
@@ -439,21 +440,58 @@ pub(crate) fn settled(conn: &mut Conn, body: &http1::Body) -> Option<Settled> {
 pub(crate) struct Pump {
     pub(crate) chunks: mpsc::Sender<Result<Vec<u8>, Error>>,
     pub(crate) ended: oneshot::Sender<Error>,
+    pub(crate) back: Option<oneshot::Sender<Box<Conn>>>,
 }
 
-pub(crate) fn incoming() -> (Pump, Body) {
+pub(crate) fn incoming(shelf: Arc<Shelf>) -> (Pump, Incoming) {
     let (chunks, receiver) = mpsc::channel(CHUNKS_MAX);
     let (ended, ending) = oneshot::channel();
-    let body = Body::chunks(Box::pin(Incoming {
+    let (back, home) = oneshot::channel();
+    let incoming = Incoming {
         chunks: receiver,
         ending: Some(ending),
-    }));
-    (Pump { chunks, ended }, body)
+        home: Some((home, shelf)),
+        pumping: None,
+    };
+    let pump = Pump {
+        chunks,
+        ended,
+        back: Some(back),
+    };
+    (pump, incoming)
 }
 
-struct Incoming {
+pub(crate) struct Incoming {
     chunks: mpsc::Receiver<Result<Vec<u8>, Error>>,
     ending: Option<oneshot::Receiver<Error>>,
+    home: Option<(oneshot::Receiver<Box<Conn>>, Arc<Shelf>)>,
+    pumping: Option<BoxFuture<()>>,
+}
+
+impl Incoming {
+    pub(crate) fn pumped_by(mut self, pumping: BoxFuture<()>) -> Body {
+        self.pumping = Some(pumping);
+        Body::chunks(Box::pin(self))
+    }
+
+    fn pump(&mut self, cx: &mut Context<'_>) {
+        let Some(pumping) = self.pumping.as_mut() else {
+            return;
+        };
+        if pumping.as_mut().poll(cx).is_ready() {
+            self.pumping = None;
+        }
+    }
+
+    fn shelve(&mut self) {
+        let Some((mut back, idle)) = self.home.take() else {
+            return;
+        };
+        let mut quiet = Context::from_waker(Waker::noop());
+        if let Poll::Ready(Ok(conn)) = Pin::new(&mut back).poll(&mut quiet) {
+            idle.put(conn);
+        }
+    }
 }
 
 impl Stream for Incoming {
@@ -461,6 +499,7 @@ impl Stream for Incoming {
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
+        this.pump(cx);
         if let Some(ending) = this.ending.as_mut()
             && let Poll::Ready(ended) = Pin::new(ending).poll(cx)
         {
@@ -469,7 +508,11 @@ impl Stream for Incoming {
                 return Poll::Ready(Some(Err(error)));
             }
         }
-        this.chunks.poll_recv(cx)
+        let polled = this.chunks.poll_recv(cx);
+        if let Poll::Ready(None) = polled {
+            this.shelve();
+        }
+        polled
     }
 }
 
@@ -506,7 +549,7 @@ pub(crate) enum Pumped {
 pub(crate) async fn pump(
     mut conn: Box<Conn>,
     mut body: http1::Body,
-    mut pump: Pump,
+    pump: &mut Pump,
     term: &mut oneshot::Receiver<Error>,
 ) -> Pumped {
     // Bound: each turn takes the bytes of one read, and the body or the peer ends the stream.
@@ -519,11 +562,11 @@ pub(crate) async fn pump(
             http1::Body::More(reader) => reader,
         };
         let next = if !conn.inbox.is_empty() {
-            decode(&mut conn, reader, &mut pump, term).await
+            decode(&mut conn, reader, pump, term).await
         } else if let Some(left_bytes) = reader.unframed_bytes() {
-            direct(&mut conn, reader, left_bytes, &mut pump, term).await
+            direct(&mut conn, reader, left_bytes, pump, term).await
         } else {
-            framed(&mut conn, reader, &mut pump, term).await
+            framed(&mut conn, reader, pump, term).await
         };
         let Some(next) = next else {
             return Pumped::Spent;

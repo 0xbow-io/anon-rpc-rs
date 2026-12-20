@@ -1,11 +1,9 @@
-use super::{locked, taken};
-use crate::env::{Env, at_once};
+use crate::env::{Env, at_once, gathered};
 use crate::verdict::{Outcome, Verdict};
 use anon_rpc::{
     AnonRpcWorker, Body, ReplacingOptions, Request, RequestFields, TorConfig, Value as AnonValue,
 };
 use serde_json::{Value, json};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -142,32 +140,33 @@ pub fn verdict(samples: &[(u32, u32, Option<f64>)], broken: usize) -> (Verdict, 
 
 pub fn run(env: &Env, plan: &Plan) -> Outcome {
     let began = Instant::now();
-    let collected = Mutex::new(Vec::new());
-    let broken = Mutex::new(0usize);
-    let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..plan.samples)
-        .map(|index| {
-            let (collected, broken) = (&collected, &broken);
-            Box::new(move || {
-                let started = Instant::now();
-                let result = sample(plan, index);
-                match result {
-                    Ok(value) => {
-                        let calls = value.get("calls").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-                        let good = count_u32(calls.iter().filter(|c| answered(c)).count());
-                        let first_s = value.get("first_answer_s").and_then(Value::as_f64);
-                        locked(collected).push((good, count_u32(calls.len()), first_s));
-                        env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "at_once": plan.at_once, "busy": env.busy.since(started), "detail": value }));
+    let results = gathered(|results| {
+        let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..plan.samples)
+            .map(|index| {
+                Box::new(move || {
+                    let started = Instant::now();
+                    let result = sample(plan, index);
+                    match result {
+                        Ok(value) => {
+                            let calls = value.get("calls").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+                            let good = count_u32(calls.iter().filter(|c| answered(c)).count());
+                            let first_s = value.get("first_answer_s").and_then(Value::as_f64);
+                            let _ = results.send(Some((good, count_u32(calls.len()), first_s)));
+                            env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "at_once": plan.at_once, "busy": env.busy.since(started), "detail": value }));
+                        }
+                        Err(error) => {
+                            let _ = results.send(None);
+                            env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "error": error }));
+                        }
                     }
-                    Err(error) => {
-                        *locked(broken) += 1;
-                        env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "error": error }));
-                    }
-                }
-            }) as Box<dyn FnOnce() + Send + '_>
-        })
-        .collect();
-    at_once(plan.at_once, tasks);
-    let (verdict, reason) = verdict(&taken(collected), taken(broken));
+                }) as Box<dyn FnOnce() + Send + '_>
+            })
+            .collect();
+        at_once(plan.at_once, tasks);
+    });
+    let broken = results.iter().filter(|result| result.is_none()).count();
+    let collected: Vec<_> = results.into_iter().flatten().collect();
+    let (verdict, reason) = verdict(&collected, broken);
     Outcome {
         lane: "tor".into(),
         cell: "arti in process".into(),

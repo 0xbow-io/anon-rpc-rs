@@ -215,6 +215,9 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
         "ours" => true,
         "incumbent" => false,
         "ecc" => return run_ecc(op, iterations),
+        "base64ct" | "base64-0.23" if op.starts_with("b64-") => {
+            return base64::run_crate(imp, op, iterations);
+        }
         "base64ct" => return replaced::run(replaced::Imp::Base64ct, op, iterations),
         "base64-0.22" => return replaced::run(replaced::Imp::Base64_0_22, op, iterations),
         "base64-0.23" => return replaced::run(replaced::Imp::Base64_0_23, op, iterations),

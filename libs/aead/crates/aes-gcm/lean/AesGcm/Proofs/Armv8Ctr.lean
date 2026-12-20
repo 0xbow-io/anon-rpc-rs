@@ -719,7 +719,7 @@ theorem gctr_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR
 /-- SP 800-38D section 6.5 through the AES instructions, on a CPU that has them: `gctr` returns
 `CIPH_K(J_0)` and `GCTR_K(inc_32(J_0), X)`. -/
 theorem gctr_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize) 15#usize)
-    (rounds : Std.Usize) (hnr : rounds.val = 10 ∨ rounds.val = 12 ∨ rounds.val = 14)
+    (rounds : Std.Usize) (hnr : rounds.val = 10 ∨ rounds.val = 14)
     (W : _root_.Array Aes.Word) (hk : KeysOk keys W rounds.val) (j0 : Array Std.U8 16#usize)
     (buffer : Slice Std.U8) :
     aes.armv8.gctr keys rounds j0 buffer ⦃ p => blk p.1 = Aes.cipher (blk j0) rounds.val W ∧
@@ -727,9 +727,12 @@ theorem gctr_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize
         buffer.length ⦄ := by
   unfold aes.armv8.gctr aes.armv8.available
   simp only [hcpu, bind_ok, massert, ↓reduceIte]
-  rcases hnr with h | h | h <;> rw [h] <;> simp only <;> rw [h] at hk
-  · exact gctr_aes_spec 10#usize (by simp) keys W hk j0 buffer
-  · exact gctr_aes_spec 12#usize (by simp) keys W hk j0 buffer
-  · exact gctr_aes_spec 14#usize (by simp) keys W hk j0 buffer
+  rcases hnr with h | h
+  · obtain rfl : rounds = 10#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.true_or, ↓reduceIte, bind_ok]
+    exact gctr_aes_spec 10#usize (by simp) keys W hk j0 buffer
+  · obtain rfl : rounds = 14#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.or_true, ↓reduceIte, bind_ok]
+    exact gctr_aes_spec 14#usize (by simp) keys W hk j0 buffer
 
 end AesGcm.Armv8

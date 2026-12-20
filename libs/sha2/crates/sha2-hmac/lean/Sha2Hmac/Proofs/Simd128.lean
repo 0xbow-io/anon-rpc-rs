@@ -27,16 +27,6 @@ theorem sha256.compress.host_eq : @sha256.compress = @sha2_hmac.sha256.compress 
     rw [sha256.SHA256_BLOCK_LEN.host_eq]
     simp [C256.not_whole data hn, massert]
 
-/-- `compress_words` takes the vector compression of the sixteen words, which is the host's. -/
-theorem sha256.compress_words.host_eq :
-    @sha256.compress_words = @sha2_hmac.sha256.compress_words := by
-  funext state w
-  refine C256.eq_of_spec
-    (H := Sha2.Spec.Sha256.compress (C256.hv state) (C256.wb w)) ?_ (C256.compress_words_spec state w)
-  unfold sha256.compress_words
-  simp only [hw.wasm32.sha256_available, bind_ok, ite_true, hw.wasm32.sha256_compress_words]
-  exact Simd256.compress_words_spec state w
-
 theorem sha512.compress.host_eq : @sha512.compress = @sha2_hmac.sha512.compress := by
   rw [C512.compress_eq]
   funext state data
@@ -52,7 +42,7 @@ theorem sha512.compress.host_eq : @sha512.compress = @sha2_hmac.sha512.compress 
 
 carry_pairs
 
-carry_chain
+carry_tail
 
 carry from sha2_hmac except sha256.pair_available, sha512.pair_available,
   sha512.pair_instructions

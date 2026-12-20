@@ -1,6 +1,6 @@
 # Owner question: `unsafe` for X25519 SIMD lanes
 
-May the `x25519` crate, which this crate re-exports, use `unsafe` in one module so the X25519 batch ladder can run four lanes with NEON intrinsics on aarch64 (and AVX2 on x86-64)? The crate forbids `unsafe_code`, so the code below isn't in the tree. Until you decide, aarch64 and x86-64 batches run scalar ladders.
+May the `x25519` crate of `libs/ecc` use `unsafe` in one module so the X25519 batch ladder can run four lanes with NEON intrinsics on aarch64 (and AVX2 on x86-64)? The crate forbids `unsafe_code`, so the code below isn't in the tree. Until you decide, aarch64 and x86-64 batches run scalar ladders.
 
 ## Why the lanes need `unsafe`
 
@@ -12,7 +12,7 @@ Plain arrays don't replace the intrinsics. Four-lane and two-lane array types, w
 
 ## Measured gap
 
-The NEON backend was measured in a scratch copy of commit `77ba3ff` with `unsafe_code` allowed, on an Apple M4 Max, when the batch was this crate's own. All crate tests pass with it. Per event of `x25519_batch_in_place`:
+The NEON backend was measured in a scratch copy of commit `77ba3ff` with `unsafe_code` allowed, on an Apple M4 Max, when the batch was the removed xwing-mlkem crate's own. All crate tests pass with it. Per event of `x25519_batch_in_place`:
 
 | Batch | Scalar ladders (tree) | NEON lanes (scratch) | Change |
 |---|---|---|---|
@@ -27,7 +27,7 @@ AVX2 lanes compile with `-C target-cpu=x86-64-v3` but weren't measured: this mac
 
 The backends sit in the shared notes folder for this group of sessions, under `x25519-unsafe-backends/`:
 
-- `neon.rs`: the `Lanes` and `LaneIo` implementation. Each method body wraps its intrinsic calls in one `unsafe` block (17 blocks). No intrinsic takes a pointer: lanes enter through `vcreate_u32` and leave through `vgetq_lane_u32`, so the only safety condition is that the CPU has NEON, which every aarch64 target this crate builds for requires.
+- `neon.rs`: the `Lanes` and `LaneIo` implementation. Each method body wraps its intrinsic calls in one `unsafe` block (17 blocks). No intrinsic takes a pointer: lanes enter through `vcreate_u32` and leave through `vgetq_lane_u32`, so the only safety condition is that the CPU has NEON, which every aarch64 target the crate builds for requires.
 - `neon-wiring.diff`: the `cfg` changes that route aarch64 batches through it.
 - `avx2-untested.rs`: the AVX2 backend, written for compile-time `target_feature = "avx2"` only.
 

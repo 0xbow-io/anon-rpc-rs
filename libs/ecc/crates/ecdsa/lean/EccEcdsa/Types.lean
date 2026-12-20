@@ -54,14 +54,12 @@ structure sha2_hmac.hash.sealed.Sealed (Self : Type _) (Self_State : Type _)
     (Slice Std.U8)
   wipe_state : Self_State → Result Self_State
   counter_pairs_available : Result Bool
-  hmac_chain : Self → Self_State → Slice Std.U8 → Slice Std.U8 →
-    Std.U32 → Result (Bool × (Slice Std.U8) × (Slice Std.U8))
   finish_tail : Self → Self_State → Slice Std.U8 → Result (Bool × (Slice
     Std.U8))
   xor_counter_pairs : Self → Slice Std.U8 → Result (Slice Std.U8)
 
 /-- Trait declaration: [sha2_hmac::hash::HashFunction]
-    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 47:0-47:46
+    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 39:0-39:46
     Name pattern: [sha2_hmac::hash::HashFunction]
     Visibility: public -/
 @[rust_trait "sha2_hmac::hash::HashFunction"

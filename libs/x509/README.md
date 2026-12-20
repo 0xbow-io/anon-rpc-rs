@@ -153,7 +153,8 @@ The extraction doesn't model a loop that holds a reference to a value with borro
 `bench/` counts the instructions retired, cycles, heap allocations and peak memory of decoding an end entity and of verifying a TLS server chain, against rustls-webpki 0.103.17, under `/usr/bin/time -l` on macOS. Each chain is a root, one intermediate and an end entity from `lean/vectors/generated-chains.txt`, and both libraries verify signatures with aws-lc-rs. It is a workspace of its own, so its build profile stays out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/x509/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/x509/bench/Cargo.toml
+libs/x509/bench/target/release/measure
 ```
 
 On an Apple M5 Max, verifying the P-256 chain takes 1,109,567 instructions against rustls-webpki's 1,088,223, 2.0 percent more, and neither library allocates. Decoding one certificate takes 12,322 instructions against 2,340, because `x509-verify` checks every field as DER when it decodes, and rustls-webpki checks only the fields it reads. `x509-verify` also counts each component of verification on its own: the DER walk (`der`), matching the issuer's name and the reference identifier (`names`), building and validating the path with a verifier that accepts every signature (`path`), and dispatching one signature to that verifier (`signature`). On the P-256 chain these take 10,322, 1,197, 30,142 and 96 instructions. The `size-ours` and `size-webpki` binaries each verify one chain, for the size a binary takes with each library.

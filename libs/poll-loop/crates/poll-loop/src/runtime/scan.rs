@@ -9,45 +9,52 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use super::shared::{Locked, Pending};
+use super::shared::{Parked, Pending};
 use super::stream::net_error;
-use super::{Direction, Handle, MAILBOX_MAX, helpers, wake_socket};
+use super::{Direction, Handle, MAILBOX_MAX, helpers};
 use crate::bounds::{CONNECT_TIMEOUT_MS, SOCKETS_MAX};
 use crate::seam::NetError;
 use crate::sys;
 pub(crate) use wake::WakeSignal;
 use wake::{WakePair, WakeReader};
 
-pub(crate) type Mailbox = Sender<Arc<Socket>>;
+pub(crate) type Mailbox = Sender<Park>;
 
 pub(crate) struct Socket {
     pub(crate) stream: TcpStream,
     raw: sys::Raw,
-    pub(crate) watch: Locked<Watch>,
+    parked: Parked,
 }
 
-#[derive(Default)]
-pub(crate) struct Watch {
-    read: Option<Waker>,
-    write: Option<Waker>,
-    queued: bool,
-}
-
-impl Watch {
-    pub(crate) fn take_all(&mut self) -> [Option<Waker>; 2] {
-        [self.read.take(), self.write.take()]
-    }
+pub(crate) struct Park {
+    socket: Arc<Socket>,
+    write: bool,
+    waker: Waker,
 }
 
 struct SocketEntry {
     socket: Arc<Socket>,
-    read: bool,
-    write: bool,
+    wakers: [Option<Waker>; 2],
+}
+
+fn slot(write: bool) -> usize {
+    usize::from(write)
+}
+
+impl SocketEntry {
+    fn wake_all(&mut self) {
+        for (index, waker) in self.wakers.iter_mut().enumerate() {
+            self.socket.parked.clear(index == 1);
+            if let Some(waker) = waker.take() {
+                waker.wake();
+            }
+        }
+    }
 }
 
 pub(crate) struct Waiter {
     reader: WakeReader,
-    commands: Receiver<Arc<Socket>>,
+    commands: Receiver<Park>,
     commands_open: bool,
     sockets: BTreeMap<sys::Raw, SocketEntry>,
     entries: Vec<sys::PollEntry>,
@@ -72,17 +79,23 @@ pub(crate) fn open() -> Result<(Waiter, WakeSignal, Mailbox), NetError> {
     Ok((waiter, signal, mailbox))
 }
 
-pub(crate) async fn connect(
-    handle: &Arc<Handle>,
-    address: SocketAddr,
-) -> Result<Arc<Socket>, NetError> {
+pub(crate) struct Watched {
+    socket: Arc<Socket>,
+    parked_with: [Option<Waker>; 2],
+}
+
+pub(crate) async fn connect(handle: &Arc<Handle>, address: SocketAddr) -> Result<Watched, NetError> {
     let stream = helpers::run(&handle.shared, move || open_stream(address)).await?;
     let raw = sys::raw(&stream).ok_or(NetError::Io(ErrorKind::InvalidInput))?;
-    Ok(Arc::new(Socket {
+    let socket = Arc::new(Socket {
         stream,
         raw,
-        watch: Locked::new(Watch::default()),
-    }))
+        parked: Parked::new(),
+    });
+    Ok(Watched {
+        socket,
+        parked_with: [None, None],
+    })
 }
 
 fn open_stream(address: SocketAddr) -> Result<TcpStream, NetError> {
@@ -96,56 +109,93 @@ fn open_stream(address: SocketAddr) -> Result<TcpStream, NetError> {
     Ok(stream)
 }
 
-pub(crate) fn release(socket: &Socket) {
-    drop(socket.stream.shutdown(Shutdown::Both));
-}
-
 pub(crate) type Seen = u32;
 
 pub(crate) fn unchanged(_blocked: Option<Seen>, _seen: Seen) -> bool {
     false
 }
 
-pub(crate) fn drained_by_short_read(_socket: &Socket) -> bool {
-    false
-}
+impl Watched {
+    pub(crate) fn stream(&self) -> &TcpStream {
+        &self.socket.stream
+    }
 
-pub(crate) fn seen(_socket: &Socket, _direction: Direction) -> Seen {
-    0
-}
+    pub(crate) fn release(&self) {
+        drop(self.socket.stream.shutdown(Shutdown::Both));
+    }
 
-pub(crate) fn interest(
-    handle: &Handle,
-    socket: &Arc<Socket>,
-    direction: Direction,
-    _seen: Seen,
-    context: &Context<'_>,
-) -> Poll<Result<(), NetError>> {
-    let queue = socket.watch.with(|watch| {
-        let slot = match direction {
-            Direction::Read => &mut watch.read,
-            Direction::Write => &mut watch.write,
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no edge is counted"
+    )]
+    pub(crate) fn drained_by_short_read(&self) -> bool {
+        false
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no edge is counted"
+    )]
+    pub(crate) fn seen(&self, _direction: Direction) -> Seen {
+        0
+    }
+
+    pub(crate) fn park(
+        &mut self,
+        handle: &Handle,
+        direction: Direction,
+        _seen: Seen,
+        context: &Context<'_>,
+    ) -> Poll<Result<(), NetError>> {
+        let write = matches!(direction, Direction::Write);
+        let kept = self.parked_with.get_mut(slot(write));
+        let Some(kept) = kept else {
+            return Poll::Ready(Err(NetError::Shutdown));
         };
-        match slot {
-            Some(kept) => kept.clone_from(context.waker()),
-            None => *slot = Some(context.waker().clone()),
+        let parked = self.socket.parked.is_set(write)
+            && kept
+                .as_ref()
+                .is_some_and(|waker| waker.will_wake(context.waker()));
+        if parked {
+            return Poll::Pending;
         }
-        !std::mem::replace(&mut watch.queued, true)
-    });
-    if !queue {
-        return Poll::Pending;
+        self.socket.parked.set(write);
+        let park = Park {
+            socket: Arc::clone(&self.socket),
+            write,
+            waker: context.waker().clone(),
+        };
+        if handle.mailbox.send(park).is_err() {
+            return Poll::Ready(Err(NetError::Shutdown));
+        }
+        *kept = Some(context.waker().clone());
+        handle.shared.queued(Pending::MAILBOX);
+        if handle.shared.closed.is_set() {
+            return Poll::Ready(Err(NetError::Shutdown));
+        }
+        Poll::Pending
     }
-    if handle.mailbox.send(Arc::clone(socket)).is_err() {
-        return Poll::Ready(Err(NetError::Shutdown));
-    }
-    handle.shared.queued(Pending::MAILBOX);
-    if handle.shared.closed.is_set() {
-        return Poll::Ready(Err(NetError::Shutdown));
-    }
-    Poll::Pending
 }
 
 impl Waiter {
+    pub(crate) fn start(self, _runtime: usize) -> Self {
+        self
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no poll parks on the thread"
+    )]
+    pub(crate) fn enter(&self) -> bool {
+        true
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for both queues: without a kernel queue no poll parks on the thread"
+    )]
+    pub(crate) fn leave(&self) {}
+
     pub(crate) fn is_open(&self) -> bool {
         self.commands_open
     }
@@ -156,7 +206,7 @@ impl Waiter {
         }
         for _ in 0..MAILBOX_MAX {
             match self.commands.try_recv() {
-                Ok(socket) => self.watch(socket),
+                Ok(park) => self.watch(park),
                 Err(TryRecvError::Empty) => return false,
                 Err(TryRecvError::Disconnected) => {
                     self.commands_open = false;
@@ -167,37 +217,30 @@ impl Waiter {
         true
     }
 
-    fn watch(&mut self, socket: Arc<Socket>) {
-        let wakers = socket.watch.with(|watch| {
-            watch.queued = false;
-            [watch.read.is_some(), watch.write.is_some()]
-        });
-        let [read, write] = wakers;
-        if let Some(entry) = self.sockets.get_mut(&socket.raw) {
-            entry.read |= read;
-            entry.write |= write;
-            return;
+    fn watch(&mut self, park: Park) {
+        let raw = park.socket.raw;
+        if !self.sockets.contains_key(&raw) {
+            if self.sockets.len() >= bound(SOCKETS_MAX) {
+                self.sockets
+                    .retain(|_, kept| Arc::strong_count(&kept.socket) > 1);
+            }
+            assert!(
+                self.sockets.len() < bound(SOCKETS_MAX),
+                "every live socket holds a permit"
+            );
+            let entry = SocketEntry {
+                socket: Arc::clone(&park.socket),
+                wakers: [None, None],
+            };
+            self.sockets.insert(raw, entry);
         }
-        if !read && !write {
-            return;
+        let kept = self
+            .sockets
+            .get_mut(&raw)
+            .and_then(|entry| entry.wakers.get_mut(slot(park.write)));
+        if let Some(kept) = kept {
+            *kept = Some(park.waker);
         }
-        if self.sockets.len() >= bound(SOCKETS_MAX) {
-            self.sockets
-                .retain(|_, kept| Arc::strong_count(&kept.socket) > 1);
-        }
-        assert!(
-            self.sockets.len() < bound(SOCKETS_MAX),
-            "every live socket holds a permit"
-        );
-        let raw = socket.raw;
-        self.sockets.insert(
-            raw,
-            SocketEntry {
-                socket,
-                read,
-                write,
-            },
-        );
     }
 
     pub(crate) fn wait(&mut self, signal: &WakeSignal, timeout_ms: i32) {
@@ -208,9 +251,10 @@ impl Waiter {
         self.entries
             .push(sys::PollEntry::new(self.reader.raw(), true, false));
         for (key, entry) in &self.sockets {
-            if entry.read || entry.write {
-                self.entries
-                    .push(sys::PollEntry::new(*key, entry.read, entry.write));
+            let [read, write] = &entry.wakers;
+            let (read, write) = (read.is_some(), write.is_some());
+            if read || write {
+                self.entries.push(sys::PollEntry::new(*key, read, write));
                 self.keys.push(*key);
             }
         }
@@ -235,18 +279,15 @@ impl Waiter {
             let Some(kept) = self.sockets.get_mut(key) else {
                 continue;
             };
-            let read = kept.read && entry.readable();
-            let write = kept.write && entry.writable();
-            if !read && !write {
-                continue;
-            }
-            kept.read &= !read;
-            kept.write &= !write;
-            let wakers = kept
-                .socket
-                .watch
-                .with(|watch| [watch.read.take_if(|_| read), watch.write.take_if(|_| write)]);
-            for waker in wakers.into_iter().flatten() {
+            let ready = [entry.readable(), entry.writable()];
+            for (index, (waker, ready)) in kept.wakers.iter_mut().zip(ready).enumerate() {
+                if !ready {
+                    continue;
+                }
+                let Some(waker) = waker.take() else {
+                    continue;
+                };
+                kept.socket.parked.clear(index == 1);
                 waker.wake();
             }
         }
@@ -254,13 +295,14 @@ impl Waiter {
 
     pub(crate) fn close(&mut self) {
         for _ in 0..MAILBOX_MAX {
-            let Ok(socket) = self.commands.try_recv() else {
+            let Ok(park) = self.commands.try_recv() else {
                 break;
             };
-            wake_socket(&socket);
+            park.socket.parked.clear(park.write);
+            park.waker.wake();
         }
-        for entry in std::mem::take(&mut self.sockets).into_values() {
-            wake_socket(&entry.socket);
+        for mut entry in std::mem::take(&mut self.sockets).into_values() {
+            entry.wake_all();
         }
     }
 }

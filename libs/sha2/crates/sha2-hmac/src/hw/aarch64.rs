@@ -71,25 +71,6 @@ pub(crate) fn sha256_compress(state: &mut [u32; 8], data: &[u8]) {
     unsafe_code,
     reason = "a #[target_feature] function needs an unsafe call from code without the attribute"
 )]
-pub(crate) fn sha256_hmac_chain(
-    inner: &[u32; 8],
-    outer: &[u32; 8],
-    chained: &[u32; 8],
-    sum: &[u32; 8],
-    count: u32,
-) -> ([u32; 8], [u32; 8]) {
-    assert!(sha256_available(), "the CPU has FEAT_SHA256");
-    // SAFETY: `sha256_available` holds, so the CPU has `sha2`; `neon` is in the build (the `cfg`
-    // on `mod aarch64`). `sha256::hmac_chain` takes plain references and reads no memory through
-    // pointers.
-    unsafe { sha256::hmac_chain(inner, outer, chained, sum, count) }
-}
-
-#[inline]
-#[expect(
-    unsafe_code,
-    reason = "a #[target_feature] function needs an unsafe call from code without the attribute"
-)]
 pub(crate) fn sha256_hmac_tail(
     inner: &[u32; 8],
     outer: &[u32; 8],
@@ -384,52 +365,6 @@ mod sha256 {
         let mut words = [0u32; 8];
         store(&mut words, tag.0, tag.1);
         crate::sha256::digest_bytes::<32>(&words)
-    }
-
-    #[inline(never)]
-    #[target_feature(enable = "neon,sha2")]
-    #[expect(clippy::expect_used, reason = "each range is four words")]
-    pub(super) fn hmac_chain(
-        inner: &[u32; 8],
-        outer: &[u32; 8],
-        chained: &[u32; 8],
-        sum: &[u32; 8],
-        count: u32,
-    ) -> ([u32; 8], [u32; 8]) {
-        let k = round_constants();
-        let pad = (
-            load_u32x4(TAIL_PAD[..4].try_into().expect("four words")),
-            load_u32x4(TAIL_PAD[4..].try_into().expect("four words")),
-        );
-        let inner = (
-            load_u32x4(inner[..4].try_into().expect("four words")),
-            load_u32x4(inner[4..].try_into().expect("four words")),
-        );
-        let outer = (
-            load_u32x4(outer[..4].try_into().expect("four words")),
-            load_u32x4(outer[4..].try_into().expect("four words")),
-        );
-        let mut u = (
-            load_u32x4(chained[..4].try_into().expect("four words")),
-            load_u32x4(chained[4..].try_into().expect("four words")),
-        );
-        let mut t = (
-            load_u32x4(sum[..4].try_into().expect("four words")),
-            load_u32x4(sum[4..].try_into().expect("four words")),
-        );
-        let mut j = 0;
-        // Bound: `count`, a `u32`.
-        while j < count {
-            let hash = compress_regs(inner, (u.0, u.1, pad.0, pad.1), &k);
-            u = compress_regs(outer, (hash.0, hash.1, pad.0, pad.1), &k);
-            t = (veorq_u32(t.0, u.0), veorq_u32(t.1, u.1));
-            j += 1;
-        }
-        let mut last = [0u32; 8];
-        store(&mut last, u.0, u.1);
-        let mut total = [0u32; 8];
-        store(&mut total, t.0, t.1);
-        (last, total)
     }
 
     #[inline]

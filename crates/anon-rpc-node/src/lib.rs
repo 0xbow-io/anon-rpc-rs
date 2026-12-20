@@ -17,10 +17,13 @@ mod executor;
 use std::future::Future;
 use std::sync::Arc;
 
+use channel::{mpsc, oneshot};
+
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
     Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
-    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host,
+    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart,
+    host::{self, Canceller},
     parse,
 };
 use node_api::{
@@ -55,21 +58,56 @@ fn starter(start: WorkerStart, bundle: Option<Buffer>) -> JsResult<Starter> {
     start.starter(&bundle).map_err(|error| wire(&error))
 }
 
-type Operation<T> = Arc<host::Operation<T, Error>>;
+fn lost() -> Thrown {
+    reject(
+        ErrorCode::InternalError,
+        "the operation ended without a result",
+    )
+}
+
+const QUEUE_MAX: u32 = 64;
+
+const _: () = assert!(QUEUE_MAX as usize == host::WAITERS_MAX);
+
+type Join<T> = oneshot::Sender<Option<Result<T, Error>>>;
+
+struct Operation<T> {
+    canceller: Canceller,
+    joins: mpsc::Sender<Join<T>>,
+}
+
+impl<T> Operation<T> {
+    fn cancel(&self) {
+        self.canceller.cancel();
+    }
+}
 
 fn start<T: Send + 'static>(
     work: impl Future<Output = Result<T, Error>> + Send + 'static,
 ) -> Operation<T> {
-    host::Operation::start(spawn, work)
+    let mut task = None;
+    let operation = host::Operation::start(|work| task = Some(work), work);
+    let (canceller, mut outcome) = operation.into_parts();
+    let (joins, mut requests) = mpsc::channel::<Join<T>>(QUEUE_MAX);
+    spawn(Box::pin(async move {
+        if let Some(task) = task {
+            task.await;
+        }
+        outcome.finished().await;
+        // Bound: one pass per join request; the loop ends when the call's handle drops.
+        while let Some(reply) = requests.recv().await {
+            let _ = reply.send(outcome.take());
+        }
+    }));
+    Operation { canceller, joins }
 }
 
-async fn join<T: Send + 'static>(operation: Operation<T>) -> JsResult<T> {
-    operation
-        .finished()
+async fn join<T: Send + 'static>(joins: mpsc::Sender<Join<T>>) -> JsResult<T> {
+    let (reply, joined) = oneshot::channel();
+    joins.send(reply).await.map_err(|_| lost())?;
+    joined
         .await
-        .map_err(|error| failure(&error))?;
-    let result = operation.take();
-    result
+        .map_err(|_| lost())?
         .ok_or_else(|| unsupported("the result was already taken"))?
         .map_err(|error| failure(&error))
 }
@@ -126,9 +164,43 @@ struct NativeResponse {
     body: ResponseBody,
 }
 
+type Read = oneshot::Sender<Result<Option<Vec<u8>>, Error>>;
+
 struct ResponseBody {
-    body: Arc<host::ResponseBody>,
+    reads: mpsc::Sender<Read>,
+    canceller: Option<Canceller>,
     _worker: AnonRpcWorker,
+}
+
+impl ResponseBody {
+    fn new(body: Body, worker: AnonRpcWorker) -> Self {
+        let mut body = host::ResponseBody::new(body);
+        let canceller = body.canceller();
+        let (reads, mut requests) = mpsc::channel::<Read>(QUEUE_MAX);
+        spawn(Box::pin(async move {
+            // Bound: one pass per read request; the loop ends when the response drops.
+            while let Some(reply) = requests.recv().await {
+                let _ = reply.send(body.next().await);
+            }
+        }));
+        Self {
+            reads,
+            canceller,
+            _worker: worker,
+        }
+    }
+
+    fn cancel(&self) {
+        if let Some(canceller) = &self.canceller {
+            canceller.cancel();
+        }
+    }
+}
+
+impl Drop for ResponseBody {
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }
 
 impl Tagged for ResponseBody {
@@ -153,10 +225,7 @@ impl NativeResponse {
             status: head.status,
             headers,
             url: head.url,
-            body: ResponseBody {
-                body: Arc::new(host::ResponseBody::new(body)),
-                _worker: worker,
-            },
+            body: ResponseBody::new(body, worker),
         }
     }
 }
@@ -203,8 +272,8 @@ fn replacing(
     bundle: Option<Buffer>,
     _provider: Value,
 ) -> JsResult<External<Worker>> {
-    let init: ReplacingInit = parse(&init_json.into_bytes(), "replacing worker init")
-        .map_err(|error| wire(&error))?;
+    let init: ReplacingInit =
+        parse(&init_json.into_bytes(), "replacing worker init").map_err(|error| wire(&error))?;
     let options = init.options().map_err(|error| wire(&error))?;
     let start = starter(init.start, bundle)?;
     Ok(External(Worker(AnonRpcWorker::replacing(
@@ -243,7 +312,10 @@ fn fetch(
         let (writer, body) = host::RequestBody::new();
         (Some(Arc::new(writer)), body)
     } else {
-        (None, bytes.map_or_else(Body::empty, |bytes| Body::from(bytes.0)))
+        (
+            None,
+            bytes.map_or_else(Body::empty, |bytes| Body::from(bytes.0)),
+        )
     };
     let request = request(&head.into_bytes(), body)?;
     let failure = writer.as_deref().map(host::RequestBody::fetch_failure);
@@ -296,9 +368,9 @@ fn close_pool(env: Env, pool: Value) -> JsResult<()> {
 }
 
 fn log_entry(env: Env, call: Value) -> JsResult<Promise> {
-    let operation = External::<LogCall>::with(env, call, |call| Arc::clone(&call.0))?;
+    let joins = External::<LogCall>::with(env, call, |call| call.0.joins.clone())?;
     promise(env, async move {
-        let entry = LogEntry::new(&join(operation).await?);
+        let entry = LogEntry::new(&join(joins).await?);
         Ok(String::from_utf8_lossy(&anon_rpc_wire::render(&entry)).into_owned())
     })
 }
@@ -326,8 +398,8 @@ fn abort(env: Env, call: Value) -> JsResult<()> {
 }
 
 fn response(env: Env, call: Value) -> JsResult<Promise> {
-    let operation = External::<FetchCall>::with(env, call, |call| Arc::clone(&call.operation))?;
-    promise(env, join(operation))
+    let joins = External::<FetchCall>::with(env, call, |call| call.operation.joins.clone())?;
+    promise(env, join(joins))
 }
 
 fn cancel_fetch(env: Env, call: Value) -> JsResult<()> {
@@ -338,15 +410,20 @@ fn cancel_fetch(env: Env, call: Value) -> JsResult<()> {
 }
 
 fn read(env: Env, body: Value) -> JsResult<Promise> {
-    let body = External::<ResponseBody>::with(env, body, |body| Arc::clone(&body.body))?;
+    let reads = External::<ResponseBody>::with(env, body, |body| body.reads.clone())?;
     promise(env, async move {
-        let chunk = body.next().await.map_err(|error| failure(&error))?;
+        let (reply, read) = oneshot::channel();
+        reads.send(reply).await.map_err(|_| lost())?;
+        let chunk = read
+            .await
+            .map_err(|_| lost())?
+            .map_err(|error| failure(&error))?;
         Ok(chunk.map_or(Either::B(()), |chunk| Either::A(Buffer(chunk))))
     })
 }
 
 fn cancel_body(env: Env, body: Value) -> JsResult<()> {
-    External::<ResponseBody>::with(env, body, |body| body.body.cancel())
+    External::<ResponseBody>::with(env, body, ResponseBody::cancel)
 }
 
 const METHODS: &[Method] = &[

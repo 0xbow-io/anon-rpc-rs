@@ -7,6 +7,7 @@ mod comments;
 mod coverage;
 mod fn_length;
 mod lint_set;
+mod locks;
 mod loop_bounds;
 mod owned_code;
 mod recursion;
@@ -35,6 +36,7 @@ pub(crate) fn run(root: &Path) -> Result<bool, String> {
     let shipped = shipped::files(&tree)?;
     findings.extend(banned_text::check(&shipped));
     findings.extend(owned_code::check(&shipped)?);
+    findings.extend(locks::check(&shipped));
     let rows = allowlist::read(root)?;
     let verdict = allowlist::apply(&tree, &findings, rows);
     report(&verdict);
@@ -51,13 +53,19 @@ fn self_test() -> Result<(), String> {
     release_assertions::self_test()?;
     banned_text::self_test()?;
     owned_code::self_test()?;
+    locks::self_test()?;
     coverage::self_test()
 }
 
 fn report(verdict: &allowlist::Verdict<'_>) {
     for (finding, (check, path, hash)) in &verdict.unlisted {
+        let kind = if allowlist::typed(check) {
+            "\t<os|ffi>: <the boundary that forces it>"
+        } else {
+            ""
+        };
         eprintln!(
-            "{check}: {path}:{}: {}\n  allowlist row: {check}\t{path}\t{hash}",
+            "{check}: {path}:{}: {}\n  allowlist row: {check}\t{path}\t{hash}{kind}",
             finding.line, finding.detail
         );
     }

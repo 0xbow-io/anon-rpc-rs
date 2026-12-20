@@ -1,13 +1,3 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "Arti's selection config takes its long-lived ports as a HashSet"
-)]
-#![expect(clippy::disallowed_methods, reason = "a benchmark reads the clock")]
-#![expect(
-    clippy::cast_precision_loss,
-    reason = "the distribution report divides draw counts far below 2^52"
-)]
-
 #[path = "../fuzz_targets/path_bytes.rs"]
 #[expect(
     dead_code,
@@ -22,7 +12,7 @@ mod bytes;
 mod cbt_oracle;
 mod counting;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hint::black_box;
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -163,7 +153,7 @@ fn owned(consensus: &NetworkStatus, microdescs: &[MicrodescAndHash]) -> Vec<Owne
                 for id in md.family_ids() {
                     match id {
                         HappyFamilyId::Ed25519(ed) => {
-                            family_ed.push(ed.as_bytes().try_into().expect("32 bytes"))
+                            family_ed.push(ed.as_bytes().try_into().expect("32 bytes"));
                         }
                         HappyFamilyId::Unrecognized(text) => family_other.push(text.clone()),
                         _ => {}
@@ -278,10 +268,16 @@ fn arti_netdir(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> N
         .expect("the fixture holds enough microdescriptors")
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "Arti's selection config takes its long-lived ports as a HashSet"
+)]
+type PortSet = std::collections::HashSet<u16>;
+
 struct Ctx<'a> {
     netdir: NetDir,
     dir: Directory<'a>,
-    ports: HashSet<u16>,
+    ports: PortSet,
     valid_after_s: u64,
 }
 
@@ -329,6 +325,7 @@ type Measured = (Duration, counting::Usage);
 
 fn timed(iterations: u64, mut step: impl FnMut()) -> Measured {
     counting::measure(|| {
+        #[expect(clippy::disallowed_methods, reason = "a benchmark reads the clock")]
         let start = Instant::now();
         for _ in 0..iterations {
             step();
@@ -509,6 +506,10 @@ fn inclusion(ctx: &Ctx<'_>, ours: bool, seed: u8, draws: u64) -> BTreeMap<[u8; 2
     counts
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the distribution report divides draw counts far below 2^52"
+)]
 fn total_variation(a: &BTreeMap<[u8; 20], u64>, b: &BTreeMap<[u8; 20], u64>) -> f64 {
     let sum_a: u64 = a.values().sum();
     let sum_b: u64 = b.values().sum();
@@ -601,6 +602,7 @@ fn guard_select(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let state = locked_state();
         let mgr = arti_mgr(&rt, &state);
         mgr.install_test_netdir(&ctx.netdir);
+        #[expect(clippy::disallowed_methods, reason = "a benchmark reads the clock")]
         let start = Instant::now();
         let ((), usage) = counting::measure(|| {
             rt.clone().block_on(async {
@@ -611,7 +613,7 @@ fn guard_select(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
                     rt.progress_until_stalled().await;
                     black_box((hop, usable.now_or_never()));
                 }
-            })
+            });
         });
         (start.elapsed(), usage)
     }
@@ -742,6 +744,22 @@ fn state_decode(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
     }
 }
 
+fn case_fn(case: &str) -> Option<fn(&Ctx<'_>, bool, u64) -> Measured> {
+    let run: fn(&Ctx<'_>, bool, u64) -> Measured = match case {
+        "select_exit" => select_exit,
+        "select_middle_family" => select_middle_family,
+        "exit_path" => exit_path,
+        "select_n_guards" => select_n_guards,
+        "guard_sample" => guard_sample,
+        "guard_select" => guard_select,
+        "cbt_estimate" => cbt_estimate,
+        "state_encode" => state_encode,
+        "state_decode" => state_decode,
+        _ => return None,
+    };
+    Some(run)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let [_, consensus_path, md_path, side, case, iterations] = args.as_slice() else {
@@ -790,20 +808,9 @@ fn main() -> ExitCode {
         select_n_distribution(&ctx, n);
         return ExitCode::SUCCESS;
     }
-    let run = match case.as_str() {
-        "select_exit" => select_exit,
-        "select_middle_family" => select_middle_family,
-        "exit_path" => exit_path,
-        "select_n_guards" => select_n_guards,
-        "guard_sample" => guard_sample,
-        "guard_select" => guard_select,
-        "cbt_estimate" => cbt_estimate,
-        "state_encode" => state_encode,
-        "state_decode" => state_decode,
-        _ => {
-            eprintln!("{USAGE}; cases: {}", CASES.join(" "));
-            return ExitCode::from(2);
-        }
+    let Some(run) = case_fn(case) else {
+        eprintln!("{USAGE}; cases: {}", CASES.join(" "));
+        return ExitCode::from(2);
     };
     let (elapsed, usage) = run(&ctx, ours, n);
     let n_f = n.max(1);

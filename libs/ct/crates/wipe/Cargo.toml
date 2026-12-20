@@ -44,9 +44,6 @@ ed25519 = { package = "provisional-ed25519", path = "../../../ecc/crates/ed25519
 hkdf = { package = "provisional-hkdf", path = "../../../sha2/crates/hkdf" }
 keccak-kmac = { path = "../../../keccak/crates/keccak-kmac" }
 ml-kem = { package = "provisional-ml-kem", path = "../../../xwing-mlkem/crates/ml-kem" }
-pbkdf2 = { package = "provisional-pbkdf2", path = "../../../sha2/crates/pbkdf2" }
-scrypt = { package = "provisional-scrypt", path = "../../../sha2/crates/scrypt" }
 sha2-hmac = { path = "../../../sha2/crates/sha2-hmac" }
 tls-client = { path = "../../../tls/crates/tls-client" }
 tls-client-floor = { path = "../../../tls/crates/tls-client-floor" }
-xwing-mlkem = { path = "../../../xwing-mlkem/crates/xwing-mlkem" }

@@ -50,7 +50,7 @@ The quick start is also the `eth_block_number` example. To run it, replace `RPC_
 cargo run -p anon-rpc --example eth_block_number -- RPC_URL
 ```
 
-`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` returns when the response headers arrive, and the body streams as you read it: reading the body is what reads the connection, on your thread. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
 Redirects follow the Fetch standard. Set `Request::redirect` to `Redirect::Manual` or `Redirect::Error` to change the default, `Redirect::Follow`. `Response::url` is the final URL.
 
@@ -84,7 +84,7 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 ## Isolation
 
-One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
+One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Each thread that reads a response to its end keeps that connection for its next fetch through the same worker, so a caller on a multi-threaded executor can hold one idle connection per thread, up to 64 for each worker on each thread. A response body dropped before its end closes its connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
 A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
 
@@ -153,6 +153,10 @@ They supervise each call as follows:
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
+## Driving responses on your thread
+
+A worker that runs its own network loop hands out a `poll_loop::Driver` for the calling thread with `AnonRpcWorker::driver`. Fetches polled on that thread then take their readiness from the driver's kernel queue, so a response wakes your thread directly instead of the worker's network thread first. Run the fetch with `Driver::block_on`, or register the driver's descriptor with your executor's reactor and call `Driver::turn` whenever it is readable. A thread holds one driver, and it has to keep turning it while fetches it polled are waiting. Replacing workers, pools and workers on a shared network return `unsupported`, as does a system without `kqueue` or `epoll`.
+
 ## Directories and runtime
 
 `TorConfig` sets the directories the Tor client uses:
@@ -189,9 +193,9 @@ When the Tor network starts requiring a protocol that this release's Tor client 
 
 ## Benchmarks
 
-The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time and retired instructions per request subtract a run that only sets the client up.
+The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
 
-- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime.
+- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime that turns a `poll_loop::Driver` from an `AsyncFd`, so responses wake the runtime's thread and not the worker's network thread. `BENCH_DRIVER=0` runs the callers without the driver.
 - `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.
 - `hyper-resume` is the same client with resumption on, against a server that sends tickets.
 - `hyper-mt` is the `hyper` client on a multi-thread runtime.

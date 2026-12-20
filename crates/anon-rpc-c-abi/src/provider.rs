@@ -2,18 +2,15 @@ use std::{
     collections::HashMap,
     future::{Future, poll_fn},
     pin::Pin,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    task::{Poll, Waker},
+    sync::Arc,
+    task::Poll,
 };
 
 use anon_rpc::{Error, ErrorCode, RpcProvider};
-use anon_rpc_wire::{Value, host::WAITERS_MAX};
+use anon_rpc_wire::Value;
 use channel::{mpsc, oneshot};
 
-use crate::{error::AbiError, error::lock, operation::Done};
+use crate::{error::AbiError, handles, operation::Done};
 
 pub(crate) const PROVIDER_REQUESTS_MAX: u32 = 64;
 
@@ -26,14 +23,15 @@ struct Request {
 }
 
 struct Requests {
-    receiver: Option<mpsc::Receiver<Request>>,
-    waiting: Vec<Waker>,
+    receiver: mpsc::Receiver<Request>,
+    freed: oneshot::Receiver<()>,
 }
 
 pub(crate) struct Provider {
-    requests: Mutex<Requests>,
-    outstanding: Mutex<HashMap<u64, Reply>>,
-    next_id: AtomicU64,
+    requests: Option<Requests>,
+    outstanding: HashMap<u64, Reply>,
+    last_id: u64,
+    freed: Option<oneshot::Sender<()>>,
 }
 
 #[expect(
@@ -48,16 +46,18 @@ struct Bridge {
     dead_code,
     reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
 )]
-pub(crate) fn provider() -> (Arc<Provider>, Arc<dyn RpcProvider>) {
+pub(crate) fn provider() -> (Provider, Arc<dyn RpcProvider>) {
     let (sender, receiver) = mpsc::channel(PROVIDER_REQUESTS_MAX);
-    let provider = Arc::new(Provider {
-        requests: Mutex::new(Requests {
-            receiver: Some(receiver),
-            waiting: Vec::new(),
+    let (freed, freed_receiver) = oneshot::channel();
+    let provider = Provider {
+        requests: Some(Requests {
+            receiver,
+            freed: freed_receiver,
         }),
-        outstanding: Mutex::default(),
-        next_id: AtomicU64::new(1),
-    });
+        outstanding: HashMap::new(),
+        last_id: 0,
+        freed: Some(freed),
+    };
     (provider, Arc::new(Bridge { sender }))
 }
 
@@ -90,61 +90,69 @@ impl RpcProvider for Bridge {
     }
 }
 
+fn closed() -> AbiError {
+    AbiError::new(
+        ErrorCode::Closed,
+        "the worker no longer reads through this provider",
+    )
+}
+
 impl Provider {
-    pub(crate) async fn next(&self) -> Result<Done, AbiError> {
-        let request = poll_fn(|cx| {
-            let mut requests = lock(&self.requests);
-            let Some(receiver) = requests.receiver.as_mut() else {
-                return Poll::Ready(None);
-            };
-            let polled = receiver.poll_recv(cx);
-            if polled.is_pending() {
-                let waiting = &mut requests.waiting;
-                if !waiting.iter().any(|waker| waker.will_wake(cx.waker())) {
-                    if waiting.len() >= WAITERS_MAX {
-                        waiting.remove(0);
-                    }
-                    waiting.push(cx.waker().clone());
+    pub(crate) fn next(
+        &mut self,
+        handle: u64,
+    ) -> Result<impl Future<Output = Result<Done, AbiError>> + Send + use<>, AbiError> {
+        let mut requests = self
+            .requests
+            .take()
+            .ok_or_else(|| AbiError::unsupported("another read of this provider is pending"))?;
+        Ok(async move {
+            let request = poll_fn(|context| {
+                if Pin::new(&mut requests.freed).poll(context).is_ready() {
+                    return Poll::Ready(None);
                 }
-            }
-            polled
-        })
-        .await;
-        let Some(request) = request else {
-            return Err(AbiError::new(
-                ErrorCode::Closed,
-                "the worker no longer reads through this provider",
-            ));
-        };
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        lock(&self.outstanding).insert(id, request.reply);
-        Ok(Done::ProviderRequest {
-            id,
-            method: request.method,
-            params: request.params,
+                requests.receiver.poll_recv(context)
+            })
+            .await;
+            let Some(Request {
+                method,
+                params,
+                reply,
+            }) = request
+            else {
+                let _ = handles::with(handle, move |object| {
+                    handles::provider(object).map(|provider| provider.requests = Some(requests))
+                });
+                return Err(closed());
+            };
+            let id = handles::with(handle, move |object| {
+                let provider = handles::provider(object)?;
+                provider.requests = Some(requests);
+                provider.last_id += 1;
+                provider.outstanding.insert(provider.last_id, reply);
+                Some(provider.last_id)
+            })
+            .map_err(|_| closed())?;
+            Ok(Done::ProviderRequest { id, method, params })
         })
     }
 
-    pub(crate) fn respond(&self, id: u64, result: Result<Value, Error>) -> Result<(), AbiError> {
-        let reply = lock(&self.outstanding)
+    pub(crate) fn respond(
+        &mut self,
+        id: u64,
+        result: Result<Value, Error>,
+    ) -> Result<(), AbiError> {
+        let reply = self
+            .outstanding
             .remove(&id)
             .ok_or_else(|| AbiError::unsupported("no outstanding provider request has this id"))?;
         let _ = reply.send(result);
         Ok(())
     }
 
-    pub(crate) fn free(&self) {
-        let (receiver, waiting) = {
-            let mut requests = lock(&self.requests);
-            (
-                requests.receiver.take(),
-                std::mem::take(&mut requests.waiting),
-            )
-        };
-        drop(receiver);
-        lock(&self.outstanding).clear();
-        for waker in waiting {
-            waker.wake();
-        }
+    pub(crate) fn free(&mut self) {
+        self.freed = None;
+        self.requests = None;
+        self.outstanding.clear();
     }
 }

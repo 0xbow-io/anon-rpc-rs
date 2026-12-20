@@ -14,7 +14,7 @@ use crate::{
     error::{AbiError, Failure, status},
     handles::{self, Object},
     json,
-    operation::{Done, Operation, RequestBody},
+    operation::{self, Done, Operation},
     provider::Provider,
 };
 
@@ -133,7 +133,7 @@ unsafe fn input<'a>(data: *const u8, len: usize) -> Result<&'a [u8], Failure> {
 /// # Safety
 ///
 /// `out_operation` is valid for writes.
-unsafe fn start(operation: Arc<Operation>, out_operation: *mut u64) {
+unsafe fn start(operation: Operation, out_operation: *mut u64) {
     let handle = handles::insert(Object::Operation(operation));
     // SAFETY: the caller's contract.
     unsafe { put(out_operation, handle) };
@@ -149,7 +149,7 @@ fn require<T>(out: *mut T) -> Result<(), Failure> {
 fn replacing_init(
     init: &[u8],
     bundle: &[u8],
-) -> Result<(ReplacingOptions, Starter, Option<Arc<Provider>>), Failure> {
+) -> Result<(ReplacingOptions, Starter, Option<Provider>), Failure> {
     let init = json::replacing_init(init)?;
     let options = init.options().map_err(AbiError::from)?;
     let (start, provider) = starter(init.start, bundle)?;
@@ -159,7 +159,7 @@ fn replacing_init(
 fn pool_init(
     init: &[u8],
     bundle: &[u8],
-) -> Result<(WorkerPoolOptions, Starter, Option<Arc<Provider>>), Failure> {
+) -> Result<(WorkerPoolOptions, Starter, Option<Provider>), Failure> {
     let init = json::pool_init(init)?;
     let options = init.options().map_err(AbiError::from)?;
     options.check().map_err(AbiError::from)?;
@@ -167,7 +167,7 @@ fn pool_init(
     Ok((options, start, provider))
 }
 
-fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Provider>>), Failure> {
+fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Provider>), Failure> {
     #[cfg(target_os = "ios")]
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;

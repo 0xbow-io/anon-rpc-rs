@@ -1,11 +1,10 @@
-use super::{load, load_deadline, locked, median, provider_cap, taken};
+use super::{load, load_deadline, median, provider_cap};
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::plan::sign_test;
 use crate::verdict::{Outcome, Verdict};
 use serde_json::json;
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Instant;
 
 pub struct Plan {
@@ -72,49 +71,49 @@ type Arm = Option<Option<f64>>;
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     let began = Instant::now();
-    let times: Mutex<HashMap<PairKey, [Arm; 2]>> = Mutex::new(HashMap::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
-    for pair in 0..plan.pairs {
-        for provider in &plan.providers {
-            for &engine in &plan.engines {
-                let arms = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
-                for arm in arms {
-                    let times = &times;
-                    tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
-                        let origin = if arm == 0 { &plan.base } else { &plan.tip };
-                        let spec = load::Spec {
-                            engine,
-                            binary: None,
-                            origin,
-                            config: &env.config,
-                            provider,
-                            deadline: load_deadline(provider),
-                            capture: false,
-                            throttle: None,
-                        };
-                        let started = Instant::now();
-                        let result = load::run(&spec);
-                        let line = load::line(
-                            &result,
-                            json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name() }),
-                            env.busy.since(started),
-                        );
-                        env.record("compare", &line);
-                        if let Ok(load) = result
-                            && let Some(slot) = locked(times)
-                                .entry((provider.clone(), engine.name(), pair))
-                                .or_default()
-                                .get_mut(arm)
-                        {
-                            *slot = Some(load.full_s);
-                        }
-                    }) });
+    let loaded: Vec<(PairKey, usize, Option<f64>)> = gathered(|loaded| {
+        let mut tasks: Vec<Keyed<'_>> = Vec::new();
+        for pair in 0..plan.pairs {
+            for provider in &plan.providers {
+                for &engine in &plan.engines {
+                    let arms = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
+                    for arm in arms {
+                        tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
+                            let origin = if arm == 0 { &plan.base } else { &plan.tip };
+                            let spec = load::Spec {
+                                engine,
+                                binary: None,
+                                origin,
+                                config: &env.config,
+                                provider,
+                                deadline: load_deadline(provider),
+                                capture: false,
+                                throttle: None,
+                            };
+                            let started = Instant::now();
+                            let result = load::run(&spec);
+                            let line = load::line(
+                                &result,
+                                json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name() }),
+                                env.busy.since(started),
+                            );
+                            env.record("compare", &line);
+                            if let Ok(load) = result {
+                                let _ = loaded.send(((provider.clone(), engine.name(), pair), arm, load.full_s));
+                            }
+                        }) });
+                    }
                 }
             }
         }
+        env.slots.run(&provider_cap, tasks);
+    });
+    let mut times: HashMap<PairKey, [Arm; 2]> = HashMap::new();
+    for (key, arm, full_s) in loaded {
+        if let Some(slot) = times.entry(key).or_default().get_mut(arm) {
+            *slot = Some(full_s);
+        }
     }
-    env.slots.run(&provider_cap, tasks);
-    let times = taken(times);
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {

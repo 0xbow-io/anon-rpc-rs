@@ -80,6 +80,12 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+      # x509-verify-rustls belongs to the x509 fuzz workspace, which holds
+      # its rustls dependency, so the root workspace's runs miss it.
+      - run: cargo fmt --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --check
+
+      - run: cargo clippy --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --all-targets --locked -- -D warnings
+
       # The static checks on the Rust code: comments, loop bounds,
       # recursion, debug assertions, lint suppressions and copies of code
       # with one home. xtask/README.md describes each and the allowlist.

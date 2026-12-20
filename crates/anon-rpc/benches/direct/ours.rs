@@ -1,5 +1,11 @@
+use std::future::{Future, poll_fn};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
+
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 
 use anon_rpc::vectors::{Events, NoEvents, Tor, TorError};
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, Request, TlsRoots};
@@ -66,7 +72,10 @@ pub(crate) fn run(scenario: Scenario, port: u16, root: &[u8], timed: bool) -> St
         name: "anon-rpc-bench".to_owned(),
         storage_dir: None,
     };
-    let net: Arc<dyn Net> = Arc::new(poll_loop::Runtime::start(config).expect("the loop"));
+    let runtime = poll_loop::Runtime::start(config).expect("the loop");
+    let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))
+        .then(|| runtime.driver().expect("a driver on this thread"));
+    let net: Arc<dyn Net> = Arc::new(runtime);
     let tor = Arc::new(Loopback {
         net: Arc::clone(&net),
     });
@@ -80,8 +89,38 @@ pub(crate) fn run(scenario: Scenario, port: u16, root: &[u8], timed: bool) -> St
         .enable_all()
         .build()
         .expect("a current-thread runtime");
-    runtime.block_on(async move {
+    runtime.block_on(turning(driver, async move {
         client.worker.ready().await.expect("the worker is ready");
         scenario::run(client, scenario, timed).await
+    }))
+}
+
+const TURNS_MAX: u32 = 64;
+
+#[expect(
+    deprecated,
+    reason = "the AsyncFd owns the driver, so the queue it registers stays open until the registration ends"
+)]
+fn register(driver: poll_loop::Driver) -> AsyncFd<poll_loop::Driver> {
+    AsyncFd::with_interest(driver, Interest::READABLE).expect("the driver's queue registers")
+}
+
+async fn turning<F: Future>(driver: Option<poll_loop::Driver>, work: F) -> F::Output {
+    let Some(driver) = driver else {
+        return work.await;
+    };
+    let mut queue = register(driver);
+    let mut work = pin!(work);
+    poll_fn(|context| {
+        for _ in 0..TURNS_MAX {
+            let Poll::Ready(ready) = queue.poll_read_ready_mut(context) else {
+                break;
+            };
+            let mut guard = ready.expect("the queue's readiness");
+            guard.get_inner_mut().turn();
+            guard.clear_ready();
+        }
+        work.as_mut().poll(context)
     })
+    .await
 }
