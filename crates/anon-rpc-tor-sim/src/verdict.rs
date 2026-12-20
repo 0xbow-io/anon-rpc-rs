@@ -434,6 +434,12 @@ fn check_held_text(outcome: &Outcome) -> Result<(), String> {
             "the client still holds {held_len} bytes of consensus text after storing it"
         ));
     }
+    let warm_len = outcome.observed.warm_held_consensus_len;
+    if outcome.observed.warm_bootstrapped > 0 && warm_len > 0 {
+        return Err(format!(
+            "the client still holds {warm_len} bytes of consensus text it loaded from storage"
+        ));
+    }
     Ok(())
 }
 

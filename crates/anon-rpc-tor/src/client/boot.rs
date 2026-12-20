@@ -462,21 +462,20 @@ impl<T: Transport> Client<T> {
         self.fail_pending(kind);
     }
 
-    pub(crate) fn boot_loaded(&mut self, key: Key, bytes: &[u8]) {
-        let text = core::str::from_utf8(bytes).ok();
+    pub(crate) fn boot_loaded(&mut self, key: Key, bytes: Vec<u8>) {
         let result = match key {
-            Key::Guards => self.decode_guards(bytes),
-            Key::Cbt => self.decode_cbt(bytes),
+            Key::Guards => self.decode_guards(&bytes),
+            Key::Cbt => self.decode_cbt(&bytes),
             Key::Consensus => {
-                self.boot.pending_consensus = text.map(String::from);
+                self.boot.pending_consensus = String::from_utf8(bytes).ok();
                 Ok(())
             }
             Key::AuthCerts => {
-                self.boot.certs_text = text.map(String::from).unwrap_or_default();
+                self.boot.certs_text = String::from_utf8(bytes).unwrap_or_default();
                 Ok(())
             }
             Key::Microdescs => {
-                self.boot.mds_text = text.map(String::from).unwrap_or_default();
+                self.boot.mds_text = String::from_utf8(bytes).unwrap_or_default();
                 Ok(())
             }
         };
@@ -496,7 +495,11 @@ impl<T: Transport> Client<T> {
         if let Some(text) = self.boot.pending_consensus.take()
             && let Verdict::Accepted(net) = self.judge_consensus(&text)
         {
-            self.boot.consensus_text = text;
+            if sim_canary!("client-keeps-loaded-consensus-text") {
+                self.boot.consensus_text = text;
+            } else {
+                drop(text);
+            }
             return self.install(net);
         }
         self.fetch_doc(Doc::Consensus);

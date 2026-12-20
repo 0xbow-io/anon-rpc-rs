@@ -144,6 +144,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client keeps the consensus text in memory after storing it.",
     },
     Canary {
+        name: "client-keeps-loaded-consensus-text",
+        sentence: "The client keeps the consensus text it loaded from storage after installing it.",
+    },
+    Canary {
         name: "client-unreached-guard-spends-attempt",
         sentence: "The client counts a directory guard it couldn't reach against the directory attempt budget.",
     },

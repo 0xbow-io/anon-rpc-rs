@@ -114,7 +114,7 @@ impl<T: Transport> Driver<T> {
                 self.span("storage", "load", started_ms, detail);
                 return self.feed(Input::Loaded {
                     key,
-                    result: Ok(&bytes),
+                    result: Ok(bytes),
                 });
             }
             Ok(None) => StorageError::Missing,

@@ -315,15 +315,10 @@ impl Tor {
 
     fn answer_one(&mut self, reply: Reply, out: &mut Vec<Action>) {
         match reply {
-            Reply::Loaded(key, result) => {
-                let result = result.as_deref().map_err(|error| *error);
-                self.feed(Input::Loaded { key, result }, out);
-            }
+            Reply::Loaded(key, result) => self.feed(Input::Loaded { key, result }, out),
             Reply::Document(key) => {
-                let directory = self.directory.take();
-                let result = document(directory.as_ref(), key);
+                let result = document(self.directory.as_ref(), key).map(<[u8]>::to_vec);
                 self.feed(Input::Loaded { key, result }, out);
-                self.directory = directory;
             }
             Reply::Stored(key) => self.feed(
                 Input::Stored {

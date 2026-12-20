@@ -67,7 +67,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    pub(crate) fn on_loaded(&mut self, key: Key, result: Result<&[u8], StorageError>) {
+    pub(crate) fn on_loaded(&mut self, key: Key, result: Result<Vec<u8>, StorageError>) {
         if !self.store.loading.remove(&key) {
             return;
         }
@@ -75,7 +75,7 @@ impl<T: Transport> Client<T> {
         match result {
             Ok(bytes) => {
                 if small(key) {
-                    self.store.settled.insert(key, bytes.to_vec());
+                    self.store.settled.insert(key, bytes.clone());
                 }
                 self.boot_loaded(key, bytes);
             }

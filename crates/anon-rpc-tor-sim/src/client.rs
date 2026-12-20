@@ -135,6 +135,7 @@ pub struct Observed {
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
+    pub warm_held_consensus_len: usize,
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
@@ -844,7 +845,6 @@ impl Driver {
                 Pending::Connected(conn, false) => self.feed(Input::ConnectFailed { conn }),
                 Pending::Loaded(key) => {
                     let result = self.fs.load(key).map(<[u8]>::to_vec);
-                    let result = result.as_deref().map_err(|error| *error);
                     self.feed(Input::Loaded { key, result });
                 }
                 Pending::Stored(key, result) => self.feed(Input::Stored { key, result }),
@@ -1246,6 +1246,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
+        observed.warm_held_consensus_len = warm.observed.held_consensus_len;
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());

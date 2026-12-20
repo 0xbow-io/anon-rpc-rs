@@ -109,7 +109,7 @@ pub struct Target {
     pub port: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input<'a> {
     Tick {
         now: Now,
@@ -129,7 +129,7 @@ pub enum Input<'a> {
     },
     Loaded {
         key: Key,
-        result: Result<&'a [u8], StorageError>,
+        result: Result<Vec<u8>, StorageError>,
     },
     Stored {
         key: Key,
