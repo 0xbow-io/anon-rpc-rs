@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::panic::RefUnwindSafe;
 use std::ptr;
@@ -8,13 +9,11 @@ use loom::cell::UnsafeCell;
 #[cfg(loom)]
 pub(crate) use loom::sync::Arc;
 #[cfg(loom)]
-use loom::sync::atomic::{
-    AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering, fence,
-};
+use loom::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 #[cfg(not(loom))]
 pub(crate) use std::sync::Arc;
 #[cfg(not(loom))]
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering, fence};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 
 #[cfg(kani)]
 mod proofs;
@@ -24,7 +23,14 @@ const TRIES_MAX: u32 = 64;
 #[cfg(any(kani, loom))]
 const TRIES_MAX: u32 = 2;
 
-const RING_CAPACITY_MAX: u32 = 1 << 30;
+const QUEUE_CAPACITY_MAX: u32 = 1 << 30;
+const BLOCK_SLOTS_MAX: u32 = u32::BITS;
+const SPARES_MAX: usize = 2;
+const DRAINS_OPEN: u32 = 1 << 31;
+const DRAIN_PASSES_MAX: u32 = 1 << 16;
+
+const _: () = assert!(BLOCK_SLOTS_MAX.is_power_of_two());
+const _: () = assert!(QUEUE_CAPACITY_MAX < DRAINS_OPEN);
 
 #[cfg(not(loom))]
 struct UnsafeCell<T>(std::cell::UnsafeCell<T>);
@@ -421,161 +427,342 @@ impl<T> Drop for OneshotRx<T> {
     }
 }
 
-struct Slot<T> {
-    stamp: AtomicUsize,
-    value: UnsafeCell<MaybeUninit<T>>,
+type Cell<T> = UnsafeCell<MaybeUninit<T>>;
+
+struct Entry<T> {
+    block: AtomicPtr<Cell<T>>,
+    ready: AtomicU32,
 }
 
-pub(crate) struct Ring<T> {
-    head: AtomicUsize,
-    tail: AtomicUsize,
-    lap: usize,
-    slots: Box<[Slot<T>]>,
-}
-
-// SAFETY: a slot's value cell is written by the one push that moved `tail` past the slot while
-// its stamp matched, and read by the one pop that moved `head` past it after the stamp showed the
-// write; the stamps order the two. So `&Ring` moves each `T` between threads but never shares
-// one, which needs `T: Send` alone.
-unsafe impl<T: Send> Sync for Ring<T> {}
-
-impl<T> RefUnwindSafe for Ring<T> {}
-
-impl<T> Drop for Ring<T> {
-    fn drop(&mut self) {
-        self.drain();
+impl<T> Entry<T> {
+    fn new() -> Self {
+        Self {
+            block: AtomicPtr::new(ptr::null_mut()),
+            ready: AtomicU32::new(0),
+        }
     }
 }
 
-impl<T> Ring<T> {
-    pub(crate) fn new(capacity: u32) -> Self {
+pub(crate) struct Queue<T> {
+    tail: AtomicUsize,
+    head: AtomicUsize,
+    spares: [AtomicPtr<Cell<T>>; SPARES_MAX],
+    drains: AtomicU32,
+    capacity: u32,
+    block_shift: u32,
+    last: u32,
+    entries: Box<[Entry<T>]>,
+    values: PhantomData<T>,
+}
+
+pub(crate) struct Taker {
+    queue: usize,
+    head: usize,
+}
+
+// SAFETY: a cell is written by the one push that claimed its position and read by the one taker or
+// drainer at that position after the ready bit showed the write; the ready bits order the two, and
+// `head` keeps a block installed until its last cell was read. So `&Queue` moves each `T` between
+// threads but never shares one, which needs `T: Send` alone.
+unsafe impl<T: Send> Sync for Queue<T> {}
+
+impl<T> RefUnwindSafe for Queue<T> {}
+
+impl<T> Drop for Queue<T> {
+    fn drop(&mut self) {
+        self.drain_ready();
+        let head = self.head.load(Ordering::Acquire);
+        assert_eq!(
+            head,
+            self.tail.load(Ordering::Acquire),
+            "a queue with no handle left holds only filled slots"
+        );
+        for entry in &self.entries {
+            let block = entry.block.load(Ordering::Acquire);
+            if !block.is_null() {
+                self.free(block);
+            }
+        }
+        for spare in &self.spares {
+            let block = spare.load(Ordering::Acquire);
+            if !block.is_null() {
+                self.free(block);
+            }
+        }
+    }
+}
+
+impl<T> Queue<T> {
+    pub(crate) fn new(capacity: u32) -> (Self, Taker) {
         assert!(capacity > 0, "a queue holds at least one value");
         assert!(
-            capacity <= RING_CAPACITY_MAX,
-            "a queue holds at most RING_CAPACITY_MAX values"
+            capacity <= QUEUE_CAPACITY_MAX,
+            "a queue holds at most QUEUE_CAPACITY_MAX values"
         );
-        let slots: Box<[Slot<T>]> = (0..capacity as usize)
-            .map(|index| Slot {
-                stamp: AtomicUsize::new(index),
-                value: UnsafeCell::new(MaybeUninit::uninit()),
-            })
-            .collect();
-        let lap = (slots.len() + 1).next_power_of_two();
-        Self {
-            head: AtomicUsize::new(0),
+        let block_slots = capacity.next_power_of_two().min(BLOCK_SLOTS_MAX);
+        let blocks = capacity.div_ceil(block_slots) + 1;
+        assert!(
+            capacity <= block_slots * (blocks - 1),
+            "a claim stays a lap of the entries short of the block the taker reads"
+        );
+        let queue = Self {
             tail: AtomicUsize::new(0),
-            lap,
-            slots,
-        }
+            head: AtomicUsize::new(0),
+            spares: std::array::from_fn(|_| AtomicPtr::new(ptr::null_mut())),
+            drains: AtomicU32::new(DRAINS_OPEN),
+            capacity,
+            block_shift: block_slots.trailing_zeros(),
+            last: block_slots - 1,
+            entries: (0..blocks).map(|_| Entry::new()).collect(),
+            values: PhantomData,
+        };
+        let taker = Taker {
+            queue: queue.id(),
+            head: 0,
+        };
+        (queue, taker)
+    }
+
+    fn id(&self) -> usize {
+        self.entries.as_ptr().addr()
+    }
+
+    fn block_slots(&self) -> u32 {
+        self.last + 1
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::indexing_slicing,
+            reason = "the index is a remainder of the entries' length"
+        )
+    )]
+    fn entry(&self, position: usize) -> &Entry<T> {
+        &self.entries[(position >> self.block_shift) % self.entries.len()]
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the mask keeps the offset below BLOCK_SLOTS_MAX"
+    )]
+    fn offset(&self, position: usize) -> u32 {
+        position as u32 & self.last
     }
 
     pub(crate) fn has_room(&self) -> bool {
+        let head = self.head.load(Ordering::Acquire);
         let tail = self.tail.load(Ordering::Acquire);
-        self.head.load(Ordering::Acquire).wrapping_add(self.lap) != tail
+        tail.wrapping_sub(head) < self.capacity as usize
     }
 
-    pub(crate) fn drain(&self) {
-        for _ in 0..self.slots.len() {
-            if self.pop().is_none() {
-                return;
-            }
+    fn claim(&self) -> Option<usize> {
+        let head = self.head.load(Ordering::Acquire);
+        let tail = self.tail.load(Ordering::Acquire);
+        let next = tail.wrapping_add(1);
+        if tail.wrapping_sub(head) < self.capacity as usize
+            && self
+                .tail
+                .compare_exchange(tail, next, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            return Some(tail);
         }
+        self.claim_contended(head)
     }
 
-    fn after(&self, position: usize) -> usize {
-        let index = position & (self.lap - 1);
-        if index + 1 < self.slots.len() {
-            position + 1
-        } else {
-            (position & !(self.lap - 1)).wrapping_add(self.lap)
-        }
-    }
-
-    pub(crate) fn push(&self, value: T) -> Result<(), T> {
-        let mut tail = self.tail.load(Ordering::Relaxed);
-        for _ in 0..TRIES_MAX {
-            let Some(slot) = self.slots.get(tail & (self.lap - 1)) else {
-                return Err(value);
-            };
-            let stamp = slot.stamp.load(Ordering::Acquire);
-            if stamp == tail {
-                let next = self.after(tail);
-                match self
-                    .tail
-                    .compare_exchange(tail, next, Ordering::SeqCst, Ordering::Relaxed)
-                {
-                    Ok(_) => {
-                        Self::fill(slot, tail, value);
-                        return Ok(());
-                    }
-                    Err(now) => {
-                        tail = now;
-                        continue;
-                    }
-                }
-            }
-            if stamp.wrapping_add(self.lap) == tail.wrapping_add(1) {
-                fence(Ordering::SeqCst);
-                if self.head.load(Ordering::Relaxed).wrapping_add(self.lap) == tail {
-                    return Err(value);
-                }
-            }
-            pause();
-            tail = self.tail.load(Ordering::Relaxed);
-        }
-        Err(value)
-    }
-
-    fn fill(slot: &Slot<T>, tail: usize, value: T) {
-        slot.value.with_mut(|cell| {
-            // SAFETY: this push moved `tail` past the slot while its stamp equalled `tail`, so no
-            // other push writes the cell and no pop reads it until the stamp below.
-            unsafe { (*cell).write(value) };
-        });
-        slot.stamp.store(tail.wrapping_add(1), Ordering::Release);
-    }
-
-    pub(crate) fn pop(&self) -> Option<T> {
-        let mut head = self.head.load(Ordering::Relaxed);
-        for _ in 0..TRIES_MAX {
-            let slot = self.slots.get(head & (self.lap - 1))?;
-            let stamp = slot.stamp.load(Ordering::Acquire);
-            if stamp == head.wrapping_add(1) {
-                let next = self.after(head);
-                match self
-                    .head
-                    .compare_exchange(head, next, Ordering::SeqCst, Ordering::Relaxed)
-                {
-                    Ok(_) => return Some(self.empty(slot, head)),
-                    Err(now) => {
-                        head = now;
-                        continue;
-                    }
-                }
-            }
-            if stamp == head {
-                fence(Ordering::SeqCst);
-                if self.tail.load(Ordering::Relaxed) == head {
+    #[cold]
+    fn claim_contended(&self, head: usize) -> Option<usize> {
+        let capacity = self.capacity as usize;
+        let mut head = head;
+        for _ in 1..TRIES_MAX {
+            let tail = self.tail.load(Ordering::Acquire);
+            if tail.wrapping_sub(head) >= capacity {
+                let now = self.head.load(Ordering::Acquire);
+                if now == head {
                     return None;
                 }
+                head = now;
+                continue;
             }
-            pause();
-            head = self.head.load(Ordering::Relaxed);
+            let next = tail.wrapping_add(1);
+            if self
+                .tail
+                .compare_exchange(tail, next, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(tail);
+            }
         }
         None
     }
 
-    fn empty(&self, slot: &Slot<T>, head: usize) -> T {
-        let value = slot.value.with_mut(|cell| {
-            // SAFETY: this pop moved `head` past the slot, so no other pop reaches the cell and
-            // no push writes it until the stamp below.
+    pub(crate) fn push(&self, value: T) -> Result<(), T> {
+        let Some(position) = self.claim() else {
+            return Err(value);
+        };
+        let entry = self.entry(position);
+        let offset = self.offset(position);
+        let block = self.block_of(entry);
+        // SAFETY: `offset` is below `block_slots`, the length of every block.
+        let cell = unsafe { block.add(offset as usize) };
+        // SAFETY: the block stays installed until the taker reads its last cell, and the taker
+        // reads this cell only after the ready bit below.
+        let cell = unsafe { &*cell };
+        cell.with_mut(|cell| {
+            // SAFETY: this push claimed `position`, so no other push writes the cell, and no taker
+            // reads it until the ready bit below.
+            unsafe { (*cell).write(value) };
+        });
+        let bit = 1 << offset;
+        let prior = entry.ready.fetch_or(bit, Ordering::Release);
+        assert!(prior & bit == 0, "a cell fills once a lap");
+        Ok(())
+    }
+
+    fn block_of(&self, entry: &Entry<T>) -> *mut Cell<T> {
+        let installed = entry.block.load(Ordering::Acquire);
+        if installed.is_null() {
+            return self.install(entry);
+        }
+        installed
+    }
+
+    #[cold]
+    fn install(&self, entry: &Entry<T>) -> *mut Cell<T> {
+        let spare = self
+            .spares
+            .iter()
+            .map(|spare| spare.swap(ptr::null_mut(), Ordering::Acquire))
+            .find(|block| !block.is_null());
+        let fresh = spare.unwrap_or_else(|| self.allocate());
+        match entry.block.compare_exchange(
+            ptr::null_mut(),
+            fresh,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => fresh,
+            Err(installed) => {
+                self.keep(fresh);
+                installed
+            }
+        }
+    }
+
+    fn allocate(&self) -> *mut Cell<T> {
+        let block: Box<[Cell<T>]> = (0..self.block_slots())
+            .map(|_| UnsafeCell::new(MaybeUninit::uninit()))
+            .collect();
+        Box::into_raw(block).cast::<Cell<T>>()
+    }
+
+    fn keep(&self, block: *mut Cell<T>) {
+        for spare in &self.spares {
+            let kept = spare.compare_exchange(
+                ptr::null_mut(),
+                block,
+                Ordering::Release,
+                Ordering::Relaxed,
+            );
+            if kept.is_ok() {
+                return;
+            }
+        }
+        self.free(block);
+    }
+
+    fn free(&self, block: *mut Cell<T>) {
+        let cells = ptr::slice_from_raw_parts_mut(block, self.block_slots() as usize);
+        // SAFETY: `block` came from `Box::into_raw` of `block_slots` cells in `allocate`, its
+        // caller holds it alone, and none of its cells holds a value.
+        drop(unsafe { Box::from_raw(cells) });
+    }
+
+    pub(crate) fn pop(&self, taker: &mut Taker) -> Option<T> {
+        assert!(taker.queue == self.id(), "a taker pops its own open queue");
+        let value = self.take_at(taker.head)?;
+        taker.head = taker.head.wrapping_add(1);
+        Some(value)
+    }
+
+    #[inline]
+    fn take_at(&self, head: usize) -> Option<T> {
+        let entry = self.entry(head);
+        let offset = self.offset(head);
+        let block = entry.block.load(Ordering::Acquire);
+        if block.is_null() || entry.ready.load(Ordering::Acquire) & (1 << offset) == 0 {
+            return None;
+        }
+        // SAFETY: `offset` is below `block_slots`, the length of every block.
+        let cell = unsafe { block.add(offset as usize) };
+        // SAFETY: only this taker or drainer retires the block, below, after this read.
+        let cell = unsafe { &*cell };
+        let value = cell.with_mut(|cell| {
+            // SAFETY: the ready bit showed the push's write, the push let go of the cell with it,
+            // and only the one taker or drainer reads the cell at `head`.
             let slot = unsafe { &mut *cell };
-            // SAFETY: the stamp showed a finished push, so the cell holds a value.
+            // SAFETY: the ready bit says the cell holds a value, and `head` moves past it below,
+            // so nothing reads it twice.
             unsafe { slot.assume_init_read() }
         });
-        slot.stamp
-            .store(head.wrapping_add(self.lap), Ordering::Release);
-        value
+        if offset == self.last {
+            self.retire(entry, block);
+        }
+        self.head.store(head.wrapping_add(1), Ordering::Release);
+        Some(value)
+    }
+
+    #[cold]
+    fn retire(&self, entry: &Entry<T>, block: *mut Cell<T>) {
+        let filled = u32::MAX >> (u32::BITS - self.block_slots());
+        let ready = entry.ready.swap(0, Ordering::Relaxed);
+        assert_eq!(ready, filled, "a block retires after every cell was read");
+        entry.block.store(ptr::null_mut(), Ordering::Relaxed);
+        self.keep(block);
+    }
+
+    pub(crate) fn close(&self, taker: &mut Taker) {
+        assert!(
+            taker.queue == self.id(),
+            "a taker closes its own open queue"
+        );
+        taker.queue = 0;
+        let prior = self.drains.fetch_sub(DRAINS_OPEN - 1, Ordering::AcqRel);
+        assert!(prior >= DRAINS_OPEN, "a queue closes once");
+        self.drain_owed(prior - (DRAINS_OPEN - 1));
+    }
+
+    pub(crate) fn drain_closed(&self) {
+        let prior = self.drains.fetch_add(1, Ordering::AcqRel);
+        assert!(prior < u32::MAX, "a queue's drain requests stay below 2^32");
+        if prior == 0 {
+            self.drain_owed(1);
+        }
+    }
+
+    fn drain_owed(&self, owed: u32) {
+        let mut owed = owed;
+        for _ in 0..DRAIN_PASSES_MAX {
+            self.drain_ready();
+            let prior = self.drains.fetch_sub(owed, Ordering::AcqRel);
+            assert!(prior >= owed, "a drainer settles only the requests it saw");
+            if prior == owed {
+                return;
+            }
+            owed = prior - owed;
+        }
+    }
+
+    fn drain_ready(&self) {
+        let mut head = self.head.load(Ordering::Acquire);
+        for _ in 0..self.capacity {
+            let Some(value) = self.take_at(head) else {
+                return;
+            };
+            drop(value);
+            head = head.wrapping_add(1);
+        }
     }
 }
 

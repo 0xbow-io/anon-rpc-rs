@@ -2,7 +2,7 @@ use std::fmt;
 use std::future::poll_fn;
 use std::task::{Context, Poll, Waker};
 
-use crate::raw::{Arc, AtomicWaker, Flags, LazyNode, Ring, Tally, WaitStack};
+use crate::raw::{Arc, AtomicWaker, Flags, LazyNode, Queue, Taker, Tally, WaitStack};
 
 pub const SENDERS_MAX: u32 = 1 << 16;
 const _: () = assert!(SENDERS_MAX > 1);
@@ -25,8 +25,9 @@ impl std::error::Error for Closed {}
 #[must_use]
 pub fn channel<T>(capacity: u32) -> (Sender<T>, Receiver<T>) {
     assert!(capacity > 0, "a queue holds at least one value");
+    let (queue, taker) = Queue::new(capacity);
     let shared = Arc::new(Shared {
-        ring: Ring::new(capacity),
+        queue,
         flags: Flags::new(),
         senders: Tally::new(1),
         receiver: AtomicWaker::new(),
@@ -37,12 +38,12 @@ pub fn channel<T>(capacity: u32) -> (Sender<T>, Receiver<T>) {
             shared: Arc::clone(&shared),
             node: LazyNode::new(),
         },
-        Receiver { shared },
+        Receiver { shared, taker },
     )
 }
 
 struct Shared<T> {
-    ring: Ring<T>,
+    queue: Queue<T>,
     flags: Flags,
     senders: Tally,
     receiver: AtomicWaker,
@@ -102,15 +103,15 @@ impl<T> Sender<T> {
             return Some(Err(Closed));
         }
         let Some(taken) = value.take() else {
-            return self.shared.ring.has_room().then_some(Ok(()));
+            return self.shared.queue.has_room().then_some(Ok(()));
         };
-        if let Err(back) = self.shared.ring.push(taken) {
+        if let Err(back) = self.shared.queue.push(taken) {
             *value = Some(back);
             return None;
         }
         let prior = self.shared.flags.lower(RECEIVER_WAITS);
         if prior & RECEIVER_GONE != 0 {
-            self.shared.ring.drain();
+            self.shared.queue.drain_closed();
             return Some(Err(Closed));
         }
         if prior & RECEIVER_WAITS != 0 {
@@ -138,6 +139,7 @@ impl<T> Drop for Sender<T> {
 
 pub struct Receiver<T> {
     shared: Arc<Shared<T>>,
+    taker: Taker,
 }
 
 impl<T> fmt::Debug for Receiver<T> {
@@ -170,7 +172,7 @@ impl<T> Receiver<T> {
     }
 
     fn arrive(&mut self) -> Option<T> {
-        let value = self.shared.ring.pop()?;
+        let value = self.shared.queue.pop(&mut self.taker)?;
         if self.shared.flags.lower(SENDERS_WAIT) & SENDERS_WAIT != 0 {
             self.shared.waits.wake_all();
         }
@@ -181,7 +183,7 @@ impl<T> Receiver<T> {
 impl<T> Drop for Receiver<T> {
     fn drop(&mut self) {
         self.shared.flags.raise(RECEIVER_GONE);
-        self.shared.ring.drain();
+        self.shared.queue.close(&mut self.taker);
         self.shared.waits.wake_all();
     }
 }
@@ -191,6 +193,7 @@ impl<T> Drop for Receiver<T> {
 mod models {
     use std::task::Poll;
 
+    use loom::sync::Arc;
     use loom::thread;
 
     use super::channel;
@@ -211,6 +214,42 @@ mod models {
             assert_eq!(loom::future::block_on(receiver.recv()), None);
             assert_eq!(sending_one.join().ok(), Some(Ok(())));
             assert_eq!(sending_two.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn two_senders_racing_into_a_fresh_block_both_deliver() {
+        crate::model_two_senders(|| {
+            let (first, mut receiver) = channel::<u32>(2);
+            let second = first.clone();
+            let sending_one = thread::spawn(move || loom::future::block_on(first.send(1)));
+            let sending_two = thread::spawn(move || loom::future::block_on(second.send(2)));
+            let mut arrivals = [
+                loom::future::block_on(receiver.recv()),
+                loom::future::block_on(receiver.recv()),
+            ];
+            arrivals.sort_unstable();
+            assert_eq!(arrivals, [Some(1), Some(2)]);
+            assert_eq!(loom::future::block_on(receiver.recv()), None);
+            assert_eq!(sending_one.join().ok(), Some(Ok(())));
+            assert_eq!(sending_two.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn a_send_racing_the_receivers_drop_lets_go_of_its_value() {
+        crate::model(|| {
+            let value = Arc::new(());
+            let (sender, receiver) = channel::<Arc<()>>(1);
+            let sent = Arc::clone(&value);
+            let sending = thread::spawn(move || {
+                let _outcome = loom::future::block_on(sender.send(sent));
+                sender
+            });
+            drop(receiver);
+            let sender = sending.join();
+            assert!(sender.is_ok());
+            assert_eq!(Arc::strong_count(&value), 1);
         });
     }
 
