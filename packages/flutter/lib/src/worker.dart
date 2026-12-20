@@ -154,6 +154,24 @@ class AnonRpcWorker {
     });
   }
 
+  /// Start a worker that sends every request straight from this device,
+  /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
+  /// does. It is for tests: run your code against local servers without
+  /// bootstrapping Tor. Its requests reach loopback and private networks,
+  /// and it anonymizes nothing.
+  AnonRpcWorker.direct() {
+    requireMatchingLibrary();
+    _start(() async {
+      final out = calloc<Uint64>();
+      try {
+        checked((error) => anon_rpc_worker_direct(out, error));
+        return out.value;
+      } finally {
+        calloc.free(out);
+      }
+    });
+  }
+
   /// A worker that starts a worker as [start] says at its first call, and
   /// starts a new one when that worker has failed or its route stops carrying
   /// calls, as the anon-rpc specification's `ReplacingWorker` does (§5.1).
@@ -420,6 +438,10 @@ class AnonRpcWorkerStart {
     stateDirectory == null,
     cacheDirectory == null,
   );
+
+  /// As [AnonRpcWorker.direct]: for tests only.
+  factory AnonRpcWorkerStart.direct() =>
+      AnonRpcWorkerStart._(({dataRoot, cacheRoot}) => const WorkerStart(direct: true), const [], null, false, false);
 
   /// As [AnonRpcWorker.new]; every worker reads its specifier through
   /// [rpcProvider].
