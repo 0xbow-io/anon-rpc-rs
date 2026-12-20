@@ -316,6 +316,7 @@ pub fn extend2(
     let count = u8::try_from(specifiers.len()).map_err(|_| RelayError::LengthTooLarge)?;
     let len = u16::try_from(onionskin.len()).map_err(|_| RelayError::LengthTooLarge)?;
     let mut data = Vec::new();
+    data.reserve_exact(RELAY_DATA_MAX);
     data.push(count);
     for specifier in specifiers {
         specifier.write(&mut data)?;
