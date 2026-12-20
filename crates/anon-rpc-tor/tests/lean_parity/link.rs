@@ -1,5 +1,5 @@
 //! The link kinds (`lean/AnonRpcTor/Parity/Link.lean` documents them) drive `negotiate`,
-//! `versions_body`, `Certs` and `Netinfo::parse`.
+//! `Certs` and `Netinfo::parse`.
 
 use std::fmt::Write;
 
@@ -82,7 +82,6 @@ fn netinfo(body: &[u8]) -> String {
 pub(super) fn run(kind: &str, fields: &[&str]) -> Option<String> {
     let result = match (kind, fields) {
         ("link-versions", [body]) => versions(&unhex(body)),
-        ("link-versions-body", ["-"]) => hex(&link::versions_body()),
         ("link-certs", [body]) => certs(&unhex(body)),
         ("link-netinfo", [body]) => netinfo(&unhex(body)),
         _ => return None,

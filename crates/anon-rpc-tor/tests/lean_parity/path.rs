@@ -130,10 +130,10 @@ fn cbt(fields: &[&str]) -> String {
     let mut cbt = Cbt::from_times(&times).unwrap();
     let mut params = NetParams::default().cbt;
     params.xm_modes = number(modes);
-    params.min_circs = number(min_circs);
+    params.circs_min = number(min_circs);
     params.timeout_quantile_pct = number(quantile);
     params.abandon_quantile_pct = number(close);
-    params.min_timeout_ms = number(min_ms);
+    params.timeout_ms_min = number(min_ms);
     params.learning_disabled = *disabled == "1";
     cbt.update_params(&params);
     let timeouts = cbt.timeouts(action(action_name));

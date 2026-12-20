@@ -12,10 +12,11 @@ longer than 498 octets (`relay_encode_too_long`), and decoding what it wrote giv
 The relay messages: `Connected::parse`, `parse_sendme`, `parse_extended2` and `parse_resolved` are
 `Spec.parseConnected`, `Spec.parseSendme`, `Spec.parseExtended2` and `Spec.parseResolved` on every
 input, refusals included; `end_reason` is `Spec.endReason`; `sendme_v1` writes
-`Spec.encodeSendmeV1` and reads back (`sendme_round_trip`). `extend2` writes `Spec.encodeExtend2`
-for an onionskin of at most 65535 octets (`extend2_encode`); past that it writes `HLEN` as 65535
-(`extend2_spec`), and it fails its assertion on more than eight link specifiers
-(`extend2_too_many`).
+`Spec.encodeSendmeV1` and reads back (`sendme_round_trip`). `LinkSpecifier::write` appends the
+specifier's `Spec.LinkSpec.encode`, unrecognized types included, and refuses one too long for
+`LSLEN` (`link_write_spec`). `extend2` writes `Spec.extend2Body` and fails with `LengthTooLarge`
+where that is `none`: more than 255 link specifiers, one too long for `LSLEN`, or an onionskin
+too long for `HLEN` (`extend2_spec`).
 -/
 import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Spec.Relay
@@ -676,9 +677,7 @@ def linkSpecView : relay.LinkSpecifier → LinkSpec
   | .Ipv6 a p => .ipv6 (nats a.val) p.val
   | .RsaId i => .rsaId (nats i.val)
   | .Ed25519Id i => .ed25519Id (nats i.val)
-
-theorem linkSpecView_valid (s : relay.LinkSpecifier) : (linkSpecView s).Valid := by
-  cases s <;> simp [linkSpecView, LinkSpec.Valid, nats] <;> scalar_tac
+  | .Unrecognized k b => .unrecognized k.val (nats b.val)
 
 theorem set_after_kind {α : Type _} (l body : List α) (k z y : α) :
     (l ++ k :: z :: body).set_opt (l.length + 1) (some y) = l ++ k :: y :: body := by
@@ -691,151 +690,332 @@ theorem u16_be_map (p : Std.U16) :
   have := u16_to_be p
   simpa [nats, core.num.U16.to_be_bytes] using this
 
-theorem link_kind_eq (spec : relay.LinkSpecifier) :
-    relay.LinkSpecifier.kind spec = ok ⟨BitVec.ofNat 8 (linkSpecView spec).type⟩ := by
-  cases spec <;> rfl
+/-- `u8::try_from` and `u16::try_from` of a `usize`: `Ok` of the value when it fits. -/
+theorem u8_try_from_eq (x : Std.Usize) :
+    U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from x =
+      ok (if x.val ≤ 255 then .Ok (UScalar.cast .U8 x) else .Err ()) := by
+  simp [U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from, core.num.tryFromUScalar,
+    U8.max_eq]
+  split <;> rfl
 
-/-- `LinkSpecifier::write` appends the specifier's `Spec.LinkSpec.encode`. -/
+theorem u16_try_from_eq (x : Std.Usize) :
+    U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from x =
+      ok (if x.val ≤ 65535 then .Ok (UScalar.cast .U16 x) else .Err ()) := by
+  simp [U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from, core.num.tryFromUScalar,
+    U16.max_eq]
+  split <;> rfl
+
+/-- The octets `LinkSpecifier::write` appends after the type and length octets. -/
+def writeBody (spec : relay.LinkSpecifier) (out1 : alloc.vec.Vec Std.U8) :
+    Result (alloc.vec.Vec Std.U8) :=
+  match spec with
+  | relay.LinkSpecifier.Ipv4 address port => do
+    let s1 ← lift (Array.to_slice address)
+    let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+    let a ← lift (core.num.U16.to_be_bytes port)
+    let s2 ← lift (Array.to_slice a)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out3 s2
+  | relay.LinkSpecifier.Ipv6 address port => do
+    let s1 ← lift (Array.to_slice address)
+    let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+    let a ← lift (core.num.U16.to_be_bytes port)
+    let s2 ← lift (Array.to_slice a)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out3 s2
+  | relay.LinkSpecifier.RsaId id => do
+    let s1 ← lift (Array.to_slice id)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  | relay.LinkSpecifier.Ed25519Id id => do
+    let s1 ← lift (Array.to_slice id)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  | relay.LinkSpecifier.Unrecognized _ body =>
+    let s1 := alloc.vec.Vec.deref body
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+
+theorem writeBody_spec (spec : relay.LinkSpecifier) (out1 : alloc.vec.Vec Std.U8)
+    (h : out1.length + (linkSpecView spec).body.length ≤ Usize.max) :
+    writeBody spec out1 ⦃ o => nats o.val = nats out1.val ++ (linkSpecView spec).body ⦄ := by
+  cases spec <;>
+    simp only [writeBody, lift, bind_ok, linkSpecView, LinkSpec.body, List.length_append,
+      List.length_map, length_beBytes, Array.length_eq] at h ⊢ <;> step* <;>
+    simp_all [nats, Array.to_slice, alloc.vec.Vec.deref, Slice.length, alloc.vec.Vec.length]
+      <;> first | omega | simpa [nats] using u16_to_be _
+
+theorem relay_nats_inj {l m : List Std.U8} : nats l = nats m ↔ l = m :=
+  (List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff
+
+theorem link_kind_spec (spec : relay.LinkSpecifier) :
+    relay.LinkSpecifier.kind spec ⦃ k => k.val = (linkSpecView spec).type ⦄ := by
+  cases spec <;> simp [relay.LinkSpecifier.kind, linkSpecView, LinkSpec.type]
+
+/-- `LinkSpecifier::write` appends the specifier's `Spec.LinkSpec.encode`, and refuses one of
+more than 255 octets, whose length doesn't fit `LSLEN`. -/
 theorem link_write_spec (spec : relay.LinkSpecifier) (out : alloc.vec.Vec Std.U8)
-    (h : out.length + 34 ≤ Usize.max) :
-    relay.LinkSpecifier.write spec out ⦃ o =>
-      nats o.val = nats out.val ++ (linkSpecView spec).encode ∧
-      o.length ≤ out.length + 34 ⦄ := by
-  unfold relay.LinkSpecifier.write
-  cases spec <;> simp [relay.LinkSpecifier.kind] <;> step* <;>
-  first
-  | (simp_all [alloc.vec.Vec.length, Slice.length, Array.to_slice, alloc.vec.Vec.val]; omega)
-  | (simp only [lift, alloc.vec.Vec.deref_mut, bind_ok]
-     step*
-     simp [core.slice.Slice.get_mut]
-     have hi : i4.val < out2.slice.val.length := by
-       simp_all [Array.to_slice, Slice.length, alloc.vec.Vec.length, alloc.vec.Vec.val]
-     rw [List.getElem?_eq_getElem hi]
-     simp only [Slice.set_opt]
-     simp_all [Array.to_slice, alloc.vec.Vec.length, Slice.length, alloc.vec.Vec.val]
-     rw [set_after_kind]
-     simp [nats, linkSpecView, LinkSpec.encode, LinkSpec.type, LinkSpec.body, length_beBytes]
-     first | omega | exact ⟨by omega, u16_be_map _⟩)
+    (h : out.length + 2 + (linkSpecView spec).body.length ≤ Usize.max) :
+    relay.LinkSpecifier.write spec out ⦃ r =>
+      if (linkSpecView spec).body.length < 256 then
+        r.1 = .Ok () ∧ nats r.2.val = nats out.val ++ (linkSpecView spec).encode
+      else r.1 = .Err .LengthTooLarge ⦄ := by
+  have hw : relay.LinkSpecifier.write spec out = (do
+      let i ← relay.LinkSpecifier.kind spec
+      let s ← lift (Array.to_slice (Array.make 2#usize [i, 0#u8]))
+      let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+      let out2 ← writeBody spec out1
+      let i1 := alloc.vec.Vec.len out2
+      let i2 ← i1 - alloc.vec.Vec.len out
+      let i3 ← i2 - 2#usize
+      let r ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i3
+      let r1 ← core.result.Result.map_err
+        relay.LinkSpecifier.write.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError
+        r ()
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out2)
+        let i4 ← alloc.vec.Vec.len out + 1#usize
+        let (o, get_mut_back) ←
+          core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U8) s1 i4
+        match o with
+        | none => ok (core.result.Result.Ok (), deref_mut_back (get_mut_back none))
+        | some _ => ok (core.result.Result.Ok (), deref_mut_back (get_mut_back (some val)))
+      | core.ops.control_flow.ControlFlow.Break residual => do
+        let r2 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame relay.RelayError) residual
+        ok (r2, out2)) := rfl
+  rw [hw]
+  apply WP.spec_bind (link_kind_spec spec)
+  intro k hk
+  simp only [lift, bind_ok]
+  step*
+  apply WP.spec_bind (writeBody_spec spec out1 (by
+    simp_all [Array.to_slice, alloc.vec.Vec.length]))
+  intro out2 h2
+  have ho1 : out1.val = out.val ++ [k, 0#u8] := by simp_all [Array.to_slice]
+  have hl1 : out1.val.length = out.val.length + 2 := by simp [ho1]
+  have hl2 : out2.val.length = out.val.length + 2 + (linkSpecView spec).body.length := by
+    have := congrArg List.length h2; simp [nats] at this; omega
+  step*
+  have hi3 : i3.val = (linkSpecView spec).body.length := by
+    simp_all [alloc.vec.Vec.len, alloc.vec.Vec.length]; omega
+  rw [u8_try_from_eq]
+  by_cases hb : (linkSpecView spec).body.length < 256
+  · have hb' : i3.val ≤ 255 := by omega
+    simp only [hb', ↓reduceIte, bind_ok, core.result.Result.map_err,
+      core.result.Result.Insts.CoreOpsTry.branch, alloc.vec.Vec.deref_mut]
+    step*
+    have hpre : out2.val = out.val ++ k :: 0#u8 :: out2.val.drop (out.val.length + 2) := by
+      have ht : nats (out2.val.take out1.val.length) = nats out1.val := by
+        have := congrArg (List.take out1.val.length) h2
+        rw [List.take_left' (by simp [nats])] at this
+        simpa [nats, List.map_take] using this
+      rw [relay_nats_inj] at ht
+      conv => lhs; rw [← List.take_append_drop out1.val.length out2.val]
+      rw [ht, hl1, ho1]; simp
+    have hb2 : nats (out2.val.drop (out.val.length + 2)) = (linkSpecView spec).body := by
+      have := congrArg (List.drop (out.val.length + 2)) h2
+      simpa [nats, hl1, List.map_drop] using this
+    have hi4 : i4.val = out.val.length + 1 := by
+      rw [i4_post]; simp [alloc.vec.Vec.len]
+    simp only [core.slice.Slice.get_mut, core.slice.index.Usize.get_mut, bind_ok]
+    have hget : out2.slice[i4]? = some 0#u8 := by
+      rw [Slice.getElem?_Usize_eq]
+      show out2.val[i4.val]? = _
+      rw [hpre, hi4]; simp
+    simp [hget]
+    refine ⟨hb, ?_⟩
+    simp only [alloc.vec.Vec.val, Slice.set_opt_val_eq]
+    change nats (out2.val.set_opt i4.val (some (UScalar.cast .U8 i3))) = _
+    rw [hpre, hi4, set_after_kind]
+    have hc : (UScalar.cast UScalarTy.U8 i3).val = i3.val := by
+      rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by simp [UScalarTy.numBits]; omega)
+    simp [nats, LinkSpec.encode, hk, hc, hi3, ← hb2, alloc.vec.Vec.val]
+  · have hb' : ¬ i3.val ≤ 255 := by omega
+    simp [hb', hb, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch,
+      relay.LinkSpecifier.write.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
 
 /-- The octets of the link specifiers from the `k`-th on. -/
 def specsOctets (specs : List relay.LinkSpecifier) (k : Nat) : List Nat :=
   ((specs.drop k).map linkSpecView).flatMap LinkSpec.encode
 
-/-- `extend2`'s loop appends every link specifier's encoding in order. -/
-theorem extend2_loop_spec (specs : Slice relay.LinkSpecifier) (data : alloc.vec.Vec Std.U8)
-    (hd : data.length + 34 * specs.length ≤ Usize.max) :
-    relay.extend2_loop ⟨specs, 0⟩ data ⦃ d =>
-      nats d.val = nats data.val ++ specsOctets specs.val 0 ∧
-      d.length ≤ data.length + 34 * specs.length ⦄ := by
+/-- Every link specifier fits `LSLEN`. -/
+def allShort (specs : List relay.LinkSpecifier) : Bool :=
+  specs.all (fun s => decide ((linkSpecView s).body.length < 256))
+
+theorem specsOctets_cons (specs : List relay.LinkSpecifier) (i : Nat) (h : i < specs.length) :
+    specsOctets specs i = (linkSpecView specs[i]).encode ++ specsOctets specs (i + 1) := by
+  unfold specsOctets
+  rw [List.drop_eq_getElem_cons h]
+  simp only [List.map_cons, List.flatMap_cons]
+
+theorem allShort_take_succ (specs : List relay.LinkSpecifier) (i : Nat) (h : i < specs.length) :
+    allShort (specs.take (i + 1)) =
+      (allShort (specs.take i) && decide ((linkSpecView specs[i]).body.length < 256)) := by
+  unfold allShort
+  rw [List.take_add_one, List.getElem?_eq_getElem h, List.all_append]
+  simp only [Option.toList_some, List.all_cons, List.all_nil, Bool.and_true]
+
+/-- `extend2`'s loop appends every link specifier's encoding in order, then `HTYPE`, `HLEN` and
+`HDATA`; it stops with `LengthTooLarge` at the first link specifier too long for `LSLEN`. -/
+theorem extend2_loop_spec (specs : Slice relay.LinkSpecifier) (handshake_type len : Std.U16)
+    (onionskin : Slice Std.U8) (data : alloc.vec.Vec Std.U8)
+    (hd : data.length + (specsOctets specs.val 0).length + 4 + onionskin.length ≤ Usize.max) :
+    relay.extend2_loop ⟨specs, 0⟩ handshake_type onionskin len data ⦃ r =>
+      if allShort specs.val then
+        ∃ d, r = .Ok d ∧ nats d.val = nats data.val ++ specsOctets specs.val 0 ++
+          beBytes 2 handshake_type.val ++ beBytes 2 len.val ++ nats onionskin.val
+      else r = .Err .LengthTooLarge ⦄ := by
   unfold relay.extend2_loop
   apply loop.spec_decr_nat (fun p => specs.length - p.1.i)
-    (fun p => p.1.slice = specs ∧ p.1.i ≤ specs.length ∧
+    (fun p => p.1.slice = specs ∧ p.1.i ≤ specs.length ∧ allShort (specs.val.take p.1.i) ∧
       nats p.2.val ++ specsOctets specs.val p.1.i = nats data.val ++ specsOctets specs.val 0 ∧
-      p.2.length + 34 * (specs.length - p.1.i) ≤ data.length + 34 * specs.length)
-  · rintro ⟨it, d⟩ ⟨hs, hi, hn, hl⟩
-    dsimp only at hs hi hn hl ⊢
+      p.2.length + (specsOctets specs.val p.1.i).length =
+        data.length + (specsOctets specs.val 0).length)
+  · rintro ⟨it, d⟩ ⟨hs, hi, ha, hn, hl⟩
+    dsimp only at hs hi ha hn hl ⊢
     subst hs
     unfold relay.extend2_loop.body core.slice.iter.IteratorSliceIter.next
     by_cases hlt : it.i < it.slice.length
-    · simp only [Slice.len_val, hlt, ↓reduceDIte, bind_ok]
+    · have hlt' : it.i < it.slice.val.length := by simpa [Slice.length] using hlt
+      have hc := specsOctets_cons it.slice.val it.i hlt'
+      have he : (linkSpecView it.slice.val[it.i]).encode.length =
+          2 + (linkSpecView it.slice.val[it.i]).body.length := by
+        simp [LinkSpec.encode]; omega
+      simp only [Slice.len_val, hlt, ↓reduceDIte, bind_ok]
       apply WP.spec_bind (link_write_spec _ d (by
-        have : 34 ≤ 34 * (it.slice.length - it.i) := by
-          have : 1 ≤ it.slice.length - it.i := by omega
-          omega
+        show d.length + 2 + (linkSpecView it.slice.val[it.i]).body.length ≤ Usize.max
+        have := congrArg List.length hc
+        simp only [List.length_append] at this
         omega))
-      rintro d' ⟨hd', hl'⟩
-      simp only [WP.spec_ok]
-      refine ⟨⟨?_, by omega, ?_, ?_⟩, by omega⟩
-      · trivial
-      · rw [← hn, hd']
-        have specs_drop : it.slice.val.drop it.i = it.slice[it.i] :: it.slice.val.drop (it.i + 1) := by
-          rw [List.drop_eq_getElem_cons (by simpa [Slice.length] using hlt)]; rfl
-        simp only [specsOctets, specs_drop, List.map_cons, List.flatMap_cons, List.append_assoc]
-        rfl
-      · have : it.slice.length - it.i = (it.slice.length - (it.i + 1)) + 1 := by omega
-        omega
+      rintro ⟨r, d'⟩ hw
+      change (if (linkSpecView it.slice.val[it.i]).body.length < 256 then
+        r = .Ok () ∧ nats d'.val = nats d.val ++ (linkSpecView it.slice.val[it.i]).encode
+        else r = .Err .LengthTooLarge) at hw
+      by_cases hb : (linkSpecView it.slice.val[it.i]).body.length < 256
+      · simp only [hb, ↓reduceIte] at hw
+        obtain ⟨hr, hd'⟩ := hw
+        subst hr
+        simp only [core.result.Result.Insts.CoreOpsTry.branch]
+        simp
+        refine ⟨hlt', ?_, ?_, ?_, by omega⟩
+        · rw [allShort_take_succ _ _ hlt']; simp [ha]; exact hb
+        · rw [← hn, hd', hc]; simp
+        · have := congrArg List.length hd'
+          simp only [nats, List.length_append, List.length_map] at this
+          rw [hc, List.length_append] at hl
+          simp only [alloc.vec.Vec.length] at hl
+          omega
+      · simp only [hb, ↓reduceIte] at hw
+        subst hw
+        have hns : allShort it.slice.val = false := by
+          simp only [allShort, List.all_eq_false]
+          exact ⟨_, List.getElem_mem hlt', by simpa using hb⟩
+        simp [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from, hns]
     · rw [dite_eq_right_of_eq_false (by simpa [Slice.len_val] using hlt)]
       simp only [bind_ok]
-      show (ok (ControlFlow.done d) : Result _) ⦃ _ ⦄
-      rw [WP.spec_ok]
       have hdrop : it.slice.val.drop it.i = [] := by simp [Slice.length] at hlt; simp; omega
-      refine ⟨?_, ?_⟩
-      · simpa [specsOctets, hdrop] using hn
-      · omega
-  · exact ⟨rfl, Nat.zero_le _, rfl, by simp⟩
+      have hall : allShort it.slice.val = allShort (it.slice.val.take it.i) := by
+        rw [List.take_of_length_le (by simp [Slice.length] at hlt; omega)]
+      have hn' : nats d.val = nats data.val ++ specsOctets it.slice.val 0 := by
+        simpa [specsOctets, hdrop] using hn
+      have hl' : d.val.length + 4 + onionskin.val.length ≤ Usize.max := by
+        rw [show specsOctets it.slice.val it.i = [] by simp [specsOctets, hdrop]] at hl
+        simp [alloc.vec.Vec.length, Slice.length] at hl hd ⊢; omega
+      clear hl hn hd
+      step*
+      all_goals try (simp [alloc.vec.Vec.length, Array.to_slice, Slice.length, data2_post,
+        data1_post, s_post, s1_post] at hl' ⊢; omega)
+      rw [hall, ha]
+      simp only [↓reduceIte, core.result.Result.Ok.injEq, exists_eq_left']
+      rw [data3_post, data2_post, data1_post, s_post, s1_post]
+      have hh := u16_be_map handshake_type
+      have hl := u16_be_map len
+      simp only [nats] at hn' ⊢
+      simp [Array.to_slice, a_post, a1_post, hn', hh, hl]
+  · exact ⟨rfl, Nat.zero_le _, by simp [allShort], rfl, rfl⟩
 
-/-- `u16::try_from(len).unwrap_or(u16::MAX)` is `len` capped at 65535. -/
-theorem try_from_unwrap_or (x : Std.Usize) :
-    U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from x ⦃ r =>
-      (core.result.Result.unwrap_or r core.num.U16.MAX).val = min x.val 65535 ⦄ := by
-  unfold U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from core.num.tryFromUScalar
-  by_cases h : x.val ≤ 65535
-  · have hc := UScalar.cast_inBounds_spec (src_ty := .Usize) (tgt_ty := .U16) x (by scalar_tac)
-    simp only [lift, WP.spec_ok] at hc
-    simp [show x.val ≤ U16.max by scalar_tac, hc, core.result.Result.unwrap_or]
-    omega
-  · simp [show ¬ x.val ≤ U16.max by scalar_tac, core.result.Result.unwrap_or, core.num.U16.MAX,
-      U16.rMax]
-    omega
+theorem allShort_iff (specs : List relay.LinkSpecifier) :
+    allShort specs = (specs.map linkSpecView).all (fun s => decide (s.body.length < 256)) := by
+  simp [allShort, List.all_map, Function.comp_def]
 
-/-- `extend2` writes the EXTEND2 body of `Spec.encodeExtend2`, except that `HLEN` is capped at
-65535 where the onionskin is longer. -/
+/-- `extend2` writes `Spec.extend2Body`, and fails with `LengthTooLarge` where that is `none`:
+more than 255 link specifiers, a link specifier too long for `LSLEN`, or an onionskin too long
+for `HLEN`. -/
 theorem extend2_spec (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
-    (onionskin : Slice Std.U8) (hn : specifiers.length ≤ 8)
-    (ho : onionskin.length + 300 ≤ Usize.max) :
-    relay.extend2 specifiers handshake_type onionskin ⦃ d =>
-      nats d.val = [specifiers.length] ++ specsOctets specifiers.val 0 ++
-        beBytes 2 handshake_type.val ++ beBytes 2 (min onionskin.length 65535) ++
-        nats onionskin.val ⦄ := by
+    (onionskin : Slice Std.U8)
+    (h : (specsOctets specifiers.val 0).length + onionskin.length + 5 ≤ Usize.max) :
+    relay.extend2 specifiers handshake_type onionskin ⦃ r =>
+      match extend2Body (specifiers.val.map linkSpecView) handshake_type.val
+        (nats onionskin.val) with
+      | some b => ∃ d, r = .Ok d ∧ nats d.val = b
+      | none => r = .Err .LengthTooLarge ⦄ := by
   unfold relay.extend2
-  simp only [Slice.len, relay.LINK_SPECIFIERS_MAX]
-  step*
-  have hit : iter = ⟨specifiers, 0⟩ := by cases iter; simp_all
-  subst hit
-  step with extend2_loop_spec as ⟨data1, h1, h2⟩
-  have hdl : data.length = 1 := by
-    simp [alloc.vec.Vec.length, alloc.vec.Vec.val] at data_post ⊢; simp [data_post, alloc.vec.Vec.new, alloc.vec.Vec.from]
-  step as ⟨a, ha⟩
-  step as ⟨s, hs⟩
-  step as ⟨data2, hd2⟩
-  step with try_from_unwrap_or as ⟨r, hr⟩
-  step*
-  · simp_all [alloc.vec.Vec.length, Slice.length, Array.to_slice, alloc.vec.Vec.val]; omega
-  have hlen : len.val = min onionskin.length 65535 := by
-    rw [len_post, hr]; simp [Slice.length]
-  have hdata : nats data.val = [specifiers.length] := by
-    rw [data_post, i2_post]
-    simp [alloc.vec.Vec.new, alloc.vec.Vec.from, UScalar.cast_val_eq, alloc.vec.Vec.val]
-    scalar_tac
-  have hh := u16_be_map handshake_type
-  have hl := u16_be_map len
-  rw [hlen] at hl
-  rw [d_post, data3_post, s1_post, hd2, hs]
-  simp only [nats] at h1 hdata ⊢
-  simp [Array.to_slice, List.map_append, h1, hdata, a1_post, ha, hh, hl]
-
-/-- With an onionskin of at most 65535 octets, `extend2` writes exactly `Spec.encodeExtend2`. -/
-theorem extend2_encode (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
-    (onionskin : Slice Std.U8) (hn : specifiers.length ≤ 8) (ho : onionskin.length ≤ 65535) :
-    relay.extend2 specifiers handshake_type onionskin ⦃ d =>
-      nats d.val = encodeExtend2 (specifiers.val.map linkSpecView) handshake_type.val
-        (nats onionskin.val) ⦄ := by
-  apply WP.spec_mono (extend2_spec specifiers handshake_type onionskin hn (by
-    simp [Slice.length] at ho ⊢; scalar_tac))
-  intro d hd
-  rw [hd]
-  simp [encodeExtend2, specsOctets, nats, Slice.length, show min onionskin.val.length 65535 =
-    onionskin.val.length by simp [Slice.length] at ho; omega]
-
-/-- More than `LINK_SPECIFIERS_MAX` link specifiers fail the assertion. -/
-theorem extend2_too_many (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
-    (onionskin : Slice Std.U8) (hn : 8 < specifiers.length) :
-    relay.extend2 specifiers handshake_type onionskin = fail .assertionFailure := by
-  unfold relay.extend2
-  simp only [Slice.len, relay.LINK_SPECIFIERS_MAX]
-  have : ¬ (Usize.ofNatCore specifiers.val.length (by scalar_tac) ≤ 8#usize) := by
-    intro h; have := UScalar.le_equiv _ _ |>.mp h; simp [Slice.length] at this hn; omega
-  simp [massert, this]
+  simp only
+  by_cases hs : specifiers.val.length ≤ 255
+  swap
+  · have hb : extend2Body (specifiers.val.map linkSpecView) handshake_type.val
+        (nats onionskin.val) = none := by
+      simp [extend2Body]; omega
+    have ht : U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from specifiers.len =
+        ok (.Err ()) := by
+      rw [u8_try_from_eq]; simp [hs]
+    simp [ht, hb, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch,
+      relay.extend2.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+  have ht : U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from specifiers.len =
+      ok (.Ok (UScalar.cast .U8 specifiers.len)) := by
+    rw [u8_try_from_eq]; simp [hs]
+  simp only [ht, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  by_cases ho : onionskin.val.length ≤ 65535
+  swap
+  · have hb : extend2Body (specifiers.val.map linkSpecView) handshake_type.val
+        (nats onionskin.val) = none := by
+      simp [extend2Body, nats]; omega
+    have ht2 : U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from onionskin.len =
+        ok (.Err ()) := by
+      rw [u16_try_from_eq]; simp [ho]
+    simp [ht2, hb,
+      relay.extend2.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+  have ht2 : U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from onionskin.len =
+      ok (.Ok (UScalar.cast .U16 onionskin.len)) := by
+    rw [u16_try_from_eq]; simp [ho]
+  simp only [ht2, bind_ok,
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+  step as ⟨data, hdata⟩
+  have hcount : nats data.val = [specifiers.val.length] := by
+    simp only [nats, alloc.vec.Vec.val] at hdata ⊢
+    rw [hdata]
+    simp [alloc.vec.Vec.new, alloc.vec.Vec.from, Slice.from_val, UScalar.cast_val_eq]
+    omega
+  have hlen : (UScalar.cast .U16 onionskin.len).val = onionskin.val.length := by
+    rw [UScalar.cast_val_eq]; simp [UScalarTy.numBits]; omega
+  apply WP.spec_mono (extend2_loop_spec specifiers handshake_type _ onionskin data (by
+    have := congrArg List.length hcount
+    simp [nats] at this
+    simp [alloc.vec.Vec.length, Slice.length, this] at h ⊢; omega))
+  intro r hr
+  have hb : extend2Body (specifiers.val.map linkSpecView) handshake_type.val
+      (nats onionskin.val) =
+      if allShort specifiers.val then
+        some (encodeExtend2 (specifiers.val.map linkSpecView) handshake_type.val
+          (nats onionskin.val))
+      else none := by
+    have hs' : specifiers.val.length < 256 := by omega
+    have ho' : onionskin.val.length < 65536 := by omega
+    simp [extend2Body, allShort_iff, nats, hs', ho']
+  rw [hb]
+  by_cases ha : allShort specifiers.val
+  · simp only [ha, ↓reduceIte] at hr ⊢
+    obtain ⟨d, hr, hd⟩ := hr
+    refine ⟨d, hr, ?_⟩
+    rw [hd, hcount, hlen]
+    simp [encodeExtend2, specsOctets, nats]
+  · simp only [ha] at hr ⊢
+    exact hr
 
 /-- A SENDME body from `sendme_v1` reads back as version 1 with the same digest. -/
 theorem sendme_round_trip (tag : Array Std.U8 20#usize) :

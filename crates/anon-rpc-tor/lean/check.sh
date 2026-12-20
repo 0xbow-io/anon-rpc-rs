@@ -24,6 +24,7 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::relay::extend2 crate::crypt::Direction::new crate::crypt::Direction::set_digest
   crate::crypt::Direction::recognize crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
   crate::crypt::ClientCrypt::hops crate::crypt::ClientCrypt::push
+  crate::crypt::ClientCrypt::push_virtual
   crate::path::weights::KindWeights::scaled crate::path::weights::KindWeights::max
   crate::path::weights::KindWeights::for_role crate::path::weights::apply
   crate::path::weights::Weights::weight crate::path::weights::bits_upper
@@ -58,8 +59,9 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   U32.Insts.CoreConvertTryFromU128TryFromIntError.try_from
   U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from
   U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from
-  U8.Insts.Ct_choiceTraitsCtEq.ct_difference aes_gcm.ctr.Ctr.new alloc.string.String.into_bytes
-  alloc.string.String.new alloc.string.String.push_str
+  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  U8.Insts.Ct_choiceTraitsCtEq.ct_difference aes_gcm.ctr.Ctr11.new alloc.string.String.into_bytes
+  alloc.string.String.new alloc.string.String.push_str alloc.vec.Vec.reserve_exact
   core.iter.traits.iterator.Iterator.position.default core.mem.take core.num.U128.saturating_mul
   core.num.U64.ilog2 core.num.Usize.ilog2 core.num.Usize.wrapping_neg
   core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get
@@ -77,8 +79,8 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   core.option.Option.Insts.CoreCmpPartialEqOption.eq
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.map_or
-  core.option.OptionShared0T.copied core.slice.Slice.first core.slice.Slice.split_at_checked
-  core.slice.Slice.split_first_chunk
+  core.option.OptionShared0T.copied core.slice.Slice.first core.slice.Slice.last
+  core.slice.Slice.split_at_checked core.slice.Slice.split_first_chunk
   core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position core.str.Str.as_bytes
   core.str.Str.get core.str.Str.is_empty core.str.Str.len ct_choice.choice.Choice.to_bool
   ct_choice.traits.CtEq.ct_eq.default rng.Drbg.fill_padding sha1.Sha1.Insts.CoreCloneClone.clone

@@ -124,7 +124,8 @@ theorem u16_widen (x : Std.U16) :
 theorem decode_total_spec4 (input : Slice Std.U8) :
     cell.decode_total input 4#usize ⦃ r => TotalOk 4 (nats input.val) r ⦄ := by
   unfold cell.decode_total
-  simp only [cell.CIRC_ID_LEN, ↓reduceIte, wire.Reader.new, u32_eq]
+  simp only [cell.CIRC_ID_LEN, cell.COMMAND_LEN, cell.VAR_LENGTH_LEN, ↓reduceIte, wire.Reader.new,
+    u32_eq]
   by_cases h4 : 4 ≤ input.val.length
   · simp only [h4, ↓reduceDIte, bind_ok, u8_eq,
       core.result.Result.Insts.CoreOpsTry.branch]
@@ -188,7 +189,8 @@ theorem decode_total_spec4 (input : Slice Std.U8) :
 theorem decode_total_spec2 (input : Slice Std.U8) :
     cell.decode_total input 2#usize ⦃ r => TotalOk 2 (nats input.val) r ⦄ := by
   unfold cell.decode_total
-  simp only [cell.CIRC_ID_LEN, ↓reduceIte, wire.Reader.new, u16_eq,
+  simp only [cell.CIRC_ID_LEN, cell.COMMAND_LEN, cell.VAR_LENGTH_LEN, ↓reduceIte, wire.Reader.new,
+    u16_eq,
     show ¬ ((2#usize : Std.Usize) = 4#usize) by decide]
   by_cases h4 : 2 ≤ input.val.length
   · simp only [h4, ↓reduceDIte, bind_ok, u8_eq,
@@ -297,7 +299,7 @@ theorem decode_spec (input : Slice Std.U8) (k : Std.Usize) (hk : k.val = 4 ∨ k
   · simp_all [TotalOk, view]
 
 @[step] theorem fixed_cell_len : cell.FIXED_CELL_LEN ⦃ n => n.val = 514 ⦄ := by
-  unfold cell.FIXED_CELL_LEN cell.CIRC_ID_LEN cell.CELL_BODY_LEN
+  unfold cell.FIXED_CELL_LEN cell.CIRC_ID_LEN cell.COMMAND_LEN cell.CELL_BODY_LEN
   step*
 
 @[step] theorem extend_from_slice_spec (v : alloc.vec.Vec Std.U8) (s : Slice Std.U8)
@@ -381,7 +383,7 @@ theorem encode_var_spec (circ : Std.U32) (command : cell.Command) (body : Slice 
     cell.encode_var circ command body k out ⦃ out' =>
       nats out'.val = nats out.val ++ encodeVar k.val circ.val (cmdByte command) (nats body.val) ⦄ := by
   unfold cell.encode_var
-  simp only [lift, bind_ok, var_body_len_max_eq]
+  simp only [lift, bind_ok, var_body_len_max_eq, cell.COMMAND_LEN, cell.VAR_LENGTH_LEN]
   have hi : (UScalar.cast UScalarTy.U8 (read_discriminant command)).val = cmdByte command := by
     rw [read_discriminant_eq]; exact u8_lit _ (by cases command <;> decide)
   rw [is_variable_eq, hi, hv]

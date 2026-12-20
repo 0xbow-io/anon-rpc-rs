@@ -63,7 +63,7 @@ theorem auth_challenge_parse_spec (body : Slice Std.U8) :
     link.AuthChallenge.parse body ⦃ r =>
       authView r = some (authChallenge (nats body.val)) ⦄ := by
   unfold link.AuthChallenge.parse
-  simp only [wire.Reader.new, array_eq, bind_ok]
+  simp only [wire.Reader.new, array_eq, bind_ok, link.AUTH_METHOD_LEN]
   by_cases h32 : 32 ≤ body.val.length
   · simp [h32, u16_eq]
     by_cases h34 : 2 ≤ body.val.length - 32
@@ -94,34 +94,79 @@ def addrView : core.result.Result link.NetAddress link.LinkError → wire.Reader
   | .Ok .Other, r => some (.other, nats r.rest.val)
   | .Err _, _ => none
 
+theorem readAddr_eq (b : List Nat) : readAddr b =
+    if h : 2 ≤ b.length then
+      if b[1] ≤ b.length - 2 then
+        some (classify b[0] ((b.drop 2).take b[1]), (b.drop 2).drop b[1])
+      else none
+    else none := by
+  match b with
+  | [] => simp [readAddr]
+  | [_] => simp [readAddr]
+  | t :: l :: rest => simp [readAddr]
+
 /-- `read_address` reads one NETINFO address as `Spec.Link.readAddr` does, for every reader. -/
 theorem read_address_spec (r : wire.Reader) :
     link.read_address r ⦃ res r' => addrView res r' = readAddr (nats r.rest.val) ⦄ := by
   unfold link.read_address
+  rw [readAddr_eq]
   simp only [u8_eq, bind_ok]
   by_cases h1 : 1 ≤ r.rest.val.length
-  · obtain ⟨x, l, hxl⟩ := List.exists_cons_of_length_pos (by omega : 0 < r.rest.val.length)
-    simp only [h1, ↓reduceDIte, core.result.Result.Insts.CoreOpsTry.branch]
-    simp only [hxl, List.drop_one, List.tail_cons, List.getElem_cons_zero]
-    by_cases h2 : 1 ≤ l.length
-    · obtain ⟨y, l', hyl⟩ := List.exists_cons_of_length_pos (by omega : 0 < l.length)
-      by_cases hn : y.val ≤ l'.length
-      · simp [hyl, lift, take_eq, core.convert.num.FromUsizeU8.from_val_eq, hn]
-        split <;> (try split) <;>
-          simp_all [core.array.TryFromArrayCopySlice.try_from, core.result.Result.map_err,
-            addrView, readAddr, classify, nats, Slice.length, List.map_take, List.map_drop]
-        all_goals try (first | decide | (intro h; exact absurd h (by decide)))
-        rename_i h4 h6
-        have v4 : ((4#8#uscalar : Std.U8)).val = 4 := rfl
-        have v6 : ((6#8#uscalar : Std.U8)).val = 6 := rfl
-        simp [v4, v6] at h4 h6
-        simp [h4, h6]
-      · simp [hyl, lift, take_eq, core.convert.num.FromUsizeU8.from_val_eq, hn, addrView, readAddr,
-          nats, link.LinkError.Insts.CoreConvertFromTruncated.from]
-    · have h0 : l = [] := List.eq_nil_of_length_eq_zero (by omega)
-      simp [addrView, readAddr, nats, h0, link.LinkError.Insts.CoreConvertFromTruncated.from]
-  · have h0 : r.rest.val = [] := List.eq_nil_of_length_eq_zero (by omega)
-    simp [addrView, readAddr, nats, h0, link.LinkError.Insts.CoreConvertFromTruncated.from]
+  swap
+  · simp [h1, addrView, nats, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      link.LinkError.Insts.CoreConvertFromTruncated.from]
+    omega
+  simp only [h1, ↓reduceDIte, core.result.Result.Insts.CoreOpsTry.branch]
+  by_cases h2 : 1 ≤ r.rest.val.length - 1
+  swap
+  · simp [h2, addrView, nats, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      link.LinkError.Insts.CoreConvertFromTruncated.from]
+    omega
+  have h2' : 2 ≤ r.rest.val.length := by omega
+  simp [h2, h2', lift, core.convert.num.FromUsizeU8.from_val_eq, take_eq]
+  by_cases hn : (r.rest.val[1]).val ≤ r.rest.val.length - 2
+  swap
+  · have hn' : ¬ (r.rest.val[1]).val ≤ r.rest.val.length - 1 - 1 := by omega
+    simp [hn, hn', addrView, link.LinkError.Insts.CoreConvertFromTruncated.from]
+  have hn' : (r.rest.val[1]).val ≤ r.rest.val.length - 1 - 1 := by omega
+  simp [hn, hn']
+  have v4 : ((4#8#uscalar : Std.U8)).val = 4 := rfl
+  have v6 : ((6#8#uscalar : Std.U8)).val = 6 := rfl
+  have v16 : ((16#8#uscalar : Std.U8)).val = 16 := rfl
+  have hne : ∀ (x : Std.U8) (k : Std.U8), (x = k → False) → x.val ≠ k.val :=
+    fun x k h hv => h (UScalar.eq_of_val_eq hv)
+  have hmin : min (r.rest.val[1]).val (r.rest.val.length - 2) = (r.rest.val[1]).val := by omega
+  split
+  · rename_i h4
+    split
+    · rename_i h44
+      have hle : 4 ≤ r.rest.val.length - 1 - 1 := by have := hn; rw [h44, v4] at this; omega
+      simp [core.array.TryFromArrayCopySlice.try_from, Slice.length, hle, core.result.Result.map_err,
+        addrView, classify, nats, h4, h44, v4, List.map_drop]
+      have h2l : 4 ≤ r.rest.val.length - 2 := by omega
+      simp [h2l, ← List.drop_one, List.drop_drop]
+    · rename_i h44
+      have h1' : (r.rest.val[1]).val ≠ 4 := by simpa [v4] using hne _ _ h44
+      simp [addrView, classify, nats, h4, v4, List.map_drop, hmin, h1']
+      omega
+  · rename_i h6
+    split
+    · rename_i h616
+      have hle : 16 ≤ r.rest.val.length - 1 - 1 := by have := hn; rw [h616, v16] at this; omega
+      simp [core.array.TryFromArrayCopySlice.try_from, Slice.length, hle,
+        core.result.Result.map_err, addrView, classify, nats, h6, h616, v6, v16, List.map_drop]
+      have h2l : 16 ≤ r.rest.val.length - 2 := by omega
+      simp [h2l, ← List.drop_one, List.drop_drop]
+    · rename_i h616
+      have h1' : (r.rest.val[1]).val ≠ 16 := by simpa [v16] using hne _ _ h616
+      simp [addrView, classify, nats, h6, v6, List.map_drop, hmin, h1']
+      omega
+  · rename_i h4 h6
+    have h4' : (r.rest.val[0]).val ≠ 4 := by simpa [v4] using hne _ _ h4
+    have h6' : (r.rest.val[0]).val ≠ 6 := by simpa [v6] using hne _ _ h6
+    simp [addrView, classify, nats, List.map_drop, h4', h6']
+    omega
 
 /-- An extracted address as the specification's. -/
 def netAddrView : link.NetAddress → Link.Addr
@@ -138,25 +183,29 @@ theorem netAddrView_valid (a : link.NetAddress) : (netAddrView a).Valid := by
     link.write_address a out ⦃ v =>
       nats v.val = nats out.val ++ writeAddr (netAddrView a) ⦄ := by
   unfold link.write_address
+  simp only [link.ADDRESS_TYPE_IPV4, link.IPV4_LEN, link.ADDRESS_TYPE_IPV6, link.IPV6_LEN]
   cases a <;> simp only [lift, bind_ok] <;> step* <;>
-    simp_all [netAddrView, writeAddr, nats, Array.to_slice, Array.repeat, Slice.length]
-  omega
+    simp_all [netAddrView, writeAddr, nats, Array.to_slice, Array.repeat]
 
-theorem writeAddr_length (a : link.NetAddress) : (writeAddr (netAddrView a)).length ≤ 18 := by
+theorem writeAddr_length (a : link.NetAddress) :
+    2 ≤ (writeAddr (netAddrView a)).length ∧ (writeAddr (netAddrView a)).length ≤ 18 := by
   cases a <;> simp [netAddrView, writeAddr, nats]
 
 /-- `Netinfo::client_body` is the body `Spec.Link.clientNetinfo` gives. -/
 theorem client_body_spec (a : link.NetAddress) :
     link.Netinfo.client_body a ⦃ v => nats v.val = clientNetinfo (netAddrView a) ⦄ := by
   unfold link.Netinfo.client_body
-  simp only [lift, bind_ok]
+  simp only [lift, bind_ok, link.NETINFO_TIME_LEN, link.ADDRESS_HEADER_LEN, link.ADDRESS_COUNT_LEN,
+    cell.CELL_BODY_LEN]
   step*
   all_goals have hb : body.val.length = 4 := by simp [body_post, Array.to_slice]
   · scalar_tac
-  · have hl := congrArg List.length body1_post
-    have := writeAddr_length a
-    simp at hl
-    scalar_tac
+  all_goals have hl := congrArg List.length body1_post
+  all_goals have hw := writeAddr_length a
+  all_goals simp only [nats, List.length_map, List.length_append, hb] at hl
+  · scalar_tac
+  · simp [alloc.vec.Vec.len, body2_post]; omega
+  · simp [alloc.vec.Vec.len, body2_post]; omega
   · have h0 := u32_to_be 0#u32
     simp only [nats] at body1_post h0
     simp_all [clientNetinfo, nats, Array.to_slice]

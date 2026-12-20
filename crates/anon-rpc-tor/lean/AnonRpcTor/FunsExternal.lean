@@ -27,9 +27,12 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
   `Choice::to_bool` is ct-choice's.
 - `sha1::Sha1` and `aes_gcm::ctr::Ctr` follow the models of `TypesExternal.lean`: `new` starts
   an empty message under `sha1.digest`, `update` appends, `clone` copies and `finalize` hashes the
-  message; `Ctr::new` panics unless the key has 16 or 32 octets and starts the keystream
+  message; `Ctr<11>::new` takes a 16-octet key and starts the keystream
   `aes_gcm.ctr.keystream` of the key and IV at position 0. `sha1.digest` and
   `aes_gcm.ctr.keystream` are Lean `opaque` constants, so no proof can use their values.
+- `TryFrom<usize>` for `u8` is `Ok` below 256 and `Err` otherwise; `<[T]>::last` is the last
+  element, or `None` for an empty slice; `Vec::reserve_exact` leaves the vector's contents as they
+  are and panics when the length would pass `usize::MAX`.
 - `Option`'s `==` is `None == None`, and `Some(a) == Some(b)` when `a == b`.
 - `get(..=end)` on a slice is the first `end + 1` elements when `end` is below the length, and
   `None` otherwise (`end == usize::MAX` included); `index` panics where `get` gives `None`.
@@ -96,6 +99,21 @@ def core.mem.take {T : Type _} (defaultDefaultInst : core.default.Default T) (x 
     Result (T × T) := do
   let d ← defaultDefaultInst.default
   ok (x, d)
+
+@[rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<u8, usize, core::num::error::TryFromIntError>}::try_from"]
+def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Std.Usize) :
+    Result (core.result.Result Std.U8 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U8 i
+
+@[rust_fun "core::slice::{[@T]}::last"]
+def core.slice.Slice.last {T : Type _} (s : Slice T) : Result (Option T) :=
+  ok s.val.getLast?
+
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::reserve_exact"]
+def alloc.vec.Vec.reserve_exact {T : Type _} (A : Type _) (v : alloc.vec.Vec T)
+    (additional : Std.Usize) : Result (alloc.vec.Vec T) :=
+  if v.length + additional.val ≤ Std.Usize.max then ok v else fail .panic
 
 @[rust_fun "core::slice::{[@T]}::first"]
 def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) :=
@@ -399,7 +417,7 @@ end anon_rpc_tor
 opaque sha1.digest : List Nat → Std.Array Std.U8 20#usize :=
   fun _ => Std.Array.repeat 20#usize 0#u8
 
-/-- The keystream of `aes_gcm::ctr::Ctr::new` for a key and an IV: the value of no theorem
+/-- The keystream of `aes_gcm::ctr::Ctr<11>::new` for a key and an IV: the value of no theorem
 depends on it. -/
 opaque aes_gcm.ctr.keystream : List Nat → List Nat → Nat → Std.U8 := fun _ _ _ => 0#u8
 
@@ -420,9 +438,7 @@ def sha1.Sha1.Insts.CoreCloneClone.clone (s : sha1.Sha1) : Result sha1.Sha1 := o
 def sha1.Sha1.finalize (s : sha1.Sha1) : Result (Std.Array Std.U8 20#usize) :=
   ok (s.hash (s.absorbed.map (·.val)))
 
-@[rust_fun "aes_gcm::ctr::{aes_gcm::ctr::Ctr}::new"]
-def aes_gcm.ctr.Ctr.new (key : Slice Std.U8) (iv : Std.Array Std.U8 16#usize) :
-    Result aes_gcm.ctr.Ctr :=
-  if key.length = 16 ∨ key.length = 32 then
-    ok { keystream := aes_gcm.ctr.keystream (key.val.map (·.val)) (iv.val.map (·.val)), used := 0 }
-  else fail .panic
+@[rust_fun "aes_gcm::ctr::{aes_gcm::ctr::Ctr<11>}::new"]
+def aes_gcm.ctr.Ctr11.new (key : Std.Array Std.U8 16#usize) (iv : Std.Array Std.U8 16#usize) :
+    Result (aes_gcm.ctr.Ctr 11#usize) :=
+  ok { keystream := aes_gcm.ctr.keystream (key.val.map (·.val)) (iv.val.map (·.val)), used := 0 }

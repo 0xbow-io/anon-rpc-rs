@@ -1,15 +1,12 @@
 /-
 The Lean model of the link handshake's loops, for the parity runner (`Parity.lean`). Aeneas
-can't extract `negotiate`, `versions_body`, `Certs::parse` with `get` and `only`, or
-`Netinfo::parse`: they loop over iterators or return early from loops. `run` gives a vector's
-result line, its
-kind first, or the kind and `error` for a line the kind cannot read. `parity/link.py` writes the
-vectors. The model is the specification (`AnonRpcTor.Spec.Link`) with the client's versions,
-4 and 5.
+can't extract `negotiate`, `Certs::parse` with `get` and `only`, or `Netinfo::parse`: they loop
+over iterators or return early from loops. `run` gives a vector's result line, its kind first,
+or the kind and `error` for a line the kind cannot read. `parity/link.py` writes the vectors. The
+model is the specification (`AnonRpcTor.Spec.Link`) with the client's versions, 4 and 5.
 
 - `link-versions HEX`: the link protocol the VERSIONS body `HEX` gives, `ok V`, or `odd` for an
   odd length and `none` for no common version.
-- `link-versions-body -`: the client's VERSIONS body in hex.
 - `link-certs HEX`: `truncated` when the CERTS body `HEX` ends first. Otherwise `ok`, then the
   certificates as `TYPE:HEX` joined by `,` (`-` for none). Then, for each type 0 to 7, what
   `only` returns: `o` for one, `m` for missing, `d` for duplicate. Last, what `get` returns, joined
@@ -89,7 +86,6 @@ def run (line : String) : String :=
     let body := unhex field.toList
     let result := match kind, body with
       | "link-versions", some b => some (versions b)
-      | "link-versions-body", _ => some (hex (versionsBody ours))
       | "link-certs", some b => some (certsLine b)
       | "link-netinfo", some b => some (netinfoLine b)
       | _, _ => none

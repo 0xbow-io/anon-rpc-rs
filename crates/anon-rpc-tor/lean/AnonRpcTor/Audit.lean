@@ -74,8 +74,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.parse_resolved_spec
 #print axioms AnonRpcTor.Proofs.link_write_spec
 #print axioms AnonRpcTor.Proofs.extend2_spec
-#print axioms AnonRpcTor.Proofs.extend2_encode
-#print axioms AnonRpcTor.Proofs.extend2_too_many
 #print axioms AnonRpcTor.Spec.parseRelay_encodeRelay
 #print axioms AnonRpcTor.Spec.parseConnected_encode
 #print axioms AnonRpcTor.Spec.parseSendme_encode
@@ -107,6 +105,8 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.recognize_set_digest
 #print axioms AnonRpcTor.Proofs.tor1_layer_new_spec
 #print axioms AnonRpcTor.Proofs.push_spec
+#print axioms AnonRpcTor.Proofs.has_virtual_spec
+#print axioms AnonRpcTor.Proofs.push_virtual_spec
 #print axioms AnonRpcTor.Spec.Tor1.recognize_sealBody
 #print axioms AnonRpcTor.Spec.Tor1.sealBody_keeps
 #print axioms AnonRpcTor.Spec.Tor1.peel_wrap

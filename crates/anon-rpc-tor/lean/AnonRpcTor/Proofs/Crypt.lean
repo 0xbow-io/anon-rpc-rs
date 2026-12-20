@@ -1,7 +1,8 @@
 /-
 `crypt::Direction::set_digest`, `Direction::recognize`, `Tor1Layer::new` and `ClientCrypt`'s
-`new`, `hops` and `push` (`src/crypt.rs`) against tor-spec's tor1 relay cell crypto
-(`Spec.Crypt`), for every body and every state, over any hash function and any keystream:
+`new`, `hops`, `has_virtual`, `push` and `push_virtual` (`src/crypt.rs`) against tor-spec's tor1
+relay cell crypto (`Spec.Crypt`), for every body and every state, over any hash function and any
+keystream:
 
 - `set_digest_spec`: `set_digest` is `Tor1.sealBody` on the direction's running digest: it zeroes
   `Recognized`, adds the body with a zero `Digest` field to the running digest and writes the
@@ -12,10 +13,12 @@
 - `recognize_set_digest`: the receiver of a body `set_digest` sealed, holding the sender's
   running digest, recognizes it with the sender's digest and ends with the sender's running digest.
 - `tor1_layer_new_spec`: `Tor1Layer::new` is `Tor1.layerOf`, the KDF-RFC5869 split of the key
-  material, under the hash `Sha1::new` starts and the keystream `Ctr::new` starts for a key and an
-  all-zero IV.
+  material, under the hash `Sha1::new` starts and the keystream `Ctr<11>::new` starts for a key
+  and an all-zero IV.
 - `client_new_spec`, `hops_spec`, `push_spec`: a client starts with no layers, counts them, and
   takes at most `HOPS_MAX` (8).
+- `has_virtual_spec`, `push_layer_spec`, `push_virtual_spec`: an onion service's virtual hop is
+  only ever the last layer, so `push` and `push_virtual` refuse any layer after one.
 
 The hash state's model hashes the octets fed to it with the state's own function, and the cipher's
 model carries its own keystream (`TypesExternal.lean`), so each theorem about every state holds
@@ -190,7 +193,7 @@ theorem recognize_set_digest (d e : crypt.Direction) (body : Std.Array Std.U8 50
   simp_all
 
 /-- A cipher state as the specification's stream. -/
-def streamOf (c : aes_gcm.ctr.Ctr) : Tor1.Stream :=
+def streamOf {n : Std.Usize} (c : aes_gcm.ctr.Ctr n) : Tor1.Stream :=
   { key := fun i => (c.keystream i).val, pos := c.used }
 
 /-- One direction of a layer as the specification's hop state. -/
@@ -205,6 +208,14 @@ specification's keystream. -/
 def ctrKeystream (k : List Nat) (i : Nat) : Nat :=
   (aes_gcm.ctr.keystream k (List.replicate 16 0) i).val
 
+/-- Zeroing a key copy (`<[u8]>::fill`) never fails, so the code after it runs. -/
+theorem fill_u8_bind {α : Type} (s : Slice Std.U8) (v : Std.U8) (r : Result α) :
+    (do let _ ← core.slice.Slice.fill core.clone.CloneU8 s v; r) = r := by
+  have h := core.slice.Slice.fill.spec core.clone.CloneU8 s v (by simp [core.clone.CloneU8])
+  revert h
+  cases core.slice.Slice.fill core.clone.CloneU8 s v <;>
+    simp_all [WP.spec_ok, WP.spec_vis, WP.spec_div]
+
 /-- `Tor1Layer::new` splits the key material as tor-spec's KDF-RFC5869 does and starts each
 direction's running digest from its seed and its stream cipher from its key. -/
 theorem tor1_layer_new_spec (material : Std.Array Std.U8 92#usize) :
@@ -214,9 +225,10 @@ theorem tor1_layer_new_spec (material : Std.Array Std.U8 92#usize) :
   have hl : material.val.length = 92 := by simp
   unfold crypt.Tor1Layer.new crypt.Direction.new
   simp [lift, Array.to_slice, sha1.DIGEST_LEN, crypt.TOR1_KEY_LEN, core.slice.Slice.split_at,
-    core.slice.Slice.copy_from_slice, sha1.Sha1.new, sha1.Sha1.update, aes_gcm.ctr.Ctr.new,
+    core.slice.Slice.copy_from_slice, sha1.Sha1.new, sha1.Sha1.update, aes_gcm.ctr.Ctr11.new,
     Array.to_slice_mut, Array.from_slice, Slice.len, hl, hopOf, streamOf, runningOf, Tor1.layerOf,
-    Tor1.sha1Len, Tor1.keyLen, List.replicate_succ]
+    Tor1.sha1Len, Tor1.keyLen, List.replicate_succ, fill_u8_bind, core.slice.Slice.get,
+    core.slice.index.SliceIndexRangeToUsizeSlice.get, List.take_take]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- A client starts with no layers. -/
@@ -228,21 +240,79 @@ theorem hops_spec (c : crypt.ClientCrypt) :
     crypt.ClientCrypt.hops c ⦃ n => n.val = c.layers.val.length ⦄ := by
   simp [crypt.ClientCrypt.hops]
 
-/-- `push` adds the layer for the next hop, up to `HOPS_MAX` (8) layers, and refuses a ninth
-leaving the layers as they were. -/
-theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
-    crypt.ClientCrypt.push c layer ⦃ r =>
+/-- Whether a layer is the onion service's virtual hop. -/
+def isVirtual : crypt.Layer → Bool
+  | .Virtual _ => true
+  | .Tor1 _ => false
+
+/-- Whether the client's last layer is a virtual hop. -/
+def lastVirtual (c : crypt.ClientCrypt) : Bool := (c.layers.val.getLast?.map isVirtual).getD false
+
+/-- `has_virtual` tells whether the last layer is a virtual hop. -/
+theorem has_virtual_spec (c : crypt.ClientCrypt) :
+    crypt.ClientCrypt.has_virtual c ⦃ b => b = lastVirtual c ⦄ := by
+  unfold crypt.ClientCrypt.has_virtual lastVirtual
+  cases h : c.layers.val.getLast? with
+  | none => simp [core.slice.Slice.last, h, core.option.Option.is_some_and, alloc.vec.Vec.deref]
+  | some l =>
+    cases l <;> simp [core.slice.Slice.last, h, core.option.Option.is_some_and, isVirtual,
+      alloc.vec.Vec.deref,
+      crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool,
+      crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool.call_once]
+
+/-- `push_layer` adds a layer after the last, up to `HOPS_MAX` (8) layers and never after a
+virtual hop, and leaves the layers as they were when it refuses. -/
+theorem push_layer_spec (c : crypt.ClientCrypt) (layer : crypt.Layer) :
+    crypt.ClientCrypt.push_layer c layer ⦃ r =>
       if c.layers.val.length < 8 then
-        r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [layer]
+        if lastVirtual c then r = (.Err .VirtualHopPresent, c)
+        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [layer]
       else r = (.Err .TooManyHops, c) ⦄ := by
-  unfold crypt.ClientCrypt.push
+  unfold crypt.ClientCrypt.push_layer
   by_cases h : c.layers.val.length < 8
   · have hn : ¬ (alloc.vec.Vec.len c.layers ≥ crypt.HOPS_MAX) := by
       simp [crypt.HOPS_MAX]; scalar_tac
     simp only [hn, ↓reduceIte, h]
-    apply WP.spec_bind (alloc.vec.Vec.push_spec _ _ (by scalar_tac))
-    intro v hv
-    simp [hv]
+    apply WP.spec_bind (has_virtual_spec c)
+    intro b hb
+    subst hb
+    by_cases hv : lastVirtual c
+    · simp [hv]
+    · have hr : alloc.vec.Vec.reserve_exact alloc.alloc.Global c.layers 1#usize = ok c.layers := by
+        simp [alloc.vec.Vec.reserve_exact]; scalar_tac
+      simp only [hv, Bool.false_eq_true, ↓reduceIte, hr, bind_ok]
+      apply WP.spec_bind (alloc.vec.Vec.push_spec _ _ (by scalar_tac))
+      intro v hv'
+      simp [hv']
   · have hn : alloc.vec.Vec.len c.layers ≥ crypt.HOPS_MAX := by
       simp [crypt.HOPS_MAX]; scalar_tac
     simp [hn, h]
+
+/-- `push` adds a tor1 layer for the next hop, up to `HOPS_MAX` (8) layers and never after a
+virtual hop, and leaves the layers as they were when it refuses. -/
+theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
+    crypt.ClientCrypt.push c layer ⦃ r =>
+      if c.layers.val.length < 8 then
+        if lastVirtual c then r = (.Err .VirtualHopPresent, c)
+        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [.Tor1 layer]
+      else r = (.Err .TooManyHops, c) ⦄ :=
+  push_layer_spec c (.Tor1 layer)
+
+/-- `push_virtual` adds the onion service's virtual hop after the last layer, refuses a second
+one, and otherwise refuses as `push` does. -/
+theorem push_virtual_spec (c : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :
+    crypt.ClientCrypt.push_virtual c layer ⦃ r =>
+      if lastVirtual c then r = (.Err .VirtualHopPresent, c)
+      else if c.layers.val.length < 8 then
+        r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [.Virtual layer]
+      else r = (.Err .TooManyHops, c) ⦄ := by
+  unfold crypt.ClientCrypt.push_virtual
+  apply WP.spec_bind (has_virtual_spec c)
+  intro b hb
+  subst hb
+  by_cases hv : lastVirtual c
+  · simp [hv]
+  · simp only [hv, Bool.false_eq_true, ↓reduceIte]
+    apply WP.spec_mono (push_layer_spec c (.Virtual layer))
+    intro r hr
+    by_cases h : c.layers.val.length < 8 <;> simp_all

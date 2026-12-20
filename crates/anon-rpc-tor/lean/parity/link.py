@@ -95,8 +95,7 @@ def corpus():
 
 
 def main():
-    vectors = ["link-versions-body -"]
-    vectors += ["link-versions " + v for v in VERSIONS]
+    vectors = ["link-versions " + v for v in VERSIONS]
     vectors += ["link-certs " + v for v in CERTS]
     vectors += ["link-netinfo " + v for v in NETINFO]
     for index in range(BUILT):

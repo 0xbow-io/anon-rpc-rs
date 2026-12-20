@@ -17,8 +17,9 @@ Relay cells and the relay messages a client builds and reads, written from tor-s
 - "Create/created cells", "Extend and Extended messages" (`create-created-cells.md`): an EXTEND2
   body is `NSPEC (1)`, `NSPEC` link specifiers `LSTYPE (1) | LSLEN (1) | LSPEC`, then
   `HTYPE (2) | HLEN (2) | HDATA`; link specifier types 0 (IPv4 and port), 1 (IPv6 and port),
-  2 (20-octet legacy identity), 3 (32-octet Ed25519 identity). An EXTENDED2 body is a CREATED2
-  body, `HLEN (2) | HDATA`.
+  2 (20-octet legacy identity), 3 (32-octet Ed25519 identity), and a relay passes on a type it
+  doesn't recognize. `NSPEC` and `LSLEN` are one octet and `HLEN` two, so a body whose counts
+  don't fit them can't be written. An EXTENDED2 body is a CREATED2 body, `HLEN (2) | HDATA`.
 - "Remote hostname lookup" (`remote-hostname-lookup.md`): a RESOLVED body is any number of
   answers `Type (1) | Length (1) | Value (Length) | TTL (4)`, types 0 (hostname), 4 (IPv4),
   6 (IPv6), 0xF0 and 0xF1 (errors).
@@ -232,12 +233,13 @@ theorem parseExtended2_encode (hdata rest : List Nat) (hd : hdata.length < 256 ^
     Nat.mod_eq_of_lt hd]
   omega
 
-/-- A link specifier of the four recognized types. -/
+/-- A link specifier: one of the four recognized types, or any type with its octets. -/
 inductive LinkSpec where
   | ipv4 (addr : List Nat) (port : Nat)
   | ipv6 (addr : List Nat) (port : Nat)
   | rsaId (id : List Nat)
   | ed25519Id (id : List Nat)
+  | unrecognized (type : Nat) (body : List Nat)
   deriving DecidableEq, Repr
 
 /-- `LSTYPE`. -/
@@ -246,6 +248,7 @@ def LinkSpec.type : LinkSpec → Nat
   | .ipv6 .. => 1
   | .rsaId _ => 2
   | .ed25519Id _ => 3
+  | .unrecognized t _ => t
 
 /-- `LSPEC`. -/
 def LinkSpec.body : LinkSpec → List Nat
@@ -253,22 +256,32 @@ def LinkSpec.body : LinkSpec → List Nat
   | .ipv6 a p => a ++ beBytes 2 p
   | .rsaId i => i
   | .ed25519Id i => i
+  | .unrecognized _ b => b
 
 /-- `LSTYPE | LSLEN | LSPEC`. -/
 def LinkSpec.encode (s : LinkSpec) : List Nat := [s.type, s.body.length] ++ s.body
 
 /-- A link specifier of the sizes torspec gives: a four-octet IPv4 or sixteen-octet IPv6 address
-with a port, a 20-octet legacy identity or a 32-octet Ed25519 identity. -/
+with a port, a 20-octet legacy identity, a 32-octet Ed25519 identity, or a one-octet type with
+at most 255 octets. -/
 def LinkSpec.Valid : LinkSpec → Prop
   | .ipv4 a p => a.length = 4 ∧ p < 256 ^ 2
   | .ipv6 a p => a.length = 16 ∧ p < 256 ^ 2
   | .rsaId i => i.length = 20
   | .ed25519Id i => i.length = 32
+  | .unrecognized t b => t < 256 ∧ b.length < 256
 
 /-- An EXTEND2 body. -/
 def encodeExtend2 (specs : List LinkSpec) (htype : Nat) (hdata : List Nat) : List Nat :=
   [specs.length] ++ specs.flatMap LinkSpec.encode ++ beBytes 2 htype ++ beBytes 2 hdata.length ++
     hdata
+
+/-- The EXTEND2 body, or `none` when a count doesn't fit its field: more than 255 link
+specifiers, a link specifier of more than 255 octets, or more than 65535 octets of `HDATA`. -/
+def extend2Body (specs : List LinkSpec) (htype : Nat) (hdata : List Nat) : Option (List Nat) :=
+  if specs.length < 256 ∧ specs.all (·.body.length < 256) ∧ hdata.length < 256 ^ 2 then
+    some (encodeExtend2 specs htype hdata)
+  else none
 
 /-- A RESOLVED answer. -/
 inductive Answer where

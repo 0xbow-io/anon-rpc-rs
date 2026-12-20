@@ -39,7 +39,7 @@ structure ct_choice.traits.CtEq (Self : Type _) where
   ct_eq : Self → Self → Result ct_choice.choice.Choice
 
 /-- [anon_rpc_tor::cell::Command]
-    Source: 'src/cell.rs', lines 17:0-36:1
+    Source: 'src/cell.rs', lines 24:0-43:1
     Visibility: public -/
 @[discriminant u8 [0,1,2,3,4,5,6,7,8,9,10,11,12,128,129,130,131,132]]
 inductive cell.Command where
@@ -63,7 +63,7 @@ inductive cell.Command where
 | Authorize : cell.Command
 
 /-- [anon_rpc_tor::cell::CellError]
-    Source: 'src/cell.rs', lines 85:0-89:1
+    Source: 'src/cell.rs', lines 92:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive cell.CellError where
@@ -72,7 +72,7 @@ inductive cell.CellError where
 | CircuitIdNonzero : cell.Command → cell.CellError
 
 /-- [anon_rpc_tor::cell::RawCell]
-    Source: 'src/cell.rs', lines 92:0-96:1
+    Source: 'src/cell.rs', lines 99:0-103:1
     Visibility: public -/
 structure cell.RawCell where
   circ_id : Std.U32
@@ -92,34 +92,66 @@ structure wire.Reader where
   rest : Slice Std.U8
 
 /-- [anon_rpc_tor::crypt::CryptError]
-    Source: 'src/crypt.rs', lines 24:0-27:1
+    Source: 'src/crypt.rs', lines 26:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive crypt.CryptError where
 | TooManyHops : crypt.CryptError
 | NoSuchHop : crypt.CryptError
+| VirtualHopPresent : crypt.CryptError
 
 /-- [anon_rpc_tor::crypt::Direction]
-    Source: 'src/crypt.rs', lines 29:0-32:1 -/
+    Source: 'src/crypt.rs', lines 32:0-35:1 -/
 structure crypt.Direction where
-  cipher : aes_gcm.ctr.Ctr
+  cipher : aes_gcm.ctr.Ctr 11#usize
   digest : sha1.Sha1
 
 /-- [anon_rpc_tor::crypt::Tor1Layer]
-    Source: 'src/crypt.rs', lines 83:0-86:1
+    Source: 'src/crypt.rs', lines 89:0-92:1
     Visibility: public -/
 structure crypt.Tor1Layer where
   forward : crypt.Direction
   backward : crypt.Direction
 
+/-- [anon_rpc_tor::onion::crypt::RunningSha3]
+    Source: 'src/onion/crypt.rs', lines 28:0-31:1 -/
+structure onion.crypt.RunningSha3 where
+  lanes : Array Std.U64 25#usize
+  pos : Std.Usize
+
+/-- [anon_rpc_tor::onion::crypt::Direction]
+    Source: 'src/onion/crypt.rs', lines 108:0-111:1 -/
+structure onion.crypt.Direction where
+  cipher : aes_gcm.ctr.Ctr 15#usize
+  digest : onion.crypt.RunningSha3
+
+/-- [anon_rpc_tor::onion::crypt::HsLayer]
+    Source: 'src/onion/crypt.rs', lines 173:0-176:1
+    Visibility: public -/
+structure onion.crypt.HsLayer where
+  forward : onion.crypt.Direction
+  backward : onion.crypt.Direction
+
+/-- [anon_rpc_tor::crypt::Layer]
+    Source: 'src/crypt.rs', lines 117:0-120:1 -/
+@[discriminant isize]
+inductive crypt.Layer where
+| Tor1 : crypt.Tor1Layer → crypt.Layer
+| Virtual : onion.crypt.HsLayer → crypt.Layer
+
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 104:0-106:1
+    Source: 'src/crypt.rs', lines 151:0-153:1
     Visibility: public -/
 structure crypt.ClientCrypt where
-  layers : alloc.vec.Vec crypt.Tor1Layer
+  layers : alloc.vec.Vec crypt.Layer
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}]
+    Source: 'src/crypt.rs', lines 186:25-186:67 -/
+@[reducible]
+def crypt.ClientCrypt.has_virtual.closure := Unit
 
 /-- [anon_rpc_tor::dir::ParseError]
-    Source: 'src/dir/mod.rs', lines 41:0-61:1
+    Source: 'src/dir/mod.rs', lines 44:0-64:1
     Visibility: public -/
 @[discriminant isize]
 inductive dir.ParseError where
@@ -176,7 +208,7 @@ inductive dirclient.Step (T : Type _) where
 | Partial : dirclient.Step T
 
 /-- [anon_rpc_tor::link::LinkError]
-    Source: 'src/link.rs', lines 10:0-16:1
+    Source: 'src/link.rs', lines 26:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive link.LinkError where
@@ -187,21 +219,21 @@ inductive link.LinkError where
 | DuplicateCert : Std.U8 → link.LinkError
 
 /-- [anon_rpc_tor::link::CertEntry]
-    Source: 'src/link.rs', lines 48:0-51:1
+    Source: 'src/link.rs', lines 64:0-67:1
     Visibility: public -/
 structure link.CertEntry where
   cert_type : Std.U8
   body : Slice Std.U8
 
 /-- [anon_rpc_tor::link::AuthChallenge]
-    Source: 'src/link.rs', lines 101:0-104:1
+    Source: 'src/link.rs', lines 117:0-120:1
     Visibility: public -/
 structure link.AuthChallenge where
   challenge : Array Std.U8 32#usize
   methods : Std.U16
 
 /-- [anon_rpc_tor::link::NetAddress]
-    Source: 'src/link.rs', lines 117:0-121:1
+    Source: 'src/link.rs', lines 133:0-137:1
     Visibility: public -/
 @[discriminant isize]
 inductive link.NetAddress where
@@ -210,17 +242,17 @@ inductive link.NetAddress where
 | Other : link.NetAddress
 
 /-- [anon_rpc_tor::link::read_address::{closure#1}]
-    Source: 'src/link.rs', lines 156:59-156:83 -/
+    Source: 'src/link.rs', lines 177:52-177:76 -/
 @[reducible]
 def link.read_address.closure_1 := Unit
 
 /-- [anon_rpc_tor::link::read_address::{closure}]
-    Source: 'src/link.rs', lines 155:58-155:82 -/
+    Source: 'src/link.rs', lines 174:52-174:76 -/
 @[reducible]
 def link.read_address.closure := Unit
 
 /-- [anon_rpc_tor::path::cbt::Action]
-    Source: 'src/path/cbt.rs', lines 18:0-23:1
+    Source: 'src/path/cbt.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive path.cbt.Action where
@@ -230,7 +262,7 @@ inductive path.cbt.Action where
 | OneWay : Std.U8 → path.cbt.Action
 
 /-- [anon_rpc_tor::path::cbt::quantile::{closure}]
-    Source: 'src/path/cbt.rs', lines 290:31-290:74 -/
+    Source: 'src/path/cbt.rs', lines 300:31-300:74 -/
 @[reducible]
 def path.cbt.quantile.closure := Std.U64
 
@@ -292,7 +324,7 @@ structure path.relay.Relay where
   microdesc : Option path.relay.Microdesc
 
 /-- [anon_rpc_tor::path::select::Fenwick]
-    Source: 'src/path/select.rs', lines 608:0-611:1 -/
+    Source: 'src/path/select.rs', lines 666:0-669:1 -/
 structure path.select.Fenwick where
   tree : alloc.vec.Vec Std.U64
   total : Std.U64
@@ -396,7 +428,7 @@ structure relay.Connected where
   address : Option (relay.Address × Std.U32)
 
 /-- [anon_rpc_tor::relay::LinkSpecifier]
-    Source: 'src/relay.rs', lines 234:0-239:1
+    Source: 'src/relay.rs', lines 234:0-240:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.LinkSpecifier where
@@ -404,9 +436,25 @@ inductive relay.LinkSpecifier where
 | Ipv6 : Array Std.U8 16#usize → Std.U16 → relay.LinkSpecifier
 | RsaId : Array Std.U8 20#usize → relay.LinkSpecifier
 | Ed25519Id : Array Std.U8 32#usize → relay.LinkSpecifier
+| Unrecognized : Std.U8 → alloc.vec.Vec Std.U8 → relay.LinkSpecifier
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{closure}]
+    Source: 'src/relay.rs', lines 269:62-269:92 -/
+@[reducible]
+def relay.LinkSpecifier.write.closure := Unit
+
+/-- [anon_rpc_tor::relay::extend2::{closure#1}]
+    Source: 'src/relay.rs', lines 286:53-286:83 -/
+@[reducible]
+def relay.extend2.closure_1 := Unit
+
+/-- [anon_rpc_tor::relay::extend2::{closure}]
+    Source: 'src/relay.rs', lines 285:55-285:85 -/
+@[reducible]
+def relay.extend2.closure := Unit
 
 /-- [anon_rpc_tor::relay::Answer]
-    Source: 'src/relay.rs', lines 302:0-309:1
+    Source: 'src/relay.rs', lines 305:0-312:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Answer where
@@ -418,12 +466,12 @@ inductive relay.Answer where
 | Unknown : relay.Answer
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure#1}]
-    Source: 'src/relay.rs', lines 323:59-323:89 -/
+    Source: 'src/relay.rs', lines 326:59-326:89 -/
 @[reducible]
 def relay.parse_resolved.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure}]
-    Source: 'src/relay.rs', lines 322:58-322:88 -/
+    Source: 'src/relay.rs', lines 325:58-325:88 -/
 @[reducible]
 def relay.parse_resolved.closure := Unit
 

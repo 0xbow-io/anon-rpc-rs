@@ -1,4 +1,4 @@
-axiom-audit: 4896 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5155 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -31,8 +31,6 @@ axiom-audit: 4896 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.parse_resolved_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.link_write_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.extend2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.Proofs.extend2_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.Proofs.extend2_too_many' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.parseRelay_encodeRelay' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.parseConnected_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.parseSendme_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -64,6 +62,8 @@ axiom-audit: 4896 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.recognize_set_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.tor1_layer_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.push_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.has_virtual_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.push_virtual_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.Tor1.recognize_sealBody' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.Tor1.sealBody_keeps' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.Tor1.peel_wrap' depends on axioms: [propext, Quot.sound]

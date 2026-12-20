@@ -32,9 +32,9 @@ structure sha1.Sha1 where
   hash : List Nat → Std.Array Std.U8 20#usize
   absorbed : List Std.U8
 
-/-- `aes_gcm::ctr::Ctr`: `apply` adds the keystream octets from position `used` on to its
-argument and moves `used` past them. -/
+/-- `aes_gcm::ctr::Ctr<ROUND_KEYS>`, AES-128 for 11 round keys and AES-256 for 15: `apply` adds
+the keystream octets from position `used` on to its argument and moves `used` past them. -/
 @[rust_type "aes_gcm::ctr::Ctr"]
-structure aes_gcm.ctr.Ctr where
+structure aes_gcm.ctr.Ctr (ROUND_KEYS : Std.Usize) where
   keystream : Nat → Std.U8
   used : Nat
