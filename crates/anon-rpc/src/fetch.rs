@@ -107,16 +107,18 @@ pub(crate) async fn run(job: Job) {
     let Exchanged {
         parts,
         answer,
-        conn,
+        mut conn,
         origin,
     } = exchanged;
-    if let http1::Body::Done(end) = &answer.body {
-        let reusable = end.keep_alive && answer.rest.is_empty();
-        if reply
-            .send(Ok(Response::from_parts(parts, Body::empty())))
-            .is_ok()
-            && reusable
-        {
+    if let Some(settled) = client::settled(&mut conn, &answer.body) {
+        let reusable = settled.keep_alive && conn.inbox.is_empty();
+        let spanned = settled.data.is_some();
+        let body = settled.data.map_or_else(Body::empty, Body::from);
+        let sent = reply.send(Ok(Response::from_parts(parts, body))).is_ok();
+        if spanned {
+            context.span("body", context.net.now_ms());
+        }
+        if sent && reusable {
             context.checkin(origin, conn);
         }
         return;
@@ -126,7 +128,7 @@ pub(crate) async fn run(job: Job) {
         return;
     }
     let started_ms = context.net.now_ms();
-    let pumped = client::pump(conn, answer.body, answer.rest, pump, &mut term).await;
+    let pumped = client::pump(conn, answer.body, pump, &mut term).await;
     context.span("body", started_ms);
     if let Pumped::Reusable(conn) = pumped {
         context.checkin(origin, conn);
@@ -286,20 +288,14 @@ async fn connect(context: &Context, route: &Route, origin: &Origin) -> Result<Co
     };
     context.span("stream", started_ms);
     if !origin.https {
-        return Ok(Conn {
-            stream,
-            since_ms: started_ms,
-        });
+        return Ok(Conn::new(stream, started_ms));
     }
     let started_ms = context.net.now_ms();
     let tls = tls_stream::connect(&context.tls, &origin.host, stream, &context.net)
         .await
         .map_err(|error| tls_error(&error))?;
     context.span("tls", started_ms);
-    Ok(Conn {
-        stream: Box::new(tls),
-        since_ms: started_ms,
-    })
+    Ok(Conn::new(Box::new(tls), started_ms))
 }
 
 fn tls_error(error: &TlsError) -> Error {

@@ -12,6 +12,7 @@ use poll_loop::{ByteStream, NetError};
 use crate::{Body, Error, ErrorCode, Headers, body::Stream, message::Parts};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
+pub(crate) const INBOX_BYTES_MAX: usize = http1::HEAD_BYTES_MAX + READ_BYTES;
 pub(crate) const INTERIM_MAX: u32 = 16;
 pub(crate) const CHUNKS_MAX: u32 = 8;
 const WRITE_BYTES_MAX: usize = 64 * 1024;
@@ -21,9 +22,79 @@ const _: () = assert!(READ_BYTES <= http1::HEAD_BYTES_MAX && CHUNKS_MAX > 0);
 pub(crate) struct Conn {
     pub(crate) stream: Box<dyn ByteStream>,
     pub(crate) since_ms: u64,
+    pub(crate) inbox: Inbox,
+}
+
+pub(crate) struct Inbox {
+    bytes: Vec<u8>,
+    start: usize,
+    end: usize,
+}
+
+impl Inbox {
+    pub(crate) fn new() -> Inbox {
+        Inbox {
+            bytes: vec![0; READ_BYTES],
+            start: 0,
+            end: 0,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.start == self.end
+    }
+
+    fn held(&self) -> &[u8] {
+        self.bytes.get(self.start..self.end).unwrap_or_default()
+    }
+
+    fn consume(&mut self, used_bytes: usize) {
+        assert!(
+            used_bytes <= self.end - self.start,
+            "a reader uses held bytes"
+        );
+        self.start += used_bytes;
+        if self.start == self.end {
+            self.start = 0;
+            self.end = 0;
+        }
+    }
+
+    fn fill(&mut self, read_bytes: usize) {
+        assert!(
+            read_bytes <= self.bytes.len() - self.end,
+            "a read fills its room"
+        );
+        self.end += read_bytes;
+    }
+
+    fn room(&mut self) -> &mut [u8] {
+        if self.end == self.bytes.len() && self.start > 0 {
+            self.bytes.copy_within(self.start..self.end, 0);
+            self.end -= self.start;
+            self.start = 0;
+        }
+        if self.end == self.bytes.len() && self.bytes.len() < INBOX_BYTES_MAX {
+            let mut grown = vec![0; (self.bytes.len() + READ_BYTES).min(INBOX_BYTES_MAX)];
+            if let (Some(to), Some(from)) = (grown.get_mut(..self.end), self.bytes.get(..self.end))
+            {
+                to.copy_from_slice(from);
+            }
+            self.bytes = grown;
+        }
+        self.bytes.get_mut(self.end..).unwrap_or_default()
+    }
 }
 
 impl Conn {
+    pub(crate) fn new(stream: Box<dyn ByteStream>, since_ms: u64) -> Conn {
+        Conn {
+            stream,
+            since_ms,
+            inbox: Inbox::new(),
+        }
+    }
+
     pub(crate) fn is_open(&mut self) -> bool {
         let mut cx = Context::from_waker(Waker::noop());
         let mut probe = [0_u8; 1];
@@ -115,19 +186,17 @@ pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) headers: Headers,
     pub(crate) body: http1::Body,
-    pub(crate) rest: Vec<u8>,
 }
 
 pub(crate) async fn receive(conn: &mut Conn, method: &str) -> Result<Answer, Error> {
     let mut reader = http1::AwaitingHead::for_method(method);
-    let mut buffer = Vec::new();
     let mut interim: u32 = 0;
     // Bound: the head is at most HEAD_BYTES_MAX, and at most INTERIM_MAX interim heads come first.
     loop {
-        match reader.read(&buffer).map_err(head_error)? {
+        match reader.read(conn.inbox.held()).map_err(head_error)? {
             http1::HeadRead::More(same) => {
                 reader = same;
-                if read_more(conn, &mut buffer).await? == 0 {
+                if read_more(conn).await? == 0 {
                     return Err(Error::new(
                         ErrorCode::NetworkError,
                         "HTTP: connection closed before the response head",
@@ -142,7 +211,7 @@ pub(crate) async fn receive(conn: &mut Conn, method: &str) -> Result<Answer, Err
                         "HTTP: too many interim responses",
                     ));
                 }
-                buffer.drain(..used_bytes);
+                conn.inbox.consume(used_bytes);
                 reader = next;
             }
             http1::HeadRead::Final {
@@ -150,12 +219,11 @@ pub(crate) async fn receive(conn: &mut Conn, method: &str) -> Result<Answer, Err
                 body,
                 used_bytes,
             } => {
-                buffer.drain(..used_bytes);
+                conn.inbox.consume(used_bytes);
                 return Ok(Answer {
                     status: head.status,
                     headers: answer_headers(&head)?,
                     body,
-                    rest: buffer,
                 });
             }
         }
@@ -172,16 +240,11 @@ fn answer_headers(head: &http1::ResponseHead) -> Result<Headers, Error> {
     Ok(headers)
 }
 
-async fn read_more(conn: &mut Conn, buffer: &mut Vec<u8>) -> Result<usize, Error> {
-    let start = buffer.len();
-    buffer.resize(start + READ_BYTES, 0);
-    let read = poll_fn(|cx| {
-        let window = buffer.get_mut(start..).unwrap_or_default();
-        conn.stream.poll_read(cx, window)
-    })
-    .await;
-    let read = read.map_err(net_error)?;
-    buffer.truncate(start + read);
+async fn read_more(conn: &mut Conn) -> Result<usize, Error> {
+    let read = poll_fn(|cx| conn.stream.poll_read(cx, conn.inbox.room()))
+        .await
+        .map_err(net_error)?;
+    conn.inbox.fill(read);
     Ok(read)
 }
 
@@ -191,6 +254,32 @@ pub(crate) fn parts(answer: &Answer, url: String) -> Parts {
         headers: answer.headers.clone(),
         url,
     }
+}
+
+pub(crate) struct Settled {
+    pub(crate) data: Option<Vec<u8>>,
+    pub(crate) keep_alive: bool,
+}
+
+pub(crate) fn settled(conn: &mut Conn, body: &http1::Body) -> Option<Settled> {
+    let reader = match body {
+        http1::Body::Done(end) => {
+            return Some(Settled {
+                data: None,
+                keep_alive: end.keep_alive,
+            });
+        }
+        http1::Body::More(reader) => reader.clone(),
+    };
+    let mut data = Vec::new();
+    let Ok((http1::Body::Done(end), used)) = reader.read(conn.inbox.held(), &mut data) else {
+        return None;
+    };
+    conn.inbox.consume(used);
+    Some(Settled {
+        data: Some(data),
+        keep_alive: end.keep_alive,
+    })
 }
 
 pub(crate) struct Pump {
@@ -263,7 +352,6 @@ pub(crate) enum Pumped {
 pub(crate) async fn pump(
     mut conn: Conn,
     mut body: http1::Body,
-    mut buffer: Vec<u8>,
     mut pump: Pump,
     term: &mut oneshot::Receiver<Error>,
 ) -> Pumped {
@@ -271,7 +359,7 @@ pub(crate) async fn pump(
     loop {
         let reader = match body {
             http1::Body::Done(end) => {
-                return if end.keep_alive && buffer.is_empty() {
+                return if end.keep_alive && conn.inbox.is_empty() {
                     Pumped::Reusable(conn)
                 } else {
                     Pumped::Spent
@@ -280,7 +368,7 @@ pub(crate) async fn pump(
             http1::Body::More(reader) => reader,
         };
         let mut data = Vec::new();
-        let read = reader.read(&buffer, &mut data);
+        let read = reader.read(conn.inbox.held(), &mut data);
         let (next, used) = match read {
             Ok(read) => read,
             Err(error) => {
@@ -288,14 +376,14 @@ pub(crate) async fn pump(
                 return Pumped::Spent;
             }
         };
-        buffer.drain(..used);
+        conn.inbox.consume(used);
         body = next;
         if !data.is_empty() && !deliver(&mut pump, Ok(data), term).await {
             return Pumped::Spent;
         }
-        if matches!(body, http1::Body::More(_)) && buffer.is_empty() {
+        if matches!(body, http1::Body::More(_)) && conn.inbox.is_empty() {
             let ended = &mut pump.ended;
-            let read = guarded(read_more(&mut conn, &mut buffer), term, |cx| {
+            let read = guarded(read_more(&mut conn), term, |cx| {
                 ended.poll_canceled(cx).is_ready()
             })
             .await;

@@ -85,13 +85,21 @@ impl Body {
     }
 
     pub async fn bytes(mut self) -> Result<Vec<u8>, Error> {
-        if let Some(bytes) = self.full() {
-            return Ok(bytes.to_vec());
+        match &mut self.kind {
+            Kind::Owned(bytes) => return Ok(std::mem::take(bytes)),
+            Kind::Static(bytes) => return Ok(bytes.to_vec()),
+            Kind::Ended => return Ok(Vec::new()),
+            Kind::Stream(_) => {}
         }
         let mut all = Vec::new();
         // Bound: each turn takes one chunk of a stream that its source ends.
         while let Some(chunk) = self.next_chunk().await {
-            all.extend_from_slice(&chunk?);
+            let chunk = chunk?;
+            if all.is_empty() {
+                all = chunk;
+            } else {
+                all.extend_from_slice(&chunk);
+            }
         }
         Ok(all)
     }
