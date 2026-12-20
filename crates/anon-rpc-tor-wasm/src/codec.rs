@@ -15,7 +15,10 @@ pub(crate) const TAG_FAILED: u8 = 10;
 
 fn short(out: &mut Vec<u8>, text: &str) {
     let len = u8::try_from(text.len()).unwrap_or(u8::MAX);
-    assert!(usize::from(len) == text.len(), "a short field is a fixed name");
+    assert!(
+        usize::from(len) == text.len(),
+        "a short field is a fixed name"
+    );
     out.push(len);
     out.extend_from_slice(text.as_bytes());
 }
@@ -63,7 +66,11 @@ pub(crate) fn encode(action: Action) -> Vec<u8> {
             out.push(TAG_WAKE_AT);
             out.extend_from_slice(&at_ms.to_le_bytes());
         }
-        Action::Log { level: at, span, text } => {
+        Action::Log {
+            level: at,
+            span,
+            text,
+        } => {
             out.push(TAG_LOG);
             out.push(level(at));
             short(&mut out, span);

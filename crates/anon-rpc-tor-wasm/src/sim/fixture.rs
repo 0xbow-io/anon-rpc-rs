@@ -11,9 +11,12 @@ use std::vec::Vec;
 use super::Fault;
 use crate::bootstrap;
 
-const CONSENSUS_ZST: &[u8] = include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/consensus-microdesc.zst");
-const CERTS_ZST: &[u8] = include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/authority-certs.zst");
-const MICRODESCS_ZST: &[u8] = include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/microdescs.zst");
+const CONSENSUS_ZST: &[u8] =
+    include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/consensus-microdesc.zst");
+const CERTS_ZST: &[u8] =
+    include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/authority-certs.zst");
+const MICRODESCS_ZST: &[u8] =
+    include_bytes!("../../../anon-rpc-tor/fixtures/dir-2026-12-19/microdescs.zst");
 const CONSENSUS_LEN: usize = 3_594_933;
 const CERTS_LEN: usize = 28_525;
 const MICRODESCS_LEN: usize = 4_795_243;
@@ -41,11 +44,19 @@ fn inflate(frame: &[u8], len: usize) -> Vec<u8> {
 }
 
 fn put_u16(out: &mut Vec<u8>, value: usize) {
-    out.extend_from_slice(&u16::try_from(value).expect("fits a zip field").to_le_bytes());
+    out.extend_from_slice(
+        &u16::try_from(value)
+            .expect("fits a zip field")
+            .to_le_bytes(),
+    );
 }
 
 fn put_u32(out: &mut Vec<u8>, value: usize) {
-    out.extend_from_slice(&u32::try_from(value).expect("fits a zip field").to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(value)
+            .expect("fits a zip field")
+            .to_le_bytes(),
+    );
 }
 
 pub fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -113,7 +124,11 @@ fn corrupt_at(text: &[u8], marker: &[u8], pair: [u8; 2]) -> Vec<u8> {
         .expect("the marker is in the fixture")
         + marker.len();
     let mut changed = text.to_vec();
-    changed[at] = if changed[at] == pair[0] { pair[1] } else { pair[0] };
+    changed[at] = if changed[at] == pair[0] {
+        pair[1]
+    } else {
+        pair[0]
+    };
     changed
 }
 
@@ -135,14 +150,19 @@ impl Fixture {
         let corrupt_consensus = zip(&changed_consensus, &microdescs);
         let corrupt_microdesc = zip(&consensus, &changed_microdesc);
         let consensus_text = core::str::from_utf8(&consensus).expect("UTF-8");
-        let parsed = anon_rpc_tor::dir::Consensus::parse(consensus_text).expect("the fixture parses");
+        let parsed =
+            anon_rpc_tor::dir::Consensus::parse(consensus_text).expect("the fixture parses");
         let valid_after_s = u64::try_from(parsed.valid_after_s).expect("after 1970");
         let valid_until_s = u64::try_from(parsed.valid_until_s).expect("after 1970");
         let addresses = parsed
             .relays
             .iter()
             .map(|relay| std::net::SocketAddr::from((relay.ipv4, relay.or_port)))
-            .chain(anon_rpc_tor::dir::FALLBACK_DIRS.iter().flat_map(|dir| dir.or_ports.iter().copied()))
+            .chain(
+                anon_rpc_tor::dir::FALLBACK_DIRS
+                    .iter()
+                    .flat_map(|dir| dir.or_ports.iter().copied()),
+            )
             .collect();
         let summary = bootstrap::verify_archive(archive.clone(), valid_after_s)
             .expect("the fixture verifies")
@@ -161,10 +181,22 @@ impl Fixture {
 
     pub fn metadata(&self, fault: Fault) -> Vec<u8> {
         let (protocol, capabilities, demo) = match fault {
-            Fault::Demo => ("kps-http/1", r#"["metadata","bootstrap","connect"]"#, "true"),
+            Fault::Demo => (
+                "kps-http/1",
+                r#"["metadata","bootstrap","connect"]"#,
+                "true",
+            ),
             Fault::NoBootstrap => ("kps-http/1", r#"["metadata","connect"]"#, "false"),
-            Fault::BadMetadata => ("kps-http/2", r#"["metadata","bootstrap","connect"]"#, "false"),
-            _ => ("kps-http/1", r#"["metadata","bootstrap","connect","relay-random"]"#, "false"),
+            Fault::BadMetadata => (
+                "kps-http/2",
+                r#"["metadata","bootstrap","connect"]"#,
+                "false",
+            ),
+            _ => (
+                "kps-http/1",
+                r#"["metadata","bootstrap","connect","relay-random"]"#,
+                "false",
+            ),
         };
         if fault == Fault::Status {
             return b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\n\r\n".to_vec();
@@ -191,7 +223,8 @@ impl Fixture {
         if fault == Fault::Truncate {
             frame.truncate(frame.len() - TRUNCATE_LEN);
         }
-        let mut head = String::from("HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\n");
+        let mut head =
+            String::from("HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\n");
         let archive_len = archive.len() + usize::from(fault == Fault::WrongLength);
         if fault != Fault::NoLength {
             let _ = write!(head, "x-decompressed-content-length: {archive_len}\r\n");

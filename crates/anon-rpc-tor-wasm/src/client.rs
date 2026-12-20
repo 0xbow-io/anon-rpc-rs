@@ -6,8 +6,8 @@ use core::cell::RefCell;
 use core::net::SocketAddr;
 
 use anon_rpc_tor::client::{
-    Client, Component, Config, ConfigError, ConnId, Input, Key, LinkTransport, OUTPUTS_MAX, Output, Span,
-    StorageError as TorStorageError,
+    Client, Component, Config, ConfigError, ConnId, Input, Key, LinkTransport, OUTPUTS_MAX, Output,
+    Span, StorageError as TorStorageError,
 };
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
@@ -46,7 +46,9 @@ enum Tunnel {
 impl Tunnel {
     fn conn(&self) -> ConnId {
         match self {
-            Self::Dialing { conn, .. } | Self::Requested { conn, .. } | Self::Open { conn } => *conn,
+            Self::Dialing { conn, .. } | Self::Requested { conn, .. } | Self::Open { conn } => {
+                *conn
+            }
         }
     }
 }
@@ -87,7 +89,6 @@ pub(crate) struct Tor {
     replies: VecDeque<Reply>,
 }
 
-
 fn storage_key(key: Key) -> Option<&'static str> {
     match key {
         Key::Guards => Some(GUARDS_KEY),
@@ -124,7 +125,10 @@ pub(crate) struct Clock {
 
 impl Clock {
     fn now(self) -> Now {
-        assert!(self.now_ms >= self.origin_ms, "the clock starts at its origin");
+        assert!(
+            self.now_ms >= self.origin_ms,
+            "the clock starts at its origin"
+        );
         Now {
             wall_s: self.now_ms / MS_PER_S,
             mono_ms: self.now_ms - self.origin_ms,
@@ -227,7 +231,10 @@ impl Tor {
             };
             self.on_output(output, out);
         }
-        assert!(self.client.poll_output().is_none(), "the client holds at most OUTPUTS_MAX outputs");
+        assert!(
+            self.client.poll_output().is_none(),
+            "the client holds at most OUTPUTS_MAX outputs"
+        );
     }
 
     fn answer(&mut self, out: &mut Vec<Action>) {
@@ -240,11 +247,23 @@ impl Tor {
                     let result = result.as_deref().map_err(|error| *error);
                     self.feed(Input::Loaded { key, result }, out);
                 }
-                Reply::Stored(key) => self.feed(Input::Stored { key, result: Ok(()) }, out),
+                Reply::Stored(key) => self.feed(
+                    Input::Stored {
+                        key,
+                        result: Ok(()),
+                    },
+                    out,
+                ),
                 Reply::Connected(conn, early) => {
                     self.feed(Input::Connected { conn }, out);
                     if !early.is_empty() {
-                        self.feed(Input::Received { conn, bytes: &early }, out);
+                        self.feed(
+                            Input::Received {
+                                conn,
+                                bytes: &early,
+                            },
+                            out,
+                        );
                     }
                 }
                 Reply::ConnectFailed(conn) => self.feed(Input::ConnectFailed { conn }, out),
@@ -260,7 +279,9 @@ impl Tor {
             Output::Connect { conn, address } => self.connect(conn, address, out),
             Output::Send { conn, bytes } => {
                 let stream = self.streams.get(&conn).copied();
-                if let Some(stream) = stream.filter(|stream| matches!(self.tunnels.get(stream), Some(Tunnel::Open { .. }))) {
+                if let Some(stream) = stream
+                    .filter(|stream| matches!(self.tunnels.get(stream), Some(Tunnel::Open { .. })))
+                {
                     out.push(Action::Write { stream, bytes });
                 }
             }
@@ -278,30 +299,54 @@ impl Tor {
                 Some(name) => out.push(Action::Store { key: name, bytes }),
                 None => self.replies.push_back(Reply::Stored(key)),
             },
-            Output::Progress { text } => out.push(Action::Log { level: Level::Info, span: "progress", text }),
+            Output::Progress { text } => out.push(Action::Log {
+                level: Level::Info,
+                span: "progress",
+                text,
+            }),
             Output::Span(span) => {
                 let text = if span.detail.is_empty() {
                     format!("{} in {} ms", span.event, span.elapsed_ms)
                 } else {
                     format!("{} {} in {} ms", span.event, span.detail, span.elapsed_ms)
                 };
-                out.push(Action::Log { level: Level::Info, span: component(&span), text });
+                out.push(Action::Log {
+                    level: Level::Info,
+                    span: component(&span),
+                    text,
+                });
             }
             Output::Bootstrapped => {
                 self.ready = true;
                 out.push(Action::Ready);
             }
-            Output::Failed { request: None, kind, detail } => self.failed(kind.name(), &detail, out),
-            Output::Failed { request: Some(_), .. } | Output::Opened { .. } | Output::Data { .. } | Output::Ended { .. } => {}
+            Output::Failed {
+                request: None,
+                kind,
+                detail,
+            } => self.failed(kind.name(), &detail, out),
+            Output::Failed {
+                request: Some(_), ..
+            }
+            | Output::Opened { .. }
+            | Output::Data { .. }
+            | Output::Ended { .. } => {}
         }
     }
 
     fn failed(&mut self, kind: &str, detail: &str, out: &mut Vec<Action>) {
         let text = format!("{kind}: {detail}");
         if self.ready {
-            out.push(Action::Log { level: Level::Warn, span: "client", text });
+            out.push(Action::Log {
+                level: Level::Warn,
+                span: "client",
+                text,
+            });
         } else {
-            out.push(Action::Failed { code: "network-error", text });
+            out.push(Action::Failed {
+                code: "network-error",
+                text,
+            });
         }
     }
 
@@ -315,7 +360,8 @@ impl Tor {
             Key::AuthCerts => self.docs.certs.take(),
             Key::Guards | Key::Cbt | Key::Microdescs => self.docs.microdescs.take(),
         };
-        self.replies.push_back(Reply::Loaded(key, bytes.ok_or(TorStorageError::Missing)));
+        self.replies
+            .push_back(Reply::Loaded(key, bytes.ok_or(TorStorageError::Missing)));
     }
 
     fn connect(&mut self, conn: ConnId, address: SocketAddr, out: &mut Vec<Action>) {
@@ -324,11 +370,18 @@ impl Tor {
             return;
         }
         let stream = self.next_stream;
-        assert!(stream < StreamId::MAX, "a driver opens a bounded number of streams");
+        assert!(
+            stream < StreamId::MAX,
+            "a driver opens a bounded number of streams"
+        );
         self.next_stream += 1;
-        self.tunnels.insert(stream, Tunnel::Dialing { conn, address });
+        self.tunnels
+            .insert(stream, Tunnel::Dialing { conn, address });
         self.streams.insert(conn, stream);
-        out.push(Action::Open { stream, gateway: self.gateway });
+        out.push(Action::Open {
+            stream,
+            gateway: self.gateway,
+        });
     }
 
     fn on_opened(&mut self, stream: StreamId, out: &mut Vec<Action>) {
@@ -336,8 +389,17 @@ impl Tor {
             return;
         };
         let (conn, address) = (*conn, *address);
-        self.tunnels.insert(stream, Tunnel::Requested { conn, head: Vec::new() });
-        out.push(Action::Write { stream, bytes: connect_request(address) });
+        self.tunnels.insert(
+            stream,
+            Tunnel::Requested {
+                conn,
+                head: Vec::new(),
+            },
+        );
+        out.push(Action::Write {
+            stream,
+            bytes: connect_request(address),
+        });
     }
 
     fn on_lost(&mut self, stream: StreamId, out: &mut Vec<Action>) {
@@ -349,7 +411,9 @@ impl Tor {
         out.push(Action::Close { stream });
         match tunnel {
             Tunnel::Open { .. } => self.feed(Input::Closed { conn }, out),
-            Tunnel::Dialing { .. } | Tunnel::Requested { .. } => self.replies.push_back(Reply::ConnectFailed(conn)),
+            Tunnel::Dialing { .. } | Tunnel::Requested { .. } => {
+                self.replies.push_back(Reply::ConnectFailed(conn));
+            }
         }
     }
 
@@ -367,10 +431,14 @@ impl Tor {
                 head.extend_from_slice(bytes);
                 match head::parse(head) {
                     Ok(Parsed::Partial) => {}
-                    Ok(Parsed::Complete { head: parsed, head_len })
-                        if parsed.status == STATUS_OK || sim_canary!("ignore-connect-status") =>
-                    {
-                        let early = head.get(usize::from(head_len)..).unwrap_or_default().to_vec();
+                    Ok(Parsed::Complete {
+                        head: parsed,
+                        head_len,
+                    }) if parsed.status == STATUS_OK || sim_canary!("ignore-connect-status") => {
+                        let early = head
+                            .get(usize::from(head_len)..)
+                            .unwrap_or_default()
+                            .to_vec();
                         self.tunnels.insert(stream, Tunnel::Open { conn });
                         self.replies.push_back(Reply::Connected(conn, early));
                     }

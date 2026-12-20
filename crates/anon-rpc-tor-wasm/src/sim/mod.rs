@@ -27,7 +27,8 @@ trait Draw {
 
 impl Draw for Drbg {
     fn draw(&mut self, bound: u64) -> u64 {
-        self.below(bound).expect("a simulator draw stays within the DRBG's retries")
+        self.below(bound)
+            .expect("a simulator draw stays within the DRBG's retries")
     }
 }
 
@@ -79,7 +80,10 @@ const FAULTS: [Fault; 15] = [
 
 impl Fault {
     fn serves(self) -> bool {
-        matches!(self, Self::Healthy | Self::Demo | Self::Slow | Self::CorruptMicrodesc)
+        matches!(
+            self,
+            Self::Healthy | Self::Demo | Self::Slow | Self::CorruptMicrodesc
+        )
     }
 }
 
@@ -106,8 +110,12 @@ impl Plan {
         let gateways = (0..count)
             .map(|_| FAULTS[usize::try_from(drbg.draw(FAULTS.len() as u64)).unwrap_or(0)])
             .collect();
-        let cache = [Cache::Absent, Cache::Intact, Cache::Corrupt, Cache::ReadFails]
-            [usize::try_from(drbg.draw(4)).unwrap_or(0)];
+        let cache = [
+            Cache::Absent,
+            Cache::Intact,
+            Cache::Corrupt,
+            Cache::ReadFails,
+        ][usize::try_from(drbg.draw(4)).unwrap_or(0)];
         Self {
             gateways,
             cache,
@@ -175,7 +183,9 @@ pub fn judge(seed: u64, fixture: &Fixture) -> Result<Verdict, String> {
 pub fn judge_plan(seed: u64, plan: &Plan, fixture: &Fixture) -> Result<Verdict, String> {
     let mut world = World::new(seed, plan.clone(), fixture);
     let mut driver = world.driver(seed);
-    world.run(&mut driver).map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
+    world
+        .run(&mut driver)
+        .map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
     world
         .check(&driver)
         .map_err(|why| format!("seed {seed} {plan:?}: {why}"))
@@ -233,7 +243,8 @@ impl<'f> World<'f> {
 
     fn schedule(&mut self, delay_ms: u64, event: Event) {
         self.seq += 1;
-        self.queue.insert((self.clock_ms + delay_ms, self.seq), event);
+        self.queue
+            .insert((self.clock_ms + delay_ms, self.seq), event);
     }
 
     fn delay(&mut self) -> u64 {
@@ -318,7 +329,8 @@ impl World<'_> {
             Action::CloseWrite { stream } => self.respond(stream)?,
             Action::Close { stream } => {
                 self.streams.remove(&stream);
-                self.queue.retain(|_, event| event_stream(event) != Some(stream));
+                self.queue
+                    .retain(|_, event| event_stream(event) != Some(stream));
             }
             Action::Load { key } => self.load(key),
             Action::Store { key, bytes } => self.store(key, bytes)?,
@@ -348,7 +360,13 @@ impl World<'_> {
             self.schedule(delay_ms, Event::OpenFailed { stream });
             return Ok(());
         }
-        self.streams.insert(stream, Stream { gateway: index, request: Vec::new() });
+        self.streams.insert(
+            stream,
+            Stream {
+                gateway: index,
+                request: Vec::new(),
+            },
+        );
         self.schedule(delay_ms, Event::Opened { stream });
         Ok(())
     }
@@ -359,14 +377,26 @@ impl World<'_> {
             _ => Ok(self.storage.get(key).cloned()),
         };
         let delay_ms = self.delay();
-        self.schedule(delay_ms, Event::Loaded { key: key.to_string(), result });
+        self.schedule(
+            delay_ms,
+            Event::Loaded {
+                key: key.to_string(),
+                result,
+            },
+        );
     }
 
     fn store(&mut self, key: &'static str, bytes: Vec<u8>) -> Result<(), String> {
         if key == GUARDS_KEY || key == CBT_KEY {
             self.storage.insert(key.to_string(), bytes);
             let delay_ms = self.delay();
-            self.schedule(delay_ms, Event::Stored { key: key.to_string(), result: Ok(()) });
+            self.schedule(
+                delay_ms,
+                Event::Stored {
+                    key: key.to_string(),
+                    result: Ok(()),
+                },
+            );
             return Ok(());
         }
         if key != CACHE_KEY {
@@ -384,7 +414,13 @@ impl World<'_> {
             Ok(())
         };
         let delay_ms = self.delay();
-        self.schedule(delay_ms, Event::Stored { key: key.to_string(), result });
+        self.schedule(
+            delay_ms,
+            Event::Stored {
+                key: key.to_string(),
+                result,
+            },
+        );
         Ok(())
     }
 }
@@ -419,14 +455,24 @@ impl World<'_> {
             .and_then(|rest| rest.split_once(" HTTP/1.1\r\nHost: "))
             .and_then(|(target, rest)| (rest == format!("{target}\r\n\r\n")).then_some(target))
             .ok_or_else(|| format!("a malformed CONNECT: {request:?}"))?;
-        let address: std::net::SocketAddr = target.parse().map_err(|_| format!("a CONNECT to {target}"))?;
+        let address: std::net::SocketAddr = target
+            .parse()
+            .map_err(|_| format!("a CONNECT to {target}"))?;
         if !self.fixture.addresses.contains(&address) {
-            return Err(format!("a CONNECT to {address}, which is neither a relay nor a fallback"));
+            return Err(format!(
+                "a CONNECT to {address}, which is neither a relay nor a fallback"
+            ));
         }
         self.tunnels += 1;
         let delay_ms = self.delay();
         let refusal = b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n".to_vec();
-        self.schedule(delay_ms, Event::Received { stream, bytes: refusal });
+        self.schedule(
+            delay_ms,
+            Event::Received {
+                stream,
+                bytes: refusal,
+            },
+        );
         self.schedule(delay_ms + 1, Event::Ended { stream });
         Ok(())
     }
@@ -493,7 +539,10 @@ impl World<'_> {
         if cache_live {
             return (None, false);
         }
-        let last = self.used.last().map(|&index| self.plan.gateways[usize::from(index)]);
+        let last = self
+            .used
+            .last()
+            .map(|&index| self.plan.gateways[usize::from(index)]);
         (last, self.plan.gateways.contains(&Fault::Laggard))
     }
 
@@ -530,7 +579,11 @@ impl World<'_> {
         Ok(Verdict::Pass { digest })
     }
 
-    fn check_summary(&self, summary: crate::bootstrap::Summary, served: Option<Fault>) -> Result<(), String> {
+    fn check_summary(
+        &self,
+        summary: crate::bootstrap::Summary,
+        served: Option<Fault>,
+    ) -> Result<(), String> {
         if served.is_none() && self.plan.cache != Cache::Intact {
             return Err("a stored directory that fails verification was used".to_string());
         }
@@ -543,7 +596,10 @@ impl World<'_> {
         };
         if summary.relays != self.fixture.relays || summary.microdescs != microdescs {
             let mut why = String::new();
-            let _ = write!(why, "handed {summary:?}, expected {microdescs} microdescriptors");
+            let _ = write!(
+                why,
+                "handed {summary:?}, expected {microdescs} microdescriptors"
+            );
             return Err(why);
         }
         Ok(())

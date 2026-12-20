@@ -89,11 +89,15 @@ fn header_prefix(partial: &[u8]) -> Result<(), HeadError> {
         return Err(HeadError::ObsFold);
     }
     let colon = partial.iter().position(|&byte| byte == b':');
-    let name = partial.get(..colon.unwrap_or(partial.len())).unwrap_or_default();
+    let name = partial
+        .get(..colon.unwrap_or(partial.len()))
+        .unwrap_or_default();
     if colon == Some(0) || !name.iter().all(|&byte| token(byte)) {
         return Err(HeadError::HeaderName);
     }
-    let value = colon.and_then(|colon| partial.get(colon + 1..)).unwrap_or_default();
+    let value = colon
+        .and_then(|colon| partial.get(colon + 1..))
+        .unwrap_or_default();
     if !value.iter().all(|&byte| field_byte(byte)) {
         return Err(HeadError::HeaderValue);
     }

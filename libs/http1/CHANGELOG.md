@@ -1,0 +1,14 @@
+# Changelog
+
+## [Unreleased]
+
+The http1 library has no release, and its API might change before 0.1.0.
+
+### Added
+
+- `AwaitingHead`, `HeadRead`, `Body`, `BodyReader`, `BodyEnd` and `BodyError`, a response reader in typed states: it skips interim responses, frames the final one, and reads its body up to its last byte.
+- `parse_head`, `ResponseHead` and `HeadError`, which read a response head as httparse 1.10.1 and hyper 1.13's client read it, under `HEAD_BYTES_MAX` and `HEADERS_MAX`.
+- `ResponseHead::headers` and `ResponseHead::values`, which give its header lines, and `ResponseHead::is_interim`, which names the 1xx responses that hyper skips.
+- `framing` and `BodyFraming`, which decide how a response body ends and whether the connection stays open, as hyper's client decides it.
+- `ChunkedDecoder` and `ChunkedError`, the SDK's chunked body decoder, under `CHUNK_LINE_BYTES_MAX` and `TRAILER_BYTES_MAX`.
+- `write_request_head`, `write_chunk`, `write_last_chunk` and `RequestError`, which write a request head and a chunked request body.

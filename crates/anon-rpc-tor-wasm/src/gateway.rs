@@ -53,7 +53,10 @@ impl Gateway {
         if addresses.len() > GATEWAYS_MAX {
             return Err(ConfigError::TooManyGateways);
         }
-        addresses.iter().map(|address| Self::parse(address)).collect()
+        addresses
+            .iter()
+            .map(|address| Self::parse(address))
+            .collect()
     }
 
     pub(crate) fn request(&self, route: Route) -> Vec<u8> {
@@ -160,7 +163,10 @@ impl Reading {
             return Err(ExchangeError::Status(head.status));
         }
         let body_at = usize::from(head_len);
-        assert!(body_at <= self.received.len(), "a parsed head lies within the bytes read");
+        assert!(
+            body_at <= self.received.len(),
+            "a parsed head lies within the bytes read"
+        );
         if self.received.len() - body_at > self.route.body_len_max() {
             return Err(ExchangeError::TooLarge);
         }
