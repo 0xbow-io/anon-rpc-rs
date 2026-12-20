@@ -3,6 +3,7 @@
     reason = "the benchmark reads the clock and runs its server on threads of its own"
 )]
 
+mod counting;
 mod ours;
 mod scenario;
 mod server;
@@ -165,6 +166,31 @@ fn machine() {
     }
 }
 
+fn float_after(inner: &str, name: &str) -> f64 {
+    let words: Vec<&str> = inner.split_whitespace().collect();
+    words
+        .iter()
+        .position(|word| *word == name)
+        .and_then(|at| words.get(at + 1))
+        .and_then(|word| {
+            word.trim_end_matches(|c: char| c.is_alphabetic() || c == '/')
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0.0)
+}
+
+fn spread(mut values: Vec<f64>) -> String {
+    values.sort_by(f64::total_cmp);
+    let last = values.len() - 1;
+    format!(
+        "{:.1}/{:.1}/{:.1}",
+        values[0],
+        values[values.len() / 2],
+        values[last]
+    )
+}
+
 fn report(
     scenario: Scenario,
     client: &str,
@@ -181,18 +207,38 @@ fn report(
     }
     let timed: Vec<Measured> = timed.into_iter().flatten().collect();
     let setup: Vec<Measured> = setup.into_iter().flatten().collect();
-    let timed = median(timed, |run| word_after(&run.inner, "rps"));
-    let setup = median(setup, |run| run.instructions);
     let requests = f64::from(scenario.requests);
-    let instructions =
-        timed.instructions.saturating_sub(setup.instructions) / u64::from(scenario.requests);
-    let cpu_us = (timed.cpu_s - setup.cpu_s).max(0.0) * 1e6 / requests;
+    let setup = median(setup, |run| run.instructions);
+    let per_request = |run: &Measured| {
+        let extra = run.instructions.saturating_sub(setup.instructions);
+        f64::from(u32::try_from(extra / u64::from(scenario.requests)).unwrap_or(u32::MAX))
+    };
+    let instructions = spread(timed.iter().map(per_request).collect());
+    let cpu_us = spread(
+        timed
+            .iter()
+            .map(|run| (run.cpu_s - setup.cpu_s).max(0.0) * 1e6 / requests)
+            .collect(),
+    );
+    let allocations = spread(
+        timed
+            .iter()
+            .map(|run| float_after(&run.inner, "allocs/req"))
+            .collect(),
+    );
+    let rps = spread(
+        timed
+            .iter()
+            .map(|run| float_after(&run.inner, "rps"))
+            .collect(),
+    );
+    let kib = |bytes: u64| f64::from(u32::try_from(bytes / 1024).unwrap_or(u32::MAX));
+    let peak = spread(timed.iter().map(|run| kib(run.peak_bytes)).collect());
+    let resident = spread(timed.iter().map(|run| kib(run.resident_bytes)).collect());
+    let timed = median(timed, |run| word_after(&run.inner, "rps"));
     println!(
-        "{:<10} {client:<13} {} | cpu/req {cpu_us:>7.1}us instr/req {instructions:>9} | rss {:>6} KiB peak {:>6} KiB",
-        scenario.name,
-        timed.inner,
-        timed.resident_bytes / 1024,
-        timed.peak_bytes / 1024,
+        "{:<10} {client:<13} {}\n    instr/req {instructions} | allocs/req {allocations} | cpu/req us {cpu_us} | rps {rps} | rss KiB {resident} | peak KiB {peak}",
+        scenario.name, timed.inner,
     );
 }
 

@@ -125,9 +125,11 @@ pub(crate) async fn run<C: Client>(client: C, scenario: Scenario, timed: bool) -
         .and_then(|scale| scale.parse().ok())
         .unwrap_or(1);
     let each = scenario.requests * scale / scenario.callers;
+    let allocations = crate::counting::allocations();
     let started = Instant::now();
     let mut latencies_ns = round(&client, scenario, 0, each).await;
     let wall_s = started.elapsed().as_secs_f64();
+    let allocations = crate::counting::allocations() - allocations;
     let threads = threads();
     latencies_ns.sort_unstable();
     let count = latencies_ns.len();
@@ -137,10 +139,11 @@ pub(crate) async fn run<C: Client>(client: C, scenario: Scenario, timed: bool) -
     };
     let requests = f64::from(u32::try_from(count).expect("few"));
     let mut line = format!(
-        "rps {:.0} p50 {:.1}us p99 {:.1}us threads {threads}",
+        "rps {:.0} p50 {:.1}us p99 {:.1}us threads {threads} allocs/req {:.1}",
         requests / wall_s,
         at(500),
         at(990),
+        f64::from(u32::try_from(allocations).unwrap_or(u32::MAX)) / requests,
     );
     if scenario.kind == Kind::Big {
         let mib = requests * f64::from(BIG_MIB);
