@@ -23,6 +23,9 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
+[dev-dependencies]
+zstd-decoder = { path = "../../libs/zstd-decoder" }
+
 [features]
 arti = [
     "dep:futures",

@@ -140,6 +140,120 @@ fn consensus_judgements_match_arti() {
     );
 }
 
+const FIXTURE_WINDOW_MAX: u64 = 1 << 23;
+const DAY_S: i64 = 86_400;
+const REAL_OFFSETS_S: [i64; 10] = [
+    0,
+    7_200,
+    -DAY_S,
+    -DAY_S - 300,
+    -DAY_S - 301,
+    -DAY_S - 1,
+    10_800 + 3 * DAY_S,
+    10_800 + 3 * DAY_S + 1,
+    -30 * DAY_S,
+    30 * DAY_S,
+];
+const MUTATIONS: usize = 5;
+
+struct RealFixture {
+    name: &'static str,
+    consensus_zst: &'static [u8],
+    certs_zst: &'static [u8],
+    lens: [usize; 2],
+    valid_after_s: u64,
+}
+
+macro_rules! real_fixture {
+    ($name:literal, $lens:expr, $valid_after_s:expr) => {
+        RealFixture {
+            name: $name,
+            consensus_zst: include_bytes!(concat!(
+                "../../anon-rpc-tor/fixtures/",
+                $name,
+                "/consensus-microdesc.zst"
+            )),
+            certs_zst: include_bytes!(concat!(
+                "../../anon-rpc-tor/fixtures/",
+                $name,
+                "/authority-certs.zst"
+            )),
+            lens: $lens,
+            valid_after_s: $valid_after_s,
+        }
+    };
+}
+
+const REAL_FIXTURES: [RealFixture; 4] = [
+    real_fixture!("dir-2026-12-19", [3_594_933, 28_525], 1_797_710_400),
+    real_fixture!("dir-2026-09-15", [3_357_862, 17_864], 1_789_473_600),
+    real_fixture!("dir-2026-03-15", [3_422_498, 17_864], 1_773_576_000),
+    real_fixture!("dir-2025-09-15", [3_286_793, 20_442], 1_757_937_600),
+];
+
+fn inflate(frame: &[u8], len: usize) -> String {
+    let (text, _) = zstd_decoder::decode(frame, len, FIXTURE_WINDOW_MAX).expect("fixture decodes");
+    String::from_utf8(text).expect("fixture is UTF-8")
+}
+
+fn mutated(consensus: &str, certs: &str, mutation: usize) -> (String, String) {
+    match mutation {
+        0 => (consensus.to_owned(), certs.to_owned()),
+        1 => (
+            consensus.replacen("\nw Bandwidth=", "\nw Bandwidth=9", 1),
+            certs.to_owned(),
+        ),
+        2 => {
+            let first = consensus.find("\ndirectory-signature ").expect("signed") + 1;
+            let (body, signatures) = consensus.split_at(first);
+            let kept: String = signatures
+                .split_inclusive("-----END SIGNATURE-----\n")
+                .take(4)
+                .collect();
+            (format!("{body}{kept}"), certs.to_owned())
+        }
+        3 => (consensus.to_owned(), String::new()),
+        _ => (
+            consensus.replacen("\nvalid-after ", "\nvalid-after x", 1),
+            certs.to_owned(),
+        ),
+    }
+}
+
+#[test]
+fn real_consensus_judgements_match_arti() {
+    let trusted: Vec<[u8; 20]> = anon_rpc_tor::dir::AUTHORITIES
+        .iter()
+        .map(|authority| authority.v3ident)
+        .collect();
+    let trusted_arti: Vec<RsaIdentity> = trusted.iter().copied().map(RsaIdentity::from).collect();
+    let mut seen = std::collections::BTreeMap::new();
+    for fixture in &REAL_FIXTURES {
+        let consensus = inflate(fixture.consensus_zst, fixture.lens[0]);
+        let certs = inflate(fixture.certs_zst, fixture.lens[1]);
+        for mutation in 0..MUTATIONS {
+            let (consensus, certs) = mutated(&consensus, &certs, mutation);
+            for offset_s in REAL_OFFSETS_S {
+                let case = Case {
+                    consensus: consensus.clone(),
+                    certs: certs.clone(),
+                    now_s: fixture.valid_after_s.saturating_add_signed(offset_s),
+                };
+                let ours = ours(&case, &trusted);
+                let name = fixture.name;
+                assert_eq!(
+                    ours,
+                    theirs(&case, &trusted_arti),
+                    "{name}: mutation {mutation}, offset {offset_s} s"
+                );
+                *seen.entry(format!("{ours:?}")).or_insert(0u32) += 1;
+            }
+        }
+    }
+    println!("real fixtures: {seen:?}");
+    assert_eq!(seen.len(), 4, "the cases reach every judgement: {seen:?}");
+}
+
 const ONION_SEEDS: u64 = 64;
 
 fn arti_descriptor(service: &anon_rpc_tor_sim::onion::Service) -> Result<HsDesc, HsDescError> {

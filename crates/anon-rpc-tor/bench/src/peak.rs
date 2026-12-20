@@ -59,6 +59,15 @@ pub fn peak_bytes_of<T>(run: impl FnOnce() -> T) -> (T, u64) {
     (value, PEAK_BYTES.load(Ordering::Relaxed) - base)
 }
 
+pub fn retained_bytes_of<T>(build: impl FnOnce() -> T) -> (T, u64) {
+    let base = LIVE_BYTES.load(Ordering::Relaxed);
+    let value = build();
+    (
+        value,
+        LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(base),
+    )
+}
+
 #[cfg(kani)]
 #[expect(unsafe_code, reason = "the proofs call the allocator's unsafe methods")]
 mod proofs {

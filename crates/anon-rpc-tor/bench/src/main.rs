@@ -156,7 +156,14 @@ fn main() {
     measure("consensus ours", || consensus_ours(&fx, &certs));
     measure("md ours", || md_ours(&fx));
     measure("bootstrap ours", || bootstrap_ours(&fx));
-    let verified = verified(&fx);
+    let (verified, retained_bytes) = peak::retained_bytes_of(|| {
+        let verified = verified(&fx);
+        verified
+            .with_directory(|_| ())
+            .expect("the directory builds");
+        verified
+    });
+    println!("  retained ours    {retained_bytes:>9} bytes after verifying and indexing");
     println!("{PICKS} exit picks per round:");
     measure("select ours", || select_ours(&verified));
     measure("select ours held", || select_ours_held(&verified));
@@ -186,7 +193,7 @@ mod arti {
 
     use anon_rpc_tor::dir::AUTHORITIES;
 
-    use super::{Fixtures, PICKS, VALID_AFTER_S, measure};
+    use super::{Fixtures, PICKS, VALID_AFTER_S, measure, peak};
 
     const PRE_TOLERANCE: Duration = Duration::from_hours(24);
     const POST_TOLERANCE: Duration = Duration::from_hours(72);
@@ -294,7 +301,8 @@ mod arti {
         measure("consensus tor-netdoc", || consensus(fx, &certs));
         measure("md tor-netdoc", || md(fx));
         measure("bootstrap tor-netdir", || bootstrap(fx).relays().count());
-        let netdir = bootstrap(fx);
+        let (netdir, retained_bytes) = peak::retained_bytes_of(|| bootstrap(fx));
+        println!("  retained tor-netdir {retained_bytes:>9} bytes after bootstrapping");
         measure("select tor-netdir", || select(&netdir));
     }
 
