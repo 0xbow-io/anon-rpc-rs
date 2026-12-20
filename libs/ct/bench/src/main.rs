@@ -10,7 +10,7 @@ use ct_wipe::Wipe as _;
 use subtle::{ConditionallySelectable as _, ConstantTimeEq, ConstantTimeLess};
 use zeroize::Zeroize as _;
 
-const USAGE: &str = "usage: ops <ours|incumbent|ecc> <op> <iterations>";
+const USAGE: &str = "usage: ops <ours|incumbent|ecc|base64|base64ct> <op> <iterations>";
 const MAX_LEN: usize = 1 << 21;
 const LIMBS: usize = 6;
 const ENTRIES: usize = 16;
@@ -213,6 +213,7 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
         "ours" => true,
         "incumbent" => false,
         "ecc" => return run_ecc(op, iterations),
+        "base64" | "base64ct" => return base64::run_crate(imp, op, iterations),
         _ => return None,
     };
     if op.starts_with("hex-") {

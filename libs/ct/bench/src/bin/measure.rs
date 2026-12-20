@@ -44,6 +44,15 @@ const DEFAULT_CASES: &[&str] = &[
     "incumbent:hex-encode-4096",
     "ours:hex-ct-encode-4096",
     "incumbent:hex-ct-encode-4096",
+    "ours:b64-nopad-encode-32",
+    "base64:b64-nopad-encode-32",
+    "base64ct:b64-nopad-encode-32",
+    "ours:b64-nopad-decode-32",
+    "base64:b64-nopad-decode-32",
+    "base64ct:b64-nopad-decode-32",
+    "ours:b64-nopad-decode-1400",
+    "base64:b64-nopad-decode-1400",
+    "base64ct:b64-nopad-decode-1400",
 ];
 const WORK_OCTETS: u64 = 400_000_000;
 const MIN_ITERS: u64 = 200;

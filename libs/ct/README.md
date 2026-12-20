@@ -211,6 +211,21 @@ For Base64, the benchmark compares `ct-base64` with a copy of the `base64` modul
 
 The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-lane vector registers hold, in a loop with a constant trip count. It maps symbols in byte lanes, not wider ones, so a vector register maps as many symbols as it holds bytes. On aarch64, LLVM vectorizes that loop whole, and interleaved loads and stores move the bytes and symbols between memory and the vector registers. Mapped one block at a time, LLVM gathered a block's values from the general-purpose registers into a vector register through `FMOV` (general), which Arm doesn't list among the instructions with data-independent timing. The bytes or symbols after the last whole chunk go through a chunk buffer, so every input runs the same vector code. The whole-chunk functions aren't inlined, so the whole chunks and the last part share one copy of it, and a 2-octet encode or decode costs about as much as a 32-octet one. The decode moves each block's value word out of the vector registers through `ct_choice::hide`, which LLVM compiles to a `UMOV` per word, ORs the words in a general-purpose register and tests the result once.
 
+Tor's documents carry keys, digests and certificates in the standard alphabet without padding, and Arti's `tor-netdoc` 0.49 reads and writes them with `base64ct` 1.8.3. The benchmark also runs `Alphabet::StandardUnpadded` against the `Base64Unpadded` of `base64ct` and against `STANDARD_NO_PAD` of `base64` 0.23.1, the most used base64 crate, whose decode looks symbols up in a table and so isn't constant time. On the same machine on 2026-12-20, at a load average near 7, the least of five runs took these cycles:
+
+| Operation | `ct-base64` | `base64ct` | `base64` |
+|---|---:|---:|---:|
+| Encode 32 octets | 46 | 63 | 31 |
+| Encode 43 octets | 52 | 85 | 43 |
+| Encode 300 octets | 131 | 306 | 275 |
+| Encode 1,400 octets | 543 | 1,305 | 1,222 |
+| Decode 32 octets | 189 | 206 | 97 |
+| Decode 43 octets | 193 | 264 | 110 |
+| Decode 300 octets | 746 | 646 | 375 |
+| Decode 1,400 octets | 2,849 | 2,556 | 1,396 |
+
+`ct-base64` encodes faster than both from 300 octets and faster than `base64ct` at every length. It decodes a 32-octet key or digest faster than `base64ct`, and slower from 300 octets. `base64` decodes about twice as fast at every length. The unpadded alphabet adds no work over the padded one: both run the kernel above. A decode in 64-bit words, which tests four ranges a byte with carries kept inside each byte and packs eight 6-bit values in two steps, is the lever for the decode. It changes the kernel that the Lean proofs in `crates/base64/lean` cover, so it needs those proofs redone.
+
 ecc's own `Choice`, whose barrier is `black_box`, takes 38 instructions to select a field element in 112 octets and 481 for the lookup in 196 octets. The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
 
 ## License

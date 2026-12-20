@@ -1,6 +1,9 @@
 use std::hint::black_box;
 
-use ct_base64::{Base64, Base64UrlUnpadded, Encoding as _};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD_NO_PAD;
+use base64ct::Encoding as _;
+use ct_base64::{Base64, Base64Unpadded, Base64UrlUnpadded, Encoding as _};
 
 const MAX_LEN: usize = 1 << 21;
 
@@ -324,15 +327,87 @@ fn case_incumbent_b64_url_decode(text: &[u8], _out: &mut [u8]) -> usize {
         .map_or(0, |bytes| bytes.len())
 }
 
+#[inline(never)]
+fn case_ours_b64_nopad_encode(bytes: &[u8], out: &mut [u8]) -> usize {
+    Base64Unpadded::encode_into(bytes, out);
+    out.len()
+}
+
+#[inline(never)]
+fn case_base64_b64_nopad_encode(bytes: &[u8], out: &mut [u8]) -> usize {
+    STANDARD_NO_PAD
+        .encode_slice(bytes, out)
+        .expect("the buffer holds the text")
+}
+
+#[inline(never)]
+fn case_base64ct_b64_nopad_encode(bytes: &[u8], out: &mut [u8]) -> usize {
+    base64ct::Base64Unpadded::encode(bytes, out)
+        .expect("the buffer holds the text")
+        .len()
+}
+
+#[inline(never)]
+fn case_base64ct_b64_nopad_decode(text: &[u8], _out: &mut [u8]) -> usize {
+    base64ct::Base64Unpadded::decode_vec(as_str(text)).map_or(0, |bytes| bytes.len())
+}
+
+#[inline(never)]
+fn case_ours_b64_nopad_decode(text: &[u8], _out: &mut [u8]) -> usize {
+    Base64Unpadded::decode_vec(as_str(text)).map_or(0, |bytes| bytes.len())
+}
+
+#[inline(never)]
+fn case_base64_b64_nopad_decode(text: &[u8], _out: &mut [u8]) -> usize {
+    STANDARD_NO_PAD.decode(text).map_or(0, |bytes| bytes.len())
+}
+
 fn as_str(text: &[u8]) -> &str {
     std::str::from_utf8(text).expect("Base64 text is ASCII")
 }
 
 type Case = fn(&[u8], &mut [u8]) -> usize;
 
+pub(crate) fn run_crate(imp: &str, op: &str, iterations: u64) -> Option<()> {
+    let (kind, len) = op.strip_prefix("b64-")?.rsplit_once('-')?;
+    let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
+    let f: Case = match (imp, kind) {
+        ("base64", "nopad-encode") => case_base64_b64_nopad_encode,
+        ("base64", "nopad-decode") => case_base64_b64_nopad_decode,
+        ("base64ct", "nopad-encode") => case_base64ct_b64_nopad_encode,
+        ("base64ct", "nopad-decode") => case_base64ct_b64_nopad_decode,
+        _ => return None,
+    };
+    let bytes = input(len);
+    let text = Base64Unpadded::encode_string(&bytes);
+    let (fed, out) = if kind == "nopad-decode" {
+        (text.into_bytes(), Vec::new())
+    } else {
+        (bytes, vec![0u8; text.len()])
+    };
+    repeat(f, &fed, out, iterations);
+    Some(())
+}
+
+fn input(len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|i| u8::try_from(crate::word(i, 11) >> 56).expect("the top octet"))
+        .collect()
+}
+
+fn repeat(f: Case, input: &[u8], mut out: Vec<u8>, iterations: u64) {
+    for _ in 0..iterations {
+        black_box(f(black_box(input), black_box(&mut out)));
+    }
+    black_box(&out);
+}
+
 pub(crate) fn run(ours: bool, op: &str, iterations: u64) -> Option<()> {
     let (kind, len) = op.strip_prefix("b64-")?.rsplit_once('-')?;
     let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
+    if kind.starts_with("nopad-") {
+        return run_nopad(ours, kind, len, iterations);
+    }
     let (f, decode, url): (Case, bool, bool) = match (kind, ours) {
         ("encode", true) => (case_ours_b64_encode, false, false),
         ("encode", false) => (case_incumbent_b64_encode, false, false),
@@ -344,22 +419,34 @@ pub(crate) fn run(ours: bool, op: &str, iterations: u64) -> Option<()> {
         ("url-decode", false) => (case_incumbent_b64_url_decode, true, true),
         _ => return None,
     };
-    let bytes: Vec<u8> = (0..len)
-        .map(|i| u8::try_from(crate::word(i, 11) >> 56).expect("the top octet"))
-        .collect();
+    let bytes = input(len);
     let text = if url {
         Base64UrlUnpadded::encode_string(&bytes)
     } else {
         Base64::encode_string(&bytes)
     };
-    let (input, mut out) = if decode {
+    let (fed, out) = if decode {
         (text.into_bytes(), Vec::new())
     } else {
         (bytes, vec![0u8; text.len()])
     };
-    for _ in 0..iterations {
-        black_box(f(black_box(&input), black_box(&mut out)));
-    }
-    black_box(&out);
+    repeat(f, &fed, out, iterations);
+    Some(())
+}
+
+fn run_nopad(ours: bool, kind: &str, len: usize, iterations: u64) -> Option<()> {
+    let f: Case = match (kind, ours) {
+        ("nopad-encode", true) => case_ours_b64_nopad_encode,
+        ("nopad-decode", true) => case_ours_b64_nopad_decode,
+        _ => return None,
+    };
+    let bytes = input(len);
+    let text = Base64Unpadded::encode_string(&bytes);
+    let (fed, out) = if kind == "nopad-decode" {
+        (text.into_bytes(), Vec::new())
+    } else {
+        (bytes, vec![0u8; text.len()])
+    };
+    repeat(f, &fed, out, iterations);
     Some(())
 }
