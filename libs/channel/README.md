@@ -1,6 +1,6 @@
 # channel
 
-Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The code comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK, copied without change. The SDK crate's `workers` and `batches` modules aren't copied, because nothing here uses them.
+Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The public API comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK. The shared state under it is rewritten here without a lock. The SDK crate's `workers` and `batches` modules aren't copied, because nothing here uses them.
 
 ```rust
 use std::future::Future;
@@ -30,7 +30,13 @@ assert_eq!(
 
 ## Shared state
 
-Each channel's state sits behind one lock, because its two sides live on different threads. The lock is held only to move a value or a waker. A poisoned lock is taken over.
+The crate shares state through atomics instead of a lock. Its one module with `unsafe` code, `raw`, holds the state the two sides share behind a safe API, and the `mpsc` and `oneshot` modules are safe code over it.
+
+- A `oneshot` channel is one allocation: a state byte, a slot for the value and a slot for each side's waker. Each side changes the state byte with one atomic read-modify-write, so whichever side acts second sees the first. The sender writes the value before it marks the channel sent, and the receiver reads the value only after it sees that mark. A side changes its waker only while its waker's flag is down, and the other side reads that waker only after it saw the flag up.
+- An `mpsc` channel allocates twice when it's made, the shared state and a ring of `capacity` slots, and a send or a receive allocates nothing. The ring is a bounded queue with a stamp in each slot, as in the `ArrayQueue` of `crossbeam`. A stamp says whether its slot holds a value and for which lap. One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a slot while senders wait takes the whole stack and wakes each node once.
+- A ring push or pop that keeps losing its race gives up after `TRIES_MAX` tries and takes the waiting path, which tries again after it raises its flag.
+
+The crate denies `unsafe_code` and allows it on `raw` alone. Each `unsafe` block holds one operation, with a `// SAFETY:` comment that says why it's sound, and Clippy's `undocumented_unsafe_blocks` and `multiple_unsafe_ops_per_block` lints deny any other block.
 
 ## Checks
 

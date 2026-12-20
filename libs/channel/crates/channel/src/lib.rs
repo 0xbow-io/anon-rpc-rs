@@ -17,4 +17,36 @@
 
 pub mod mpsc;
 pub mod oneshot;
-mod sync;
+#[cfg_attr(
+    not(loom),
+    expect(
+        clippy::disallowed_types,
+        reason = "the channels' shared state lives here: each atomic word has one protocol, \
+                  written down at the cells it guards, and no state is global"
+    )
+)]
+#[expect(
+    unsafe_code,
+    reason = "the oneshot's value and waker cells, the atomic waker, the mpsc ring's slots and \
+              the wait stack's nodes move values between threads under atomic protocols that \
+              safe std types can't express without a lock or a narrower `Send`"
+)]
+mod raw;
+
+#[cfg(test)]
+#[cfg(loom)]
+const PREEMPTIONS_MAX: usize = 3;
+
+#[cfg(test)]
+#[cfg(loom)]
+fn bounded(preemptions_max: usize, model: impl Fn() + Sync + Send + 'static) {
+    let mut builder = loom::model::Builder::new();
+    builder.preemption_bound = Some(preemptions_max);
+    builder.check(model);
+}
+
+#[cfg(test)]
+#[cfg(loom)]
+pub(crate) fn model(model: impl Fn() + Sync + Send + 'static) {
+    bounded(PREEMPTIONS_MAX, model);
+}
