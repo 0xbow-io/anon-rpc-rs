@@ -95,7 +95,8 @@ cargo xtask libs rsa replay --oracle
 `bench/` counts the instructions retired, cycles and heap allocations of a verification against `aws-lc-rs` 1.19.0 and RustCrypto's `rsa` 0.10.0, under `/usr/bin/time -l` on macOS. Each verification builds its key from the modulus and exponent octets and checks one SHA-256 signature over a 130-octet message, as a TLS 1.3 client checks `CertificateVerify`, with `e = 65537`. The benchmark is a workspace of its own, so `aws-lc-rs` and `rsa` stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/rsa/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/rsa/bench/Cargo.toml
+libs/rsa/bench/target/release/measure
 ```
 
 On an Apple M5 Max, an RSASSA-PSS verification takes these instructions and cycles, the least of three runs on a loaded machine:

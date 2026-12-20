@@ -163,7 +163,8 @@ From `zeroize` 1.9.2:
 `bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1, `zeroize` 1.9.2 and, for the selections, ecc's own `Choice`. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/ct/bench/Cargo.toml
+libs/ct/bench/target/release/measure
 ```
 
 On an Apple M5 Max, each operation takes these instructions, and its function this many octets of code:
@@ -214,7 +215,8 @@ The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-
 `ops` also runs `ct-base64` beside the crates it replaced in anon-rpc: `base64ct` 1.8.3, which Arti's `tor-netdoc` 0.49 decodes with, and `base64` 0.23.1 and 0.22.1, which anon-rpc and anon-rpc-wire used at `12ac10eb`. Each operation decodes to or encodes into a new buffer. The cases are `ours`, `base64ct`, `base64-0.22` or `base64-0.23` with `r64-<form>-<decode|encode>-<octets>`, where the form is `tor-arg`, `tor-object`, `std`, `std-nopad` or `url-nopad`:
 
 ```sh
-cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure -- ours:r64-tor-arg-decode-32 base64ct:r64-tor-arg-decode-32
+cargo build --release --manifest-path libs/ct/bench/Cargo.toml
+libs/ct/bench/target/release/measure ours:r64-tor-arg-decode-32 base64ct:r64-tor-arg-decode-32
 ```
 
 On 20 December 2026, at load averages near 17, the instructions per operation were:

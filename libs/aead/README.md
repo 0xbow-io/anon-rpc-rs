@@ -151,7 +151,8 @@ On an aarch64 host the `provisional-aes-gcm` run checks the `unsafe` blocks of t
 `bench/` counts the instructions retired, cycles and heap allocations of each operation against `chacha20poly1305` and RustCrypto's `aes-gcm`, and of AES-GCM against `ring` 0.17.14 and `aws-lc-rs` 1.19.0 too, under `/usr/bin/time -l` on macOS. XChaCha20-Poly1305 derives its key for every message, as a note scan does, and the other AEADs reuse one key. `hchacha`, `chacha20-N` and `poly1305-N` time the parts of XChaCha20-Poly1305 on their own. `measure` runs each case with zero and with `N` iterations and divides the difference by `N`, so setup and process start cancel, and keeps the smallest of the repetitions (at most 20), because other load only adds. `N` gives each case about 10^9 instructions, and messages run up to 1 MiB. The benchmark is a workspace of its own, so the RustCrypto releases stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/aead/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/aead/bench/Cargo.toml
+libs/aead/bench/target/release/measure
 ```
 
 On ARMv8, AES-GCM key setup also computes `H^2` to `H^8` for GHASH's eight-block passes, at most three products deep, so it costs more than key setup in RustCrypto's `aes-gcm`. On an Apple M5 Max, AES-128-GCM key setup takes 458 to 478 cycles against 304 to 318 for RustCrypto's `aes-gcm`, and sealing 64 octets takes 109 to 113 cycles against 91 to 110. From 1 KB on, sealing and opening take fewer cycles than in RustCrypto's `aes-gcm`. Computing the powers at a key's first record of 128 octets or more brings key setup to 327 cycles. Each shorter record before it then multiplies block by block, though, and sealing 64 octets takes 221 cycles, so `aes-gcm` computes the powers with the key.

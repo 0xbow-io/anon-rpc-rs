@@ -239,7 +239,8 @@ These notes record the measurements and limits behind choices that the code alon
 `bench/` counts the instructions retired, cycles, heap allocations and peak memory of each P-256, secp256k1 and P-384 operation, under `/usr/bin/time -l` on macOS. It compares them with the `p256`, `k256` and `p384` crates and fiat-crypto, and it is a workspace of its own, so those crates stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/ecc/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/ecc/bench/Cargo.toml
+libs/ecc/bench/target/release/measure
 ```
 
 On wasm32 it counts wasmtime fuel, one unit an executed wasm operator, under a host such as xwing-mlkem's `wasm-fuel`:
