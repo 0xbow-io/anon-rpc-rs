@@ -34,6 +34,29 @@ impl_def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
     cmpPartialEqInst)
 }
 
+/-- Trait implementation: [core::slice::index::{impl core::slice::index::SliceIndex<[T], [T]> for core::ops::range::RangeToInclusive<usize>}]
+    Source: '/rustc/library/core/src/slice/index.rs', lines 752:0-752:69
+    Name pattern: [core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>] -/
+@[reducible, rust_trait_impl
+  "core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>"]
+def
+  core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice
+  (T : Type _) : core.slice.index.SliceIndex (core.ops.range.RangeToInclusive
+  Std.Usize) (Slice T) (Slice T) := {
+  get :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get
+  get_mut :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_mut
+  get_unchecked :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_unchecked
+  get_unchecked_mut :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_unchecked_mut
+  index :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.index
+  index_mut :=
+    core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.index_mut
+}
+
 /-- Trait implementation: [core::slice::{impl core::default::Default for &'_0 [T]}]
     Source: '/rustc/library/core/src/slice/mod.rs', lines 5653:0-5653:30
     Name pattern: [core::default::Default<&'0 [@T]>] -/
@@ -41,6 +64,26 @@ impl_def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
 def Shared0Slice.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
   (Slice T) := {
   default := Shared0Slice.Insts.CoreDefaultDefault.default T
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::slice::index::SliceIndex<str, str> for core::ops::range::RangeTo<usize>}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 420:0-420:57
+    Name pattern: [core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>] -/
+@[reducible, rust_trait_impl
+  "core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr :
+  core.slice.index.SliceIndex (core.ops.range.RangeTo Std.Usize) Str Str := {
+  get := core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get
+  get_mut :=
+    core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut
+  get_unchecked :=
+    core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked
+  get_unchecked_mut :=
+    core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked_mut
+  index :=
+    core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.index
+  index_mut :=
+    core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut
 }
 
 /-- Trait implementation: [ct_choice::traits::{impl ct_choice::traits::CtEq for u8}]
@@ -1071,6 +1114,494 @@ def crypt.ClientCrypt.push
   else
     let v ← alloc.vec.Vec.push self.layers layer
     ok (core.result.Result.Ok (), { layers := v })
+
+/-- [anon_rpc_tor::dir::lex::KEYWORD_LEN_MAX]
+    Source: 'src/dir/lex.rs', lines 4:0-4:46 -/
+@[global_simps, irreducible]
+def dir.lex.KEYWORD_LEN_MAX : Std.Usize := 255#usize
+
+/-- [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}::call_mut]:
+    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+def
+  dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+  (c : dir.lex.keyword.closure) (tupled_args : Std.U8) :
+  Result (Bool × dir.lex.keyword.closure)
+  := do
+  match tupled_args with
+  | 32#uscalar => ok (true, ())
+  | 9#uscalar => ok (true, ())
+  | 0#uscalar => ok (true, ())
+  | _ => ok (false, ())
+
+/-- [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}::call_once]:
+    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+def
+  dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+  (c : dir.lex.keyword.closure) (i : Std.U8) : Result Bool := do
+  let (b, _) ←
+    dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}]
+    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+@[reducible]
+def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
+  core.ops.function.FnOnce dir.lex.keyword.closure Std.U8 Bool := {
+  call_once :=
+    dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+}
+
+/-- Trait implementation: [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}]
+    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+@[reducible]
+def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
+  core.ops.function.FnMut dir.lex.keyword.closure Std.U8 Bool := {
+  FnOnceInst :=
+    dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool
+  call_mut :=
+    dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+}
+
+/-- [anon_rpc_tor::dir::lex::keyword]:
+    Source: 'src/dir/lex.rs', lines 181:0-194:1 -/
+def dir.lex.keyword
+  (line : Str) : Result (core.result.Result Str dir.ParseError) := do
+  let bytes ← core.str.Str.as_bytes line
+  let o ←
+    core.slice.Slice.get
+      (core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice
+      Std.U8) bytes { «end» := dir.lex.KEYWORD_LEN_MAX }
+  let window ← lift (core.option.Option.unwrap_or o bytes)
+  let i ← core.slice.Slice.iter window
+  let (o1, _) ←
+    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position
+      dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool i ()
+  let i1 := Slice.len window
+  let «end» ← lift (core.option.Option.unwrap_or o1 i1)
+  let o2 ←
+    core.str.Str.get
+      core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr line
+      { «end» }
+  let keyword ← lift (core.option.Option.unwrap_or o2 line)
+  let o3 ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      «end»
+  let stop ← core.option.OptionShared0T.copied core.marker.CopyU8 o3
+  let b ← core.str.Str.is_empty keyword
+  if b
+  then ok (core.result.Result.Err dir.ParseError.Keyword)
+  else
+    let i2 ← core.str.Str.len keyword
+    if i2 > dir.lex.KEYWORD_LEN_MAX
+    then ok (core.result.Result.Err dir.ParseError.Keyword)
+    else
+      let b1 ←
+        core.option.Option.Insts.CoreCmpPartialEqOption.eq core.cmp.PartialEqU8
+          stop (some 0#u8)
+      if b1
+      then ok (core.result.Result.Err dir.ParseError.Keyword)
+      else ok (core.result.Result.Ok keyword)
+
+/-- [anon_rpc_tor::dirclient::ACCEPT_ENCODING]
+    Source: 'src/dirclient.rs', lines 6:0-6:62
+    Visibility: public -/
+@[global_simps, irreducible]
+def dirclient.ACCEPT_ENCODING : Str := toStr "deflate, identity, x-zstd"
+
+/-- [anon_rpc_tor::dirclient::ACCEPT_ENCODING_ANONYMIZED]
+    Source: 'src/dirclient.rs', lines 7:0-7:65
+    Visibility: public -/
+@[global_simps, irreducible]
+def dirclient.ACCEPT_ENCODING_ANONYMIZED : Str := toStr "deflate, identity"
+
+/-- [anon_rpc_tor::dirclient::request]:
+    Source: 'src/dirclient.rs', lines 46:0-64:1
+    Visibility: public -/
+def dirclient.request
+  (path : Str) (anonymized : Bool) (if_modified_since : Option Str) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out ← alloc.string.String.new
+  let out1 ← alloc.string.String.push_str out (toStr "GET ")
+  let out2 ← alloc.string.String.push_str out1 path
+  let out3 ←
+    alloc.string.String.push_str out2 (toStr " HTTP/1.0\r\naccept-encoding: ")
+  if anonymized
+  then
+    let out4 ←
+      alloc.string.String.push_str out3 dirclient.ACCEPT_ENCODING_ANONYMIZED
+    let out5 ← alloc.string.String.push_str out4 (toStr "\r\n")
+    match if_modified_since with
+    | none =>
+      let out6 ← alloc.string.String.push_str out5 (toStr "\r\n")
+      alloc.string.String.into_bytes out6
+    | some date =>
+      let out6 ←
+        alloc.string.String.push_str out5 (toStr "if-modified-since: ")
+      let out7 ← alloc.string.String.push_str out6 date
+      let out8 ← alloc.string.String.push_str out7 (toStr "\r\n")
+      let out9 ← alloc.string.String.push_str out8 (toStr "\r\n")
+      alloc.string.String.into_bytes out9
+  else
+    let out4 ← alloc.string.String.push_str out3 dirclient.ACCEPT_ENCODING
+    let out5 ← alloc.string.String.push_str out4 (toStr "\r\n")
+    match if_modified_since with
+    | none =>
+      let out6 ← alloc.string.String.push_str out5 (toStr "\r\n")
+      alloc.string.String.into_bytes out6
+    | some date =>
+      let out6 ←
+        alloc.string.String.push_str out5 (toStr "if-modified-since: ")
+      let out7 ← alloc.string.String.push_str out6 date
+      let out8 ← alloc.string.String.push_str out7 (toStr "\r\n")
+      let out9 ← alloc.string.String.push_str out8 (toStr "\r\n")
+      alloc.string.String.into_bytes out9
+
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::peek]:
+    Source: 'src/dirclient.rs', lines 77:4-79:5 -/
+def dirclient.Cursor.peek
+  (self : dirclient.Cursor) : Result (Option Std.U8) := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8)
+      self.bytes self.at
+  core.option.OptionShared0T.copied core.marker.CopyU8 o
+
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::newline]:
+    Source: 'src/dirclient.rs', lines 100:4-117:5 -/
+def dirclient.Cursor.newline
+  (self : dirclient.Cursor) :
+  Result ((core.result.Result (dirclient.Step Unit) dirclient.HeadError) ×
+    dirclient.Cursor)
+  := do
+  let o ← dirclient.Cursor.peek self
+  match o with
+  | none => ok (core.result.Result.Ok dirclient.Step.Partial, self)
+  | some i =>
+    match i with
+    | 10#uscalar =>
+      let i1 ← self.at + 1#usize
+      ok (core.result.Result.Ok (dirclient.Step.Done ()),
+        { self with «at» := i1 })
+    | 13#uscalar =>
+      let i1 ← self.at + 1#usize
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8)
+          self.bytes i1
+      match o1 with
+      | none => ok (core.result.Result.Ok dirclient.Step.Partial, self)
+      | some i2 =>
+        match i2 with
+        | 10#uscalar =>
+          let i3 ← self.at + 2#usize
+          ok (core.result.Result.Ok (dirclient.Step.Done ()),
+            { self with «at» := i3 })
+        | _ => ok (core.result.Result.Err dirclient.HeadError.NewLine, self)
+    | _ => ok (core.result.Result.Err dirclient.HeadError.NewLine, self)
+
+/-- [anon_rpc_tor::dirclient::token]:
+    Source: 'src/dirclient.rs', lines 120:0-138:1 -/
+def dirclient.token (byte : Std.U8) : Result Bool := do
+  if 48#u8 <= byte
+  then
+    if byte <= 57#u8
+    then ok true
+    else
+      if 65#u8 <= byte
+      then
+        if byte <= 90#u8
+        then ok true
+        else
+          if 97#u8 <= byte
+          then
+            if byte <= 122#u8
+            then ok true
+            else
+              match byte with
+              | 33#uscalar => ok true
+              | 42#uscalar => ok true
+              | 43#uscalar => ok true
+              | 45#uscalar => ok true
+              | 46#uscalar => ok true
+              | 94#uscalar => ok true
+              | 95#uscalar => ok true
+              | 96#uscalar => ok true
+              | 124#uscalar => ok true
+              | 126#uscalar => ok true
+              | _ =>
+                if 35#u8 <= byte
+                then if byte <= 39#u8
+                     then ok true
+                     else ok false
+                else ok false
+          else
+            match byte with
+            | 33#uscalar => ok true
+            | 42#uscalar => ok true
+            | 43#uscalar => ok true
+            | 45#uscalar => ok true
+            | 46#uscalar => ok true
+            | 94#uscalar => ok true
+            | 95#uscalar => ok true
+            | 96#uscalar => ok true
+            | 124#uscalar => ok true
+            | 126#uscalar => ok true
+            | _ =>
+              if 35#u8 <= byte
+              then if byte <= 39#u8
+                   then ok true
+                   else ok false
+              else ok false
+      else
+        if 97#u8 <= byte
+        then
+          if byte <= 122#u8
+          then ok true
+          else
+            match byte with
+            | 33#uscalar => ok true
+            | 42#uscalar => ok true
+            | 43#uscalar => ok true
+            | 45#uscalar => ok true
+            | 46#uscalar => ok true
+            | 94#uscalar => ok true
+            | 95#uscalar => ok true
+            | 96#uscalar => ok true
+            | 124#uscalar => ok true
+            | 126#uscalar => ok true
+            | _ =>
+              if 35#u8 <= byte
+              then if byte <= 39#u8
+                   then ok true
+                   else ok false
+              else ok false
+        else
+          match byte with
+          | 33#uscalar => ok true
+          | 42#uscalar => ok true
+          | 43#uscalar => ok true
+          | 45#uscalar => ok true
+          | 46#uscalar => ok true
+          | 94#uscalar => ok true
+          | 95#uscalar => ok true
+          | 96#uscalar => ok true
+          | 124#uscalar => ok true
+          | 126#uscalar => ok true
+          | _ =>
+            if 35#u8 <= byte
+            then if byte <= 39#u8
+                 then ok true
+                 else ok false
+            else ok false
+  else
+    if 65#u8 <= byte
+    then
+      if byte <= 90#u8
+      then ok true
+      else
+        if 97#u8 <= byte
+        then
+          if byte <= 122#u8
+          then ok true
+          else
+            match byte with
+            | 33#uscalar => ok true
+            | 42#uscalar => ok true
+            | 43#uscalar => ok true
+            | 45#uscalar => ok true
+            | 46#uscalar => ok true
+            | 94#uscalar => ok true
+            | 95#uscalar => ok true
+            | 96#uscalar => ok true
+            | 124#uscalar => ok true
+            | 126#uscalar => ok true
+            | _ =>
+              if 35#u8 <= byte
+              then if byte <= 39#u8
+                   then ok true
+                   else ok false
+              else ok false
+        else
+          match byte with
+          | 33#uscalar => ok true
+          | 42#uscalar => ok true
+          | 43#uscalar => ok true
+          | 45#uscalar => ok true
+          | 46#uscalar => ok true
+          | 94#uscalar => ok true
+          | 95#uscalar => ok true
+          | 96#uscalar => ok true
+          | 124#uscalar => ok true
+          | 126#uscalar => ok true
+          | _ =>
+            if 35#u8 <= byte
+            then if byte <= 39#u8
+                 then ok true
+                 else ok false
+            else ok false
+    else
+      if 97#u8 <= byte
+      then
+        if byte <= 122#u8
+        then ok true
+        else
+          match byte with
+          | 33#uscalar => ok true
+          | 42#uscalar => ok true
+          | 43#uscalar => ok true
+          | 45#uscalar => ok true
+          | 46#uscalar => ok true
+          | 94#uscalar => ok true
+          | 95#uscalar => ok true
+          | 96#uscalar => ok true
+          | 124#uscalar => ok true
+          | 126#uscalar => ok true
+          | _ =>
+            if 35#u8 <= byte
+            then if byte <= 39#u8
+                 then ok true
+                 else ok false
+            else ok false
+      else
+        match byte with
+        | 33#uscalar => ok true
+        | 42#uscalar => ok true
+        | 43#uscalar => ok true
+        | 45#uscalar => ok true
+        | 46#uscalar => ok true
+        | 94#uscalar => ok true
+        | 95#uscalar => ok true
+        | 96#uscalar => ok true
+        | 124#uscalar => ok true
+        | 126#uscalar => ok true
+        | _ =>
+          if 35#u8 <= byte
+          then if byte <= 39#u8
+               then ok true
+               else ok false
+          else ok false
+
+/-- [anon_rpc_tor::dirclient::TOKEN]: loop body 0:
+    Source: 'src/dirclient.rs', lines 148:4-154:5 -/
+@[rust_loop_body]
+def dirclient.TOKEN_loop.body
+  (table : Array Bool 256#usize) (byte : Std.U8) :
+  Result (ControlFlow ((Array Bool 256#usize) × Std.U8) (Array Bool
+    256#usize))
+  := do
+  let b ← dirclient.token byte
+  let i ← lift (UScalar.cast .Usize byte)
+  let (_, index_mut_back) ← Array.index_mut_usize table i
+  if byte = core.num.U8.MAX
+  then ok (done (index_mut_back b))
+  else let byte1 ← byte + 1#u8
+       let a := index_mut_back b
+       ok (cont (a, byte1))
+
+/-- [anon_rpc_tor::dirclient::TOKEN]: loop 0:
+    Source: 'src/dirclient.rs', lines 148:4-154:5 -/
+@[rust_loop]
+def dirclient.TOKEN_loop
+  (table : Array Bool 256#usize) (byte : Std.U8) :
+  Result (Array Bool 256#usize)
+  := do
+  loop
+    (fun (table1, byte1) => dirclient.TOKEN_loop.body table1 byte1)
+    (table, byte)
+
+/-- [anon_rpc_tor::dirclient::TOKEN]
+    Source: 'src/dirclient.rs', lines 144:0-155:2 -/
+@[global_simps, irreducible]
+def dirclient.TOKEN : Result (Array Bool 256#usize) :=
+  let table := Array.repeat 256#usize false
+  dirclient.TOKEN_loop table 0#u8
+
+/-- [anon_rpc_tor::dirclient::is_token]:
+    Source: 'src/dirclient.rs', lines 157:0-159:1 -/
+def dirclient.is_token (byte : Std.U8) : Result Bool := do
+  let a ← dirclient.TOKEN
+  let s ← lift (Array.to_slice a)
+  let i ← lift (core.convert.num.FromUsizeU8.from byte)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s i
+  let o1 ← core.option.OptionShared0T.copied core.marker.CopyBool o
+  ok (core.option.Option.unwrap_or o1 false)
+
+/-- [anon_rpc_tor::dirclient::is_text]:
+    Source: 'src/dirclient.rs', lines 161:0-163:1 -/
+def dirclient.is_text (byte : Std.U8) : Result Bool := do
+  if byte = 9#u8
+  then ok true
+  else if byte >= 32#u8
+       then ok (byte != 127#u8)
+       else ok false
+
+/-- [anon_rpc_tor::dirclient::skip_empty_lines]: loop body 0:
+    Source: 'src/dirclient.rs', lines 206:4-217:1 -/
+@[rust_loop_body]
+def dirclient.skip_empty_lines_loop.body
+  (cursor : dirclient.Cursor) :
+  Result (ControlFlow dirclient.Cursor ((core.result.Result (dirclient.Step
+    Unit) dirclient.HeadError) × dirclient.Cursor))
+  := do
+  let o ← dirclient.Cursor.peek cursor
+  match o with
+  | none => ok (done (core.result.Result.Ok dirclient.Step.Partial, cursor))
+  | some i =>
+    match i with
+    | 13#uscalar =>
+      let (r, cursor1) ← dirclient.Cursor.newline cursor
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        match val with
+        | dirclient.Step.Done _ => ok (cont cursor1)
+        | dirclient.Step.Partial =>
+          ok (done (core.result.Result.Ok dirclient.Step.Partial, cursor1))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (dirclient.Step Unit) (core.convert.FromSame dirclient.HeadError)
+            residual
+        ok (done (r1, cursor1))
+    | 10#uscalar =>
+      let (r, cursor1) ← dirclient.Cursor.newline cursor
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        match val with
+        | dirclient.Step.Done _ => ok (cont cursor1)
+        | dirclient.Step.Partial =>
+          ok (done (core.result.Result.Ok dirclient.Step.Partial, cursor1))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (dirclient.Step Unit) (core.convert.FromSame dirclient.HeadError)
+            residual
+        ok (done (r1, cursor1))
+    | _ => ok (done (core.result.Result.Ok (dirclient.Step.Done ()), cursor))
+
+/-- [anon_rpc_tor::dirclient::skip_empty_lines]: loop 0:
+    Source: 'src/dirclient.rs', lines 206:4-217:1 -/
+@[rust_loop]
+def dirclient.skip_empty_lines_loop
+  (cursor : dirclient.Cursor) :
+  Result ((core.result.Result (dirclient.Step Unit) dirclient.HeadError) ×
+    dirclient.Cursor)
+  := do
+  loop
+    (fun cursor1 => dirclient.skip_empty_lines_loop.body cursor1)
+    cursor
+
+/-- [anon_rpc_tor::dirclient::skip_empty_lines]:
+    Source: 'src/dirclient.rs', lines 204:0-217:1 -/
+@[reducible]
+def dirclient.skip_empty_lines
+  (cursor : dirclient.Cursor) :
+  Result ((core.result.Result (dirclient.Step Unit) dirclient.HeadError) ×
+    dirclient.Cursor)
+  := do
+  dirclient.skip_empty_lines_loop cursor
 
 /-- [anon_rpc_tor::path::cbt::BUCKET_WIDTH_MS]
     Source: 'src/path/cbt.rs', lines 7:0-7:36

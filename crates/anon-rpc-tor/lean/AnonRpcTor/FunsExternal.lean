@@ -30,6 +30,24 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
   message; `Ctr::new` panics unless the key has 16 or 32 octets and starts the keystream
   `aes_gcm.ctr.keystream` of the key and IV at position 0. `sha1.digest` and
   `aes_gcm.ctr.keystream` are Lean `opaque` constants, so no proof can use their values.
+- `Option`'s `==` is `None == None`, and `Some(a) == Some(b)` when `a == b`.
+- `get(..=end)` on a slice is the first `end + 1` elements when `end` is below the length, and
+  `None` otherwise (`end == usize::MAX` included); `index` panics where `get` gives `None`.
+- `Iterator::position`, the trait's default, takes items with `next` until the predicate accepts
+  one and returns its index, or `None` when `next` gives `None`; the index overflowing `usize`
+  panics, as Rust's debug build does.
+- `Iterator::position` on a slice iterator calls the predicate on each element in order and
+  returns the index of the first that satisfies it, consuming the elements up to and including
+  it, or `None` with the iterator exhausted.
+- A `str` is its UTF-8 bytes (Aeneas's `Str`). `len` counts bytes, `is_empty` is a length of 0,
+  `as_bytes` is the bytes, and `get(range)` is the range's `SliceIndex<str>` implementation:
+  `get(..end)` is the first `end` bytes when `end` is a character boundary (0, the length, or an
+  index whose byte is not a UTF-8 continuation byte 0x80..=0xBF), and `None` otherwise.
+- `String` is Lean's `String`, as Aeneas maps it: `String::new` is empty, `push_str` appends the
+  `str`'s bytes, and `into_bytes` is the UTF-8 bytes. A Rust `&str` is valid UTF-8, so `push_str`
+  fails on bytes that are not, which no Rust value has.
+- The `get_unchecked` and `get_unchecked_mut` methods work on raw pointers that this model has no
+  heap for; they fail, as the slice ones of Aeneas's library do.
 -/
 module
 public import Aeneas
@@ -188,6 +206,192 @@ def U8.Insts.Ct_choiceTraitsCtEq.ct_difference (a b : Std.U8) : Result Std.U64 :
 def Slice.Insts.Ct_choiceTraitsCtEq.ct_difference {T : Type _} (inst : ct_choice.traits.CtEq T)
     (a b : Slice T) : Result Std.U64 :=
   _root_.ct_choice.Slice.Insts.Ct_choiceTraitsCtEq.ct_difference (ctEqOf inst) a b
+
+@[rust_fun
+  "core::option::{core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>}::eq"]
+def core.option.Option.Insts.CoreCmpPartialEqOption.eq {T : Type _}
+    (cmpPartialEqInst : core.cmp.PartialEq T T) (a b : Option T) : Result Bool :=
+  match a, b with
+  | none, none => ok true
+  | some x, some y => cmpPartialEqInst.eq x y
+  | _, _ => ok false
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::get"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get
+    {T : Type _} (r : core.ops.range.RangeToInclusive Std.Usize) (s : Slice T) :
+    Result (Option (Slice T)) :=
+  if r.end.val < s.length then
+    ok (some (.from (s.val.take (r.end.val + 1)) (by simp only [List.length_take]; scalar_tac)))
+  else ok none
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::get_mut"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_mut
+    {T : Type _} (r : core.ops.range.RangeToInclusive Std.Usize) (s : Slice T) :
+    Result ((Option (Slice T)) × (Option (Slice T) → Slice T)) :=
+  if r.end.val < s.length then
+    ok (some (.from (s.val.take (r.end.val + 1)) (by simp only [List.length_take]; scalar_tac)),
+      fun s' => match s' with
+        | none => s
+        | some s' => .from (List.setSlice! s.val 0 s'.val) (by simp))
+  else ok (none, fun _ => s)
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::get_unchecked"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_unchecked
+    {T : Type _} (_ : core.ops.range.RangeToInclusive Std.Usize) (_ : ConstRawPtr (Slice T)) :
+    Result (ConstRawPtr (Slice T)) :=
+  fail .undef
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::get_unchecked_mut"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get_unchecked_mut
+    {T : Type _} (_ : core.ops.range.RangeToInclusive Std.Usize) (_ : MutRawPtr (Slice T)) :
+    Result (MutRawPtr (Slice T)) :=
+  fail .undef
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::index"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.index
+    {T : Type _} (r : core.ops.range.RangeToInclusive Std.Usize) (s : Slice T) :
+    Result (Slice T) :=
+  if r.end.val < s.length then
+    ok (.from (s.val.take (r.end.val + 1)) (by simp only [List.length_take]; scalar_tac))
+  else fail .panic
+
+@[rust_fun
+  "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeToInclusive<usize>, [@T], [@T]>}::index_mut"]
+def core.ops.range.RangeToInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.index_mut
+    {T : Type _} (r : core.ops.range.RangeToInclusive Std.Usize) (s : Slice T) :
+    Result ((Slice T) × (Slice T → Slice T)) :=
+  if r.end.val < s.length then
+    ok (.from (s.val.take (r.end.val + 1)) (by simp only [List.length_take]; scalar_tac),
+      fun s' => .from (List.setSlice! s.val 0 s'.val) (by simp))
+  else fail .panic
+
+@[rust_fun "core::iter::traits::iterator::Iterator::position"]
+def core.iter.traits.iterator.Iterator.position.default {Self P Clause0_Item : Type _}
+    (iteratorInst : core.iter.traits.iterator.Iterator Self Clause0_Item)
+    (fnMutInst : core.ops.function.FnMut P Clause0_Item Bool) (it : Self) (p : P) :
+    Result ((Option Std.Usize) × Self) :=
+  loop (fun (state : Self × P × Std.Usize) => do
+    let (it, p, n) := state
+    let (item, it') ← iteratorInst.next it
+    match item with
+    | none => ok (.done (none, it'))
+    | some x =>
+      let (accepted, p') ← fnMutInst.call_mut p x
+      if accepted then ok (.done (some n, it'))
+      else do
+        let n' ← n + 1#usize
+        ok (.cont (it', p', n'))) (it, p, 0#usize)
+
+/-- The index, counted from `n`, of the first element of `l` the predicate accepts. -/
+def positionFrom {T P : Type _} (inst : core.ops.function.FnMut P T Bool) :
+    List T → P → Nat → Result (Option Nat)
+  | [], _, _ => ok none
+  | x :: rest, p, n => do
+    let (accepted, p') ← inst.call_mut p x
+    if accepted then ok (some n) else positionFrom inst rest p' (n + 1)
+
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::position"]
+def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position {T P : Type _}
+    (inst : core.ops.function.FnMut P T Bool) (it : core.slice.iter.Iter T) (p : P) :
+    Result ((Option Std.Usize) × (core.slice.iter.Iter T)) := do
+  let found ← positionFrom inst (it.slice.val.drop it.i) p 0
+  match found with
+  | none => ok (none, { it with i := max it.i it.slice.length })
+  | some n =>
+    if h : n ≤ Usize.max then ok (some (Usize.ofNatCore n (by scalar_tac)), { it with i := it.i + n + 1 })
+    else fail .integerOverflow
+
+@[rust_fun "core::str::{str}::len"]
+def core.str.Str.len (s : Str) : Result Std.Usize := ok (Slice.len s)
+
+@[rust_fun "core::str::{str}::is_empty"]
+def core.str.Str.is_empty (s : Str) : Result Bool := ok (s.length = 0)
+
+@[rust_fun "core::str::{str}::as_bytes"]
+def core.str.Str.as_bytes (s : Str) : Result (Slice Std.U8) := ok s
+
+@[rust_fun "core::str::{str}::get"]
+def core.str.Str.get {I : Type _} {Output : Type _}
+    (inst : core.slice.index.SliceIndex I Str Output) (s : Str) (i : I) : Result (Option Output) :=
+  inst.get i s
+
+/-- `str::is_char_boundary`: 0, the length, or an index whose byte starts a UTF-8 sequence. -/
+def charBoundary (s : Str) (n : Nat) : Bool :=
+  n == 0 || n == s.length || (match s.val[n]? with
+    | some b => b.val < 0x80 || 0xC0 ≤ b.val
+    | none => false)
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::get"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get
+    (r : core.ops.range.RangeTo Std.Usize) (s : Str) : Result (Option Str) :=
+  if charBoundary s r.end.val then
+    ok (some (Slice.from (s.val.take r.end.val) (by simp only [List.length_take]; scalar_tac)))
+  else ok none
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::get_mut"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut
+    (r : core.ops.range.RangeTo Std.Usize) (s : Str) : Result ((Option Str) × (Option Str → Str)) :=
+  if charBoundary s r.end.val then
+    ok (some (Slice.from (s.val.take r.end.val) (by simp only [List.length_take]; scalar_tac)),
+      fun s' => match s' with
+        | none => s
+        | some s' => Slice.from (List.setSlice! s.val 0 s'.val) (by simp only [List.length_setSlice!]; exact Slice.property s))
+  else ok (none, fun _ => s)
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::get_unchecked"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked
+    (_ : core.ops.range.RangeTo Std.Usize) (_ : ConstRawPtr Str) : Result (ConstRawPtr Str) :=
+  fail .undef
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::get_unchecked_mut"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked_mut
+    (_ : core.ops.range.RangeTo Std.Usize) (_ : MutRawPtr Str) : Result (MutRawPtr Str) :=
+  fail .undef
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::index"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.index
+    (r : core.ops.range.RangeTo Std.Usize) (s : Str) : Result Str :=
+  if charBoundary s r.end.val then
+    ok (Slice.from (s.val.take r.end.val) (by simp only [List.length_take]; scalar_tac))
+  else fail .panic
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, str>}::index_mut"]
+def core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut
+    (r : core.ops.range.RangeTo Std.Usize) (s : Str) : Result (Str × (Str → Str)) :=
+  if charBoundary s r.end.val then
+    ok (Slice.from (s.val.take r.end.val) (by simp only [List.length_take]; scalar_tac),
+      fun s' => Slice.from (List.setSlice! s.val 0 s'.val) (by simp only [List.length_setSlice!]; exact Slice.property s))
+  else fail .panic
+
+/-- A `str`'s bytes as a `ByteArray`. -/
+def strBytes (s : Str) : ByteArray := ⟨(s.val.map fun b => UInt8.ofBitVec b.bv).toArray⟩
+
+@[rust_fun "alloc::string::{alloc::string::String}::new"]
+def alloc.string.String.new : Result String := ok ""
+
+@[rust_fun "alloc::string::{alloc::string::String}::push_str"]
+def alloc.string.String.push_str (s : String) (t : Str) : Result String :=
+  if h : (strBytes t).IsValidUTF8 then ok (s ++ String.fromUTF8 (strBytes t) h) else fail .panic
+
+/-- A `String`'s UTF-8 bytes as octets. -/
+def stringOctets (s : String) : List Std.U8 := s.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩
+
+@[rust_fun "alloc::string::{alloc::string::String}::into_bytes"]
+def alloc.string.String.into_bytes (s : String) : Result (alloc.vec.Vec Std.U8) :=
+  if h : (stringOctets s).length ≤ Usize.max then ok (alloc.vec.Vec.from (stringOctets s) h)
+  else fail .panic
 
 end anon_rpc_tor
 

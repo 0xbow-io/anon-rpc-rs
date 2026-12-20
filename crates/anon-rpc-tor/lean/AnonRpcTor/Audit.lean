@@ -11,6 +11,7 @@ import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Crypt
+import AnonRpcTor.Proofs.DirClient
 
 open Lean Elab Command
 
@@ -107,3 +108,12 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.Tor1.recognize_sealBody
 #print axioms AnonRpcTor.Spec.Tor1.sealBody_keeps
 #print axioms AnonRpcTor.Spec.Tor1.peel_wrap
+#print axioms AnonRpcTor.Proofs.token_spec
+#print axioms AnonRpcTor.Proofs.is_token_spec
+#print axioms AnonRpcTor.Proofs.is_text_spec
+#print axioms AnonRpcTor.Proofs.newline_spec
+#print axioms AnonRpcTor.Proofs.skip_empty_lines_spec
+#print axioms AnonRpcTor.Proofs.request_spec
+#print axioms AnonRpcTor.Spec.Http.acceptEncoding_plain
+#print axioms AnonRpcTor.Spec.Http.codings_anonymized
+#print axioms AnonRpcTor.Spec.Http.encoding_advertised

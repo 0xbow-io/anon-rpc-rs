@@ -1,4 +1,4 @@
-axiom-audit: 3591 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4293 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -67,3 +67,12 @@ axiom-audit: 3591 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Spec.Tor1.recognize_sealBody' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.Tor1.sealBody_keeps' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.Tor1.peel_wrap' depends on axioms: [propext, Quot.sound]
+'AnonRpcTor.Proofs.token_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.is_token_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.is_text_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.newline_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.skip_empty_lines_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.request_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Http.acceptEncoding_plain' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Http.codings_anonymized' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Http.encoding_advertised' depends on axioms: [propext, Classical.choice, Quot.sound]

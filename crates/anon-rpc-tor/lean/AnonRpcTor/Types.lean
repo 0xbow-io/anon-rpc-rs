@@ -21,6 +21,14 @@ set_option maxRecDepth 2048
 
 namespace anon_rpc_tor
 
+/-- [core::ops::range::RangeToInclusive]
+    Source: '/rustc/library/core/src/ops/range.rs', lines 628:0-628:32
+    Name pattern: [core::ops::range::RangeToInclusive]
+    Visibility: public -/
+@[rust_type "core::ops::range::RangeToInclusive"]
+structure core.ops.range.RangeToInclusive (Idx : Type _) where
+  «end» : Idx
+
 /-- Trait declaration: [ct_choice::traits::CtEq]
     Source: 'libs/ct/crates/choice/src/traits.rs', lines 3:0-3:14
     Name pattern: [ct_choice::traits::CtEq]
@@ -109,6 +117,63 @@ structure crypt.Tor1Layer where
     Visibility: public -/
 structure crypt.ClientCrypt where
   layers : alloc.vec.Vec crypt.Tor1Layer
+
+/-- [anon_rpc_tor::dir::ParseError]
+    Source: 'src/dir/mod.rs', lines 41:0-61:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.ParseError where
+| Keyword : dir.ParseError
+| ObjectDelimiters : dir.ParseError
+| ObjectLabels : dir.ParseError
+| ObjectMissingFooter : dir.ParseError
+| UnexpectedObject : Str → dir.ParseError
+| MissingObject : Str → dir.ParseError
+| ObjectLabel : Str → dir.ParseError
+| ObjectData : Str → dir.ParseError
+| EmptyDocument : dir.ParseError
+| WrongDocumentType : dir.ParseError
+| MultipleDocuments : dir.ParseError
+| MissingItem : Str → dir.ParseError
+| RepeatedItem : Str → dir.ParseError
+| MissingArgument : Str → dir.ParseError
+| InvalidArgument : Str → dir.ParseError
+| ExtraArgument : Str → dir.ParseError
+| TooLarge : dir.ParseError
+| TooMany : Str → dir.ParseError
+| RelaysOutOfOrder : dir.ParseError
+
+/-- [anon_rpc_tor::dir::lex::keyword::{closure}]
+    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+@[reducible]
+def dir.lex.keyword.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::HeadError]
+    Source: 'src/dirclient.rs', lines 10:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dirclient.HeadError where
+| Version : dirclient.HeadError
+| Status : dirclient.HeadError
+| Reason : dirclient.HeadError
+| HeaderName : dirclient.HeadError
+| HeaderValue : dirclient.HeadError
+| NewLine : dirclient.HeadError
+| TooManyHeaders : dirclient.HeadError
+| TooLong : dirclient.HeadError
+
+/-- [anon_rpc_tor::dirclient::Cursor]
+    Source: 'src/dirclient.rs', lines 66:0-69:1 -/
+structure dirclient.Cursor where
+  bytes : Slice Std.U8
+  «at» : Std.Usize
+
+/-- [anon_rpc_tor::dirclient::Step]
+    Source: 'src/dirclient.rs', lines 71:0-74:1 -/
+@[discriminant isize]
+inductive dirclient.Step (T : Type _) where
+| Done : T → dirclient.Step T
+| Partial : dirclient.Step T
 
 /-- [anon_rpc_tor::path::cbt::Action]
     Source: 'src/path/cbt.rs', lines 18:0-23:1
