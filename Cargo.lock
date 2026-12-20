@@ -874,6 +874,7 @@ dependencies = [
  "tor-checkable",
  "tor-circmgr",
  "tor-error",
+ "tor-hscrypto",
  "tor-linkspec",
  "tor-llcrypto",
  "tor-netdir",
