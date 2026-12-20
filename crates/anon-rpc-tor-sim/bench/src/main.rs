@@ -176,8 +176,8 @@ fn main() {
             let built = levers::ours(seed, args.shape, &mut bench).expect("our client runs");
             report("ours", &bench.rows);
             println!(
-                "ours  circuits built in the circuits phase: {}",
-                built.circuits
+                "ours  circuits built by ready: {}; in the circuits phase: {}",
+                built.ready_circuits, built.circuits
             );
         }
         if args.side.as_deref() != Some("ours") {

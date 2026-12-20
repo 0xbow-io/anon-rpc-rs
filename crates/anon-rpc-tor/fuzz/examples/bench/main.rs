@@ -1,5 +1,6 @@
 mod cell;
 mod channel;
+mod create;
 mod crypt;
 mod handshake;
 mod meter;
@@ -31,6 +32,7 @@ fn main() {
     channel::run(&meter);
     crypt::run(&meter);
     handshake::run(&meter);
+    create::run(&meter);
     relay::run(&meter);
     mux::run(&meter);
 }

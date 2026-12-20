@@ -5,8 +5,8 @@ use crate::crypt::{
     Body, ClientCrypt, CryptError, HOPS_MAX, SendmeTag, TOR1_MATERIAL_LEN, Tor1Layer,
 };
 use crate::handshake::{
-    FAST_KEY_LEN, FastClient, HandshakeError, KEY_LEN, NTOR3_CIRCUIT_VERIFICATION, Ntor3Client,
-    Ntor3Key, NtorClient, NtorKey,
+    CREATE2_HEADER_LEN, FAST_KEY_LEN, FastClient, HandshakeError, KEY_LEN,
+    NTOR3_CIRCUIT_VERIFICATION, Ntor3Client, Ntor3Key, NtorClient, NtorKey,
 };
 use crate::relay::{
     self, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, LinkSpecifier, RelayCommand, RelayError,
@@ -119,13 +119,7 @@ impl Circuit {
         circuit.pending = Some(pending);
         match handshake_type {
             None => cell::encode_fixed(id, Command::CreateFast, &onionskin, out),
-            Some(handshake_type) => {
-                let mut body = Vec::new();
-                body.extend_from_slice(&handshake_type.to_be_bytes());
-                body.extend_from_slice(&onionskin_len(&onionskin).to_be_bytes());
-                body.extend_from_slice(&onionskin);
-                cell::encode_fixed(id, Command::Create2, &body, out);
-            }
+            Some(handshake_type) => create2_cell(id, handshake_type, &onionskin, out)?,
         }
         Ok(circuit)
     }
@@ -334,8 +328,13 @@ impl Circuit {
                 if self.pending.is_none() || hop + 1 != self.crypt.hops() {
                     return Err(CircuitError::UnexpectedRelay(parsed.command));
                 }
-                let reply = relay::parse_extended2(parsed.data)?.to_vec();
-                let server_message = self.finish(&reply)?;
+                let mut reply = [0u8; CELL_BODY_LEN];
+                let found = relay::parse_extended2(parsed.data)?;
+                let reply = reply
+                    .get_mut(..found.len())
+                    .ok_or(CircuitError::Relay(RelayError::Truncated))?;
+                reply.copy_from_slice(found);
+                let server_message = self.finish(reply)?;
                 Ok(Inbound::Extended {
                     hop: hop + 1,
                     server_message,
@@ -405,8 +404,27 @@ fn extensions_well_formed(message: &[u8]) -> bool {
     reader.is_empty()
 }
 
-fn onionskin_len(onionskin: &[u8]) -> u16 {
-    u16::try_from(onionskin.len()).unwrap_or(u16::MAX)
+pub fn create2_cell(
+    circ_id: u32,
+    handshake_type: u16,
+    onionskin: &[u8],
+    out: &mut Vec<u8>,
+) -> Result<(), CircuitError> {
+    let mut body = [0u8; CELL_BODY_LEN];
+    let len = u16::try_from(onionskin.len()).map_err(|_| RelayError::LengthTooLarge)?;
+    let (head, rest) = body.split_at_mut(CREATE2_HEADER_LEN);
+    let (kind, length) = head.split_at_mut(CREATE2_HEADER_LEN / 2);
+    kind.copy_from_slice(&handshake_type.to_be_bytes());
+    length.copy_from_slice(&len.to_be_bytes());
+    rest.get_mut(..onionskin.len())
+        .ok_or(RelayError::LengthTooLarge)?
+        .copy_from_slice(onionskin);
+    cell::encode_fixed(circ_id, Command::Create2, &body, out);
+    Ok(())
+}
+
+pub fn parse_created2(body: &[u8]) -> Result<&[u8], CircuitError> {
+    length_prefixed(body)
 }
 
 fn length_prefixed(body: &[u8]) -> Result<&[u8], CircuitError> {

@@ -21,7 +21,7 @@ const SHA3_256_LEN: usize = 32;
 const AES256_KEY_LEN: usize = 32;
 const AES_IV_LEN: usize = 16;
 const ENCAP_LEN_LEN: usize = 8;
-const CREATE2_HEADER_LEN: usize = 4;
+pub(crate) const CREATE2_HEADER_LEN: usize = 4;
 
 const NTOR_PROTOID: &[u8] = b"ntor-curve25519-sha256-1";
 const NTOR_T_MAC: &[u8] = b"ntor-curve25519-sha256-1:mac";
