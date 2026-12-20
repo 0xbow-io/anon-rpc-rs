@@ -1,8 +1,6 @@
 // The browser harness's `AnonRpcWorker` API over the Swift and Kotlin SDKs.
 
-import { NativeEventEmitter, Platform, type EventSubscription } from "react-native";
-
-import native, { type ProviderRequest } from "./NativeAnonRpc";
+import native from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
   decodeAnonRpcValue,
@@ -11,30 +9,16 @@ import {
   decodeFailure,
   decodeLogEntry,
   encodeBase64,
-  encodeProviderResponse,
   encodeBufferedRequest,
-  encodeSpecifierInit,
   encodeTorInit,
-  encodeWorkerSettings,
   failureError,
   type AnonRpcValue,
   type LogEntry,
-  type ProviderResponse,
-  type WorkerStart as WireWorkerStart,
 } from "./wire.g";
 import { abortReason, copyForwardedEntries, type AnonFetch } from "./plain-values";
-import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start";
+import { wireStart, type TorConfig } from "./start";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
-
-/**
- * `start` as the native modules take it: its wire form, its bundle as
- * base64, and the provider a specifier start reads through.
- */
-export function nativeStart(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
-  const [wire, bundle, provider] = startParts(start);
-  return [wire, bundle ? encodeBase64(bundle) : null, provider];
-}
 
 /** Throw the failure a synchronous native call returned, if it returned one. */
 export function created(failure: string | null): void {
@@ -63,63 +47,11 @@ function rejectionDetails(error: Error): AnonRpcValue | undefined {
 }
 
 let nextId = 1;
-const providers = new Map<number, RpcProvider>();
 
 /** A new number for a native worker, pool or call, within the Java `int` Android reads it as. */
 export function nextNativeId(): number {
   if (nextId > 0x7fffffff) throw new RangeError("this runtime has used every native id");
   return nextId++;
-}
-
-/**
- * Create native worker or pool `id` with `make`, serving `provider` to it;
- * the creation's failure is thrown.
- */
-export function create(id: number, provider: RpcProvider | undefined, make: (id: number) => string | null): void {
-  if (provider) {
-    providers.set(id, provider);
-    serveProviders();
-  }
-  try {
-    created(make(id));
-  } catch (error) {
-    forgetProvider(id);
-    throw error;
-  }
-}
-
-/** Stop answering the provider requests of native worker or pool `id`. */
-export function forgetProvider(id: number): void {
-  providers.delete(id);
-}
-let subscription: EventSubscription | undefined;
-
-/**
- * Subscribe to the native provider requests. Only the New Architecture
- * gives the module its codegen event emitter; on the legacy architecture
- * the module sends them as device events, which iOS counts the listeners of
- * through the module itself.
- */
-function onProviderRequest(listener: (request: ProviderRequest) => void): EventSubscription {
-  if (typeof native.onProviderRequest === "function") return native.onProviderRequest(listener);
-  type EmitterModule = ConstructorParameters<typeof NativeEventEmitter>[0];
-  const emitter = new NativeEventEmitter(Platform.OS === "ios" ? (native as unknown as EmitterModule) : undefined);
-  return emitter.addListener("onProviderRequest", (request) => listener(request as ProviderRequest));
-}
-
-/** Answer the native provider requests with each worker's JavaScript provider. */
-function serveProviders(): void {
-  subscription ??= onProviderRequest(async ({ workerId, requestId, method, params }) => {
-    let response: ProviderResponse;
-    try {
-      const provider = providers.get(workerId);
-      if (!provider) throw new Error("the worker has no provider");
-      response = { result: (await provider.request({ method, params: JSON.parse(params) })) ?? null };
-    } catch (error) {
-      response = { error: error instanceof Error ? error.message : String(error) };
-    }
-    native.respondProvider(workerId, requestId, JSON.stringify(encodeProviderResponse(response)));
-  });
 }
 
 /**
@@ -198,18 +130,6 @@ export async function fetchThrough(
   return result;
 }
 
-// The native creation a factory hands to the constructor.
-let adopting: ((id: number) => string | null) | undefined;
-
-function adopt(create: (id: number) => string | null): AnonRpcWorker {
-  adopting = create;
-  try {
-    return new AnonRpcWorker(undefined as never);
-  } finally {
-    adopting = undefined;
-  }
-}
-
 export class AnonRpcWorker {
   ready: Promise<void>;
   /** A standard `fetch`, bound so that it works as a free function. */
@@ -219,9 +139,8 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    const [start] = nativeStart({ tor: config });
-    const json = JSON.stringify(encodeTorInit(start.tor!));
-    return adopt((id) => native.createTor(id, json));
+    const json = JSON.stringify(encodeTorInit(wireStart({ tor: config }).tor!));
+    return new AnonRpcWorker((id) => native.createTor(id, json));
   }
 
   /**
@@ -232,24 +151,12 @@ export class AnonRpcWorker {
    * anonymizes nothing.
    */
   static direct(): AnonRpcWorker {
-    return adopt((id) => native.createDirect(id));
+    return new AnonRpcWorker((id) => native.createDirect(id));
   }
 
-  /** A worker from bundle bytes already in hand. */
-  static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const [start, bytes] = nativeStart({ bundle, init });
-    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
-    return adopt((id) => native.createFromBundle(id, bytes!, json));
-  }
-
-  constructor(init: WorkerInit) {
-    if (adopting) {
-      create(this.#id, undefined, adopting);
-    } else {
-      const [start, , provider] = nativeStart({ specifier: init });
-      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
-      create(this.#id, provider, (id) => native.createFromAddress(id, json));
-    }
+  /** Create native worker `#id` with `create`, which returns its failure or `null`. */
+  private constructor(create: (id: number) => string | null) {
+    created(create(this.#id));
     this.ready = native.ready(this.#id, nextNativeId()).catch((error) => {
       throw rpcError(error);
     });
@@ -285,7 +192,6 @@ export class AnonRpcWorker {
 
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
-    forgetProvider(this.#id);
     native.close(this.#id);
   }
 }

@@ -1,11 +1,8 @@
 package anonrpc.reactnative
 
-import android.util.Base64
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.WritableMap
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import anonrpc.AnonRpcException
 import anonrpc.AnonRpcValue
 import anonrpc.AnonRpcWireApi
@@ -13,21 +10,15 @@ import anonrpc.AnonRpcWorker
 import anonrpc.Failure
 import anonrpc.PoolGroup
 import anonrpc.PoolInit
-import anonrpc.ProviderResponse
 import anonrpc.ReplacingInit
-import anonrpc.SpecifierInit
 import anonrpc.TorInit
 import anonrpc.WorkerPool
-import anonrpc.WorkerSettings
-import anonrpc.WireRpcProvider
 import anonrpc.WorkerStart
 import anonrpc.withAppRoots
 import anonrpc.fromWire
 import anonrpc.generated.ErrorCode
 import anonrpc.toWire
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -52,40 +43,18 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     private val logged = ConcurrentHashMap.newKeySet<Int>()
     private val pools = ConcurrentHashMap<Int, WorkerPool>()
     private val calls = ConcurrentHashMap<Int, Job>()
-    /** Provider requests awaiting JavaScript, with the worker each belongs to. */
-    private val providerRequests = ConcurrentHashMap<Int, Pair<Int, CompletableFuture<String>>>()
-    private val nextRequest = AtomicInteger(1)
-
-    /** Whether JavaScript has gone, after which no provider request waits for it. */
-    @Volatile private var invalidated = false
 
     override fun getName() = NAME
 
     /** Close every worker and pool, as when JavaScript reloads. */
     override fun invalidate() {
-        invalidated = true
         scope.cancel()
         workers.values.forEach { it.close() }
         workers.clear()
         logged.clear()
         pools.values.forEach { it.close() }
         pools.clear()
-        answerProviderRequests()
         super.invalidate()
-    }
-
-    /**
-     * Send a provider request to JavaScript: through the codegen event
-     * emitter, which only the New Architecture wires up, or else as a device
-     * event, as the legacy architecture delivers module events.
-     */
-    private fun emitProviderRequest(request: WritableMap) {
-        if (mEventEmitterCallback != null) {
-            emitOnProviderRequest(request)
-        } else {
-            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                .emit("onProviderRequest", request)
-        }
     }
 
     /**
@@ -148,15 +117,6 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         job.start()
     }
 
-    /** Bundle bytes from base64, refused as the iOS module refuses them. */
-    private fun bundle(base64: String?) = base64?.let {
-        try {
-            Base64.decode(it, Base64.DEFAULT)
-        } catch (_: IllegalArgumentException) {
-            throw AnonRpcException(ErrorCode.UNSUPPORTED, "the bundle is not base64")
-        }
-    }
-
     override fun createTor(workerId: Double, initJson: String): String? =
         create(workerId, logs = true) {
             val init = TorInit.fromWire(initJson.toByteArray())
@@ -166,29 +126,16 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun createDirect(workerId: Double): String? =
         create(workerId, logs = true) { AnonRpcWorker.direct() }
 
-    override fun createFromAddress(workerId: Double, initJson: String): String? =
-        create(workerId, logs = true) {
-            val init = SpecifierInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.specifier(WorkerStart(specifier = init).withAppRoots(context).specifier!!, JavaScriptProvider(workerId.toInt()))
-        }
-
-    override fun createFromBundle(workerId: Double, bundleBase64: String, settingsJson: String): String? =
-        create(workerId, logs = true) {
-            val init = WorkerSettings.fromWire(settingsJson.toByteArray())
-            AnonRpcWorker.bundle(WorkerStart(bundle = init).withAppRoots(context).bundle!!, bundle(bundleBase64)!!)
-        }
-
-    override fun createReplacing(workerId: Double, initJson: String, bundleBase64: String?): String? =
+    override fun createReplacing(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = ReplacingInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(workerId.toInt()))
+            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)))
         }
 
-    override fun createPool(poolId: Double, initJson: String, bundleBase64: String?): String? =
+    override fun createPool(poolId: Double, initJson: String): String? =
         try {
             val init = PoolInit.fromWire(initJson.toByteArray())
-            pools[poolId.toInt()] =
-                WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)), bundle(bundleBase64), JavaScriptProvider(poolId.toInt()))
+            pools[poolId.toInt()] = WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)))
             null
         } catch (error: Throwable) {
             failure(error)
@@ -202,7 +149,6 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
 
     override fun closePool(poolId: Double): String? {
         pools.remove(poolId.toInt())?.close()
-        answerProviderRequests(poolId.toInt())
         return null
     }
 
@@ -250,55 +196,10 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun close(workerId: Double): String? {
         val id = workerId.toInt()
         (if (id in logged) workers[id] else workers.remove(id))?.close()
-        answerProviderRequests(id)
         return null
-    }
-
-    /**
-     * End the provider requests of the worker or pool [id], or of every one,
-     * whose relay would otherwise wait for JavaScript forever; the library
-     * has stopped waiting.
-     */
-    private fun answerProviderRequests(id: Int? = null) {
-        providerRequests.entries.removeIf { (_, request) ->
-            val (owner, response) = request
-            (id == null || owner == id).also { if (it) response.complete(CLOSED_RESPONSE) }
-        }
-    }
-
-    override fun respondProvider(workerId: Double, requestId: Double, responseJson: String) {
-        providerRequests.remove(requestId.toInt())?.second?.complete(responseJson)
-    }
-
-    /**
-     * Reads the specifier through the JavaScript provider of a worker, relaying
-     * JavaScript's answer as it is, and blocking a native thread.
-     */
-    private inner class JavaScriptProvider(private val workerId: Int) : WireRpcProvider {
-        override fun respond(method: String, params: String): String {
-            val requestId = nextRequest.getAndIncrement()
-            val response = CompletableFuture<String>()
-            providerRequests[requestId] = workerId to response
-            if (invalidated) {
-                providerRequests.remove(requestId)?.second?.complete(CLOSED_RESPONSE)
-            } else {
-                emitProviderRequest(
-                    Arguments.createMap().apply {
-                        putInt("workerId", workerId)
-                        putInt("requestId", requestId)
-                        putString("method", method)
-                        putString("params", params)
-                    },
-                )
-            }
-            return response.get()
-        }
     }
 
     companion object {
         const val NAME = "AnonRpc"
-
-        /** The answer to a provider request whose worker has closed. */
-        private val CLOSED_RESPONSE = ProviderResponse.Error("worker closed").toWire().decodeToString()
     }
 }

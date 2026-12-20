@@ -89,10 +89,6 @@ func code(of error: any Error) -> ErrorCode? {
     let caller = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let workers = [
-        try AnonRpcWorker(bundle: fixture("passthrough-worker.js")),
-        try AnonRpcWorker(
-            bundle: fixture("passthrough-worker.js"),
-            storageDirectory: caller.appendingPathComponent("worker-storage")),
         try AnonRpcWorker.tor(),
         try AnonRpcWorker.tor(config: TorConfig(
             stateDirectory: caller.appendingPathComponent("tor-state"),
@@ -101,12 +97,10 @@ func code(of error: any Error) -> ErrorCode? {
     defer { workers.forEach { $0.close() } }
 
     for base in [root, caller] {
-        for name in ["worker-storage", "tor-state"] {
-            let dir = base.appendingPathComponent(name, isDirectory: true)
-            #expect(
-                try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true,
-                "\(dir.path)")
-        }
+        let dir = base.appendingPathComponent("tor-state", isDirectory: true)
+        #expect(
+            try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true,
+            "\(dir.path)")
     }
 }
 
@@ -118,7 +112,7 @@ func code(of error: any Error) -> ErrorCode? {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
 
     let error = #expect(throws: AnonRpcError.self) {
-        try AnonRpcWorker(bundle: fixture("passthrough-worker.js"), storageDirectory: dir)
+        try AnonRpcWorker.tor(config: TorConfig(stateDirectory: dir))
     }
     #expect(error?.code == .permissionDenied)
 }

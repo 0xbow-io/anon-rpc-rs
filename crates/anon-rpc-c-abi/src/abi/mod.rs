@@ -4,10 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use anon_rpc::{
-    AnonRpcWorker, Body, ErrorCode, HttpRpcProvider, ReplacingOptions, RpcProvider as _,
-    WorkerPool, WorkerPoolOptions,
-};
+use anon_rpc::{AnonRpcWorker, Body, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions};
 use anon_rpc_wire::{Starter, WorkerStart, host};
 
 use crate::{
@@ -15,7 +12,6 @@ use crate::{
     handles::{self, Object},
     json,
     operation::{self, Done, Operation},
-    provider::Provider,
 };
 
 pub type AnonRpcStatus = i32;
@@ -34,15 +30,13 @@ pub const ANON_RPC_STATUS_PERMISSION_DENIED: AnonRpcStatus = 10;
 pub const ANON_RPC_STATUS_INTERNAL_ERROR: AnonRpcStatus = 11;
 pub const ANON_RPC_STATUS_INVALID_HANDLE: AnonRpcStatus = 100;
 
-pub const ANON_RPC_ABI_VERSION: u32 = 2;
+pub const ANON_RPC_ABI_VERSION: u32 = 3;
 
 pub const ANON_RPC_BODY_NONE: u32 = 0;
 pub const ANON_RPC_BODY_BYTES: u32 = 1;
 pub const ANON_RPC_BODY_STREAM: u32 = 2;
 
 pub const ANON_RPC_INIT_TOR: u32 = 0;
-pub const ANON_RPC_INIT_SPECIFIER: u32 = 1;
-pub const ANON_RPC_INIT_BUNDLE: u32 = 2;
 pub const ANON_RPC_INIT_REPLACING: u32 = 3;
 pub const ANON_RPC_INIT_POOL: u32 = 4;
 
@@ -146,34 +140,25 @@ fn require<T>(out: *mut T) -> Result<(), Failure> {
     Ok(())
 }
 
-fn replacing_init(
-    init: &[u8],
-    bundle: &[u8],
-) -> Result<(ReplacingOptions, Starter, Option<Provider>), Failure> {
+fn replacing_init(init: &[u8]) -> Result<(ReplacingOptions, Starter), Failure> {
     let init = json::replacing_init(init)?;
     let options = init.options().map_err(AbiError::from)?;
-    let (start, provider) = starter(init.start, bundle)?;
-    Ok((options, start, provider))
+    Ok((options, starter(init.start)?))
 }
 
-fn pool_init(
-    init: &[u8],
-    bundle: &[u8],
-) -> Result<(WorkerPoolOptions, Starter, Option<Provider>), Failure> {
+fn pool_init(init: &[u8]) -> Result<(WorkerPoolOptions, Starter), Failure> {
     let init = json::pool_init(init)?;
     let options = init.options().map_err(AbiError::from)?;
     options.check().map_err(AbiError::from)?;
-    let (start, provider) = starter(init.start, bundle)?;
-    Ok((options, start, provider))
+    Ok((options, starter(init.start)?))
 }
 
-fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Provider>), Failure> {
+fn starter(start: WorkerStart) -> Result<Starter, Failure> {
     #[cfg(target_os = "ios")]
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;
     }
-    let start = start.starter(bundle).map_err(AbiError::from)?;
-    Ok((start, None))
+    Ok(start.starter().map_err(AbiError::from)?)
 }
 
 #[unsafe(no_mangle)]
@@ -187,8 +172,6 @@ mod pools;
 
 mod checks;
 
-mod providers;
-
 mod calls;
 
 mod io;
@@ -200,5 +183,4 @@ pub use calls::*;
 pub use checks::*;
 pub use io::*;
 pub use pools::*;
-pub use providers::*;
 pub use workers::*;

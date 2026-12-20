@@ -49,18 +49,12 @@ struct LiveTests {
         await #expect { try await fetch.value } throws: { code(of: $0) == .cancelled }
     }
 
-    @Test func theAddressConstructorServesThePassthroughWorker() async throws {
-        let rpc = URL(string: "https://ethereum-rpc.publicnode.com")!
-        let worker = try AnonRpcWorker(
-            address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27", rpcProvider: .url(rpc),
-            storageDirectory: temporaryStorage())
-        defer { worker.close() }
-        try await worker.ready()
-        var request = URLRequest(url: rpc)
+    @Test func readsMainnetsChainIdOverTor() async throws {
+        var request = URLRequest(url: URL(string: "https://ethereum-rpc.publicnode.com")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#.utf8)
-        let (data, response) = try await worker.data(for: request)
+        let (data, response) = try await Self.worker.data(for: request)
         #expect(response.statusCode == 200)
         #expect(String(decoding: data, as: UTF8.self).contains(#""result":"0x1""#))
     }

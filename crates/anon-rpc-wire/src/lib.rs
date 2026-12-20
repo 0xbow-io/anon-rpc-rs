@@ -188,8 +188,7 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-pub const NO_BUNDLE_HOST: &str =
-    "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
+pub const NO_BUNDLE_HOST: &str = "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerStart {
@@ -202,18 +201,11 @@ pub struct WorkerStart {
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 
 impl WorkerStart {
-    pub fn reads_specifier(&self) -> bool {
-        self.specifier.is_some()
-    }
-
     pub fn data_dirs(&self) -> Vec<PathBuf> {
         self.tor.iter().map(TorInit::state_dir).collect()
     }
 
-    pub fn starter(self, bundle: &[u8]) -> Result<Starter, WireError> {
-        if !bundle.is_empty() && self.bundle.is_none() {
-            return Err(WireError::unsupported("bundle bytes need a bundle start"));
-        }
+    pub fn starter(self) -> Result<Starter, WireError> {
         let direct = self.direct == Some(true);
         match (self.tor, self.specifier, self.bundle, direct) {
             #[cfg(feature = "tor")]

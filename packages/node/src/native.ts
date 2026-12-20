@@ -9,8 +9,6 @@ declare const handle: unique symbol;
 /** An add-on value of kind `K`, opaque to JavaScript. */
 type Handle<K extends string> = { readonly [handle]: K };
 
-type Provider = ((request: string) => Promise<string>) | undefined | null;
-
 /** A response head and its body's handle, as the add-on resolves it. */
 interface Head {
   status: number;
@@ -24,14 +22,12 @@ interface Head {
 interface Exports {
   tor(initJson: string): Handle<"worker">;
   direct(): Handle<"worker">;
-  fromAddress(initJson: string, provider: Provider): never;
-  fromBundle(bundle: Buffer, settingsJson: string): never;
-  replacing(initJson: string, bundle: Buffer | undefined, provider: Provider): Handle<"worker">;
+  replacing(initJson: string): Handle<"worker">;
   ready(worker: Handle<"worker">): Promise<void>;
   acceptLog(worker: Handle<"worker">): Handle<"log">;
   fetch(worker: Handle<"worker">, head: string, bytes: Buffer | undefined, streamed: boolean): Handle<"fetch">;
   close(worker: Handle<"worker">): void;
-  createPool(initJson: string, bundle: Buffer | undefined, provider: Provider): Handle<"pool">;
+  createPool(initJson: string): Handle<"pool">;
   group(pool: Handle<"pool">, groupJson: string): Handle<"worker">;
   closePool(pool: Handle<"pool">): void;
   logEntry(call: Handle<"log">): Promise<string>;
@@ -156,16 +152,8 @@ export class NativeWorker {
     return new NativeWorker(addon.direct());
   }
 
-  static fromAddress(initJson: string, provider: Provider): NativeWorker {
-    return addon.fromAddress(initJson, provider);
-  }
-
-  static fromBundle(bundle: Buffer, settingsJson: string): NativeWorker {
-    return addon.fromBundle(bundle, settingsJson);
-  }
-
-  static replacing(initJson: string, bundle: Buffer | undefined, provider: Provider): NativeWorker {
-    return new NativeWorker(addon.replacing(initJson, bundle, provider));
+  static replacing(initJson: string): NativeWorker {
+    return new NativeWorker(addon.replacing(initJson));
   }
 
   ready(): Promise<void> {
@@ -192,8 +180,8 @@ export class NativePool {
     this.#pool = pool;
   }
 
-  static create(initJson: string, bundle: Buffer | undefined, provider: Provider): NativePool {
-    return new NativePool(addon.createPool(initJson, bundle, provider));
+  static create(initJson: string): NativePool {
+    return new NativePool(addon.createPool(initJson));
   }
 
   group(groupJson: string): NativeWorker {

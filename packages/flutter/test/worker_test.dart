@@ -11,8 +11,6 @@ import 'package:http/http.dart' as http;
 
 import 'support.dart';
 
-const address = '0x4fd77be300f31c5fe6ab266d35d27750a3478d27';
-
 Matcher throwsCode(ErrorCode code) => throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', code));
 
 void main() {
@@ -317,43 +315,6 @@ void main() {
     await expectLater(worker.acceptLog(), throwsCode(ErrorCode.closed));
   });
 
-  test('a malformed address is unsupported', () {
-    expect(
-      () => AnonRpcWorker(
-        address: '0x1234',
-        rpcProvider: RpcProvider((_, _) async => '0x1'),
-        storageDirectory: temporaryDirectory(),
-      ),
-      throwsCode(ErrorCode.unsupported),
-    );
-  });
-
-  test('a malformed expectedWorkerHash is unsupported', () {
-    expect(
-      () => AnonRpcWorker(
-        address: address,
-        rpcProvider: RpcProvider((_, _) async => '0x1'),
-        expectedWorkerHash: '0x1234',
-        storageDirectory: temporaryDirectory(),
-      ),
-      throwsCode(ErrorCode.unsupported),
-    );
-  });
-
-  test('a specifierChainId of 0 or less is unsupported', () {
-    for (final id in [0, -1]) {
-      expect(
-        () => AnonRpcWorker(
-          address: address,
-          rpcProvider: RpcProvider((_, _) async => '0x1'),
-          specifierChainId: id,
-          storageDirectory: temporaryDirectory(),
-        ),
-        throwsCode(ErrorCode.unsupported),
-      );
-    }
-  });
-
   AnonRpcWorkerStart directStart() => AnonRpcWorkerStart.direct();
 
   /// A server that answers every request `ok`, one per connection.
@@ -412,10 +373,7 @@ void main() {
     }
   });
 
-  test('a replacing worker and a pool refuse a malformed start when they are constructed', () {
-    final start = AnonRpcWorkerStart.specifier(address: '0x1234', rpcProvider: RpcProvider((_, _) async => '0x1'));
-    expect(() => AnonRpcWorker.replacing(start), throwsCode(ErrorCode.unsupported));
-    expect(() => WorkerPool(start, maxWorkers: 1), throwsCode(ErrorCode.unsupported));
+  test('a replacing worker refuses a negative deadline when it is constructed', () {
     expect(
       () => AnonRpcWorker.replacing(directStart(), callTimeout: const Duration(milliseconds: -1)),
       throwsCode(ErrorCode.unsupported),

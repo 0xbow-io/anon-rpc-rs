@@ -69,35 +69,6 @@ import Testing
             #expect(same(try JSONSerialization.jsonObject(with: body), test["received"]!), "\(name)")
         }
     }
-
-    @Test func theURLProviderPostsAJSONRPCRequest() async throws {
-        nonisolated(unsafe) var received: Any?
-        let answered = Signal()
-        let server = LocalServer { connection in
-            received = try? JSONSerialization.jsonObject(with: connection.readBody(connection.readHead()))
-            answered.fire()
-            let reply = #"{"jsonrpc":"2.0","id":1,"result":"0xabc"}"#
-            connection.write("HTTP/1.1 200 OK\r\ncontent-length: \(reply.utf8.count)\r\n\r\n\(reply)")
-        }
-        let result = try await URLRpcProvider.url(server.url()).request(method: "eth_call", params: Data("[1]".utf8))
-        #expect(result == Data(#""0xabc""#.utf8))
-        #expect(answered.wait())
-        let request = try #require(received as? [String: Any])
-        #expect(request["method"] as? String == "eth_call")
-        #expect(request["params"] as? [Int] == [1])
-    }
-
-    @Test func aJSONRPCErrorFailsTheURLProvider() async throws {
-        let server = LocalServer { connection in
-            _ = connection.readBody(connection.readHead())
-            let reply = #"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"rate limited"}}"#
-            connection.write("HTTP/1.1 200 OK\r\ncontent-length: \(reply.utf8.count)\r\n\r\n\(reply)")
-        }
-        let error = await #expect(throws: AnonRpcError.self) {
-            try await URLRpcProvider.url(server.url()).request(method: "eth_call", params: Data("[]".utf8))
-        }
-        #expect(error?.code == .networkError)
-    }
 }
 
 private func pairs(_ json: Any?) -> [(name: String, value: String)] {

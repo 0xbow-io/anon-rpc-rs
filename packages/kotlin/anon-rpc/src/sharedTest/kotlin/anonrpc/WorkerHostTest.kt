@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -59,12 +58,6 @@ internal fun Socket.readHead(): String {
         head.append(byte.toChar())
     }
     return head.toString()
-}
-
-/** Read the body of a request whose head is [head]. */
-private fun Socket.readBody(head: String): ByteArray {
-    val length = Regex("content-length: (\\d+)").find(head.lowercase())?.groupValues?.get(1)?.toInt() ?: 0
-    return ByteArray(length).also { java.io.DataInputStream(getInputStream()).readFully(it) }
 }
 
 internal fun Socket.write(text: String) {
@@ -287,51 +280,6 @@ class WorkerHostTest {
         assertCode(ErrorCode.CLOSED) { worker.acceptLog() }
     }
 
-    @Test
-    fun aMalformedExpectedWorkerHashIsUnsupported() = runBlocking<Unit> {
-        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
-        assertCode(ErrorCode.UNSUPPORTED) {
-            AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), expectedWorkerHash = "0x1234")
-        }
-    }
-
-    @Test
-    fun aSpecifierChainIdBelowOneIsUnsupported() = runBlocking<Unit> {
-        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
-        for (id in listOf(0L, -1L)) {
-            assertCode(ErrorCode.UNSUPPORTED) { AnonRpcWorker(ADDRESS, mainnet, folder.newFolder(), specifierChainId = id) }
-        }
-    }
-
-    @Test
-    fun theUrlProviderPostsAJsonRpcRequest() = runBlocking<Unit> {
-        val received = CompletableDeferred<JSONObject>()
-        LocalServer { socket ->
-            received.complete(JSONObject(socket.readBody(socket.readHead()).decodeToString()))
-            val reply = """{"jsonrpc":"2.0","id":1,"result":"0xabc"}"""
-            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${reply.length}\r\n\r\n$reply")
-        }.use { server ->
-            val result = withContext(Dispatchers.IO) { RpcProvider.url(server.url()).request("eth_call", "[1]") }
-            assertEquals("\"0xabc\"", result)
-            val request = received.await()
-            assertEquals("eth_call", request.getString("method"))
-            assertEquals(1, request.getJSONArray("params").getInt(0))
-        }
-    }
-
-    @Test
-    fun aJsonRpcErrorFailsTheUrlProvider() = runBlocking<Unit> {
-        LocalServer { socket ->
-            socket.readBody(socket.readHead())
-            val reply = """{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"rate limited"}}"""
-            socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${reply.length}\r\n\r\n$reply")
-        }.use { server ->
-            assertCode(ErrorCode.NETWORK_ERROR) {
-                withContext(Dispatchers.IO) { RpcProvider.url(server.url()).request("eth_call", "[]") }
-            }
-        }
-    }
-
     private fun directStart() = AnonRpcWorker.Start.Direct
 
     /** A server that answers every request `ok`. */
@@ -378,15 +326,22 @@ class WorkerHostTest {
         assertCode(ErrorCode.UNSUPPORTED) { WorkerPool(directStart(), maxWorkers = 1, idleCloseMillis = -1) }
     }
 
-    @Test
-    fun aSpecifierDocumentWithChainIdZeroIsUnsupported() = runBlocking<Unit> {
-        val mainnet = RpcProvider { _, _ -> "\"0x1\"" }
-        val init = SpecifierInit(ADDRESS, specifierChainId = 0, storageDir = folder.newFolder().path)
-        assertCode(ErrorCode.UNSUPPORTED) { AnonRpcWorker.specifier(init, mainnet) }
+    /** Assert that [block] fails with the refusal of a bundle start, which names the starts this build runs. */
+    private suspend fun assertRefusesBundles(block: suspend () -> Unit) {
+        val error = assertCode(ErrorCode.UNSUPPORTED, block)
+        assertTrue(error.message!!, "start with tor or direct" in error.message!!)
     }
 
-    companion object {
-        const val ADDRESS = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
+    @Test
+    fun aReplacingWorkerAndAPoolRefuseABundleStart() = runBlocking<Unit> {
+        val starts = listOf(
+            WorkerStart(specifier = SpecifierInit("0x4fd77be300f31c5fe6ab266d35d27750a3478d27")),
+            WorkerStart(bundle = WorkerSettings()),
+        )
+        for (start in starts) {
+            assertRefusesBundles { AnonRpcWorker.replacing(ReplacingInit(start)) }
+            assertRefusesBundles { WorkerPool.fromWire(PoolInit(start, 1.0)) }
+        }
     }
 
     @Test

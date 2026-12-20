@@ -1,9 +1,7 @@
 use super::{
-    ADDRESS, ANON_RPC_INIT_BUNDLE, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING,
-    ANON_RPC_INIT_SPECIFIER, ANON_RPC_INIT_TOR, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED,
-    AnonRpcStatus, BUNDLE, Value, anon_rpc_init_check, anon_rpc_pool_new,
-    anon_rpc_worker_replacing, anon_rpc_worker_tor, empty, from_bundle, json, new_worker,
-    start_create, tor_start,
+    ADDRESS, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING, ANON_RPC_INIT_TOR, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, AnonRpcStatus, Value, anon_rpc_init_check, anon_rpc_pool_new,
+    anon_rpc_worker_replacing, anon_rpc_worker_tor, empty, json, json_create, tor_start,
 };
 
 fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
@@ -13,32 +11,13 @@ fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
 }
 
 fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
-    match kind {
-        ANON_RPC_INIT_TOR => {
-            let (mut worker, mut error) = (0, empty());
-            let status = unsafe {
-                anon_rpc_worker_tor(init.as_ptr(), init.len(), &raw mut worker, &raw mut error)
-            };
-            (status, json(error))
-        }
-        ANON_RPC_INIT_SPECIFIER => {
-            let (status, _, _, error) = new_worker(init);
-            (status, error)
-        }
-        ANON_RPC_INIT_BUNDLE => {
-            let (status, _, error) = from_bundle(BUNDLE, init);
-            (status, error)
-        }
-        _ => {
-            let create = if kind == ANON_RPC_INIT_POOL {
-                anon_rpc_pool_new
-            } else {
-                anon_rpc_worker_replacing
-            };
-            let (status, _, _, error) = start_create(create, "", init);
-            (status, error)
-        }
-    }
+    let create = match kind {
+        ANON_RPC_INIT_TOR => anon_rpc_worker_tor,
+        ANON_RPC_INIT_POOL => anon_rpc_pool_new,
+        _ => anon_rpc_worker_replacing,
+    };
+    let (status, _, error) = json_create(create, init);
+    (status, error)
 }
 
 #[test]
@@ -48,9 +27,6 @@ fn a_check_fails_as_its_constructor_does() {
     let bundle = r#"{"start":{"bundle":{}}}"#;
     for (kind, init) in [
         (ANON_RPC_INIT_TOR, r#"{"state":"/"}"#),
-        (ANON_RPC_INIT_SPECIFIER, r#"{"address":"0x12"}"#),
-        (ANON_RPC_INIT_SPECIFIER, &specifier),
-        (ANON_RPC_INIT_BUNDLE, r#"{"config":{"undefined":true}}"#),
         (ANON_RPC_INIT_REPLACING, bundle),
         (ANON_RPC_INIT_POOL, &pinned),
         (ANON_RPC_INIT_REPLACING, r#"{"start":{}}"#),
@@ -105,9 +81,11 @@ fn a_check_passes_what_its_constructor_takes_and_starts_nothing() {
 
 #[test]
 fn a_check_refuses_an_unknown_kind() {
-    let (status, error) = check(5, "{}");
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
-    assert_eq!(error["message"], "unknown init kind");
+    for kind in [1, 2, 5] {
+        let (status, error) = check(kind, "{}");
+        assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{kind}");
+        assert_eq!(error["message"], "unknown init kind", "{kind}");
+    }
 }
 
 #[test]

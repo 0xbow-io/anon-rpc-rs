@@ -1,5 +1,5 @@
-// `AnonRpcWorker` over the `anon-rpc` crate's embedded worker host and native
-// Tor client, and what the pools in pool.ts share with it.
+// `AnonRpcWorker` over the `anon-rpc` crate's native Tor client, and what the
+// pools in pool.ts share with it.
 
 import * as Binding from "./native.js";
 
@@ -7,17 +7,13 @@ import {
   NULL_BODY_STATUSES,
   decodeFailure,
   decodeLogEntry,
-  decodeRpcCall,
   encodeRequestHead,
-  encodeSpecifierInit,
   encodeTorInit,
-  encodeWorkerSettings,
   failureError,
   type LogEntry,
-  type WorkerStart as WireWorkerStart,
 } from "./wire.g.js";
 import { copyForwardedEntries, type AnonFetch } from "./plain-values.js";
-import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start.js";
+import { wireStart, type TorConfig } from "./start.js";
 
 
 export const binding = Binding;
@@ -98,14 +94,6 @@ async function upload(body: ReadableStream<Uint8Array>, call: Binding.FetchCall)
   }
 }
 
-/** The add-on's form of `provider`: request JSON in, result JSON out. */
-function providerFn(provider: RpcProvider): (json: string) => Promise<string> {
-  return async (json) => {
-    const { method, params } = decodeRpcCall(JSON.parse(json));
-    return JSON.stringify((await provider.request({ method, params: params as unknown[] })) ?? null);
-  };
-}
-
 /** Send a standard fetch through `worker`. */
 export async function fetchThrough(
   worker: Binding.NativeWorker,
@@ -146,18 +134,6 @@ export async function fetchThrough(
   }
 }
 
-// The native worker a factory hands to the constructor.
-let adopting: Binding.NativeWorker | undefined;
-
-function adopt(worker: Binding.NativeWorker): AnonRpcWorker {
-  adopting = worker;
-  try {
-    return new AnonRpcWorker(undefined as never);
-  } finally {
-    adopting = undefined;
-  }
-}
-
 export class AnonRpcWorker {
   ready: Promise<void>;
   /** A standard `fetch`, bound so that it works as a free function. */
@@ -167,9 +143,8 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    const [start] = nativeStart({ tor: config });
-    const json = JSON.stringify(encodeTorInit(start.tor!));
-    return adopt(native(() => binding.NativeWorker.tor(json)));
+    const json = JSON.stringify(encodeTorInit(wireStart({ tor: config }).tor!));
+    return new AnonRpcWorker(native(() => binding.NativeWorker.tor(json)));
   }
 
   /**
@@ -179,24 +154,11 @@ export class AnonRpcWorker {
    * loopback and private networks, and it anonymizes nothing.
    */
   static direct(): AnonRpcWorker {
-    return adopt(native(() => binding.NativeWorker.direct()));
+    return new AnonRpcWorker(native(() => binding.NativeWorker.direct()));
   }
 
-  /** A worker from bundle bytes already in hand. */
-  static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const [start, bytes] = nativeStart({ bundle, init });
-    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
-    return adopt(native(() => binding.NativeWorker.fromBundle(bytes!, json)));
-  }
-
-  constructor(init: WorkerInit) {
-    if (adopting) {
-      this.#native = adopting;
-    } else {
-      const [start, , provider] = nativeStart({ specifier: init });
-      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
-      this.#native = native(() => binding.NativeWorker.fromAddress(json, provider!));
-    }
+  private constructor(worker: Binding.NativeWorker) {
+    this.#native = worker;
     this.ready = this.#native.ready().catch((error) => {
       throw rpcError(error);
     });
@@ -230,15 +192,4 @@ export class AnonRpcWorker {
   close(): void {
     this.#native.close();
   }
-}
-
-/**
- * `start` as the add-on takes it: its wire form, its bundle bytes, and the
- * provider a specifier start reads through.
- */
-export function nativeStart(
-  start: WorkerStart,
-): [WireWorkerStart, Buffer | undefined, ((json: string) => Promise<string>) | undefined] {
-  const [wire, bundle, provider] = startParts(start);
-  return [wire, bundle && Buffer.from(bundle), provider && providerFn(provider)];
 }

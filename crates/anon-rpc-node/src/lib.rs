@@ -21,8 +21,8 @@ use channel::{mpsc, oneshot};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
-    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart,
+    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, Starter,
+    TorInit, WireError, WorkerStart,
     host::{self, Canceller},
     parse,
 };
@@ -53,9 +53,8 @@ fn unsupported(message: impl Into<String>) -> Thrown {
     reject(ErrorCode::Unsupported, message)
 }
 
-fn starter(start: WorkerStart, bundle: Option<Buffer>) -> JsResult<Starter> {
-    let bundle = bundle.map(|bundle| bundle.0).unwrap_or_default();
-    start.starter(&bundle).map_err(|error| wire(&error))
+fn starter(start: WorkerStart) -> JsResult<Starter> {
+    start.starter().map_err(|error| wire(&error))
 }
 
 fn lost() -> Thrown {
@@ -260,26 +259,11 @@ fn direct() -> External<Worker> {
     External(Worker(AnonRpcWorker::direct_for_tests()))
 }
 
-fn from_address(init_json: String, _provider: Value) -> JsResult<()> {
-    parse::<SpecifierInit>(&init_json.into_bytes(), "worker init").map_err(|error| wire(&error))?;
-    Err(unsupported(NO_BUNDLE_HOST))
-}
-
-fn from_bundle(_bundle: Buffer, settings_json: String) -> JsResult<()> {
-    parse::<WorkerSettings>(&settings_json.into_bytes(), "bundle init")
-        .map_err(|error| wire(&error))?;
-    Err(unsupported(NO_BUNDLE_HOST))
-}
-
-fn replacing(
-    init_json: String,
-    bundle: Option<Buffer>,
-    _provider: Value,
-) -> JsResult<External<Worker>> {
+fn replacing(init_json: String) -> JsResult<External<Worker>> {
     let init: ReplacingInit =
         parse(&init_json.into_bytes(), "replacing worker init").map_err(|error| wire(&error))?;
     let options = init.options().map_err(|error| wire(&error))?;
-    let start = starter(init.start, bundle)?;
+    let start = starter(init.start)?;
     Ok(External(Worker(AnonRpcWorker::replacing(
         move || start(),
         options,
@@ -342,15 +326,11 @@ fn request(head: &[u8], body: Body) -> JsResult<Request> {
         .map_err(|error| wire(&error))
 }
 
-fn create_pool(
-    init_json: String,
-    bundle: Option<Buffer>,
-    _provider: Value,
-) -> JsResult<External<Pool>> {
+fn create_pool(init_json: String) -> JsResult<External<Pool>> {
     let init: PoolInit =
         parse(&init_json.into_bytes(), "pool init").map_err(|error| wire(&error))?;
     let options = init.options().map_err(|error| wire(&error))?;
-    let start = starter(init.start, bundle)?;
+    let start = starter(init.start)?;
     let pool = WorkerPool::new(move || start(), options).map_err(|error| failure(&error))?;
     Ok(External(Pool(pool)))
 }
@@ -433,14 +413,12 @@ fn cancel_body(env: Env, body: Value) -> JsResult<()> {
 const METHODS: &[Method] = &[
     method!("tor" => tor(String)),
     method!("direct" => direct()),
-    method!("fromAddress" => from_address(String, Value)),
-    method!("fromBundle" => from_bundle(Buffer, String)),
-    method!("replacing" => replacing(String, Option<Buffer>, Value)),
+    method!("replacing" => replacing(String)),
     method!("ready" => env ready(Value)),
     method!("acceptLog" => env accept_log(Value)),
     method!("fetch" => env fetch(Value, String, Option<Buffer>, bool)),
     method!("close" => env close(Value)),
-    method!("createPool" => create_pool(String, Option<Buffer>, Value)),
+    method!("createPool" => create_pool(String)),
     method!("group" => env group(Value, String)),
     method!("closePool" => env close_pool(Value)),
     method!("logEntry" => env log_entry(Value)),

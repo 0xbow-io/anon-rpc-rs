@@ -44,7 +44,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ANON_RPC_ABI_VERSION 2
+#define ANON_RPC_ABI_VERSION 3
 
 #define ANON_RPC_BODY_NONE 0
 
@@ -53,10 +53,6 @@
 #define ANON_RPC_BODY_STREAM 2
 
 #define ANON_RPC_INIT_TOR 0
-
-#define ANON_RPC_INIT_SPECIFIER 1
-
-#define ANON_RPC_INIT_BUNDLE 2
 
 #define ANON_RPC_INIT_REPLACING 3
 
@@ -117,51 +113,20 @@ AnonRpcStatus anon_rpc_worker_direct(uint64_t *out_worker, struct AnonRpcBuffer 
 
 // # Safety
 //
-// `init` is null or valid for reads of `init_len` bytes; `out_worker` and
-// `out_provider` are valid for writes; `out_error` is null or valid for
-// writes.
-AnonRpcStatus anon_rpc_worker_new(const uint8_t *init,
-                                  size_t init_len,
-                                  uint64_t *out_worker,
-                                  uint64_t *out_provider,
-                                  struct AnonRpcBuffer *out_error);
-
-// # Safety
-//
-// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
-// likewise for `init_len`; `out_worker` is valid for writes; `out_error`
-// is null or valid for writes.
-AnonRpcStatus anon_rpc_worker_from_bundle(const uint8_t *bundle,
-                                          size_t bundle_len,
-                                          const uint8_t *init,
-                                          size_t init_len,
-                                          uint64_t *out_worker,
-                                          struct AnonRpcBuffer *out_error);
-
-// # Safety
-//
-// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
-// likewise for `init_len`; `out_worker` and `out_provider` are valid for
-// writes; `out_error` is null or valid for writes.
-AnonRpcStatus anon_rpc_worker_replacing(const uint8_t *bundle,
-                                        size_t bundle_len,
-                                        const uint8_t *init,
+// `init` is null or valid for reads of `init_len` bytes; `out_worker` is
+// valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_replacing(const uint8_t *init,
                                         size_t init_len,
                                         uint64_t *out_worker,
-                                        uint64_t *out_provider,
                                         struct AnonRpcBuffer *out_error);
 
 // # Safety
 //
-// `bundle` is null or valid for reads of `bundle_len` bytes; `init`
-// likewise for `init_len`; `out_pool` and `out_provider` are valid for
-// writes; `out_error` is null or valid for writes.
-AnonRpcStatus anon_rpc_pool_new(const uint8_t *bundle,
-                                size_t bundle_len,
-                                const uint8_t *init,
+// `init` is null or valid for reads of `init_len` bytes; `out_pool` is
+// valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_pool_new(const uint8_t *init,
                                 size_t init_len,
                                 uint64_t *out_pool,
-                                uint64_t *out_provider,
                                 struct AnonRpcBuffer *out_error);
 
 // # Safety
@@ -186,44 +151,6 @@ AnonRpcStatus anon_rpc_init_check(uint32_t kind,
                                   const uint8_t *init,
                                   size_t init_len,
                                   struct AnonRpcBuffer *out_error);
-
-// # Safety
-//
-// `out_operation` is valid for writes.
-AnonRpcStatus anon_rpc_provider_next(uint64_t provider, uint64_t *out_operation);
-
-// # Safety
-//
-// `response` is null or valid for reads of `response_len` bytes;
-// `out_error` is null or valid for writes.
-AnonRpcStatus anon_rpc_provider_respond(uint64_t provider,
-                                        uint64_t id,
-                                        const uint8_t *response,
-                                        size_t response_len,
-                                        struct AnonRpcBuffer *out_error);
-
-AnonRpcStatus anon_rpc_provider_free(uint64_t provider);
-
-// # Safety
-//
-// `init` is null or valid for reads of `init_len` bytes; `out_provider`
-// is valid for writes; `out_error` is null or valid for writes.
-AnonRpcStatus anon_rpc_http_provider_new(const uint8_t *init,
-                                         size_t init_len,
-                                         uint64_t *out_provider,
-                                         struct AnonRpcBuffer *out_error);
-
-// # Safety
-//
-// `call` is null or valid for reads of `call_len` bytes; `out_operation`
-// is valid for writes; `out_error` is null or valid for writes.
-AnonRpcStatus anon_rpc_http_provider_request(uint64_t provider,
-                                             const uint8_t *call,
-                                             size_t call_len,
-                                             uint64_t *out_operation,
-                                             struct AnonRpcBuffer *out_error);
-
-AnonRpcStatus anon_rpc_http_provider_free(uint64_t provider);
 
 // # Safety
 //

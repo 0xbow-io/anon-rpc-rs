@@ -39,41 +39,6 @@ external int anon_rpc_body_read(
 @ffi.Native<ffi.Void Function(AnonRpcBuffer)>()
 external void anon_rpc_buffer_free(AnonRpcBuffer buffer);
 
-@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
-external int anon_rpc_http_provider_free(int provider);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_http_provider_new(
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_provider,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Uint64,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_http_provider_request(
-  int provider,
-  ffi.Pointer<ffi.Uint8> call,
-  int call_len,
-  ffi.Pointer<ffi.Uint64> out_operation,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
 @ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint32,
@@ -128,46 +93,14 @@ external int anon_rpc_pool_group(
   AnonRpcStatus Function(
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
 external int anon_rpc_pool_new(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
   ffi.Pointer<ffi.Uint8> init,
   int init_len,
   ffi.Pointer<ffi.Uint64> out_pool,
-  ffi.Pointer<ffi.Uint64> out_provider,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
-@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
-external int anon_rpc_provider_free(int provider);
-
-@ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
-external int anon_rpc_provider_next(
-  int provider,
-  ffi.Pointer<ffi.Uint64> out_operation,
-);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Uint64,
-    ffi.Uint64,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_provider_respond(
-  int provider,
-  int id,
-  ffi.Pointer<ffi.Uint8> response,
-  int response_len,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
@@ -254,42 +187,6 @@ external int anon_rpc_worker_fetch_buffered(
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_worker_free(int worker);
 
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_worker_from_bundle(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_worker_new(
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<ffi.Uint64> out_provider,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
 external int anon_rpc_worker_ready(
   int worker,
@@ -300,20 +197,14 @@ external int anon_rpc_worker_ready(
   AnonRpcStatus Function(
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
 external int anon_rpc_worker_replacing(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
   ffi.Pointer<ffi.Uint8> init,
   int init_len,
   ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<ffi.Uint64> out_provider,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
@@ -332,7 +223,7 @@ external int anon_rpc_worker_tor(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
-const int ANON_RPC_ABI_VERSION = 2;
+const int ANON_RPC_ABI_VERSION = 3;
 
 const int ANON_RPC_BODY_BYTES = 1;
 
@@ -340,13 +231,9 @@ const int ANON_RPC_BODY_NONE = 0;
 
 const int ANON_RPC_BODY_STREAM = 2;
 
-const int ANON_RPC_INIT_BUNDLE = 2;
-
 const int ANON_RPC_INIT_POOL = 4;
 
 const int ANON_RPC_INIT_REPLACING = 3;
-
-const int ANON_RPC_INIT_SPECIFIER = 1;
 
 const int ANON_RPC_INIT_TOR = 0;
 

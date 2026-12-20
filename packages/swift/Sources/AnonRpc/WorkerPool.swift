@@ -9,39 +9,15 @@ extension AnonRpcWorker {
         case tor(TorConfig = .default)
         /// As `direct()`: for tests only.
         case direct
-        /// As `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`.
-        /// Every worker reads its specifier through `rpcProvider`.
-        case specifier(
-            address: String, config: AnonRpcValue? = nil, rpcProvider: any RpcProvider,
-            specifierChainId: UInt64? = nil, expectedWorkerHash: String? = nil,
-            storageDirectory: URL? = nil, allowPrivateNetworks: Bool = false)
-        /// As `init(bundle:config:storageDirectory:allowPrivateNetworks:)`.
-        case bundle(
-            Data, config: AnonRpcValue? = nil, storageDirectory: URL? = nil,
-            allowPrivateNetworks: Bool = false)
 
-        /// The start document, the bundle bytes, and the provider a
-        /// specifier start reads through.
-        func wire() -> (WorkerStart, Data, (any RpcProvider)?) {
+        /// The start document.
+        func wire() -> WorkerStart {
             switch self {
             case .tor(let config):
-                let tor = TorInit(stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path)
-                return (WorkerStart(tor: tor), Data(), nil)
+                WorkerStart(
+                    tor: TorInit(stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path))
             case .direct:
-                return (WorkerStart(direct: true), Data(), nil)
-            case .specifier(
-                let address, let config, let rpcProvider, let specifierChainId,
-                let expectedWorkerHash, let storageDirectory, let allowPrivateNetworks):
-                let specifier = SpecifierInit(
-                    address: address, config: config, specifierChainId: specifierChainId,
-                    expectedWorkerHash: expectedWorkerHash, storageDir: storageDirectory?.path,
-                    allowPrivateNetworks: allowPrivateNetworks)
-                return (WorkerStart(specifier: specifier), Data(), rpcProvider)
-            case .bundle(let bundle, let config, let storageDirectory, let allowPrivateNetworks):
-                let settings = WorkerSettings(
-                    config: config, storageDir: storageDirectory?.path,
-                    allowPrivateNetworks: allowPrivateNetworks)
-                return (WorkerStart(bundle: settings), bundle, nil)
+                WorkerStart(direct: true)
             }
         }
     }
@@ -62,31 +38,23 @@ extension AnonRpcWorker {
     /// `callTimeout` seconds after the worker is ready; a body still open
     /// then fails with `timeout`. A worker not ready
     /// within `readyTimeout` seconds is closed, and the next call starts
-    /// another, unless it refused a specifier pinning a bundle other than its
-    /// `expectedWorkerHash`: that error then fails every later call, and no
-    /// worker starts again, until `close()`. No call is sent twice.
+    /// another. No call is sent twice.
     /// `acceptLog()` throws `unsupported`. Throws `unsupported` for a
     /// malformed start or a negative deadline.
     public static func replacing(
         _ start: Start, callTimeout: TimeInterval? = nil, readyTimeout: TimeInterval? = nil
     ) throws -> AnonRpcWorker {
-        let (wire, bundle, rpcProvider) = start.wire()
         let document = ReplacingInit(
-            start: wire, callTimeoutMs: milliseconds(callTimeout), readyTimeoutMs: milliseconds(readyTimeout))
-        return try replacing(wire: document, bundle: bundle, rpcProvider: rpcProvider)
+            start: start.wire(), callTimeoutMs: milliseconds(callTimeout),
+            readyTimeoutMs: milliseconds(readyTimeout))
+        return try replacing(wire: document)
     }
 
-    /// `replacing(_:callTimeout:readyTimeout:)` from its wire document, the
-    /// bytes of a bundle start, and the provider a specifier start reads
-    /// through. Directories the start leaves out are this device's.
-    @_spi(AnonRpcWire) public static func replacing(
-        wire document: ReplacingInit, bundle: Data = Data(), rpcProvider: (any RpcProvider)? = nil
-    ) throws -> AnonRpcWorker {
-        let (worker, provider) = try create(bundle, try document.wire(), anon_rpc_worker_replacing)
-        if let rpcProvider, provider != 0 {
-            serve(rpcProvider, handle: provider)
-        }
-        return AnonRpcWorker(handle: worker, provider: provider)
+    /// `replacing(_:callTimeout:readyTimeout:)` from its wire document.
+    /// Directories the start leaves out are this device's. A specifier or
+    /// bundle start fails with `unsupported`.
+    @_spi(AnonRpcWire) public static func replacing(wire document: ReplacingInit) throws -> AnonRpcWorker {
+        AnonRpcWorker(handle: try create(try document.wire(), anon_rpc_worker_replacing))
     }
 }
 
@@ -105,15 +73,10 @@ extension AnonRpcWorker {
 /// worker from its groups are released.
 public final class WorkerPool: Sendable {
     let handle: UInt64
-    /// The RPC provider of a specifier start, or 0.
-    let provider: UInt64
 
     /// A pool whose groups start each worker as `start` says, keeping up to
     /// `spare` workers started for groups that have none and closing a
-    /// group's worker after `idleClose` seconds with no call pending. A
-    /// worker that refuses its specifier's bundle hash fails every later
-    /// start, and later `group(_:idleClose:)` calls, with that error; a group
-    /// whose worker is already running or starting keeps it. Throws
+    /// group's worker after `idleClose` seconds with no call pending. Throws
     /// `unsupported` when `maxWorkers` is below 1, `spare` is negative or
     /// exceeds it, or a deadline is negative.
     public convenience init(
@@ -121,31 +84,21 @@ public final class WorkerPool: Sendable {
         idleClose: TimeInterval? = nil, callTimeout: TimeInterval? = nil,
         readyTimeout: TimeInterval? = nil
     ) throws {
-        let (wire, bundle, rpcProvider) = start.wire()
         let document = PoolInit(
-            start: wire, maxWorkers: Double(maxWorkers), spare: Double(spare),
+            start: start.wire(), maxWorkers: Double(maxWorkers), spare: Double(spare),
             idleCloseMs: milliseconds(idleClose), callTimeoutMs: milliseconds(callTimeout),
             readyTimeoutMs: milliseconds(readyTimeout))
-        try self.init(wire: document, bundle: bundle, rpcProvider: rpcProvider)
+        try self.init(wire: document)
     }
 
-    /// The pool from its wire document, the bytes of a bundle start, and the
-    /// provider a specifier start reads through. Directories the start
-    /// leaves out are this device's.
-    @_spi(AnonRpcWire) public init(
-        wire document: PoolInit, bundle: Data = Data(), rpcProvider: (any RpcProvider)? = nil
-    ) throws {
-        (handle, provider) = try create(bundle, try document.wire(), anon_rpc_pool_new)
-        if let rpcProvider, provider != 0 {
-            serve(rpcProvider, handle: provider)
-        }
+    /// The pool from its wire document. Directories the start leaves out are
+    /// this device's. A specifier or bundle start fails with `unsupported`.
+    @_spi(AnonRpcWire) public init(wire document: PoolInit) throws {
+        handle = try create(try document.wire(), anon_rpc_pool_new)
     }
 
     deinit {
         anon_rpc_pool_free(handle)
-        if provider != 0 {
-            anon_rpc_provider_free(provider)
-        }
     }
 
     /// The group named `key`, made on first use. Every worker returned for
@@ -174,26 +127,22 @@ public final class WorkerPool: Sendable {
     }
 }
 
-/// Create a replacing worker or a pool from `bundle` and `json` with
-/// `export`, returning its handle and its provider handle or 0.
+/// Create a replacing worker or a pool from `json` with `export`, returning
+/// its handle.
 private func create(
-    _ bundle: Data, _ json: Data,
+    _ json: Data,
     _ export: (
-        UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt64>?,
-        UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
+        UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
     ) -> AnonRpcStatus
-) throws -> (UInt64, UInt64) {
+) throws -> UInt64 {
     requireMatchingLibrary()
     var handle: UInt64 = 0
-    var provider: UInt64 = 0
     var error = AnonRpcBuffer()
-    let status = withBytes(of: bundle) { bundle, bundleLength in
-        withBytes(of: json) { json, jsonLength in
-            export(bundle, bundleLength, json, jsonLength, &handle, &provider, &error)
-        }
+    let status = withBytes(of: json) { json, jsonLength in
+        export(json, jsonLength, &handle, &error)
     }
     try check(status, error)
-    return (handle, provider)
+    return handle
 }
 
 /// `seconds` in the wire's milliseconds; the library checks the deadline.

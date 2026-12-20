@@ -105,28 +105,17 @@ class LiveTest {
     }
 
     @Test
-    fun theAddressConstructorServesThePassthroughWorker() = runBlocking {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+    fun readsMainnetsChainIdOverTor() = runBlocking {
         val rpc = "https://ethereum-rpc.publicnode.com"
-        val passthrough = AnonRpcWorker(
-            "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-            RpcProvider.url(rpc),
-            File(context.cacheDir, "anon-rpc-test-${UUID.randomUUID()}"),
+        val response = worker.fetch(
+            AnonRpcRequest(
+                rpc,
+                "POST",
+                listOf("content-type" to "application/json"),
+                AnonRpcRequest.Body.Bytes("""{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}""".toByteArray()),
+            ),
         )
-        try {
-            withTimeout(60_000) { passthrough.ready() }
-            val response = passthrough.fetch(
-                AnonRpcRequest(
-                    rpc,
-                    "POST",
-                    listOf("content-type" to "application/json"),
-                    AnonRpcRequest.Body.Bytes("""{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}""".toByteArray()),
-                ),
-            )
-            assertEquals(200, response.status)
-            assertTrue("\"result\":\"0x1\"" in response.body.bytes().decodeToString())
-        } finally {
-            passthrough.close()
-        }
+        assertEquals(200, response.status)
+        assertTrue("\"result\":\"0x1\"" in response.body.bytes().decodeToString())
     }
 }

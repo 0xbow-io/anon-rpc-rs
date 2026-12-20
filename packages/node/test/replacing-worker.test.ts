@@ -75,30 +75,21 @@ test("a pool refuses a budget it cannot keep", () => {
   }
 });
 
-test("a specifier start needs a provider", () => {
-  assert.throws(
-    () => new ReplacingWorker({ start: { specifier: { address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27" } } }),
-    TypeError,
-  );
-});
-
-test("a start or deadline JSON cannot carry is refused, not dropped", () => {
-  const rpcProvider = { request: async () => null };
-  const address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
+test("a deadline JSON cannot carry is refused, not dropped", () => {
   const refused = [
     () => new ReplacingWorker({ start: start(), callTimeoutMs: Number.NaN }),
     () => new ReplacingWorker({ start: start(), readyTimeoutMs: Number.POSITIVE_INFINITY }),
     () => new WorkerPool({ start: start(), maxWorkers: 1, spare: Number.NaN }),
-    () =>
-      new ReplacingWorker({
-        start: { specifier: { address, preExisting: { rpcProvider }, expectedWorkerHash: null as unknown as string } },
-      }),
   ];
   for (const make of refused) assert.throws(make, isCode(ErrorCode.unsupported));
 });
 
 test("a start that names other than one form is refused", () => {
-  for (const both of [{ ...start(), tor: {} }, { direct: false }] as unknown as WorkerStart[]) {
-    assert.throws(() => new ReplacingWorker({ start: both }), isCode(ErrorCode.unsupported));
+  const specifier = { specifier: { address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27" } };
+  const bundle = { bundle: new Uint8Array([1]) };
+  const refused = [{ ...start(), tor: {} }, { direct: false }, specifier, bundle] as unknown as WorkerStart[];
+  for (const form of refused) {
+    assert.throws(() => new ReplacingWorker({ start: form }), isCode(ErrorCode.unsupported));
+    assert.throws(() => new WorkerPool({ start: form, maxWorkers: 1 }), isCode(ErrorCode.unsupported));
   }
 });

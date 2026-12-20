@@ -18,12 +18,6 @@ pub(crate) enum Done {
     Log(LogEntry),
     Response(anon_rpc::Response),
     Buffered(anon_rpc::Parts, Vec<u8>),
-    ProviderRequest {
-        id: u64,
-        method: String,
-        params: anon_rpc_wire::Value,
-    },
-    RpcResult(anon_rpc_wire::Value),
 }
 
 fn crowded() -> AbiError {

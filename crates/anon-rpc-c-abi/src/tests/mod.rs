@@ -159,7 +159,6 @@ fn promptly<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
 fn url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/")
 }
-const BUNDLE: &str = "anonRpcWorker.signalReady();";
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 
 fn respond_with(body: &'static [u8]) -> u16 {
@@ -168,35 +167,6 @@ fn respond_with(body: &'static [u8]) -> u16 {
         stream.write_all(head.as_bytes()).unwrap();
         stream.write_all(body).unwrap();
     })
-}
-
-fn new_worker(init: &str) -> (AnonRpcStatus, u64, u64, Value) {
-    let (mut worker, mut provider, mut error) = (0, 0, empty());
-    let status = unsafe {
-        anon_rpc_worker_new(
-            init.as_ptr(),
-            init.len(),
-            &raw mut worker,
-            &raw mut provider,
-            &raw mut error,
-        )
-    };
-    (status, worker, provider, json(error))
-}
-
-fn from_bundle(bundle: &str, init: &str) -> (AnonRpcStatus, u64, Value) {
-    let (mut worker, mut error) = (0, empty());
-    let status = unsafe {
-        anon_rpc_worker_from_bundle(
-            bundle.as_ptr(),
-            bundle.len(),
-            init.as_ptr(),
-            init.len(),
-            &raw mut worker,
-            &raw mut error,
-        )
-    };
-    (status, worker, json(error))
 }
 
 fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
@@ -240,59 +210,13 @@ fn json_rpc(reply: &'static [u8]) -> u16 {
     port
 }
 
-fn http_provider(url: &str) -> u64 {
-    let init = format!(r#"{{"url": "{url}"}}"#);
-    let (mut provider, mut error) = (0, empty());
-    let status = unsafe {
-        anon_rpc_http_provider_new(init.as_ptr(), init.len(), &raw mut provider, &raw mut error)
-    };
-    assert_eq!((status, json(error)), (ANON_RPC_STATUS_OK, Value::Null));
-    provider
-}
-
-fn http_request(provider: u64, call: &str) -> (AnonRpcStatus, Value) {
-    let (mut operation, mut error) = (0, empty());
-    let status = unsafe {
-        anon_rpc_http_provider_request(
-            provider,
-            call.as_ptr(),
-            call.len(),
-            &raw mut operation,
-            &raw mut error,
-        )
-    };
-    assert_eq!((status, json(error)), (ANON_RPC_STATUS_OK, Value::Null));
-    let outcome = promptly(move || wait(operation));
-    anon_rpc_operation_free(operation);
-    outcome
-}
-
-fn start_create(
-    create: unsafe extern "C" fn(
-        *const u8,
-        usize,
-        *const u8,
-        usize,
-        *mut u64,
-        *mut u64,
-        *mut AnonRpcBuffer,
-    ) -> AnonRpcStatus,
-    bundle: &str,
+fn json_create(
+    create: unsafe extern "C" fn(*const u8, usize, *mut u64, *mut AnonRpcBuffer) -> AnonRpcStatus,
     init: &str,
-) -> (AnonRpcStatus, u64, u64, Value) {
-    let (mut handle, mut provider, mut error) = (0, 0, empty());
-    let status = unsafe {
-        create(
-            bundle.as_ptr(),
-            bundle.len(),
-            init.as_ptr(),
-            init.len(),
-            &raw mut handle,
-            &raw mut provider,
-            &raw mut error,
-        )
-    };
-    (status, handle, provider, json(error))
+) -> (AnonRpcStatus, u64, Value) {
+    let (mut handle, mut error) = (0, empty());
+    let status = unsafe { create(init.as_ptr(), init.len(), &raw mut handle, &raw mut error) };
+    (status, handle, json(error))
 }
 fn tor_start() -> String {
     let root = std::env::temp_dir().join("anon-rpc-c-abi-tests");
@@ -334,7 +258,6 @@ mod checks;
 mod constructors;
 mod handles;
 mod heap;
-mod http_provider;
 mod live;
 mod pools;
 mod round_trip;
