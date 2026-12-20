@@ -52,6 +52,9 @@ fn check(answer: &[u8]) -> Result<(), String> {
 }
 
 fn temp_root(engine: &str) -> PathBuf {
+    if let Some(root) = std::env::var_os("COMPARE_ROOT") {
+        return PathBuf::from(root).join(engine);
+    }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
@@ -264,7 +267,9 @@ fn ours() -> Result<Sample, String> {
     answer?;
     block_on(tor.close());
     runtime.shutdown();
-    let _ = std::fs::remove_dir_all(root);
+    if std::env::var_os("COMPARE_ROOT").is_none() {
+        let _ = std::fs::remove_dir_all(root);
+    }
     Ok(Sample {
         ready_ms,
         first_ms,
@@ -369,7 +374,9 @@ fn arti() -> Result<Sample, String> {
             keyed_ms,
         })
     });
-    let _ = std::fs::remove_dir_all(root);
+    if std::env::var_os("COMPARE_ROOT").is_none() {
+        let _ = std::fs::remove_dir_all(root);
+    }
     sample
 }
 
