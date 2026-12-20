@@ -19,6 +19,7 @@ pub(crate) const MICRODESCS_MAX: usize = dir::RELAYS_MAX;
 pub(crate) const RELAY_NTOR_V3: u8 = 4;
 pub(crate) const FLOWCTRL_CC: u8 = 2;
 pub(crate) const DIRCACHE_V2: u8 = 2;
+const PROTOCOL_MEMO_LEN_MAX: usize = 32;
 
 const FLAG_MAP: [(u16, u16); 9] = [
     (dir::flags::FAST, Flags::FAST),
@@ -70,6 +71,7 @@ pub(crate) struct NetDir {
     relays: Vec<NetRelay>,
     table: RelayTable,
     ntor_keys: Vec<[u8; 32]>,
+    missing: Vec<u32>,
     weights: Vec<(String, i32)>,
     params: Vec<(String, i32)>,
     valid_after_s: u64,
@@ -98,8 +100,37 @@ fn ipv6_of(router: &RouterStatus<'_>) -> Option<([u8; 16], u16)> {
     })
 }
 
-fn relay_of(router: &RouterStatus<'_>) -> (NetRelay, RelayInput<'static>) {
-    let protocols = router.protocols();
+#[derive(Clone, Copy)]
+struct Masks {
+    relay: u64,
+    flowctrl: u64,
+    dircache: u64,
+}
+
+struct MaskMemo<'a> {
+    seen: Vec<(&'a str, Masks)>,
+}
+
+impl<'a> MaskMemo<'a> {
+    fn masks(&mut self, router: &RouterStatus<'a>) -> Masks {
+        let text = router.protocols_text();
+        if let Some(&(_, masks)) = self.seen.iter().find(|(seen, _)| *seen == text) {
+            return masks;
+        }
+        let protocols = router.protocols();
+        let masks = Masks {
+            relay: protocols.known_mask(ProtoKind::Relay),
+            flowctrl: protocols.known_mask(ProtoKind::FlowCtrl),
+            dircache: protocols.known_mask(ProtoKind::DirCache),
+        };
+        if self.seen.len() < PROTOCOL_MEMO_LEN_MAX {
+            self.seen.push((text, masks));
+        }
+        masks
+    }
+}
+
+fn relay_of(router: &RouterStatus<'_>, masks: Masks) -> (NetRelay, RelayInput<'static>) {
     let bandwidth = match router.weight {
         Weight::Measured(value) => Bandwidth {
             value,
@@ -113,8 +144,8 @@ fn relay_of(router: &RouterStatus<'_>) -> (NetRelay, RelayInput<'static>) {
     let relay = NetRelay {
         md_digest: router.md_digest,
         md: None,
-        relay_mask: protocols.known_mask(ProtoKind::Relay),
-        flowctrl_mask: protocols.known_mask(ProtoKind::FlowCtrl),
+        relay_mask: masks.relay,
+        flowctrl_mask: masks.flowctrl,
     };
     let input = RelayInput {
         rsa_id: router.rsa_identity,
@@ -122,7 +153,7 @@ fn relay_of(router: &RouterStatus<'_>) -> (NetRelay, RelayInput<'static>) {
         or_port: router.or_port,
         ipv6: ipv6_of(router),
         flags: flags_of(router),
-        dir_cache_protocol: supports(protocols.known_mask(ProtoKind::DirCache), DIRCACHE_V2),
+        dir_cache_protocol: supports(masks.dircache, DIRCACHE_V2),
         bandwidth,
         microdesc: None,
     };
@@ -155,6 +186,17 @@ pub(crate) fn md_of(md: &Microdesc<'_>) -> NetMd {
     }
 }
 
+fn missing_by_digest(relays: &[NetRelay]) -> Vec<u32> {
+    let mut missing: Vec<u32> = (0..relays.len())
+        .filter_map(|position| u32::try_from(position).ok())
+        .collect();
+    missing.sort_unstable_by(|&left, &right| {
+        let digest = |position: u32| relays.get(position as usize).map(|relay| relay.md_digest);
+        digest(left).cmp(&digest(right))
+    });
+    missing
+}
+
 fn shared_random(value: Option<&dir::SharedRandom>) -> Option<HsDirSrv> {
     value.map(|shared| HsDirSrv {
         value: shared.value,
@@ -178,15 +220,19 @@ impl NetDir {
         let mut relays = Vec::new();
         relays.reserve_exact(consensus.relays.len().min(dir::RELAYS_MAX));
         let mut table = RelayTable::with_capacity(consensus.relays.len());
+        let mut memo = MaskMemo { seen: Vec::new() };
+        memo.seen.reserve_exact(PROTOCOL_MEMO_LEN_MAX);
         for router in &consensus.relays {
-            let (relay, input) = relay_of(router);
+            let (relay, input) = relay_of(router, memo.masks(router));
             relays.push(relay);
             table.push(&input);
         }
+        let missing = missing_by_digest(&relays);
         Self {
             relays,
             table,
             ntor_keys: Vec::new(),
+            missing,
             weights: pairs(&consensus.bandwidth_weights),
             params: pairs(&consensus.params),
             valid_after_s: seconds(consensus.valid_after_s),
@@ -218,24 +264,58 @@ impl NetDir {
     }
 
     pub(crate) fn add_microdescs(&mut self, found: &BTreeMap<[u8; MD_DIGEST_LEN], NetMd>) -> usize {
+        let mut matched = self.matched(found);
+        matched.sort_unstable_by_key(|&(position, _)| position);
         let mut added = 0usize;
-        for (position, relay) in self.relays.iter_mut().enumerate() {
-            if relay.md.is_some() || self.ntor_keys.len() >= MICRODESCS_MAX {
-                continue;
+        for (position, md) in matched {
+            if self.ntor_keys.len() >= MICRODESCS_MAX {
+                break;
             }
-            let Some(md) = found.get(&relay.md_digest) else {
+            let Some(relay) = self.relays.get_mut(position) else {
                 continue;
             };
+            assert!(relay.md.is_none());
             let index = u32::try_from(self.ntor_keys.len()).unwrap_or(u32::MAX);
             self.ntor_keys.push(md.ntor_key);
             self.table.set_microdesc(position, &md.input());
             relay.md = Some(index);
             added += 1;
         }
+        if added > 0 {
+            let relays = &self.relays;
+            self.missing.retain(|&position| {
+                relays
+                    .get(position as usize)
+                    .is_some_and(|relay| relay.md.is_none())
+            });
+            if self.missing.is_empty() {
+                self.missing = Vec::new();
+            }
+        }
         if added > 0 && !sim_canary!("client-stale-directory-cache") {
             self.index = OnceCell::new();
         }
         added
+    }
+
+    fn matched<'f>(
+        &self,
+        found: &'f BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+    ) -> Vec<(usize, &'f NetMd)> {
+        let digest_at = |position: u32| {
+            self.relays
+                .get(position as usize)
+                .map_or([0xff; MD_DIGEST_LEN], |relay| relay.md_digest)
+        };
+        let mut matched = Vec::new();
+        for (digest, md) in found {
+            let start = self.missing.partition_point(|&at| digest_at(at) < *digest);
+            let tail = self.missing.get(start..).unwrap_or_default();
+            for &position in tail.iter().take_while(|&&at| digest_at(at) == *digest) {
+                matched.push((position as usize, md));
+            }
+        }
+        matched
     }
 
     pub(crate) fn md_count(&self) -> usize {
