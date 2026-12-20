@@ -447,6 +447,12 @@ fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
     }
     let fragment = rec.get(HEADER_LEN..).unwrap_or_default();
     if ccs {
+        if !h.hs.is_empty() {
+            return Err(Error::Local(
+                AlertDescription::UnexpectedMessage,
+                Reason::ChangeCipherSpec,
+            ));
+        }
         h.ccs += 1;
         let valid = fragment == [1] && h.ccs <= MAX_CHANGE_CIPHER_SPEC;
         return Ok(if valid {
