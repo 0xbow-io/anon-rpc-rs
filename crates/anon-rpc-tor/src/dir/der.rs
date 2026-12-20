@@ -11,6 +11,11 @@ const TAG_INTEGER: u8 = 0x02;
 const LONG_FORM: u8 = 0x80;
 const LENGTH_OCTETS_MAX: usize = 4;
 
+const _: () = assert!(MODULUS_BITS_MIN < MODULUS_BITS_MAX);
+const _: () = assert!(MODULUS_BITS_MAX.is_multiple_of(8));
+const _: () = assert!(RSA_DER_LEN_MAX <= u16::MAX as usize);
+const _: () = assert!(LENGTH_OCTETS_MAX <= usize::BITS as usize / 8);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RsaPublicKey {
     der: [u8; RSA_DER_LEN_MAX],

@@ -1,22 +1,34 @@
-//! The C ABI of `anon-rpc`: `AnonRpcWorker` and `WorkerPool` for Swift,
-//! Kotlin and any other caller that can link a C library.
-//!
-//! The header `include/anon_rpc.h` is generated from this crate by
-//! `cargo xtask generate`; [`c_abi_exports`] lists every export it declares.
-//! Metadata crosses the boundary as JSON and bodies as bytes, and every
-//! handle is an opaque `u64`. Nothing calls back into the caller: a caller
-//! waits for an operation with a blocking call on a dedicated thread.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 
-#![cfg_attr(not(test), deny(clippy::unwrap_used))]
-
+#[expect(
+    unsafe_code,
+    reason = "the C ABI exports read and write through caller-owned pointers"
+)]
 mod abi;
 mod error;
 mod handles;
 mod json;
+#[expect(
+    unsafe_code,
+    reason = "a response body is copied into a caller-owned buffer"
+)]
 mod operation;
 mod provider;
 
 #[cfg(test)]
+#[expect(unsafe_code, reason = "the tests call the C ABI exports")]
 mod tests;
 
 pub use abi::*;
@@ -26,7 +38,10 @@ use std::sync::LazyLock;
 
 use tokio::runtime::Runtime;
 
-/// The runtime every worker and operation runs on, created on first use.
+#[expect(
+    clippy::expect_used,
+    reason = "every export runs under catch_unwind, which turns this panic into an internal-error status"
+)]
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -35,12 +50,11 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
         .expect("start the anon-rpc Tokio runtime")
 });
 
-/// On iOS, creates `dir`, a Tor state or worker storage directory a worker
-/// is about to use, and excludes it from iCloud and device backups: Tor
-/// state and worker storage belong to the device. A directory it cannot
-/// create or exclude fails the worker. The empty path, which a worker
-/// refuses, is left alone.
 #[cfg(target_os = "ios")]
+#[expect(
+    unsafe_code,
+    reason = "Core Foundation marks the directory excluded from backup"
+)]
 fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
     use std::os::unix::fs::DirBuilderExt as _;
 

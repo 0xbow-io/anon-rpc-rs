@@ -56,6 +56,7 @@
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
     "test": "node ../test/check-spec-version.mjs . && node test/run.mjs",
     "test:browser": "node test/lifecycle.browser.mjs && node test/storage.browser.mjs",
+    "test:browser:anvil": "node test/specifier-update.browser.mjs",
     "test:live": "node test/live.browser.mjs",
     "bench:browser": "node test/throughput.browser.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"

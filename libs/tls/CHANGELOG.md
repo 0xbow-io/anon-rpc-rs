@@ -22,6 +22,7 @@ The tls library has no release, and its API might change before 0.1.0.
 - Known-answer tests over the Lean specification's vectors: RFC 8448's traces, the rustls-generated hybrid traces, and the refusal vectors.
 - Interoperability tests against a rustls 0.23.46 server for every group, suite and certificate key kind, with and without a HelloRetryRequest, and with a Merkle Tree Certificate.
 - `fuzz`: a differential fuzz target against the rustls 0.23.46 client on generated server flights, which also runs the client on both providers, and a `provider` target comparing the two providers primitive by primitive, each with a seeded replay. The client target also checks every call as a step: what holds between calls, what a call may change, and that a closed or failed client stays so.
+- `fuzz`: the `link12` target, which runs `LinkClient` on both providers beside the rustls 0.23.46 client on changed TLS 1.2 and TLS 1.3 flights from a rustls server, with a seeded replay in `fuzz/examples/replay_link12.rs`.
 - `bench`: instruction, cycle and heap counts of handshakes and records on both providers against the rustls client.
 - `fuzz/examples/link_bench.rs`: wall time, instruction, cycle and heap counts of the `LinkClient` hello, TLS 1.2 PRF, TLS 1.3 and TLS 1.2 handshakes and TLS 1.2 records on both providers, against the rustls client configured as Arti configures it.
 - `Config::key_shares` and `NamedGroup::DEFAULT_SHARES`: the first ClientHello can share up to three groups, and by default shares SecP384r1MLKEM1024, X25519MLKEM768 and X25519, so a server that takes any of them needs no HelloRetryRequest. A cached group is shared alone.
@@ -30,6 +31,7 @@ The tls library has no release, and its API might change before 0.1.0.
 
 ### Fixed
 
+- The client refuses a `change_cipher_spec` record between the fragments of a handshake message with `unexpected_message`, as RFC 9846 section 5.1 requires. It dropped the record, so `LinkClient` connected through one inside the ServerHello after a HelloRetryRequest.
 - `Client::export` returns `Error::Config` for an output longer than 255 times the suite's hash length, the most HKDF-Expand produces (RFC 5869 section 2.3), where it panicked. `schedule::expand_label` returns `LabelError` for that length.
 - The client's alert follows the specification where a message has two faults. An extension block that repeats a type and is also malformed is `decode_error`. A Certificate with a refused entry and a trailing byte gets the entry's alert. A KeyUpdate with a value other than 0 or 1 is `illegal_parameter` even with a trailing byte.
 - A record received after the one numbered 2^64 - 1 under a key is refused with `bad_record_mac`, RFC 9846 section 6.2's alert for every record that can't be deprotected. It was `internal_error`, which a record the client would send past that number still gets.

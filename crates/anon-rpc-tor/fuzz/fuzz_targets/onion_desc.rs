@@ -61,7 +61,7 @@ fn outer(body: &[u8]) {
         return;
     };
     let arti_valid = arti.check_signature().is_ok();
-    if ours.verify() {
+    if ours.verify().is_some() {
         assert!(arti_valid);
     }
     let blinded = HsBlindId::from(ours.blinded_key);

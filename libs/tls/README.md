@@ -43,7 +43,7 @@ A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` i
 
 `LinkClient` is the client for Tor's link protocol: the TLS connection to a relay's ORPort. Its ClientHello is the one Arti 0.49 sends through rustls 0.23.46 on ring 0.17.14, octet for octet. It offers TLS 1.3 and 1.2 and the groups X25519, P-256 and P-384, with an X25519 share and no ML-KEM. It offers the three TLS 1.3 suites and the six TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305, and the `status_request`, `extended_master_secret` and `ec_point_formats` extensions. rustls draws a 16-bit seed for each connection and orders the extensions by a hash of each type and that seed. `LinkClient` draws the seed from the provider and orders them the same way. The caller passes the server name. Arti sends a random one, `www.` and 8 to 20 random letters and digits followed by `.com`, `.net` or `.org`, and a caller that wants the same hello does too.
 
-A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key `x509-verify` decodes, and keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key. Over TLS 1.3, as in rustls, CertificateVerify must use one of the nine schemes the link hello offers, so an ML-DSA signature is `illegal_parameter`. A Certificate entry can carry a stapled OCSP response in the `status_request` extension the hello offered, and the client ignores it.
+A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key and extensions `x509-verify` decodes, and refuses one with a critical extension it doesn't recognize, as rustls does when Arti runs it. It keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key. Over TLS 1.3, as in rustls, CertificateVerify must use one of the nine schemes the link hello offers, so an ML-DSA signature is `illegal_parameter`. A Certificate entry can carry a stapled OCSP response in the `status_request` extension the hello offered, and the client ignores it.
 
 The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client` and its default hello stay as they are.
 
@@ -206,6 +206,43 @@ A second target, `provider`, compares the two providers primitive by primitive. 
 - Verification of a valid or changed signature under 12 of the 14 schemes in `x509-verify`. ECDSA with the other curve's hash is left out because aws-lc-rs can't sign it.
 
 Both results must be equal, and an unchanged signature or ciphertext must verify or open. The replay runs 50,000 inputs from each of two seeds; seeds 2 to 5 with 200,000 inputs each found no difference. Before that, the target found one: aws-lc-rs takes a P-256 or P-384 share in SEC 1's hybrid form, whose first octet is 0x06 or 0x07. RFC 9846 section 4.3.8.2 allows the uncompressed form only, so `tls-client-aws-lc` refuses any other.
+
+### The link client target
+
+A third target, `link12`, runs `LinkClient` on both providers beside the rustls 0.23.46 client that `link_bench` sets up as Arti does. Each client talks to a rustls server of its own. The input picks the server's versions (TLS 1.2, TLS 1.3 or both), its suite, group and signature scheme, and whether it staples an OCSP response. It also picks one change, which every client's copy of the same server flight gets:
+
+- A handshake message flipped, dropped, repeated, truncated, extended or swapped with the next.
+- The ServerHello's suite, `legacy_version`, or one extension removed or added.
+- The ServerKeyExchange's curve, signature scheme or signature.
+- A record inserted, dropped or repeated, the first record's version, or the flight cut short. An inserted HelloRequest goes between two handshake messages of the flight, or in a record of its own after the handshake, so it never splits a message whose octets differ between the copies.
+
+The input also picks how the flight's plaintext messages are split into records: all in one, one per message, or fragments of 1 to 64 octets. A change lands at the same message and offset in every copy. Each server signs afresh and an ECDSA signature's length varies, so the target runs an input again, up to `MAX_ATTEMPTS` times, until every copy of the changed flight has the same message lengths.
+
+Each client must connect with the same version, suite, group and end-entity hash, and echo data both ways. Otherwise it must stop in the same round as the others, and in the same way. It's refused with the same alert sent or received, stalled, or rejected by the server because the change reached the transcript. The server reads each client's protected alert, and the alert that the typed error of `LinkClient` names must be the one it sent. On a flipped ServerKeyExchange signature that rustls refuses, a `LinkClient` whose provider accepts every signature must diverge from rustls, which shows the target catches a client that skips the check.
+
+Eleven classes of disagreement are expected:
+
+| Class | `LinkClient` | rustls | Why |
+|---|---|---|---|
+| `AlertChoice` | refuses | refuses in the same round, with another alert or none | Each client reports the first check its order of checks fails. rustls also sends no alert for some faults, such as a record between the fragments of a handshake message. |
+| `CcsBeforeHello` | drops the record | `unexpected_message` | A `change_cipher_spec` record before the ServerHello. RFC 8446 section 5 drops one that arrives after the ClientHello and before the peer's Finished, and the hello reader runs before the version is known. |
+| `CloseNotifyMidHandshake` | stops | connects | A `close_notify` warning during the handshake. RFC 8446 section 6.1 ignores any data after it; rustls reads on. |
+| `InterleavedUserCanceled` | `unexpected_message` | connects | A `user_canceled` warning between the fragments of a handshake message, which RFC 8446 section 5.1 forbids. rustls ignores warnings. |
+| `EmptyHandshake` | connects | `decode_error` | A zero-length plaintext handshake record. RFC 8446 section 5.1 forbids sending one and sets no alert for receiving one. `LinkClient` drops up to `MAX_EMPTY_RECORDS` of them, as `Client` does, and rustls refuses one. |
+| `RetrySuite` | `illegal_parameter` at the HelloRetryRequest | `illegal_parameter` at the next ServerHello | A HelloRetryRequest with a TLS 1.2 suite. RFC 8446 section 4.1.4 checks the HelloRetryRequest's suite on receipt; rustls checks it against the ServerHello. |
+| `LeafDecode` | `bad_certificate` | sends its Finished | An end entity that `x509-verify` can't decode, such as a validity time in the wrong format. rustls decodes only what it needs for the key, and the server then refuses the client's Finished. |
+| `PlaintextRecordVersion` | connects | `decode_error` | A plaintext record whose version isn't 0x0303. RFC 8446 section 5.1 ignores `legacy_record_version`. rustls refuses a major version other than 3, and parses a message by the version of its first record. |
+| `CiphertextVersion` | `bad_record_mac` | connects | A TLS 1.3 protected record with version 0x0301, 0x0302, 0x0304 or 0x0300. RFC 8446 section 5.2 puts the received `legacy_record_version` in the additional data; rustls builds it with 0x0303. |
+| `CcsDropped` | `unexpected_message` | stalls | The relay's TLS 1.2 `ChangeCipherSpec` dropped. rustls reads the sealed Finished as a plaintext message header and waits when the length it reads is short enough. |
+| `ServerHelloExtension` | `unsupported_extension` | sends its Finished | A TLS 1.2 ServerHello with an extension the link hello offered but a TLS 1.2 server doesn't send, such as `signature_algorithms`, which RFC 5246 section 7.4.1.4.1 forbids there. `LinkClient` accepts only the extensions a TLS 1.2 ServerHello carries. rustls accepts any type the hello offered, and the server then refuses the client's Finished. |
+
+To replay the corpus and 2,000 inputs from a seed, run:
+
+```sh
+cd libs/tls/fuzz && cargo run --release --example replay_link12
+```
+
+The replay runs twice, and the runs must agree on how many inputs connect and on the canary. Every change must apply, the canary must fire on every arming, and every class but `CcsDropped`, which depends on the ciphertext, must be reached. `--survey` lists each disagreement with the input that shows it, and `--input HEX` runs one input.
 
 ## Benchmarks
 

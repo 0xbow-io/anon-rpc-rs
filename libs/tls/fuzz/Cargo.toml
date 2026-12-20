@@ -62,3 +62,10 @@ path = "fuzz_targets/provider.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "link12"
+path = "fuzz_targets/link12.rs"
+test = false
+doc = false
+bench = false

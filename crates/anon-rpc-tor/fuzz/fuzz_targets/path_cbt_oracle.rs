@@ -25,15 +25,15 @@ impl Params {
         let timeout = Duration::from_millis(u64::from(p.initial_timeout_ms));
         Params {
             use_estimates: !p.learning_disabled,
-            min_observations: p.min_circs as u16,
+            min_observations: p.circs_min as u16,
             significant_hop: 2,
             timeout_quantile: f64::from(p.timeout_quantile_pct) / 100.0,
             abandon_quantile: f64::from(p.abandon_quantile_pct) / 100.0,
             default_thresholds: (timeout, timeout),
             n_modes_for_xm: p.xm_modes as usize,
             success_history_len: p.success_count as usize,
-            reset_after_timeouts: p.max_timeouts as usize,
-            min_timeout: Duration::from_millis(u64::from(p.min_timeout_ms)),
+            reset_after_timeouts: p.timeouts_max as usize,
+            min_timeout: Duration::from_millis(u64::from(p.timeout_ms_min)),
         }
     }
 }

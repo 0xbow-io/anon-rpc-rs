@@ -8,9 +8,11 @@ members = [
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-sim",
+    "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-wire",
     "libs/ct/crates/base64",
     "libs/inflate",
+    "libs/http1/crates/http1",
     "bench",
     "xtask",
 ]

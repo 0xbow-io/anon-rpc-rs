@@ -1,6 +1,3 @@
-//! A minimal HTTP/1.1 client for the verifiers' APIs, over the same rustls
-//! and Mozilla roots as `anon-rpc`.
-
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
@@ -14,24 +11,22 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// The longest response body accepted.
 const MAX_BODY: usize = 16 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
+static TLS: LazyLock<Result<Arc<ClientConfig>, String>> = LazyLock::new(|| {
     let roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
     let config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()
-            .expect("ring supports the default protocol versions")
+            .map_err(|e| format!("TLS configuration: {e}"))?
             .with_root_certificates(roots)
             .with_no_client_auth();
-    Arc::new(config)
+    Ok(Arc::new(config))
 });
 
-/// Send one request and return the response's status and body.
 pub async fn send(
     method: Method,
     url: &str,
@@ -71,7 +66,7 @@ async fn exchange(
         "https" => {
             let name = ServerName::try_from(host.trim_matches(['[', ']']).to_owned())
                 .map_err(|e| format!("invalid host name: {e}"))?;
-            let tls = TlsConnector::from(TLS.clone())
+            let tls = TlsConnector::from(TLS.clone()?)
                 .connect(name, tcp)
                 .await
                 .map_err(|e| format!("TLS with {host}: {e}"))?;

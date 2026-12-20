@@ -1,11 +1,17 @@
 use crate::Error;
 
-pub(crate) const FAST_BITS: u32 = 9;
+pub(crate) const FAST_BITS: u32 = 10;
 pub(crate) const CODE_BITS_MAX: u32 = 15;
 pub(crate) const SYMBOLS_MAX: usize = 288;
 pub(crate) const LENGTH_SYMBOLS: usize = 29;
 pub(crate) const DISTANCE_SYMBOLS: usize = 30;
 const FAST_SLOTS: usize = 1 << FAST_BITS;
+pub(crate) const PAIR_BITS: u32 = 12;
+const PAIR_SLOTS: usize = 1 << PAIR_BITS;
+const PAIR_MISS: u32 = 1 << 6;
+const PAIR_TWO_BIT: u32 = 1 << 7;
+const PAIR_FIRST_SHIFT: u32 = 8;
+const PAIR_SECOND_SHIFT: u32 = 16;
 const LENGTH_COUNTS: usize = CODE_BITS_MAX as usize + 1;
 
 pub(crate) const LENGTH_BASE: [u16; LENGTH_SYMBOLS] = [
@@ -25,15 +31,41 @@ pub(crate) const DISTANCE_EXTRA: [u8; DISTANCE_SYMBOLS] = [
 ];
 
 const ENTRY_LENGTH_MASK: u32 = 15;
-const ENTRY_SYMBOL_SHIFT: u32 = 4;
+const ENTRY_SHIFT_MASK: u32 = u64::BITS - 1;
+const ENTRY_OTHER_BIT: u32 = 1 << 6;
+const ENTRY_SPECIAL_BIT: u32 = 1 << 7;
+const ENTRY_SYMBOL_SHIFT: u32 = 8;
 const ENTRY_SYMBOL_MASK: u32 = 0x1ff;
-const ENTRY_EXTRA_SHIFT: u32 = 13;
-const ENTRY_BASE_SHIFT: u32 = 17;
+const ENTRY_EXTRA_SHIFT: u32 = 8;
+const ENTRY_BASE_SHIFT: u32 = 12;
+const ENTRY_BASE_MASK: u32 = 0x7fff;
+const ENTRY_INDEX_SHIFT: u32 = 27;
+const LENGTH_SYMBOL_FIRST: u16 = 257;
+pub(crate) const LITERAL_ENTRY: u32 = 0;
+const WALK_ENTRY: u32 = ENTRY_OTHER_BIT | ENTRY_SPECIAL_BIT;
 const _: () = assert!(CODE_BITS_MAX <= ENTRY_LENGTH_MASK);
+const _: () = assert!(ENTRY_LENGTH_MASK < ENTRY_OTHER_BIT);
+const _: () = assert!(ENTRY_SHIFT_MASK < ENTRY_OTHER_BIT);
+const _: () = assert!(ENTRY_OTHER_BIT < ENTRY_SPECIAL_BIT);
+const _: () = assert!(ENTRY_SPECIAL_BIT < 1 << ENTRY_SYMBOL_SHIFT);
+const _: () = assert!(ENTRY_SYMBOL_SHIFT == ENTRY_EXTRA_SHIFT);
+const _: () = assert!(ENTRY_SHIFT_MASK + 1 == u64::BITS);
+const _: () = assert!(FAST_BITS >= 1);
+const _: () = assert!(FAST_BITS <= CODE_BITS_MAX);
+const _: () = assert!(PAIR_BITS > FAST_BITS);
+const _: () = assert!(PAIR_BITS <= ENTRY_LENGTH_MASK);
+const _: () = assert!(PAIR_MISS == ENTRY_OTHER_BIT);
+const _: () = assert!(PAIR_TWO_BIT == ENTRY_SPECIAL_BIT);
+const _: () = assert!(PAIR_FIRST_SHIFT == ENTRY_SYMBOL_SHIFT);
+const _: () = assert!(PAIR_SECOND_SHIFT == PAIR_FIRST_SHIFT + u8::BITS);
+const _: () = assert!(LENGTH_SYMBOL_FIRST == END_OF_BLOCK + 1);
+const _: () = assert!(LENGTH_SYMBOL_FIRST as usize + LENGTH_SYMBOLS < SYMBOLS_MAX);
+const _: () = assert!(ENTRY_LENGTH_MASK & ENTRY_SHIFT_MASK == ENTRY_LENGTH_MASK);
 const _: () = assert!(SYMBOLS_MAX <= ENTRY_SYMBOL_MASK as usize + 1);
-const _: () = assert!(ENTRY_SYMBOL_SHIFT + 9 == ENTRY_EXTRA_SHIFT);
 const _: () = assert!(ENTRY_EXTRA_SHIFT + 4 == ENTRY_BASE_SHIFT);
-const _: () = assert!((DISTANCE_BASE[DISTANCE_SYMBOLS - 1] as u32) < 1 << (32 - ENTRY_BASE_SHIFT));
+const _: () = assert!(ENTRY_BASE_SHIFT + ENTRY_BASE_MASK.count_ones() == ENTRY_INDEX_SHIFT);
+const _: () = assert!(DISTANCE_SYMBOLS < 1 << (u32::BITS - ENTRY_INDEX_SHIFT));
+const _: () = assert!((DISTANCE_BASE[DISTANCE_SYMBOLS - 1] as u32) <= ENTRY_BASE_MASK);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Alphabet {
@@ -50,8 +82,9 @@ pub(crate) enum Decoded {
 
 pub(crate) struct Huffman {
     fast: [u32; FAST_SLOTS],
-    mask: u64,
     counts: [u16; LENGTH_COUNTS],
+    firsts: [u32; LENGTH_COUNTS],
+    offsets: [u16; LENGTH_COUNTS],
     symbols: [u16; SYMBOLS_MAX],
     longest: u32,
     alphabet: Alphabet,
@@ -60,21 +93,15 @@ pub(crate) struct Huffman {
 impl Huffman {
     pub(crate) const EMPTY: Huffman = Huffman {
         fast: [0; FAST_SLOTS],
-        mask: 0,
         counts: [0; LENGTH_COUNTS],
+        firsts: [0; LENGTH_COUNTS],
+        offsets: [0; LENGTH_COUNTS],
         symbols: [0; SYMBOLS_MAX],
         longest: 0,
         alphabet: Alphabet::CodeLengths,
     };
 
-    pub(crate) fn mask(&self) -> u64 {
-        self.mask
-    }
-
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "a code length is below 16 and the mask below the fast table's slots"
-    )]
+    #[expect(clippy::indexing_slicing, reason = "a code length is below 16")]
     pub(crate) fn build(&mut self, lengths: &[u8], alphabet: Alphabet) -> bool {
         assert!(lengths.len() <= SYMBOLS_MAX, "an alphabet fits the symbols");
         self.alphabet = alphabet;
@@ -91,9 +118,8 @@ impl Huffman {
             .rev()
             .find(|&length| self.counts[index(length)] != 0);
         self.longest = longest.unwrap_or(0);
-        self.mask = (1 << self.longest.min(FAST_BITS)) - 1;
-        self.fast[..=slot(self.mask)].fill(0);
         let Some(longest) = longest else {
+            self.fast.fill(WALK_ENTRY);
             return true;
         };
         let mut left = 1i32;
@@ -106,13 +132,16 @@ impl Huffman {
         if left > 0 && (alphabet == Alphabet::CodeLengths || longest != 1) {
             return false;
         }
+        if left > 0 {
+            self.fast.fill(WALK_ENTRY);
+        }
         self.place(lengths);
         true
     }
 
     #[expect(
         clippy::indexing_slicing,
-        reason = "offsets stay below the symbols the counts hold, and patterns below the mask"
+        reason = "offsets stay below the symbols the counts hold, and patterns below the fast table's slots"
     )]
     fn place(&mut self, lengths: &[u8]) {
         let mut offsets = [0u16; LENGTH_COUNTS];
@@ -125,6 +154,7 @@ impl Huffman {
             code = (code + u32::from(count)) << 1;
             *first = code;
         }
+        (self.firsts, self.offsets) = (next, offsets);
         for (symbol, &length) in (0u16..).zip(lengths) {
             let (at, bits) = (usize::from(length), u32::from(length));
             if length == 0 {
@@ -134,26 +164,29 @@ impl Huffman {
             offsets[at] += 1;
             let reversed = next[at].reverse_bits() >> (32 - bits);
             next[at] += 1;
-            if bits <= FAST_BITS {
-                let entry = bits
-                    | u32::from(symbol) << ENTRY_SYMBOL_SHIFT
-                    | extra_and_base(self.alphabet, symbol);
-                let mut pattern = index(reversed);
-                // Bound: the pattern steps by a code's span up to the fast table's last slot.
-                while pattern <= slot(self.mask) {
-                    self.fast[pattern] = entry;
-                    pattern += 1 << at;
-                }
+            if bits > FAST_BITS {
+                self.fast[slot(u64::from(reversed))] = WALK_ENTRY;
+                continue;
+            }
+            let entry = bits | fields(self.alphabet, symbol);
+            let mut pattern = index(reversed);
+            // Bound: the pattern steps by a code's span up to the fast table's last slot.
+            while pattern < FAST_SLOTS {
+                self.fast[pattern] = entry;
+                pattern += 1 << at;
             }
         }
     }
 
     #[inline]
-    #[expect(clippy::indexing_slicing, reason = "the mask keeps the slot below 512")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`slot` keeps the index below the fast table's slots"
+    )]
     pub(crate) fn decode(&self, hold: u64, bits: u32) -> Decoded {
-        let entry = self.fast[slot(hold & self.mask)];
+        let entry = self.fast[slot(hold)];
         let length = entry & ENTRY_LENGTH_MASK;
-        let symbol = entry_symbol(entry);
+        let symbol = self.symbol(entry);
         match length {
             0 => self.walk(hold, bits),
             _ if length <= bits => Decoded::Symbol(symbol, length),
@@ -161,10 +194,24 @@ impl Huffman {
         }
     }
 
+    fn symbol(&self, entry: u32) -> u16 {
+        if entry & ENTRY_OTHER_BIT == 0 || entry & ENTRY_SPECIAL_BIT != 0 {
+            return u16::try_from((entry >> ENTRY_SYMBOL_SHIFT) & ENTRY_SYMBOL_MASK).unwrap_or(0);
+        }
+        let first = match self.alphabet {
+            Alphabet::Literals => LENGTH_SYMBOL_FIRST,
+            _ => 0,
+        };
+        first + u16::try_from(entry >> ENTRY_INDEX_SHIFT).unwrap_or(0)
+    }
+
     #[inline]
-    #[expect(clippy::indexing_slicing, reason = "the mask keeps the slot below 512")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`slot` keeps the index below the fast table's slots"
+    )]
     pub(crate) fn fast_entry(&self, hold: u64) -> u32 {
-        self.fast[slot(hold & self.mask)]
+        self.fast[slot(hold)]
     }
 
     #[inline]
@@ -173,13 +220,30 @@ impl Huffman {
         if entry & ENTRY_LENGTH_MASK != 0 {
             return Ok(entry);
         }
-        match self.walk(hold, CODE_BITS_MAX) {
-            Decoded::Symbol(symbol, used) => Ok(used
-                | u32::from(symbol) << ENTRY_SYMBOL_SHIFT
-                | extra_and_base(self.alphabet, symbol)),
+        match self.walk_long(hold) {
+            Some((symbol, used)) => Ok(used | fields(self.alphabet, symbol)),
             _ if self.alphabet == Alphabet::Distances => Err(Error::DistanceCode),
             _ => Err(Error::LiteralLengthCode),
         }
+    }
+
+    #[cold]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "lengths stay within 15, and an index within the counts' symbols"
+    )]
+    fn walk_long(&self, hold: u64) -> Option<(u16, u32)> {
+        let prefix = u32::try_from(hold % (1 << FAST_BITS)).unwrap_or(0);
+        let mut code = prefix.reverse_bits() >> (u32::BITS - FAST_BITS);
+        for length in FAST_BITS + 1..=self.longest {
+            code = code << 1 | u32::from((hold >> (length - 1)) & 1 != 0);
+            let delta = code.wrapping_sub(self.firsts[index(length)]);
+            if delta < u32::from(self.counts[index(length)]) {
+                let at = u32::from(self.offsets[index(length)]) + delta;
+                return Some((self.symbols[index(at)], length));
+            }
+        }
+        None
     }
 
     #[cold]
@@ -213,12 +277,88 @@ impl Huffman {
     }
 }
 
-pub(crate) const fn entry_used(entry: u32) -> u32 {
-    entry & ENTRY_LENGTH_MASK
+pub(crate) struct Pairs {
+    slots: [u32; PAIR_SLOTS],
+    useful: bool,
 }
 
-pub(crate) const fn entry_symbol(entry: u32) -> u16 {
-    ((entry >> ENTRY_SYMBOL_SHIFT) & ENTRY_SYMBOL_MASK) as u16
+impl Pairs {
+    pub(crate) const EMPTY: Pairs = Pairs {
+        slots: [PAIR_MISS; PAIR_SLOTS],
+        useful: false,
+    };
+
+    pub(crate) fn build(&mut self, literals: &Huffman) {
+        self.slots.fill(PAIR_MISS);
+        let mut seen = 0;
+        for (pattern, &first) in literals.fast.iter().enumerate() {
+            let used = entry_used(first);
+            if !entry_is_literal(first) || used == 0 || pattern >> used != 0 {
+                continue;
+            }
+            let single = used | u32::from(entry_byte(first)) << PAIR_FIRST_SHIFT;
+            let slots = self.slots.get_mut(pattern..).unwrap_or_default();
+            let seconds = literals.fast.iter().cycle().take(1 << (PAIR_BITS - used));
+            for (slot, &second) in slots.iter_mut().step_by(1 << used).zip(seconds) {
+                let both = used + entry_used(second);
+                let paired =
+                    entry_is_literal(second) && entry_used(second) != 0 && both <= PAIR_BITS;
+                let pair = (single & !ENTRY_LENGTH_MASK)
+                    | both
+                    | PAIR_TWO_BIT
+                    | u32::from(entry_byte(second)) << PAIR_SECOND_SHIFT;
+                *slot = if paired { pair } else { single };
+                seen |= *slot;
+            }
+        }
+        self.useful = seen & PAIR_TWO_BIT != 0;
+    }
+
+    pub(crate) fn useful(&self) -> bool {
+        self.useful
+    }
+
+    #[inline]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the remainder keeps the slot below the pairs' slots"
+    )]
+    pub(crate) fn entry(&self, hold: u64) -> u32 {
+        self.slots[index(u32::try_from(hold % (1 << PAIR_BITS)).unwrap_or(0))]
+    }
+}
+
+pub(crate) const fn pair_is_miss(entry: u32) -> bool {
+    entry & PAIR_MISS != 0
+}
+
+pub(crate) const fn pair_count(entry: u32) -> usize {
+    if entry & PAIR_TWO_BIT == 0 { 1 } else { 2 }
+}
+
+pub(crate) const fn pair_bytes(entry: u32) -> [u8; 2] {
+    let [_, first, second, _] = entry.to_le_bytes();
+    [first, second]
+}
+
+pub(crate) const fn entry_is_literal(entry: u32) -> bool {
+    entry & ENTRY_OTHER_BIT == 0
+}
+
+pub(crate) const fn entry_is_special(entry: u32) -> bool {
+    entry & ENTRY_SPECIAL_BIT != 0
+}
+
+pub(crate) const fn entry_ends_block(entry: u32) -> bool {
+    (entry >> ENTRY_SYMBOL_SHIFT) & ENTRY_SYMBOL_MASK == END_OF_BLOCK as u32
+}
+
+pub(crate) const fn entry_byte(entry: u32) -> u8 {
+    entry.to_le_bytes()[1]
+}
+
+pub(crate) const fn entry_used(entry: u32) -> u32 {
+    entry & ENTRY_LENGTH_MASK
 }
 
 pub(crate) const fn entry_extra(entry: u32) -> u32 {
@@ -226,7 +366,7 @@ pub(crate) const fn entry_extra(entry: u32) -> u32 {
 }
 
 pub(crate) const fn entry_base(entry: u32) -> u32 {
-    entry >> ENTRY_BASE_SHIFT
+    (entry >> ENTRY_BASE_SHIFT) & ENTRY_BASE_MASK
 }
 
 pub(crate) fn slot(value: u64) -> usize {
@@ -237,31 +377,52 @@ pub(crate) fn index(value: u32) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
 }
 
+pub(crate) const END_OF_BLOCK: u16 = 256;
+
 #[expect(
     clippy::indexing_slicing,
     reason = "const evaluation checks every index"
 )]
-const EXTRA_AND_BASE: [[u32; SYMBOLS_MAX]; 3] = {
+const FIELDS: [[u32; SYMBOLS_MAX]; 3] = {
     let mut tables = [[0; SYMBOLS_MAX]; 3];
-    let mut at = 0;
-    while at < LENGTH_SYMBOLS {
-        tables[1][257 + at] = (LENGTH_EXTRA[at] as u32) << ENTRY_EXTRA_SHIFT
-            | (LENGTH_BASE[at] as u32) << ENTRY_BASE_SHIFT;
+    let mut at = 0u32;
+    // Bound: `at` rises by one each pass up to the symbols' count.
+    while (at as usize) < SYMBOLS_MAX {
+        let symbol = at << ENTRY_SYMBOL_SHIFT;
+        tables[0][at as usize] = symbol;
+        tables[1][at as usize] = if at < END_OF_BLOCK as u32 {
+            symbol
+        } else {
+            symbol | ENTRY_OTHER_BIT | ENTRY_SPECIAL_BIT
+        };
+        tables[2][at as usize] = symbol | ENTRY_OTHER_BIT | ENTRY_SPECIAL_BIT;
         at += 1;
     }
     at = 0;
-    while at < DISTANCE_SYMBOLS {
-        tables[2][at] = (DISTANCE_EXTRA[at] as u32) << ENTRY_EXTRA_SHIFT
-            | (DISTANCE_BASE[at] as u32) << ENTRY_BASE_SHIFT;
+    // Bound: `at` rises by one each pass up to the length symbols' count.
+    while (at as usize) < LENGTH_SYMBOLS {
+        tables[1][(LENGTH_SYMBOL_FIRST as u32 + at) as usize] = ENTRY_OTHER_BIT
+            | (LENGTH_EXTRA[at as usize] as u32) << ENTRY_EXTRA_SHIFT
+            | (LENGTH_BASE[at as usize] as u32) << ENTRY_BASE_SHIFT
+            | at << ENTRY_INDEX_SHIFT;
+        at += 1;
+    }
+    at = 0;
+    // Bound: `at` rises by one each pass up to the distance symbols' count.
+    while (at as usize) < DISTANCE_SYMBOLS {
+        tables[2][at as usize] = ENTRY_OTHER_BIT
+            | (DISTANCE_EXTRA[at as usize] as u32) << ENTRY_EXTRA_SHIFT
+            | (DISTANCE_BASE[at as usize] as u32) << ENTRY_BASE_SHIFT
+            | at << ENTRY_INDEX_SHIFT;
         at += 1;
     }
     tables
 };
 
-fn extra_and_base(alphabet: Alphabet, symbol: u16) -> u32 {
-    EXTRA_AND_BASE
+fn fields(alphabet: Alphabet, symbol: u16) -> u32 {
+    FIELDS
         .get(alphabet as usize)
         .and_then(|table| table.get(usize::from(symbol)))
         .copied()
-        .unwrap_or(0)
+        .unwrap_or(WALK_ENTRY)
 }

@@ -1,7 +1,3 @@
-//! `wire.g.ts`, for both the Node and the React Native package: the wire's
-//! types and their codecs. A union with bare alternatives is the matching
-//! JavaScript value; every other type is its JSON form.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::{
@@ -11,7 +7,7 @@ use anon_rpc_catalog::{
 
 use super::{NOTICE, comment, tags_only};
 
-pub fn render() -> String {
+pub fn render() -> Result<String, String> {
     let statuses: Vec<String> = NULL_BODY_STATUSES.iter().map(u16::to_string).collect();
     let mut out = format!(
         "// {NOTICE}\n\n\
@@ -57,14 +53,14 @@ pub fn render() -> String {
         out.push('\n');
         match def {
             Def::Enum(enumeration) => enum_type(&mut out, enumeration),
-            Def::Union(union) if tags_only(union) => tag_union(&mut out, union),
-            Def::Union(union) => value_union(&mut out, union),
+            Def::Union(union) if tags_only(union) => tag_union(&mut out, union)?,
+            Def::Union(union) => value_union(&mut out, union)?,
             Def::Record(record) => record_type(&mut out, record),
         }
     }
     out.push_str(HELPERS);
     round_trip(&mut out);
-    out
+    Ok(out)
 }
 
 fn doc(out: &mut String, text: &str, indent: &str) {
@@ -103,8 +99,7 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     );
 }
 
-/// A union with bare alternatives, as the JavaScript value it stands for.
-fn value_union(out: &mut String, union: &Union) {
+fn value_union(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     doc(out, union.doc, "");
     let members: Vec<String> = union
@@ -128,8 +123,12 @@ fn value_union(out: &mut String, union: &Union) {
         "export type {name} =\n  | {};\n",
         members.join("\n  | ")
     );
+    value_encoder(out, union)?;
+    value_decoder(out, union)
+}
 
-    // Encoding.
+fn value_encoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "export function encode{name}(value: unknown): unknown {{"
@@ -157,7 +156,9 @@ fn value_union(out: &mut String, union: &Union) {
                 "  if (isPlainObject(value)) {{\n    \
                  return {{ {tag}: Object.entries(value).map(([key, item]) => [key, encode{name}(item)]) }};\n  }}"
             ),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => {
+                return Err("a tag-only form in a value union".to_owned());
+            }
         };
         out.push_str(&line);
         out.push('\n');
@@ -166,8 +167,11 @@ fn value_union(out: &mut String, union: &Union) {
         out,
         "  throw unsupported(`an unsupported {name}: ${{typeof value}}`);\n}}\n\n"
     );
+    Ok(())
+}
 
-    // Decoding.
+fn value_decoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "export function decode{name}(json: unknown): {name} {{"
@@ -196,13 +200,15 @@ fn value_union(out: &mut String, union: &Union) {
             )),
             Form::Bytes(tag) => tagged.push((tag, format!("return bytes(content, \"{name}\");"))),
             Form::Buffer(tag) => {
-                tagged.push((tag, format!("return bytes(content, \"{name}\").buffer;")))
+                tagged.push((tag, format!("return bytes(content, \"{name}\").buffer;")));
             }
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!("return Object.fromEntries(entries(content, \"{name}\", decode{name}));"),
             )),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => {
+                return Err("a tag-only form in a value union".to_owned());
+            }
         }
     }
     if !tagged.is_empty() {
@@ -216,10 +222,10 @@ fn value_union(out: &mut String, union: &Union) {
         out.push_str("  }\n");
     }
     let _ = writeln!(out, "  throw invalid(\"{name}\");\n}}");
+    Ok(())
 }
 
-/// A union of tag objects only, as its JSON form.
-fn tag_union(out: &mut String, union: &Union) {
+fn tag_union(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     doc(out, union.doc, "");
     let members: Vec<String> = union
@@ -231,11 +237,11 @@ fn tag_union(out: &mut String, union: &Union) {
                 Form::Bytes(tag) | Form::Buffer(tag) | Form::Text(tag) => (tag, "string"),
                 Form::Json(tag) => (tag, "unknown"),
                 Form::Entries(tag) => (tag, "[string, unknown][]"),
-                _ => unreachable!("a bare form in a tag union"),
+                _ => return Err("a bare form in a tag union".to_owned()),
             };
-            format!("{{ {tag}: {ty} }}")
+            Ok(format!("{{ {tag}: {ty} }}"))
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     let _ = writeln!(out, "export type {name} = {};\n", members.join(" | "));
     let _ = writeln!(
         out,
@@ -248,7 +254,7 @@ fn tag_union(out: &mut String, union: &Union) {
                 "    case \"{tag}\":\n      if (typeof content !== \"string\") throw invalid(\"{name}\");\n      return {{ {tag}: content }};"
             ),
             Form::Json(tag) => format!("    case \"{tag}\":\n      return {{ {tag}: content }};"),
-            _ => unimplemented!("a tag union with a {:?} alternative", variant.form),
+            _ => return Err(format!("a tag union with a {:?} alternative", variant.form)),
         };
         out.push_str(&line);
         out.push('\n');
@@ -259,9 +265,9 @@ fn tag_union(out: &mut String, union: &Union) {
          export function encode{name}(value: {name}): unknown {{\n  \
          return decode{name}(value);\n}}\n"
     );
+    Ok(())
 }
 
-/// The TypeScript type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "string".into(),
@@ -274,7 +280,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("string({value}, \"{what}\")"),
@@ -289,9 +294,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as JSON. A scalar is checked as
-/// its decoder checks it: `JSON.stringify` writes `NaN` and `Infinity` as
-/// `null`, which a decoder reads as absent.
 fn encode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::F64 | Ty::Pairs => decode(ty, value, what),
@@ -302,6 +304,12 @@ fn encode(ty: Ty, value: &str, what: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     let _ = writeln!(out, "export type {name} = {{");
@@ -317,7 +325,10 @@ fn record_type(out: &mut String, record: &Record) {
         out.push('\n');
     }
     out.push_str("};\n\n");
+}
 
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -371,7 +382,10 @@ fn record_type(out: &mut String, record: &Record) {
         out.push('\n');
     }
     out.push_str("  return value;\n}\n\n");
+}
 
+fn record_encoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let _ = writeln!(
         out,
         "export function encode{name}(value: {name}): unknown {{\n  \

@@ -7,15 +7,21 @@ use x25519::{is_contributory, x25519, x25519_base};
 
 use crate::wire::Reader;
 
-pub const KEY_LEN: usize = 32;
-pub const RSA_ID_LEN: usize = 20;
-pub const ED_ID_LEN: usize = 32;
+pub(crate) const KEY_LEN: usize = 32;
+pub(crate) const RSA_ID_LEN: usize = 20;
+pub(crate) const ED_ID_LEN: usize = 32;
 pub const FAST_KEY_LEN: usize = 20;
-pub const NTOR_ONIONSKIN_LEN: usize = RSA_ID_LEN + 2 * KEY_LEN;
+pub(crate) const NTOR_ONIONSKIN_LEN: usize = RSA_ID_LEN + 2 * KEY_LEN;
 pub const NTOR_REPLY_LEN: usize = 2 * KEY_LEN;
-pub const NTOR3_MAC_LEN: usize = 32;
-pub const NTOR3_MESSAGE_MAX: usize = 256;
-pub const KEY_MATERIAL_MAX: usize = 128;
+pub(crate) const NTOR3_MAC_LEN: usize = 32;
+pub(crate) const NTOR3_MESSAGE_MAX: usize = 256;
+pub(crate) const KEY_MATERIAL_MAX: usize = 128;
+const SHA256_LEN: usize = 32;
+const SHA3_256_LEN: usize = 32;
+const AES256_KEY_LEN: usize = 32;
+const AES_IV_LEN: usize = 16;
+const ENCAP_LEN_LEN: usize = 8;
+const CREATE2_HEADER_LEN: usize = 4;
 
 const NTOR_PROTOID: &[u8] = b"ntor-curve25519-sha256-1";
 const NTOR_T_MAC: &[u8] = b"ntor-curve25519-sha256-1:mac";
@@ -33,6 +39,16 @@ const NTOR3_T_AUTH: &[u8] = b"ntor3-curve25519-sha3_256-1:auth_final";
 pub const NTOR3_CIRCUIT_VERIFICATION: &[u8] = b"circuit extend";
 
 const _: () = assert!(crate::crypt::TOR1_MATERIAL_LEN <= KEY_MATERIAL_MAX);
+const _: () = assert!(KEY_MATERIAL_MAX <= u8::MAX as usize * SHA256_LEN);
+const _: () = assert!(FAST_KEY_LEN + KEY_MATERIAL_MAX <= u8::MAX as usize * sha1::DIGEST_LEN);
+const _: () = assert!(FAST_KEY_LEN == sha1::DIGEST_LEN);
+const _: () = assert!(RSA_ID_LEN == sha1::DIGEST_LEN);
+const _: () = assert!(ENCAP_LEN_LEN == u64::BITS as usize / 8);
+const _: () = assert!(NTOR_ONIONSKIN_LEN + CREATE2_HEADER_LEN <= crate::cell::CELL_BODY_LEN);
+const _: () = assert!(
+    ED_ID_LEN + 2 * KEY_LEN + NTOR3_MESSAGE_MAX + NTOR3_MAC_LEN + CREATE2_HEADER_LEN
+        <= crate::cell::CELL_BODY_LEN
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandshakeError {
@@ -123,7 +139,7 @@ impl NtorClient {
     }
 }
 
-fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; SHA256_LEN] {
     let mut mac = Hmac::<Sha256>::new(key);
     for part in parts {
         mac.update(part);
@@ -131,12 +147,16 @@ fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     mac.finalize()
 }
 
-fn hkdf_expand_sha256(prk: &[u8; 32], info: &[u8], out: &mut [u8]) -> Result<(), HandshakeError> {
+fn hkdf_expand_sha256(
+    prk: &[u8; SHA256_LEN],
+    info: &[u8],
+    out: &mut [u8],
+) -> Result<(), HandshakeError> {
     if out.len() > KEY_MATERIAL_MAX {
         return Err(HandshakeError::KeyMaterialTooLong);
     }
-    let mut previous: Option<[u8; 32]> = None;
-    for (counter, chunk) in (1u8..).zip(out.chunks_mut(32)) {
+    let mut previous: Option<[u8; SHA256_LEN]> = None;
+    for (counter, chunk) in (1u8..).zip(out.chunks_mut(SHA256_LEN)) {
         let mut mac = Hmac::<Sha256>::new(prk);
         if let Some(previous) = &previous {
             mac.update(previous);
@@ -234,11 +254,11 @@ impl Drop for Ntor3Client {
     }
 }
 
-fn encap_len(data: &[u8]) -> [u8; 8] {
+fn encap_len(data: &[u8]) -> [u8; ENCAP_LEN_LEN] {
     (data.len() as u64).to_be_bytes()
 }
 
-fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; SHA3_256_LEN] {
     let mut hash = Sha3_256::new();
     hash.update(&encap_len(tweak));
     hash.update(tweak);
@@ -248,8 +268,8 @@ fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize()
 }
 
-fn aes256_ctr_zero_iv(key: &[u8; 32], data: &mut [u8]) {
-    let mut ctr = aes_gcm::ctr::Ctr::new(key, &[0u8; 16]);
+fn aes256_ctr_zero_iv(key: &[u8; AES256_KEY_LEN], data: &mut [u8]) {
+    let mut ctr = aes_gcm::ctr::Aes256Ctr::new(key, &[0u8; AES_IV_LEN]);
     ctr.apply(data);
 }
 
@@ -353,7 +373,7 @@ impl Ntor3Client {
     }
 }
 
-fn sha3_tweaked_with(tweak: &[u8], parts: &[&[u8]], tail: &[u8]) -> [u8; 32] {
+fn sha3_tweaked_with(tweak: &[u8], parts: &[&[u8]], tail: &[u8]) -> [u8; SHA3_256_LEN] {
     let mut hash = Sha3_256::new();
     hash.update(&encap_len(tweak));
     hash.update(tweak);
@@ -364,13 +384,17 @@ fn sha3_tweaked_with(tweak: &[u8], parts: &[&[u8]], tail: &[u8]) -> [u8; 32] {
     hash.finalize()
 }
 
-fn final_keys(key_seed: &[u8; 32], encrypted: &[u8], message: &mut Vec<u8>) -> Shake256Reader {
+fn final_keys(
+    key_seed: &[u8; SHA3_256_LEN],
+    encrypted: &[u8],
+    message: &mut Vec<u8>,
+) -> Shake256Reader {
     let mut xof = Shake256::new();
     xof.update(&encap_len(NTOR3_T_FINAL));
     xof.update(NTOR3_T_FINAL);
     xof.update(key_seed);
     let mut reader = xof.finalize();
-    let mut enc_key = [0u8; 32];
+    let mut enc_key = [0u8; AES256_KEY_LEN];
     reader.squeeze(&mut enc_key);
     let start = message.len();
     message.extend_from_slice(encrypted);
@@ -386,7 +410,7 @@ fn message_kdf(
     relay: &Ntor3Key,
     client_public: &[u8; KEY_LEN],
     verification: &[u8],
-) -> ([u8; 32], Sha3_256) {
+) -> ([u8; AES256_KEY_LEN], Sha3_256) {
     let mut xof = Shake256::new();
     for part in [
         &encap_len(NTOR3_T_MSGKDF)[..],
@@ -402,8 +426,8 @@ fn message_kdf(
         xof.update(part);
     }
     let mut reader = xof.finalize();
-    let mut enc_key = [0u8; 32];
-    let mut mac_key = [0u8; 32];
+    let mut enc_key = [0u8; AES256_KEY_LEN];
+    let mut mac_key = [0u8; SHA3_256_LEN];
     reader.squeeze(&mut enc_key);
     reader.squeeze(&mut mac_key);
     let mut mac = Sha3_256::new();

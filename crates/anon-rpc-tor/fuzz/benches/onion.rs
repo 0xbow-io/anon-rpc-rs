@@ -6,8 +6,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use anon_rpc_tor::crypt::Body;
 use anon_rpc_tor::onion::address::OnionAddress;
 use anon_rpc_tor::onion::crypt::{HsLayer, MATERIAL_LEN};
-use anon_rpc_tor::onion::desc::decode;
+use anon_rpc_tor::onion::desc::{Middle, Outer, decode};
 use anon_rpc_tor::onion::hsdir::{HsDirParams, HsDirRing};
+use anon_rpc_tor::onion::inner::Inner;
 use anon_rpc_tor::onion::keys::{Blinded, TimePeriod, blind};
 use anon_rpc_tor::onion::ntor::{HsNtorClient, ServiceKeys};
 use anon_rpc_tor::onion::rend::introduce1_header;
@@ -36,6 +37,7 @@ mod peak;
 use peak::{CURRENT, PEAK};
 
 const ROUNDS: usize = 15;
+const PAIRED_ROUNDS: usize = 41;
 const ADDRESS: &str = "25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenl5sid.onion";
 const IDENTITY: [u8; 32] = [
     0x83, 0x39, 0x90, 0xb0, 0x85, 0xc1, 0xa6, 0x88, 0xc1, 0xd4, 0xc8, 0xb1, 0xf6, 0xb5, 0x6a, 0xfa,
@@ -87,6 +89,55 @@ fn measure(iterations: usize, mut op: impl FnMut()) -> Measure {
         nanos_per_op: rounds[ROUNDS / 2],
         peak_bytes,
     }
+}
+
+fn peak(op: &mut impl FnMut()) -> usize {
+    op();
+    let base = CURRENT.load(Ordering::Relaxed);
+    PEAK.store(base, Ordering::Relaxed);
+    op();
+    PEAK.load(Ordering::Relaxed) - base
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the wall clock"
+)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "nanosecond means fit an f64 well past any run here"
+)]
+fn timed(iterations: usize, op: &mut impl FnMut()) -> f64 {
+    let start = Instant::now();
+    for _ in 0..iterations {
+        op();
+    }
+    start.elapsed().as_nanos() as f64 / iterations as f64
+}
+
+fn compare(
+    iterations: usize,
+    mut ours: impl FnMut(),
+    mut arti: impl FnMut(),
+) -> (Measure, Measure) {
+    let peaks = (peak(&mut ours), peak(&mut arti));
+    let mut rounds = (Vec::new(), Vec::new());
+    for _ in 0..PAIRED_ROUNDS {
+        rounds.0.push(timed(iterations, &mut ours));
+        rounds.1.push(timed(iterations, &mut arti));
+    }
+    rounds.0.sort_by(f64::total_cmp);
+    rounds.1.sort_by(f64::total_cmp);
+    (
+        Measure {
+            nanos_per_op: rounds.0[PAIRED_ROUNDS / 2],
+            peak_bytes: peaks.0,
+        },
+        Measure {
+            nanos_per_op: rounds.1[PAIRED_ROUNDS / 2],
+            peak_bytes: peaks.1,
+        },
+    )
 }
 
 fn report(name: &str, ours: &Measure, arti: &Measure) {
@@ -259,22 +310,68 @@ fn descriptor() {
         key: HSDESC1_BLINDED,
         subcredential: HSDESC1_SUBCREDENTIAL,
     };
-    let ours = measure(200, || {
-        black_box(decode(HSDESC1.as_bytes(), &blinded, HSDESC1_NOW_S, 31).expect("valid"));
-    });
     let now = UNIX_EPOCH + Duration::from_secs(HSDESC1_NOW_S);
-    let arti = measure(200, || {
-        let desc = HsDesc::parse_decrypt_validate(
-            HSDESC1,
-            &HSDESC1_BLINDED.into(),
-            &Subcredential::from(HSDESC1_SUBCREDENTIAL),
-            None,
-        )
-        .expect("valid");
-        desc.check_valid_at(&now).expect("timely");
-        black_box(desc);
-    });
+    let (ours, arti) = compare(
+        200,
+        || {
+            black_box(decode(HSDESC1.as_bytes(), &blinded, HSDESC1_NOW_S, 31).expect("valid"));
+        },
+        || {
+            let desc = HsDesc::parse_decrypt_validate(
+                HSDESC1,
+                &HSDESC1_BLINDED.into(),
+                &Subcredential::from(HSDESC1_SUBCREDENTIAL),
+                None,
+            )
+            .expect("valid");
+            desc.check_valid_at(&now).expect("timely");
+            black_box(desc);
+        },
+    );
     report("descriptor decode", &ours, &arti);
+    let outer = Outer::parse(HSDESC1).expect("outer");
+    let verified = outer.verify().expect("signed");
+    let middle_text = verified.decrypt(&HSDESC1_SUBCREDENTIAL).expect("middle");
+    let middle_text = std::str::from_utf8(&middle_text).expect("UTF-8");
+    let middle = Middle::parse(middle_text).expect("middle");
+    let inner_text = middle
+        .decrypt(verified, &HSDESC1_SUBCREDENTIAL)
+        .expect("inner");
+    let inner_text = std::str::from_utf8(&inner_text).expect("UTF-8");
+    let inner = Inner::parse(inner_text).expect("inner");
+    let parts = [
+        (
+            "outer parse",
+            measure(200, || drop(black_box(Outer::parse(HSDESC1)))),
+        ),
+        (
+            "both layers decrypt",
+            measure(200, || {
+                black_box(verified.decrypt(&HSDESC1_SUBCREDENTIAL));
+                black_box(middle.decrypt(verified, &HSDESC1_SUBCREDENTIAL));
+            }),
+        ),
+        (
+            "middle parse",
+            measure(200, || drop(black_box(Middle::parse(middle_text)))),
+        ),
+        (
+            "inner parse",
+            measure(200, || drop(black_box(Inner::parse(inner_text)))),
+        ),
+        (
+            "signatures",
+            measure(200, || {
+                black_box(outer.verify().is_some() && inner.certs_verify());
+            }),
+        ),
+    ];
+    for (name, part) in &parts {
+        println!(
+            "  descriptor {name:<20} ours {:>10.0} ns {:>8} B peak",
+            part.nanos_per_op, part.peak_bytes
+        );
+    }
 }
 
 fn hs_ntor() {
@@ -314,9 +411,9 @@ fn hs_ntor() {
     let ours = measure(500, || {
         let client = HsNtorClient::start(service, black_box(x));
         let mut out = Vec::new();
-        client.encrypt(&header, &plaintext, &mut out);
+        let sent = client.encrypt(&header, &plaintext, &mut out);
         let mut material = [0u8; MATERIAL_LEN];
-        client
+        sent
             .finish(&reply)
             .expect("accepts")
             .squeeze(&mut material);
@@ -351,47 +448,53 @@ fn virtual_hop() {
             cell.as_ref().try_into().expect("509")
         })
         .collect();
-    let ours_out = measure(5, || {
-        let (mut layer, _) = HsLayer::new(&material);
-        let mut body = [0u8; 509];
-        for cell in &plain {
-            body.copy_from_slice(cell);
-            black_box(layer.originate(&mut body));
-        }
-    });
-    let arti_out = measure(5, || {
-        let (mut layer, _, _) = Pair::initialize(&material)
-            .expect("148")
-            .split_client_layer();
-        let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
-        for body in &plain {
-            cell.as_mut().copy_from_slice(body);
-            black_box(layer.originate_for(ChanCmd::RELAY, &mut cell));
-        }
-    });
+    let (ours_out, arti_out) = compare(
+        5,
+        || {
+            let (mut layer, _) = HsLayer::new(&material);
+            let mut body = [0u8; 509];
+            for cell in &plain {
+                body.copy_from_slice(cell);
+                black_box(layer.originate(&mut body));
+            }
+        },
+        || {
+            let (mut layer, _, _) = Pair::initialize(&material)
+                .expect("148")
+                .split_client_layer();
+            let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+            for body in &plain {
+                cell.as_mut().copy_from_slice(body);
+                black_box(layer.originate_for(ChanCmd::RELAY, &mut cell));
+            }
+        },
+    );
     report("virtual hop out (1000)", &ours_out, &arti_out);
-    let ours_in = measure(5, || {
-        let (mut layer, _) = HsLayer::new(&material);
-        let mut body = [0u8; 509];
-        for cell in &inbound {
-            body.copy_from_slice(cell);
-            black_box(layer.decrypt(&mut body).expect("recognized"));
-        }
-    });
-    let arti_in = measure(5, || {
-        let (_, mut layer, _) = Pair::initialize(&material)
-            .expect("148")
-            .split_client_layer();
-        let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
-        for body in &inbound {
-            cell.as_mut().copy_from_slice(body);
-            black_box(
-                layer
-                    .decrypt_inbound(ChanCmd::RELAY, &mut cell)
-                    .expect("recognized"),
-            );
-        }
-    });
+    let (ours_in, arti_in) = compare(
+        5,
+        || {
+            let (mut layer, _) = HsLayer::new(&material);
+            let mut body = [0u8; 509];
+            for cell in &inbound {
+                body.copy_from_slice(cell);
+                black_box(layer.decrypt(&mut body).expect("recognized"));
+            }
+        },
+        || {
+            let (_, mut layer, _) = Pair::initialize(&material)
+                .expect("148")
+                .split_client_layer();
+            let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+            for body in &inbound {
+                cell.as_mut().copy_from_slice(body);
+                black_box(
+                    layer
+                        .decrypt_inbound(ChanCmd::RELAY, &mut cell)
+                        .expect("recognized"),
+                );
+            }
+        },
+    );
     report("virtual hop in (1000)", &ours_in, &arti_in);
 }
 

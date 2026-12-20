@@ -1,7 +1,11 @@
-//! Replacing workers and pools.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_STATUS_CLOSED, ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, PASSTHROUGH, TcpListener, Value, accept_log,
+    anon_rpc_operation_free, anon_rpc_pool_close, anon_rpc_pool_free, anon_rpc_pool_new,
+    anon_rpc_provider_free, anon_rpc_worker_free, anon_rpc_worker_ready, anon_rpc_worker_replacing,
+    bundle_start, direct_worker, fetch_text, next_request, pool_group, promptly, respond_with,
+    start_create, url, wait,
+};
 
 #[test]
 fn a_replacing_worker_answers_after_a_failed_call() {
@@ -14,7 +18,6 @@ fn a_replacing_worker_answers_after_a_failed_call() {
         "only a specifier start reads through a provider"
     );
 
-    // Nothing listens on a port just freed, so the first call fails.
     let refused = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -37,7 +40,7 @@ fn a_replacing_specifier_worker_reads_through_one_provider_until_it_is_freed() {
     assert_ne!(provider, 0);
     let mut operation = 0;
     assert_eq!(
-        unsafe { anon_rpc_worker_ready(worker, &mut operation) },
+        unsafe { anon_rpc_worker_ready(worker, &raw mut operation) },
         ANON_RPC_STATUS_OK
     );
     let (status, request) = next_request(provider);
@@ -54,7 +57,7 @@ fn a_replacing_specifier_worker_reads_through_one_provider_until_it_is_freed() {
 #[test]
 fn a_start_names_exactly_one_form_and_takes_bundle_bytes_only_for_a_bundle() {
     for (bundle, start) in [
-        ("", r#"{}"#),
+        ("", r"{}"),
         ("", r#"{"tor":{},"bundle":{}}"#),
         (PASSTHROUGH, r#"{"tor":{}}"#),
     ] {
@@ -81,7 +84,6 @@ fn a_pool_gives_each_key_one_group_and_closes_them_all() {
     let (status, text) = fetch_text(a, &url(respond_with(b"ok")));
     assert_eq!((status, text), (ANON_RPC_STATUS_OK, Value::from("ok")));
 
-    // Freeing a group's handles leaves the group open.
     anon_rpc_worker_free(a);
     let (status, text) = fetch_text(again, &url(respond_with(b"ok")));
     assert_eq!((status, text), (ANON_RPC_STATUS_OK, Value::from("ok")));

@@ -2,15 +2,22 @@ use alloc::vec::Vec;
 
 use crate::wire::{Reader, Truncated};
 
-pub const CELL_BODY_LEN: usize = 509;
+pub(crate) const CELL_BODY_LEN: usize = 509;
 pub const CIRC_ID_LEN: usize = 4;
 pub const CIRC_ID_LEN_VERSIONS: usize = 2;
-pub const FIXED_CELL_LEN: usize = CIRC_ID_LEN + 1 + CELL_BODY_LEN;
-pub const VAR_CELL_HEADER_LEN: usize = CIRC_ID_LEN + 1 + 2;
-pub const VAR_BODY_LEN_MAX: usize = u16::MAX as usize;
+const COMMAND_LEN: usize = 1;
+const VAR_LENGTH_LEN: usize = 2;
+pub const FIXED_CELL_LEN: usize = CIRC_ID_LEN + COMMAND_LEN + CELL_BODY_LEN;
+pub(crate) const VAR_CELL_HEADER_LEN: usize = CIRC_ID_LEN + COMMAND_LEN + VAR_LENGTH_LEN;
+pub(crate) const VAR_BODY_LEN_MAX: usize = u16::MAX as usize;
 
 const _: () = assert!(FIXED_CELL_LEN == 514);
 const _: () = assert!(VAR_CELL_HEADER_LEN < FIXED_CELL_LEN);
+const _: () = assert!(CIRC_ID_LEN_VERSIONS < CIRC_ID_LEN);
+const _: () = assert!(CIRC_ID_LEN == u32::BITS as usize / 8);
+const _: () = assert!(CIRC_ID_LEN_VERSIONS == u16::BITS as usize / 8);
+const _: () = assert!(VAR_LENGTH_LEN == u16::BITS as usize / 8);
+const _: () = assert!(CELL_BODY_LEN < VAR_BODY_LEN_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -60,11 +67,11 @@ impl Command {
         })
     }
 
-    pub fn is_variable(value: u8) -> bool {
+    pub(crate) fn is_variable(value: u8) -> bool {
         value == Self::Versions as u8 || value >= 128
     }
 
-    pub fn needs_circuit(self) -> bool {
+    pub(crate) fn needs_circuit(self) -> bool {
         matches!(
             self,
             Self::Create
@@ -122,13 +129,14 @@ fn decode_total(
     let Some(command) = Command::from_u8(value) else {
         return Ok(Err(CellError::UnknownCommand(value)));
     };
-    let body_len = if Command::is_variable(value) {
-        usize::from(reader.u16()?)
+    let (length_len, body_len) = if Command::is_variable(value) {
+        (VAR_LENGTH_LEN, usize::from(reader.u16()?))
     } else {
-        CELL_BODY_LEN
+        (0, CELL_BODY_LEN)
     };
     let body = reader.take(body_len)?;
     let used = input.len() - reader.remaining();
+    assert_eq!(used, circ_id_len + COMMAND_LEN + length_len + body.len());
     Ok(Ok((
         RawCell {
             circ_id,
@@ -184,5 +192,8 @@ pub fn encode_var(
     assert_eq!(usize::from(len), body.len());
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(body);
-    assert_eq!(out.len() - start, circ_id_len + 3 + body.len());
+    assert_eq!(
+        out.len() - start,
+        circ_id_len + COMMAND_LEN + VAR_LENGTH_LEN + body.len()
+    );
 }

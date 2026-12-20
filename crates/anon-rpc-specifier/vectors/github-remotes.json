@@ -1,0 +1,20 @@
+{
+  "description": "The raw URL upload-github derives from origin's fetch URL, or the failure for a remote that is not on GitHub.",
+  "cases": [
+    {
+      "name": "an https remote",
+      "remote": "https://github.com/acme/widgets",
+      "url_prefix": "https://raw.githubusercontent.com/acme/widgets/keccak/"
+    },
+    {
+      "name": "an https remote with .git and a trailing slash",
+      "remote": "https://github.com/acme/widgets.git/",
+      "url_prefix": "https://raw.githubusercontent.com/acme/widgets/keccak/"
+    },
+    {
+      "name": "a remote on another host",
+      "remote": "https://gitlab.com/acme/widgets",
+      "error_kind": "git"
+    }
+  ]
+}

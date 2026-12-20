@@ -2,7 +2,7 @@ use anon_rpc_tor::sim::{CANARIES, arm};
 use anon_rpc_tor_sim::world;
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 24, 30, 31, 33, 34, 52, 53,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 24, 30, 31, 33, 34, 50, 52, 53,
 ];
 
 #[test]
@@ -13,7 +13,10 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
         assert_eq!(first, again, "seed {seed} replayed differently");
     }
     let mut uncaught = Vec::new();
-    for canary in CANARIES {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = SEEDS.iter().find(|&&seed| world::judge(seed).is_err());
         arm(None);
@@ -44,7 +47,10 @@ fn hunt() {
 fn find_seeds() {
     let count: u64 = std::env::var("SIM_COUNT").map_or(512, |v| v.parse().expect("SIM_COUNT"));
     let mut seeds = std::collections::BTreeSet::new();
-    for canary in CANARIES {
+    for canary in CANARIES
+        .iter()
+        .filter(|canary| !canary.name.starts_with("client-"))
+    {
         arm(Some(canary.name));
         let caught = (0..count).find(|&seed| world::judge(seed).is_err());
         arm(None);

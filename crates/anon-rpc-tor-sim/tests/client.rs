@@ -1,0 +1,307 @@
+use anon_rpc_tor::client::Component;
+use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor::sim::{CANARIES, arm};
+use anon_rpc_tor_sim::client::{self, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
+use anon_rpc_tor_sim::compress::Encoding;
+use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
+use anon_rpc_tor_sim::relay::Event;
+use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
+
+const SEEDS: &[u64] = &[
+    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 68, 78, 89, 98, 100,
+];
+
+fn env(name: &str, default: u64) -> u64 {
+    std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
+}
+
+fn client_canaries() -> impl Iterator<Item = &'static str> {
+    CANARIES
+        .iter()
+        .map(|canary| canary.name)
+        .filter(|name| name.starts_with("client-"))
+}
+
+fn fails(seed: u64) -> bool {
+    matches!(verdict(&client::run(seed)), Verdict::Fail(_))
+}
+
+fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
+    let mut missed = Vec::new();
+    let mut mutated = |name: &'static str, change: &dyn Fn(&mut Outcome)| {
+        let mut copy = Outcome {
+            plan: outcome.plan.clone(),
+            digest: outcome.digest,
+            observed: outcome.observed.clone(),
+        };
+        change(&mut copy);
+        if !matches!(verdict(&copy), Verdict::Fail(_)) {
+            missed.push(name);
+        }
+    };
+    mutated("echo", &|copy| {
+        if let Some(bytes) = copy.observed.echoed.values_mut().next() {
+            bytes[0] ^= 1;
+        }
+    });
+    mutated("boot-kind", &|copy| {
+        copy.observed.boot_failure = Some(Kind::Internal);
+    });
+    mutated("isolation", &|copy| {
+        let circuit = (0, 1);
+        for host in ["iso1-x.sim", "iso2-x.sim"] {
+            copy.observed.events.push(Event::Begin {
+                circuit,
+                exit: 0,
+                host: String::from(host),
+                flags: 1,
+            });
+        }
+    });
+    mutated("flags", &|copy| {
+        copy.observed.events.push(Event::Begin {
+            circuit: (9, 9),
+            exit: 0,
+            host: String::from("iso0-x.sim"),
+            flags: 0,
+        });
+    });
+    mutated("bootstrapped-twice", &|copy| {
+        copy.observed.bootstrapped += 1;
+    });
+    let strict = matches!(
+        outcome.plan.fault,
+        client::Fault::None | client::Fault::FullDisk
+    );
+    if strict && outcome.plan.onion.is_some() {
+        mutated("onion-kind", &|copy| {
+            copy.observed.failed.insert(ONION_REQUEST, Kind::Internal);
+        });
+    }
+    if strict && outcome.plan.onion == Some(OnionBehavior::Honest) {
+        mutated("onion-span", &|copy| {
+            copy.observed
+                .spans
+                .retain(|span| span.component != Component::Onion || span.event != "intro");
+        });
+    }
+    missed
+}
+
+#[test]
+fn committed_client_seeds_hold_replay_and_catch_every_canary() {
+    for &seed in SEEDS {
+        let first = client::run(seed);
+        let Verdict::Pass(digest) = verdict(&first) else {
+            panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
+        };
+        let again = client::run(seed);
+        assert_eq!(
+            Verdict::Pass(digest),
+            verdict(&again),
+            "seed {seed} replayed differently"
+        );
+        if !first.plan.opens.is_empty() && expect(first.plan.fault) == Expect::Bootstraps {
+            let missed = comparator_rejects(&first);
+            assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
+        }
+    }
+    let mut uncaught = Vec::new();
+    for name in client_canaries() {
+        arm(Some(name));
+        let caught = SEEDS.iter().find(|&&seed| fails(seed));
+        arm(None);
+        match caught {
+            Some(seed) => println!("canary {name}: caught by seed {seed}"),
+            None => uncaught.push(name),
+        }
+    }
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
+}
+
+fn shrink(seed: u64, mut plan: Plan) -> Plan {
+    let still_fails = |plan: &Plan| {
+        matches!(
+            verdict(&client::run_plan(seed, plan.clone())),
+            Verdict::Fail(_)
+        )
+    };
+    let mut candidates: Vec<Plan> = Vec::new();
+    // Bound: each pass keeps one smaller plan or stops, and plans are finite.
+    loop {
+        candidates.clear();
+        for index in 0..plan.opens.len() {
+            let mut smaller = plan.clone();
+            smaller.opens.remove(index);
+            candidates.push(smaller);
+        }
+        if plan.warm != Warm::Cold {
+            candidates.push(Plan {
+                warm: Warm::Cold,
+                ..plan.clone()
+            });
+        }
+        if plan.refresh {
+            candidates.push(Plan {
+                refresh: false,
+                ..plan.clone()
+            });
+        }
+        if plan.onion.is_some() {
+            candidates.push(Plan {
+                onion: None,
+                ..plan.clone()
+            });
+        }
+        if plan
+            .encodings
+            .iter()
+            .any(|encoding| *encoding != Encoding::Identity)
+        {
+            let encodings = vec![Encoding::Identity; plan.encodings.len()];
+            candidates.push(Plan {
+                encodings,
+                ..plan.clone()
+            });
+        }
+        for (index, open) in plan.opens.iter().enumerate() {
+            if open.payload_len > 1 {
+                let mut smaller = plan.clone();
+                smaller.opens[index].payload_len = open.payload_len / 2;
+                candidates.push(smaller);
+            }
+        }
+        let Some(smaller) = candidates.iter().find(|candidate| still_fails(candidate)) else {
+            return plan;
+        };
+        plan = smaller.clone();
+    }
+}
+
+#[test]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
+fn client_hunt() {
+    let from = env("SIM_FROM", 0);
+    let count = env("SIM_COUNT", 256);
+    let mut failures = Vec::new();
+    let mut inconclusive = 0u32;
+    for seed in from..from + count {
+        let outcome = client::run(seed);
+        match verdict(&outcome) {
+            Verdict::Pass(_) => {}
+            Verdict::Inconclusive(_) => inconclusive += 1,
+            Verdict::Fail(reason) => {
+                let plan = if std::env::var_os("SIM_SHRINK").is_some() {
+                    shrink(seed, outcome.plan)
+                } else {
+                    outcome.plan
+                };
+                failures.push(format!("seed {seed}: {reason}; plan {plan:?}"));
+            }
+        }
+    }
+    println!(
+        "{count} seeds: {} passed, {} failed, {inconclusive} inconclusive",
+        count - u64::try_from(failures.len()).expect("few") - u64::from(inconclusive),
+        failures.len()
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+#[ignore = "re-picks SEEDS: under SIM_COUNT, the first seed that catches each client canary and the first that passes each fault"]
+fn find_client_seeds() {
+    let count = env("SIM_COUNT", 256);
+    let mut seeds = std::collections::BTreeSet::new();
+    for name in client_canaries() {
+        arm(Some(name));
+        let caught = (0..count).find(|&seed| fails(seed));
+        arm(None);
+        let seed = caught.unwrap_or_else(|| panic!("no seed under {count} catches {name}"));
+        assert!(
+            matches!(verdict(&client::run(seed)), Verdict::Pass(_)),
+            "seed {seed} fails unarmed"
+        );
+        seeds.insert(seed);
+    }
+    let mut faults = std::collections::BTreeSet::new();
+    for seed in 0..count {
+        let outcome = client::run(seed);
+        let fault = std::mem::discriminant(&outcome.plan.fault);
+        let new = !faults.iter().any(|known| *known == format!("{fault:?}"));
+        if new && matches!(verdict(&outcome), Verdict::Pass(_)) {
+            faults.insert(format!("{fault:?}"));
+            seeds.insert(seed);
+        }
+    }
+    let mut behaviors = std::collections::BTreeSet::new();
+    for seed in 0..count {
+        let outcome = client::run(seed);
+        let Some(behavior) = outcome.plan.onion else {
+            continue;
+        };
+        let strict = matches!(outcome.plan.fault, client::Fault::None);
+        if strict
+            && behaviors.insert(format!("{behavior:?}"))
+            && matches!(verdict(&outcome), Verdict::Pass(_))
+        {
+            seeds.insert(seed);
+        }
+    }
+    println!(
+        "const SEEDS: &[u64] = &{:?};",
+        seeds.into_iter().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+#[ignore = "a profile: SIM_COUNT fault-free seeds, time split by component"]
+fn client_profile() {
+    let count = env("SIM_COUNT", 64);
+    let mut sim_ms: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
+    let mut cpu_ns: std::collections::BTreeMap<&str, u128> = std::collections::BTreeMap::new();
+    let mut runs = 0u64;
+    for seed in 0..count {
+        let mut plan = client::plan(seed);
+        plan.fault = client::Fault::None;
+        plan.warm = Warm::Cold;
+        let outcome = client::run_plan(seed, plan);
+        if !matches!(verdict(&outcome), Verdict::Pass(_)) {
+            continue;
+        }
+        runs += 1;
+        let first_open = outcome
+            .observed
+            .spans
+            .iter()
+            .find(|span| span.event == "open" && format!("{:?}", span.component) == "Stream");
+        for span in outcome
+            .observed
+            .spans
+            .iter()
+            .filter(|span| span.elapsed_ms > 0)
+            .chain(first_open)
+        {
+            let entry = sim_ms
+                .entry(format!("{:?}/{}", span.component, span.event))
+                .or_default();
+            entry.0 += span.elapsed_ms;
+            entry.1 += 1;
+        }
+        for (kind, ns) in &outcome.observed.cpu_ns {
+            *cpu_ns.entry(kind).or_default() += ns;
+        }
+    }
+    println!("{runs} fault-free runs; simulated time per span (mean ms, count):");
+    for (name, (total, n)) in &sim_ms {
+        println!("  {name:<32} {:>8} ms  x{n}", total / n);
+    }
+    println!("client CPU per run by input (mean us):");
+    for (kind, ns) in &cpu_ns {
+        println!("  {kind:<12} {:>10}", ns / u128::from(runs.max(1)) / 1_000);
+    }
+}

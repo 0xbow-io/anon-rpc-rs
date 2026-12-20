@@ -153,8 +153,8 @@ pub struct CcView {
     pub inflight_cells: Option<u32>,
     pub send_window_cells: u32,
     pub ewma_us: Option<u64>,
-    pub min_us: Option<u64>,
-    pub max_us: Option<u64>,
+    pub us_min: Option<u64>,
+    pub us_max: Option<u64>,
     pub clock_stalled: bool,
 }
 
@@ -224,8 +224,8 @@ impl Cc {
             inflight_cells: self.inner.inflight(),
             send_window_cells: self.inner.send_window(),
             ewma_us: us(rtt.ewma_rtt()),
-            min_us: us(rtt.min_rtt()),
-            max_us: us(rtt.max_rtt()),
+            us_min: us(rtt.min_rtt()),
+            us_max: us(rtt.max_rtt()),
             clock_stalled: rtt.clock_stalled(),
         }
     }

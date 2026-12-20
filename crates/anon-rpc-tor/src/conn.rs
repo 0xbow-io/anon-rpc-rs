@@ -6,7 +6,7 @@ use tls_client::prf::PrfProvider;
 use crate::channel::{ChannelError, Clock, Handshake, Opened, Progress, Target};
 use crate::kind::Kind;
 use crate::mux::{Mux, MuxError, Note};
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 pub const READ_CHUNK_LEN: usize = 4_096;
 pub const CIPHER_INBOX_MAX: usize = 1 << 20;
@@ -67,21 +67,21 @@ impl<P: PrfProvider> Tls for LinkClient<'_, P, LinkVerifier> {
     }
 }
 
-pub fn random_hostname(rng: &mut Drbg) -> Vec<u8> {
-    let suffix_index = usize::try_from(rng.below(HOSTNAME_SUFFIXES.len() as u64)).unwrap_or(0);
+pub fn random_hostname(rng: &mut Drbg) -> Result<Vec<u8>, RetriesExhausted> {
+    let suffix_index = usize::try_from(rng.below(HOSTNAME_SUFFIXES.len() as u64)?).unwrap_or(0);
     let suffix = HOSTNAME_SUFFIXES
         .get(suffix_index)
         .copied()
         .unwrap_or(b".com");
-    let len = HOSTNAME_LEN_MIN + rng.below(HOSTNAME_LEN_MAX - HOSTNAME_LEN_MIN + 1);
+    let len = HOSTNAME_LEN_MIN + rng.below(HOSTNAME_LEN_MAX - HOSTNAME_LEN_MIN + 1)?;
     let center = len - (HOSTNAME_PREFIX.len() + suffix.len()) as u64;
     let mut name = HOSTNAME_PREFIX.to_vec();
     for _ in 0..center {
-        let index = usize::try_from(rng.below(HOSTNAME_CHARSET.len() as u64)).unwrap_or(0);
+        let index = usize::try_from(rng.below(HOSTNAME_CHARSET.len() as u64)?).unwrap_or(0);
         name.push(HOSTNAME_CHARSET.get(index).copied().unwrap_or(b'a'));
     }
     name.extend_from_slice(suffix);
-    name
+    Ok(name)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +125,8 @@ pub struct Conn<T: Tls> {
     plain_in: Vec<u8>,
     plain_out: Vec<u8>,
     mux: Mux,
+    clock: Option<Clock>,
+    held: bool,
 }
 
 impl<T: Tls> Conn<T> {
@@ -136,6 +138,8 @@ impl<T: Tls> Conn<T> {
             plain_in: Vec::new(),
             plain_out: Vec::new(),
             mux: Mux::new(),
+            clock: None,
+            held: false,
         }
     }
 
@@ -174,6 +178,7 @@ impl<T: Tls> Conn<T> {
             return self.fail(ConnError::InboxFull);
         }
         self.inbox.extend_from_slice(bytes);
+        self.clock = Some(now);
         let result = self.pump(now);
         self.settle(result)
     }
@@ -188,6 +193,13 @@ impl<T: Tls> Conn<T> {
         self.check()?;
         if !matches!(self.state, State::Open(_)) {
             return Ok(None);
+        }
+        if self.held
+            && self.mux.buffered() < READ_CHUNK_LEN
+            && let Some(now) = self.clock
+        {
+            let refilled = self.pump(now);
+            self.settle(refilled)?;
         }
         let result = self
             .mux
@@ -263,10 +275,15 @@ impl<T: Tls> Conn<T> {
 
     fn read_plain(&mut self) -> Result<usize, ConnError> {
         let mut chunk = [0u8; READ_CHUNK_LEN];
-        let read = self
-            .tls
-            .read(&mut chunk)
-            .map_err(|TlsFailure| ConnError::Tls)?;
+        let room = match self.state {
+            State::Open(_) => crate::mux::INPUT_MAX.saturating_sub(self.mux.buffered()),
+            _ => READ_CHUNK_LEN,
+        };
+        self.held = room < READ_CHUNK_LEN;
+        let Some(window) = chunk.get_mut(..room.min(READ_CHUNK_LEN)) else {
+            return Ok(0);
+        };
+        let read = self.tls.read(window).map_err(|TlsFailure| ConnError::Tls)?;
         let bytes = chunk.get(..read).unwrap_or_default();
         match self.state {
             State::Open(_) => self.mux.receive(bytes).map_err(ConnError::Mux)?,

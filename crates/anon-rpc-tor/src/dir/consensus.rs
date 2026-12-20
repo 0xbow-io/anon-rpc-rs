@@ -30,7 +30,7 @@ const SHA256_LEN: usize = 32;
 const NICKNAME_LEN_MAX: usize = 19;
 
 pub mod flags {
-    pub const AUTHORITY: u16 = 1 << 0;
+    pub(crate) const AUTHORITY: u16 = 1 << 0;
     pub const BAD_EXIT: u16 = 1 << 1;
     pub const EXIT: u16 = 1 << 2;
     pub const FAST: u16 = 1 << 3;
@@ -39,9 +39,9 @@ pub mod flags {
     pub const MIDDLE_ONLY: u16 = 1 << 6;
     pub const NO_ED_CONSENSUS: u16 = 1 << 7;
     pub const STABLE: u16 = 1 << 8;
-    pub const STALE_DESC: u16 = 1 << 9;
-    pub const RUNNING: u16 = 1 << 10;
-    pub const VALID: u16 = 1 << 11;
+    pub(crate) const STALE_DESC: u16 = 1 << 9;
+    pub(crate) const RUNNING: u16 = 1 << 10;
+    pub(crate) const VALID: u16 = 1 << 11;
     pub const V2DIR: u16 = 1 << 12;
 
     pub(crate) const NAMES: [(&str, u16); 13] = [
@@ -151,6 +151,28 @@ pub struct Consensus<'a> {
     signed: &'a str,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lifetime {
+    pub valid_after_s: i64,
+    pub fresh_until_s: i64,
+    pub valid_until_s: i64,
+}
+
+impl Lifetime {
+    pub fn parse(text: &str) -> Result<Self, ParseError> {
+        if text.len() > CONSENSUS_LEN_MAX {
+            return Err(ParseError::TooLarge);
+        }
+        let mut lexer = Lexer::new(text);
+        let header = parse_header(&mut lexer)?;
+        Ok(Self {
+            valid_after_s: required(header.valid_after_s, "valid-after")?,
+            fresh_until_s: required(header.fresh_until_s, "fresh-until")?,
+            valid_until_s: required(header.valid_until_s, "valid-until")?,
+        })
+    }
+}
+
 const PROTOCOL_ITEMS: [&str; 4] = [
     "recommended-client-protocols",
     "required-client-protocols",
@@ -196,6 +218,17 @@ impl<'a> Consensus<'a> {
         self.check_lifetime(now_s)
     }
 
+    pub(crate) fn verify_signatures(
+        &self,
+        certs: &[VerifiedAuthCert<'_>],
+    ) -> Result<(), VerifyError> {
+        let mut trusted = [[0u8; RSA_ID_LEN]; AUTHORITIES.len()];
+        for (slot, authority) in trusted.iter_mut().zip(AUTHORITIES.iter()) {
+            *slot = authority.v3ident;
+        }
+        self.verify_signatures_by(certs, &trusted)
+    }
+
     pub fn check_lifetime(&self, now_s: u64) -> Result<(), VerifyError> {
         let now_s = i64::try_from(now_s).unwrap_or(i64::MAX);
         let start_s = self
@@ -212,13 +245,20 @@ impl<'a> Consensus<'a> {
         }
     }
 
-    pub fn verify_signatures(&self, certs: &[VerifiedAuthCert<'_>]) -> Result<(), VerifyError> {
+    pub fn verify_signatures_by(
+        &self,
+        certs: &[VerifiedAuthCert<'_>],
+        authorities: &[[u8; RSA_ID_LEN]],
+    ) -> Result<(), VerifyError> {
+        if authorities.is_empty() || authorities.len() > AUTHORITY_ENTRIES_MAX {
+            return Err(VerifyError::UntrustedAuthority);
+        }
         let digests = Digests::new(self);
-        let mut signed = [false; AUTHORITIES.len()];
+        let mut signed = [false; AUTHORITY_ENTRIES_MAX];
         for signature in &self.signatures {
-            let Some(index) = AUTHORITIES
+            let Some(index) = authorities
                 .iter()
-                .position(|authority| authority.v3ident == signature.identity)
+                .position(|v3ident| *v3ident == signature.identity)
             else {
                 continue;
             };
@@ -241,7 +281,7 @@ impl<'a> Consensus<'a> {
             }
         }
         let valid = signed.iter().filter(|signed| **signed).count();
-        let needed = AUTHORITIES.len() / 2 + 1;
+        let needed = authorities.len() / 2 + 1;
         if valid >= needed {
             return Ok(());
         }
@@ -309,8 +349,7 @@ fn is_section_stop(keyword: &str) -> bool {
     matches!(keyword, INTRO | SIGNATURE | DIR_SOURCE | ROUTER | FOOTER)
 }
 
-fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError> {
-    let start = lexer.position();
+fn parse_header<'a>(lexer: &mut Lexer<'a>) -> Result<Header<'a>, ParseError> {
     let intro = lexer.next_item()?.ok_or(ParseError::EmptyDocument)?;
     if intro.keyword != INTRO {
         return Err(ParseError::WrongDocumentType);
@@ -324,6 +363,12 @@ fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError
         }
         header.item(&next_item(lexer)?)?;
     }
+    Ok(header)
+}
+
+fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError> {
+    let start = lexer.position();
+    let header = parse_header(lexer)?;
     let (authorities, superseded_authorities) = authority_section(lexer)?;
     let relays = routers(lexer)?;
     let bandwidth_weights = footer(lexer)?;

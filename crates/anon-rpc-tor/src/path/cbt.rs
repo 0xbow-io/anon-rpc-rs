@@ -4,15 +4,20 @@ use crate::path::fixed::{self, RESULT_FRACTION_BITS};
 use crate::path::params::{CbtParams, NetParams};
 
 pub const TIME_HISTORY_LEN: usize = 1_000;
-pub const BUCKET_WIDTH_MS: u32 = 10;
+pub(crate) const BUCKET_WIDTH_MS: u32 = 10;
 pub const SIGNIFICANT_HOP: u8 = 2;
-pub const FALLBACK_MS: u64 = 60_000;
-pub const FALLBACK_MAX_MS: u64 = 7_200_000;
+pub(crate) const FALLBACK_MS: u64 = 60_000;
+pub(crate) const FALLBACK_MS_MAX: u64 = 7_200_000;
 const SUCCESS_HISTORY_MAX: usize = 1_000;
 const ACTION_LEN_MAX: u8 = 64;
 const ONE_WAY_LEN_MAX: u8 = 128;
 const PERCENT: u64 = 100;
 const XM_MODES_MAX: usize = 20;
+
+const _: () = assert!(FALLBACK_MS <= FALLBACK_MS_MAX);
+const _: () = assert!(TIME_HISTORY_LEN <= u16::MAX as usize);
+const _: () = assert!(SIGNIFICANT_HOP < ACTION_LEN_MAX);
+const _: () = assert!(ACTION_LEN_MAX <= ONE_WAY_LEN_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -115,8 +120,8 @@ impl Cbt {
         self.success_len = usize::try_from(params.success_count)
             .unwrap_or(SUCCESS_HISTORY_MAX)
             .min(SUCCESS_HISTORY_MAX);
+        // Bound: runs at most SUCCESS_HISTORY_MAX times; each pass removes one entry.
         while self.successes.len() > self.success_len {
-            // Bound: runs at most SUCCESS_HISTORY_MAX times; each pass removes one entry.
             self.successes.pop_front();
         }
     }
@@ -158,14 +163,14 @@ impl Cbt {
         }
     }
 
-    pub fn note_circ_timeout(&mut self, hop: u8, delay_ms: u64, ms_since_incoming: Option<u64>) {
-        let recent_activity = ms_since_incoming.is_none_or(|since_ms| since_ms < delay_ms);
+    pub fn note_circ_timeout(&mut self, hop: u8, delay_ms: u64, since_incoming_ms: Option<u64>) {
+        let recent_activity = since_incoming_ms.is_none_or(|since_ms| since_ms < delay_ms);
         if hop == 0 || !recent_activity {
             return;
         }
         self.add_success(false);
         let recent_timeouts = self.successes.iter().filter(|ok| !**ok).count();
-        if recent_timeouts <= usize::try_from(self.params.max_timeouts).unwrap_or(usize::MAX) {
+        if recent_timeouts <= usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX) {
             return;
         }
         let base = self.base_q32();
@@ -174,7 +179,7 @@ impl Cbt {
         self.successes.clear();
         self.cached = None;
         if base.0 >= self.fallback_q32.0 {
-            let cap = q32(FALLBACK_MAX_MS);
+            let cap = q32(FALLBACK_MS_MAX);
             self.fallback_q32.0 = self.fallback_q32.0.saturating_mul(2).min(cap);
             self.fallback_q32.1 = self.fallback_q32.1.saturating_mul(2).min(cap);
         }
@@ -185,7 +190,7 @@ impl Cbt {
     }
 
     fn min_observations(&self) -> usize {
-        usize::try_from(self.params.min_circs).unwrap_or(usize::MAX)
+        usize::try_from(self.params.circs_min).unwrap_or(usize::MAX)
     }
 
     pub fn timeouts(&mut self, action: Action) -> Timeouts {
@@ -224,7 +229,7 @@ impl Cbt {
         };
         let close = quantile(xm, inv_alpha_log2, self.quantile_ln_ratios.0);
         let abandon = quantile(xm, inv_alpha_log2, self.quantile_ln_ratios.1).max(close);
-        let floor = q32(u64::from(self.params.min_timeout_ms));
+        let floor = q32(u64::from(self.params.timeout_ms_min));
         let base = (close.max(floor), abandon.max(floor));
         self.cached = Some(base);
         base
@@ -238,7 +243,10 @@ impl Cbt {
         let mut filled = 0usize;
         for (&center, &count) in &self.histogram {
             let ranked = top.get(..filled).unwrap_or(&[]);
-            let position = ranked.iter().position(|(n, _)| *n < count).unwrap_or(filled);
+            let position = ranked
+                .iter()
+                .position(|(n, _)| *n < count)
+                .unwrap_or(filled);
             if position >= modes {
                 continue;
             }
@@ -268,9 +276,11 @@ impl Cbt {
 }
 
 fn floored_pairs(times_ms: &[u32], floor_ms: u32) -> impl Iterator<Item = u64> + '_ {
-    times_ms
-        .chunks(2)
-        .map(move |pair| pair.iter().map(|t| u64::from((*t).max(floor_ms))).product::<u64>())
+    times_ms.chunks(2).map(move |pair| {
+        pair.iter()
+            .map(|t| u64::from((*t).max(floor_ms)))
+            .product::<u64>()
+    })
 }
 
 fn quantile_ln_ratio(pct: u32) -> u128 {

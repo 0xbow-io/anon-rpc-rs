@@ -6,17 +6,28 @@
         clippy::expect_used,
         clippy::get_unwrap,
         clippy::indexing_slicing,
+        clippy::missing_safety_doc,
+        clippy::multiple_unsafe_ops_per_block,
         clippy::panic,
         clippy::todo,
         clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks,
         clippy::unreachable,
         clippy::unwrap_used
     )
 )]
 
 extern crate alloc;
+#[cfg(all(
+    feature = "std",
+    target_arch = "aarch64",
+    not(target_feature = "crc"),
+    not(inflate_portable)
+))]
+extern crate std;
 
 mod adler32;
+mod arch;
 mod crc32;
 mod huffman;
 mod inflate;
@@ -26,6 +37,25 @@ use alloc::vec::Vec;
 use core::fmt;
 
 pub use inflate::Inflate;
+
+#[cfg(feature = "checksums")]
+pub mod checksums {
+    pub fn adler32(check: u32, bytes: &[u8]) -> u32 {
+        crate::adler32::adler32(check, bytes)
+    }
+
+    pub fn adler32_portable(check: u32, bytes: &[u8]) -> u32 {
+        crate::adler32::portable(check, bytes)
+    }
+
+    pub fn crc32(check: u32, bytes: &[u8]) -> u32 {
+        crate::crc32::crc32(check, bytes)
+    }
+
+    pub fn crc32_portable(check: u32, bytes: &[u8]) -> u32 {
+        !crate::crc32::portable(!check, bytes)
+    }
+}
 
 const GROW_MIN_BYTES: usize = 4 << 10;
 

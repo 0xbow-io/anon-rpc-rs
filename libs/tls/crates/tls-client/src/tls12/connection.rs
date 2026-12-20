@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use super::handshake::{self as hs12, Connected12, Flight, Offer12, State12};
-use super::messages::handshake_type as ht12;
+use super::messages::{HANDSHAKE_HEADER_LEN, handshake_type as ht12};
 use super::record::Protection12;
 use crate::client::Status;
 use crate::connection::{MAX_EMPTY_RECORDS, MAX_POST_HANDSHAKE_PER_RECORD};
@@ -57,7 +57,7 @@ fn header_wanted(rx: &[u8]) -> usize {
     }
 }
 
-fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
+pub(crate) fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
     let [_, a, b, c, ..] = *hs else {
         return Ok(None);
     };
@@ -68,10 +68,10 @@ fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
             Bound::HandshakeMessage,
         ));
     }
-    Ok(if hs.len() < 4 + body {
+    Ok(if hs.len() < HANDSHAKE_HEADER_LEN + body {
         None
     } else {
-        Some(4 + body)
+        Some(HANDSHAKE_HEADER_LEN + body)
     })
 }
 
@@ -362,7 +362,10 @@ impl<P: PrfProvider> Connection12<P> {
         start: usize,
         len: usize,
     ) -> Result<(), Error> {
-        if self.hs.len() + len > MAX_HANDSHAKE_MESSAGE + 4 + MAX_PLAINTEXT {
+        if matches!(self.phase, Phase12::Live(State12::WaitChangeCipherSpec(_))) {
+            return Err(unexpected_record());
+        }
+        if self.hs.len() + len > MAX_HANDSHAKE_MESSAGE + HANDSHAKE_HEADER_LEN + MAX_PLAINTEXT {
             return Err(Error::Bound(
                 AlertDescription::UnexpectedMessage,
                 Bound::HandshakeMessage,

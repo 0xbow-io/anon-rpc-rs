@@ -62,6 +62,21 @@ impl<'a> AuthCert<'a> {
         {
             return Err(VerifyError::UntrustedAuthority);
         }
+        self.verify_trusted(now_s)
+    }
+
+    pub fn verify_by(
+        self,
+        now_s: u64,
+        authorities: &[[u8; RSA_ID_LEN]],
+    ) -> Result<VerifiedAuthCert<'a>, VerifyError> {
+        if !authorities.contains(&self.fingerprint) {
+            return Err(VerifyError::UntrustedAuthority);
+        }
+        self.verify_trusted(now_s)
+    }
+
+    fn verify_trusted(self, now_s: u64) -> Result<VerifiedAuthCert<'a>, VerifyError> {
         if self.identity_key.identity() != self.fingerprint {
             return Err(VerifyError::IdentityMismatch);
         }

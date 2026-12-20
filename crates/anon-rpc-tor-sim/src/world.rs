@@ -2,6 +2,7 @@ use anon_rpc_tor::cert::CertError;
 use anon_rpc_tor::channel::{ChannelError, Clock, Target};
 use anon_rpc_tor::circuit::{CircuitError, HopKey};
 use anon_rpc_tor::conn::{Conn, ConnError};
+use anon_rpc_tor::crypt::SendmeTag;
 use anon_rpc_tor::handshake::HandshakeError;
 use anon_rpc_tor::kind::Kind as TorKind;
 use anon_rpc_tor::link::NetAddress;
@@ -11,6 +12,7 @@ use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 use anon_rpc_tor::stream::{Kind as StreamKind, StreamError};
 use sha2_hmac::Sha256;
 
+use crate::Draw;
 use crate::identity::Identity;
 use crate::keys;
 use crate::relay::{Behavior, Link, Network, Relay};
@@ -21,6 +23,11 @@ const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 pub(crate) const STEPS_MAX: u32 = 4_096;
 pub(crate) const STEP_MS: u64 = 7;
 const ECHO_CELLS_MAX: u64 = 12;
+const BULK_ONE_IN: u64 = 8;
+const BULK_CELLS: usize = 240;
+const CELL_DATA_LEN_MAX: usize = 498;
+const CIRCUIT_SENDME_EVERY: u32 = 100;
+const STREAM_SENDME_EVERY: u32 = 50;
 const NO_EXTENSIONS: [u8; 1] = [0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,21 +84,21 @@ pub(crate) fn seeded(seed: u64, label: &[u8]) -> Drbg {
 
 pub fn plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"plan");
-    let hops = 1 + usize::try_from(rng.below(3)).expect("small");
+    let hops = 1 + usize::try_from(rng.draw(3)).expect("small");
     let kinds: Vec<Kind> = (0..hops)
-        .map(|hop| match rng.below(if hop == 0 { 3 } else { 2 }) {
+        .map(|hop| match rng.draw(if hop == 0 { 3 } else { 2 }) {
             0 => Kind::Ntor3,
             1 => Kind::Ntor,
             _ => Kind::Fast,
         })
         .collect();
     let ntor3_hops: Vec<usize> = (0..hops).filter(|&hop| kinds[hop] == Kind::Ntor3).collect();
-    let fault = match rng.below(11) {
+    let fault = match rng.draw(11) {
         0 | 1 => Fault::LieOnCreate {
-            hop: usize::try_from(rng.below(hops as u64)).expect("small"),
+            hop: usize::try_from(rng.draw(hops as u64)).expect("small"),
         },
         2 => Fault::CorruptBackward {
-            hop: usize::try_from(rng.below(hops as u64)).expect("small"),
+            hop: usize::try_from(rng.draw(hops as u64)).expect("small"),
         },
         3 => Fault::MitmTls,
         4 => Fault::ExpiredCerts,
@@ -99,14 +106,17 @@ pub fn plan(seed: u64) -> Plan {
         6 => Fault::DataBeforeConnected,
         7 => Fault::StrayStream,
         8 if !ntor3_hops.is_empty() => Fault::BadExtensions {
-            hop: ntor3_hops[usize::try_from(rng.below(ntor3_hops.len() as u64)).expect("small")],
+            hop: ntor3_hops[usize::try_from(rng.draw(ntor3_hops.len() as u64)).expect("small")],
         },
         _ => Fault::None,
     };
-    let streams = 1 + usize::try_from(rng.below(3)).expect("small");
-    let echo_lens = (0..=rng.below(ECHO_CELLS_MAX))
-        .map(|_| 1 + usize::try_from(rng.below(498)).expect("small"))
+    let streams = 1 + usize::try_from(rng.draw(3)).expect("small");
+    let mut echo_lens: Vec<usize> = (0..=rng.draw(ECHO_CELLS_MAX))
+        .map(|_| 1 + usize::try_from(rng.draw(498)).expect("small"))
         .collect();
+    if rng.draw(BULK_ONE_IN) == 0 {
+        echo_lens = vec![CELL_DATA_LEN_MAX; BULK_CELLS];
+    }
     Plan {
         kinds,
         streams,
@@ -136,6 +146,21 @@ struct Driver {
     transcript: Sha256,
     step: u32,
     observer: Box<dyn Observer>,
+    relay_ns: u128,
+    circuit_cells: u32,
+    stream_cells: std::collections::BTreeMap<u16, u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timing {
+    pub total_ns: u128,
+    pub relay_ns: u128,
+}
+
+impl Timing {
+    pub fn client_ns(self) -> u128 {
+        self.total_ns.saturating_sub(self.relay_ns)
+    }
 }
 
 impl Driver {
@@ -164,14 +189,16 @@ impl Driver {
         self.transcript.update(&out);
         let before = self.link.to_client.len();
         self.link.from_client.extend_from_slice(&out);
+        let served = std::time::Instant::now();
         self.net.serve(&mut self.link);
+        self.relay_ns += served.elapsed().as_nanos();
         self.observer
             .served(&out, self.link.to_client.get(before..).unwrap_or_default());
         let available = self.link.to_client.len();
         let take = if available == 0 {
             0
         } else {
-            1 + usize::try_from(self.rng.below(available as u64)).expect("fits")
+            1 + usize::try_from(self.rng.draw(available as u64)).expect("fits")
         };
         let chunk: Vec<u8> = self.link.to_client.drain(..take).collect();
         self.transcript.update(&[1]);
@@ -225,7 +252,18 @@ pub fn run(seed: u64) -> Outcome {
 }
 
 pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
-    let plan = plan(seed);
+    run_plan_observed(seed, plan(seed), observer).0
+}
+
+pub fn run_timed(seed: u64, plan: Plan) -> (Outcome, Timing) {
+    run_plan_observed(seed, plan, Box::new(Unobserved))
+}
+
+pub(crate) fn run_plan_observed(
+    seed: u64,
+    plan: Plan,
+    observer: Box<dyn Observer>,
+) -> (Outcome, Timing) {
     let net = world(seed, &plan);
     let mut driver = Driver {
         net,
@@ -236,13 +274,22 @@ pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
         transcript: Sha256::new(),
         step: 0,
         observer,
+        relay_ns: 0,
+        circuit_cells: 0,
+        stream_cells: std::collections::BTreeMap::new(),
     };
+    let started = std::time::Instant::now();
     let result = drive(&mut driver, &plan);
-    Outcome {
+    let timing = Timing {
+        total_ns: started.elapsed().as_nanos(),
+        relay_ns: driver.relay_ns,
+    };
+    let outcome = Outcome {
         plan,
         digest: driver.transcript.finalize(),
         result,
-    }
+    };
+    (outcome, timing)
 }
 
 fn drive(driver: &mut Driver, plan: &Plan) -> Result<Vec<u8>, Failure> {
@@ -399,12 +446,40 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
 
 fn deliver(driver: &mut Driver) -> Result<(), Failure> {
     match pump(driver)? {
-        Note::Connected { .. } | Note::Data { .. } | Note::Ended { .. } => Ok(()),
+        Note::Data {
+            circ_id,
+            stream_id,
+            hop,
+            tag,
+            ..
+        } => acknowledge(driver, circ_id, stream_id, hop, &tag),
+        Note::Connected { .. } | Note::Ended { .. } => Ok(()),
+        Note::Relay { command, .. } if command == RelayCommand::Sendme as u8 => Ok(()),
         Note::Extended { .. } => Err(Failure::Violated("an extension after the build")),
         Note::Resolved { .. } | Note::Relay { .. } | Note::Closed { .. } => {
             Err(Failure::Violated("a relay message the exit never sends"))
         }
     }
+}
+
+fn acknowledge(
+    driver: &mut Driver,
+    circ_id: u32,
+    stream_id: u16,
+    hop: usize,
+    tag: &SendmeTag,
+) -> Result<(), Failure> {
+    driver.circuit_cells += 1;
+    if driver.circuit_cells.is_multiple_of(CIRCUIT_SENDME_EVERY) {
+        let body = anon_rpc_tor::relay::sendme_v1(tag);
+        send(driver, circ_id, hop, RelayCommand::Sendme, 0, &body)?;
+    }
+    let cells = driver.stream_cells.entry(stream_id).or_default();
+    *cells += 1;
+    if (*cells).is_multiple_of(STREAM_SENDME_EVERY) {
+        send(driver, circ_id, hop, RelayCommand::Sendme, stream_id, &[])?;
+    }
+    Ok(())
 }
 
 fn echo(driver: &mut Driver, circ_id: u32, plan: &Plan) -> Result<Vec<u8>, Failure> {

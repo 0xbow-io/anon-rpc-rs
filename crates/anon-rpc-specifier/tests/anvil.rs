@@ -1,6 +1,3 @@
-//! Transactions on a local anvil chain, with local resolvers and verifiers.
-//! Each test skips without `anvil` on `PATH`, and fails in CI.
-
 mod support;
 
 use std::sync::{
@@ -22,7 +19,6 @@ fn args<'a>(command: &[&'a str], anvil: &'a Anvil) -> Vec<&'a str> {
     args
 }
 
-/// Publish `bundle` served by a local resolver, as account 0.
 fn publish(
     sandbox: &Sandbox,
     anvil: &Anvil,
@@ -141,7 +137,6 @@ fn publishes_and_manages_a_specifier() {
     assert_eq!(run.assert_code(0)["owner"], ZERO);
     assert_eq!(read(&sandbox, &anvil, &address)["owner"], ZERO);
 
-    // The former owner can change nothing now: estimation fails.
     let run = sandbox.run(
         &args(
             &[
@@ -205,7 +200,6 @@ fn a_dry_run_sends_nothing() {
     assert_eq!(anvil.nonce(ADDRESS_0), "0x0");
     assert_eq!(server.received().len(), 1);
 
-    // Without a key, --from names the sender.
     let path = sandbox.file("keyless.js", b"bundle");
     let resolver_url = format!("{}/bundle.js", server.url);
     let command = [
@@ -225,7 +219,6 @@ fn a_dry_run_sends_nothing() {
     assert_eq!(plan["transaction"]["from"], ADDRESS_1);
     assert_eq!(anvil.nonce(ADDRESS_1), "0x0");
 
-    // A sender that cannot pay fails the dry run.
     let empty = "0x000000000000000000000000000000000000dEaD";
     let command = [
         "deploy",
@@ -282,7 +275,6 @@ fn a_resolver_serving_other_bytes_exits_3() {
 fn a_read_back_mismatch_exits_4() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
-    // A proxy in front of anvil whose workerHash() answers are wrong.
     let upstream = anvil.url.clone();
     let proxy = serve(move |request| {
         let body = request.json();
@@ -295,7 +287,7 @@ fn a_read_back_mismatch_exits_4() {
             return (200, Vec::new(), reply);
         }
         ok_json(
-            json!({ "jsonrpc": "2.0", "id": body["id"], "result": format!("0x{}", "ff".repeat(32)) }),
+            &json!({ "jsonrpc": "2.0", "id": body["id"], "result": format!("0x{}", "ff".repeat(32)) }),
         )
     });
     let server = resolver(b"bundle".to_vec());
@@ -338,7 +330,7 @@ fn a_failed_verification_exits_5_with_the_deployment() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
     let verifier = serve(|_| {
-        ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Invalid API Key" }))
+        ok_json(&json!({ "status": "0", "message": "NOTOK", "result": "Invalid API Key" }))
     });
     let (run, _server) = publish(
         &sandbox,
@@ -369,7 +361,6 @@ fn a_failed_verification_exits_5_with_the_deployment() {
     );
 }
 
-/// Deploy a specifier and return its address and deploy transaction.
 fn deployed(sandbox: &Sandbox, anvil: &Anvil) -> (String, String) {
     let (run, _server) = publish(sandbox, anvil, b"bundle", &[]);
     let deployment = run.assert_code(0)["deployment"].clone();
@@ -395,9 +386,9 @@ fn verifies_through_sourcify_and_waits_for_the_verdict() {
                 .into_bytes(),
         ),
         _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
-            ok_json(json!({ "isJobCompleted": false }))
+            ok_json(&json!({ "isJobCompleted": false }))
         }
-        _ => ok_json(json!({ "isJobCompleted": true, "contract": { "match": "exact_match" } })),
+        _ => ok_json(&json!({ "isJobCompleted": true, "contract": { "match": "exact_match" } })),
     });
     let run = sandbox.run(
         &args(
@@ -446,12 +437,12 @@ fn verifies_through_etherscan_and_waits_for_the_verdict() {
     let counted = polls.clone();
     let verifier = serve(move |request| match request.form("action").as_deref() {
         Some("verifysourcecode") => {
-            ok_json(json!({ "status": "1", "message": "OK", "result": "guid-1" }))
+            ok_json(&json!({ "status": "1", "message": "OK", "result": "guid-1" }))
         }
         _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
-            ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Pending in queue" }))
+            ok_json(&json!({ "status": "0", "message": "NOTOK", "result": "Pending in queue" }))
         }
-        _ => ok_json(json!({ "status": "1", "message": "OK", "result": "Pass - Verified" })),
+        _ => ok_json(&json!({ "status": "1", "message": "OK", "result": "Pass - Verified" })),
     });
     let url = format!("{}/v2/api", verifier.url);
     let run = sandbox.run(
@@ -497,7 +488,6 @@ fn verifies_through_etherscan_and_waits_for_the_verdict() {
     );
     let source: Value = serde_json::from_str(&submit.form("sourceCode").unwrap()).unwrap();
     assert_eq!(source["language"], "Solidity");
-    // The constructor arguments: bytes32 hash, then the string[] offset.
     let arguments = submit.form("constructorArguements").unwrap();
     let hash = read(&sandbox, &anvil, &address)["hash"].as_str().unwrap()[2..].to_owned();
     assert!(arguments.starts_with(&hash), "{arguments}");

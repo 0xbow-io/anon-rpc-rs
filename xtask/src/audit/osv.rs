@@ -1,5 +1,3 @@
-//! Every lockfile against the OSV database, with osv-scanner.
-
 use std::{collections::BTreeSet, path::Path, process::Command};
 
 use semver::Version;
@@ -7,7 +5,6 @@ use serde_json::Value;
 
 use super::version;
 
-/// The lockfiles the audit reads, relative to the repository root.
 pub const LOCKFILES: &[&str] = &[
     "Cargo.lock",
     "impl/bun.lock",
@@ -20,23 +17,19 @@ pub const LOCKFILES: &[&str] = &[
     "packages/kotlin/anon-rpc/gradle.lockfile",
 ];
 
-/// One advisory against one locked package.
 pub struct Hit {
     pub lockfile: String,
     pub package: String,
     pub version: String,
-    /// The advisory's id, then its aliases.
-    pub ids: Vec<String>,
+    pub id: String,
+    pub aliases: Vec<String>,
     pub title: String,
     pub severity: Option<String>,
-    /// The kind of an informational advisory, such as `unmaintained`.
     pub informational: Option<String>,
-    /// The advisory's `affected` entries for this package.
     affected: Vec<Value>,
 }
 
 impl Hit {
-    /// Whether the advisory affects `version` of the package.
     pub fn affects(&self, version: &Version) -> bool {
         self.affected.iter().any(|affected| {
             let listed = affected["versions"]
@@ -54,10 +47,6 @@ impl Hit {
         })
     }
 
-    /// The versions the advisory names as fixed, without those at or below
-    /// the locked one or still in another affected range. Maven orders
-    /// versions its own way, so for gradle.lockfile, and for any version
-    /// that doesn't read as semver, the list is the advisory's as written.
     pub fn fixed_in(&self) -> Option<String> {
         let current =
             version(&self.version).filter(|_| !self.lockfile.ends_with("gradle.lockfile"));
@@ -65,9 +54,20 @@ impl Hit {
             .affected
             .iter()
             .flat_map(|affected| affected["ranges"].as_array().cloned().unwrap_or_default())
-            .filter(|range| range["type"] != "GIT")
-            .flat_map(|range| range["events"].as_array().cloned().unwrap_or_default())
-            .filter_map(|event| event["fixed"].as_str().map(str::to_owned))
+            .filter(|range| range.get("type").and_then(Value::as_str) != Some("GIT"))
+            .flat_map(|range| {
+                range
+                    .get("events")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter_map(|event| {
+                event
+                    .get("fixed")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .filter(|fixed| match (version(fixed), &current) {
                 (Some(fixed), Some(current)) => fixed > *current && !self.affects(&fixed),
                 _ => true,
@@ -77,9 +77,6 @@ impl Hit {
     }
 }
 
-/// Whether `version` falls in an OSV range: after an `introduced` event and
-/// before the next `fixed`, or up to a `last_affected`, and below a `limit`
-/// when the range has any.
 fn in_range(range: &Value, version: &Version) -> bool {
     if range["type"] == "GIT" {
         return false;
@@ -121,8 +118,6 @@ fn in_range(range: &Value, version: &Version) -> bool {
 }
 
 pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
-    // An empty config, so that no osv-scanner.toml in the tree hides an
-    // advisory: dependency-audit.toml is the only place that accepts one.
     let mut args = vec![
         "scan",
         "source",
@@ -140,8 +135,6 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
         .output()
         .map_err(|e| format!("run osv-scanner: {e}"))?;
     let stderr = String::from_utf8_lossy(&run.stderr);
-    // 0 means no advisories and 1 means some; anything else, even with JSON
-    // on standard output, means the scan failed.
     if !matches!(run.status.code(), Some(0 | 1)) {
         return Err(format!("osv-scanner failed ({}):\n{stderr}", run.status));
     }
@@ -150,99 +143,117 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
     hits(&report)
 }
 
-/// The hits in osv-scanner's JSON report. A package whose advisories no
-/// group accounts for fails the scan rather than dropping them.
 fn hits(report: &Value) -> Result<Vec<Hit>, String> {
     let mut hits = Vec::new();
     for result in report["results"].as_array().into_iter().flatten() {
-        let path = result["source"]["path"].as_str().unwrap_or_default();
+        let path = result
+            .pointer("/source/path")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let lockfile = LOCKFILES
             .iter()
             .find(|lockfile| path.ends_with(*lockfile))
             .map_or(path, |lockfile| lockfile);
         for package in result["packages"].as_array().into_iter().flatten() {
-            let name = text(&package["package"], "name")?;
-            let vulnerabilities = package["vulnerabilities"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let groups = package["groups"].as_array().cloned().unwrap_or_default();
-            for vulnerability in &vulnerabilities {
-                let id = vulnerability["id"].as_str().unwrap_or_default();
-                let grouped = groups.iter().any(|group| {
-                    group["ids"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|g| g == id)
-                });
-                if !grouped {
-                    return Err(format!(
-                        "osv-scanner's output lists {id} for {name} in no group"
-                    ));
-                }
-            }
-            for group in &groups {
-                let strings = |key: &str| -> Vec<String> {
-                    group[key]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                };
-                let mut ids = strings("ids");
-                let Some(vulnerability) = vulnerabilities
-                    .iter()
-                    .find(|v| ids.iter().any(|id| v["id"] == id.as_str()))
-                else {
-                    return Err(format!(
-                        "osv-scanner's output groups {ids:?} for {name}, which match none of its advisories"
-                    ));
-                };
-                let id = text(vulnerability, "id")?;
-                ids.retain(|other| *other != id);
-                ids.insert(0, id.clone());
-                for alias in strings("aliases") {
-                    if !ids.contains(&alias) {
-                        ids.push(alias);
-                    }
-                }
-                let affected: Vec<Value> = vulnerability["affected"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|affected| affected["package"]["name"] == name.as_str())
-                    .cloned()
-                    .collect();
-                hits.push(Hit {
-                    lockfile: (*lockfile).to_owned(),
-                    package: name.clone(),
-                    version: text(&package["package"], "version")?,
-                    title: vulnerability["summary"].as_str().unwrap_or(&id).to_owned(),
-                    severity: vulnerability["database_specific"]["severity"]
-                        .as_str()
-                        .map(str::to_lowercase)
-                        .or_else(|| {
-                            let score = group["max_severity"].as_str()?.parse().ok()?;
-                            level(score).map(str::to_owned)
-                        }),
-                    informational: affected.iter().find_map(|affected| {
-                        affected["database_specific"]["informational"]
-                            .as_str()
-                            .map(str::to_owned)
-                    }),
-                    affected,
-                    ids,
-                });
-            }
+            package_hits(lockfile, package, &mut hits)?;
         }
     }
     Ok(hits)
 }
 
-/// A CVSS base score as one of GitHub's severity levels, so that RustSec
-/// advisories, which carry only a score, rank with GitHub's.
+fn package_hits(lockfile: &str, package: &Value, hits: &mut Vec<Hit>) -> Result<(), String> {
+    let name = text(&package["package"], "name")?;
+    let vulnerabilities = package["vulnerabilities"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let groups = package["groups"].as_array().cloned().unwrap_or_default();
+    for vulnerability in &vulnerabilities {
+        let id = vulnerability["id"].as_str().unwrap_or_default();
+        let grouped = groups.iter().any(|group| {
+            group["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|g| g == id)
+        });
+        if !grouped {
+            return Err(format!(
+                "osv-scanner's output lists {id} for {name} in no group"
+            ));
+        }
+    }
+    for group in &groups {
+        let (vulnerability, id, aliases) = advisory(&name, group, &vulnerabilities)?;
+        let affected: Vec<Value> = vulnerability["affected"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|affected| {
+                affected.pointer("/package/name").and_then(Value::as_str) == Some(name.as_str())
+            })
+            .cloned()
+            .collect();
+        hits.push(Hit {
+            lockfile: lockfile.to_owned(),
+            package: name.clone(),
+            version: text(&package["package"], "version")?,
+            title: vulnerability["summary"].as_str().unwrap_or(&id).to_owned(),
+            severity: vulnerability
+                .pointer("/database_specific/severity")
+                .and_then(Value::as_str)
+                .map(str::to_lowercase)
+                .or_else(|| {
+                    let score = group["max_severity"].as_str()?.parse().ok()?;
+                    level(score).map(str::to_owned)
+                }),
+            informational: affected.iter().find_map(|affected| {
+                affected
+                    .pointer("/database_specific/informational")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }),
+            affected,
+            id,
+            aliases,
+        });
+    }
+    Ok(())
+}
+
+fn advisory<'a>(
+    name: &str,
+    group: &Value,
+    vulnerabilities: &'a [Value],
+) -> Result<(&'a Value, String, Vec<String>), String> {
+    let strings = |key: &str| -> Vec<String> {
+        group[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    };
+    let grouped = strings("ids");
+    let Some(vulnerability) = vulnerabilities.iter().find(|v| {
+        v.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| grouped.iter().any(|g| g == id))
+    }) else {
+        return Err(format!(
+            "osv-scanner's output groups {grouped:?} for {name}, which match none of its advisories"
+        ));
+    };
+    let id = text(vulnerability, "id")?;
+    let mut aliases: Vec<String> = grouped.into_iter().filter(|other| *other != id).collect();
+    for alias in strings("aliases") {
+        if alias != id && !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+    }
+    Ok((vulnerability, id, aliases))
+}
+
 fn level(score: f64) -> Option<&'static str> {
     match score {
         s if s >= 9.0 => Some("critical"),
@@ -262,73 +273,47 @@ fn text(value: &Value, key: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::{Version, hits, in_range, level};
+    use crate::audit::vectors::{cases, text, texts};
 
     #[test]
-    fn ranks_cvss_scores() {
-        let levels: Vec<_> = [9.8, 9.0, 7.5, 4.0, 3.9, 0.0].map(level).into();
-        assert_eq!(
-            levels,
-            [
-                Some("critical"),
-                Some("critical"),
-                Some("high"),
-                Some("moderate"),
-                Some("low"),
-                None
-            ]
-        );
+    fn levels() {
+        for case in cases("level") {
+            let score = case["score"].as_f64().unwrap();
+            assert_eq!(level(score), case["level"].as_str(), "{score}");
+        }
     }
 
     #[test]
-    fn reads_osv_ranges() {
-        let range = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"fixed": "1.2.0"},
-            {"introduced": "2.0.0"}, {"last_affected": "2.0.3"},
-        ]});
-        let affected = |v: &str| in_range(&range, &Version::parse(v).unwrap());
-        assert!(affected("1.1.9"));
-        assert!(!affected("1.2.0"));
-        assert!(!affected("1.9.0"));
-        assert!(affected("2.0.3"));
-        assert!(!affected("2.0.4"));
-
-        let limited =
-            json!({"type": "SEMVER", "events": [{"introduced": "1.0.0"}, {"limit": "1.5.0"}]});
-        assert!(in_range(&limited, &Version::parse("1.4.9").unwrap()));
-        assert!(!in_range(&limited, &Version::parse("1.5.0").unwrap()));
-        let limits = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"limit": "1.0.0"}, {"limit": "2.0.0"},
-        ]});
-        assert!(in_range(&limits, &Version::parse("1.5.0").unwrap()));
-        assert!(!in_range(&limits, &Version::parse("2.0.0").unwrap()));
-        let unbounded = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"limit": "1.0.0"}, {"limit": "*"},
-        ]});
-        assert!(in_range(&unbounded, &Version::parse("2.0.0").unwrap()));
+    fn ranges() {
+        for case in cases("in_range") {
+            let version = Version::parse(case["version"].as_str().unwrap()).unwrap();
+            let affected = case["affected"].as_bool().unwrap();
+            assert_eq!(in_range(&case["range"], &version), affected, "{case}");
+        }
     }
 
     #[test]
-    fn fails_on_advisories_no_group_accounts_for() {
-        let report = |groups: serde_json::Value| {
-            json!({"results": [{"source": {"path": "/repo/Cargo.lock"}, "packages": [{
-                "package": {"name": "a", "version": "1.0.0"},
-                "vulnerabilities": [
-                    {"id": "RUSTSEC-2026-0001", "summary": "s"},
-                    {"id": "GHSA-xxxx-xxxx-xxxx", "summary": "s"},
-                ],
-                "groups": groups,
-            }]}]})
-        };
-        let found = hits(&report(
-            json!([{"ids": ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]}]),
-        ))
-        .unwrap();
-        assert_eq!(found[0].ids, ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]);
-        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0001"]}]))).is_err());
-        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0002"]}]))).is_err());
-        assert!(hits(&report(json!([]))).is_err());
+    fn reports() {
+        for case in cases("hits") {
+            let name = case["name"].as_str().unwrap();
+            let found = hits(&case["report"]);
+            if case["error"] == true {
+                assert!(found.is_err(), "{name}");
+                continue;
+            }
+            let found: Vec<(String, Vec<String>)> = found
+                .unwrap()
+                .into_iter()
+                .map(|hit| (hit.id, hit.aliases))
+                .collect();
+            let expected: Vec<(String, Vec<String>)> = case["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| (text(&hit["id"]), texts(&hit["aliases"])))
+                .collect();
+            assert_eq!(found, expected, "{name}");
+        }
     }
 }

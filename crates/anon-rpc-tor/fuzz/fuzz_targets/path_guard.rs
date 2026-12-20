@@ -18,7 +18,7 @@ use bytes::Bytes;
 use futures::FutureExt as _;
 use libfuzzer_sys::fuzz_target;
 use net::Net;
-use tor_guardmgr::{GuardMonitor, GuardUsable, GuardUsageBuilder, GuardUsageKind as ArtiKind, TestConfig};
+use tor_guardmgr::{ExternalActivity, GuardMonitor, GuardUsable, GuardUsageBuilder, GuardUsageKind as ArtiKind, TestConfig};
 use tor_linkspec::HasRelayIds;
 use tor_persist::{StateMgr, TestingStateMgr};
 use tor_rtcompat::ToplevelBlockOn as _;
@@ -81,7 +81,7 @@ async fn run(rt: MockRuntime, netdir: tor_netdir::NetDir, dir: Directory<'_>, da
     let now = Now { wall_s: START_S, mono_ms: 0 };
     let mut rng = Drbg::new(&[7; anon_rpc_tor::rng::SEED_LEN]);
     let mut fresh = GuardMgr::new(GuardSet::default(), now);
-    fresh.update(&mut rng, Some(&dir), now);
+    fresh.update(&mut rng, Some(&dir), now).expect("draws end within RETRIES_MAX");
     let arti_sample = arti_sample(&arti, &state, &dir);
     let mut ours_set: Vec<RelayIds> = fresh.guards().sample().iter().map(|g| g.ids).collect();
     let mut theirs_set: Vec<RelayIds> = arti_sample.iter().map(|g| g.ids).collect();
@@ -90,7 +90,7 @@ async fn run(rt: MockRuntime, netdir: tor_netdir::NetDir, dir: Directory<'_>, da
     assert_eq!(ours_set, theirs_set, "the sample holds every eligible guard on both sides");
     let set = GuardSet::from_parts(arti_sample, Vec::new()).expect("a valid sample");
     let mut ours = GuardMgr::new(set, now);
-    ours.update(&mut rng, Some(&dir), now);
+    ours.update(&mut rng, Some(&dir), now).expect("draws end within RETRIES_MAX");
     let mut run = Run {
         rt,
         arti,
@@ -165,11 +165,12 @@ impl Run<'_> {
     }
 
     async fn step(&mut self, b: &mut Bytes<'_>) {
-        match b.u8() % 6 {
+        match b.u8() % 7 {
             0 => self.select(GuardUsageKind::Data),
             1 => self.select(GuardUsageKind::OneHopDirectory),
             2 | 3 => self.report(b).await,
             4 => self.advance(b).await,
+            5 => self.note_dir_cache(b).await,
             _ => {
                 self.arti.mark_all_guards_retriable();
                 self.ours.mark_all_retriable();
@@ -226,10 +227,33 @@ impl Run<'_> {
         }
         self.rt.progress_until_stalled().await;
         let now = self.now();
-        self.ours.report(&mut self.rng, request, status, now);
+        self.ours.report(&mut self.rng, request, status, now).expect("draws end within RETRIES_MAX");
         if status == GuardStatus::Failure {
             self.clock_frozen = true;
         }
+    }
+
+    async fn note_dir_cache(&mut self, b: &mut Bytes<'_>) {
+        let sample: Vec<RelayIds> = self.ours.guards().sample().iter().map(|g| g.ids).collect();
+        if sample.is_empty() {
+            return;
+        }
+        let ids = sample[usize::from(b.u8()) % sample.len()];
+        let ok = b.bool();
+        let theirs = tor_linkspec::RelayIds::builder()
+            .ed_identity(tor_llcrypto::pk::ed25519::Ed25519Identity::new(ids.ed25519))
+            .rsa_identity(tor_llcrypto::pk::rsa::RsaIdentity::from(ids.rsa))
+            .build()
+            .expect("both identities");
+        if ok {
+            self.arti.note_external_success(&theirs, ExternalActivity::DirCache);
+        } else {
+            self.arti.note_external_failure(&theirs, ExternalActivity::DirCache);
+            self.clock_frozen = true;
+        }
+        self.rt.progress_until_stalled().await;
+        let now = self.now();
+        self.ours.note_dir_cache_result(&mut self.rng, &ids, ok, now);
     }
 
     async fn advance(&mut self, b: &mut Bytes<'_>) {
@@ -245,7 +269,7 @@ impl Run<'_> {
             self.rt.advance_by(Duration::from_secs(1)).await;
             self.elapsed_s += 1;
             let now = self.now();
-            self.ours.update(&mut self.rng, Some(&self.dir), now);
+            self.ours.update(&mut self.rng, Some(&self.dir), now).expect("draws end within RETRIES_MAX");
         }
         self.rt.progress_until_stalled().await;
     }

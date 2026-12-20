@@ -11,7 +11,7 @@ impl<'a> Reader<'a> {
         Self { rest: bytes }
     }
 
-    pub fn remaining(&self) -> usize {
+    pub(crate) fn remaining(&self) -> usize {
         self.rest.len()
     }
 

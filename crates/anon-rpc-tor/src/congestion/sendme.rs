@@ -4,7 +4,7 @@ use ct_choice::CtEq;
 
 use crate::crypt::SendmeTag;
 
-pub const EXPECTED_SENDMES_MAX: usize = 16_384;
+pub(crate) const EXPECTED_SENDMES_MAX: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SendmeError {

@@ -47,6 +47,62 @@ pub const CANARIES: &[Canary] = &[
         name: "stream-unknown-ignored",
         sentence: "A message for a stream the client never opened is dropped instead of closing the circuit.",
     },
+    Canary {
+        name: "client-isolation-ignored",
+        sentence: "A circuit carries streams whose isolation keys differ.",
+    },
+    Canary {
+        name: "client-skip-lifetime",
+        sentence: "The client accepts a consensus outside its lifetime.",
+    },
+    Canary {
+        name: "client-skip-signatures",
+        sentence: "The client accepts a consensus too few authorities signed.",
+    },
+    Canary {
+        name: "client-ignore-protocols",
+        sentence: "The client runs on although the consensus requires protocols it lacks.",
+    },
+    Canary {
+        name: "client-corrupt-state-ignored",
+        sentence: "The client starts from empty guard state when the stored state does not decode.",
+    },
+    Canary {
+        name: "client-dir-uses-fallback",
+        sentence: "A client that knows directory guards still fetches from fallbacks.",
+    },
+    Canary {
+        name: "client-never-refreshes",
+        sentence: "A client keeps its consensus past the time to fetch the next one.",
+    },
+    Canary {
+        name: "client-fetch-never-expires",
+        sentence: "A directory request that never answers is waited on forever.",
+    },
+    Canary {
+        name: "client-skip-md-digest",
+        sentence: "A microdescriptor is taken for a relay whatever its digest.",
+    },
+    Canary {
+        name: "client-onion-skip-desc-signature",
+        sentence: "An onion service descriptor is accepted whatever its signature says.",
+    },
+    Canary {
+        name: "client-onion-ack-ignored",
+        sentence: "An INTRODUCE_ACK that refuses the introduction is read as a success.",
+    },
+    Canary {
+        name: "client-onion-rend-never-expires",
+        sentence: "A rendezvous that never completes is waited on forever.",
+    },
+    Canary {
+        name: "client-onion-not-found-kind",
+        sentence: "An onion service no directory holds reports a directory error instead of not found.",
+    },
+    Canary {
+        name: "client-onion-hsdir-ignores-srv",
+        sentence: "The client places onion service descriptors with the wrong shared random value.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

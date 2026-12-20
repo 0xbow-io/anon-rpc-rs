@@ -839,6 +839,7 @@ dependencies = [
  "ct-base64",
  "ct-choice",
  "ecc-25519",
+ "inflate-decoder",
  "keccak-kmac",
  "provisional-aes-gcm",
  "provisional-ed25519",
@@ -858,6 +859,8 @@ name = "anon-rpc-tor-sim"
 version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-tor",
+ "ct-base64",
+ "ecc-25519",
  "futures",
  "keccak-kmac",
  "provisional-aes-gcm",
@@ -867,15 +870,33 @@ dependencies = [
  "safelog",
  "sha1-digest",
  "sha2-hmac",
+ "tokio",
+ "tor-checkable",
  "tor-circmgr",
  "tor-error",
+ "tor-hscrypto",
  "tor-linkspec",
  "tor-llcrypto",
  "tor-netdir",
+ "tor-netdoc",
  "tor-proto",
  "tor-protover",
  "tor-rtcompat",
  "tor-rtmock",
+]
+
+[[package]]
+name = "anon-rpc-tor-wasm"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor",
+ "http1",
+ "provisional-json",
+ "provisional-wasm-abi",
+ "tls-client",
+ "tls-client-floor",
+ "webpki-root-certs",
+ "zstd-decoder",
 ]
 
 [[package]]
@@ -1334,6 +1355,18 @@ dependencies = [
  "compression-core",
  "futures-io",
  "pin-project-lite",
+]
+
+[[package]]
+name = "async-native-tls"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37dd6b179962fe4048a6f81d4c0d7ed419a21fdf49204b4c6b04971693358e79"
+dependencies = [
+ "futures-util",
+ "native-tls",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -1960,6 +1993,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-foundation"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2373,7 +2416,7 @@ dependencies = [
  "quote",
  "sha3 0.12.0",
  "strum",
- "syn 2.0.119",
+ "syn 3.0.10",
  "unicode-ident",
  "void",
 ]
@@ -2940,6 +2983,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "foreign-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6f339eb8adc052cd2ca78910fda869aefa38d22d5cb648e6485e4d3fc06f3b1"
+dependencies = [
+ "foreign-types-shared",
+]
+
+[[package]]
+name = "foreign-types-shared"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3322,6 +3380,13 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+]
+
+[[package]]
+name = "http1"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
 ]
 
 [[package]]
@@ -4172,6 +4237,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-tls"
+version = "0.2.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "465500e14ea162429d264d44189adc38b199b62b1c21eea9f69e4b73cb03bbf2"
+dependencies = [
+ "libc",
+ "log",
+ "openssl",
+ "openssl-probe",
+ "openssl-sys",
+ "schannel",
+ "security-framework",
+ "security-framework-sys",
+ "tempfile",
+]
+
+[[package]]
 name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4411,6 +4493,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f851210432a7498257e0f1675c25b95131308f157b87821b70df756b01aa1dbc"
 dependencies = [
  "futures",
+]
+
+[[package]]
+name = "openssl"
+version = "0.10.82"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4de8111e94a56adca7ebfe6c365b6d42f99deb69b74b6becacd4204e2f193aa2"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "foreign-types",
+ "libc",
+ "openssl-macros",
+ "openssl-sys",
+]
+
+[[package]]
+name = "openssl-macros"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a948666b637a0f465e8564c73e89d4dde00d72d4d473cc972f390fc3dcee7d9c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
+name = "openssl-sys"
+version = "0.9.118"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19c413d6ec9ebaf5e1c829d355cb3e9f783778d700f135be0921d52fce3c60ae"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -4889,6 +5014,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-json"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "provisional-ml-kem"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -4916,6 +5051,13 @@ dependencies = [
  "ct-wipe",
  "provisional-pbkdf2",
  "sha2-hmac",
+]
+
+[[package]]
+name = "provisional-wasm-abi"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
 ]
 
 [[package]]
@@ -5632,6 +5774,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "schannel"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
+
+[[package]]
 name = "schemars"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5715,6 +5863,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dcb913707158fadaf0d8702c2db0e857de66eb003ccfdda5924b5f5ac98efb38"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]
@@ -7626,6 +7797,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ecbaf82921338764c80b302abf5a75671400cc26d1daf3ee91826c653d5b9fc"
 dependencies = [
  "amplify",
+ "async-native-tls",
  "async-trait",
  "async_executors",
  "asynchronous-codec",
@@ -7639,6 +7811,7 @@ dependencies = [
  "futures-rustls",
  "hex",
  "libc",
+ "native-tls",
  "paste",
  "pin-project",
  "rustls",
@@ -8138,6 +8311,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "webpki-root-certs"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "webpki-roots"
 version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8477,9 +8659,11 @@ version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",
+ "proc-macro2",
  "semver 1.0.28",
  "serde_json",
  "sha3 0.12.0",
+ "syn 3.0.10",
  "toml 1.2.3+spec-1.1.0",
 ]
 

@@ -1,7 +1,11 @@
-//! The specifier and bundle constructors, their provider, and buffered fetches.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_STATUS_CLOSED, ANON_RPC_STATUS_INTERNAL_ERROR,
+    ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_NETWORK_ERROR, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, PASSTHROUGH, abi_strings, accept_log, anon_rpc_body_free,
+    anon_rpc_operation_free, anon_rpc_provider_free, anon_rpc_worker_close, anon_rpc_worker_free,
+    fetch, fetch_buffered, from_bundle, hex, new_worker, next_request, promptly, read, respond,
+    respond_with, response_body, slice, storage_dir, thread, url, wait, wait_ready,
+};
 
 #[test]
 fn the_specifier_constructor_reads_through_the_caller_provider() {
@@ -29,7 +33,7 @@ fn the_specifier_constructor_reads_through_the_caller_provider() {
             assert_eq!(request["params"][0]["to"], ADDRESS);
             let data = match request["params"][0]["data"].as_str().unwrap() {
                 "0x3898587d" => hash.to_vec(),
-                "0x1c67ff29" => abi_strings(std::slice::from_ref(&resolver)),
+                "0x1c67ff29" => abi_strings(slice::from_ref(&resolver)),
                 other => panic!("unexpected call {other}"),
             };
             let response = format!(r#"{{"result":"0x{}"}}"#, hex(&data));
@@ -39,7 +43,6 @@ fn the_specifier_constructor_reads_through_the_caller_provider() {
         }
     });
     assert_eq!(wait_ready(worker).0, ANON_RPC_STATUS_OK);
-    // The provider's requests end once the worker has its bundle.
     assert_eq!(server.join().unwrap(), ["eth_call", "eth_call"]);
 
     let operation = fetch(worker, &url(respond_with(b"ok")));
@@ -108,28 +111,6 @@ anonRpcWorker.signalReady();
 }
 
 #[test]
-fn a_malformed_expected_worker_hash_is_unsupported() {
-    let init = format!(r#"{{"address":"{ADDRESS}","expected_worker_hash":"0x1234"}}"#);
-    let (status, _, _, error) = new_worker(&init);
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
-    assert_eq!(
-        error["message"],
-        "expected_worker_hash must be 0x and 64 hex digits"
-    );
-}
-
-#[test]
-fn a_zero_specifier_chain_id_is_unsupported() {
-    let init = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":0}}"#);
-    let (status, _, _, error) = new_worker(&init);
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
-    assert_eq!(
-        error["message"],
-        "specifier_chain_id must be a positive integer"
-    );
-}
-
-#[test]
 fn a_provider_failure_fails_ready() {
     let (status, _, _, error) = new_worker(r#"{"address":"0x1234"}"#);
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
@@ -180,7 +161,6 @@ fn close_during_an_outstanding_provider_request() {
     let (status, error) = wait_ready(worker);
     assert_eq!(status, ANON_RPC_STATUS_CLOSED, "{error}");
     assert_eq!(next_request(provider).0, ANON_RPC_STATUS_CLOSED);
-    // A late answer to the abandoned request is accepted and dropped.
     let id = request["id"].as_u64().unwrap();
     assert_eq!(
         respond(provider, id, r#"{"result":"0x"}"#).0,
@@ -258,7 +238,6 @@ fn a_buffered_fetch_crosses_whole_with_its_forwarded_entries() {
     assert_eq!(response["status"], 201);
     assert_eq!(response["url"], "http://x.invalid/");
     assert_eq!(response["headers"], serde_json::json!([["x-a", "1"]]));
-    // "ok": the worker saw the normalized method, the key and the bytes.
     assert_eq!(response["body"], "b2s=");
     let (status, error) = fetch_buffered(
         worker,

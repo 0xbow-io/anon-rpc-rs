@@ -1,13 +1,13 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::Aes128Ctr;
 use anon_rpc_tor::crypt::{Body, SendmeTag, TOR1_MATERIAL_LEN};
 
 const DIGEST_START: usize = 5;
 const DIGEST_END: usize = 9;
 
 pub struct RelayLayer {
-    forward_cipher: Ctr,
+    forward_cipher: Aes128Ctr,
     forward_digest: sha1::Sha1,
-    backward_cipher: Ctr,
+    backward_cipher: Aes128Ctr,
     backward_digest: sha1::Sha1,
 }
 
@@ -17,14 +17,15 @@ impl RelayLayer {
         let (db, rest) = rest.split_at(20);
         let (kf, rest) = rest.split_at(16);
         let (kb, _) = rest.split_at(16);
+        let (kf, kb): (&[u8; 16], &[u8; 16]) = (kf.try_into().unwrap(), kb.try_into().unwrap());
         let mut forward_digest = sha1::Sha1::new();
         forward_digest.update(df);
         let mut backward_digest = sha1::Sha1::new();
         backward_digest.update(db);
         Self {
-            forward_cipher: Ctr::new(kf, &[0; 16]),
+            forward_cipher: Aes128Ctr::new(kf, &[0; 16]),
             forward_digest,
-            backward_cipher: Ctr::new(kb, &[0; 16]),
+            backward_cipher: Aes128Ctr::new(kb, &[0; 16]),
             backward_digest,
         }
     }

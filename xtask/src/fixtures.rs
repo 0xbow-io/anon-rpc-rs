@@ -1,16 +1,10 @@
-//! The worker fixtures of the anon-rpc crate's tests: the bundles of the
-//! workers in impl/, built from their sources, and a manifest of every
-//! fixture's keccak256, which each lane's tests read.
-
-use std::{fs, path::Path, process::Command};
+use std::{fmt::Write as _, fs, path::Path, process::Command};
 
 use sha3::{Digest, Keccak256};
 
 pub const DIR: &str = "crates/anon-rpc/src/tests/fixtures";
 pub const MANIFEST: &str = "crates/anon-rpc/src/tests/fixtures/manifest.json";
 
-/// Each fixture built from impl/: its path, its package, and the bundle the
-/// package's `build.mjs` writes.
 pub const BUILT: &[(&str, &str, &str)] = &[
     (
         "crates/anon-rpc/src/tests/fixtures/passthrough-worker.js",
@@ -24,7 +18,6 @@ pub const BUILT: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The bundle of the worker in `package`, built by its `build.mjs`.
 pub fn build(root: &Path, package: &str, bundle: &str) -> Result<String, String> {
     let dir = root.join(package);
     let run = Command::new("node")
@@ -42,9 +35,6 @@ pub fn build(root: &Path, package: &str, bundle: &str) -> Result<String, String>
     fs::read_to_string(dir.join(bundle)).map_err(|e| format!("read {package}/{bundle}: {e}"))
 }
 
-/// The sandbox prelude's plain-value part: harness-core's `src/guest.ts`,
-/// bundled by its `guest.mjs`, so the guest shares the JavaScript harnesses'
-/// implementation.
 pub const PRELUDE_PLAIN: &str = "crates/anon-rpc/src/host/sandbox/prelude/05-plain.g.js";
 
 pub fn prelude_plain(root: &Path) -> Result<String, String> {
@@ -65,15 +55,13 @@ pub fn prelude_plain(root: &Path) -> Result<String, String> {
     ))
 }
 
-/// The manifest of the worker fixtures: every `.js` file in the fixtures
-/// directory, with `built` standing in for the files it names.
 pub fn manifest(root: &Path, built: &[(&str, String)]) -> Result<String, String> {
     let entries = fs::read_dir(root.join(DIR)).map_err(|e| format!("read {DIR}: {e}"))?;
     let mut names = Vec::new();
     for entry in entries {
         let name = entry.map_err(|e| format!("read {DIR}: {e}"))?.file_name();
         let name = name.to_string_lossy().into_owned();
-        if name.ends_with(".js") {
+        if Path::new(&name).extension().is_some_and(|ext| ext == "js") {
             names.push(name);
         }
     }
@@ -89,12 +77,12 @@ pub fn manifest(root: &Path, built: &[(&str, String)]) -> Result<String, String>
             Some((_, contents)) => contents.clone().into_bytes(),
             None => fs::read(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?,
         };
-        let hash: String = Keccak256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let mut hash = String::new();
+        for byte in Keccak256::digest(&bytes) {
+            let _ = write!(hash, "{byte:02x}");
+        }
         let comma = if i + 1 < names.len() { "," } else { "" };
-        out.push_str(&format!("    \"{name}\": \"0x{hash}\"{comma}\n"));
+        let _ = writeln!(out, "    \"{name}\": \"0x{hash}\"{comma}");
     }
     out.push_str("  }\n}\n");
     Ok(out)

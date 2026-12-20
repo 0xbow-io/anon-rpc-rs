@@ -5,12 +5,19 @@ use crate::path::params::{NetParams, ParamsError};
 use crate::path::random::{self, WeightError};
 use crate::path::relay::{Address, FamilyId, PortPolicy, Relay, RelayIds};
 use crate::path::weights::{WeightRole, Weights, WeightsError};
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
-pub const RELAYS_MAX: usize = 65_536;
-pub const FAMILY_IDS_MAX: usize = 64;
-pub const PORT_RANGES_MAX: usize = 1_024;
-pub const PICK_MAX: usize = 256;
+pub(crate) const RELAYS_MAX: usize = 65_536;
+pub(crate) const FAMILY_IDS_MAX: usize = 64;
+pub(crate) const PORT_RANGES_MAX: usize = crate::dir::PORT_RANGES_MAX;
+pub(crate) const PICK_MAX: usize = 256;
+
+const _: () = assert!(RELAYS_MAX == crate::dir::RELAYS_MAX);
+const _: () = assert!(FAMILY_IDS_MAX == crate::dir::FAMILY_IDS_MAX);
+const _: () = assert!(RELAYS_MAX <= u32::MAX as usize);
+const _: () = assert!(PICK_MAX <= RELAYS_MAX);
+const _: () = assert!(super::params::SAMPLE_MAX as usize <= PICK_MAX);
+const _: () = assert!(super::params::L2_POOL_MAX as usize <= PICK_MAX);
 pub const LONG_LIVED_PORTS: [u16; 12] = [
     21, 22, 706, 1863, 5050, 5190, 5222, 5223, 6523, 6667, 6697, 8300,
 ];
@@ -25,6 +32,9 @@ pub enum DirectoryError {
     Weights(WeightsError),
     Params(ParamsError),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImpossibleIds;
 
 pub struct Directory<'a> {
     relays: &'a [Relay<'a>],
@@ -125,7 +135,29 @@ impl<'a> Directory<'a> {
         (relay.rsa_id == ids.rsa).then_some(index)
     }
 
-    pub fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {
+    pub fn lookup(&self, ids: &RelayIds) -> Result<Option<usize>, ImpossibleIds> {
+        let usable = |index: &usize| {
+            self.relays
+                .get(*index)
+                .is_some_and(|relay| relay.usable().is_some())
+        };
+        let by_ed = self.by_ed25519.get(&ids.ed25519).copied().filter(usable);
+        let by_rsa = self.by_rsa.get(&ids.rsa).copied().filter(usable);
+        let index = match (by_ed, by_rsa) {
+            (None, None) => return Ok(None),
+            (Some(ed), Some(rsa)) if ed != rsa => return Err(ImpossibleIds),
+            (Some(index), _) | (None, Some(index)) => index,
+        };
+        let relay = self.relays.get(index).ok_or(ImpossibleIds)?;
+        let md = relay.usable().ok_or(ImpossibleIds)?;
+        if relay.rsa_id == ids.rsa && md.ed25519_id == ids.ed25519 {
+            Ok(Some(index))
+        } else {
+            Err(ImpossibleIds)
+        }
+    }
+
+    pub(crate) fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {
         let Some(&index) = self.by_rsa.get(&ids.rsa) else {
             return Some(false);
         };
@@ -150,8 +182,8 @@ impl<'a> Directory<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubnetConfig {
-    pub ipv4_prefix: u8,
-    pub ipv6_prefix: u8,
+    pub(crate) ipv4_prefix: u8,
+    pub(crate) ipv6_prefix: u8,
 }
 
 impl SubnetConfig {
@@ -159,7 +191,7 @@ impl SubnetConfig {
         ipv4_prefix: 16,
         ipv6_prefix: 32,
     };
-    pub const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         ipv4_prefix: 33,
         ipv6_prefix: 129,
     };
@@ -231,7 +263,7 @@ pub enum UsageKind<'u> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage<'u> {
     pub kind: UsageKind<'u>,
-    pub need_stable: bool,
+    pub(crate) need_stable: bool,
 }
 
 impl<'u> Usage<'u> {
@@ -436,7 +468,7 @@ impl<'u> Selector<'u> {
         self.usage_strict = false;
     }
 
-    pub fn push_exclusion(&mut self, exclusion: Exclusion) {
+    pub(crate) fn push_exclusion(&mut self, exclusion: Exclusion) {
         self.exclusions.push(exclusion);
     }
 
@@ -477,23 +509,34 @@ impl<'u> Selector<'u> {
         }
     }
 
-    pub fn select_relay(&self, rng: &mut Drbg, dir: &Directory<'_>) -> Option<usize> {
-        let chosen = pick_relay(rng, dir, &self.permitted(dir));
+    pub fn select_relay(
+        &self,
+        rng: &mut Drbg,
+        dir: &Directory<'_>,
+    ) -> Result<Option<usize>, RetriesExhausted> {
+        let chosen = pick_relay(rng, dir, &self.permitted(dir))?;
         if chosen.is_some() {
-            return chosen;
+            return Ok(chosen);
         }
-        let relaxed = self.relaxed()?;
-        pick_relay(rng, dir, &relaxed.permitted(dir))
+        match self.relaxed() {
+            Some(relaxed) => pick_relay(rng, dir, &relaxed.permitted(dir)),
+            None => Ok(None),
+        }
     }
 
-    pub fn select_n_relays(&self, rng: &mut Drbg, dir: &Directory<'_>, n: usize) -> Vec<usize> {
-        let chosen = pick_n_relays(rng, dir, &self.permitted(dir), n);
+    pub fn select_n_relays(
+        &self,
+        rng: &mut Drbg,
+        dir: &Directory<'_>,
+        n: usize,
+    ) -> Result<Vec<usize>, RetriesExhausted> {
+        let chosen = pick_n_relays(rng, dir, &self.permitted(dir), n)?;
         if !chosen.is_empty() {
-            return chosen;
+            return Ok(chosen);
         }
         match self.relaxed() {
             Some(relaxed) => pick_n_relays(rng, dir, &relaxed.permitted(dir), n),
-            None => chosen,
+            None => Ok(chosen),
         }
     }
 }
@@ -539,20 +582,32 @@ impl Permitted {
     }
 }
 
-fn pick_relay(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted) -> Option<usize> {
+fn pick_relay(
+    rng: &mut Drbg,
+    dir: &Directory<'_>,
+    permitted: &Permitted,
+) -> Result<Option<usize>, RetriesExhausted> {
     if permitted.count == 0 {
-        return None;
+        return Ok(None);
     }
-    let weights = permitted.members().map(|index| dir.weight(index, permitted.role));
+    let weights = permitted
+        .members()
+        .map(|index| dir.weight(index, permitted.role));
     let position = match random::weighted_index(rng, weights) {
         Ok(position) => position,
         Err(WeightError::AllZero) => random::index_below(rng, permitted.count),
-        Err(WeightError::Empty | WeightError::Overflow) => return None,
+        Err(WeightError::Empty | WeightError::Overflow) => return Ok(None),
+        Err(WeightError::RetriesExhausted) => return Err(RetriesExhausted),
     };
-    permitted.members().nth(position)
+    Ok(permitted.members().nth(position))
 }
 
-fn pick_n_relays(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted, n: usize) -> Vec<usize> {
+fn pick_n_relays(
+    rng: &mut Drbg,
+    dir: &Directory<'_>,
+    permitted: &Permitted,
+    n: usize,
+) -> Result<Vec<usize>, RetriesExhausted> {
     assert!(n <= PICK_MAX);
     let role = permitted.role;
     let nonzero = permitted
@@ -560,19 +615,19 @@ fn pick_n_relays(rng: &mut Drbg, dir: &Directory<'_>, permitted: &Permitted, n: 
         .filter(|index| dir.weight(*index, role) > 0)
         .count();
     let mut chosen: Vec<usize> = if nonzero >= n {
-        weighted_without_replacement(rng, dir, permitted, n, |index| dir.weight(index, role))
+        weighted_without_replacement(rng, dir, permitted, n, |index| dir.weight(index, role))?
     } else if nonzero > 0 {
         permitted
             .members()
             .filter(|index| dir.weight(*index, role) > 0)
             .collect()
     } else if permitted.count >= n {
-        weighted_without_replacement(rng, dir, permitted, n, |_| 1)
+        weighted_without_replacement(rng, dir, permitted, n, |_| 1)?
     } else {
         permitted.members().collect()
     };
     random::shuffle(rng, &mut chosen);
-    chosen
+    Ok(chosen)
 }
 
 fn weighted_without_replacement(
@@ -581,20 +636,23 @@ fn weighted_without_replacement(
     permitted: &Permitted,
     n: usize,
     weight: impl Fn(usize) -> u64,
-) -> Vec<usize> {
+) -> Result<Vec<usize>, RetriesExhausted> {
     assert!(dir.relays().len() <= RELAYS_MAX);
     let members: Vec<u32> = permitted
         .members()
         .filter_map(|index| u32::try_from(index).ok())
         .collect();
-    let mut tree = Fenwick::new(members.iter().map(|index| weight(*index as usize)), members.len());
+    let mut tree = Fenwick::new(
+        members.iter().map(|index| weight(*index as usize)),
+        members.len(),
+    );
     let mut chosen = Vec::new();
     for _ in 0..n {
         let total = tree.total();
         if total == 0 {
             break;
         }
-        let target = random::u64_rejection_inclusive(rng, 0, total - 1);
+        let target = random::u64_rejection_inclusive(rng, 0, total - 1)?;
         let position = tree.find(target);
         let Some(index) = members.get(position).map(|index| *index as usize) else {
             break;
@@ -602,7 +660,7 @@ fn weighted_without_replacement(
         tree.remove(position, weight(index));
         chosen.push(index);
     }
-    chosen
+    Ok(chosen)
 }
 
 struct Fenwick {

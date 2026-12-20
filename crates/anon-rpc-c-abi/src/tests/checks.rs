@@ -1,21 +1,24 @@
-//! Checks of a constructor's JSON, against the constructor's result.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_INIT_BUNDLE, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING,
+    ANON_RPC_INIT_SPECIFIER, ANON_RPC_INIT_TOR, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED,
+    AnonRpcStatus, PASSTHROUGH, Value, anon_rpc_init_check, anon_rpc_pool_new,
+    anon_rpc_worker_replacing, anon_rpc_worker_tor, bundle_start, empty, from_bundle, json,
+    new_worker, start_create,
+};
 
 fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
     let mut error = empty();
-    let status = unsafe { anon_rpc_init_check(kind, init.as_ptr(), init.len(), &mut error) };
+    let status = unsafe { anon_rpc_init_check(kind, init.as_ptr(), init.len(), &raw mut error) };
     (status, json(error))
 }
 
-/// What the constructor that `kind` selects returns for `init`.
 fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
     match kind {
         ANON_RPC_INIT_TOR => {
             let (mut worker, mut error) = (0, empty());
-            let status =
-                unsafe { anon_rpc_worker_tor(init.as_ptr(), init.len(), &mut worker, &mut error) };
+            let status = unsafe {
+                anon_rpc_worker_tor(init.as_ptr(), init.len(), &raw mut worker, &raw mut error)
+            };
             (status, json(error))
         }
         ANON_RPC_INIT_SPECIFIER => {

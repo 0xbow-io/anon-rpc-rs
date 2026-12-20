@@ -1,13 +1,16 @@
-//! `cargo xtask generate [--check]`: write, or check, every generated file,
-//! copied file, licence copy and synced version.
-//!
-//! `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]`:
-//! check the lockfiles against the advisory databases (see `audit`).
-//!
-//! `cargo xtask audit message <event> <issue-url> <state>`: print the Slack
-//! message for a change to the tracking issue.
-
-#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 
 mod audit;
 mod contract;
@@ -16,6 +19,7 @@ mod error_code;
 mod ffi;
 mod ffigen;
 mod fixtures;
+mod hygiene;
 mod jni;
 mod notices;
 mod tor_kinds;
@@ -23,7 +27,9 @@ mod version;
 mod wire;
 
 use std::{
-    env, fs,
+    env,
+    fmt::Write as _,
+    fs,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -48,11 +54,13 @@ fn main() -> ExitCode {
             return audit(Some(Path::new(report)), Some(Path::new(state)), true);
         }
         ["audit", "message", event, issue, state] => return message(event, issue, state),
+        ["hygiene"] => return hygiene(),
         _ => {
             eprintln!(
                 "usage: cargo xtask generate [--check]\n       \
                  cargo xtask audit [--report <path> --state <path> [--pinned-actions]]\n       \
-                 cargo xtask audit message <event> <issue-url> <state>"
+                 cargo xtask audit message <event> <issue-url> <state>\n       \
+                 cargo xtask hygiene"
             );
             return ExitCode::FAILURE;
         }
@@ -67,8 +75,17 @@ fn main() -> ExitCode {
     }
 }
 
-/// Exits with 0 when no advisory needs action, 1 when one does, and 2 when
-/// the audit could not run.
+fn hygiene() -> ExitCode {
+    match hygiene::run(&root()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn audit(report: Option<&Path>, state: Option<&Path>, pinned_actions: bool) -> ExitCode {
     match audit::run(&root(), report, state, pinned_actions) {
         Ok(true) => ExitCode::SUCCESS,
@@ -80,8 +97,6 @@ fn audit(report: Option<&Path>, state: Option<&Path>, pinned_actions: bool) -> E
     }
 }
 
-/// Prints the incoming-webhook payload for `event` on the issue at `issue`,
-/// from the state file `cargo xtask audit --state` writes.
 fn message(event: &str, issue: &str, state: &str) -> ExitCode {
     let payload = fs::read_to_string(state)
         .map_err(|e| format!("read {state}: {e}"))
@@ -99,16 +114,15 @@ fn message(event: &str, issue: &str, state: &str) -> ExitCode {
     }
 }
 
-/// Every generated file and its contents.
-fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+fn codec_outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffigen::bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
-    let typescript_wire = wire::typescript::render();
+    let typescript_wire = wire::typescript::render()?;
     copies::check_error_codes(root)?;
     copies::check_modeled_keys(root)?;
     copies::check_reserved_keys(root)?;
-    let mut outputs = vec![
+    let outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
         (
@@ -117,7 +131,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         (
             "packages/swift/Sources/AnonRpc/Generated/Wire.swift",
-            wire::swift::render(),
+            wire::swift::render()?,
         ),
         (
             "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/ErrorCode.kt",
@@ -133,13 +147,16 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         (
             "packages/kotlin/anon-rpc/src/main/cpp/anon_rpc_jni.c",
-            jni::c_adapter(),
+            jni::c_adapter()?,
         ),
         (
             "packages/flutter/lib/src/error_code.g.dart",
             error_code::dart(),
         ),
-        ("packages/flutter/lib/src/wire.g.dart", wire::dart::render()),
+        (
+            "packages/flutter/lib/src/wire.g.dart",
+            wire::dart::render()?,
+        ),
         (
             "packages/node/src/error-code.g.ts",
             error_code::typescript(),
@@ -150,6 +167,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::typescript(),
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
+    ];
+    Ok(outputs)
+}
+
+fn tor_kind_outputs() -> Vec<(&'static str, String)> {
+    vec![
         (
             "packages/swift/Sources/AnonRpc/Generated/TorKinds.swift",
             tor_kinds::swift(),
@@ -171,7 +194,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             "impl/harness-core/src/tor-kinds.g.ts",
             tor_kinds::typescript(),
         ),
-    ];
+    ]
+}
+
+fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let mut outputs = codec_outputs(root)?;
+    outputs.extend(tor_kind_outputs());
     for (path, source) in copies::COPIES {
         outputs.push((path, copies::copy(root, path, source)?));
     }
@@ -185,7 +213,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
-    outputs.push((ATTRIBUTES, attributes(root, &generated)?));
+    outputs.push((ATTRIBUTES, attributes(root, &generated)));
     for path in version::MANIFESTS {
         outputs.push((path, version::synced(root, path)?));
     }
@@ -202,27 +230,36 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
 const ATTRIBUTES: &str = ".gitattributes";
 const GENERATED: &str = " linguist-generated=true";
 
-/// `.gitattributes` with its own lines, then one marking each of
-/// `generated`.
-fn attributes(root: &Path, generated: &[&str]) -> Result<String, String> {
+fn attributes(root: &Path, generated: &[&str]) -> String {
     let current = fs::read_to_string(root.join(ATTRIBUTES)).unwrap_or_default();
-    let mut out: String = current
-        .lines()
-        .filter(|line| !line.ends_with(GENERATED))
-        .map(|line| format!("{line}\n"))
-        .collect();
-    for path in generated {
-        out.push_str(&format!("{path}{GENERATED}\n"));
+    let mut out = String::new();
+    for line in current.lines().filter(|line| !line.ends_with(GENERATED)) {
+        let _ = writeln!(out, "{line}");
     }
-    Ok(out)
+    for path in generated {
+        let _ = writeln!(out, "{path}{GENERATED}");
+    }
+    out
 }
 
-/// Render every generated file and write it, or with `check` report each
-/// one that differs. Returns whether everything was current.
+const GENERATE_PASSES_MAX: u32 = 4;
+
 fn generate(check: bool) -> Result<bool, String> {
     let root = root();
+    for _ in 0..GENERATE_PASSES_MAX {
+        let (current, wrote) = generate_pass(&root, check)?;
+        if !wrote {
+            return Ok(current);
+        }
+    }
+    Err(format!(
+        "generate wrote files on each of {GENERATE_PASSES_MAX} passes; a generated file depends on itself"
+    ))
+}
+
+fn generate_pass(root: &Path, check: bool) -> Result<(bool, bool), String> {
     let (mut current, mut wrote) = (true, false);
-    for (path, contents) in outputs(&root)? {
+    for (path, contents) in outputs(root)? {
         let file = root.join(path);
         if fs::read(&file).ok().as_deref() == Some(contents.as_bytes()) {
             continue;
@@ -239,14 +276,13 @@ fn generate(check: bool) -> Result<bool, String> {
             wrote = true;
         }
     }
-    // A copy can be the source of a bundle built in the same pass, so a pass
-    // that wrote anything is followed by another.
-    if wrote {
-        return generate(check);
-    }
-    Ok(current)
+    Ok((current, wrote))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "CARGO_MANIFEST_DIR is the xtask directory, which always has a parent"
+)]
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

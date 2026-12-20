@@ -1,6 +1,3 @@
-//! A Bun project's fixes, from `bun audit fix --dry-run --json`, and what
-//! pulls each package in, from its bun.lock.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -11,19 +8,12 @@ use serde_json::Value;
 
 use super::output;
 
-/// A locked package, by name and version.
 type Package = (String, String);
 
 pub struct Project {
-    /// Each vulnerable package that `bun audit fix` moves, with the version
-    /// it moves to.
     pub fixes: BTreeMap<Package, String>,
-    /// Each vulnerable package it leaves, with the dependents whose ranges
-    /// hold it.
     pub blocked: BTreeMap<Package, Vec<String>>,
-    /// Who requires each locked package: another package, or a manifest of
-    /// ours, by the name it gives the dependency.
-    dependents: BTreeMap<Package, Vec<Result<Package, String>>>,
+    dependents: Dependents,
 }
 
 pub fn project(root: &Path, project: &str) -> Result<Project, String> {
@@ -38,13 +28,23 @@ pub fn project(root: &Path, project: &str) -> Result<Project, String> {
         ))
     };
     let mut fixes = BTreeMap::new();
-    for fix in plan["fixes"].as_array().into_iter().flatten() {
+    for fix in plan
+        .get("fixes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let (Some(key), Some(to)) = (key(fix), fix["to"].as_str()) {
             fixes.insert(key, to.to_owned());
         }
     }
     let mut blocked = BTreeMap::new();
-    for entry in plan["blocked"].as_array().into_iter().flatten() {
+    for entry in plan
+        .get("blocked")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let blockers = entry["blockers"]
             .as_array()
             .into_iter()
@@ -66,12 +66,11 @@ pub fn project(root: &Path, project: &str) -> Result<Project, String> {
 }
 
 impl Project {
-    /// What pulls `name` `version` in, by the names our manifests give
-    /// their direct dependencies.
     pub fn via(&self, name: &str, version: &str) -> Vec<String> {
         let mut via = BTreeSet::new();
         let mut queue = vec![(name.to_owned(), version.to_owned())];
         let mut seen = BTreeSet::new();
+        // Bound: a package is expanded once, when it first joins `seen`, and the lockfile is finite.
         while let Some(package) = queue.pop() {
             if !seen.insert(package.clone()) {
                 continue;
@@ -89,101 +88,113 @@ impl Project {
     }
 }
 
-/// Who requires each locked package in the project's bun.lock. The
-/// workspaces and local `file:` packages are ours.
-fn dependents(
-    root: &Path,
-    project: &str,
-) -> Result<BTreeMap<Package, Vec<Result<Package, String>>>, String> {
+type Dependents = BTreeMap<Package, Vec<Result<Package, String>>>;
+
+struct Lock<'a> {
+    packages: &'a serde_json::Map<String, Value>,
+}
+
+impl Lock<'_> {
+    fn locked(&self, key: &str) -> Option<Package> {
+        let spec = self.packages.get(key)?.get(0)?.as_str()?;
+        let (name, version) = spec.rsplit_once('@')?;
+        Some((name.to_owned(), version.to_owned()))
+    }
+
+    fn resolve(&self, key: &str, dependency: &str) -> Option<Package> {
+        let segments = segments(key);
+        (0..=segments.len()).rev().find_map(|depth| {
+            let mut path = segments.get(..depth)?.to_vec();
+            path.push(dependency);
+            self.locked(&path.join("/"))
+        })
+    }
+}
+
+fn dependents(root: &Path, project: &str) -> Result<Dependents, String> {
     let path = format!("{project}/bun.lock");
     let text = fs::read_to_string(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?;
     let lock: Value = serde_json::from_str(&strip_trailing_commas(&text))
         .map_err(|e| format!("parse {path}: {e}"))?;
-    let packages = lock["packages"]
-        .as_object()
+    let packages = lock
+        .get("packages")
+        .and_then(Value::as_object)
         .ok_or(format!("{path} has no packages"))?;
-    // A package key's name and version, from its `name@version` spec.
-    let locked = |key: &str| -> Option<Package> {
-        let spec = packages.get(key)?[0].as_str()?;
-        let (name, version) = spec.rsplit_once('@')?;
-        Some((name.to_owned(), version.to_owned()))
-    };
-    // A dependency of the package at `key`, as Node resolves it: the copy
-    // nested deepest under `key`.
-    let resolve = |key: &str, dependency: &str| -> Option<Package> {
-        let segments = segments(key);
-        (0..=segments.len()).rev().find_map(|depth| {
-            let mut path = segments[..depth].to_vec();
-            path.push(dependency);
-            locked(&path.join("/"))
-        })
-    };
-    let mut dependents: BTreeMap<Package, Vec<Result<Package, String>>> = BTreeMap::new();
-
-    for (path, workspace) in lock["workspaces"].as_object().into_iter().flatten() {
-        let prefix = workspace["name"]
-            .as_str()
-            .filter(|_| !path.is_empty())
-            .unwrap_or("");
-        for (kind, dev) in [
-            ("dependencies", ""),
-            ("optionalDependencies", ""),
-            ("peerDependencies", ""),
-            ("devDependencies", " (dev)"),
-        ] {
-            for name in workspace[kind]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(n, _)| n)
-            {
-                let via = if path.is_empty() {
-                    format!("{name}{dev}")
-                } else {
-                    format!("{path}: {name}{dev}")
-                };
-                if let Some(target) = resolve(prefix, name) {
-                    dependents.entry(target).or_default().push(Err(via));
-                }
-            }
-        }
+    let resolver = Lock { packages };
+    let mut dependents = Dependents::new();
+    let workspaces = lock.get("workspaces").and_then(Value::as_object);
+    for (path, workspace) in workspaces.into_iter().flatten() {
+        workspace_dependents(&resolver, path, workspace, &mut dependents);
     }
-
     for (key, entry) in packages {
-        let Some((name, version)) = locked(key) else {
-            continue;
-        };
-        if version.starts_with("workspace:") {
-            continue;
-        }
-        let dependent = if version.starts_with(|c: char| c.is_ascii_digit()) {
-            Ok((name.clone(), version))
-        } else {
-            Err(name)
-        };
-        for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
-            for dependency in entry[2][kind]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(n, _)| n)
-            {
-                if let Some(target) = resolve(key, dependency) {
-                    dependents
-                        .entry(target)
-                        .or_default()
-                        .push(dependent.clone());
-                }
-            }
-        }
+        package_dependents(&resolver, key, entry, &mut dependents);
     }
     Ok(dependents)
 }
 
-/// The package names in a bun.lock key such as `@expo/cli/glob`.
+fn workspace_dependents(
+    lock: &Lock<'_>,
+    path: &str,
+    workspace: &Value,
+    dependents: &mut Dependents,
+) {
+    let prefix = workspace
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|_| !path.is_empty())
+        .unwrap_or("");
+    for (kind, dev) in [
+        ("dependencies", ""),
+        ("optionalDependencies", ""),
+        ("peerDependencies", ""),
+        ("devDependencies", " (dev)"),
+    ] {
+        let names = workspace.get(kind).and_then(Value::as_object);
+        for name in names.into_iter().flatten().map(|(n, _)| n) {
+            let via = if path.is_empty() {
+                format!("{name}{dev}")
+            } else {
+                format!("{path}: {name}{dev}")
+            };
+            if let Some(target) = lock.resolve(prefix, name) {
+                dependents.entry(target).or_default().push(Err(via));
+            }
+        }
+    }
+}
+
+fn package_dependents(lock: &Lock<'_>, key: &str, entry: &Value, dependents: &mut Dependents) {
+    let Some((name, version)) = lock.locked(key) else {
+        return;
+    };
+    if version.starts_with("workspace:") {
+        return;
+    }
+    let dependent = if version.starts_with(|c: char| c.is_ascii_digit()) {
+        Ok((name.clone(), version))
+    } else {
+        Err(name)
+    };
+    for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
+        let names = entry
+            .get(2)
+            .and_then(|meta| meta.get(kind))
+            .and_then(Value::as_object);
+        for dependency in names.into_iter().flatten().map(|(n, _)| n) {
+            if let Some(target) = lock.resolve(key, dependency) {
+                dependents
+                    .entry(target)
+                    .or_default()
+                    .push(dependent.clone());
+            }
+        }
+    }
+}
+
 fn segments(key: &str) -> Vec<&str> {
     let mut segments = Vec::new();
     let mut rest = key;
+    // Bound: each pass consumes at least one byte of `rest`.
     while !rest.is_empty() {
         let end = if rest.starts_with('@') {
             rest.match_indices('/')
@@ -198,7 +209,6 @@ fn segments(key: &str) -> Vec<&str> {
     segments
 }
 
-/// bun.lock's JSON with its trailing commas removed.
 fn strip_trailing_commas(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let (mut in_string, mut escaped) = (false, false);
@@ -224,19 +234,17 @@ fn strip_trailing_commas(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{segments, strip_trailing_commas};
+    use crate::audit::vectors::{cases, text, texts};
 
     #[test]
-    fn reads_bun_lock_keys() {
-        assert_eq!(segments("glob"), ["glob"]);
-        assert_eq!(segments("@expo/cli/glob"), ["@expo/cli", "glob"]);
-        assert_eq!(
-            segments("@babel/core/@babel/code-frame"),
-            ["@babel/core", "@babel/code-frame"]
-        );
-        assert_eq!(segments(""), Vec::<&str>::new());
-        assert_eq!(
-            strip_trailing_commas(r#"{"a": ["x,]", 1,], "b": {"c": 2,},}"#),
-            r#"{"a": ["x,]", 1], "b": {"c": 2}}"#
-        );
+    fn lock_keys() {
+        for case in cases("segments") {
+            let key = text(&case["key"]);
+            assert_eq!(segments(&key), texts(&case["segments"]), "{key:?}");
+        }
+        for case in cases("strip_trailing_commas") {
+            let output = strip_trailing_commas(&text(&case["input"]));
+            assert_eq!(output, text(&case["output"]));
+        }
     }
 }

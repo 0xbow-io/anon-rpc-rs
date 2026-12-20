@@ -9,11 +9,11 @@ pub const RANDOM_LEN: usize = 32;
 pub const MAX_LABEL: usize = 22;
 pub const MAX_SEED: usize = 2 * RANDOM_LEN;
 pub const MAX_PRF_OUTPUT: usize = 2 * 32 + 2 * 12;
-pub const MAX_PRF_BLOCKS: usize = MAX_PRF_OUTPUT.div_ceil(32);
-pub const MAX_HASH_BLOCK: usize = 128;
+pub(crate) const MAX_PRF_BLOCKS: usize = MAX_PRF_OUTPUT.div_ceil(32);
+pub(crate) const MAX_HASH_BLOCK: usize = 128;
 
 pub const EXTENDED_MASTER_SECRET: &[u8] = b"extended master secret";
-pub const KEY_EXPANSION: &[u8] = b"key expansion";
+pub(crate) const KEY_EXPANSION: &[u8] = b"key expansion";
 pub const CLIENT_FINISHED: &[u8] = b"client finished";
 pub const SERVER_FINISHED: &[u8] = b"server finished";
 
@@ -45,7 +45,10 @@ impl<H: TranscriptHash> Hmac<H> {
             long.update(key);
             let mut digest = [0u8; MAX_HASH_LEN];
             let n = long.current(&mut digest);
-            padded.iter_mut().zip(digest.iter().take(n)).for_each(|(o, b)| *o = *b);
+            padded
+                .iter_mut()
+                .zip(digest.iter().take(n))
+                .for_each(|(o, b)| *o = *b);
             digest.wipe();
         } else {
             padded.iter_mut().zip(key).for_each(|(o, b)| *o = *b);

@@ -54,6 +54,21 @@ fn consensus_ours(fx: &Fixtures, certs: &[VerifiedAuthCert<'_>]) -> usize {
     consensus.relays.len()
 }
 
+fn bootstrap_ours(fx: &Fixtures) -> usize {
+    let authorities: Vec<[u8; 20]> = anon_rpc_tor::dir::AUTHORITIES
+        .iter()
+        .map(|authority| authority.v3ident)
+        .collect();
+    anon_rpc_tor::client::process_directory(
+        &authorities,
+        &fx.consensus,
+        &fx.certs,
+        &fx.microdescs,
+        VALID_AFTER_S,
+    )
+    .expect("the fixtures bootstrap")
+}
+
 fn md_ours(fx: &Fixtures) -> usize {
     let parsed: Vec<_> = microdescs(&fx.microdescs)
         .map(|document| {
@@ -96,6 +111,7 @@ fn main() {
     let certs = certs_ours(&fx);
     measure("consensus ours", || consensus_ours(&fx, &certs));
     measure("md ours", || md_ours(&fx));
+    measure("bootstrap ours", || bootstrap_ours(&fx));
     #[cfg(not(target_arch = "wasm32"))]
     arti::run(&fx);
 }
@@ -109,6 +125,9 @@ mod arti {
     use tor_llcrypto::pk::rsa::RsaIdentity;
     use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
     use tor_netdoc::doc::microdesc::Microdesc;
+    use tor_netdir::{MdReceiver, PartialNetDir};
+    use tor_netdoc::doc::microdesc::MicrodescAndHash;
+    use tor_netdoc::doc::netstatus::md::NetworkStatus as MdConsensus;
     use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified;
     use tor_netdoc::parse2::{self, ItemStream, ParseInput};
 
@@ -152,6 +171,36 @@ mod arti {
         .collect()
     }
 
+    fn checked(fx: &Fixtures, certs: &[AuthCert]) -> MdConsensus {
+        let now = UNIX_EPOCH + Duration::from_secs(VALID_AFTER_S);
+        parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(&fx.consensus, ""))
+            .expect("consensus parses")
+            .verify(&v3idents(), certs)
+            .expect("consensus verifies")
+            .extend_end_bound(POST_TOLERANCE)
+            .extend_start_bound(PRE_TOLERANCE)
+            .if_valid_at(&now)
+            .expect("consensus is timely")
+    }
+
+    fn bootstrap(fx: &Fixtures) -> usize {
+        let certs = certs(fx);
+        let mut partial = PartialNetDir::new(checked(fx, &certs), None);
+        let text = &fx.microdescs;
+        for (parsed, start, end) in
+            parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&ParseInput::new(text, ""))
+                .expect("microdescriptors lex")
+        {
+            let sha256 = Sha256::digest(&text.as_bytes()[start..end]).into();
+            let md = parsed.expect("microdescriptor parses");
+            partial.add_microdesc(MicrodescAndHash { md, sha256 });
+        }
+        let Ok(netdir) = partial.unwrap_if_sufficient() else {
+            panic!("the fixtures make a usable directory");
+        };
+        netdir.relays().count()
+    }
+
     fn consensus(fx: &Fixtures, certs: &[AuthCert]) -> usize {
         let now = UNIX_EPOCH + Duration::from_secs(VALID_AFTER_S);
         parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(&fx.consensus, ""))
@@ -193,5 +242,6 @@ mod arti {
         let certs = certs(fx);
         measure("consensus tor-netdoc", || consensus(fx, &certs));
         measure("md tor-netdoc", || md(fx));
+        measure("bootstrap tor-netdir", || bootstrap(fx));
     }
 }

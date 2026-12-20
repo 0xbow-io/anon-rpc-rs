@@ -1,21 +1,28 @@
 #![no_main]
 
+use anon_rpc_tor::onion::rend;
 use anon_rpc_tor::relay::{self, Answer, Connected, RelayCell};
 use libfuzzer_sys::fuzz_target;
 use tor_bytes::Reader;
+use tor_cell::chancell::msg::HandshakeType;
 use tor_cell::relaycell::msg::{self, Body};
 use tor_cell::relaycell::{RelayCellDecoder, RelayCellFormat};
+use tor_linkspec::decode::Strictness;
+use tor_linkspec::{EncodedLinkSpec, OwnedChanTargetBuilder};
+
+const ONIONSKIN: &[u8] = b"onionskin";
 
 fuzz_target!(|data: &[u8]| {
     let Some((&which, body)) = data.split_first() else {
         return;
     };
-    match which % 5 {
+    match which % 6 {
         0 => cell(body),
         1 => connected(body),
         2 => sendme(body),
         3 => extended2(body),
-        _ => resolved(body),
+        4 => resolved(body),
+        _ => extend2(body),
     }
 });
 
@@ -86,4 +93,32 @@ fn resolved(data: &[u8]) {
             assert!(same, "{answer:?} {theirs:?}");
         }
     }
+}
+
+fn extend2(data: &[u8]) {
+    let ours = rend::intro_target(data).ok().map(|target| {
+        relay::extend2(&target.link_specifiers, relay::HANDSHAKE_NTOR_V3, ONIONSKIN)
+            .expect("a descriptor's link specifiers encode")
+    });
+    let mut reader = Reader::from_slice(data);
+    let specifiers = reader.take_u8().and_then(|count| {
+        let specifiers: Vec<EncodedLinkSpec> = reader.extract_n(usize::from(count))?;
+        reader.should_be_exhausted()?;
+        Ok(specifiers)
+    });
+    let arti = specifiers.ok().filter(|specifiers| {
+        OwnedChanTargetBuilder::from_encoded_linkspecs(Strictness::Standard, specifiers).is_ok()
+    });
+    let arti = arti.map(|specifiers| {
+        let mut out = Vec::new();
+        msg::Extend2::new(
+            specifiers,
+            HandshakeType::from(relay::HANDSHAKE_NTOR_V3),
+            ONIONSKIN.to_vec(),
+        )
+        .encode_onto(&mut out)
+        .expect("encodes");
+        out
+    });
+    assert_eq!(ours, arti);
 }

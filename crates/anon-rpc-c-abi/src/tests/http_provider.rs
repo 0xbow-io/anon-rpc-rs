@@ -1,7 +1,8 @@
-//! The plain HTTP provider.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_NETWORK_ERROR, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, Value, anon_rpc_http_provider_free,
+    anon_rpc_http_provider_request, empty, http_provider, http_request, json, json_rpc, url,
+};
 
 #[test]
 fn the_http_provider_returns_the_json_rpc_result() {
@@ -39,8 +40,8 @@ fn the_http_provider_refuses_a_malformed_call() {
             provider,
             call.as_ptr(),
             call.len(),
-            &mut operation,
-            &mut error,
+            &raw mut operation,
+            &raw mut error,
         )
     };
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);

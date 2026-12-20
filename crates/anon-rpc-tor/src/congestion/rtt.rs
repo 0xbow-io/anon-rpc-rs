@@ -16,8 +16,8 @@ pub struct Rtt {
     params: RttParams,
     last_us: Option<u64>,
     ewma_us: Option<u64>,
-    min_us: Option<u64>,
-    max_us: Option<u64>,
+    us_min: Option<u64>,
+    us_max: Option<u64>,
     clock_stalled: bool,
 }
 
@@ -31,8 +31,8 @@ impl Rtt {
             params: params.rtt(),
             last_us: None,
             ewma_us: None,
-            min_us: None,
-            max_us: None,
+            us_min: None,
+            us_max: None,
             clock_stalled: false,
         }
     }
@@ -53,12 +53,12 @@ impl Rtt {
         self.ewma_us
     }
 
-    pub fn min_us(&self) -> Option<u64> {
-        self.min_us
+    pub fn us_min(&self) -> Option<u64> {
+        self.us_min
     }
 
-    pub fn max_us(&self) -> Option<u64> {
-        self.max_us
+    pub fn us_max(&self) -> Option<u64> {
+        self.us_max
     }
 
     fn is_clock_stalled(&mut self, raw_us: u64, in_slow_start: bool) -> bool {
@@ -101,7 +101,7 @@ impl Rtt {
         if self.is_clock_stalled(raw_us, in_slow_start) {
             return ClockStall::Detected;
         }
-        self.max_us = self.max_us.max(Some(raw_us));
+        self.us_max = self.us_max.max(Some(raw_us));
         self.last_us = Some(raw_us);
         let n = u128::from(self.ewma_n(in_slow_start, cwnd));
         let ewma_us = match self.ewma_us {
@@ -112,19 +112,19 @@ impl Rtt {
             }
         };
         self.ewma_us = Some(ewma_us);
-        let Some(min_us) = self.min_us else {
-            self.min_us = Some(ewma_us);
+        let Some(us_min) = self.us_min else {
+            self.us_min = Some(ewma_us);
             return ClockStall::NotDetected;
         };
-        if cwnd.get() == cwnd.min_cells() && !in_slow_start {
-            let high = u128::from(ewma_us.max(min_us));
-            let low = u128::from(ewma_us.min(min_us));
+        if cwnd.get() == cwnd.cells_min() && !in_slow_start {
+            let high = u128::from(ewma_us.max(us_min));
+            let low = u128::from(ewma_us.min(us_min));
             let pct = u128::from(self.params.reset_pct);
             let reset = pct * high / u128::from(PERCENT)
                 + u128::from(PERCENT).saturating_sub(pct) * low / u128::from(PERCENT);
-            self.min_us = Some(u64::try_from(reset).unwrap_or(u64::MAX));
-        } else if ewma_us < min_us {
-            self.min_us = Some(ewma_us);
+            self.us_min = Some(u64::try_from(reset).unwrap_or(u64::MAX));
+        } else if ewma_us < us_min {
+            self.us_min = Some(ewma_us);
         }
         ClockStall::NotDetected
     }
