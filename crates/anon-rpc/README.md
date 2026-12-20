@@ -19,8 +19,7 @@ arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-b
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
-use anon_rpc::{AnonRpcWorker, Body, TorConfig};
-use http_body_util::BodyExt;
+use anon_rpc::{AnonRpcWorker, Body, Request, TorConfig};
 
 # #[cfg(feature = "tor")]
 #[tokio::main]
@@ -32,13 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // worker.ready().await?;
 
     // A standard HTTP request, sent over Tor.
-    let request = http::Request::post("https://rpc.example/")
-        .header("content-type", "application/json")
-        .body(Body::from(
+    let request = Request::post("https://rpc.example/")
+        .header("content-type", "application/json")?
+        .with_body(Body::from(
             r#"{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}"#,
-        ))?;
+        ));
     let response = worker.fetch(request).await?;
-    let body = response.into_body().collect().await?.to_bytes();
+    let body = response.into_body().bytes().await?;
     println!("{}", String::from_utf8_lossy(&body));
 
     worker.close(); // fails anything still in flight with `closed`
@@ -102,13 +101,12 @@ On the web, tor-js reaches Tor through a KPS gateway. A gateway is blind to cont
 ```rust,no_run
 # #[cfg(feature = "tor")]
 # async fn run(worker: anon_rpc::AnonRpcWorker, rpc: &str, account: &str) -> Result<(), anon_rpc::Error> {
-use anon_rpc::{Body, RequestFields, Value};
+use anon_rpc::{Body, Request, RequestFields, Value};
 
-let mut request = http::Request::post(rpc).body(Body::from("{}")).unwrap();
 let options = Value::Map(vec![("isolationKey".into(), Value::String(account.into()))]);
-request
-    .extensions_mut()
-    .insert(RequestFields(vec![("anonOptions".into(), options)]));
+let request = Request::post(rpc)
+    .with_body(Body::from("{}"))
+    .with_fields(RequestFields(vec![("anonOptions".into(), options)]));
 let response = worker.fetch(request).await?;
 # Ok(())
 # }
