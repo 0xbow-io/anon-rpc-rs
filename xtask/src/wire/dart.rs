@@ -67,6 +67,11 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
 }
 
 fn value_union(out: &mut String, union: &Union) -> Result<(), String> {
+    value_encoder(out, union)?;
+    value_decoder(out, union)
+}
+
+fn value_encoder(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     out.push_str(&comment(
         &format!("{} Encodes the Dart value it stands for.", union.doc),
@@ -108,7 +113,11 @@ fn value_union(out: &mut String, union: &Union) -> Result<(), String> {
         out,
         "  _ => throw AnonRpcException(ErrorCode.unsupported, 'an unsupported {name}: ${{value.runtimeType}}'),\n}};\n\n"
     );
+    Ok(())
+}
 
+fn value_decoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "/// The Dart value of a JSON [{name}].\n\
@@ -253,6 +262,12 @@ fn encode(ty: Ty, value: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     let params: Vec<String> = record
@@ -283,7 +298,10 @@ fn record_type(out: &mut String, record: &Record) {
         };
         let _ = writeln!(out, "  final {ty} {};", camel(field.name));
     }
+}
 
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -314,6 +332,9 @@ fn record_type(out: &mut String, record: &Record) {
         };
         let _ = writeln!(out, "      {}: {value},", camel(field.name));
     }
+}
+
+fn record_encoder(out: &mut String, record: &Record) {
     out.push_str("    );\n  }\n\n  Object? toJson() => {\n");
     for field in record.fields {
         let property = camel(field.name);

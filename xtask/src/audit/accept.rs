@@ -39,91 +39,100 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
         Err(e) => return Err(format!("read {FILE}: {e}")),
     };
     let table: toml::Table = text.parse().map_err(|e| format!("parse {FILE}: {e}"))?;
-    let mut entries = Vec::new();
-    for entry in table
+    table
         .get("accept")
         .and_then(toml::Value::as_array)
         .into_iter()
         .flatten()
-    {
-        let string = |key: &str| {
-            entry
-                .get(key)
-                .and_then(toml::Value::as_str)
-                .map(str::to_owned)
-        };
-        let strings = |key: &str| -> Result<Option<Vec<String>>, String> {
-            let Some(value) = entry.get(key) else {
-                return Ok(None);
-            };
-            let mut list = value
-                .as_array()
-                .and_then(|list| {
-                    list.iter()
-                        .map(|v| v.as_str().map(str::to_owned))
-                        .collect::<Option<Vec<_>>>()
-                })
-                .ok_or(format!(
-                    "{FILE}: an entry's {key} must be a list of strings"
-                ))?;
-            list.sort();
-            list.dedup();
-            Ok(Some(list))
-        };
-        let id = string("id").ok_or(format!("{FILE}: an entry has no id"))?;
-        let missing = |what: &str| format!("{FILE}: the entry for {id} needs {what}");
-        let lockfiles = strings("lockfiles")?
-            .filter(|lockfiles| !lockfiles.is_empty())
-            .ok_or_else(|| missing("lockfiles"))?;
-        if let Some(unknown) = lockfiles.iter().find(|l| !LOCKFILES.contains(&l.as_str())) {
-            return Err(format!(
-                "{FILE}: {id} names {unknown}, which the audit doesn't read"
-            ));
-        }
-        let blocked_by = strings("blocked_by")?
-            .map(|list| {
-                list.iter()
-                    .map(|text| {
-                        requirement(text).ok_or(format!(
-                            "{FILE}: {id} blocked_by entry {text:?} isn't \"<package> requires <dependency> <range>\""
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?;
-        let registries = lockfiles
-            .iter()
-            .all(|l| l == "Cargo.lock" || l.ends_with("bun.lock"));
-        match &blocked_by {
-            Some(list) if registries && list.is_empty() => {
-                return Err(missing("a requirement in blocked_by"));
-            }
-            Some(list) if !registries && !list.is_empty() => {
-                return Err(format!(
-                    "{FILE}: {id} blocked_by checks crates.io and npm requirements only"
-                ));
-            }
-            _ => {}
-        }
-        let review_by = match entry.get("review_by") {
-            Some(toml::Value::Datetime(date)) if date.time.is_none() => date.to_string(),
-            _ => return Err(missing("a review_by date")),
-        };
-        entries.push(Entry {
-            package: string("package").ok_or_else(|| missing("a package"))?,
-            versions: strings("versions")?.ok_or_else(|| missing("versions"))?,
-            via: strings("via")?.unwrap_or_default(),
-            blocked_by,
-            reason: string("reason")
-                .map(|reason| reason.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|reason| !reason.is_empty())
-                .ok_or_else(|| missing("a reason"))?,
-            lockfiles,
-            review_by,
-            id,
-        });
+        .map(entry)
+        .collect()
+}
+
+fn string(entry: &toml::Value, key: &str) -> Option<String> {
+    entry
+        .get(key)
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+}
+
+fn strings(entry: &toml::Value, key: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = entry.get(key) else {
+        return Ok(None);
+    };
+    let mut list = value
+        .as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or(format!(
+            "{FILE}: an entry's {key} must be a list of strings"
+        ))?;
+    list.sort();
+    list.dedup();
+    Ok(Some(list))
+}
+
+fn entry(entry: &toml::Value) -> Result<Entry, String> {
+    let id = string(entry, "id").ok_or(format!("{FILE}: an entry has no id"))?;
+    let missing = |what: &str| format!("{FILE}: the entry for {id} needs {what}");
+    let lockfiles = strings(entry, "lockfiles")?
+        .filter(|lockfiles| !lockfiles.is_empty())
+        .ok_or_else(|| missing("lockfiles"))?;
+    if let Some(unknown) = lockfiles.iter().find(|l| !LOCKFILES.contains(&l.as_str())) {
+        return Err(format!(
+            "{FILE}: {id} names {unknown}, which the audit doesn't read"
+        ));
     }
-    Ok(entries)
+    let blocked_by = blockers(entry, &id, &lockfiles)?;
+    let review_by = match entry.get("review_by") {
+        Some(toml::Value::Datetime(date)) if date.time.is_none() => date.to_string(),
+        _ => return Err(missing("a review_by date")),
+    };
+    Ok(Entry {
+        package: string(entry, "package").ok_or_else(|| missing("a package"))?,
+        versions: strings(entry, "versions")?.ok_or_else(|| missing("versions"))?,
+        via: strings(entry, "via")?.unwrap_or_default(),
+        blocked_by,
+        reason: string(entry, "reason")
+            .map(|reason| reason.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|reason| !reason.is_empty())
+            .ok_or_else(|| missing("a reason"))?,
+        lockfiles,
+        review_by,
+        id,
+    })
+}
+
+fn blockers(
+    entry: &toml::Value,
+    id: &str,
+    lockfiles: &[String],
+) -> Result<Option<Vec<Requirement>>, String> {
+    let blocked_by = strings(entry, "blocked_by")?
+        .map(|list| {
+            list.iter()
+                .map(|text| {
+                    requirement(text).ok_or(format!(
+                        "{FILE}: {id} blocked_by entry {text:?} isn't \"<package> requires <dependency> <range>\""
+                    ))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let registries = lockfiles
+        .iter()
+        .all(|l| l == "Cargo.lock" || l.ends_with("bun.lock"));
+    match &blocked_by {
+        Some(list) if registries && list.is_empty() => Err(format!(
+            "{FILE}: the entry for {id} needs a requirement in blocked_by"
+        )),
+        Some(list) if !registries && !list.is_empty() => Err(format!(
+            "{FILE}: {id} blocked_by checks crates.io and npm requirements only"
+        )),
+        _ => Ok(blocked_by),
+    }
 }
 
 pub fn apply(entries: &[Entry], today: &str, audit: &mut Audit) -> Result<(), String> {

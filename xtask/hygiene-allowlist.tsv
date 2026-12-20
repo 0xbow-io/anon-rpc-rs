@@ -1392,16 +1392,6 @@ fn-length	libs/ecc/crates/curve25519/src/field/radix25.rs	7b3120fb90b00480
 fn-length	libs/host-glue/crates/node-api/src/lib.rs	cd05887fd11d5915
 fn-length	libs/json/crates/json/src/de.rs	71b587602b58ed8d
 fn-length	libs/zstd-decoder/src/lib.rs	24ea13b86fee1993
-fn-length	xtask/src/audit/accept.rs	dab533c95ae4933a
-fn-length	xtask/src/audit/bun.rs	29b10695e43da0bd
-fn-length	xtask/src/audit/osv.rs	32ce238ae87fad3a
-fn-length	xtask/src/audit/slack.rs	0102d176edb62952
-fn-length	xtask/src/main.rs	5029f90d9800582b
-fn-length	xtask/src/notices.rs	1284d165f9f316ad
-fn-length	xtask/src/wire/dart.rs	9ffd08860c2f62ae
-fn-length	xtask/src/wire/dart.rs	e3b6f63658324985
-fn-length	xtask/src/wire/kotlin.rs	9ffd08860c2f62ae
-fn-length	xtask/src/wire/typescript.rs	9ffd08860c2f62ae
 lint-broad	crates/anon-rpc-tor/fuzz/oracle/src/lib.rs	3e72b43f7628a22e
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2

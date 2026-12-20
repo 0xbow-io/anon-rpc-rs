@@ -93,34 +93,8 @@ pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, Strin
         ),
         _ => return Err(format!("unknown event {event}")),
     };
-
-    let mut ordered: Vec<&Value> = findings.iter().collect();
-    ordered.sort_by_key(|f| rank(f["severity"].as_str()));
-    let mut lines: Vec<String> = ordered.into_iter().map(finding_line).collect();
-    lines.extend(stale.iter().map(|s| {
-        format!(
-            "{} · {} · stale acceptance",
-            text(&s["id"]),
-            text(&s["package"])
-        )
-    }));
-    if let Some(level) = actions {
-        lines.push(format!("Pinned actions · {level}"));
-    }
-    if lines.len() > LINES {
-        let more = lines.len() - (LINES - 1);
-        lines.truncate(LINES - 1);
-        lines.push(format!("<{issue}|+{more} more in the issue>"));
-    }
-
-    let color = match (event, severity) {
-        ("closed", _) => "#2DA44E",
-        (_, Some("critical")) => "#B60205",
-        (_, Some("high")) => "#D93F0B",
-        (_, Some("moderate")) => "#FBCA04",
-        (_, Some("low")) => "#C2E0C6",
-        _ => "#8C959F",
-    };
+    let lines = lines(&findings, &stale, actions, issue);
+    let color = color(event, severity);
     let body = std::iter::once(headline).chain(lines).collect::<Vec<_>>();
     Ok(json!({
         "attachments": [{
@@ -161,6 +135,39 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+fn lines(findings: &[Value], stale: &[Value], actions: Option<&str>, issue: &str) -> Vec<String> {
+    let mut ordered: Vec<&Value> = findings.iter().collect();
+    ordered.sort_by_key(|f| rank(f["severity"].as_str()));
+    let mut lines: Vec<String> = ordered.into_iter().map(finding_line).collect();
+    lines.extend(stale.iter().map(|s| {
+        format!(
+            "{} · {} · stale acceptance",
+            text(&s["id"]),
+            text(&s["package"])
+        )
+    }));
+    if let Some(level) = actions {
+        lines.push(format!("Pinned actions · {level}"));
+    }
+    if lines.len() > LINES {
+        let more = lines.len() - (LINES - 1);
+        lines.truncate(LINES - 1);
+        lines.push(format!("<{issue}|+{more} more in the issue>"));
+    }
+    lines
+}
+
+fn color(event: &str, severity: Option<&str>) -> &'static str {
+    match (event, severity) {
+        ("closed", _) => "#2DA44E",
+        (_, Some("critical")) => "#B60205",
+        (_, Some("high")) => "#D93F0B",
+        (_, Some("moderate")) => "#FBCA04",
+        (_, Some("low")) => "#C2E0C6",
+        _ => "#8C959F",
+    }
 }
 
 fn finding_line(finding: &Value) -> String {

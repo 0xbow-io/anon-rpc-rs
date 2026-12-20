@@ -13,7 +13,7 @@ type Package = (String, String);
 pub struct Project {
     pub fixes: BTreeMap<Package, String>,
     pub blocked: BTreeMap<Package, Vec<String>>,
-    dependents: BTreeMap<Package, Vec<Result<Package, String>>>,
+    dependents: Dependents,
 }
 
 pub fn project(root: &Path, project: &str) -> Result<Project, String> {
@@ -88,10 +88,30 @@ impl Project {
     }
 }
 
-fn dependents(
-    root: &Path,
-    project: &str,
-) -> Result<BTreeMap<Package, Vec<Result<Package, String>>>, String> {
+type Dependents = BTreeMap<Package, Vec<Result<Package, String>>>;
+
+struct Lock<'a> {
+    packages: &'a serde_json::Map<String, Value>,
+}
+
+impl Lock<'_> {
+    fn locked(&self, key: &str) -> Option<Package> {
+        let spec = self.packages.get(key)?.get(0)?.as_str()?;
+        let (name, version) = spec.rsplit_once('@')?;
+        Some((name.to_owned(), version.to_owned()))
+    }
+
+    fn resolve(&self, key: &str, dependency: &str) -> Option<Package> {
+        let segments = segments(key);
+        (0..=segments.len()).rev().find_map(|depth| {
+            let mut path = segments.get(..depth)?.to_vec();
+            path.push(dependency);
+            self.locked(&path.join("/"))
+        })
+    }
+}
+
+fn dependents(root: &Path, project: &str) -> Result<Dependents, String> {
     let path = format!("{project}/bun.lock");
     let text = fs::read_to_string(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?;
     let lock: Value = serde_json::from_str(&strip_trailing_commas(&text))
@@ -100,82 +120,75 @@ fn dependents(
         .get("packages")
         .and_then(Value::as_object)
         .ok_or(format!("{path} has no packages"))?;
-    let locked = |key: &str| -> Option<Package> {
-        let spec = packages.get(key)?[0].as_str()?;
-        let (name, version) = spec.rsplit_once('@')?;
-        Some((name.to_owned(), version.to_owned()))
-    };
-    let resolve = |key: &str, dependency: &str| -> Option<Package> {
-        let segments = segments(key);
-        (0..=segments.len()).rev().find_map(|depth| {
-            let mut path = segments.get(..depth)?.to_vec();
-            path.push(dependency);
-            locked(&path.join("/"))
-        })
-    };
-    let mut dependents: BTreeMap<Package, Vec<Result<Package, String>>> = BTreeMap::new();
-
+    let resolver = Lock { packages };
+    let mut dependents = Dependents::new();
     let workspaces = lock.get("workspaces").and_then(Value::as_object);
     for (path, workspace) in workspaces.into_iter().flatten() {
-        let prefix = workspace["name"]
-            .as_str()
-            .filter(|_| !path.is_empty())
-            .unwrap_or("");
-        for (kind, dev) in [
-            ("dependencies", ""),
-            ("optionalDependencies", ""),
-            ("peerDependencies", ""),
-            ("devDependencies", " (dev)"),
-        ] {
-            for name in workspace[kind]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(n, _)| n)
-            {
-                let via = if path.is_empty() {
-                    format!("{name}{dev}")
-                } else {
-                    format!("{path}: {name}{dev}")
-                };
-                if let Some(target) = resolve(prefix, name) {
-                    dependents.entry(target).or_default().push(Err(via));
-                }
-            }
-        }
+        workspace_dependents(&resolver, path, workspace, &mut dependents);
     }
-
     for (key, entry) in packages {
-        let Some((name, version)) = locked(key) else {
-            continue;
-        };
-        if version.starts_with("workspace:") {
-            continue;
-        }
-        let dependent = if version.starts_with(|c: char| c.is_ascii_digit()) {
-            Ok((name.clone(), version))
-        } else {
-            Err(name)
-        };
-        for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
-            for dependency in entry
-                .get(2)
-                .and_then(|meta| meta.get(kind))
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .map(|(n, _)| n)
-            {
-                if let Some(target) = resolve(key, dependency) {
-                    dependents
-                        .entry(target)
-                        .or_default()
-                        .push(dependent.clone());
-                }
-            }
-        }
+        package_dependents(&resolver, key, entry, &mut dependents);
     }
     Ok(dependents)
+}
+
+fn workspace_dependents(
+    lock: &Lock<'_>,
+    path: &str,
+    workspace: &Value,
+    dependents: &mut Dependents,
+) {
+    let prefix = workspace
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|_| !path.is_empty())
+        .unwrap_or("");
+    for (kind, dev) in [
+        ("dependencies", ""),
+        ("optionalDependencies", ""),
+        ("peerDependencies", ""),
+        ("devDependencies", " (dev)"),
+    ] {
+        let names = workspace.get(kind).and_then(Value::as_object);
+        for name in names.into_iter().flatten().map(|(n, _)| n) {
+            let via = if path.is_empty() {
+                format!("{name}{dev}")
+            } else {
+                format!("{path}: {name}{dev}")
+            };
+            if let Some(target) = lock.resolve(prefix, name) {
+                dependents.entry(target).or_default().push(Err(via));
+            }
+        }
+    }
+}
+
+fn package_dependents(lock: &Lock<'_>, key: &str, entry: &Value, dependents: &mut Dependents) {
+    let Some((name, version)) = lock.locked(key) else {
+        return;
+    };
+    if version.starts_with("workspace:") {
+        return;
+    }
+    let dependent = if version.starts_with(|c: char| c.is_ascii_digit()) {
+        Ok((name.clone(), version))
+    } else {
+        Err(name)
+    };
+    for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
+        let names = entry
+            .get(2)
+            .and_then(|meta| meta.get(kind))
+            .and_then(Value::as_object);
+        for dependency in names.into_iter().flatten().map(|(n, _)| n) {
+            if let Some(target) = lock.resolve(key, dependency) {
+                dependents
+                    .entry(target)
+                    .or_default()
+                    .push(dependent.clone());
+            }
+        }
+    }
 }
 
 fn segments(key: &str) -> Vec<&str> {

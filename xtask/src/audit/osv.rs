@@ -155,91 +155,103 @@ fn hits(report: &Value) -> Result<Vec<Hit>, String> {
             .find(|lockfile| path.ends_with(*lockfile))
             .map_or(path, |lockfile| lockfile);
         for package in result["packages"].as_array().into_iter().flatten() {
-            let name = text(&package["package"], "name")?;
-            let vulnerabilities = package["vulnerabilities"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let groups = package["groups"].as_array().cloned().unwrap_or_default();
-            for vulnerability in &vulnerabilities {
-                let id = vulnerability["id"].as_str().unwrap_or_default();
-                let grouped = groups.iter().any(|group| {
-                    group["ids"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|g| g == id)
-                });
-                if !grouped {
-                    return Err(format!(
-                        "osv-scanner's output lists {id} for {name} in no group"
-                    ));
-                }
-            }
-            for group in &groups {
-                let strings = |key: &str| -> Vec<String> {
-                    group[key]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                };
-                let grouped = strings("ids");
-                let Some(vulnerability) = vulnerabilities.iter().find(|v| {
-                    v.get("id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| grouped.iter().any(|g| g == id))
-                }) else {
-                    return Err(format!(
-                        "osv-scanner's output groups {grouped:?} for {name}, which match none of its advisories"
-                    ));
-                };
-                let id = text(vulnerability, "id")?;
-                let mut aliases: Vec<String> =
-                    grouped.into_iter().filter(|other| *other != id).collect();
-                for alias in strings("aliases") {
-                    if alias != id && !aliases.contains(&alias) {
-                        aliases.push(alias);
-                    }
-                }
-                let affected: Vec<Value> = vulnerability["affected"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|affected| {
-                        affected.pointer("/package/name").and_then(Value::as_str)
-                            == Some(name.as_str())
-                    })
-                    .cloned()
-                    .collect();
-                hits.push(Hit {
-                    lockfile: (*lockfile).to_owned(),
-                    package: name.clone(),
-                    version: text(&package["package"], "version")?,
-                    title: vulnerability["summary"].as_str().unwrap_or(&id).to_owned(),
-                    severity: vulnerability
-                        .pointer("/database_specific/severity")
-                        .and_then(Value::as_str)
-                        .map(str::to_lowercase)
-                        .or_else(|| {
-                            let score = group["max_severity"].as_str()?.parse().ok()?;
-                            level(score).map(str::to_owned)
-                        }),
-                    informational: affected.iter().find_map(|affected| {
-                        affected
-                            .pointer("/database_specific/informational")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    }),
-                    affected,
-                    id,
-                    aliases,
-                });
-            }
+            package_hits(lockfile, package, &mut hits)?;
         }
     }
     Ok(hits)
+}
+
+fn package_hits(lockfile: &str, package: &Value, hits: &mut Vec<Hit>) -> Result<(), String> {
+    let name = text(&package["package"], "name")?;
+    let vulnerabilities = package["vulnerabilities"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let groups = package["groups"].as_array().cloned().unwrap_or_default();
+    for vulnerability in &vulnerabilities {
+        let id = vulnerability["id"].as_str().unwrap_or_default();
+        let grouped = groups.iter().any(|group| {
+            group["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|g| g == id)
+        });
+        if !grouped {
+            return Err(format!(
+                "osv-scanner's output lists {id} for {name} in no group"
+            ));
+        }
+    }
+    for group in &groups {
+        let (vulnerability, id, aliases) = advisory(&name, group, &vulnerabilities)?;
+        let affected: Vec<Value> = vulnerability["affected"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|affected| {
+                affected.pointer("/package/name").and_then(Value::as_str) == Some(name.as_str())
+            })
+            .cloned()
+            .collect();
+        hits.push(Hit {
+            lockfile: lockfile.to_owned(),
+            package: name.clone(),
+            version: text(&package["package"], "version")?,
+            title: vulnerability["summary"].as_str().unwrap_or(&id).to_owned(),
+            severity: vulnerability
+                .pointer("/database_specific/severity")
+                .and_then(Value::as_str)
+                .map(str::to_lowercase)
+                .or_else(|| {
+                    let score = group["max_severity"].as_str()?.parse().ok()?;
+                    level(score).map(str::to_owned)
+                }),
+            informational: affected.iter().find_map(|affected| {
+                affected
+                    .pointer("/database_specific/informational")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }),
+            affected,
+            id,
+            aliases,
+        });
+    }
+    Ok(())
+}
+
+fn advisory<'a>(
+    name: &str,
+    group: &Value,
+    vulnerabilities: &'a [Value],
+) -> Result<(&'a Value, String, Vec<String>), String> {
+    let strings = |key: &str| -> Vec<String> {
+        group[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    };
+    let grouped = strings("ids");
+    let Some(vulnerability) = vulnerabilities.iter().find(|v| {
+        v.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| grouped.iter().any(|g| g == id))
+    }) else {
+        return Err(format!(
+            "osv-scanner's output groups {grouped:?} for {name}, which match none of its advisories"
+        ));
+    };
+    let id = text(vulnerability, "id")?;
+    let mut aliases: Vec<String> = grouped.into_iter().filter(|other| *other != id).collect();
+    for alias in strings("aliases") {
+        if alias != id && !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+    }
+    Ok((vulnerability, id, aliases))
 }
 
 fn level(score: f64) -> Option<&'static str> {

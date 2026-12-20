@@ -114,7 +114,7 @@ fn message(event: &str, issue: &str, state: &str) -> ExitCode {
     }
 }
 
-fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+fn codec_outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffigen::bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
@@ -122,7 +122,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     copies::check_error_codes(root)?;
     copies::check_modeled_keys(root)?;
     copies::check_reserved_keys(root)?;
-    let mut outputs = vec![
+    let outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
         (
@@ -167,6 +167,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::typescript(),
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
+    ];
+    Ok(outputs)
+}
+
+fn tor_kind_outputs() -> Vec<(&'static str, String)> {
+    vec![
         (
             "packages/swift/Sources/AnonRpc/Generated/TorKinds.swift",
             tor_kinds::swift(),
@@ -188,7 +194,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             "impl/harness-core/src/tor-kinds.g.ts",
             tor_kinds::typescript(),
         ),
-    ];
+    ]
+}
+
+fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let mut outputs = codec_outputs(root)?;
+    outputs.extend(tor_kind_outputs());
     for (path, source) in copies::COPIES {
         outputs.push((path, copies::copy(root, path, source)?));
     }

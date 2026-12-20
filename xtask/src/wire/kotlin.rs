@@ -286,6 +286,12 @@ fn encode(ty: Ty, value: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     opt_in(out, record.visibility);
@@ -301,7 +307,10 @@ fn record_type(out: &mut String, record: &Record) {
         let _ = writeln!(out, "    val {}: {ty},", camel(field.name));
     }
     out.push_str(") {\n    companion object\n}\n\n");
+}
 
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -336,7 +345,10 @@ fn record_type(out: &mut String, record: &Record) {
         let _ = writeln!(out, "        {} = {value},", camel(field.name));
     }
     out.push_str("    )\n}\n\n");
+}
 
+fn record_encoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.toJson(): JSONObject = JSONObject().also {{ o ->\n"
