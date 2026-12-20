@@ -146,8 +146,21 @@ struct Driver {
     transcript: Sha256,
     step: u32,
     observer: Box<dyn Observer>,
+    relay_ns: u128,
     circuit_cells: u32,
     stream_cells: std::collections::BTreeMap<u16, u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timing {
+    pub total_ns: u128,
+    pub relay_ns: u128,
+}
+
+impl Timing {
+    pub fn client_ns(self) -> u128 {
+        self.total_ns.saturating_sub(self.relay_ns)
+    }
 }
 
 impl Driver {
@@ -176,7 +189,9 @@ impl Driver {
         self.transcript.update(&out);
         let before = self.link.to_client.len();
         self.link.from_client.extend_from_slice(&out);
+        let served = std::time::Instant::now();
         self.net.serve(&mut self.link);
+        self.relay_ns += served.elapsed().as_nanos();
         self.observer
             .served(&out, self.link.to_client.get(before..).unwrap_or_default());
         let available = self.link.to_client.len();
@@ -237,7 +252,18 @@ pub fn run(seed: u64) -> Outcome {
 }
 
 pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
-    let plan = plan(seed);
+    run_plan_observed(seed, plan(seed), observer).0
+}
+
+pub fn run_timed(seed: u64, plan: Plan) -> (Outcome, Timing) {
+    run_plan_observed(seed, plan, Box::new(Unobserved))
+}
+
+pub(crate) fn run_plan_observed(
+    seed: u64,
+    plan: Plan,
+    observer: Box<dyn Observer>,
+) -> (Outcome, Timing) {
     let net = world(seed, &plan);
     let mut driver = Driver {
         net,
@@ -248,15 +274,22 @@ pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
         transcript: Sha256::new(),
         step: 0,
         observer,
+        relay_ns: 0,
         circuit_cells: 0,
         stream_cells: std::collections::BTreeMap::new(),
     };
+    let started = std::time::Instant::now();
     let result = drive(&mut driver, &plan);
-    Outcome {
+    let timing = Timing {
+        total_ns: started.elapsed().as_nanos(),
+        relay_ns: driver.relay_ns,
+    };
+    let outcome = Outcome {
         plan,
         digest: driver.transcript.finalize(),
         result,
-    }
+    };
+    (outcome, timing)
 }
 
 fn drive(driver: &mut Driver, plan: &Plan) -> Result<Vec<u8>, Failure> {
