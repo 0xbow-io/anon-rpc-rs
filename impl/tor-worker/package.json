@@ -5,7 +5,7 @@
   "type": "module",
   "description": "The anon-rpc Tor worker (SPEC.md §3.2): the first-party Tor client in WebAssembly with its glue. build.sh builds it reproducibly.",
   "scripts": {
-    "build": "./build.sh",
+    "bundle": "./build.sh",
     "typecheck": "tsc --noEmit",
     "test:browser": "node test/bootstrap.browser.mjs",
     "measure": "node test/measure.mjs build/anon_rpc_tor_wasm.wasm",
