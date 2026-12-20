@@ -21,8 +21,9 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::relay::RelayCell::decode crate::relay::RelayCell::command crate::relay::encode
   crate::relay::Connected::parse crate::relay::end_reason crate::relay::sendme_v1
   crate::relay::parse_sendme crate::relay::parse_extended2 crate::relay::parse_resolved
-  crate::relay::extend2 crate::crypt::Direction::new crate::crypt::Direction::set_digest
-  crate::crypt::Direction::recognize crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
+  crate::relay::extend2 crate::relay::begin crate::crypt::Direction::new
+  crate::crypt::Direction::set_digest crate::crypt::Direction::recognize
+  crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
   crate::crypt::ClientCrypt::hops crate::crypt::ClientCrypt::push
   crate::crypt::ClientCrypt::push_virtual
   crate::path::weights::KindWeights::scaled crate::path::weights::KindWeights::max
@@ -37,7 +38,7 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::path::fixed::ln_ratio crate::dirclient::request crate::dirclient::Cursor::newline
   crate::dirclient::token crate::dirclient::is_token crate::dirclient::is_text
   crate::dirclient::skip_empty_lines crate::dir::lex::keyword crate::link::AuthChallenge::parse
-  crate::link::Netinfo::client_body
+  crate::link::Netinfo::client_body crate::link::versions_body
   crate::link::read_address crate::link::read_cert)
 # No extracted function calls the derived `Debug` impls. The generator in `rng` is opaque: its
 # state is AES and SHAKE256 from other crates, and `relay::encode` only asks it for padding.
@@ -79,7 +80,7 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   core.option.Option.Insts.CoreCmpPartialEqOption.eq
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.map_or
-  core.option.OptionShared0T.copied core.slice.Slice.first core.slice.Slice.last
+  core.option.OptionShared0T.copied core.slice.Slice.first
   core.slice.Slice.split_at_checked core.slice.Slice.split_first_chunk
   core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position core.str.Str.as_bytes
   core.str.Str.get core.str.Str.is_empty core.str.Str.len ct_choice.choice.Choice.to_bool
@@ -88,7 +89,7 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
 readonly RELATIVE_SOURCES=true
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
 # tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,
-# parity/path.py and parity/tor1.py write the vectors of each kind.
+# parity/path.py, parity/state.py and parity/tor1.py write the vectors of each kind.
 readonly PARITY_TEST=(-p anon-rpc-tor --test lean_parity)
 
 lean_check "$@"

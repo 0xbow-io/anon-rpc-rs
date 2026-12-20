@@ -14,6 +14,8 @@ import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
 import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Spec.Params
+import AnonRpcTor.Spec.State
 
 open Lean Elab Command
 
@@ -70,6 +72,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.sendme_v1_spec
 #print axioms AnonRpcTor.Proofs.parse_sendme_spec
 #print axioms AnonRpcTor.Proofs.sendme_round_trip
+#print axioms AnonRpcTor.Proofs.begin_spec
 #print axioms AnonRpcTor.Proofs.parse_extended2_spec
 #print axioms AnonRpcTor.Proofs.parse_resolved_spec
 #print axioms AnonRpcTor.Proofs.link_write_spec
@@ -87,6 +90,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.shift_keeps_total
 #print axioms AnonRpcTor.Spec.drawProbability_smul
 #print axioms AnonRpcTor.Proofs.find_spec
+#print axioms AnonRpcTor.Proofs.remove_spec
 #print axioms AnonRpcTor.Spec.draw_iff
 #print axioms AnonRpcTor.Spec.draw_count
 #print axioms AnonRpcTor.Spec.query_eq_prefix
@@ -127,4 +131,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.write_address_spec
 #print axioms AnonRpcTor.Proofs.client_body_spec
 #print axioms AnonRpcTor.Proofs.read_write_address
+#print axioms AnonRpcTor.Proofs.versions_body_spec
 #print axioms AnonRpcTor.Spec.Link.readCert_writeCert
+#print axioms AnonRpcTor.Spec.Params.fromPairs_inRange

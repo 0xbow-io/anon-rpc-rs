@@ -16,7 +16,8 @@ input, refusals included; `end_reason` is `Spec.endReason`; `sendme_v1` writes
 specifier's `Spec.LinkSpec.encode`, unrecognized types included, and refuses one too long for
 `LSLEN` (`link_write_spec`). `extend2` writes `Spec.extend2Body` and fails with `LengthTooLarge`
 where that is `none`: more than 255 link specifiers, one too long for `LSLEN`, or an onionskin
-too long for `HLEN` (`extend2_spec`).
+too long for `HLEN` (`extend2_spec`). `begin` writes `Spec.encodeBegin`, the port in decimal
+from `Nat.toDigits` (`begin_spec`), for a host that leaves room for the body in a `Vec`.
 -/
 import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Spec.Relay
@@ -1029,5 +1030,91 @@ theorem sendme_round_trip (tag : Array Std.U8 20#usize) :
   have : nats v.slice.val = encodeSendmeV1 (nats tag.val) ++ [] := by
     rw [List.append_nil]; exact hv
   rw [this, parseSendme_encode _ _ (by simp [nats])]
+
+/-! ## BEGIN -/
+
+/-- A decimal digit's character is its ASCII code. -/
+theorem digitChar_toNat {d : Nat} (h : d < 10) : d.digitChar.toNat = 48 + d := by
+  interval_cases d <;> rfl
+
+/-- A number below ten is one digit. -/
+theorem decimal_lt {n : Nat} (h : n < 10) : decimal n = [48 + n] := by
+  simp [decimal, Nat.toDigits_of_lt_base h, digitChar_toNat h]
+
+/-- From ten up, the digits are those of the tenth, then the last digit. -/
+theorem decimal_ge {n : Nat} (h : 10 ≤ n) : decimal n = decimal (n / 10) ++ [48 + n % 10] := by
+  simp [decimal, Nat.toDigits_of_base_le (by norm_num) h,
+    digitChar_toNat (Nat.mod_lt n (by norm_num))]
+
+/-- The first little-endian octet of a `u16` is its value modulo 256. -/
+theorem u16_to_le_low (x : Std.U16) (a : Std.Array Std.U8 2#usize)
+    (ha : a.val = List.map (UScalar.mk (ty := .U8)) x.bv.toLEBytes) :
+    (a.val[0]!).val = x.val % 256 := by
+  have hv := fromLEBytes_toNat x.bv.toLEBytes
+  rw [BitVec.fromLEBytes_toLEBytes (by decide), BitVec.toNat_cast] at hv
+  have hlen : x.bv.toLEBytes.length = 2 := by simp
+  obtain ⟨b0, b1, hb⟩ := List.length_eq_two.mp hlen
+  rw [ha, hb]
+  rw [hb] at hv
+  simp only [leNat] at hv
+  have h0 := b0.isLt
+  have h1 := b1.isLt
+  simp only [List.map_cons, List.getElem!_cons_zero]
+  show b0.toNat = x.bv.toNat % 256
+  omega
+
+/-- `decimal_digit` is the ASCII digit of `value` at `place`. -/
+@[step] theorem decimal_digit_spec (v place : Std.U16) (hp : 0 < place.val) :
+    relay.decimal_digit v place ⦃ d => d.val = 48 + v.val / place.val % 10 ⦄ := by
+  unfold relay.decimal_digit
+  step*
+  all_goals have hd : digit.val = i1.val % 256 :=
+    (by rw [digit_post, ← getElem!_pos a.val 0 (by simp)]; exact u16_to_le_low i1 a a_post)
+  all_goals have h10 : i1.val < 10 := by rw [i1_post]; exact Nat.mod_lt _ (by norm_num)
+  · scalar_tac
+  · rw [d_post, hd, Nat.mod_eq_of_lt (by omega), i1_post, i_post]
+
+/-- `port_digits` writes five digits and the index of the first significant one: from there
+on they are `Spec.decimal port`. -/
+@[step] theorem port_digits_spec (port : Std.U16) :
+    relay.port_digits port ⦃ r => r.2.val ≤ 5 ∧
+      (r.1.val.drop r.2.val).map (·.val) = decimal port.val ⦄ := by
+  unfold relay.port_digits
+  have hp : port.val < 65536 := by scalar_tac
+  step*
+  all_goals refine ⟨by simp, ?_⟩
+  all_goals simp [Array.make, i_post, i1_post, i2_post, i3_post, i4_post]
+  all_goals simp (disch := scalar_tac) only [decimal_ge, decimal_lt, Nat.div_div_eq_div_mul]
+  all_goals norm_num
+  all_goals scalar_tac
+
+/-- `begin` writes the BEGIN body `Spec.encodeBegin` gives. -/
+theorem begin_spec (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32)
+    (hh : host.length + 11 ≤ Usize.max) :
+    relay.begin host port flags ⦃ v =>
+      nats v.val = encodeBegin (nats host.val) port.val flags.val ⦄ := by
+  unfold relay.begin
+  step*
+  · simp_all [Slice.length, Array.to_slice, alloc.vec.Vec.new]
+    scalar_tac
+  · simp_all [Slice.length, Array.to_slice, alloc.vec.Vec.new]
+    scalar_tac
+  · rename_i hf _ _
+    have hf' : flags.val ≠ 0 := by
+      intro h; simp only [bne_iff_ne, ne_eq] at hf; exact hf (UScalar.eq_of_val_eq (by rw [h]; rfl))
+    have h4 : nats a.val = beBytes 4 flags.val := by
+      rw [a_post, ← u32_to_be flags]; simp only [core.num.U32.to_be_bytes, Array.from_val]
+    have hd : nats significant.val = decimal port.val := by
+      rw [__post3, s_post, ← digits_post1]; simp [nats, Array.to_slice]
+    simp only [nats] at h4 hd
+    simp [v_post, data3_post, data2_post, data1_post, data_post, s1_post, Array.to_slice, nats,
+      encodeBegin, hf', h4, hd]
+  · rename_i hf
+    have hf' : flags.val = 0 := by
+      simp only [bne_iff_ne, ne_eq, not_not] at hf; rw [hf]; rfl
+    have hd : nats significant.val = decimal port.val := by
+      rw [__post3, s_post, ← digits_post1]; simp [nats, Array.to_slice]
+    simp only [nats] at hd
+    simp [data3_post, data2_post, data1_post, data_post, nats, encodeBegin, hf', hd]
 
 end AnonRpcTor.Proofs

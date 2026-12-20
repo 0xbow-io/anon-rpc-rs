@@ -9,10 +9,16 @@
 )]
 
 #[path = "../fuzz_targets/path_bytes.rs"]
-#[expect(dead_code, reason = "the bench draws through the adapter and reads no fuzz bytes")]
+#[expect(
+    dead_code,
+    reason = "the bench draws through the adapter and reads no fuzz bytes"
+)]
 mod bytes;
 #[path = "../fuzz_targets/path_cbt_oracle.rs"]
-#[expect(dead_code, reason = "the bench times the estimate and ignores the oracle's other paths")]
+#[expect(
+    dead_code,
+    reason = "the bench times the estimate and ignores the oracle's other paths"
+)]
 mod cbt_oracle;
 mod counting;
 
@@ -43,8 +49,8 @@ use tor_netdoc::doc::microdesc::{MicrodescAndHash, MicrodescReader};
 use tor_netdoc::doc::netstatus::RelayWeight;
 use tor_netdoc::doc::netstatus::md::{NetworkStatus, NetworkStatusUnverified};
 use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
-use tor_netdoc::types::relay_flags::RelayFlag;
 use tor_netdoc::types::family::HappyFamilyId;
+use tor_netdoc::types::relay_flags::RelayFlag;
 use tor_persist::{StateMgr as _, TestingStateMgr};
 use tor_relay_selection::{RelayExclusion, RelaySelectionConfig, RelaySelector, RelayUsage};
 use tor_rtcompat::ToplevelBlockOn as _;
@@ -89,12 +95,17 @@ struct OwnedMd {
 }
 
 fn policy(text: &str) -> (bool, Vec<PortRange>) {
-    let (keyword, list) = text.split_once(' ').expect("a policy has a keyword and a list");
+    let (keyword, list) = text
+        .split_once(' ')
+        .expect("a policy has a keyword and a list");
     let ranges = list
         .split(',')
         .map(|item| {
             let (low, high) = item.split_once('-').unwrap_or((item, item));
-            PortRange { low: low.parse().expect("a port"), high: high.parse().expect("a port") }
+            PortRange {
+                low: low.parse().expect("a port"),
+                high: high.parse().expect("a port"),
+            }
         })
         .collect();
     (keyword == "accept", ranges)
@@ -113,7 +124,8 @@ const FLAG_TABLE: [(RelayFlag, u16); 9] = [
 ];
 
 fn owned(consensus: &NetworkStatus, microdescs: &[MicrodescAndHash]) -> Vec<Owned> {
-    let by_digest: BTreeMap<[u8; 32], &MicrodescAndHash> = microdescs.iter().map(|md| (*md.digest(), md)).collect();
+    let by_digest: BTreeMap<[u8; 32], &MicrodescAndHash> =
+        microdescs.iter().map(|md| (*md.digest(), md)).collect();
     consensus
         .routers
         .iter()
@@ -132,16 +144,27 @@ fn owned(consensus: &NetworkStatus, microdescs: &[MicrodescAndHash]) -> Vec<Owne
                 .filter(|(theirs, _)| rs.flags().contains(*theirs))
                 .fold(0u16, |all, (_, ours)| all | ours);
             let bandwidth = match rs.bandwidth() {
-                RelayWeight::Measured(v) => Bandwidth { value: *v, measured: true },
-                RelayWeight::Unmeasured(v) => Bandwidth { value: *v, measured: false },
-                _ => Bandwidth { value: 0, measured: false },
+                RelayWeight::Measured(v) => Bandwidth {
+                    value: *v,
+                    measured: true,
+                },
+                RelayWeight::Unmeasured(v) => Bandwidth {
+                    value: *v,
+                    measured: false,
+                },
+                _ => Bandwidth {
+                    value: 0,
+                    measured: false,
+                },
             };
             let md = by_digest.get(rs.md_digest()).map(|md| {
                 let mut family_ed = Vec::new();
                 let mut family_other = Vec::new();
                 for id in md.family_ids() {
                     match id {
-                        HappyFamilyId::Ed25519(ed) => family_ed.push(ed.as_bytes().try_into().expect("32 bytes")),
+                        HappyFamilyId::Ed25519(ed) => {
+                            family_ed.push(ed.as_bytes().try_into().expect("32 bytes"))
+                        }
                         HappyFamilyId::Unrecognized(text) => family_other.push(text.clone()),
                         _ => {}
                     }
@@ -159,7 +182,9 @@ fn owned(consensus: &NetworkStatus, microdescs: &[MicrodescAndHash]) -> Vec<Owne
                 ipv4: ipv4.unwrap_or(([0; 4], 0)),
                 ipv6,
                 flags,
-                dir_cache: rs.protovers().supports_named_subver(tor_protover::named::DIRCACHE_CONSDIFF),
+                dir_cache: rs
+                    .protovers()
+                    .supports_named_subver(tor_protover::named::DIRCACHE_CONSDIFF),
                 bandwidth,
                 md,
             }
@@ -175,7 +200,11 @@ fn families(owned: &[Owned]) -> Vec<Vec<FamilyId>> {
                 md.family_ed
                     .iter()
                     .map(|ed| FamilyId::Ed25519(*ed))
-                    .chain(md.family_other.iter().map(|t| FamilyId::Unrecognized(Box::from(t.as_bytes()))))
+                    .chain(
+                        md.family_other
+                            .iter()
+                            .map(|t| FamilyId::Unrecognized(Box::from(t.as_bytes()))),
+                    )
                     .collect()
             })
         })
@@ -197,8 +226,14 @@ fn relays(owned: &[Owned], families: &[Vec<FamilyId>]) -> RelayTable {
             microdesc: o.md.as_ref().map(|md| MicrodescInput {
                 ed25519_id: md.ed,
                 family_ids: family,
-                ipv4_policy: PortPolicy { accept: md.ipv4_policy.0, ranges: &md.ipv4_policy.1 },
-                ipv6_policy: PortPolicy { accept: md.ipv6_policy.0, ranges: &md.ipv6_policy.1 },
+                ipv4_policy: PortPolicy {
+                    accept: md.ipv4_policy.0,
+                    ranges: &md.ipv4_policy.1,
+                },
+                ipv6_policy: PortPolicy {
+                    accept: md.ipv6_policy.0,
+                    ranges: &md.ipv6_policy.1,
+                },
             }),
         })
         .collect();
@@ -220,7 +255,10 @@ fn consensus_list<'t>(text: &'t str, keyword: &str) -> Vec<(&'t str, i32)> {
 
 fn parse_consensus(text: &str) -> NetworkStatus {
     let input = ParseInput::new(text, "consensus");
-    parse2::parse_netdoc::<NetworkStatusUnverified>(&input).expect("the fixture parses").unwrap_unverified().0
+    parse2::parse_netdoc::<NetworkStatusUnverified>(&input)
+        .expect("the fixture parses")
+        .unwrap_unverified()
+        .0
 }
 
 fn parse_microdescs(text: &str) -> Vec<MicrodescAndHash> {
@@ -235,7 +273,9 @@ fn arti_netdir(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> N
     for md in microdescs {
         partial.add_microdesc(md);
     }
-    partial.unwrap_if_sufficient().expect("the fixture holds enough microdescriptors")
+    partial
+        .unwrap_if_sufficient()
+        .expect("the fixture holds enough microdescriptors")
 }
 
 struct Ctx<'a> {
@@ -255,7 +295,9 @@ impl Ctx<'_> {
 
     fn arti_relay(&self, index: usize) -> ArtiRelay<'_> {
         let rsa = self.dir.relays()[index].rsa_id;
-        self.netdir.by_id(&tor_llcrypto::pk::rsa::RsaIdentity::from(rsa)).expect("usable in both directories")
+        self.netdir
+            .by_id(&tor_llcrypto::pk::rsa::RsaIdentity::from(rsa))
+            .expect("usable in both directories")
     }
 
     fn first_usable(&self, flag: u16) -> usize {
@@ -267,12 +309,20 @@ impl Ctx<'_> {
     }
 
     fn now(&self) -> Now {
-        Now { wall_s: self.valid_after_s + 600, mono_ms: 0 }
+        Now {
+            wall_s: self.valid_after_s + 600,
+            mono_ms: 0,
+        }
     }
 }
 
 fn rsa(relay: &ArtiRelay<'_>) -> [u8; 20] {
-    relay.rsa_identity().expect("rsa").as_bytes().try_into().expect("20 bytes")
+    relay
+        .rsa_identity()
+        .expect("rsa")
+        .as_bytes()
+        .try_into()
+        .expect("20 bytes")
 }
 
 type Measured = (Duration, counting::Usage);
@@ -288,7 +338,10 @@ fn timed(iterations: u64, mut step: impl FnMut()) -> Measured {
 }
 
 fn select_exit(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
-    let ports = [TargetPort { ipv6: false, port: HTTPS_PORT }];
+    let ports = [TargetPort {
+        ipv6: false,
+        port: HTTPS_PORT,
+    }];
     if ours {
         let selector = Selector::new(Usage::exit_to_all_ports(&ports), Exclusion::none());
         let mut rng = Drbg::new(&SEED);
@@ -297,11 +350,19 @@ fn select_exit(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         })
     } else {
         let cfg = ctx.cfg();
-        let usage = RelayUsage::exit_to_all_ports(&cfg, vec![tor_relay_selection::TargetPort::ipv4(HTTPS_PORT)]);
+        let usage = RelayUsage::exit_to_all_ports(
+            &cfg,
+            vec![tor_relay_selection::TargetPort::ipv4(HTTPS_PORT)],
+        );
         let selector = RelaySelector::new(usage, RelayExclusion::no_relays_excluded());
         let mut rng = ArtiRng(Drbg::new(&SEED));
         timed(n, || {
-            black_box(selector.select_relay(&mut rng, &ctx.netdir).0.map(|r| rsa(&r)));
+            black_box(
+                selector
+                    .select_relay(&mut rng, &ctx.netdir)
+                    .0
+                    .map(|r| rsa(&r)),
+            );
         })
     }
 }
@@ -328,22 +389,39 @@ fn select_middle_family(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
             vec![ctx.arti_relay(guard), ctx.arti_relay(exit)],
             rules,
         );
-        let selector = RelaySelector::new(RelayUsage::middle_relay(Some(&RelayUsage::any_exit(&cfg))), exclusion);
+        let selector = RelaySelector::new(
+            RelayUsage::middle_relay(Some(&RelayUsage::any_exit(&cfg))),
+            exclusion,
+        );
         let mut rng = ArtiRng(Drbg::new(&SEED));
         timed(n, || {
-            black_box(selector.select_relay(&mut rng, &ctx.netdir).0.map(|r| rsa(&r)));
+            black_box(
+                selector
+                    .select_relay(&mut rng, &ctx.netdir)
+                    .0
+                    .map(|r| rsa(&r)),
+            );
         })
     }
 }
 
-fn arti_exit_path(ctx: &Ctx<'_>, rng: &mut ArtiRng, guard: &ArtiRelay<'_>) -> Option<[[u8; 20]; 2]> {
+fn arti_exit_path(
+    ctx: &Ctx<'_>,
+    rng: &mut ArtiRng,
+    guard: &ArtiRelay<'_>,
+) -> Option<[[u8; 20]; 2]> {
     let cfg = ctx.cfg();
     let rules = FamilyRules::from(ctx.netdir.params());
-    let guard_exclusion = RelayExclusion::exclude_relays_in_same_family(&cfg, vec![guard.clone()], rules);
-    let usage = RelayUsage::exit_to_all_ports(&cfg, vec![tor_relay_selection::TargetPort::ipv4(HTTPS_PORT)]);
+    let guard_exclusion =
+        RelayExclusion::exclude_relays_in_same_family(&cfg, vec![guard.clone()], rules);
+    let usage = RelayUsage::exit_to_all_ports(
+        &cfg,
+        vec![tor_relay_selection::TargetPort::ipv4(HTTPS_PORT)],
+    );
     let selector = RelaySelector::new(usage, guard_exclusion.clone());
     let exit = selector.select_relay(rng, &ctx.netdir).0?;
-    let mut exclusion = RelayExclusion::exclude_relays_in_same_family(&cfg, vec![exit.clone()], rules);
+    let mut exclusion =
+        RelayExclusion::exclude_relays_in_same_family(&cfg, vec![exit.clone()], rules);
     exclusion.extend(&guard_exclusion);
     let middle = RelaySelector::new(RelayUsage::middle_relay(Some(selector.usage())), exclusion)
         .select_relay(rng, &ctx.netdir)
@@ -353,7 +431,10 @@ fn arti_exit_path(ctx: &Ctx<'_>, rng: &mut ArtiRng, guard: &ArtiRelay<'_>) -> Op
 
 fn exit_path(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
     let guard = ctx.first_usable(Flags::GUARD);
-    let ports = [TargetPort { ipv6: false, port: HTTPS_PORT }];
+    let ports = [TargetPort {
+        ipv6: false,
+        port: HTTPS_PORT,
+    }];
     if ours {
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
@@ -373,13 +454,25 @@ fn select_n_guards(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let selector = Selector::new(Usage::guard(), Exclusion::none());
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
-            black_box(selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS).ok());
+            black_box(
+                selector
+                    .select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS)
+                    .ok(),
+            );
         })
     } else {
-        let selector = RelaySelector::new(RelayUsage::new_guard(), RelayExclusion::no_relays_excluded());
+        let selector = RelaySelector::new(
+            RelayUsage::new_guard(),
+            RelayExclusion::no_relays_excluded(),
+        );
         let mut rng = ArtiRng(Drbg::new(&SEED));
         timed(n, || {
-            black_box(selector.select_n_relays(&mut rng, GUARD_DRAWS, &ctx.netdir).0.len());
+            black_box(
+                selector
+                    .select_n_relays(&mut rng, GUARD_DRAWS, &ctx.netdir)
+                    .0
+                    .len(),
+            );
         })
     }
 }
@@ -391,15 +484,24 @@ fn inclusion(ctx: &Ctx<'_>, ours: bool, seed: u8, draws: u64) -> BTreeMap<[u8; 2
         let selector = Selector::new(Usage::guard(), Exclusion::none());
         let mut rng = Drbg::new(&seed);
         for _ in 0..draws {
-            for index in selector.select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS).expect("draws end within RETRIES_MAX") {
+            for index in selector
+                .select_n_relays(&mut rng, &ctx.dir, GUARD_DRAWS)
+                .expect("draws end within RETRIES_MAX")
+            {
                 *counts.entry(ctx.dir.relays()[index].rsa_id).or_insert(0) += 1;
             }
         }
     } else {
-        let selector = RelaySelector::new(RelayUsage::new_guard(), RelayExclusion::no_relays_excluded());
+        let selector = RelaySelector::new(
+            RelayUsage::new_guard(),
+            RelayExclusion::no_relays_excluded(),
+        );
         let mut rng = ArtiRng(Drbg::new(&seed));
         for _ in 0..draws {
-            for relay in selector.select_n_relays(&mut rng, GUARD_DRAWS, &ctx.netdir).0 {
+            for relay in selector
+                .select_n_relays(&mut rng, GUARD_DRAWS, &ctx.netdir)
+                .0
+            {
                 *counts.entry(rsa(&relay)).or_insert(0) += 1;
             }
         }
@@ -444,7 +546,8 @@ fn runtime(ctx: &Ctx<'_>) -> MockRuntime {
 }
 
 fn arti_mgr(rt: &MockRuntime, state: &TestingStateMgr) -> tor_guardmgr::GuardMgr<MockRuntime> {
-    tor_guardmgr::GuardMgr::new(rt.clone(), state.clone(), &TestConfig::default()).expect("guard manager")
+    tor_guardmgr::GuardMgr::new(rt.clone(), state.clone(), &TestConfig::default())
+        .expect("guard manager")
 }
 
 fn locked_state() -> TestingStateMgr {
@@ -459,7 +562,8 @@ fn guard_sample(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let mut rng = Drbg::new(&SEED);
         timed(n, || {
             let mut mgr = GuardMgr::new(GuardSet::default(), now);
-            mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
+            mgr.update(&mut rng, Some(&ctx.dir), now)
+                .expect("draws end within RETRIES_MAX");
             black_box(mgr.guards().sample().len());
         })
     } else {
@@ -478,11 +582,18 @@ fn guard_select(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
     if ours {
         let mut rng = Drbg::new(&SEED);
         let mut mgr = GuardMgr::new(GuardSet::default(), now);
-        mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
-        let usage = GuardUsage { kind: GuardUsageKind::Data, avoid: &[] };
+        mgr.update(&mut rng, Some(&ctx.dir), now)
+            .expect("draws end within RETRIES_MAX");
+        let usage = GuardUsage {
+            kind: GuardUsageKind::Data,
+            avoid: &[],
+        };
         timed(n, || {
-            let pick = mgr.select_guard(&mut rng, Some(&ctx.dir), &usage, None, now).expect("a guard");
-            mgr.report(&mut rng, pick.request, GuardStatus::Success, now).expect("draws end within RETRIES_MAX");
+            let pick = mgr
+                .select_guard(&mut rng, Some(&ctx.dir), &usage, None, now)
+                .expect("a guard");
+            mgr.report(&mut rng, pick.request, GuardStatus::Success, now)
+                .expect("draws end within RETRIES_MAX");
             black_box(mgr.drain_answers());
         })
     } else {
@@ -491,15 +602,17 @@ fn guard_select(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         let mgr = arti_mgr(&rt, &state);
         mgr.install_test_netdir(&ctx.netdir);
         let start = Instant::now();
-        let ((), usage) = counting::measure(|| rt.clone().block_on(async {
-            for _ in 0..n {
-                let usage = GuardUsageBuilder::default().build().expect("usage");
-                let (hop, monitor, usable) = mgr.select_guard(usage).expect("a guard");
-                monitor.succeeded();
-                rt.progress_until_stalled().await;
-                black_box((hop, usable.now_or_never()));
-            }
-        }));
+        let ((), usage) = counting::measure(|| {
+            rt.clone().block_on(async {
+                for _ in 0..n {
+                    let usage = GuardUsageBuilder::default().build().expect("usage");
+                    let (hop, monitor, usable) = mgr.select_guard(usage).expect("a guard");
+                    monitor.succeeded();
+                    rt.progress_until_stalled().await;
+                    black_box((hop, usable.now_or_never()));
+                }
+            })
+        });
         (start.elapsed(), usage)
     }
 }
@@ -508,7 +621,9 @@ fn cbt_times() -> Vec<u32> {
     let mut x: u64 = 0x2545_f491_4f6c_dd1d;
     (0..CBT_HISTORY)
         .map(|_| {
-            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let tail = u32::try_from(x >> 54).expect("ten bits");
             300 + tail * tail / 300 + u32::try_from((x >> 20) & 0xff).expect("eight bits")
         })
@@ -535,7 +650,11 @@ fn cbt_estimate(_: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         }
         let mut k = 0usize;
         timed(n, || {
-            oracle.note_hop_completed(2, Duration::from_millis(u64::from(times[k % CBT_HISTORY])), true);
+            oracle.note_hop_completed(
+                2,
+                Duration::from_millis(u64::from(times[k % CBT_HISTORY])),
+                true,
+            );
             k += 1;
             black_box(oracle.timeouts(action.timeout_scale()));
         })
@@ -546,18 +665,31 @@ fn warmed_ours(ctx: &Ctx<'_>) -> GuardSet {
     let now = ctx.now();
     let mut rng = Drbg::new(&SEED);
     let mut mgr = GuardMgr::new(GuardSet::default(), now);
-    mgr.update(&mut rng, Some(&ctx.dir), now).expect("draws end within RETRIES_MAX");
-    let usage = GuardUsage { kind: GuardUsageKind::Data, avoid: &[] };
-    let pick = mgr.select_guard(&mut rng, Some(&ctx.dir), &usage, None, now).expect("a guard");
-    mgr.report(&mut rng, pick.request, GuardStatus::Success, now).expect("draws end within RETRIES_MAX");
+    mgr.update(&mut rng, Some(&ctx.dir), now)
+        .expect("draws end within RETRIES_MAX");
+    let usage = GuardUsage {
+        kind: GuardUsageKind::Data,
+        avoid: &[],
+    };
+    let pick = mgr
+        .select_guard(&mut rng, Some(&ctx.dir), &usage, None, now)
+        .expect("a guard");
+    mgr.report(&mut rng, pick.request, GuardStatus::Success, now)
+        .expect("draws end within RETRIES_MAX");
     mgr.guards().clone()
 }
 
-fn warmed_arti(ctx: &Ctx<'_>, rt: &MockRuntime, state: &TestingStateMgr) -> tor_guardmgr::GuardMgr<MockRuntime> {
+fn warmed_arti(
+    ctx: &Ctx<'_>,
+    rt: &MockRuntime,
+    state: &TestingStateMgr,
+) -> tor_guardmgr::GuardMgr<MockRuntime> {
     let mgr = arti_mgr(rt, state);
     mgr.install_test_netdir(&ctx.netdir);
     rt.clone().block_on(async {
-        let (_, monitor, _) = mgr.select_guard(GuardUsageBuilder::default().build().expect("usage")).expect("a guard");
+        let (_, monitor, _) = mgr
+            .select_guard(GuardUsageBuilder::default().build().expect("usage"))
+            .expect("a guard");
         monitor.succeeded();
         rt.progress_until_stalled().await;
     });
@@ -567,7 +699,11 @@ fn warmed_arti(ctx: &Ctx<'_>, rt: &MockRuntime, state: &TestingStateMgr) -> tor_
 fn state_encode(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
     if ours {
         let set = warmed_ours(ctx);
-        eprintln!("state bytes ours={} guards={}", encode_guards(&set).len(), set.sample().len());
+        eprintln!(
+            "state bytes ours={} guards={}",
+            encode_guards(&set).len(),
+            set.sample().len()
+        );
         timed(n, || {
             black_box(encode_guards(&set));
         })
@@ -578,7 +714,11 @@ fn state_encode(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
         mgr.store_persistent_state().expect("store");
         let json: serde_json::Value = state.load("guards").expect("load").expect("stored");
         let text = serde_json::to_string_pretty(&json).expect("json");
-        eprintln!("state bytes arti={} guards={}", text.len(), json["default"]["guards"].as_array().map_or(0, Vec::len));
+        eprintln!(
+            "state bytes arti={} guards={}",
+            text.len(),
+            json["default"]["guards"].as_array().map_or(0, Vec::len)
+        );
         timed(n, || {
             mgr.store_persistent_state().expect("store");
         })
@@ -636,8 +776,16 @@ fn main() -> ExitCode {
     let relays = relays(&owned, &families);
     let weights = consensus_list(&consensus, "bandwidth-weights ");
     let params = consensus_list(&consensus, "params ");
-    let dir = Directory::new(&relays, &weights, &params, valid_after_s).expect("the fixture builds a directory");
-    let ctx = Ctx { netdir, dir, ports: anon_rpc_tor::path::select::LONG_LIVED_PORTS.into_iter().collect(), valid_after_s };
+    let dir = Directory::new(&relays, &weights, &params, valid_after_s)
+        .expect("the fixture builds a directory");
+    let ctx = Ctx {
+        netdir,
+        dir,
+        ports: anon_rpc_tor::path::select::LONG_LIVED_PORTS
+            .into_iter()
+            .collect(),
+        valid_after_s,
+    };
     if case == "select_n_distribution" {
         select_n_distribution(&ctx, n);
         return ExitCode::SUCCESS;

@@ -37,7 +37,10 @@ fn originate(session: &mut Session, command: RelayCommand, data: &[u8], out: &mu
 
 fn open_circuit(mux: &mut Mux, rng: &mut Drbg) -> (u32, RelayInbound<Aes128Ctr, Sha1>) {
     let mut out = Vec::new();
-    let circ_id = mux.create(HopKey::Fast, &[], rng, &mut out).expect("room").expect("ok");
+    let circ_id = mux
+        .create(HopKey::Fast, &[], rng, &mut out)
+        .expect("room")
+        .expect("ok");
     let (create, _) = cell::decode(&out, CIRC_ID_LEN).expect("ok").expect("whole");
     let mut seed = [0u8; 2 * FAST_KEY_LEN];
     seed[..FAST_KEY_LEN].copy_from_slice(&create.body[..FAST_KEY_LEN]);
@@ -65,7 +68,13 @@ pub fn session() -> Session {
         .streams
         .open(Kind::Data, 0)
         .expect("room");
-    let mut session = Session { mux, circ_id, stream_id, relay, rng };
+    let mut session = Session {
+        mux,
+        circ_id,
+        stream_id,
+        relay,
+        rng,
+    };
     let mut connected = Vec::new();
     originate(&mut session, RelayCommand::Connected, &[], &mut connected);
     session.mux.receive(&connected).expect("room");
@@ -78,7 +87,12 @@ fn inbound_stream() -> Vec<u8> {
     let mut session = session();
     let mut bytes = Vec::new();
     for i in 0..CELLS {
-        originate(&mut session, RelayCommand::Data, &[i.to_le_bytes()[0]; 498], &mut bytes);
+        originate(
+            &mut session,
+            RelayCommand::Data,
+            &[i.to_le_bytes()[0]; 498],
+            &mut bytes,
+        );
     }
     bytes
 }
@@ -128,7 +142,14 @@ fn outbound(meter: &Meter) {
             for _ in 0..CHUNK_CELLS {
                 let tag = tunnel
                     .circuit
-                    .send(0, RelayCommand::Data, s.stream_id, keep(&data), &mut s.rng, &mut out)
+                    .send(
+                        0,
+                        RelayCommand::Data,
+                        s.stream_id,
+                        keep(&data),
+                        &mut s.rng,
+                        &mut out,
+                    )
                     .expect("open");
                 keep(tag);
             }
