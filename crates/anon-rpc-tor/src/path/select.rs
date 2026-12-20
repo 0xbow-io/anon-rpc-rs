@@ -143,6 +143,14 @@ impl<'a> Directory<'a> {
         &self.index().weights
     }
 
+    pub fn has_enough_paths(&self) -> bool {
+        crate::path::weights::has_enough_paths(
+            self.relays(),
+            self.weights(),
+            self.params().min_paths_pct,
+        )
+    }
+
     pub fn valid_after_s(&self) -> u64 {
         self.index().valid_after_s
     }

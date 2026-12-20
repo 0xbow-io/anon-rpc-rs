@@ -2,6 +2,7 @@ mod boot;
 mod chan;
 mod circ;
 mod fetch;
+mod mdfetch;
 mod netdir;
 mod onion;
 mod progress;
@@ -46,6 +47,14 @@ pub struct ConnId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StreamId(pub u32);
+
+#[cfg(feature = "sim")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SimLimits {
+    pub md_batch_max: usize,
+    pub md_lanes_max: usize,
+    pub outbox_len_max: usize,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RequestId(pub u64);
@@ -302,6 +311,39 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    pub fn has_unsaved_state(&self) -> bool {
+        self.store.unsaved()
+    }
+
+    pub fn save_state(&mut self) {
+        self.flush_state(true);
+        self.settle();
+    }
+
+    pub fn outbox_room(&self, stream: StreamId) -> Option<usize> {
+        self.streams.outbox_room(stream)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn held_consensus_len(&self) -> usize {
+        self.boot.consensus_text().len()
+    }
+
+    pub fn has_every_microdesc(&self) -> bool {
+        self.boot
+            .net
+            .as_ref()
+            .is_some_and(netdir::NetDir::has_every_microdesc)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn set_sim_limits(&mut self, limits: SimLimits) {
+        self.boot
+            .md
+            .set_limits(limits.md_batch_max, limits.md_lanes_max);
+        self.streams.set_outbox_len_max(limits.outbox_len_max);
+    }
+
     pub fn poll_output(&mut self) -> Option<Output> {
         self.outputs.pop_front()
     }
@@ -406,6 +448,7 @@ impl<T: Transport> Client<T> {
         self.expire_onions();
         self.boot_tick();
         self.serve_pending();
+        self.flush_state(false);
     }
 
     fn settle(&mut self) {
@@ -426,6 +469,8 @@ impl<T: Transport> Client<T> {
             self.onions.next_deadline_ms(),
             self.boot.refresh_at_ms(),
             self.boot.preemptive_wake_ms(),
+            self.boot.md.hedge_wake_ms(),
+            self.store.flush_at_ms(),
         ]
         .into_iter()
         .flatten()

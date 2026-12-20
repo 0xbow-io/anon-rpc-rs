@@ -1,4 +1,4 @@
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use super::span::Component;
@@ -7,11 +7,21 @@ use crate::kind::Kind;
 use crate::path::guard::GuardSet;
 use crate::path::state;
 
+pub(crate) const STATE_FLUSH_MS: u64 = 60_000;
+
 pub(crate) struct Store {
     loading: BTreeSet<Key>,
     storing: BTreeSet<Key>,
     dirty: BTreeSet<Key>,
+    deferred: BTreeSet<Key>,
+    flush_at_ms: Option<u64>,
     loaded: bool,
+    settled: BTreeMap<Key, Vec<u8>>,
+    writing: BTreeMap<Key, Vec<u8>>,
+}
+
+fn small(key: Key) -> bool {
+    matches!(key, Key::Guards | Key::Cbt)
 }
 
 impl Store {
@@ -20,8 +30,20 @@ impl Store {
             loading: BTreeSet::new(),
             storing: BTreeSet::new(),
             dirty: BTreeSet::new(),
+            deferred: BTreeSet::new(),
+            flush_at_ms: None,
             loaded: false,
+            settled: BTreeMap::new(),
+            writing: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn flush_at_ms(&self) -> Option<u64> {
+        self.flush_at_ms
+    }
+
+    pub(crate) fn unsaved(&self) -> bool {
+        !self.deferred.is_empty()
     }
 }
 
@@ -51,7 +73,12 @@ impl<T: Transport> Client<T> {
         }
         self.span(Component::Store, "loaded", key.file_name());
         match result {
-            Ok(bytes) => self.boot_loaded(key, bytes),
+            Ok(bytes) => {
+                if small(key) {
+                    self.store.settled.insert(key, bytes.to_vec());
+                }
+                self.boot_loaded(key, bytes);
+            }
             Err(error) => {
                 if let Some(kind) = load_error_kind(key, error) {
                     self.boot_block(kind, "Tor storage is unusable");
@@ -80,11 +107,14 @@ impl<T: Transport> Client<T> {
         Ok(())
     }
 
-    fn encode(&self, key: Key) -> Vec<u8> {
+    fn encode(&mut self, key: Key) -> Vec<u8> {
         match key {
             Key::Guards => state::encode_guards(self.guards.guards()).into_bytes(),
             Key::Cbt => state::encode_cbt(&self.cbt).into_bytes(),
-            Key::Consensus => self.boot.consensus_text().as_bytes().to_vec(),
+            Key::Consensus if sim_canary!("client-keeps-consensus-text") => {
+                self.boot.consensus_text().as_bytes().to_vec()
+            }
+            Key::Consensus => self.boot.take_consensus_text().into_bytes(),
             Key::AuthCerts => self.boot.certs_text().as_bytes().to_vec(),
             Key::Microdescs => self.boot.mds_text().as_bytes().to_vec(),
         }
@@ -98,7 +128,17 @@ impl<T: Transport> Client<T> {
             self.store.dirty.insert(key);
             return;
         }
+        if key == Key::Consensus && self.boot.consensus_text().is_empty() {
+            return;
+        }
         let bytes = self.encode(key);
+        let unchanged = self.store.settled.get(&key) == Some(&bytes);
+        if unchanged && !sim_canary!("client-stores-unchanged-state") {
+            return;
+        }
+        if small(key) {
+            self.store.writing.insert(key, bytes.clone());
+        }
         #[cfg(feature = "sim")]
         assert!(match key {
             Key::Guards => state::decode_guards(&bytes).is_ok(),
@@ -110,20 +150,55 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn store_guards(&mut self) {
-        self.store_key(Key::Guards);
+        self.defer_store(Key::Guards);
     }
 
     pub(crate) fn store_cbt(&mut self) {
-        self.store_key(Key::Cbt);
+        self.defer_store(Key::Cbt);
+    }
+
+    fn defer_store(&mut self, key: Key) {
+        let booting = self.boot.md.remaining() || !self.boot.is_usable();
+        if booting || sim_canary!("client-stores-state-per-change") {
+            return self.store_key(key);
+        }
+        self.store.deferred.insert(key);
+        if self.store.flush_at_ms.is_none() {
+            self.store.flush_at_ms = Some(self.now.mono_ms.saturating_add(STATE_FLUSH_MS));
+        }
+    }
+
+    pub(crate) fn flush_state(&mut self, force: bool) {
+        let due = self
+            .store
+            .flush_at_ms
+            .is_some_and(|at_ms| at_ms <= self.now.mono_ms);
+        if !(due || force) {
+            return;
+        }
+        self.store.flush_at_ms = None;
+        let keys = core::mem::take(&mut self.store.deferred);
+        for key in keys {
+            self.store_key(key);
+        }
     }
 
     pub(crate) fn on_stored(&mut self, key: Key, result: Result<(), StorageError>) {
         if !self.store.storing.remove(&key) {
             return;
         }
-        if let Err(error) = result {
-            let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
-            self.span(Component::Store, "store-failed", kind.name());
+        let written = self.store.writing.remove(&key);
+        match result {
+            Ok(()) => {
+                if let Some(bytes) = written {
+                    self.store.settled.insert(key, bytes);
+                }
+            }
+            Err(error) => {
+                self.store.settled.remove(&key);
+                let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
+                self.span(Component::Store, "store-failed", kind.name());
+            }
         }
         if self.store.dirty.remove(&key) {
             self.store_key(key);
