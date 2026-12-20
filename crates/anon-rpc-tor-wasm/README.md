@@ -48,8 +48,10 @@ simulator replaces the browser with no change to the driver.
    Unpack it and hand it to the Tor client.
 5. The client loads the consensus, the certificates and the
    microdescriptors as its cached directory, checks the signatures and
-   digests, and becomes ready. Only then does the driver store an archive
-   it fetched.
+   digests, and becomes ready when the directory has enough usable paths.
+   A microdescriptor whose digest doesn't match is dropped and fetched
+   again over Tor. The driver stores an archive it fetched only when the
+   client is ready and kept every microdescriptor in it.
 
 A gateway that refuses, resets, times out or serves anything that fails a
 check is dropped, and the driver tries the next one. When the client

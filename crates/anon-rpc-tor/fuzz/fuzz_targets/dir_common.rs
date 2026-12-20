@@ -135,6 +135,13 @@ impl Fixture {
 
     #[must_use]
     pub fn netdir(&self) -> NetDir {
+        let Ok(netdir) = self.partial(|_, _| true).unwrap_if_sufficient() else {
+            panic!("{}: the fixtures make a usable directory", self.name);
+        };
+        netdir
+    }
+
+    pub fn partial(&self, keep: impl Fn(usize, &str) -> bool) -> PartialNetDir {
         let now = UNIX_EPOCH + Duration::from_secs(self.valid_after_s);
         let consensus =
             parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(self.consensus(), ""))
@@ -147,18 +154,41 @@ impl Fixture {
                 .expect("consensus is timely");
         let mut partial = PartialNetDir::new(consensus, None);
         let text = self.microdescs();
-        for (parsed, start, end) in
+        let documents =
             parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&ParseInput::new(text, ""))
-                .expect("microdescriptors lex")
-        {
+                .expect("microdescriptors lex");
+        for (index, (parsed, start, end)) in documents.into_iter().enumerate() {
+            if !keep(index, &text[start..end]) {
+                continue;
+            }
             let sha256 = microdesc_digest(&text[start..end]);
             let md = parsed.expect("microdescriptor parses");
             partial.add_microdesc(MicrodescAndHash { md, sha256 });
         }
-        let Ok(netdir) = partial.unwrap_if_sufficient() else {
-            panic!("{}: the fixtures make a usable directory", self.name);
-        };
-        netdir
+        partial
+    }
+
+    #[must_use]
+    pub fn verified_with(&self, keep: impl Fn(usize, &str) -> bool) -> VerifiedDirectory {
+        let kept: String = anon_rpc_tor::dir::microdescs(self.microdescs())
+            .enumerate()
+            .filter(|(index, document)| keep(*index, document.text))
+            .map(|(_, document)| document.text)
+            .collect();
+        let authorities: Vec<[u8; 20]> = AUTHORITIES
+            .iter()
+            .map(|authority| authority.v3ident)
+            .collect();
+        VerifiedDirectory::verify(
+            &authorities,
+            self.consensus(),
+            self.certs(),
+            &kept,
+            self.valid_after_s,
+        )
+        .unwrap_or_else(|error| {
+            panic!("{}: the client refuses the directory: {error:?}", self.name)
+        })
     }
 }
 

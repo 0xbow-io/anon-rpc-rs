@@ -96,6 +96,110 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The cached directory index outlives the microdescriptors added after it.",
     },
     Canary {
+        name: "client-waits-for-every-microdescriptor",
+        sentence: "The client reports Bootstrapped only after every microdescriptor arrives.",
+    },
+    Canary {
+        name: "client-md-fresh-cache-per-batch",
+        sentence: "Each microdescriptor batch goes to a newly chosen cache instead of an open directory circuit.",
+    },
+    Canary {
+        name: "client-md-empty-answer-blames-cache",
+        sentence: "A cache that holds none of the asked microdescriptors counts as a failed directory guard.",
+    },
+    Canary {
+        name: "client-no-path-while-fetching-fails",
+        sentence: "An open fails for want of a path while microdescriptors that could supply one are still arriving.",
+    },
+    Canary {
+        name: "client-fetch-request-skips-window",
+        sentence: "Directory request cells leave the circuit window untouched, so the cache's circuit SENDME looks unearned.",
+    },
+    Canary {
+        name: "client-consensus-from-one-fallback",
+        sentence: "A cold client asks one fallback for the consensus and waits on it alone.",
+    },
+    Canary {
+        name: "client-guards-skip-late-microdescs",
+        sentence: "Guards are judged against the directory only when it first becomes usable, not when the rest of its microdescriptors arrive.",
+    },
+    Canary {
+        name: "client-stores-state-per-change",
+        sentence: "The client writes guard and timeout state on every change instead of on a timer.",
+    },
+    Canary {
+        name: "client-unreached-fallback-spends-attempt",
+        sentence: "A fallback directory that can't be reached uses up a directory attempt, where an unreached guard does not.",
+    },
+    Canary {
+        name: "client-guards-down-fails-open",
+        sentence: "An open fails at once when every guard is down, where Arti waits for a guard to come back until the open times out.",
+    },
+    Canary {
+        name: "client-keeps-idle-channels",
+        sentence: "Directory circuits and the channels they leave idle stay open after the microdescriptor backlog is done.",
+    },
+    Canary {
+        name: "client-keeps-consensus-text",
+        sentence: "The client keeps the consensus text in memory after storing it.",
+    },
+    Canary {
+        name: "client-keeps-microdesc-text",
+        sentence: "The client keeps the microdescriptor text in memory after storing it.",
+    },
+    Canary {
+        name: "client-refresh-keeps-dropped-guards",
+        sentence: "After a refresh, the client keeps building circuits through guards the new consensus dropped until every microdescriptor has arrived.",
+    },
+    Canary {
+        name: "client-skips-stored-microdescs",
+        sentence: "The client installs a consensus without reading the stored microdescriptors, so it fetches every microdescriptor again.",
+    },
+    Canary {
+        name: "client-keeps-loaded-consensus-text",
+        sentence: "The client keeps the consensus text it loaded from storage after installing it.",
+    },
+    Canary {
+        name: "client-unreached-guard-spends-attempt",
+        sentence: "The client counts a directory guard it couldn't reach against the directory attempt budget.",
+    },
+    Canary {
+        name: "client-md-retries-first",
+        sentence: "The client asks again for unanswered microdescriptors before the batches it hasn't sent yet.",
+    },
+    Canary {
+        name: "client-dir-waits-for-connected",
+        sentence: "The client holds a directory request until the cache answers BEGIN_DIR with CONNECTED.",
+    },
+    Canary {
+        name: "client-onion-before-every-microdesc",
+        sentence: "The client looks up an onion descriptor on a hidden-service directory ring built while microdescriptors are still arriving.",
+    },
+    Canary {
+        name: "client-lane-ignores-build",
+        sentence: "The client sends a directory request to a lane still connecting while a built lane sits idle.",
+    },
+    Canary {
+        name: "client-waits-for-connected",
+        sentence: "The client holds a stream's first bytes until the exit answers BEGIN with CONNECTED.",
+    },
+    Canary {
+        name: "client-certs-after-consensus",
+        sentence: "The client asks for authority certificates only after the consensus arrives.",
+    },
+    Canary {
+        name: "client-stores-unchanged-state",
+        sentence: "The client writes guard or build-time state that matches what it last wrote.",
+    },
+    Canary {
+        name: "client-md-never-hedges",
+        sentence: "A microdescriptor batch at a silent cache is waited on until the request times out.",
+    },
+    Canary {
+        name: "client-outbox-room-ignores-queue",
+        sentence: "A stream reports its whole outbox as room whatever it already holds.",
+    },
+    Canary {
         name: "client-onion-skip-desc-signature",
         sentence: "An onion service descriptor is accepted whatever its signature says.",
     },

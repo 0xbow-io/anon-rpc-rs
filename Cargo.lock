@@ -328,7 +328,6 @@ dependencies = [
  "anon-rpc-tor-native",
  "anon-rpc-wire",
  "channel",
- "core-foundation-sys",
  "object 0.41.0",
  "poll-loop",
  "serde_json",

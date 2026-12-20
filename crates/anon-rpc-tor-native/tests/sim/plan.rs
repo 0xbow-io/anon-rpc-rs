@@ -120,6 +120,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         refresh: false,
         rotate_guards: false,
         onion: plan.onion,
+        directory: client::DirectorySize::Small,
     }
 }
 

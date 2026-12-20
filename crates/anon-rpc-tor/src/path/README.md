@@ -43,6 +43,13 @@ product within 64 bits.
 Family exclusion uses family IDs when the consensus enables `use-family-ids`,
 plus the /16 IPv4 and /32 IPv6 subnet rule, as Arti 0.49 does.
 
+`Directory::has_enough_paths` answers Arti's `have_enough_paths`. For each of
+the guard, middle and exit roles it takes the role-weighted fraction of relays
+that have a microdescriptor. The product of the three must reach the
+consensus's `min_paths_for_circs_pct`, 60 by default and clamped to 25 through
+95. With no exits it uses the middle fraction for the exit role, as Arti does.
+The fractions are 32-bit fixed point, so the test is exact integer arithmetic.
+
 A selector marks the permitted relays in a bitmap instead of collecting
 candidate pairs. One weighted pick then walks the bitmap twice. A many-relay
 pick builds a Fenwick tree over the permitted weights, so each draw costs a
@@ -128,6 +135,9 @@ It leaves out these parts of Arti:
 - `fuzz/fuzz_targets/path_select.rs`: weights, single picks, exit and
   onion-service paths, retry delays, randomized times and vanguard lifetimes,
   byte for byte against Arti, plus properties of many-relay picks.
+- `fuzz/tests/real_consensus.rs`, `enough_paths_agree_with_arti`: the
+  usable-path verdict against Arti's `PartialNetDir::have_enough_paths` on
+  real consensuses with exits and other relays kept at separate rates.
 - `fuzz/fuzz_targets/path_guard.rs`: guard picks, usability answers and the
   confirmed order against Arti's `GuardMgr` on a mock runtime.
 - `fuzz/fuzz_targets/path_cbt.rs`: timeouts and learning state against
@@ -138,4 +148,6 @@ It leaves out these parts of Arti:
 - `tests/path_kat.rs`: timeouts for fixed histories, computed independently in
   decimal arithmetic, and the state formats with their refusals.
 - `fuzz/bench/path_bench.rs`: time, allocations and peak heap against Arti on
-  a consensus and its microdescriptors, and the distribution comparison.
+  a consensus and its microdescriptors, and the distribution comparison. The
+  `enough_paths` case times the usable-path check against Arti's
+  `PartialNetDir::have_enough_paths`.
