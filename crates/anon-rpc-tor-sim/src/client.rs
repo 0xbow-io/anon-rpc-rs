@@ -136,6 +136,7 @@ pub struct Observed {
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
     pub warm_held_consensus_len: usize,
+    pub warm_refetched: usize,
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
@@ -143,6 +144,7 @@ pub struct Observed {
     pub refresh_echoed: bool,
     pub refresh_dropped: Vec<usize>,
     pub refresh_creates: Vec<usize>,
+    pub refresh_refetched: usize,
     pub dropped_unlisted: usize,
     pub stalled: usize,
     pub stalls_open: Vec<(usize, u32)>,
@@ -153,6 +155,7 @@ pub struct Observed {
     pub redundant_stores: u32,
     pub guard_stores_ms: Vec<u64>,
     pub held_consensus_len: usize,
+    pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
 }
 
@@ -1002,6 +1005,7 @@ impl Driver {
 
     fn save_on_exit(&mut self) {
         self.observed.held_consensus_len = self.client.held_consensus_len();
+        self.observed.held_microdesc_len = self.client.held_microdesc_len();
         if self.client.has_unsaved_state() {
             self.client.save_state();
             self.exiting = true;
@@ -1044,6 +1048,7 @@ impl Driver {
         } else {
             Vec::new()
         };
+        let stored = stored_md_digests(&self.fs.files, &self.net.dir.docs);
         let newer = self.refreshed_docs(plan, &dropped);
         self.observed.refresh_dropped = dropped;
         self.net.dir.docs = newer.clone();
@@ -1101,6 +1106,9 @@ impl Driver {
             })
             .collect();
         self.observed.refresh_spans = self.observed.spans[spans_from..].to_vec();
+        self.observed.refresh_refetched = md_requests(&self.net.events[events_from..])
+            .filter(|digest| stored.contains(digest))
+            .count();
         self.observed.refresh_creates = self.net.events[installed_at..]
             .iter()
             .filter_map(|event| match event {
@@ -1235,6 +1243,11 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
             onion: None,
             ..plan.clone()
         };
+        let stored = if plan.warm == Warm::WithoutMicrodescs {
+            BTreeSet::new()
+        } else {
+            stored_md_digests(&driver.fs.files, &driver.net.dir.docs)
+        };
         let mut files = std::mem::take(&mut driver.fs.files);
         if plan.warm == Warm::WithoutMicrodescs {
             files.remove(&Key::Microdescs);
@@ -1247,6 +1260,9 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
         observed.warm_held_consensus_len = warm.observed.held_consensus_len;
+        observed.warm_refetched = md_requests(&warm.net.events)
+            .filter(|digest| stored.contains(digest))
+            .count();
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());
@@ -1256,4 +1272,31 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         digest: transcript.finalize(),
         observed,
     }
+}
+
+fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::DirRequest { path, .. } => path.strip_prefix("/tor/micro/d/"),
+            _ => None,
+        })
+        .flat_map(|wanted| wanted.split('-'))
+        .filter_map(|name| {
+            let digest =
+                ct_base64::decode(name.as_bytes(), ct_base64::Alphabet::StandardUnpadded).ok()?;
+            digest.try_into().ok()
+        })
+}
+
+fn stored_md_digests(files: &BTreeMap<Key, Vec<u8>>, docs: &dirauth::Docs) -> BTreeSet<[u8; 32]> {
+    let Some(file) = files.get(&Key::Microdescs) else {
+        return BTreeSet::new();
+    };
+    let file = String::from_utf8_lossy(file);
+    docs.microdescs
+        .iter()
+        .filter(|(_, text)| file.contains(text.as_str()))
+        .map(|(digest, _)| *digest)
+        .collect()
 }

@@ -90,7 +90,11 @@ impl Disk for FileDisk {
         if length > STORED_BYTES_MAX {
             return Err(DiskError::TooLarge);
         }
+        let exact = usize::try_from(length).map_err(|_| DiskError::TooLarge)?;
         let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(exact)
+            .map_err(|_| DiskError::TooLarge)?;
         file.take(STORED_BYTES_MAX + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| disk_error(&e))?;

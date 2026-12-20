@@ -21,6 +21,7 @@ use crate::rng::RetriesExhausted;
 
 pub(crate) const DIR_ATTEMPTS_MAX: u32 = 8;
 pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
+const MD_TEXT_MARGIN_DIVISOR: usize = 4;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
@@ -223,6 +224,7 @@ pub(crate) struct Boot {
     pub(crate) net: Option<NetDir>,
     consensus_text: String,
     pending_consensus: Option<String>,
+    pending_net: Option<NetDir>,
     certs_text: String,
     mds_text: String,
     pub(super) md: MdFetch,
@@ -245,6 +247,7 @@ impl Boot {
             net: None,
             consensus_text: String::new(),
             pending_consensus: None,
+            pending_net: None,
             certs_text: String::new(),
             mds_text: String::new(),
             md: MdFetch::new(),
@@ -298,6 +301,14 @@ impl Boot {
 
     pub(crate) fn mds_text(&self) -> &str {
         &self.mds_text
+    }
+
+    pub(crate) fn take_mds_text(&mut self) -> String {
+        core::mem::take(&mut self.mds_text)
+    }
+
+    pub(crate) fn reloading(&self) -> bool {
+        self.pending_net.is_some()
     }
 
     fn dir_status(&self) -> DirStatus {
@@ -837,7 +848,22 @@ impl<T: Transport> Client<T> {
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn install(&mut self, mut net: NetDir) {
+    fn install(&mut self, net: NetDir) {
+        let reload = self.boot.mds_text.is_empty() && self.store_loaded();
+        if reload && !sim_canary!("client-skips-stored-microdescs") {
+            self.boot.pending_net = Some(net);
+            return self.load_key(Key::Microdescs);
+        }
+        self.install_loaded(net);
+    }
+
+    pub(crate) fn install_reloaded(&mut self) {
+        if let Some(net) = self.boot.pending_net.take() {
+            self.install_loaded(net);
+        }
+    }
+
+    fn install_loaded(&mut self, mut net: NetDir) {
         let mut found = parse_mds(&self.boot.mds_text, None);
         if sim_canary!("client-skip-md-digest") {
             found = take_strays(found, &net.missing_digests());
@@ -848,6 +874,9 @@ impl<T: Transport> Client<T> {
         let enough =
             net.has_enough_paths() && !sim_canary!("client-waits-for-every-microdescriptor");
         self.boot.net = Some(net);
+        if self.boot.is_usable() && !sim_canary!("client-refresh-keeps-dropped-guards") {
+            self.refresh_guards();
+        }
         self.boot.attempts = 0;
         self.boot.refunds = 0;
         self.boot.tried.clear();
@@ -869,6 +898,22 @@ impl<T: Transport> Client<T> {
         self.md_begin(&missing);
     }
 
+    fn reserve_mds_text(&mut self, added_len: usize, added_count: usize) {
+        let needed = self.boot.mds_text.len() + added_len;
+        if needed <= self.boot.mds_text.capacity() {
+            return;
+        }
+        let per_md = added_len / added_count.max(1);
+        let projected = self.boot.md.digests_left().saturating_mul(per_md);
+        let margin = projected / MD_TEXT_MARGIN_DIVISOR;
+        let target = needed.saturating_add(projected).saturating_add(margin);
+        let target = needed.max(target.min(TEXT_LEN_MAX));
+        self.boot
+            .mds_text
+            .reserve_exact(target - self.boot.mds_text.len());
+        assert!(self.boot.mds_text.capacity() >= needed);
+    }
+
     fn on_microdescs(&mut self, text: &str, digests: &[[u8; MD_DIGEST_LEN]], source: Source) {
         let found = parse_mds(text, Some(digests));
         if found.is_empty() {
@@ -884,6 +929,7 @@ impl<T: Transport> Client<T> {
         if self.boot.mds_text.len() + added.len() > TEXT_LEN_MAX {
             self.boot.mds_text.clear();
         }
+        self.reserve_mds_text(added.len(), found.len());
         self.boot.mds_text.push_str(&added);
         if let Some(net) = self.boot.net.as_mut() {
             net.add_microdescs(&found);

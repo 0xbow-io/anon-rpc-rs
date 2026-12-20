@@ -61,8 +61,18 @@ pub(crate) fn load_error_kind(key: Key, error: StorageError) -> Option<Kind> {
 impl<T: Transport> Client<T> {
     pub(crate) fn load_all(&mut self) {
         self.store.loaded = false;
-        for key in Key::ALL {
+        for key in Key::ALL.into_iter().filter(|key| *key != Key::Microdescs) {
             self.store.loading.insert(key);
+            self.emit(Output::Load { key });
+        }
+    }
+
+    pub(crate) fn store_loaded(&self) -> bool {
+        self.store.loaded
+    }
+
+    pub(crate) fn load_key(&mut self, key: Key) {
+        if self.store.loading.insert(key) {
             self.emit(Output::Load { key });
         }
     }
@@ -72,6 +82,13 @@ impl<T: Transport> Client<T> {
             return;
         }
         self.span(Component::Store, "loaded", key.file_name());
+        if self.boot.reloading() {
+            assert!(key == Key::Microdescs && self.store.loading.is_empty());
+            if let Ok(bytes) = result {
+                self.boot_loaded(key, bytes);
+            }
+            return self.install_reloaded();
+        }
         match result {
             Ok(bytes) => {
                 if small(key) {
@@ -116,7 +133,10 @@ impl<T: Transport> Client<T> {
             }
             Key::Consensus => self.boot.take_consensus_text().into_bytes(),
             Key::AuthCerts => self.boot.certs_text().as_bytes().to_vec(),
-            Key::Microdescs => self.boot.mds_text().as_bytes().to_vec(),
+            Key::Microdescs if sim_canary!("client-keeps-microdesc-text") => {
+                self.boot.mds_text().as_bytes().to_vec()
+            }
+            Key::Microdescs => self.boot.take_mds_text().into_bytes(),
         }
     }
 
@@ -129,6 +149,9 @@ impl<T: Transport> Client<T> {
             return;
         }
         if key == Key::Consensus && self.boot.consensus_text().is_empty() {
+            return;
+        }
+        if key == Key::Microdescs && self.boot.mds_text().is_empty() {
             return;
         }
         let bytes = self.encode(key);
