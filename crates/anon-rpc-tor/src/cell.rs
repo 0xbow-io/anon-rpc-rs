@@ -147,13 +147,13 @@ fn decode_total(
     )))
 }
 
-fn check_circuit(cell: &RawCell<'_>) -> Result<(), CellError> {
-    let needs = cell.command.needs_circuit();
-    if needs && cell.circ_id == 0 {
-        return Err(CellError::CircuitIdZero(cell.command));
+fn check_circuit(raw: &RawCell<'_>) -> Result<(), CellError> {
+    let needs = raw.command.needs_circuit();
+    if needs && raw.circ_id == 0 {
+        return Err(CellError::CircuitIdZero(raw.command));
     }
-    if !needs && cell.circ_id != 0 {
-        return Err(CellError::CircuitIdNonzero(cell.command));
+    if !needs && raw.circ_id != 0 {
+        return Err(CellError::CircuitIdNonzero(raw.command));
     }
     Ok(())
 }

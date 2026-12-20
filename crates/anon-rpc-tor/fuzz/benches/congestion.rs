@@ -1,10 +1,5 @@
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use anon_rpc_tor::congestion::CongestionControl;
@@ -19,48 +14,10 @@ use anon_rpc_tor_cc_oracle::driver;
 use tor_basic_utils::token_bucket::{TokenBucket as ArtiBucket, TokenBucketConfig};
 use tor_cell::relaycell::msg::SendmeTag;
 
-struct Counting;
+#[path = "congestion/counting.rs"]
+mod counting;
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-static ALLOCS: AtomicU64 = AtomicU64::new(0);
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
-
-#[expect(
-    unsafe_code,
-    reason = "a global allocator is an unsafe trait; each method forwards to System"
-)]
-// SAFETY: every method forwards its arguments unchanged to `System`, which upholds
-// `GlobalAlloc`'s contract; the counters only add.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCS.fetch_add(1, Ordering::Relaxed);
-        ALLOC_BYTES.fetch_add(layout.size() as u64, Ordering::Relaxed);
-        // SAFETY: the caller's contract for `alloc` is `System`'s.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `alloc` or `realloc` above, so from `System`.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCS.fetch_add(1, Ordering::Relaxed);
-        ALLOC_BYTES.fetch_add(new_size as u64, Ordering::Relaxed);
-        // SAFETY: `ptr` came from `System`, and the caller's contract is `System`'s.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
+use counting::{ALLOC_BYTES, ALLOCS};
 
 const SAMPLES: usize = 31;
 const ROUNDS: u64 = 2_000;

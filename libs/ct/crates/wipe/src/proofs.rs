@@ -74,6 +74,29 @@ fn a_vector_and_its_spare_capacity_are_zero() {
 
 #[cfg(feature = "alloc")]
 #[kani::proof]
+#[kani::unwind(18)]
+fn a_vector_of_words_and_its_spare_capacity_are_zero() {
+    const CAPACITY: usize = 4;
+    let len: usize = kani::any();
+    kani::assume(len <= CAPACITY);
+    let mut v: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(CAPACITY);
+    for _ in 0..len {
+        v.push(kani::any());
+    }
+    let before = v.capacity();
+    v.wipe();
+    assert!(v.is_empty());
+    assert_eq!(v.capacity(), before);
+    for slot in v.spare_capacity_mut() {
+        #[expect(unsafe_code, reason = "reading memory the wipe initialized")]
+        // SAFETY: the wipe wrote a zero to every octet of the spare capacity.
+        let word = unsafe { slot.assume_init() };
+        assert_eq!(word, 0);
+    }
+}
+
+#[cfg(feature = "alloc")]
+#[kani::proof]
 #[kani::unwind(10)]
 fn a_string_and_its_spare_capacity_are_zero() {
     const CAPACITY: usize = 8;
