@@ -63,6 +63,7 @@ pub(crate) struct Conn {
     pub(crate) inbox: Inbox,
     pub(crate) origin: Origin,
     pub(crate) term: Option<oneshot::Receiver<Error>>,
+    pub(crate) reusable: bool,
     outbox: Vec<u8>,
 }
 
@@ -139,6 +140,7 @@ impl Conn {
             inbox: Inbox::new(),
             origin,
             term: None,
+            reusable: true,
             outbox: Vec::new(),
         })
     }
@@ -169,14 +171,19 @@ pub(crate) async fn send(conn: &mut Conn, head: &Head<'_>, body: &mut Body) -> R
     let mut out = std::mem::take(&mut conn.outbox);
     out.clear();
     let sent = match encode_head(&mut out, head, body) {
-        Ok(()) => send_encoded(conn, &mut out, body).await,
+        Ok(()) => send_encoded(conn, head.method, &mut out, body).await,
         Err(error) => Err(error),
     };
     conn.outbox = out;
     sent
 }
 
-async fn send_encoded(conn: &mut Conn, out: &mut Vec<u8>, body: &mut Body) -> Result<(), Error> {
+async fn send_encoded(
+    conn: &mut Conn,
+    method: &str,
+    out: &mut Vec<u8>,
+    body: &mut Body,
+) -> Result<(), Error> {
     match body.full() {
         Some(bytes) if bytes.len() <= WRITE_BYTES_MAX - out.len().min(WRITE_BYTES_MAX) => {
             out.extend_from_slice(bytes);
@@ -188,7 +195,7 @@ async fn send_encoded(conn: &mut Conn, out: &mut Vec<u8>, body: &mut Body) -> Re
         }
         None => {
             write_all(conn, out).await?;
-            send_chunked(conn, body).await
+            send_chunked(conn, method, body).await
         }
     }
 }
@@ -243,12 +250,18 @@ fn needs_length(method: &str) -> bool {
     matches!(method, "POST" | "PUT" | "PATCH")
 }
 
-async fn send_chunked(conn: &mut Conn, body: &mut Body) -> Result<(), Error> {
+async fn send_chunked(conn: &mut Conn, method: &str, body: &mut Body) -> Result<(), Error> {
     let mut out = Vec::new();
     // Bound: each turn writes one chunk of a stream that its source ends.
-    while let Some(chunk) = body.next_chunk().await {
-        let chunk =
-            chunk.map_err(|_| Error::new(ErrorCode::NetworkError, "request body stream failed"))?;
+    loop {
+        let chunk = match next_piece(conn, method, body).await? {
+            Piece::Chunk(chunk) => chunk,
+            Piece::End => break,
+            Piece::Answered => {
+                conn.reusable = false;
+                return Ok(());
+            }
+        };
         out.clear();
         http1::write_chunk(&mut out, &chunk);
         write_all(conn, &out).await?;
@@ -256,6 +269,72 @@ async fn send_chunked(conn: &mut Conn, body: &mut Body) -> Result<(), Error> {
     out.clear();
     http1::write_last_chunk(&mut out);
     write_all(conn, &out).await
+}
+
+enum Piece {
+    Chunk(Vec<u8>),
+    End,
+    Answered,
+}
+
+async fn next_piece(conn: &mut Conn, method: &str, body: &mut Body) -> Result<Piece, Error> {
+    let mut chunk = pin!(body.next_chunk());
+    poll_fn(|cx| {
+        if let Poll::Ready(next) = chunk.as_mut().poll(cx) {
+            return Poll::Ready(match next {
+                None => Ok(Piece::End),
+                Some(Ok(bytes)) => Ok(Piece::Chunk(bytes)),
+                Some(Err(_)) => Err(Error::new(
+                    ErrorCode::NetworkError,
+                    "request body stream failed",
+                )),
+            });
+        }
+        early_answer(conn, method, cx)
+    })
+    .await
+}
+
+fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Result<Piece, Error>> {
+    // Bound: each turn adds one read to the inbox, which holds at most INBOX_BYTES_MAX.
+    loop {
+        let room = conn.inbox.room();
+        if room.is_empty() {
+            return Poll::Pending;
+        }
+        match conn.transport.poll_read(cx, room) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Err(error)) => return Poll::Ready(Err(net_error(error))),
+            Poll::Ready(Ok(0)) => {
+                return Poll::Ready(Err(Error::new(
+                    ErrorCode::NetworkError,
+                    "HTTP: connection closed before the response head",
+                )));
+            }
+            Poll::Ready(Ok(read)) => {
+                conn.inbox.fill(read);
+                if holds_final_head(conn.inbox.held(), method) {
+                    return Poll::Ready(Ok(Piece::Answered));
+                }
+            }
+        }
+    }
+}
+
+fn holds_final_head(mut held: &[u8], method: &str) -> bool {
+    let mut reader = http1::AwaitingHead::for_method(method);
+    // Bound: each turn passes one interim head, and at most INTERIM_MAX may come first.
+    for _ in 0..=INTERIM_MAX {
+        match reader.read(held) {
+            Ok(http1::HeadRead::More(_)) => return false,
+            Ok(http1::HeadRead::Interim { next, used_bytes }) => {
+                reader = next;
+                held = held.get(used_bytes..).unwrap_or_default();
+            }
+            Ok(http1::HeadRead::Final { .. }) | Err(_) => return true,
+        }
+    }
+    true
 }
 
 async fn write_all(conn: &mut Conn, mut bytes: &[u8]) -> Result<(), Error> {
@@ -433,7 +512,7 @@ pub(crate) async fn pump(
     // Bound: each turn takes the bytes of one read, and the body or the peer ends the stream.
     loop {
         let reader = match body {
-            http1::Body::Done(end) if end.keep_alive && conn.inbox.is_empty() => {
+            http1::Body::Done(end) if end.keep_alive && conn.reusable && conn.inbox.is_empty() => {
                 return Pumped::Reusable(conn);
             }
             http1::Body::Done(_) => return Pumped::Spent,

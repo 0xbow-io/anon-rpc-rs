@@ -244,7 +244,7 @@ fn deliver(
         mut conn,
     } = exchanged;
     if let Some(settled) = client::settled(&mut conn, &answer.body) {
-        let reusable = settled.keep_alive && conn.inbox.is_empty();
+        let reusable = settled.keep_alive && conn.reusable && conn.inbox.is_empty();
         if settled.data.is_some() {
             context.span_of(Phase::Body, 0);
         }
