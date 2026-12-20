@@ -2,12 +2,14 @@ use super::tree::{Source, Tree};
 
 pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "crates/anon-rpc",
+    "crates/anon-rpc-alloy",
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-wasm",
+    "crates/anon-rpc-tower",
     "crates/anon-rpc-wire",
     "libs/aead/crates/aead-ciphers",
     "libs/channel/crates/channel",

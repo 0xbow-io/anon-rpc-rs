@@ -53,26 +53,25 @@ The quick start is also the `eth_block_number` example. To run it, replace `RPC_
 cargo run -p anon-rpc --example eth_block_number -- RPC_URL
 ```
 
-`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots in `webpki-roots` inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
-Redirects follow the Fetch standard. Set `anon_rpc::Redirect::Manual` or `Redirect::Error` as a request extension to change the default, `Redirect::Follow`. Every response carries its final URL as an `anon_rpc::ResponseUrl` extension.
-
-`AnonRpcWorker` is also a `tower_service::Service<http::Request<Body>>`, for clients that take a `tower` service.
+Redirects follow the Fetch standard. Set `Request::redirect` to `Redirect::Manual` or `Redirect::Error` to change the default, `Redirect::Follow`. `Response::url` is the final URL.
 
 Failures are `anon_rpc::Error` values whose `code()` is one of the specification's error codes, such as `network-error` or `closed`. Messages this crate writes never contain request or response content.
 
-## alloy
+## tower and alloy
 
-With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy transport, so a provider's JSON-RPC traffic goes through the worker:
+`anon-rpc-tower` serves a worker as a `tower_service::Service` over `http::Request` and `http::Response`. `anon-rpc-alloy` provides `AnonRpcTransport`, an alloy transport, so a provider's JSON-RPC traffic goes through the worker:
 
 ```rust,ignore
-let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false);
+let transport = anon_rpc_alloy::AnonRpcTransport::new(worker, url);
+let client = alloy_rpc_client::RpcClient::new(transport, false);
 let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 ```
 
 ## Features
 
-`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else, including `alloy`.
+`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else.
 
 ## Specifiers
 
