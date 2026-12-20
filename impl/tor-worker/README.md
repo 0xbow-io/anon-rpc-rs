@@ -38,6 +38,7 @@ npm run typecheck
 npm run test:browser
 npm run measure
 npm run test:live
+npm run test:live:remote
 ```
 
 `test:browser` boots the bundle in headless Chromium through the browser
@@ -49,6 +50,14 @@ client's directory load in Node. `test:live` boots against the
 demonstration gateway in `adopters.json5`, or the one `GATEWAY` names, and
 asks a public Ethereum RPC, or the one `RPC` names, for `eth_chainId` over
 Tor.
+`test:live:remote` runs the same gate in a browser that Playwright doesn't
+drive, such as Safari on the iOS Simulator or Chrome on an Android emulator.
+It serves the page and waits for a browser to open the URL it prints.
+`GATEWAY` names the gateway as that browser reaches it, and `ORIGIN` the
+origin it loads the page from. The iOS Simulator reaches this machine at
+`127.0.0.1`. An Android emulator reaches it at `10.0.2.2`, and loads the page
+from `http://localhost:8790` after `adb reverse tcp:8790 tcp:8790`, so the page
+is a secure context.
 
 ### Directory load against tor-js
 
