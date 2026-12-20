@@ -7,7 +7,10 @@ kind, and the module of its model documents it:
 - `weight`, `cbt`: path selection's weight table and timeout estimate (`AnonRpcTor.Parity.Path`).
 - `tor1-send`, `tor1-reply`, `tor1-recv`: the tor1 relay cell crypto's layer loops
   (`AnonRpcTor.Parity.Tor1`).
+- `head`, `lex`: the directory client's response-head reader and the document lexer
+  (`AnonRpcTor.Parity.Dir`).
 -/
+import AnonRpcTor.Parity.Dir
 import AnonRpcTor.Parity.Path
 import AnonRpcTor.Parity.Tor1
 
@@ -15,7 +18,9 @@ import AnonRpcTor.Parity.Tor1
 def judge (line : String) : Except String String :=
   match line.splitOn " " with
   | kind :: _ =>
-    if kind.startsWith "tor1-" then .ok (Parity.Tor1.run line) else Parity.Path.judge line
+    if kind.startsWith "tor1-" then .ok (Parity.Tor1.run line)
+    else if kind = "head" ∨ kind = "lex" then Parity.Dir.judge line
+    else Parity.Path.judge line
   | [] => .error "empty vector"
 
 def main (args : List String) : IO UInt32 := do

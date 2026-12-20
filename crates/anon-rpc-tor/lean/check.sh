@@ -4,8 +4,9 @@
 # functions), of the loop-free or bounded-loop functions of path selection (bandwidth weights, the
 # Fenwick draw, the timeout arithmetic), and of the directory client's and the document lexer's
 # functions that Aeneas can translate; specifications written from torspec and the RFCs it cites,
-# the proofs that the extracted functions meet them, and the axiom list, through the workspace's
-# check (lean/harness/check.sh names the pinned stack).
+# the proofs that the extracted functions meet them, the axiom list, and the vector check of the
+# models in Parity.lean against the crate, through the workspace's check (lean/harness/check.sh
+# names the pinned stack).
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 
@@ -82,7 +83,8 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   sha1.Sha1.finalize sha1.Sha1.update)
 readonly RELATIVE_SOURCES=true
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
-# tests/lean_parity runs the crate on the same vectors.
+# tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/path.py and
+# parity/tor1.py write the vectors of each kind.
 readonly PARITY_TEST=(-p anon-rpc-tor --test lean_parity)
 
 lean_check "$@"
