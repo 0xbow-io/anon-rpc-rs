@@ -1,8 +1,8 @@
 #[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
 pub(super) use apple::fill;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(all(any(target_os = "linux", target_os = "android"), not(kani)))]
 pub(super) use linux::fill;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", kani))]
 pub(super) use macos::fill;
 #[cfg(not(any(
     target_vendor = "apple",

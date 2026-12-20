@@ -14,7 +14,15 @@ const PARTIAL_OCTETS: usize = MESSAGE_OCTETS % 64;
 const LAST_BLOCK: u32 = 4;
 const ONE_PASS_OCTETS: usize = 1024 + 8;
 
-pub(crate) const LIBRARIES: [Library; 7] = [
+pub(crate) const LIBRARIES: [Library; 8] = [
+    Library {
+        name: "aes_gcm_short_keystream",
+        place: Place::Stack,
+        pieces: short_keystream_pieces,
+        wiped: aes_gcm::<false>,
+        kept: None,
+        unreached: 0,
+    },
     Library {
         name: "aes_gcm_key",
         place: Place::Heap,
@@ -127,9 +135,17 @@ fn aes_gcm_kept<const PORTABLE: bool>(key: &[u64; 8]) -> u64 {
     seal_aes(&cipher)
 }
 
+fn short_keystream_pieces() -> Vec<u64> {
+    keystream_pieces_of(MESSAGE_OCTETS)
+}
+
 fn keystream_pieces() -> Vec<u64> {
+    keystream_pieces_of(ONE_PASS_OCTETS)
+}
+
+fn keystream_pieces_of(octets: usize) -> Vec<u64> {
     let key = secret_key();
-    let blocks = u32::try_from(ONE_PASS_OCTETS.div_ceil(16)).unwrap_or_default();
+    let blocks = u32::try_from(octets.div_ceil(16)).unwrap_or_default();
     let mut pieces = Vec::new();
     for counter in 1..=blocks + 1 {
         let mut block = [0; 16];

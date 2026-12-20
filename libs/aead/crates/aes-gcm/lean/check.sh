@@ -66,6 +66,7 @@ readonly EXTERNAL_FUNS=(
   core.core_arch.arm_shared.neon.generated.vshlq_n_u32
   core.core_arch.arm_shared.neon.uint64x2_t.Insts.CoreCloneClone.clone
   core.core_arch.arm_shared.neon.uint8x16_t.Insts.CoreCloneClone.clone
+  core.hint.black_box
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
   core.num.U32.swap_bytes
@@ -123,6 +124,7 @@ readonly X86_EXTERNAL_FUNS=(
   core.core_arch.x86.sse2._mm_unpackhi_epi64
   core.core_arch.x86.sse2._mm_xor_si128
   core.core_arch.x86_64.sse2._mm_cvtsi128_si64
+  core.hint.black_box
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
   ct_wipe.wipe.Wipe.Blanket.wipe
@@ -156,6 +158,7 @@ readonly Wasm32_EXTERNAL_FUNS=(
   aes.bitsliced.unpack
   aes.parameters
   aes.sliced_schedule
+  core.hint.black_box
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
   ct_wipe.wipe.Wipe.Blanket.wipe

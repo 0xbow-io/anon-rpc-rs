@@ -91,13 +91,13 @@ structure ghash.Ghash where
   y : Std.U128
 
 /-- [aes_gcm::gcm::Aes128Gcm]
-    Source: 'src/gcm.rs', lines 219:8-221:9; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 220:8-222:9; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 structure gcm.Aes128Gcm where
   gcm : gcm.Gcm
 
 /-- [aes_gcm::gcm::Aes256Gcm]
-    Source: 'src/gcm.rs', lines 219:8-221:9; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 220:8-222:9; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 structure gcm.Aes256Gcm where
   gcm : gcm.Gcm

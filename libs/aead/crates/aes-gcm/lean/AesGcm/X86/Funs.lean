@@ -795,7 +795,7 @@ def ghash.Key.hash
   ghash.Ghash.finish hash3
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Gcm}::tag]:
-    Source: 'src/gcm.rs', lines 147:4-153:5 -/
+    Source: 'src/gcm.rs', lines 147:4-154:5 -/
 def gcm.Gcm.tag
   (self : gcm.Gcm) (pad : Array Std.U8 16#usize) (aad : Slice Std.U8)
   (ciphertext : Slice Std.U8) :
@@ -805,8 +805,9 @@ def gcm.Gcm.tag
   let i1 := Slice.len ciphertext
   let lengths ← gcm.lengths i i1
   let s ← ghash.Key.hash self.hash aad ciphertext lengths
+  let pad_now ← core.hint.black_box pad
   let i2 ← core.num.U128.from_ne_bytes s
-  let i3 ← core.num.U128.from_ne_bytes pad
+  let i3 ← core.num.U128.from_ne_bytes pad_now
   let i4 ← lift (i2 ^^^ i3)
   let tag ← core.num.U128.to_ne_bytes i4
   let _ ←
@@ -815,7 +816,7 @@ def gcm.Gcm.tag
   ok tag
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Gcm}::seal]:
-    Source: 'src/gcm.rs', lines 167:4-180:5 -/
+    Source: 'src/gcm.rs', lines 168:4-181:5 -/
 def gcm.Gcm.seal
   (self : gcm.Gcm) (j0 : Array Std.U8 16#usize) (aad : Slice Std.U8)
   (buffer : Slice Std.U8) :
@@ -839,7 +840,7 @@ def gcm.Gcm.seal
     ok (r1, buffer)
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Gcm}::open]:
-    Source: 'src/gcm.rs', lines 182:4-208:5 -/
+    Source: 'src/gcm.rs', lines 183:4-209:5 -/
 def gcm.Gcm.open
   (self : gcm.Gcm) (j0 : Array Std.U8 16#usize) (aad : Slice Std.U8)
   (buffer : Slice Std.U8) (expected : Array Std.U8 16#usize)
@@ -878,7 +879,7 @@ def ghash.Backend.detect : Result ghash.Backend := do
   else ok ghash.Backend.Portable
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::new]:
-    Source: 'src/gcm.rs', lines 224:12-228:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 225:12-229:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.new
   (key : Array Std.U8 16#usize) : Result gcm.Aes128Gcm := do
@@ -889,7 +890,7 @@ def gcm.Aes128Gcm.new
   ok { gcm := g }
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::is_accelerated]:
-    Source: 'src/gcm.rs', lines 238:12-240:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 239:12-241:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.is_accelerated (self : gcm.Aes128Gcm) : Result Bool := do
   let b ← aes.Aes.backend self.gcm.aes
@@ -897,7 +898,7 @@ def gcm.Aes128Gcm.is_accelerated (self : gcm.Aes128Gcm) : Result Bool := do
     b aes.Backend.Portable
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::seal_in_place_detached]:
-    Source: 'src/gcm.rs', lines 242:12-249:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 243:12-250:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.seal_in_place_detached
   (self : gcm.Aes128Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -909,7 +910,7 @@ def gcm.Aes128Gcm.seal_in_place_detached
   gcm.Gcm.seal self.gcm a aad buffer
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::open_in_place_detached]:
-    Source: 'src/gcm.rs', lines 251:12-259:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 252:12-260:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.open_in_place_detached
   (self : gcm.Aes128Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -921,7 +922,7 @@ def gcm.Aes128Gcm.open_in_place_detached
   gcm.Gcm.open self.gcm a aad buffer tag i
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::seal]:
-    Source: 'src/gcm.rs', lines 262:12-271:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 263:12-272:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.seal
   (self : gcm.Aes128Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -935,7 +936,7 @@ def gcm.Aes128Gcm.seal
   aead_ciphers.vector.sealed_vec out1 sealed
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes128Gcm}::open]:
-    Source: 'src/gcm.rs', lines 274:12-285:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 290:0-290:33
+    Source: 'src/gcm.rs', lines 275:12-286:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
     Visibility: public -/
 def gcm.Aes128Gcm.open
   (self : gcm.Aes128Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -960,7 +961,7 @@ def gcm.Aes128Gcm.open
         residual
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::new]:
-    Source: 'src/gcm.rs', lines 224:12-228:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 225:12-229:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.new
   (key : Array Std.U8 32#usize) : Result gcm.Aes256Gcm := do
@@ -971,7 +972,7 @@ def gcm.Aes256Gcm.new
   ok { gcm := g }
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::is_accelerated]:
-    Source: 'src/gcm.rs', lines 238:12-240:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 239:12-241:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.is_accelerated (self : gcm.Aes256Gcm) : Result Bool := do
   let b ← aes.Aes.backend self.gcm.aes
@@ -979,7 +980,7 @@ def gcm.Aes256Gcm.is_accelerated (self : gcm.Aes256Gcm) : Result Bool := do
     b aes.Backend.Portable
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::seal_in_place_detached]:
-    Source: 'src/gcm.rs', lines 242:12-249:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 243:12-250:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.seal_in_place_detached
   (self : gcm.Aes256Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -991,7 +992,7 @@ def gcm.Aes256Gcm.seal_in_place_detached
   gcm.Gcm.seal self.gcm a aad buffer
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::open_in_place_detached]:
-    Source: 'src/gcm.rs', lines 251:12-259:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 252:12-260:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.open_in_place_detached
   (self : gcm.Aes256Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -1003,7 +1004,7 @@ def gcm.Aes256Gcm.open_in_place_detached
   gcm.Gcm.open self.gcm a aad buffer tag i
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::seal]:
-    Source: 'src/gcm.rs', lines 262:12-271:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 263:12-272:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.seal
   (self : gcm.Aes256Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)
@@ -1017,7 +1018,7 @@ def gcm.Aes256Gcm.seal
   aead_ciphers.vector.sealed_vec out1 sealed
 
 /-- [aes_gcm::gcm::{aes_gcm::gcm::Aes256Gcm}::open]:
-    Source: 'src/gcm.rs', lines 274:12-285:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 291:0-291:33
+    Source: 'src/gcm.rs', lines 275:12-286:13; this code is generated from a macro invocation at: 'libs/aead/crates/aes-gcm/src/gcm.rs', lines 292:0-292:33
     Visibility: public -/
 def gcm.Aes256Gcm.open
   (self : gcm.Aes256Gcm) (nonce : Array Std.U8 12#usize) (aad : Slice Std.U8)

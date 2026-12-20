@@ -23,10 +23,21 @@ const KERNELS_KEEP_STATE_IN_REGISTERS: bool = cfg!(all(
     target_feature = "sha3"
 ));
 
+// Bound: the 128 octets below the stack pointer that the x86-64 System V ABI lets a function
+// write without moving the stack pointer. The portable SHA-512 compression calls nothing, so it
+// keeps its state there too, below its frame.
+const RED_ZONE_OCTETS: usize = if cfg!(target_arch = "x86_64") { 128 } else { 0 };
+
 // Bound: the compression frames below the public call that wipes, where the kernels spill: the
-// deepest is the portable SHA-512 frame on x86-64, 448 octets with its saved registers. The
-// aarch64 kernels with the SHA-2 instructions spill none, and there the wipe is compiled out.
-const COMPRESSION_FRAME_OCTETS: usize = 512;
+// deepest is the portable SHA-512 frame on x86-64, 544 octets with its saved registers and the
+// return address, and the red zone below it. The residue example needs more than 640 octets
+// and at most 656 there. Elsewhere 512 octets cover the frames. The aarch64 kernels with the
+// SHA-2 instructions spill none, and there the wipe is compiled out.
+const COMPRESSION_FRAME_OCTETS: usize = if cfg!(target_arch = "x86_64") {
+    544 + RED_ZONE_OCTETS
+} else {
+    512
+};
 
 // Bound: `mac`'s frame, which holds the copy of the keyed inner state the compiler makes while
 // it builds the MAC, and the frames below it. On aarch64, where the compressions spill nothing,

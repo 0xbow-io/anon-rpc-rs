@@ -41,6 +41,8 @@ Three rows, `ct-choice`, `ct-wipe` and `provisional-hkdf`, are there for the sta
 cargo run --release --locked -p ct-wipe --example residue
 ```
 
+The `residue` job of `ci.yml` runs it on x86_64 Linux, where the frames, the red zone and the callee-saved registers differ from aarch64.
+
 ## Whole-profile alternatives
 
 `anon-rpc-c-abi` for aarch64-apple-darwin at the direct branch tip `0e95c9e3`, stripped of local symbols:

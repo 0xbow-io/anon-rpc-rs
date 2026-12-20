@@ -402,7 +402,8 @@ theorem tag_spec (g : wasm32.gcm.Gcm) (H : Block) (hk : KeyHolds g.hash H)
     (by simpa using hC) as ⟨l, hl⟩
   simp only [Slice.len_val] at hl
   step with hash_spec g.hash H hk aad ct l hl as ⟨h, hh⟩
-  simp only [core.num.U128.from_ne_bytes, core.num.U128.to_ne_bytes, bind_ok, lift]
+  simp only [core.hint.black_box, core.num.U128.from_ne_bytes, core.num.U128.to_ne_bytes, bind_ok,
+    lift]
   step*
   refine ⟨blk h, hh, ?_⟩
   apply Vector.ext

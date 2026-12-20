@@ -6,7 +6,7 @@ any other.
   the host extraction tell apart, so inside the namespace `aes_gcm.x86` their names resolve to the
   host extraction's definitions (`AesGcm.Funs`), which the host's proofs cover, and aead-ciphers'
   functions to its extraction. `u128::from_ne_bytes` and `to_ne_bytes` are the host's too: x86_64
-  is little-endian.
+  is little-endian. So is `core::hint::black_box`, which returns its argument on every target.
 - ct-wipe's wipes write each element's default value, as `AesGcm.FunsExternal` defines them.
   They are written again because each extraction has its own `Wipe` and `Plain` traits.
 - The intrinsics are the instructions Intel's Intrinsics Guide names, through the models of

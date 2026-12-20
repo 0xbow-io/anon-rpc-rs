@@ -8,6 +8,9 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - `u128::from_ne_bytes` and `to_ne_bytes` use the target's byte order. Every target the crate
   builds for (aarch64, x86_64, wasm32) is little-endian, so they are `from_le_bytes` and
   `to_le_bytes`.
+- `core::hint::black_box` returns its argument. It only hides the value from the optimizer:
+  `Gcm::tag` reads the tag mask through it after the hash, so the compiler reloads the mask from
+  the wiped array and keeps no copy in a register that the hash's calls save on the stack.
 - ct-wipe's wipes write each element's default value with volatile stores and a fence, which keep
   the stores in the compiled code: `Plain` values become their default, and arrays wipe every
   element.
@@ -47,6 +50,9 @@ def core.num.U32.swap_bytes (x : Std.U32) : Result Std.U32 :=
 
 @[rust_fun "core::num::{u64}::reverse_bits"]
 def core.num.U64.reverse_bits (x : Std.U64) : Result Std.U64 := ok ⟨x.bv.reverse⟩
+
+@[rust_fun "core::hint::black_box"]
+def core.hint.black_box {T : Type _} (x : T) : Result T := ok x
 
 @[rust_fun "core::num::{u128}::from_ne_bytes"]
 def core.num.U128.from_ne_bytes (a : Array Std.U8 16#usize) : Result Std.U128 :=
