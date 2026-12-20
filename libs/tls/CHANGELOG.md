@@ -31,6 +31,7 @@ The tls library has no release, and its API might change before 0.1.0.
 
 ### Fixed
 
+- The client refuses a `change_cipher_spec` record between the fragments of a handshake message with `unexpected_message`, as RFC 9846 section 5.1 requires. It dropped the record, so `LinkClient` connected through one inside the ServerHello after a HelloRetryRequest.
 - `Client::export` returns `Error::Config` for an output longer than 255 times the suite's hash length, the most HKDF-Expand produces (RFC 5869 section 2.3), where it panicked. `schedule::expand_label` returns `LabelError` for that length.
 - The client's alert follows the specification where a message has two faults. An extension block that repeats a type and is also malformed is `decode_error`. A Certificate with a refused entry and a trailing byte gets the entry's alert. A KeyUpdate with a value other than 0 or 1 is `illegal_parameter` even with a trailing byte.
 - A record received after the one numbered 2^64 - 1 under a key is refused with `bad_record_mac`, RFC 9846 section 6.2's alert for every record that can't be deprotected. It was `internal_error`, which a record the client would send past that number still gets.

@@ -36,8 +36,10 @@ const INSERTS: [&[u8]; 9] = [
     &[ct::APPLICATION_DATA, 3, 3, 0, 1, 0],
     &[99, 3, 3, 0, 1, 0],
     &[24, 3, 3, 0, 1, 0],
-    &[ct::HANDSHAKE, 3, 3, 0, 4, 0, 0, 0, 0],
+    HELLO_REQUEST_RECORD,
 ];
+const HELLO_REQUEST: [u8; MESSAGE_HEADER_LEN] = [0; MESSAGE_HEADER_LEN];
+const HELLO_REQUEST_RECORD: &[u8] = &[ct::HANDSHAKE, 3, 3, 0, 4, 0, 0, 0, 0];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Flight {
@@ -365,6 +367,10 @@ pub(crate) fn change_messages(sc: &Scenario, f: &mut Flight, shape: &Shape) -> b
             change_server_hello(sc, f)
         }
         Change::SkeCurve | Change::SkeScheme | Change::SigFlip => change_key_exchange(sc, f),
+        Change::Insert if inserted(sc) == HELLO_REQUEST_RECORD => {
+            f.messages.insert(sc.msg % (n + 1), HELLO_REQUEST.to_vec());
+            true
+        }
         _ => false,
     }
 }
@@ -374,6 +380,7 @@ pub(crate) fn change_records(sc: &Scenario, f: &mut Framed, shape: &Shape) -> bo
     let rest = n.saturating_sub(shape.plain_records);
     let r = shape.plain_records + if rest == 0 { 0 } else { sc.msg % rest };
     match sc.change {
+        Change::Insert if inserted(sc) == HELLO_REQUEST_RECORD && shape.plain_records > 0 => false,
         Change::Insert => {
             let at = sc.msg % (n + 1);
             f.records.insert(at, inserted(sc).to_vec());
