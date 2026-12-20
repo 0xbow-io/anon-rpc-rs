@@ -323,9 +323,10 @@ fn arti() -> Result<Sample, String> {
     let root = temp_root("arti");
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder()
+    let mut config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
+    config.resumption = rustls::client::Resumption::disabled();
     let tls = tokio_rustls::TlsConnector::from(Arc::new(config));
     let sample = runtime.block_on(async {
         let config: TorClientConfig =

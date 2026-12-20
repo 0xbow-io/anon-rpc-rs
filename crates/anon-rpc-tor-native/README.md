@@ -210,7 +210,11 @@ and one on a new key. Each engine's requests run on the engine's own thread:
 ours as a task on the poll loop, as anon-rpc's worker runs them, and Arti's on
 its single-thread runtime. The repeats run in one task, as Arti's run inside
 one `block_on`, so no hand-off between threads counts in the per-request
-figures. Run each under `time` for the peak resident set size:
+figures. Each request opens a Tor stream and an HTTPS connection and sends
+`Connection: close`. Arti's rustls runs with resumption off, as `tls-stream`
+always does, so both sides make a full TLS handshake and check the
+certificate chain on every request. Run each under `time` for the peak
+resident set size:
 
 ```sh
 cargo build --release -p anon-rpc-tor-native-compare
