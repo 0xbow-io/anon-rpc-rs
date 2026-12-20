@@ -16,11 +16,17 @@ fn wipe_digest_zeroes_every_lane() {
     assert!(lanes.iter().all(|&lane| lane == 0));
 }
 
+fn state(seed: u64) -> State {
+    core::array::from_fn(|i| {
+        seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::try_from(i).unwrap_or(0)
+    })
+}
+
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod neon {
     use core::arch::aarch64::uint64x2_t;
 
-    use crate::permutation::State;
+    use super::state;
 
     #[expect(
         unsafe_code,
@@ -79,12 +85,6 @@ mod neon {
         let n = N.cast_unsigned();
         let mask = u64::MAX.checked_shr(n).unwrap_or(0);
         lane2(a, b, |a, b| (a & !mask) | b.checked_shr(n).unwrap_or(0))
-    }
-
-    fn state(seed: u64) -> State {
-        core::array::from_fn(|i| {
-            seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::try_from(i).unwrap_or(0)
-        })
     }
 
     #[kani::proof]
@@ -148,5 +148,22 @@ mod neon {
     fn hybrid_x2_stays_in_bounds() {
         let (mut a, mut b) = (state(1), state(2));
         crate::simd::neon::keccak_f1600_x2_hybrid(&mut a, &mut b);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+mod avx2 {
+    use super::state;
+
+    fn has_avx2() -> bool {
+        true
+    }
+
+    #[kani::proof]
+    #[kani::unwind(26)]
+    #[kani::stub(crate::simd::avx2::available, has_avx2)]
+    fn avx2_x4_stays_in_bounds() {
+        let mut four = [state(1), state(2), state(3), state(4)];
+        crate::simd::avx2::keccak_f1600_x4(&mut four);
     }
 }
