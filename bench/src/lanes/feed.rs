@@ -1,9 +1,8 @@
-use super::{load, locked, taken};
+use super::load;
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
 use serde_json::json;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -47,34 +46,32 @@ pub fn verdict(loads: &[(Option<f64>, Option<f64>)], broken: usize) -> (Verdict,
 
 pub fn run(env: &Env, plan: &Plan) -> Outcome {
     let began = Instant::now();
-    let loads = Mutex::new(Vec::new());
-    let broken = Mutex::new(0usize);
-    let tasks: Vec<Keyed<'_>> = (0..plan.samples)
-        .map(|sample| {
-            let (loads, broken) = (&loads, &broken);
-            Keyed { key: plan.provider.clone(), run: Box::new(move || {
-                let spec = load::Spec {
-                    engine: plan.engine,
-                    binary: plan.binary.as_deref(),
-                    origin: &plan.origin,
-                    config: &env.config,
-                    provider: &plan.provider,
-                    deadline: plan.deadline,
-                    capture: false,
-                    throttle: plan.throttle,
-                };
-                let started = Instant::now();
-                let result = load::run(&spec);
-                env.record("feed", &load::line(&result, json!({ "engine": plan.engine.name(), "binary": plan.binary, "provider": plan.provider, "sample": sample, "throttle": plan.throttle }), env.busy.since(started)));
-                match result {
-                    Ok(l) => locked(loads).push((l.closed_s, l.full_s)),
-                    Err(_) => *locked(broken) += 1,
-                }
-            }) }
-        })
-        .collect();
-    env.slots.run(&|_| FEED_CAP, tasks);
-    let (verdict, reason) = verdict(&taken(loads), taken(broken));
+    let results = gathered(|results| {
+        let tasks: Vec<Keyed<'_>> = (0..plan.samples)
+            .map(|sample| {
+                Keyed { key: plan.provider.clone(), run: Box::new(move || {
+                    let spec = load::Spec {
+                        engine: plan.engine,
+                        binary: plan.binary.as_deref(),
+                        origin: &plan.origin,
+                        config: &env.config,
+                        provider: &plan.provider,
+                        deadline: plan.deadline,
+                        capture: false,
+                        throttle: plan.throttle,
+                    };
+                    let started = Instant::now();
+                    let result = load::run(&spec);
+                    env.record("feed", &load::line(&result, json!({ "engine": plan.engine.name(), "binary": plan.binary, "provider": plan.provider, "sample": sample, "throttle": plan.throttle }), env.busy.since(started)));
+                    let _ = results.send(result.ok().map(|l| (l.closed_s, l.full_s)));
+                }) }
+            })
+            .collect();
+        env.slots.run(&|_| FEED_CAP, tasks);
+    });
+    let broken = results.iter().filter(|result| result.is_none()).count();
+    let loads: Vec<_> = results.into_iter().flatten().collect();
+    let (verdict, reason) = verdict(&loads, broken);
     Outcome {
         lane: "feed".into(),
         cell: format!("{} {}", plan.provider, plan.engine.name()),

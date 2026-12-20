@@ -36,39 +36,41 @@ cargo run -p anon-rpc-bench --release --features arti -- arti --samples 8 --at-o
 
 ## Known-answer vectors
 
-The JSON files in `vectors/` hold known-answer cases for the bench's parsers and lane verdicts, and `cargo test -p anon-rpc-bench` checks every case.
+The JSON files in `vectors/` hold known-answer cases for the bench's parsers and lane verdicts, and `cargo test -p anon-rpc-bench` checks every case. Each module with vectors has one runner. The cases for a read limit give a length rather than the bytes, and the runner generates that many.
 
 ## How the bench works
 
 The modules outside `src/lanes/` are the parts that every lane shares.
 
+No two threads share mutable state. Each piece of state has one owner thread, and other threads reach it through a handle that sends to a bounded channel, whose capacity is a named `*_MAILBOX_CAPACITY` constant. A handle that needs an answer waits on a reply channel of its own, and an owner never waits on the threads that send to it.
+
 ### Browsers
 
 `browser.rs` drives stock browsers over their own debugging protocols: Chrome and Android Chrome over CDP, Firefox over WebDriver BiDi, and iOS Safari through `safaridriver`.
 
-- The simulator that `IOS_SIMULATOR` names runs one Safari session at a time. The device that `ANDROID_SERIAL` names runs one Chrome page at a time. Samples queue for each.
-- `LOOPBACK_ICE` lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It changes which candidates a browser offers, so only those lanes turn it on.
+- The simulator that `IOS_SIMULATOR` names runs one Safari session at a time. The device that `ANDROID_SERIAL` names runs one Chrome page at a time. Samples queue for each, and a turn owner for each device grants turns in the order they were asked for.
+- `Ice::Loopback` lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It changes which candidates a browser offers, so only those lanes pass it when they launch a browser.
 - `launch_binary` takes another build in place of the stock one. On macOS, a Playwright build of Firefox finds its profile folder through `MOZ_APP_DATA`.
-- On CDP, child frames and workers log, and send requests, on sessions of their own. The bench attaches to them and files what they capture under their page's root session. BiDi runs one page per browser when it captures, so its captures share one key.
+- On CDP, child frames and workers log, and send requests, on sessions of their own. The bench attaches to them and files what they capture under their page's root session. BiDi runs one page per browser when it captures, so its captures share one key. One thread for each browser owns what it captures: the connection's reader thread sends it each event, and a page asks it for its requests and console lines.
 - CDP doesn't report a WebSocket handshake as a request, but BiDi reports it as a GET, so the bench records a CDP WebSocket as a GET too.
 - Android Chrome has one profile and opens with a tab, which the bench uses. A page on the device reaches the host's loopback through `adb reverse`.
-- WebDriver classic lacks a preload, so on Safari the bench writes the settings on an app-free page before the app's page loads. That page is `robots.txt`, a small static file on every site, because the server answers an unknown path with `index.html`, which starts the app. WebDriver has one focus per session, so a Safari session tracks the window it's on.
+- WebDriver classic lacks a preload, so on Safari the bench writes the settings on an app-free page before the app's page loads. That page is `robots.txt`, a small static file on every site, because the server answers an unknown path with `index.html`, which starts the app. WebDriver has one focus per session, so one thread owns each Safari session. It runs the session's window commands one at a time, and it tracks the window that has focus and the windows whose settings are written.
 - Closing a browser removes its profile on another thread, because deleting a profile is slow and the sample doesn't need to wait for it. A browser's helper processes can still write after it exits, so the removal retries, and `sweep_profiles` removes any profile that's left when the process exits.
-- Some servers ignore `Connection: close`, so a stated `Content-Length` ends an HTTP read.
+- Some servers ignore `Connection: close`, so a stated `Content-Length` ends an HTTP read. A response longer than `RESPONSE_LEN_MAX` ends the read with an error.
 
 ### Debugging connections
 
-`conn.rs` holds one browser's debugging connection. CDP and WebDriver BiDi both send JSON with an `id` for a reply and no `id` for an event. One reader thread serves both, and any number of sample threads can call at once. The reader thread sends its own commands without waiting, because it's the thread that a reply arrives on. A reply's error comes in CDP's shape, `error.message`, or in BiDi's, `type: "error"` with `error` and `message`.
+`conn.rs` holds one browser's debugging connection. CDP and WebDriver BiDi both send JSON with an `id` for a reply and no `id` for an event. One owner thread writes every command, numbers it, and holds the reply channel of each caller that waits. A reader thread passes each reply and ping to the owner, and it handles events where they arrive. Any number of sample threads can call at once, and a caller that times out tells the owner to forget its call. The reader thread sends its own commands without waiting, because it's the thread that a reply arrives on. A reply's error comes in CDP's shape, `error.message`, or in BiDi's, `type: "error"` with `error` and `message`.
 
-`ws.rs` is a WebSocket client over a blocking `TcpStream`, with only what CDP and BiDi need: text frames to a loopback or forwarded port. It keeps the fragments of a text message across a ping that arrives between them.
+`ws.rs` is a WebSocket client over a blocking `TcpStream`, with only what CDP and BiDi need: text frames to a loopback or forwarded port. It keeps the fragments of a text message across a ping that arrives between them. It checks a frame's stated length against `MESSAGE_LEN_MAX`, then grows the payload buffer only as bytes arrive. A peer that states a long frame and sends a short one costs only the bytes it sent.
 
 ### Sites and reports
 
-`serve.rs` serves a built site the way a single-page app's host does: a file, `<path>.html`, `<path>/index.html`, or else the site's `index.html`. The `routes` of a `Site` map a path to a content type and a body, for the files that the bench generates. `serve_reports` takes what a page posts and passes on each body.
+`serve.rs` serves a built site the way a single-page app's host does: a file, `<path>.html`, `<path>/index.html`, or else the site's `index.html`. The `routes` of a `Site` map a path to a content type and a body, for the files that the bench generates. `serve_reports` takes what a page posts and passes on each body. A request head longer than `REQUEST_HEAD_LEN_MAX` ends the connection with an error, and so does a stated body longer than `POSTED_LEN_MAX`, before any of it is read.
 
 ### Gateway relay
 
-`relay.rs` puts a UDP relay in front of a tor-js gateway, one for each sample, so a fault cuts one sample's gateway and nothing else. KPS pins a gateway by its certificate hash, not its address, so the worker dials the relay's `address` unchanged. A drop works in one of two modes:
+`relay.rs` puts a UDP relay in front of a tor-js gateway, one for each sample, so a fault cuts one sample's gateway and nothing else. KPS pins a gateway by its certificate hash, not its address, so the worker dials the relay's `address` unchanged. One owner thread holds the relay's state: whether it's cut, its flows, and its counts. A thread for each socket passes every datagram it reads to the owner, which forwards or drops it, so a drop applies to the datagrams that arrive after it. A drop works in one of two modes:
 
 - `DropMode::Restart`: no flow from before the drop forwards again, as when the gateway restarts and loses its peers.
 - `DropMode::Partition`: every flow resumes.
@@ -79,11 +81,11 @@ The modules outside `src/lanes/` are the parts that every lane shares.
 
 `stats.rs` summarizes a JSONL file, grouped by the fields named, for `summarize`.
 
-`busy.rs` reads busy cores from `iostat` over a window. It drops the first report, which averages since boot. The idle percent is the fourth column from the end of a line, after user and system and before three load averages, and header lines have no numbers there.
+`busy.rs` reads busy cores from `iostat` over a window. It drops the first report, which averages since boot. A reader thread sends each sample to the thread that keeps them, and `Busy::since` asks that thread for a window's mean. The idle percent is the fourth column from the end of a line, after user and system and before three load averages, and header lines have no numbers there.
 
 ### Results
 
-`env.rs` holds what every lane shares: the config, the results directory, the busy-core sampler, and the slots that run samples at once. `Env::record` appends each line to its file at once, so a run that stops early keeps its samples. When it can't write, it exits instead of panicking, because a panic leaves its sample's slot held and hangs the run. `Slots` runs at most `--at-once` samples in all and at most a cap for each key, such as a provider's network. It grants slots in the order the samples were queued for each key. A key at its cap holds up only its own samples.
+`env.rs` holds what every lane shares: the config, the busy-core sampler, the slots that run samples at once, and the thread that writes the results directory. `Env::record` waits until that thread appends the line to its file, so a run that stops early keeps its samples. When it can't write, it exits instead of panicking, because a panic leaves its sample's slot held and hangs the run. `Slots` runs at most `--at-once` samples in all and at most a cap for each key, such as a provider's network. Its owner thread grants slots in the order the samples were queued for each key. A key at its cap holds up only its own samples. `at_once` hands each task from the calling thread to the next worker that asks for one. `owned` and `gathered` give a lane's results one owner thread, and each sample sends its result there.
 
 `verdict.rs` gives each cell a verdict, and a run with no outcomes exits as `bench-broken`. `record.rs` writes the manifest: each checkout's commit and whether its tree is clean, the SHA-256 of the anon-rpc tarballs that a frontend vendors, and the installed browsers' versions.
 

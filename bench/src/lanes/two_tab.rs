@@ -1,10 +1,9 @@
-use super::{load_deadline, locked, taken};
-use crate::browser::{Browser, Engine, Page};
-use crate::env::{Env, Keyed};
+use super::load_deadline;
+use crate::browser::{Browser, Engine, Ice, Page};
+use crate::env::{Env, Keyed, gathered};
 use crate::js;
 use crate::verdict::{Outcome, Verdict};
 use serde_json::{Value, json};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -94,7 +93,7 @@ pub fn verdict(
 }
 
 fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Verdict, String, Value), String> {
-    let browser = Browser::launch(engine)?;
+    let browser = Browser::launch(engine, Ice::Host)?;
     let result = (|| {
         let deadline = load_deadline("tor-js");
         let url = format!("{}{}", plan.origin, env.config.explore_path);
@@ -123,31 +122,30 @@ fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Verdict, String, Value
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
-    let outcomes = Mutex::new(Vec::new());
-    let tasks: Vec<Keyed<'_>> = plan
-        .engines
-        .iter()
-        .map(|&engine| {
-            let outcomes = &outcomes;
-            Keyed { key: "tor-js".to_owned(), run: Box::new(move || {
-                let began = Instant::now();
-                let (verdict, reason, detail) = match one(env, plan, engine) {
-                    Ok(result) => result,
-                    Err(error) => (Verdict::BenchBroken, error, Value::Null),
-                };
-                env.record("two-tab", &json!({ "at": crate::env::unix_now(), "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "detail": detail }));
-                locked(outcomes).push(Outcome {
-                    lane: "two-tab".into(),
-                    cell: engine.name().into(),
-                    verdict,
-                    reason,
-                    wall_s: began.elapsed().as_secs_f64(),
-                });
-            }) }
-        })
-        .collect();
-    env.slots.run(&super::provider_cap, tasks);
-    taken(outcomes)
+    gathered(|outcomes| {
+        let tasks: Vec<Keyed<'_>> = plan
+            .engines
+            .iter()
+            .map(|&engine| {
+                Keyed { key: "tor-js".to_owned(), run: Box::new(move || {
+                    let began = Instant::now();
+                    let (verdict, reason, detail) = match one(env, plan, engine) {
+                        Ok(result) => result,
+                        Err(error) => (Verdict::BenchBroken, error, Value::Null),
+                    };
+                    env.record("two-tab", &json!({ "at": crate::env::unix_now(), "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "detail": detail }));
+                    let _ = outcomes.send(Outcome {
+                        lane: "two-tab".into(),
+                        cell: engine.name().into(),
+                        verdict,
+                        reason,
+                        wall_s: began.elapsed().as_secs_f64(),
+                    });
+                }) }
+            })
+            .collect();
+        env.slots.run(&super::provider_cap, tasks);
+    })
 }
 
 #[cfg(test)]

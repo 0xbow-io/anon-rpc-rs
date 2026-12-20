@@ -1,17 +1,24 @@
 use crate::stats::len_f64;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Instant;
 
 const CORES_UNKNOWN: u32 = 16;
 const SINCE_BOOT_REPORTS: u32 = 1;
 const CPU_AND_LOAD_FIELDS: usize = 6;
 const IDLE_FROM_END: usize = 3;
+const REPORTS_MAX: usize = 100_000;
+const BUSY_MAILBOX_CAPACITY: usize = 16;
+
+enum Note {
+    Sample(Instant, f64),
+    Since(Instant, SyncSender<Option<f64>>),
+}
 
 pub(crate) struct Busy {
     child: Child,
-    samples: Arc<Mutex<Vec<(Instant, f64)>>>,
+    mailbox: SyncSender<Note>,
 }
 
 impl Busy {
@@ -22,14 +29,15 @@ impl Busy {
             }),
         );
         let mut child = Command::new("iostat")
-            .args(["-c", "100000", "-w", "2"])
+            .args(["-c", &REPORTS_MAX.to_string(), "-w", "2"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("iostat: {e}"))?;
         let stdout = child.stdout.take().ok_or("iostat gave no stdout")?;
-        let samples = Arc::new(Mutex::new(Vec::new()));
-        let sink = samples.clone();
+        let (mailbox, inbox) = sync_channel(BUSY_MAILBOX_CAPACITY);
+        std::thread::spawn(move || keep_samples(&inbox));
+        let sink = mailbox.clone();
         std::thread::spawn(move || {
             let mut seen: u32 = 0;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -37,24 +45,38 @@ impl Busy {
                     seen = seen.saturating_add(1);
                     if seen > SINCE_BOOT_REPORTS {
                         let busy = (100.0 - idle) * cores / 100.0;
-                        sink.lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .push((Instant::now(), busy));
+                        let _ = sink.send(Note::Sample(Instant::now(), busy));
                     }
                 }
             }
         });
-        Ok(Self { child, samples })
+        Ok(Self { child, mailbox })
     }
 
     pub(crate) fn since(&self, since: Instant) -> Option<f64> {
-        let samples = self.samples.lock().unwrap_or_else(PoisonError::into_inner);
-        let window: Vec<f64> = samples
-            .iter()
-            .filter(|(at, _)| *at >= since)
-            .map(|(_, busy)| *busy)
-            .collect();
-        (!window.is_empty()).then(|| window.iter().sum::<f64>() / len_f64(window.len()))
+        let (reply, answer) = sync_channel(1);
+        self.mailbox.send(Note::Since(since, reply)).ok()?;
+        answer.recv().ok().flatten()
+    }
+}
+
+fn keep_samples(inbox: &Receiver<Note>) {
+    let mut samples: Vec<(Instant, f64)> = Vec::new();
+    for note in inbox {
+        match note {
+            Note::Sample(at, busy) if samples.len() < REPORTS_MAX => samples.push((at, busy)),
+            Note::Sample(..) => {}
+            Note::Since(since, reply) => {
+                let window: Vec<f64> = samples
+                    .iter()
+                    .filter(|(at, _)| *at >= since)
+                    .map(|(_, busy)| *busy)
+                    .collect();
+                let mean = (!window.is_empty())
+                    .then(|| window.iter().sum::<f64>() / len_f64(window.len()));
+                let _ = reply.send(mean);
+            }
+        }
     }
 }
 

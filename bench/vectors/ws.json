@@ -66,5 +66,31 @@
         }
       ]
     }
+  ],
+  "refuse": [
+    {
+      "name": "a frame that states more bytes than arrive",
+      "frames": "817f0000000001000000616263",
+      "kind": "UnexpectedEof",
+      "held_max": 4096
+    },
+    {
+      "name": "a masked frame that states more bytes than arrive",
+      "frames": "81ff000000000100000001020304616263",
+      "kind": "UnexpectedEof",
+      "held_max": 4096
+    },
+    {
+      "name": "a frame longer than the message cap",
+      "frames": "817f0000000010000001616263",
+      "kind": "Other",
+      "held_max": 4096
+    },
+    {
+      "name": "a fragment that takes the message past the cap",
+      "frames": "0103616263807f000000000ffffffe",
+      "kind": "Other",
+      "held_max": 4096
+    }
   ]
 }
