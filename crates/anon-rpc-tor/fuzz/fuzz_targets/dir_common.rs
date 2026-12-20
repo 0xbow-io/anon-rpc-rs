@@ -10,15 +10,26 @@
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anon_rpc_tor::dir::{AUTHORITIES, FALLBACK_DIRS, ParseError, ProtoKind, Protocols};
+use anon_rpc_tor::client::VerifiedDirectory;
+use anon_rpc_tor::dir::{
+    AUTHORITIES, FALLBACK_DIRS, ParseError, ProtoKind, Protocols, microdesc_digest,
+};
+use tor_checkable::Timebound;
 use tor_linkspec::{HasAddrs, HasRelayIdsLegacy};
 use tor_llcrypto::pk::rsa::RsaIdentity;
+use tor_netdir::{MdReceiver, NetDir, PartialNetDir};
+use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
+use tor_netdoc::doc::microdesc::{Microdesc, MicrodescAndHash};
+use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified;
+use tor_netdoc::parse2::{self, ParseInput};
 
 const CONSENSUS_ZST: &[u8] =
     include_bytes!("../../fixtures/dir-2026-12-19/consensus-microdesc.zst");
 const CERTS_ZST: &[u8] = include_bytes!("../../fixtures/dir-2026-12-19/authority-certs.zst");
+const MICRODESCS_ZST: &[u8] = include_bytes!("../../fixtures/dir-2026-12-19/microdescs.zst");
 const CONSENSUS_LEN: usize = 3_594_933;
 const CERTS_LEN: usize = 28_525;
+const MICRODESCS_LEN: usize = 4_795_243;
 const WINDOW_MAX: u64 = 1 << 23;
 pub const VALID_AFTER_S: u64 = 1_797_710_400;
 pub const PRE_TOLERANCE: Duration = Duration::from_hours(24);
@@ -55,6 +66,71 @@ pub fn real_consensus() -> &'static str {
 pub fn real_certs() -> &'static str {
     static TEXT: OnceLock<&'static str> = OnceLock::new();
     TEXT.get_or_init(|| inflate(CERTS_ZST, CERTS_LEN))
+}
+
+#[must_use]
+pub fn real_microdescs() -> &'static str {
+    static TEXT: OnceLock<&'static str> = OnceLock::new();
+    TEXT.get_or_init(|| inflate(MICRODESCS_ZST, MICRODESCS_LEN))
+}
+
+#[must_use]
+pub fn real_verified() -> VerifiedDirectory {
+    let authorities: Vec<[u8; 20]> = AUTHORITIES
+        .iter()
+        .map(|authority| authority.v3ident)
+        .collect();
+    VerifiedDirectory::verify(
+        &authorities,
+        real_consensus(),
+        real_certs(),
+        real_microdescs(),
+        VALID_AFTER_S,
+    )
+    .expect("the client verifies the real directory")
+}
+
+#[must_use]
+pub fn real_netdir() -> NetDir {
+    let now = UNIX_EPOCH + Duration::from_secs(VALID_AFTER_S);
+    let certs: Vec<AuthCert> = parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(
+        &ParseInput::new(real_certs(), ""),
+    )
+    .expect("certificates lex")
+    .into_iter()
+    .filter_map(|(cert, _, _)| {
+        cert.ok()?
+            .verify(v3idents())
+            .ok()?
+            .extend_end_bound(POST_TOLERANCE)
+            .extend_start_bound(PRE_TOLERANCE)
+            .if_valid_at(&now)
+            .ok()
+    })
+    .collect();
+    let consensus =
+        parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(real_consensus(), ""))
+            .expect("consensus parses")
+            .verify(v3idents(), &certs)
+            .expect("consensus verifies")
+            .extend_end_bound(POST_TOLERANCE)
+            .extend_start_bound(PRE_TOLERANCE)
+            .if_valid_at(&now)
+            .expect("consensus is timely");
+    let mut partial = PartialNetDir::new(consensus, None);
+    let text = real_microdescs();
+    for (parsed, start, end) in
+        parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&ParseInput::new(text, ""))
+            .expect("microdescriptors lex")
+    {
+        let sha256 = microdesc_digest(&text[start..end]);
+        let md = parsed.expect("microdescriptor parses");
+        partial.add_microdesc(MicrodescAndHash { md, sha256 });
+    }
+    let Ok(netdir) = partial.unwrap_if_sufficient() else {
+        panic!("the fixtures make a usable directory");
+    };
+    netdir
 }
 
 #[must_use]
