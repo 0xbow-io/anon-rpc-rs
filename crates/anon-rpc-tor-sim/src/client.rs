@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
-    StorageError, StreamId, Target, Transport,
+    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId,
+    SimLimits, Span, StorageError, StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
@@ -15,7 +15,7 @@ use sha2_hmac::Sha256;
 
 use crate::Draw;
 use crate::compress::Encoding;
-use crate::dirauth::{self, Authority, ConsensusPlan, OR_PORT, RelayDesc};
+use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
 use crate::onion::{
@@ -33,6 +33,11 @@ pub const FALLBACKS_FROM: usize = GUARDS;
 pub const EXITS_FROM: usize = 10;
 pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
+pub const SIM_MD_BATCH_MAX: usize = 2;
+pub const SIM_OUTBOX_LEN_MAX: usize = 4_096;
+pub const LISTED_ONLY_RELAYS: usize = 1_200;
+const LARGE_MD_BATCH_MAX: usize = 500;
+const WRITES_PER_STEP_MAX: usize = 64;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
@@ -56,6 +61,7 @@ pub const SHARED_RANDOM: dirauth::SharedRandom = dirauth::SharedRandom {
 pub enum Fault {
     None,
     RefuseConnect { relay: usize },
+    SilentConnect { relay: usize },
     GuardsDown,
     SlowCache { relay: usize },
     LyingCache { relay: usize },
@@ -96,6 +102,13 @@ pub struct Plan {
     pub refresh: bool,
     pub onion: Option<OnionBehavior>,
     pub rotate_guards: bool,
+    pub directory: DirectorySize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectorySize {
+    Small,
+    Large,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +144,7 @@ pub struct Observed {
     pub connects: Vec<usize>,
     pub spans: Vec<Span>,
     pub cpu_ns: BTreeMap<&'static str, u128>,
+    pub redundant_stores: u32,
 }
 
 pub struct Outcome {
@@ -164,6 +178,7 @@ fn fault(rng: &mut Drbg) -> Fault {
         13 => Fault::CacheReadFailed,
         14 => Fault::FullDisk,
         15 => Fault::LyingMicrodescs { relay: middle },
+        16 => Fault::SilentConnect { relay: fallback },
         _ => Fault::None,
     }
 }
@@ -206,7 +221,63 @@ pub fn plan(seed: u64) -> Plan {
             _ => None,
         },
         rotate_guards: rng.draw(2) == 0,
+        directory: DirectorySize::Small,
     }
+}
+
+pub fn large_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        directory: DirectorySize::Large,
+        ..plan(seed)
+    }
+}
+
+fn limits(plan: &Plan) -> SimLimits {
+    let (md_batch_max, md_lanes_max) = if plan.directory == DirectorySize::Large {
+        (LARGE_MD_BATCH_MAX, 1)
+    } else {
+        (SIM_MD_BATCH_MAX, 4)
+    };
+    SimLimits {
+        md_batch_max,
+        md_lanes_max,
+        outbox_len_max: SIM_OUTBOX_LEN_MAX,
+    }
+}
+
+fn listed_only(index: usize, rng: &mut Drbg) -> RelayDesc {
+    let mut rsa_id = [0u8; 20];
+    rng.fill(&mut rsa_id);
+    let mut ntor = [0u8; 32];
+    rng.fill(&mut ntor);
+    let mut ed_id = [0u8; 32];
+    rng.fill(&mut ed_id);
+    let [_, _, hi, lo] = u32::try_from(index).expect("few").to_be_bytes();
+    RelayDesc {
+        nickname: format!("listed{index}"),
+        rsa_id,
+        address: [100, 64, hi, lo],
+        guard: false,
+        exit: false,
+        congestion_control: false,
+        bandwidth: 0,
+        microdesc: format!(
+            "onion-key\nntor-onion-key {}\np reject 1-65535\nid ed25519 {}\n",
+            dirauth::b64(&ntor),
+            dirauth::b64(&ed_id)
+        ),
+        listing: Listing::ListedOnly,
+    }
+}
+
+fn listed(plan: &Plan, descs: &[RelayDesc]) -> Vec<RelayDesc> {
+    let mut all = descs.to_vec();
+    if plan.directory == DirectorySize::Large {
+        let mut rng = seeded(0, b"client-listed-only");
+        all.extend((0..LISTED_ONLY_RELAYS).map(|index| listed_only(index, &mut rng)));
+    }
+    all
 }
 
 pub struct SimTransport {
@@ -290,6 +361,7 @@ pub fn world(seed: u64, plan: &Plan) -> World {
                 congestion_control: plan.congestion_control,
                 bandwidth: 1_000 + 37 * u32::try_from(index).expect("few"),
                 microdesc: dirauth::microdesc(&relay.identity, exit),
+                listing: Listing::Serving,
             }
         })
         .collect();
@@ -347,14 +419,17 @@ fn docs_at(
         shared_random: Some(SHARED_RANDOM),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
+    let descs = &listed(plan, descs);
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
     let certs: String = authorities
         .iter()
         .map(|authority| authority.cert(NOW_S - 86_400))
         .collect();
     let mut docs = dirauth::docs(consensus, certs, descs);
-    if let Fault::LyingMicrodescs { relay } = plan.fault {
-        let honest = &descs[relay].microdesc;
+    if let Fault::LyingMicrodescs { relay } = plan.fault
+        && let Some(desc) = descs.iter().find(|desc| desc.address == address(relay))
+    {
+        let honest = &desc.microdesc;
         let altered = honest.replacen("1-65535", "1-65534", 1);
         assert_ne!(&altered, honest, "the microdescriptor names a port range");
         docs.microdescs
@@ -501,6 +576,7 @@ pub(crate) struct Driver {
     refreshed: Vec<RelayDesc>,
     stall_ms: BTreeMap<(usize, u32), u64>,
     events_seen: usize,
+    unsent: BTreeMap<StreamId, Vec<u8>>,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -527,13 +603,14 @@ impl Driver {
         };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
-        let client = Client::new(
+        let mut client = Client::new(
             config(&world),
             transport(&world, plan),
             &entropy,
             now(0, wall_offset_s),
         )
         .expect("the simulated configuration is valid");
+        client.set_sim_limits(limits(plan));
         let World {
             net,
             authorities,
@@ -562,6 +639,7 @@ impl Driver {
             refreshed,
             stall_ms: BTreeMap::new(),
             events_seen: 0,
+            unsent: BTreeMap::new(),
         }
     }
 
@@ -603,6 +681,12 @@ impl Driver {
                 if let Some(relay) = relay {
                     self.observed.connects.push(relay);
                 }
+                if let (Fault::SilentConnect { relay: silent }, Some(relay)) =
+                    (self.fs.fault, relay)
+                    && silent == relay
+                {
+                    return;
+                }
                 let ok = relay.is_some_and(|relay| !self.refused.contains(&relay));
                 if let (true, Some(relay)) = (ok, relay) {
                     self.links.insert(conn, Link::new(relay));
@@ -620,6 +704,10 @@ impl Driver {
             Output::WakeAt { now_ms } => self.wake_ms = Some(now_ms),
             Output::Load { key } => self.pending.push(Pending::Loaded(key)),
             Output::Store { key, bytes } => {
+                let small = matches!(key, Key::Guards | Key::Cbt);
+                if small && self.fs.files.get(&key) == Some(&bytes) {
+                    self.observed.redundant_stores += 1;
+                }
                 let result = self.fs.store(key, bytes);
                 self.pending.push(Pending::Stored(key, result));
             }
@@ -654,15 +742,51 @@ impl Driver {
         let Some(payload) = self.observed.sent.get(&request.0).cloned() else {
             return;
         };
+        self.unsent.insert(stream, payload);
+        self.write_unsent();
+    }
+
+    fn write_unsent(&mut self) -> bool {
+        let streams: Vec<StreamId> = self.unsent.keys().copied().collect();
+        let mut wrote = false;
+        for stream in streams {
+            for _ in 0..WRITES_PER_STEP_MAX {
+                if !self.write_some(stream) {
+                    break;
+                }
+                wrote = true;
+            }
+        }
+        wrote
+    }
+
+    fn write_some(&mut self, stream: StreamId) -> bool {
+        let Some(room) = self.client.outbox_room(stream) else {
+            self.unsent.remove(&stream);
+            return false;
+        };
+        let Some(rest) = self.unsent.get_mut(&stream) else {
+            return false;
+        };
+        let take = room.min(rest.len());
+        if take == 0 {
+            return false;
+        }
+        let chunk: Vec<u8> = rest.drain(..take).collect();
+        if rest.is_empty() {
+            self.unsent.remove(&stream);
+        }
         self.feed(Input::Write {
             stream,
-            bytes: &payload,
+            bytes: &chunk,
         });
+        true
     }
 
     fn deliver_pending(&mut self) -> bool {
+        let wrote = self.write_unsent();
         let pending = std::mem::take(&mut self.pending);
-        let any = !pending.is_empty();
+        let any = wrote || !pending.is_empty();
         for item in pending {
             match item {
                 Pending::Connected(conn, true) => self.feed(Input::Connected { conn }),
@@ -767,7 +891,14 @@ impl Driver {
                 })
                 .count();
         self.observed.boot_failure.is_some()
-            || (self.observed.bootstrapped > 0 && resolved >= opens)
+            || (self.observed.bootstrapped > 0 && resolved >= opens && self.md_settled())
+    }
+
+    fn md_settled(&self) -> bool {
+        self.observed.spans.iter().any(|span| {
+            span.component == Component::Boot
+                && matches!(span.event, "microdescs-complete" | "microdescs-deferred")
+        })
     }
 
     fn run(&mut self, plan: &Plan) {
@@ -879,6 +1010,16 @@ impl Driver {
                 || driver.observed.echoed.get(&request).map(Vec::len) == Some(REFRESH_PAYLOAD_LEN)
         };
         self.pump(STEPS_MAX, answered);
+        let md_settled = |driver: &Self| {
+            driver.observed.spans[spans_from..].iter().any(|span| {
+                span.component == Component::Boot
+                    && matches!(
+                        span.event,
+                        "microdescs-complete" | "microdescs-deferred" | "refresh-deferred"
+                    )
+            }) || driver.observed.boot_failure.is_some()
+        };
+        self.pump(STEPS_MAX, md_settled);
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);
         self.observed.refresh_dir_relays = self.net.events[events_from..]

@@ -26,6 +26,7 @@ while let Some(output) = client.poll_output() {
 | `mod`       | The `Input` and `Output` types, the configuration and the dispatch loop.                               |
 | `boot`      | Bootstrap phases, consensus checks, the protocol check and the cache it stores.                        |
 | `fetch`     | Directory requests over `BEGIN_DIR` streams, the HTTP head, deflate and zstd.                          |
+| `mdfetch`   | Microdescriptor batches: lanes over open directory circuits, hedging and the background backlog.       |
 | `netdir`    | The relay view built from the consensus and microdescriptors, and the path views over it.              |
 | `chan`      | Channels: connect, link handshake, clock skew from `NETINFO`.                                          |
 | `circ`      | Circuit build hop by hop, build-time tracking, congestion-control negotiation, circuit `SENDME` cells. |
@@ -65,7 +66,34 @@ while let Some(output) = client.poll_output() {
   as a directory-cache success or failure.
 - A fallback that fails is not asked again during that bootstrap, and
   at most eight requests are made before bootstrap fails with
-  `TorDirectoryError`.
+  `TorDirectoryError`. Each answered microdescriptor batch starts the
+  count again.
+- A first start asks three fallbacks for the consensus at once, as Arti
+  opens three channels. The first copy whose stream connects sends the
+  request, and the others end their streams before they ask. Their
+  circuits stay open as lanes for the certificates and the
+  microdescriptors.
+- The client reports `Bootstrapped` when the directory can build enough
+  paths by Arti's rule. That rule takes the weighted fraction of
+  guards, middles and exits that have microdescriptors and multiplies
+  them. The product must reach the consensus's
+  `min_paths_for_circs_pct`, 60 by default. The client fetches the
+  rest in the background. A span named `microdescs-complete` marks the
+  end, or `microdescs-deferred` when no cache answers for the
+  remainder. An open that finds no path while microdescriptors are
+  still arriving waits for them instead of failing.
+- Microdescriptors are fetched in batches of 500, most bandwidth first,
+  over up to four lanes. A lane is an open one-hop directory circuit.
+  A batch takes an idle lane. With fewer than four lanes it opens a new
+  one to another cache, and otherwise it shares the least-loaded lane. A batch still unanswered after twice the mean batch time,
+  between half a second and three seconds, is asked again on a second
+  cache. The first answer wins and the other copy's stream ends.
+- A cache that answers with none of the asked microdescriptors isn't
+  counted as a failed directory guard. The batch goes back in the
+  queue for another cache.
+- Directory request cells count against the circuit window like any
+  stream data, so the cache's circuit `SENDME` after a long run of
+  requests on one lane is expected.
 - The next consensus is fetched at the time Arti picks: a uniform draw
   from three quarters into the first voting interval after the
   consensus stops being fresh, over seven eighths of the time left
@@ -75,6 +103,9 @@ while let Some(output) = client.poll_output() {
 - Directory circuits are one hop with `CREATE_FAST`. Exit circuits go
   through the guard manager, the exit path chooser and the build-time
   estimate. Two unused exit circuits are kept ready.
+- `Client::outbox_room` says how many more bytes a stream's outbox
+  accepts. A driver writes at most that much and waits for room,
+  because a write past it ends the stream with `BadApiUsage`.
 - Congestion control is requested on the last hop when the consensus
   enables it and the exit lists `FlowCtrl=2`. Otherwise the circuit uses
   the fixed window. Streams on congestion-controlled circuits use
@@ -117,6 +148,13 @@ while let Some(output) = client.poll_output() {
   is logged as a span and the client goes on, as Arti does.
 
 ## Where this client differs from Arti
+
+- Arti waits on a slow microdescriptor request until it times out.
+  This client asks a second cache once the batch runs past twice the
+  mean.
+- A refresh that can't fetch every microdescriptor goes on with the
+  new directory when it has enough paths. Arti keeps the old directory
+  until the new one has enough paths.
 
 - Arti keeps retrying a consensus that is outside its lifetime and
   reports `CantBootstrap`. This client stops with `ClockSkew` when the

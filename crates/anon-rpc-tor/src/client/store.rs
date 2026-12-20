@@ -1,4 +1,4 @@
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use super::span::Component;
@@ -12,6 +12,12 @@ pub(crate) struct Store {
     storing: BTreeSet<Key>,
     dirty: BTreeSet<Key>,
     loaded: bool,
+    settled: BTreeMap<Key, Vec<u8>>,
+    writing: BTreeMap<Key, Vec<u8>>,
+}
+
+fn small(key: Key) -> bool {
+    matches!(key, Key::Guards | Key::Cbt)
 }
 
 impl Store {
@@ -21,6 +27,8 @@ impl Store {
             storing: BTreeSet::new(),
             dirty: BTreeSet::new(),
             loaded: false,
+            settled: BTreeMap::new(),
+            writing: BTreeMap::new(),
         }
     }
 }
@@ -51,7 +59,12 @@ impl<T: Transport> Client<T> {
         }
         self.span(Component::Store, "loaded", key.file_name());
         match result {
-            Ok(bytes) => self.boot_loaded(key, bytes),
+            Ok(bytes) => {
+                if small(key) {
+                    self.store.settled.insert(key, bytes.to_vec());
+                }
+                self.boot_loaded(key, bytes);
+            }
             Err(error) => {
                 if let Some(kind) = load_error_kind(key, error) {
                     self.boot_block(kind, "Tor storage is unusable");
@@ -99,6 +112,13 @@ impl<T: Transport> Client<T> {
             return;
         }
         let bytes = self.encode(key);
+        let unchanged = self.store.settled.get(&key) == Some(&bytes);
+        if unchanged && !sim_canary!("client-stores-unchanged-state") {
+            return;
+        }
+        if small(key) {
+            self.store.writing.insert(key, bytes.clone());
+        }
         #[cfg(feature = "sim")]
         assert!(match key {
             Key::Guards => state::decode_guards(&bytes).is_ok(),
@@ -121,9 +141,18 @@ impl<T: Transport> Client<T> {
         if !self.store.storing.remove(&key) {
             return;
         }
-        if let Err(error) = result {
-            let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
-            self.span(Component::Store, "store-failed", kind.name());
+        let written = self.store.writing.remove(&key);
+        match result {
+            Ok(()) => {
+                if let Some(bytes) = written {
+                    self.store.settled.insert(key, bytes);
+                }
+            }
+            Err(error) => {
+                self.store.settled.remove(&key);
+                let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
+                self.span(Component::Store, "store-failed", kind.name());
+            }
         }
         if self.store.dirty.remove(&key) {
             self.store_key(key);

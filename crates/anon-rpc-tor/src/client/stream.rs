@@ -75,6 +75,7 @@ pub(crate) struct Streams {
     map: BTreeMap<StreamId, AppStream>,
     pending: VecDeque<PendingOpen>,
     next_id: u32,
+    outbox_len_max: usize,
 }
 
 impl Streams {
@@ -83,7 +84,25 @@ impl Streams {
             map: BTreeMap::new(),
             pending: VecDeque::new(),
             next_id: 1,
+            outbox_len_max: OUTBOX_LEN_MAX,
         }
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn set_outbox_len_max(&mut self, outbox_len_max: usize) {
+        assert!((1..=OUTBOX_LEN_MAX).contains(&outbox_len_max));
+        self.outbox_len_max = outbox_len_max;
+    }
+
+    pub(crate) fn outbox_room(&self, id: StreamId) -> Option<usize> {
+        let stream = self.map.get(&id)?;
+        if !matches!(stream.phase, StreamPhase::Open(_)) || stream.shutdown {
+            return None;
+        }
+        if sim_canary!("client-outbox-room-ignores-queue") {
+            return Some(self.outbox_len_max);
+        }
+        Some(self.outbox_len_max.saturating_sub(stream.outbox.len()))
     }
 
     pub(crate) fn next_deadline_ms(&self) -> Option<u64> {
@@ -241,9 +260,14 @@ impl<T: Transport> Client<T> {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
                 return self.fail(Some(pending.request), kind, "no circuit");
             }
-            pending.attempts += 1;
             match self.launch_exit(Some(pending.isolation), pending.target.port) {
-                Ok(circ) => pending.circ = Some(circ),
+                Ok(circ) => {
+                    pending.attempts += 1;
+                    pending.circ = Some(circ);
+                }
+                Err(Kind::NoPath)
+                    if self.boot.md.remaining()
+                        && !sim_canary!("client-no-path-while-fetching-fails") => {}
                 Err(kind) => {
                     return self.fail(Some(pending.request), kind, "cannot build a circuit");
                 }
@@ -628,7 +652,7 @@ impl<T: Transport> Client<T> {
                 kind: Some(Kind::BadApiUsage),
             });
         }
-        if stream.outbox.len() + bytes.len() > OUTBOX_LEN_MAX {
+        if stream.outbox.len() + bytes.len() > self.streams.outbox_len_max {
             return self.end_stream(id, Some(Kind::BadApiUsage));
         }
         stream.outbox.extend(bytes);

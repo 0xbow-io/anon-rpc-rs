@@ -82,7 +82,7 @@ pub const SENDME_INC_CELLS: u8 = 31;
 const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
 const END_REASON_MISC: u8 = 1;
-const REQUEST_LEN_MAX: usize = 16_384;
+const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
 
@@ -656,7 +656,7 @@ impl Network {
             }
             return Some(consensus);
         }
-        if path.starts_with("/tor/keys/fp-sk/") {
+        if path.starts_with("/tor/keys/fp-sk/") || path.starts_with("/tor/keys/fp/") {
             return Some(docs.certs.clone());
         }
         let wanted = path.strip_prefix("/tor/micro/d/")?;

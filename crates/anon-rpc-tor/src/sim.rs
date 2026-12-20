@@ -96,6 +96,50 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The cached directory index outlives the microdescriptors added after it.",
     },
     Canary {
+        name: "client-waits-for-every-microdescriptor",
+        sentence: "The client reports Bootstrapped only after every microdescriptor arrives.",
+    },
+    Canary {
+        name: "client-md-fresh-cache-per-batch",
+        sentence: "Each microdescriptor batch goes to a newly chosen cache instead of an open directory circuit.",
+    },
+    Canary {
+        name: "client-md-empty-answer-blames-cache",
+        sentence: "A cache that holds none of the asked microdescriptors counts as a failed directory guard.",
+    },
+    Canary {
+        name: "client-no-path-while-fetching-fails",
+        sentence: "An open fails for want of a path while microdescriptors that could supply one are still arriving.",
+    },
+    Canary {
+        name: "client-fetch-request-skips-window",
+        sentence: "Directory request cells leave the circuit window untouched, so the cache's circuit SENDME looks unearned.",
+    },
+    Canary {
+        name: "client-consensus-from-one-fallback",
+        sentence: "A cold client asks one fallback for the consensus and waits on it alone.",
+    },
+    Canary {
+        name: "client-guards-skip-late-microdescs",
+        sentence: "Guards are judged against the directory only when it first becomes usable, not when the rest of its microdescriptors arrive.",
+    },
+    Canary {
+        name: "client-certs-after-consensus",
+        sentence: "The client asks for authority certificates only after the consensus arrives.",
+    },
+    Canary {
+        name: "client-stores-unchanged-state",
+        sentence: "The client writes guard or build-time state that matches what it last wrote.",
+    },
+    Canary {
+        name: "client-md-never-hedges",
+        sentence: "A microdescriptor batch at a silent cache is waited on until the request times out.",
+    },
+    Canary {
+        name: "client-outbox-room-ignores-queue",
+        sentence: "A stream reports its whole outbox as room whatever it already holds.",
+    },
+    Canary {
         name: "client-onion-skip-desc-signature",
         sentence: "An onion service descriptor is accepted whatever its signature says.",
     },

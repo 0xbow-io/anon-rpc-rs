@@ -33,6 +33,7 @@ const _: () = assert!(
 pub(crate) enum Doc {
     Consensus,
     Certs(Vec<([u8; 20], [u8; 20])>),
+    CurrentCerts(Vec<[u8; 20]>),
     Microdescs(Vec<[u8; 32]>),
     OnionDescriptor([u8; 32], u32),
 }
@@ -42,6 +43,7 @@ impl Doc {
         match self {
             Self::Consensus => "fetch-consensus",
             Self::Certs(_) => "fetch-authority-certs",
+            Self::CurrentCerts(_) => "prefetch-authority-certs",
             Self::Microdescs(_) => "fetch-microdescs",
             Self::OnionDescriptor(..) => "fetch-onion-descriptor",
         }
@@ -147,6 +149,22 @@ impl Fetches {
     pub(crate) fn owns(&self, circ: CircId, stream_id: u16) -> bool {
         self.find(circ, stream_id).is_some()
     }
+
+    pub(crate) fn has_doc(&self, doc: &Doc) -> bool {
+        self.map.values().any(|fetch| fetch.doc == *doc)
+    }
+
+    pub(crate) fn has_certs(&self) -> bool {
+        self.map
+            .values()
+            .any(|fetch| matches!(fetch.doc, Doc::Certs(_)))
+    }
+
+    fn reading_doc(&self, doc: &Doc, except: FetchId) -> bool {
+        self.map.iter().any(|(id, fetch)| {
+            *id != except && fetch.doc == *doc && matches!(fetch.phase, FetchPhase::Reading(_))
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,10 +232,22 @@ fn certs_path(pairs: &[([u8; 20], [u8; 20])]) -> String {
     path
 }
 
+fn current_certs_path(identities: &[[u8; 20]]) -> String {
+    let mut path = String::from("/tor/keys/fp/");
+    for (index, identity) in identities.iter().enumerate() {
+        if index > 0 {
+            path.push('+');
+        }
+        hex(identity, &mut path);
+    }
+    path
+}
+
 pub(crate) fn request_path(doc: &Doc) -> String {
     match doc {
         Doc::Consensus => String::from("/tor/status-vote/current/consensus-microdesc"),
         Doc::Certs(pairs) => certs_path(pairs),
+        Doc::CurrentCerts(identities) => current_certs_path(identities),
         Doc::Microdescs(digests) => md_path(digests),
         Doc::OnionDescriptor(blinded, _) => crate::onion::desc::fetch_path(blinded),
     }
@@ -415,6 +445,15 @@ impl<T: Transport> Client<T> {
         let Some(id) = self.fetches.find(circ, stream_id) else {
             return false;
         };
+        let racing = self
+            .fetches
+            .map
+            .get(&id)
+            .is_some_and(|fetch| fetch.doc == Doc::Consensus);
+        if racing && self.fetches.reading_doc(&Doc::Consensus, id) {
+            self.cancel_fetch(id);
+            return true;
+        }
         let Some(fetch) = self.fetches.map.get_mut(&id) else {
             return true;
         };
@@ -426,14 +465,38 @@ impl<T: Transport> Client<T> {
         };
         fetch.phase = FetchPhase::Reading(waiting.connected());
         let hop = fetch.hop;
+        if racing {
+            self.race_won(id);
+        }
+        let Some(fetch) = self.fetches.map.get(&id) else {
+            return true;
+        };
         let request = dirclient::request(&request_path(&fetch.doc), false, None);
         for chunk in request.chunks(RELAY_DATA_MAX) {
-            if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk) {
+            if let Err(kind) = self.send_request_cell(circ, hop, stream_id, chunk) {
                 self.fetch_failed(id, FetchError::Circuit(kind));
                 return true;
             }
         }
         true
+    }
+
+    fn send_request_cell(
+        &mut self,
+        circ: CircId,
+        hop: usize,
+        stream_id: u16,
+        chunk: &[u8],
+    ) -> Result<(), Kind> {
+        let tag = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk)?;
+        if sim_canary!("client-fetch-request-skips-window") {
+            return Ok(());
+        }
+        let now_us = self.now_us();
+        if let Some(cc) = self.circs.get_mut(circ).and_then(|circ| circ.cc.as_mut()) {
+            cc.data_sent(&tag, now_us).map_err(|_| Kind::Internal)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn fetch_data(&mut self, circ: CircId, stream_id: u16) -> bool {
@@ -517,6 +580,68 @@ impl<T: Transport> Client<T> {
                     fetch.source,
                     Err(FetchError::Circuit(kind)),
                 ));
+            }
+        }
+    }
+
+    pub(crate) fn cancel_fetches(&mut self, doc: &Doc, keep: Option<FetchId>) {
+        let losers: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(id, fetch)| fetch.doc == *doc && Some(**id) != keep)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in losers {
+            self.cancel_fetch(id);
+        }
+    }
+
+    fn race_won(&mut self, winner: FetchId) {
+        let spare = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(id, fetch)| **id != winner && fetch.doc == Doc::Consensus)
+            .max_by_key(|(_, fetch)| matches!(fetch.phase, FetchPhase::AwaitConnected(_)))
+            .map(|(id, _)| *id);
+        let unknown = self.certs_unknown();
+        let prefetch = !unknown.is_empty() && !sim_canary!("client-certs-after-consensus");
+        if let Some(fetch) = spare.and_then(|id| self.fetches.map.get_mut(&id))
+            && prefetch
+        {
+            fetch.doc = Doc::CurrentCerts(unknown);
+        }
+        self.cancel_fetches(&Doc::Consensus, Some(winner));
+    }
+
+    pub(crate) fn cancel_cert_fetches(&mut self) {
+        let certs: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(_, fetch)| matches!(fetch.doc, Doc::Certs(_) | Doc::CurrentCerts(_)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in certs {
+            self.cancel_fetch(id);
+        }
+    }
+
+    fn cancel_fetch(&mut self, id: FetchId) {
+        let Some(fetch) = self.fetches.map.remove(&id) else {
+            return;
+        };
+        self.span(Component::Fetch, "cancelled", fetch.doc.name());
+        let Some(stream_id) = fetch.phase.stream_id() else {
+            return;
+        };
+        if self.forget_stream(fetch.circ, stream_id) {
+            let end = [crate::relay::END_REASON_DONE];
+            if let Err(kind) =
+                self.send_relay(fetch.circ, fetch.hop, RelayCommand::End, stream_id, &end)
+            {
+                self.close_circuit(fetch.circ, kind);
             }
         }
     }

@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 
 use crate::client::{
-    FALLBACKS, FALLBACKS_FROM, Fault, ONION_REQUEST, Outcome, Plan, Verdict, Warm,
+    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, ONION_REQUEST, Outcome, Plan, Verdict, Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
@@ -23,9 +23,7 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
         Fault::CacheReadFailed => Expect::BootFails(Kind::CacheAccessFailed),
-        Fault::AllCachesLying | Fault::LyingMicrodescs { .. } => {
-            Expect::BootFails(Kind::TorDirectoryError)
-        }
+        Fault::AllCachesLying => Expect::BootFails(Kind::TorDirectoryError),
         Fault::SilentRelay { .. } => Expect::OpensOrTimesOut,
         _ => Expect::Bootstraps,
     }
@@ -48,6 +46,7 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::TruncatingCache { relay }
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
+        Fault::SilentConnect { relay } => observed.connects.contains(&relay),
         Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
@@ -287,6 +286,145 @@ pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
     }
 }
 
+const MD_LANES: usize = 4;
+const MD_HEDGE_DEADLINE_MS: u64 = 60_000;
+const CONSENSUS_RACE_DEADLINE_MS: u64 = 10_000;
+
+fn md_caches(outcome: &Outcome) -> Vec<usize> {
+    outcome
+        .observed
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::DirRequest { relay, path } if path.starts_with("/tor/micro/") => Some(*relay),
+            _ => None,
+        })
+        .collect()
+}
+
+fn md_span(outcome: &Outcome, event: &str) -> Option<u64> {
+    outcome
+        .observed
+        .spans
+        .iter()
+        .find(|span| span.component == Component::Boot && span.event == event)
+        .map(|span| span.elapsed_ms)
+}
+
+fn check_md_lanes(outcome: &Outcome) -> Result<(), String> {
+    let retry = outcome
+        .observed
+        .spans
+        .iter()
+        .find(|span| span.component == Component::Boot && span.event == "retry");
+    if let Some(span) = retry {
+        return Err(format!(
+            "a healthy network cost a directory retry: {}",
+            span.detail
+        ));
+    }
+    let lanes = match outcome.plan.directory {
+        DirectorySize::Large => 1,
+        DirectorySize::Small => MD_LANES,
+    };
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    let (early, late): (Vec<usize>, Vec<usize>) = md_caches(outcome)
+        .into_iter()
+        .partition(|relay| fallbacks.contains(relay));
+    let distinct = |caches: &[usize]| caches.iter().copied().collect::<BTreeSet<usize>>().len();
+    if distinct(&early) != early.len().min(lanes) || distinct(&late) > lanes {
+        return Err(format!(
+            "microdescriptor batches did not keep to {lanes} lanes: {early:?} then {late:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_certs(outcome: &Outcome) -> Result<(), String> {
+    if outcome.plan.fault != Fault::None || outcome.plan.warm != Warm::Cold {
+        return Ok(());
+    }
+    let spans = &outcome.observed.spans;
+    let Some(phase) = spans
+        .iter()
+        .find(|span| span.component == Component::Boot && span.event == "authority-certs")
+    else {
+        return Ok(());
+    };
+    let early = spans.iter().any(|span| {
+        let answered =
+            span.event.ends_with("authority-certs") && span.elapsed_ms > phase.elapsed_ms;
+        let overtaken = span.event == "cancelled" && span.detail == "prefetch-authority-certs";
+        span.component == Component::Fetch && (answered || overtaken)
+    });
+    if early {
+        return Ok(());
+    }
+    Err(format!(
+        "the client waited {} ms for certificates it asked for only after the consensus",
+        phase.elapsed_ms
+    ))
+}
+
+fn check_stores(outcome: &Outcome) -> Result<(), String> {
+    let redundant = outcome.observed.redundant_stores;
+    if redundant > 0 && outcome.plan.fault != Fault::FullDisk {
+        return Err(format!(
+            "the client rewrote unchanged state {redundant} times"
+        ));
+    }
+    Ok(())
+}
+
+fn check_md(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if observed.bootstrapped != 1 || observed.boot_failure.is_some() {
+        return Ok(());
+    }
+    match outcome.plan.fault {
+        Fault::None => check_md_lanes(outcome),
+        Fault::SlowCache { relay } if md_caches(outcome).contains(&relay) => {
+            match md_span(outcome, "microdescs-complete") {
+                Some(elapsed_ms) if elapsed_ms < MD_HEDGE_DEADLINE_MS => Ok(()),
+                other => Err(format!(
+                    "a silent cache held microdescriptors back: completed {other:?}"
+                )),
+            }
+        }
+        Fault::SilentConnect { .. } => {
+            let at_ms = observed
+                .spans
+                .iter()
+                .find(|span| span.component == Component::Boot && span.event == "consensus")
+                .map(|span| span.at_ms);
+            match at_ms {
+                Some(at_ms) if at_ms < CONSENSUS_RACE_DEADLINE_MS => Ok(()),
+                other => Err(format!(
+                    "a fallback that never connects held the consensus back: {other:?}"
+                )),
+            }
+        }
+        Fault::LyingMicrodescs { relay } => {
+            if md_span(outcome, "microdescs-deferred").is_none() {
+                return Err(String::from(
+                    "the unanswerable microdescriptor was never deferred",
+                ));
+            }
+            let used = observed
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay));
+            if used {
+                return Err(format!(
+                    "the client used relay {relay} without its microdescriptor"
+                ));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 const ONION_SPANS: [&str; 4] = [
     "descriptor",
     "rendezvous-established",
@@ -355,7 +493,10 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_guards(outcome))
     .and_then(|()| check_rotation(outcome))
     .and_then(|()| check_stalls(outcome))
-    .and_then(|()| check_onion(outcome));
+    .and_then(|()| check_onion(outcome))
+    .and_then(|()| check_md(outcome))
+    .and_then(|()| check_stores(outcome))
+    .and_then(|()| check_certs(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {
