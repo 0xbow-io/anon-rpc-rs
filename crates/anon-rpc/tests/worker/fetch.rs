@@ -114,6 +114,39 @@ async fn dropping_the_response_body_ends_the_transfer() {
 }
 
 #[tokio::test]
+async fn keeps_response_headers_in_order_and_through_a_change() {
+    let server = serve(|_| async {
+        let mut response = text(StatusCode::OK, "ok");
+        let headers = response.headers_mut();
+        headers.append("x-first", "1".parse().unwrap());
+        headers.append("x-twice", "a".parse().unwrap());
+        headers.append("x-twice", "b".parse().unwrap());
+        response
+    })
+    .await;
+    let worker = Fake::ready().worker();
+
+    let response = worker.fetch(get(&server.url("/"))).await.unwrap();
+    let mut headers = response.headers().clone();
+    assert_eq!(headers.get("X-First"), Some(&b"1"[..]));
+    assert_eq!(
+        headers.get_all("x-twice").collect::<Vec<_>>(),
+        [&b"a"[..], &b"b"[..]]
+    );
+    assert_eq!(&headers, response.headers());
+    headers.insert("x-first", "2").unwrap();
+    headers.append("x-added", "3").unwrap();
+    assert_eq!(headers.get("x-first"), Some(&b"2"[..]));
+    assert_eq!(
+        headers.get_all("x-twice").collect::<Vec<_>>(),
+        [&b"a"[..], &b"b"[..]]
+    );
+    assert_eq!(headers.len(), response.headers().len() + 1);
+    assert_ne!(&headers, response.headers());
+    assert_eq!(response.headers().get("x-first"), Some(&b"1"[..]));
+}
+
+#[tokio::test]
 async fn rejects_userinfo_and_other_schemes() {
     let worker = Fake::ready().worker();
     for url in ["http://user:pass@localhost:1/", "ftp://localhost/"] {

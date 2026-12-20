@@ -5,6 +5,7 @@ use crate::{Body, Error, ErrorCode, Value};
 pub const HEADERS_MAX: u32 = 100;
 pub const HEADER_BYTES_MAX: u32 = 64 * 1024;
 pub const METHOD_BYTES_MAX: u32 = 64;
+const HEADER_BYTES_FIRST: usize = 128;
 
 const _: () = assert!(HEADERS_MAX as usize <= http1::REQUEST_HEADERS_MAX);
 const _: () = assert!(HEADER_BYTES_MAX as usize <= http1::HEAD_BYTES_MAX);
@@ -74,10 +75,122 @@ impl fmt::Display for Method {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Headers {
-    fields: Vec<(String, Vec<u8>)>,
-    total_bytes: u32,
+    storage: Storage,
+}
+
+#[derive(Clone)]
+enum Storage {
+    Own(Own),
+    Head(http1::ResponseHead),
+}
+
+impl Default for Storage {
+    fn default() -> Storage {
+        Storage::Own(Own::default())
+    }
+}
+
+#[derive(Clone, Default)]
+struct Own {
+    bytes: Vec<u8>,
+    fields: Vec<Field>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Field {
+    start: u32,
+    name_end: u32,
+    value_end: u32,
+}
+
+fn at(offset: u32) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
+}
+
+impl Own {
+    fn offset(&self) -> u32 {
+        let offset = u32::try_from(self.bytes.len());
+        assert!(offset.is_ok(), "the headers stay within HEADER_BYTES_MAX");
+        offset.unwrap_or(u32::MAX)
+    }
+
+    fn push(&mut self, name: &str, value: &[u8]) {
+        if self.bytes.capacity() == 0 {
+            self.bytes
+                .reserve(HEADER_BYTES_FIRST.max(name.len() + value.len()));
+        }
+        let start = self.offset();
+        self.bytes
+            .extend(name.bytes().map(|byte| byte.to_ascii_lowercase()));
+        let name_end = self.offset();
+        self.bytes.extend_from_slice(value);
+        let value_end = self.offset();
+        self.fields.push(Field {
+            start,
+            name_end,
+            value_end,
+        });
+        assert!(self.bytes.len() <= HEADER_BYTES_MAX as usize);
+    }
+
+    fn copied(head: &http1::ResponseHead) -> Own {
+        let mut own = Own {
+            bytes: Vec::new(),
+            fields: Vec::new(),
+        };
+        for (name, value) in (0..head.header_count()).filter_map(|at| head.header(at)) {
+            own.push(name, value);
+        }
+        own
+    }
+
+    fn remove(&mut self, name: &str) {
+        let mut written: u32 = 0;
+        let mut kept = 0;
+        for index in 0..self.fields.len() {
+            let Some(field) = self.fields.get(index).copied() else {
+                break;
+            };
+            let field_name = self
+                .bytes
+                .get(at(field.start)..at(field.name_end))
+                .unwrap_or_default();
+            if field_name.eq_ignore_ascii_case(name.as_bytes()) {
+                continue;
+            }
+            self.bytes
+                .copy_within(at(field.start)..at(field.value_end), at(written));
+            let shift = field.start - written;
+            written += field.value_end - field.start;
+            if let Some(slot) = self.fields.get_mut(kept) {
+                *slot = Field {
+                    start: field.start - shift,
+                    name_end: field.name_end - shift,
+                    value_end: field.value_end - shift,
+                };
+            }
+            kept += 1;
+        }
+        self.fields.truncate(kept);
+        self.bytes.truncate(at(written));
+    }
+
+    fn field(&self, index: usize) -> (&str, &[u8]) {
+        let Some(field) = self.fields.get(index) else {
+            return ("", &[]);
+        };
+        let name = self
+            .bytes
+            .get(at(field.start)..at(field.name_end))
+            .unwrap_or_default();
+        let value = self
+            .bytes
+            .get(at(field.name_end)..at(field.value_end))
+            .unwrap_or_default();
+        (std::str::from_utf8(name).unwrap_or_default(), value)
+    }
 }
 
 impl Headers {
@@ -85,24 +198,58 @@ impl Headers {
         Headers::default()
     }
 
+    pub(crate) fn from_head(head: http1::ResponseHead) -> Result<Headers, Error> {
+        let headers = Headers {
+            storage: Storage::Head(head),
+        };
+        let fields_valid = headers.len() <= HEADERS_MAX as usize
+            && headers.iter().all(|(name, value)| is_field(name, value));
+        if !fields_valid || headers.byte_count() > HEADER_BYTES_MAX as usize {
+            return Err(Error::new(
+                ErrorCode::ProtocolError,
+                "HTTP: invalid response header",
+            ));
+        }
+        Ok(headers)
+    }
+
+    fn byte_count(&self) -> usize {
+        match &self.storage {
+            Storage::Own(own) => own.bytes.len(),
+            Storage::Head(_) => self
+                .iter()
+                .map(|(name, value)| name.len() + value.len())
+                .sum(),
+        }
+    }
+
+    fn own(&mut self) -> Own {
+        match std::mem::take(&mut self.storage) {
+            Storage::Own(own) => own,
+            Storage::Head(head) => Own::copied(&head),
+        }
+    }
+
     pub fn append(&mut self, name: &str, value: impl Into<Vec<u8>>) -> Result<(), Error> {
-        let value = value.into();
+        self.append_bytes(name, &value.into())
+    }
+
+    pub(crate) fn append_bytes(&mut self, name: &str, value: &[u8]) -> Result<(), Error> {
         if name.is_empty() || !name.bytes().all(is_token_byte) {
             return Err(unsupported("invalid header name"));
         }
         if !value.iter().copied().all(is_value_byte) {
             return Err(unsupported("invalid header value"));
         }
-        if self.fields.len() >= HEADERS_MAX as usize {
+        if self.len() >= HEADERS_MAX as usize {
             return Err(Error::new(ErrorCode::TooLarge, "too many headers"));
         }
-        let field_bytes = u32::try_from(name.len() + value.len()).unwrap_or(u32::MAX);
-        let total_bytes = self.total_bytes.saturating_add(field_bytes);
-        if total_bytes > HEADER_BYTES_MAX {
+        if self.byte_count() + name.len() + value.len() > HEADER_BYTES_MAX as usize {
             return Err(Error::new(ErrorCode::TooLarge, "the headers are too large"));
         }
-        self.total_bytes = total_bytes;
-        self.fields.push((name.to_ascii_lowercase(), value));
+        let mut own = self.own();
+        own.push(name, value);
+        self.storage = Storage::Own(own);
         Ok(())
     }
 
@@ -112,31 +259,31 @@ impl Headers {
     }
 
     pub fn remove(&mut self, name: &str) {
-        let mut removed_bytes: u32 = 0;
-        self.fields.retain(|(field, value)| {
-            let keep = !field.eq_ignore_ascii_case(name);
-            if !keep {
-                let bytes = u32::try_from(field.len() + value.len()).unwrap_or(u32::MAX);
-                removed_bytes = removed_bytes.saturating_add(bytes);
-            }
-            keep
-        });
-        assert!(removed_bytes <= self.total_bytes);
-        self.total_bytes -= removed_bytes;
+        if !self.contains(name) {
+            return;
+        }
+        let mut own = self.own();
+        own.remove(name);
+        self.storage = Storage::Own(own);
+    }
+
+    fn field(&self, index: usize) -> (&str, &[u8]) {
+        match &self.storage {
+            Storage::Own(own) => own.field(index),
+            Storage::Head(head) => head.header(index).unwrap_or(("", &[])),
+        }
     }
 
     pub fn get(&self, name: &str) -> Option<&[u8]> {
-        self.fields
-            .iter()
+        self.iter()
             .find(|(field, _)| field.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_slice())
+            .map(|(_, value)| value)
     }
 
     pub fn get_all<'h>(&'h self, name: &'h str) -> impl Iterator<Item = &'h [u8]> + 'h {
-        self.fields
-            .iter()
+        self.iter()
             .filter(move |(field, _)| field.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_slice())
+            .map(|(_, value)| value)
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -144,17 +291,40 @@ impl Headers {
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &[u8])> {
-        self.fields
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_slice()))
+        (0..self.len()).map(|index| self.field(index))
     }
 
     pub fn len(&self) -> usize {
-        self.fields.len()
+        match &self.storage {
+            Storage::Own(own) => own.fields.len(),
+            Storage::Head(head) => head.header_count(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty()
+        self.len() == 0
+    }
+}
+
+impl PartialEq for Headers {
+    fn eq(&self, other: &Headers) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl Eq for Headers {}
+
+fn is_field(name: &str, value: &[u8]) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| is_token_byte(byte) && !byte.is_ascii_uppercase())
+        && value.iter().copied().all(is_value_byte)
+}
+
+impl fmt::Debug for Headers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
     }
 }
 

@@ -9,13 +9,15 @@ use std::{
 use channel::{mpsc, oneshot};
 use poll_loop::{ByteStream, NetError};
 
-use crate::{Body, Error, ErrorCode, Headers, body::Stream, message::Parts};
+use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
 pub(crate) const INBOX_BYTES_MAX: usize = http1::HEAD_BYTES_MAX + READ_BYTES;
 pub(crate) const INTERIM_MAX: u32 = 16;
 pub(crate) const CHUNKS_MAX: u32 = 8;
 const WRITE_BYTES_MAX: usize = 64 * 1024;
+const HEAD_FIELDS_MAX: usize = http1::REQUEST_HEADERS_MAX + 1;
+const LENGTH_DIGITS_MAX: usize = 20;
 
 const _: () = assert!(READ_BYTES <= http1::HEAD_BYTES_MAX && CHUNKS_MAX > 0);
 
@@ -23,6 +25,8 @@ pub(crate) struct Conn {
     pub(crate) stream: Box<dyn ByteStream>,
     pub(crate) since_ms: u64,
     pub(crate) inbox: Inbox,
+    pub(crate) origin: Origin,
+    outbox: Vec<u8>,
 }
 
 pub(crate) struct Inbox {
@@ -87,11 +91,13 @@ impl Inbox {
 }
 
 impl Conn {
-    pub(crate) fn new(stream: Box<dyn ByteStream>, since_ms: u64) -> Conn {
+    pub(crate) fn new(stream: Box<dyn ByteStream>, since_ms: u64, origin: Origin) -> Conn {
         Conn {
             stream,
             since_ms,
             inbox: Inbox::new(),
+            origin,
+            outbox: Vec::new(),
         }
     }
 
@@ -110,34 +116,71 @@ pub(crate) struct Head<'r> {
 }
 
 pub(crate) async fn send(conn: &mut Conn, head: &Head<'_>, body: &mut Body) -> Result<(), Error> {
-    let mut out = Vec::new();
-    let mut fields: Vec<(&str, &[u8])> = vec![("host", head.authority.as_bytes())];
-    fields.extend(head.headers.iter().filter(|(name, _)| !is_framing(name)));
-    let length;
-    match body.exact_len() {
-        Some(0) if !needs_length(head.method) => {}
-        Some(bytes) => {
-            length = bytes.to_string();
-            fields.push(("content-length", length.as_bytes()));
-        }
-        None => fields.push(("transfer-encoding", b"chunked")),
-    }
-    http1::write_request_head(&mut out, head.method, head.target, &fields)
-        .map_err(|_| Error::new(ErrorCode::Unsupported, "invalid request head"))?;
+    let mut out = std::mem::take(&mut conn.outbox);
+    out.clear();
+    let sent = match encode_head(&mut out, head, body) {
+        Ok(()) => send_encoded(conn, &mut out, body).await,
+        Err(error) => Err(error),
+    };
+    conn.outbox = out;
+    sent
+}
+
+async fn send_encoded(conn: &mut Conn, out: &mut Vec<u8>, body: &mut Body) -> Result<(), Error> {
     match body.full() {
         Some(bytes) if bytes.len() <= WRITE_BYTES_MAX - out.len().min(WRITE_BYTES_MAX) => {
             out.extend_from_slice(bytes);
-            write_all(conn, &out).await
+            write_all(conn, out).await
         }
         Some(bytes) => {
-            write_all(conn, &out).await?;
+            write_all(conn, out).await?;
             write_all(conn, bytes).await
         }
         None => {
-            write_all(conn, &out).await?;
+            write_all(conn, out).await?;
             send_chunked(conn, body).await
         }
     }
+}
+
+fn encode_head(out: &mut Vec<u8>, head: &Head<'_>, body: &Body) -> Result<(), Error> {
+    let invalid = || Error::new(ErrorCode::Unsupported, "invalid request head");
+    let mut digits = [0_u8; LENGTH_DIGITS_MAX];
+    let framing: Option<(&str, &[u8])> = match body.exact_len() {
+        Some(0) if !needs_length(head.method) => None,
+        Some(bytes) => Some(("content-length", decimal(bytes, &mut digits))),
+        None => Some(("transfer-encoding", b"chunked")),
+    };
+    let mut all = std::iter::once(("host", head.authority.as_bytes()))
+        .chain(head.headers.iter().filter(|(name, _)| !is_framing(name)))
+        .chain(framing);
+    let mut fields: [(&str, &[u8]); HEAD_FIELDS_MAX] = [("", &[]); HEAD_FIELDS_MAX];
+    let mut count = 0;
+    for (slot, field) in fields.iter_mut().zip(all.by_ref()) {
+        *slot = field;
+        count += 1;
+    }
+    if all.next().is_some() {
+        return Err(invalid());
+    }
+    let fields = fields.get(..count).unwrap_or_default();
+    http1::write_request_head(out, head.method, head.target, fields).map_err(|_| invalid())
+}
+
+fn decimal(mut value: u64, digits: &mut [u8; LENGTH_DIGITS_MAX]) -> &[u8] {
+    let mut start = LENGTH_DIGITS_MAX;
+    // Bound: each turn removes one decimal digit, and a u64 has at most LENGTH_DIGITS_MAX.
+    loop {
+        start -= 1;
+        if let Some(digit) = digits.get_mut(start) {
+            *digit = b'0' + u8::try_from(value % 10).unwrap_or(0);
+        }
+        value /= 10;
+        if value == 0 || start == 0 {
+            break;
+        }
+    }
+    digits.get(start..).unwrap_or_default()
 }
 
 fn is_framing(name: &str) -> bool {
@@ -222,22 +265,12 @@ pub(crate) async fn receive(conn: &mut Conn, method: &str) -> Result<Answer, Err
                 conn.inbox.consume(used_bytes);
                 return Ok(Answer {
                     status: head.status,
-                    headers: answer_headers(&head)?,
+                    headers: Headers::from_head(head)?,
                     body,
                 });
             }
         }
     }
-}
-
-fn answer_headers(head: &http1::ResponseHead) -> Result<Headers, Error> {
-    let mut headers = Headers::new();
-    for (name, value) in head.headers() {
-        headers
-            .append(name, value)
-            .map_err(|_| Error::new(ErrorCode::ProtocolError, "HTTP: invalid response header"))?;
-    }
-    Ok(headers)
 }
 
 async fn read_more(conn: &mut Conn) -> Result<usize, Error> {
@@ -246,14 +279,6 @@ async fn read_more(conn: &mut Conn) -> Result<usize, Error> {
         .map_err(net_error)?;
     conn.inbox.fill(read);
     Ok(read)
-}
-
-pub(crate) fn parts(answer: &Answer, url: String) -> Parts {
-    Parts {
-        status: answer.status,
-        headers: answer.headers.clone(),
-        url,
-    }
 }
 
 pub(crate) struct Settled {

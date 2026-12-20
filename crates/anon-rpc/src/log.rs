@@ -72,15 +72,33 @@ impl LogEntry {
 
 pub(crate) type Taker = oneshot::Sender<Result<LogEntry, Error>>;
 
+pub(crate) enum Retained {
+    Entry(LogEntry),
+    Span(&'static str, u64),
+}
+
+impl Retained {
+    fn entry(self) -> LogEntry {
+        match self {
+            Retained::Entry(entry) => entry,
+            Retained::Span(component, elapsed_ms) => LogEntry::span(component, elapsed_ms),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Logs {
-    entries: VecDeque<LogEntry>,
+    entries: VecDeque<Retained>,
     takers: VecDeque<Taker>,
     closed: Option<Error>,
 }
 
 impl Logs {
     pub(crate) fn push(&mut self, entry: LogEntry) {
+        self.retain(Retained::Entry(entry));
+    }
+
+    pub(crate) fn retain(&mut self, entry: Retained) {
         if self.closed.is_some() {
             return;
         }
@@ -115,7 +133,7 @@ impl Logs {
         // Bound: each turn removes one taker, and at most LOG_TAKERS_MAX wait.
         while let Some(taker) = self.takers.pop_front() {
             let next = if let Some(entry) = self.entries.pop_front() {
-                Ok(entry)
+                Ok(entry.entry())
             } else {
                 let Some(error) = &self.closed else {
                     self.takers.push_front(taker);
@@ -124,7 +142,7 @@ impl Logs {
                 Err(error.clone())
             };
             if let Err(Ok(entry)) = taker.send(next) {
-                self.entries.push_front(entry);
+                self.entries.push_front(Retained::Entry(entry));
             }
         }
     }

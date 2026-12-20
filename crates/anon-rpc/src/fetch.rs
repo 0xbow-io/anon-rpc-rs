@@ -31,11 +31,37 @@ pub(crate) struct Origin {
     pub(crate) key: Option<String>,
 }
 
+impl Origin {
+    fn of(url: &Url, key: Option<&str>) -> Origin {
+        Origin {
+            https: url.is_https(),
+            host: url.host_str().to_owned(),
+            port: url.port_or_default(),
+            key: key.map(str::to_owned),
+        }
+    }
+
+    pub(crate) fn serves(&self, url: &Url, key: Option<&str>) -> bool {
+        self.https == url.is_https()
+            && self.port == url.port_or_default()
+            && self.host == url.host_str()
+            && self.key.as_deref() == key
+    }
+
+    fn connect_host(&self, url: &Url) -> String {
+        match url.host() {
+            Host::Ipv6(address) => address.to_string(),
+            Host::Domain(_) | Host::Ipv4(_) => self.host.clone(),
+        }
+    }
+}
+
 pub(crate) enum Inner {
     Booted(Result<Route, Error>),
-    Checkout(Origin, oneshot::Sender<Option<Conn>>),
-    Checkin(Origin, Conn),
+    Checkout(Url, Option<String>, oneshot::Sender<Option<Conn>>),
+    Checkin(Conn),
     Note(LogEntry),
+    Span(&'static str, u64),
 }
 
 #[derive(Clone)]
@@ -46,31 +72,31 @@ pub(crate) struct Context {
 }
 
 impl Context {
-    async fn checkout(&self, origin: &Origin) -> Option<Conn> {
+    async fn checkout(&self, url: &Url, key: Option<&str>) -> Option<Conn> {
         let (reply, answer) = oneshot::channel();
+        let key = key.map(str::to_owned);
         self.inner
-            .send(Inner::Checkout(origin.clone(), reply))
+            .send(Inner::Checkout(url.clone(), key, reply))
             .await
             .ok()?;
         answer.await.ok().flatten()
     }
 
-    fn checkin(&self, origin: Origin, mut conn: Conn) {
+    fn checkin(&self, mut conn: Conn) {
         conn.since_ms = self.net.now_ms();
-        offer(&self.inner, Inner::Checkin(origin, conn));
+        offer(&self.inner, Inner::Checkin(conn));
     }
 
     fn span(&self, component: &'static str, started_ms: u64) {
         let elapsed_ms = self.net.now_ms().saturating_sub(started_ms);
-        offer(
-            &self.inner,
-            Inner::Note(LogEntry::span(component, elapsed_ms)),
-        );
+        offer(&self.inner, Inner::Span(component, elapsed_ms));
     }
 }
 
 pub(crate) struct Job {
     pub(crate) request: Request,
+    pub(crate) url: Url,
+    pub(crate) conn: Option<Conn>,
     pub(crate) reply: oneshot::Sender<Result<Response, Error>>,
     pub(crate) route: Route,
     pub(crate) context: Context,
@@ -81,20 +107,24 @@ struct Exchanged {
     parts: Parts,
     answer: Answer,
     conn: Conn,
-    origin: Origin,
 }
 
 pub(crate) async fn run(job: Job) {
     let Job {
         request,
+        url,
+        conn,
         mut reply,
         route,
         context,
         mut term,
     } = job;
-    let exchanged = guarded(exchange(request, &route, &context), &mut term, |cx| {
-        reply.poll_canceled(cx).is_ready()
-    })
+    let first = First { url, conn };
+    let exchanged = guarded(
+        exchange(request, first, &route, &context),
+        &mut term,
+        |cx| reply.poll_canceled(cx).is_ready(),
+    )
     .await;
     let exchanged = match exchanged {
         Ok(Ok(exchanged)) => exchanged,
@@ -108,7 +138,6 @@ pub(crate) async fn run(job: Job) {
         parts,
         answer,
         mut conn,
-        origin,
     } = exchanged;
     if let Some(settled) = client::settled(&mut conn, &answer.body) {
         let reusable = settled.keep_alive && conn.inbox.is_empty();
@@ -119,7 +148,7 @@ pub(crate) async fn run(job: Job) {
             context.span("body", context.net.now_ms());
         }
         if sent && reusable {
-            context.checkin(origin, conn);
+            context.checkin(conn);
         }
         return;
     }
@@ -131,42 +160,66 @@ pub(crate) async fn run(job: Job) {
     let pumped = client::pump(conn, answer.body, pump, &mut term).await;
     context.span("body", started_ms);
     if let Pumped::Reusable(conn) = pumped {
-        context.checkin(origin, conn);
+        context.checkin(conn);
     }
 }
 
-async fn exchange(request: Request, route: &Route, context: &Context) -> Result<Exchanged, Error> {
+struct First {
+    url: Url,
+    conn: Option<Conn>,
+}
+
+fn finished(mut answer: Answer, conn: Conn, url: Url) -> Exchanged {
+    let parts = Parts {
+        status: answer.status,
+        headers: std::mem::take(&mut answer.headers),
+        url: url.into_string_without_fragment(),
+    };
+    Exchanged {
+        parts,
+        answer,
+        conn,
+    }
+}
+
+async fn exchange(
+    request: Request,
+    first: First,
+    route: &Route,
+    context: &Context,
+) -> Result<Exchanged, Error> {
     let Request {
         mut method,
-        url,
+        url: _,
         mut headers,
         mut body,
         redirect,
         fields: _,
     } = request;
-    let mut url = request_url(&url)?;
+    let First { mut url, mut conn } = first;
     let mut replayable = body.full().is_some();
     for redirects in 0..=REDIRECTS_MAX {
-        let (answer, conn, origin) =
-            send(context, route, &method, &url, &headers, &mut body).await?;
+        let (answer, conn) = send(
+            context,
+            route,
+            conn.take(),
+            &method,
+            &url,
+            &headers,
+            &mut body,
+        )
+        .await?;
         let status = answer.status;
-        let location = answer.headers.get("location").map(<[u8]>::to_vec);
-        let finished = |answer: Answer, conn, origin| Exchanged {
-            parts: client::parts(&answer, url.without_fragment().as_str().to_owned()),
-            answer,
-            conn,
-            origin,
-        };
         if !is_redirect(status) || redirect == Redirect::Manual {
-            return Ok(finished(answer, conn, origin));
+            return Ok(finished(answer, conn, url));
         }
         if redirect == Redirect::Error {
             return Err(network(
                 "redirect refused: the request's redirect mode is error",
             ));
         }
-        let Some(location) = location else {
-            return Ok(finished(answer, conn, origin));
+        let Some(location) = answer.headers.get("location").map(<[u8]>::to_vec) else {
+            return Ok(finished(answer, conn, url));
         };
         drop((answer, conn));
         let next = std::str::from_utf8(&location)
@@ -248,23 +301,20 @@ fn is_redirect(status: u16) -> bool {
 async fn send(
     context: &Context,
     route: &Route,
+    conn: Option<Conn>,
     method: &Method,
     url: &Url,
     headers: &Headers,
     body: &mut Body,
-) -> Result<(Answer, Conn, Origin), Error> {
-    let origin = Origin {
-        https: url.is_https(),
-        host: match url.host() {
-            Host::Ipv6(address) => address.to_string(),
-            Host::Domain(_) | Host::Ipv4(_) => url.host_str().to_owned(),
-        },
-        port: url.port_or_default(),
-        key: route.key.clone(),
+) -> Result<(Answer, Conn), Error> {
+    let key = route.key.as_deref();
+    let checked = match conn {
+        Some(conn) => Some(conn),
+        None => context.checkout(url, key).await,
     };
-    let mut conn = match context.checkout(&origin).await {
+    let mut conn = match checked {
         Some(conn) => conn,
-        None => connect(context, route, &origin).await?,
+        None => connect(context, route, Origin::of(url, key), url).await?,
     };
     let head = Head {
         method: method.as_str(),
@@ -276,26 +326,32 @@ async fn send(
     client::send(&mut conn, &head, body).await?;
     let answer = client::receive(&mut conn, method.as_str()).await?;
     context.span("head", started_ms);
-    Ok((answer, conn, origin))
+    Ok((answer, conn))
 }
 
-async fn connect(context: &Context, route: &Route, origin: &Origin) -> Result<Conn, Error> {
+async fn connect(
+    context: &Context,
+    route: &Route,
+    origin: Origin,
+    url: &Url,
+) -> Result<Conn, Error> {
     let started_ms = context.net.now_ms();
-    let opened = route.tor.connect(origin.host.clone(), origin.port).await;
+    let host = origin.connect_host(url);
+    let opened = route.tor.connect(host.clone(), origin.port).await;
     let stream = match opened {
         Ok(stream) => stream,
         Err(error) => return Err(route.client.error(error).await),
     };
     context.span("stream", started_ms);
     if !origin.https {
-        return Ok(Conn::new(stream, started_ms));
+        return Ok(Conn::new(stream, started_ms, origin));
     }
     let started_ms = context.net.now_ms();
-    let tls = tls_stream::connect(&context.tls, &origin.host, stream, &context.net)
+    let tls = tls_stream::connect(&context.tls, &host, stream, &context.net)
         .await
         .map_err(|error| tls_error(&error))?;
     context.span("tls", started_ms);
-    Ok(Conn::new(Box::new(tls), started_ms))
+    Ok(Conn::new(Box::new(tls), started_ms, origin))
 }
 
 fn tls_error(error: &TlsError) -> Error {

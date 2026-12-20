@@ -8,6 +8,7 @@ use std::{
 };
 
 use channel::{mpsc, oneshot};
+use http_url::Url;
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
@@ -16,8 +17,8 @@ use crate::TorConfig;
 use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
     client::Conn,
-    fetch::{self, Inner, Job, Origin, Route},
-    log::{Logs, Taker},
+    fetch::{self, Inner, Job, Route},
+    log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
     tor::{Plain, SharedClient, Tor, TorError, next_event, offer},
@@ -231,16 +232,16 @@ impl AnonRpcWorker {
     }
 
     pub async fn fetch(&self, request: Request) -> Result<Response, Error> {
+        if let Handle::Own(own) = &*self.handle {
+            return own.fetch(request).await;
+        }
         self.fetching(request).await
     }
 
-    pub(crate) fn fetching(&self, mut request: Request) -> Pending<'_, Response> {
+    pub(crate) fn fetching(&self, request: Request) -> Pending<'_, Response> {
         Box::pin(async move {
             match &*self.handle {
-                Handle::Own(own) => {
-                    empty_user_agent(&mut request.headers)?;
-                    own.ask(|reply| Command::Fetch(request, reply)).await?
-                }
+                Handle::Own(own) => own.fetch(request).await,
                 Handle::Replacing(replacing) => replacing.fetch(request).await,
                 Handle::Group(group) => group.fetch(request).await,
                 Handle::Failed(error) => Err(error.clone()),
@@ -302,6 +303,11 @@ impl AnonRpcWorker {
 }
 
 impl Own {
+    async fn fetch(&self, mut request: Request) -> Result<Response, Error> {
+        empty_user_agent(&mut request.headers)?;
+        self.ask(|reply| Command::Fetch(request, reply)).await?
+    }
+
     async fn ask<T>(
         &self,
         command: impl FnOnce(oneshot::Sender<T>) -> Command,
@@ -332,7 +338,7 @@ fn plain_client(
 
 fn empty_user_agent(headers: &mut crate::Headers) -> Result<(), Error> {
     headers.remove("user-agent");
-    headers.append("user-agent", Vec::new())
+    headers.append_bytes("user-agent", &[])
 }
 
 pub(crate) fn is_canceled<T>(sender: &mut oneshot::Sender<T>) -> bool {
@@ -472,7 +478,7 @@ struct Worker {
     waiters: Vec<oneshot::Sender<Result<(), Error>>>,
     pending: Vec<(Request, oneshot::Sender<Result<Response, Error>>)>,
     logs: Logs,
-    idle: Vec<(Origin, Conn)>,
+    idle: Vec<Conn>,
     keys: BTreeMap<String, Arc<dyn Tor>>,
     terms: Vec<oneshot::Sender<Error>>,
 }
@@ -529,11 +535,14 @@ impl Worker {
                 }
             }
             Inner::Booted(Err(error)) => self.close(error),
-            Inner::Checkout(origin, reply) => {
-                let _ = reply.send(self.checkout(&origin));
+            Inner::Checkout(url, key, reply) => {
+                let _ = reply.send(self.checkout(&url, key.as_deref()));
             }
-            Inner::Checkin(origin, conn) => self.checkin(origin, conn),
+            Inner::Checkin(conn) => self.checkin(conn),
             Inner::Note(entry) => self.logs.push(entry),
+            Inner::Span(component, elapsed_ms) => {
+                self.logs.retain(Retained::Span(component, elapsed_ms));
+            }
         }
     }
 
@@ -593,15 +602,25 @@ impl Worker {
             let _ = reply.send(Err(Error::closed()));
             return;
         };
+        let url = match fetch::request_url(&request.url) {
+            Ok(url) => url,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
         self.terms.retain_mut(|term| !is_canceled(term));
         if self.terms.len() >= TASKS_MAX {
             let _ = reply.send(Err(queue_full()));
             return;
         }
+        let conn = self.checkout(&url, route.key.as_deref());
         let (term, stop) = oneshot::channel();
         self.terms.push(term);
         let job = Job {
             request,
+            url,
+            conn,
             reply,
             route,
             context: self.context.clone(),
@@ -620,7 +639,7 @@ impl Worker {
         };
         if !self.keys.contains_key(&key) && self.keys.len() >= ISOLATION_KEYS_MAX {
             self.keys.clear();
-            self.idle.retain(|(origin, _)| origin.key.is_none());
+            self.idle.retain(|conn| conn.origin.key.is_none());
         }
         let tor = self
             .keys
@@ -634,13 +653,17 @@ impl Worker {
         })
     }
 
-    fn checkout(&mut self, origin: &Origin) -> Option<Conn> {
+    fn checkout(&mut self, url: &Url, key: Option<&str>) -> Option<Conn> {
         let now_ms = self.context.net.now_ms();
         self.idle
-            .retain(|(_, conn)| now_ms.saturating_sub(conn.since_ms) < IDLE_AGE_MS);
+            .retain(|conn| now_ms.saturating_sub(conn.since_ms) < IDLE_AGE_MS);
         // Bound: each turn removes one idle connection, and at most IDLE_MAX are kept.
-        while let Some(at) = self.idle.iter().rposition(|(idle, _)| idle == origin) {
-            let (_, mut conn) = self.idle.remove(at);
+        while let Some(at) = self
+            .idle
+            .iter()
+            .rposition(|idle| idle.origin.serves(url, key))
+        {
+            let mut conn = self.idle.remove(at);
             if conn.is_open() {
                 return Some(conn);
             }
@@ -648,14 +671,14 @@ impl Worker {
         None
     }
 
-    fn checkin(&mut self, origin: Origin, conn: Conn) {
+    fn checkin(&mut self, conn: Conn) {
         if !matches!(self.state, State::Ready(_)) {
             return;
         }
         if self.idle.len() >= IDLE_MAX {
             self.idle.remove(0);
         }
-        self.idle.push((origin, conn));
+        self.idle.push(conn);
         assert!(self.idle.len() <= IDLE_MAX);
     }
 

@@ -147,3 +147,80 @@ fn the_default_directories_sit_under_the_given_roots() {
         Path::new("root/anon-rpc/tor-cache")
     );
 }
+
+#[test]
+fn headers_match_a_list_model_through_appends_inserts_and_removals() {
+    const NAMES: [&str; 5] = ["Accept", "x-a", "X-B", "user-agent", "content-type"];
+    const STEPS: u32 = 4000;
+    let mut headers = anon_rpc::Headers::new();
+    let mut model: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    for step in 0..STEPS {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let name = NAMES[usize::try_from(state % 5).unwrap()];
+        let value = format!("v{step}").into_bytes();
+        match (state >> 8) % 4 {
+            0 | 1 => {
+                headers.append(name, value.clone()).unwrap();
+                model.push((name.to_ascii_lowercase(), value));
+            }
+            2 => {
+                headers.insert(name, value.clone()).unwrap();
+                model.retain(|(field, _)| !field.eq_ignore_ascii_case(name));
+                model.push((name.to_ascii_lowercase(), value));
+            }
+            _ => {
+                headers.remove(name);
+                model.retain(|(field, _)| !field.eq_ignore_ascii_case(name));
+            }
+        }
+        if model.len() > 64 {
+            let oldest = model[0].0.clone();
+            headers.remove(&oldest);
+            model.retain(|(field, _)| *field != oldest);
+        }
+        let seen: Vec<(String, Vec<u8>)> = headers
+            .iter()
+            .map(|(name, value)| (name.to_owned(), value.to_vec()))
+            .collect();
+        assert_eq!(seen, model, "step {step}");
+        assert_eq!(headers.len(), model.len());
+        let first = model
+            .iter()
+            .find(|(field, _)| field == "x-b")
+            .map(|(_, value)| value.as_slice());
+        assert_eq!(headers.get("x-B"), first);
+        assert_eq!(headers.clone(), headers);
+    }
+}
+
+#[test]
+fn headers_refuse_more_than_their_bounds() {
+    let mut headers = anon_rpc::Headers::new();
+    for index in 0..100 {
+        headers.append(&format!("x-{index}"), "v").unwrap();
+    }
+    assert_eq!(
+        headers.append("x-last", "v").unwrap_err().code(),
+        ErrorCode::TooLarge
+    );
+    let mut headers = anon_rpc::Headers::new();
+    headers.append("x-big", vec![b'a'; 60 * 1024]).unwrap();
+    assert_eq!(
+        headers
+            .append("x-more", vec![b'a'; 5 * 1024])
+            .unwrap_err()
+            .code(),
+        ErrorCode::TooLarge
+    );
+    assert_eq!(
+        headers.append("bad name", "v").unwrap_err().code(),
+        ErrorCode::Unsupported
+    );
+    assert_eq!(
+        headers.append("x-bad", "a\nb").unwrap_err().code(),
+        ErrorCode::Unsupported
+    );
+}
