@@ -24,9 +24,11 @@ dependencies = [
 name = "aead-ciphers-fuzz"
 version = "0.0.0"
 dependencies = [
+ "aes",
  "aes-gcm",
  "chacha20",
  "chacha20poly1305",
+ "ctr",
  "libfuzzer-sys",
  "poly1305",
  "provisional-aes-gcm",

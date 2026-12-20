@@ -1,6 +1,3 @@
-//! The RPC provider of a worker started from its specifier, which the caller
-//! fulfills: it waits for each request and supplies its result or error.
-
 use std::{
     collections::HashMap,
     future::Future,
@@ -26,8 +23,6 @@ struct Request {
     reply: Reply,
 }
 
-/// The caller's end: the requests the worker sends and those awaiting a
-/// response.
 pub(crate) struct Provider {
     requests: tokio::sync::Mutex<mpsc::UnboundedReceiver<Request>>,
     outstanding: Mutex<HashMap<u64, Reply>>,
@@ -39,7 +34,6 @@ pub(crate) struct Provider {
     dead_code,
     reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
 )]
-/// The worker's end, which forwards each request to the caller.
 struct Bridge {
     sender: mpsc::UnboundedSender<Request>,
     freed: CancellationToken,
@@ -49,7 +43,6 @@ struct Bridge {
     dead_code,
     reason = "no worker reads a specifier since the bundle host left; the provider exports stay until the packages drop them"
 )]
-/// A provider and the [`RpcProvider`] a worker reads its specifier through.
 pub(crate) fn provider() -> (Arc<Provider>, Arc<dyn RpcProvider>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let freed = CancellationToken::new();
@@ -95,8 +88,6 @@ impl RpcProvider for Bridge {
 }
 
 impl Provider {
-    /// Wait for the worker's next request. Fails with `closed` after the
-    /// worker stops reading through this provider.
     pub(crate) async fn next(&self) -> Result<Done, AbiError> {
         let request = tokio::select! {
             () = self.freed.cancelled() => None,
@@ -117,17 +108,14 @@ impl Provider {
         })
     }
 
-    /// Settle request `id` with `result`.
     pub(crate) fn respond(&self, id: u64, result: Result<Value, Error>) -> Result<(), AbiError> {
         let reply = lock(&self.outstanding)
             .remove(&id)
             .ok_or_else(|| AbiError::unsupported("no outstanding provider request has this id"))?;
-        // A worker that has closed no longer awaits the response.
         let _ = reply.send(result);
         Ok(())
     }
 
-    /// Fail outstanding and later requests, and end waits for the next one.
     pub(crate) fn free(&self) {
         self.freed.cancel();
         lock(&self.outstanding).clear();

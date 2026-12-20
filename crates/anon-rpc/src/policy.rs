@@ -1,36 +1,28 @@
-//! Which addresses a worker's `fetch` may reach: everything globally
-//! routable, and nothing on the host's local networks, unless the integrator
-//! allows private networks.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// IPv4 ranges that are not globally routable or that refer to this host.
 const V4: [([u8; 4], u8); 11] = [
-    ([0, 0, 0, 0], 8),      // "this host"
-    ([10, 0, 0, 0], 8),     // RFC 1918
-    ([100, 64, 0, 0], 10),  // CGNAT
-    ([127, 0, 0, 0], 8),    // loopback
-    ([169, 254, 0, 0], 16), // link-local, including cloud instance metadata
-    ([172, 16, 0, 0], 12),  // RFC 1918
-    ([192, 0, 0, 0], 24),   // IETF protocol assignments
-    ([192, 168, 0, 0], 16), // RFC 1918
-    ([198, 18, 0, 0], 15),  // benchmarking
-    ([224, 0, 0, 0], 4),    // multicast
-    ([240, 0, 0, 0], 4),    // reserved, including broadcast
+    ([0, 0, 0, 0], 8),
+    ([10, 0, 0, 0], 8),
+    ([100, 64, 0, 0], 10),
+    ([127, 0, 0, 0], 8),
+    ([169, 254, 0, 0], 16),
+    ([172, 16, 0, 0], 12),
+    ([192, 0, 0, 0], 24),
+    ([192, 168, 0, 0], 16),
+    ([198, 18, 0, 0], 15),
+    ([224, 0, 0, 0], 4),
+    ([240, 0, 0, 0], 4),
 ];
 
-/// IPv6 ranges likewise. IPv4-mapped addresses are refused outright, so a
-/// mapped form cannot reach what the IPv4 rules refuse.
 const V6: [(u128, u8); 6] = [
-    (1, 128),            // loopback
-    (0, 128),            // unspecified
-    (0xfc00 << 112, 7),  // unique local
-    (0xfe80 << 112, 10), // link-local
-    (0xff00 << 112, 8),  // multicast
-    (0xffff << 32, 96),  // IPv4-mapped
+    (1, 128),
+    (0, 128),
+    (0xfc00 << 112, 7),
+    (0xfe80 << 112, 10),
+    (0xff00 << 112, 8),
+    (0xffff << 32, 96),
 ];
 
-/// Whether `ip` is globally routable under the policy.
 pub(crate) fn is_global(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => !V4.iter().any(|&(net, bits)| in_v4(ip, net, bits)),

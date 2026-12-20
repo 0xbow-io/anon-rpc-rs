@@ -16,10 +16,12 @@ dependencies = [
 name = "aead-bench"
 version = "0.0.0"
 dependencies = [
+ "aes",
  "aes-gcm",
  "aws-lc-rs",
  "chacha20",
  "chacha20poly1305",
+ "ctr",
  "poly1305",
  "provisional-aes-gcm",
  "provisional-chacha20-poly1305",

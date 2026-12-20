@@ -12,10 +12,69 @@ use crate::identity::{Identity, certs_body};
 use crate::relay_crypt::RelayLayer;
 use crate::server::{self, Created};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Behavior {
-    pub lie_on_create: bool,
-    pub corrupt_backward: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behavior {
+    Honest,
+    LieOnCreate,
+    CorruptBackward,
+    DataBeforeConnected,
+    StrayStream,
+    BadExtensions,
+    Silent,
+    SlowCache,
+    LyingCache,
+    TruncatingCache,
+    ResetCache,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Begin {
+        circuit: (usize, u32),
+        exit: usize,
+        host: String,
+        flags: u32,
+    },
+    DirRequest {
+        relay: usize,
+        path: String,
+    },
+    Negotiated {
+        relay: usize,
+        congestion_control: bool,
+    },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DirService {
+    pub docs: crate::dirauth::Docs,
+    pub encodings: Vec<crate::compress::Encoding>,
+}
+
+const NO_EXTENSIONS: [u8; 1] = [0];
+const CC_REQUEST: [u8; 3] = [1, 1, 0];
+pub const SENDME_INC_CELLS: u8 = 31;
+const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
+const END_REASON_DONE: u8 = 6;
+const END_REASON_MISC: u8 = 1;
+const REQUEST_LEN_MAX: usize = 16_384;
+const FIXED_SENDME_INC_CELLS: u32 = 100;
+const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
+
+fn extensions_ok(message: &[u8]) -> bool {
+    let Some((&count, mut rest)) = message.split_first() else {
+        return false;
+    };
+    for _ in 0..count {
+        let Some(&[_, len]) = rest.get(..2) else {
+            return false;
+        };
+        let Some(after) = rest.get(2 + usize::from(len)..) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
 }
 
 pub struct Relay {
@@ -24,21 +83,24 @@ pub struct Relay {
     pub behavior: Behavior,
 }
 
-struct Hop {
+pub(crate) struct Hop {
     relay: usize,
-    layer: RelayLayer,
+    pub(crate) layer: RelayLayer,
     prev: Option<usize>,
-    next: Option<usize>,
+    pub(crate) next: Option<usize>,
     circ_id: u32,
     streams: Vec<u16>,
+    dir_streams: BTreeMap<u16, Vec<u8>>,
+    sendme_inc: u32,
+    data_cells: u32,
 }
 
 pub struct Link {
     pub relay: usize,
     pub from_client: Vec<u8>,
     pub to_client: Vec<u8>,
-    open: bool,
-    circuits: BTreeMap<u32, usize>,
+    pub(crate) open: bool,
+    pub(crate) circuits: BTreeMap<u32, usize>,
 }
 
 impl Link {
@@ -55,12 +117,15 @@ impl Link {
 
 pub struct Network {
     pub relays: Vec<Relay>,
-    hops: Vec<Option<Hop>>,
+    pub(crate) hops: Vec<Option<Hop>>,
     pub rng: Drbg,
     pub now_s: u64,
+    pub dir: DirService,
+    pub events: Vec<Event>,
+    last_cc: bool,
 }
 
-const CELLS_PER_STEP_MAX: usize = 1_024;
+pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
 
 impl Network {
     pub fn new(relays: Vec<Relay>, rng: Drbg, now_s: u64) -> Self {
@@ -69,6 +134,9 @@ impl Network {
             hops: Vec::new(),
             rng,
             now_s,
+            dir: DirService::default(),
+            events: Vec::new(),
+            last_cc: false,
         }
     }
 
@@ -108,7 +176,7 @@ impl Network {
         panic!("more than {CELLS_PER_STEP_MAX} cells in one step");
     }
 
-    fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
+    pub(crate) fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
         match raw.command {
             Command::Versions => self.open_link(link),
             Command::CreateFast | Command::Create2 => self.create(link, raw),
@@ -159,23 +227,45 @@ impl Network {
     }
 
     fn handshake(&mut self, relay: usize, htype: Option<u16>, onionskin: &[u8]) -> Option<Created> {
+        self.last_cc = false;
         let identity = &self.relays[relay].identity;
         let mut created = match htype {
             None => server::fast(onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR) => server::ntor(identity, onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR_V3) => {
-                server::ntor3(identity, onionskin, &|_| Vec::new(), &mut self.rng)
+                let bad = self.relays[relay].behavior == Behavior::BadExtensions;
+                let requested = std::cell::Cell::new(false);
+                let answer = |client: &[u8]| {
+                    if !extensions_ok(client) {
+                        return None;
+                    }
+                    requested.set(client.get(..2) == Some(&CC_REQUEST[..2]));
+                    Some(match (bad, requested.get()) {
+                        (true, _) => TRUNCATED_EXTENSIONS.to_vec(),
+                        (false, true) => CC_RESPONSE.to_vec(),
+                        (false, false) => NO_EXTENSIONS.to_vec(),
+                    })
+                };
+                let created = server::ntor3(identity, onionskin, &answer, &mut self.rng);
+                self.last_cc = requested.get();
+                self.events.push(Event::Negotiated {
+                    relay,
+                    congestion_control: requested.get(),
+                });
+                created
             }
             Some(_) => None,
         }?;
-        if self.relays[relay].behavior.lie_on_create {
-            let last = created.reply.len() - 1;
-            created.reply[last] ^= 1;
+        if self.relays[relay].behavior == Behavior::LieOnCreate {
+            created.reply[0] ^= 1;
         }
         Some(created)
     }
 
     fn create(&mut self, link: &mut Link, raw: &RawCell<'_>) {
+        if self.relays[link.relay].behavior == Behavior::Silent {
+            return;
+        }
         let (htype, onionskin) = if raw.command == Command::CreateFast {
             (None, raw.body)
         } else {
@@ -225,19 +315,31 @@ impl Network {
             next: None,
             circ_id,
             streams: Vec::new(),
+            dir_streams: BTreeMap::new(),
+            sendme_inc: if self.last_cc {
+                u32::from(SENDME_INC_CELLS)
+            } else {
+                FIXED_SENDME_INC_CELLS
+            },
+            data_cells: 0,
         }));
         self.hops.len() - 1
     }
 
-    fn hop(&mut self, index: usize) -> &mut Hop {
+    pub(crate) fn hop(&mut self, index: usize) -> &mut Hop {
         self.hops[index].as_mut().expect("a live hop")
     }
 
     fn forward(&mut self, link: &mut Link, first: usize, body: &mut Body) {
         let mut at = first;
         for _ in 0..self.hops.len() {
-            if self.hop(at).layer.decrypt_forward(body).is_some() {
+            if let Some(tag) = self.hop(at).layer.decrypt_forward(body) {
+                let data = RelayCell::decode(body)
+                    .is_ok_and(|cell| cell.command == RelayCommand::Data as u8);
                 self.handle(link, at, body);
+                if data && self.hops[at].is_some() {
+                    self.count_data(link, at, &tag);
+                }
                 return;
             }
             let Some(next) = self.hop(at).next else {
@@ -249,7 +351,7 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
+    pub(crate) fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
         let circ_id = self.hop(first).circ_id;
         link.circuits.remove(&circ_id);
         self.drop_chain(first);
@@ -269,13 +371,25 @@ impl Network {
         }
     }
 
-    fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
+    pub(crate) fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
         let cell = RelayCell::decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
         match RelayCommand::from_u8(command) {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
+            Some(RelayCommand::BeginDir) => {
+                self.hop(at).dir_streams.insert(stream_id, Vec::new());
+                self.send_back(link, at, RelayCommand::Connected, stream_id, &[]);
+            }
+            Some(RelayCommand::Data) if self.hop(at).dir_streams.contains_key(&stream_id) => {
+                self.dir_data(link, at, stream_id, &data);
+            }
             Some(RelayCommand::Begin) => {
+                self.log_begin(link, at, &data);
                 self.hop(at).streams.push(stream_id);
+                let relay = self.hop(at).relay;
+                if self.relays[relay].behavior == Behavior::DataBeforeConnected {
+                    self.send_back(link, at, RelayCommand::Data, stream_id, b"early");
+                }
                 let mut connected = [192, 0, 2, 80].to_vec();
                 connected.extend_from_slice(&300u32.to_be_bytes());
                 self.send_back(link, at, RelayCommand::Connected, stream_id, &connected);
@@ -283,9 +397,16 @@ impl Network {
             Some(RelayCommand::Data) => {
                 if self.hop(at).streams.contains(&stream_id) {
                     self.send_back(link, at, RelayCommand::Data, stream_id, &data);
+                    let relay = self.hop(at).relay;
+                    if self.relays[relay].behavior == Behavior::StrayStream {
+                        self.send_back(link, at, RelayCommand::Data, stream_id ^ 0x8000, b"stray");
+                    }
                 }
             }
-            Some(RelayCommand::End) => self.hop(at).streams.retain(|&s| s != stream_id),
+            Some(RelayCommand::End) => {
+                self.hop(at).streams.retain(|&s| s != stream_id);
+                self.hop(at).dir_streams.remove(&stream_id);
+            }
             _ => {}
         }
     }
@@ -306,6 +427,9 @@ impl Network {
         let htype = u16::from_be_bytes([data[pos], data[pos + 1]]);
         let len = usize::from(u16::from_be_bytes([data[pos + 2], data[pos + 3]]));
         let onionskin = data[pos + 4..pos + 4 + len].to_vec();
+        if target.is_some_and(|relay| self.relays[relay].behavior == Behavior::Silent) {
+            return;
+        }
         let created =
             target.and_then(|relay| Some((relay, self.handshake(relay, Some(htype), &onionskin)?)));
         let Some((relay, created)) = created else {
@@ -341,7 +465,7 @@ impl Network {
         let mut at = from;
         for _ in 0..self.hops.len() {
             let relay = self.hop(at).relay;
-            if self.relays[relay].behavior.corrupt_backward {
+            if self.relays[relay].behavior == Behavior::CorruptBackward {
                 body[20] ^= 0x40;
             }
             let Some(prev) = self.hop(at).prev else {
@@ -353,5 +477,143 @@ impl Network {
             self.hop(at).layer.encrypt_backward(&mut body);
         }
         panic!("a hop chain longer than every hop");
+    }
+
+    fn count_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
+        let hop = self.hop(at);
+        hop.data_cells += 1;
+        if !hop.data_cells.is_multiple_of(hop.sendme_inc) {
+            return;
+        }
+        let tag: &[u8; 20] = tag
+            .first_chunk()
+            .expect("a v1 tag is the digest's first 20 bytes");
+        self.send_back(
+            link,
+            at,
+            RelayCommand::Sendme,
+            0,
+            &relay_msg::sendme_v1(tag),
+        );
+    }
+
+    fn first_hop(&mut self, at: usize) -> usize {
+        let mut first = at;
+        for _ in 0..self.hops.len() {
+            match self.hop(first).prev {
+                Some(prev) => first = prev,
+                None => return first,
+            }
+        }
+        panic!("a hop chain longer than every hop");
+    }
+
+    fn log_begin(&mut self, link: &Link, at: usize, data: &[u8]) {
+        let end = data
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(data.len());
+        let host = String::from_utf8_lossy(&data[..end]).into_owned();
+        let flags = data.get(end + 1..end + 5).map_or(0, |bytes| {
+            u32::from_be_bytes(bytes.try_into().expect("four bytes"))
+        });
+        let first = self.first_hop(at);
+        let circ_id = self.hop(first).circ_id;
+        let exit = self.hop(at).relay;
+        self.events.push(Event::Begin {
+            circuit: (link.relay, circ_id),
+            exit,
+            host,
+            flags,
+        });
+    }
+
+    fn dir_data(&mut self, link: &mut Link, at: usize, stream_id: u16, data: &[u8]) {
+        let Some(buffer) = self.hop(at).dir_streams.get_mut(&stream_id) else {
+            return;
+        };
+        buffer.extend_from_slice(data);
+        assert!(
+            buffer.len() <= REQUEST_LEN_MAX,
+            "an oversized directory request"
+        );
+        let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") else {
+            return;
+        };
+        let request = String::from_utf8_lossy(&buffer[..end]).into_owned();
+        let path = request
+            .split(' ')
+            .nth(1)
+            .expect("a request line names a path")
+            .to_owned();
+        let relay = self.hop(at).relay;
+        self.events.push(Event::DirRequest {
+            relay,
+            path: path.clone(),
+        });
+        let behavior = self.relays[relay].behavior;
+        if behavior == Behavior::SlowCache {
+            return;
+        }
+        if behavior == Behavior::ResetCache {
+            self.hop(at).dir_streams.remove(&stream_id);
+            self.send_back(link, at, RelayCommand::End, stream_id, &[END_REASON_MISC]);
+            return;
+        }
+        let response = self.dir_response(relay, &path);
+        let response = if behavior == Behavior::TruncatingCache {
+            response[..response.len() / 2].to_vec()
+        } else {
+            response
+        };
+        for chunk in response.chunks(relay_msg::RELAY_DATA_MAX) {
+            self.send_back(link, at, RelayCommand::Data, stream_id, chunk);
+        }
+        self.hop(at).dir_streams.remove(&stream_id);
+        self.send_back(link, at, RelayCommand::End, stream_id, &[END_REASON_DONE]);
+    }
+
+    fn dir_body(&self, relay: usize, path: &str) -> Option<String> {
+        let docs = &self.dir.docs;
+        if path == "/tor/status-vote/current/consensus-microdesc" {
+            let mut consensus = docs.consensus.clone();
+            if self.relays[relay].behavior == Behavior::LyingCache {
+                consensus = consensus.replacen("Bandwidth=", "Bandwidth=9", 1);
+            }
+            return Some(consensus);
+        }
+        if path.starts_with("/tor/keys/fp-sk/") {
+            return Some(docs.certs.clone());
+        }
+        let wanted = path.strip_prefix("/tor/micro/d/")?;
+        let mut body = String::new();
+        for name in wanted.split('-') {
+            let digest = ct_base64::decode(name.as_bytes(), ct_base64::Alphabet::StandardUnpadded)
+                .expect("the client names digests in unpadded Base64");
+            let digest: [u8; 32] = digest.try_into().expect("a microdescriptor digest");
+            if let Some(text) = docs.microdescs.get(&digest) {
+                body.push_str(text);
+            }
+        }
+        Some(body)
+    }
+
+    fn dir_response(&self, relay: usize, path: &str) -> Vec<u8> {
+        let Some(body) = self.dir_body(relay, path) else {
+            return b"HTTP/1.0 404 Not found\r\n\r\n".to_vec();
+        };
+        let encoding = self
+            .dir
+            .encodings
+            .get(relay)
+            .copied()
+            .unwrap_or(crate::compress::Encoding::Identity);
+        let mut out = b"HTTP/1.0 200 OK\r\n".to_vec();
+        if let Some(name) = encoding.header() {
+            out.extend_from_slice(format!("Content-Encoding: {name}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+        out.extend_from_slice(&crate::compress::encode(encoding, body.as_bytes()));
+        out
     }
 }

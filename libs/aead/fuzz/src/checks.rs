@@ -7,9 +7,10 @@ use chacha20_poly1305::kat::{self, Width};
 use chacha20poly1305::aead::{self, AeadInOut as _, KeyInit as _};
 
 use crate::harness::{
-    AES128GCM_SEAL, AES256GCM_SEAL, CHACHA20_KEYSTREAM, CHACHA20_PORTABLE_KEYSTREAM,
-    CHACHA20POLY1305_SEAL, Counts, HCHACHA20, OPEN_OFFSET, POLY1305, POLY1305_LIMBS26,
-    POLY1305_LIMBS64, SEALED_VECTOR, XCHACHA20_KEYSTREAM, XCHACHA20POLY1305_SEAL, agree, outcome,
+    AES128CTR_KEYSTREAM, AES128GCM_SEAL, AES256GCM_SEAL, CHACHA20_KEYSTREAM,
+    CHACHA20_PORTABLE_KEYSTREAM, CHACHA20POLY1305_SEAL, Counts, HCHACHA20, OPEN_OFFSET, POLY1305,
+    POLY1305_LIMBS26, POLY1305_LIMBS64, SEALED_VECTOR, XCHACHA20_KEYSTREAM, XCHACHA20POLY1305_SEAL,
+    agree, outcome,
 };
 use crate::input::{Input, Tamper};
 
@@ -354,6 +355,45 @@ pub fn keystreams(input: &Input, counts: &mut Counts) {
         ours.clone().filter(|_| !ends_at_last(input))
     );
     keystream(counts, XCHACHA20_KEYSTREAM, input, ours, theirs);
+    aes128_ctr(input, counts);
+}
+
+fn ctr_iv(input: &Input) -> [u8; 16] {
+    let mut iv = [0u8; 16];
+    iv[..12].copy_from_slice(&input.nonce[..12]);
+    iv[12..].copy_from_slice(&input.counter.to_be_bytes());
+    iv
+}
+
+fn aes128_ctr(input: &Input, counts: &mut Counts) {
+    counts.evaluate(AES128CTR_KEYSTREAM);
+    let (key, iv) = (array::<16>(&input.key[..16]), ctr_iv(input));
+    let mut ours = input.message.clone();
+    let split = input.aad.len().min(ours.len());
+    let (head, tail) = ours.split_at_mut(split);
+    let mut cipher = aes_gcm::ctr::Ctr::new(&key, &iv);
+    cipher.apply(head);
+    cipher.apply(tail);
+    let theirs = oracle_or!(
+        {
+            use ctr::cipher::{KeyIvInit as _, StreamCipher as _};
+            let mut buffer = input.message.clone();
+            ctr::Ctr128BE::<aes::Aes128>::new(&key.into(), &iv.into()).apply_keystream(&mut buffer);
+            buffer
+        },
+        {
+            let mut buffer = input.message.clone();
+            aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut buffer);
+            buffer
+        }
+    );
+    agree(
+        counts,
+        AES128CTR_KEYSTREAM,
+        "ctr 0.10.1 with aes 0.9.4",
+        &ours,
+        &theirs,
+    );
 }
 
 pub fn theirs_sealed(input: &Input, aead: &Aead) -> (Vec<u8>, Tag) {

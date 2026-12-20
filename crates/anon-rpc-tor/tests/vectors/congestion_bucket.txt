@@ -1,0 +1,15 @@
+# Token bucket known answers: Arti 0.49 tor-basic-utils token_bucket.rs tests `adjust_now`,
+# `adjust_future`, `adjust_zero`, `is_empty`, `correctness`, `rounding` and
+# `tokens_available_at`, with their millisecond timestamps written in microseconds. Each
+# `bucket` line starts a fresh bucket with that refill rate (bytes per second), capacity and
+# start time. `expect` checks the bucket's fields; `at` checks when that many bytes will be
+# available, or why they never will.
+bucket rate=10 max=100 now_us=100000 ; expect bytes=100 max=100 rate=10 ; adjust now_us=100000 rate=20 max=100 ; expect bytes=100 max=100 ; adjust now_us=100000 rate=20 max=40 ; expect bytes=40 max=40 ; adjust now_us=100000 rate=20 max=100 ; expect bytes=40 max=100 ; adjust now_us=100000 rate=200 max=100 ; expect bytes=40 max=100 rate=200
+bucket rate=10 max=100 now_us=100000 ; adjust now_us=300000 rate=20 max=200 ; expect bytes=100 max=200 ; adjust now_us=500000 rate=20 max=200 ; expect bytes=104 max=200 ; adjust now_us=700000 rate=0 max=100 ; expect bytes=100 max=100 ; adjust now_us=900000 rate=100 max=200 ; expect bytes=100 max=200
+bucket rate=10 max=100 now_us=100000 ; adjust now_us=100000 rate=0 max=200 ; expect bytes=100 max=200 rate=0 ; refill now_us=10000000000 ; expect bytes=100
+bucket rate=10 max=100 now_us=100000 ; adjust now_us=100000 rate=10 max=0 ; expect bytes=0 max=0 rate=10 ; refill now_us=10000000000 ; expect bytes=0
+bucket rate=10 max=100 now_us=100000 ; adjust now_us=100000 rate=0 max=0 ; expect bytes=0 max=0 rate=0 ; refill now_us=10000000000 ; expect bytes=0
+bucket rate=10 max=100 now_us=100000 ; drain 99 ; expect bytes=1 ; drain 1 ; expect bytes=0 ; refill now_us=199000 ; expect bytes=0 ; refill now_us=200000 ; expect bytes=1
+bucket rate=10 max=100 now_us=100000 ; drain 50 ; expect bytes=50 ; refill now_us=1100000 ; expect bytes=60 ; drain 50 ; expect bytes=10 ; refill now_us=2100000 ; expect bytes=20 ; refill now_us=2101000 ; expect bytes=20 ; refill now_us=2199000 ; expect bytes=20 ; refill now_us=2200000 ; expect bytes=21
+bucket rate=10 max=100 now_us=0 ; drain 100 ; refill now_us=99000 ; expect bytes=0 ; refill now_us=150000 ; expect bytes=1 ; refill now_us=199000 ; expect bytes=1 ; refill now_us=200000 ; expect bytes=2
+bucket rate=10 max=100 now_us=0 ; drain 100 ; at 0 0 ; at 1 100000 ; at 2 200000 ; refill now_us=40000 ; at 0 0 ; at 1 100000 ; at 2 200000 ; refill now_us=100000 ; at 0 100000 ; at 1 100000 ; at 2 200000 ; drain 1 ; at 0 100000 ; at 1 200000 ; at 2 300000 ; refill now_us=140000 ; at 0 100000 ; at 1 200000 ; at 2 300000 ; refill now_us=210000 ; at 0 200000 ; at 1 200000 ; at 2 300000 ; at 100 10100000 ; at 101 ExceedsMax ; at 18446744073709551615 ExceedsMax ; adjust now_us=210000 rate=0 max=100 ; at 0 210000 ; at 1 210000 ; at 2 ZeroRate

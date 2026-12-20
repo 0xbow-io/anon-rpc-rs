@@ -1,4 +1,4 @@
-import TlsClient.Proofs.Messages
+import TlsClient.Proofs.Offered
 
 /-!
 # The server's certificate list (RFC 9846 section 4.5.1)
@@ -36,8 +36,9 @@ structure SpansOk (body : Slice Std.U8) (s : messages.Spans) (es : List Certific
     a.val + n.val ≤ body.length ∧
     (bs body.val).extract a.val (a.val + n.val) = (es[i]).certData
 
-/-- Whether an entry of `es` has an extension. -/
-def anyExtension (es : List CertificateEntry) : Bool := es.any fun e => !e.extensions.isEmpty
+/-- Whether an entry of `es` has an extension of a type outside `offered`. -/
+def anyUnoffered (offered : List Nat) (es : List CertificateEntry) : Bool :=
+  es.any fun e => !ChecksP.allOffered offered false e.extensions
 
 /-- A `CertificateEntry` takes at least one octet. -/
 theorem entry_left {c c' : Cursor} {x : CertificateEntry}
@@ -62,17 +63,18 @@ theorem entry_left {c c' : Cursor} {x : CertificateEntry}
 
 /-- One `CertificateEntry` of the list `list`, which starts at `list_at` in `body`. -/
 theorem decode_certificate_entry_spec (body : Slice Std.U8) (lr : codec.Reader)
-    (list_at : Std.Usize) (s : messages.Spans) (es : List CertificateEntry) (hw : Wf lr)
+    (list_at : Std.Usize) (s : messages.Spans) (offered : Slice Std.U16) (es : List CertificateEntry)
+    (hw : Wf lr)
     (hat : list_at.val + lr.input.length ≤ body.length)
     (hlist : bs lr.input.val =
       (bs body.val).extract list_at.val (list_at.val + lr.input.length))
     (h : SpansOk body s es) :
-    messages.decode_certificate_entry lr list_at s ⦃ p =>
+    messages.decode_certificate_entry lr list_at s offered ⦃ p =>
       match p with
       | (.Ok b, lr', s') => ∃ x,
           StateT.run Tls.Spec.decodeCertificateEntry (cur lr) = .ok (x, cur lr') ∧
           lr'.input = lr.input ∧ Wf lr' ∧ lr.pos.val < lr'.pos.val ∧
-          SpansOk body s' (es ++ [x]) ∧ b = !x.extensions.isEmpty
+          SpansOk body s' (es ++ [x]) ∧ b = !ChecksP.allOffered (ChecksP.nats offered) false x.extensions
       | (.Err e, _, _) =>
           (∃ de, StateT.run Tls.Spec.decodeCertificateEntry (cur lr) = .error de ∧
             errAlert e = some de.alert) ∨
@@ -142,7 +144,7 @@ theorem decode_certificate_entry_spec (body : Slice Std.U8) (lr : codec.Reader)
           omega
         step as ⟨a, ha⟩
         step as ⟨i4, hi4⟩
-        simp only [messages.Extensions.is_empty, bind_ok, WP.spec_ok]
+        step with ChecksP.all_offered_spec _ offered e vs hH false as ⟨ok, hok⟩
         have hadv : lr1.pos.val ≤ lr2.pos.val := (extensions_pos (by simp [kindOf]) hrun2).2.1
         refine ⟨_, rfl, hin2.trans hin, hw2, by omega, ?_, ?_⟩
         · constructor
@@ -167,25 +169,21 @@ theorem decode_certificate_entry_spec (body : Slice Std.U8) (lr : codec.Reader)
                 rw [ByteArray.extract_extract]
                 simp only [Slice.len_val, Slice.length] at *
                 congr 1 <;> omega
-        · have := hH.len
-          simp only
-          cases vs with
-          | nil => simp at this; simp [this, UScalar.eq_equiv]
-          | cons v vs => simp at this; simp [UScalar.eq_equiv, this]
+        · rw [hok]; simp
 
 /-- The fields of a `Certificate`: the context, the chain as spans of `body`, and whether an entry
-has an extension. -/
-structure CertificateOk (body : Slice Std.U8) (a : messages.Certificate)
+has an extension of a type outside `offered`. -/
+structure CertificateOk (body : Slice Std.U8) (offered : Slice Std.U16) (a : messages.Certificate)
     (b : Tls.Spec.Certificate) : Prop where
   context : bs a.context.val = b.context
   within : a.chain.body = body
   spans : SpansOk body a.chain.spans b.entries
-  extensions : a.entry_extensions = anyExtension b.entries
+  extensions : a.unoffered_extension = anyUnoffered (ChecksP.nats offered) b.entries
 
 /-- `decode_certificate`: section 4.5.1's `Certificate`. -/
-theorem decode_certificate_spec (body : Slice Std.U8) :
-    messages.decode_certificate body ⦃ res =>
-      SameX ChainBound (fun e b => BeyondChain e b.entries) (CertificateOk body)
+theorem decode_certificate_spec (body : Slice Std.U8) (offered : Slice Std.U16) :
+    messages.decode_certificate body offered ⦃ res =>
+      SameX ChainBound (fun e b => BeyondChain e b.entries) (CertificateOk body offered)
         (Decoder.run Tls.Spec.decodeCertificateBody (bs body.val)) res ⦄ := by
   unfold messages.decode_certificate Tls.Spec.decodeCertificateBody Decoder.vectorOf
   rw [decoder_run, new_eq, show (⟨bs body.val, 0⟩ : Cursor) = cur (start body) from rfl]
@@ -238,7 +236,7 @@ theorem decode_certificate_spec (body : Slice Std.U8) :
         ⟨rfl, by simp, fun i hi => absurd hi (Nat.not_lt_zero i)⟩
       apply WP.spec_bind (many_loop Tls.Spec.decodeCertificateEntry _ (fun s => s.1)
         (fun s => s.2.2.2) (fun s => (s.2.1, s.2.2.1, s.2.2.2))
-        (fun s xs => SpansOk body s.2.1 xs ∧ s.2.2.1 = anyExtension xs)
+        (fun s xs => SpansOk body s.2.1 xs ∧ s.2.2.1 = anyUnoffered (ChecksP.nats offered) xs)
         ChainBound BeyondChain (start list, _, false, none) ?_ ?_ rfl (start_wf _) ⟨hz, rfl⟩)
       · rintro ⟨s1, ext, failed⟩ ⟨⟨br, sp, ex, fl⟩, heq, h⟩
         simp only [Prod.mk.injEq] at heq
@@ -299,7 +297,7 @@ theorem decode_certificate_spec (body : Slice Std.U8) :
         simp only [core.option.Option.is_none, Option.isNone_none, ite_true, codec.Reader.is_empty,
           hb, decide_false, bind_ok, Bool.false_eq_true, ite_false]
         have hinb' : br.input = list := hinb
-        apply WP.spec_bind (decode_certificate_entry_spec body br list_at sp xs hwb
+        apply WP.spec_bind (decode_certificate_entry_spec body br list_at sp offered xs hwb
           (by rw [hinb']; exact hfit) (by rw [hinb']; exact hlist) hH)
         rintro ⟨r1, br1, sp1⟩ h
         simp only [uncurry_apply_pair]
@@ -319,6 +317,6 @@ theorem decode_certificate_spec (body : Slice Std.U8) :
           simp only [WP.spec_ok]
           refine ⟨_, rfl, x, hrunE, hin1, hw1, hadv, hH1, ?_⟩
           subst hex hbx
-          simp [anyExtension, List.any_append]
+          simp [anyUnoffered, List.any_append]
 
 end TlsClient.MessageP

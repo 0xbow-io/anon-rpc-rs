@@ -1,0 +1,585 @@
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+
+use super::netdir::{HopKind, HopSpec};
+use super::span::Component;
+use super::{Client, ConnId, IsolationKey, Transport, Work};
+use crate::circuit::HopKey;
+use crate::congestion::CongestionControl;
+use crate::congestion::negotiate;
+use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
+use crate::congestion::vegas::Signals;
+use crate::kind::Kind;
+use crate::path::cbt::{Action, Timeouts};
+use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
+use crate::path::relay::PortRange;
+use crate::relay::{self, RelayCommand};
+
+pub(crate) const CIRCUITS_MAX: usize = 128;
+pub(crate) const HOPS_MAX: usize = 4;
+pub(crate) const EMPTY_EXTENSIONS: [u8; 1] = [0];
+pub(crate) const DIRTY_MS_MAX: u64 = 600_000;
+pub(crate) const STREAMS_PER_CIRCUIT_MAX: u32 = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CircId(pub(crate) u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Dir,
+    Exit,
+}
+
+const HOP_EVENTS: [&str; HOPS_MAX] = ["hop-1", "hop-2", "hop-3", "hop-4"];
+
+pub(crate) struct Waiting {
+    since_ms: u64,
+}
+
+pub(crate) struct Building {
+    pub(crate) wire: u32,
+    pub(crate) hops_done: u8,
+    hop_started_ms: u64,
+}
+
+pub(crate) struct Built {
+    pub(crate) wire: u32,
+}
+
+pub(crate) enum Phase {
+    Waiting(Waiting),
+    Building(Building),
+    Built(Built),
+}
+
+impl Waiting {
+    fn created(self, wire: u32, now_ms: u64) -> (Building, u64) {
+        let next = Building {
+            wire,
+            hops_done: 0,
+            hop_started_ms: now_ms,
+        };
+        (next, now_ms.saturating_sub(self.since_ms))
+    }
+}
+
+impl Building {
+    fn hop_done(self, now_ms: u64) -> (Self, u64) {
+        let delay_ms = now_ms.saturating_sub(self.hop_started_ms);
+        let next = Self {
+            wire: self.wire,
+            hops_done: self.hops_done + 1,
+            hop_started_ms: now_ms,
+        };
+        (next, delay_ms)
+    }
+
+    fn finish(self) -> Built {
+        Built { wire: self.wire }
+    }
+}
+
+pub(crate) struct Circ {
+    pub(crate) conn: ConnId,
+    pub(crate) purpose: Purpose,
+    pub(crate) hops: Vec<HopSpec>,
+    pub(crate) phase: Phase,
+    pub(crate) guard: Option<GuardRequest>,
+    pub(crate) launched_ms: u64,
+    pub(crate) timeouts: Timeouts,
+    pub(crate) params: CircuitParams,
+    pub(crate) cc: Option<CongestionControl>,
+    pub(crate) isolation: Option<IsolationKey>,
+    pub(crate) exit_ports: Vec<PortRange>,
+    pub(crate) dirty_since_ms: Option<u64>,
+    pub(crate) streams: u32,
+}
+
+impl Circ {
+    pub(crate) fn wire(&self) -> Option<u32> {
+        match &self.phase {
+            Phase::Waiting(_) => None,
+            Phase::Building(building) => Some(building.wire),
+            Phase::Built(built) => Some(built.wire),
+        }
+    }
+
+    pub(crate) fn is_built(&self) -> bool {
+        matches!(self.phase, Phase::Built(_))
+    }
+
+    pub(crate) fn last_hop(&self) -> usize {
+        assert!(!self.hops.is_empty());
+        self.hops.len() - 1
+    }
+
+    pub(crate) fn allows_port(&self, port: u16) -> bool {
+        self.exit_ports
+            .iter()
+            .any(|range| range.low <= port && port <= range.high)
+    }
+
+    pub(crate) fn takes(&self, isolation: IsolationKey, port: u16, now_ms: u64) -> bool {
+        let fresh = self
+            .dirty_since_ms
+            .is_none_or(|since_ms| now_ms.saturating_sub(since_ms) < DIRTY_MS_MAX);
+        self.purpose == Purpose::Exit
+            && (self.isolation.is_none_or(|key| key == isolation)
+                || sim_canary!("client-isolation-ignored"))
+            && self.allows_port(port)
+            && fresh
+            && self.streams < STREAMS_PER_CIRCUIT_MAX
+    }
+}
+
+pub(crate) struct Circs {
+    map: BTreeMap<CircId, Circ>,
+    by_wire: BTreeMap<(ConnId, u32), CircId>,
+    next_id: u32,
+}
+
+impl Circs {
+    pub(crate) fn new() -> Self {
+        Self {
+            map: BTreeMap::new(),
+            by_wire: BTreeMap::new(),
+            next_id: 1,
+        }
+    }
+
+    pub(crate) fn get(&self, id: CircId) -> Option<&Circ> {
+        self.map.get(&id)
+    }
+
+    pub(crate) fn get_mut(&mut self, id: CircId) -> Option<&mut Circ> {
+        self.map.get_mut(&id)
+    }
+
+    pub(crate) fn by_wire(&self, conn: ConnId, wire: u32) -> Option<CircId> {
+        self.by_wire.get(&(conn, wire)).copied()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (CircId, &Circ)> + '_ {
+        self.map.iter().map(|(id, circ)| (*id, circ))
+    }
+
+    pub(crate) fn on_conn(&self, conn: ConnId) -> Vec<CircId> {
+        self.map
+            .iter()
+            .filter(|(_, circ)| circ.conn == conn)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    fn insert(&mut self, circ: Circ) -> Option<CircId> {
+        if self.map.len() >= CIRCUITS_MAX {
+            return None;
+        }
+        let id = CircId(self.next_id);
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        if self.map.contains_key(&id) {
+            return None;
+        }
+        self.map.insert(id, circ);
+        Some(id)
+    }
+
+    fn bind(&mut self, id: CircId, conn: ConnId, wire: u32) {
+        assert!(self.by_wire.insert((conn, wire), id).is_none());
+    }
+
+    pub(crate) fn remove(&mut self, id: CircId) -> Option<Circ> {
+        let circ = self.map.remove(&id)?;
+        if let Some(wire) = circ.wire() {
+            self.by_wire.remove(&(circ.conn, wire));
+        }
+        Some(circ)
+    }
+
+    pub(crate) fn next_deadline_ms(&self) -> Option<u64> {
+        self.map
+            .values()
+            .filter(|circ| !circ.is_built())
+            .map(|circ| circ.launched_ms.saturating_add(circ.timeouts.close_ms))
+            .min()
+    }
+}
+
+pub(crate) struct Launch {
+    pub(crate) purpose: Purpose,
+    pub(crate) hops: Vec<HopSpec>,
+    pub(crate) guard: Option<GuardRequest>,
+    pub(crate) params: CircuitParams,
+    pub(crate) isolation: Option<IsolationKey>,
+    pub(crate) exit_ports: Vec<PortRange>,
+}
+
+pub(crate) fn hop_key(kind: HopKind) -> HopKey {
+    match kind {
+        HopKind::Fast => HopKey::Fast,
+        HopKind::Ntor(key) => HopKey::Ntor(key),
+        HopKind::Ntor3(key) => HopKey::Ntor3(key),
+    }
+}
+
+pub(crate) fn circuit_params(net_params: &[(&str, i32)], negotiate_cc: bool) -> CircuitParams {
+    let cc = CcParams::from_pairs(net_params).unwrap_or(CcParams::DEFAULTS);
+    let mut params = CircuitParams::new(&cc, PathKind::Exit);
+    if !negotiate_cc {
+        params.use_fixed_window();
+    }
+    params
+}
+
+pub(crate) fn last_hop_message(params: &CircuitParams, flow_control: bool) -> Vec<u8> {
+    if flow_control && params.congestion_control() {
+        negotiate::request_message(params)
+    } else {
+        EMPTY_EXTENSIONS.to_vec()
+    }
+}
+
+impl<T: Transport> Client<T> {
+    pub(crate) fn launch(&mut self, launch: Launch) -> Result<CircId, Kind> {
+        assert!(!launch.hops.is_empty());
+        assert!(launch.hops.len() <= HOPS_MAX);
+        let first = launch.hops.first().ok_or(Kind::Internal)?;
+        let conn = self.channel_to(first.ids, first.address)?;
+        let length = u8::try_from(launch.hops.len()).unwrap_or(u8::MAX);
+        let timeouts = self.cbt.timeouts(Action::BuildCircuit { length });
+        let circ = Circ {
+            conn,
+            purpose: launch.purpose,
+            hops: launch.hops,
+            phase: Phase::Waiting(Waiting {
+                since_ms: self.now.mono_ms,
+            }),
+            guard: launch.guard,
+            launched_ms: self.now.mono_ms,
+            timeouts,
+            params: launch.params,
+            cc: None,
+            isolation: launch.isolation,
+            exit_ports: launch.exit_ports,
+            dirty_since_ms: None,
+            streams: 0,
+        };
+        let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
+        self.span(Component::Circuit, "launch", "");
+        if self.chans.is_open(conn) {
+            self.create(id);
+        }
+        Ok(id)
+    }
+
+    pub(crate) fn start_waiting_circuits(&mut self, conn: ConnId) {
+        for id in self.circs.on_conn(conn) {
+            if matches!(
+                self.circs.get(id).map(|circ| &circ.phase),
+                Some(Phase::Waiting(_))
+            ) {
+                self.create(id);
+            }
+        }
+    }
+
+    fn create(&mut self, id: CircId) {
+        let Some(circ) = self.circs.get(id) else {
+            return;
+        };
+        let conn = circ.conn;
+        let Some(first) = circ.hops.first() else {
+            return;
+        };
+        let key = hop_key(first.kind);
+        let message = first.message.clone();
+        let created = self
+            .chans
+            .get_mut(conn)
+            .and_then(super::chan::Chan::conn)
+            .and_then(crate::conn::Conn::split)
+            .map(|(mux, out)| mux.create(key, &message, &mut self.rng, out));
+        let wire = match created {
+            Some(Ok(Ok(wire))) => wire,
+            Some(Ok(Err(error))) => return self.close_circuit(id, error.kind()),
+            Some(Err(error)) => return self.close_circuit(id, error.kind()),
+            None => return self.close_circuit(id, Kind::Internal),
+        };
+        let now_ms = self.now.mono_ms;
+        let Some(circ) = self.circs.get_mut(id) else {
+            return;
+        };
+        let phase = core::mem::replace(&mut circ.phase, Phase::Waiting(Waiting { since_ms: 0 }));
+        let Phase::Waiting(waiting) = phase else {
+            circ.phase = phase;
+            return;
+        };
+        let (building, waited_ms) = waiting.created(wire, now_ms);
+        circ.phase = Phase::Building(building);
+        self.circs.bind(id, conn, wire);
+        self.span_elapsed(Component::Circuit, "channel-wait", waited_ms, "");
+    }
+
+    pub(crate) fn on_extended(&mut self, conn: ConnId, wire: u32, hop: usize, reply: &[u8]) {
+        let Some(id) = self.circs.by_wire(conn, wire) else {
+            return;
+        };
+        let now_ms = self.now.mono_ms;
+        let Some(circ) = self.circs.get_mut(id) else {
+            return;
+        };
+        let total = circ.hops.len();
+        let is_last = hop + 1 == total;
+        if is_last && circ.params.congestion_control() {
+            let flow_control = circ.hops.get(hop).is_some_and(|spec| spec.flow_control);
+            if flow_control && negotiate::accept_reply(&mut circ.params, reply).is_err() {
+                return self.close_circuit(id, Kind::TorProtocolViolation);
+            }
+        }
+        let phase = core::mem::replace(&mut circ.phase, Phase::Waiting(Waiting { since_ms: 0 }));
+        let Phase::Building(building) = phase else {
+            circ.phase = phase;
+            return self.close_circuit(id, Kind::TorProtocolViolation);
+        };
+        let (building, delay_ms) = building.hop_done(now_ms);
+        assert_eq!(usize::from(building.hops_done), hop + 1);
+        let measured = circ.purpose == Purpose::Exit;
+        if is_last {
+            circ.phase = Phase::Built(building.finish());
+            circ.cc = Some(CongestionControl::new(&circ.params));
+        } else {
+            circ.phase = Phase::Building(building);
+        }
+        if measured {
+            let hop_u8 = u8::try_from(hop).unwrap_or(u8::MAX);
+            self.cbt.note_hop_completed(hop_u8, delay_ms, is_last);
+        }
+        let event = HOP_EVENTS.get(hop).copied().unwrap_or("hop");
+        self.span_elapsed(Component::Circuit, event, delay_ms, "");
+        if is_last {
+            self.on_built(id);
+        } else {
+            self.extend(id, hop + 1);
+        }
+    }
+
+    fn extend(&mut self, id: CircId, next: usize) {
+        let Some(circ) = self.circs.get(id) else {
+            return;
+        };
+        let (conn, wire) = (circ.conn, circ.wire());
+        let Some(spec) = circ.hops.get(next) else {
+            return;
+        };
+        let specifiers = spec.specifiers();
+        let key = hop_key(spec.kind);
+        let message = spec.message.clone();
+        let Some(wire) = wire else {
+            return;
+        };
+        let rng = &mut self.rng;
+        let result = self
+            .chans
+            .get_mut(conn)
+            .and_then(super::chan::Chan::conn)
+            .and_then(crate::conn::Conn::split)
+            .and_then(|(mux, out)| {
+                let tunnel = mux.tunnel(wire)?;
+                Some(tunnel.circuit.extend(&specifiers, key, &message, rng, out))
+            });
+        match result {
+            Some(Ok(())) => {}
+            Some(Err(error)) => self.close_circuit(id, error.kind()),
+            None => self.close_circuit(id, Kind::CircuitCollapse),
+        }
+    }
+
+    fn on_built(&mut self, id: CircId) {
+        let launched_ms = self
+            .circs
+            .get(id)
+            .map_or(self.now.mono_ms, |circ| circ.launched_ms);
+        let built_ms = self.now.mono_ms.saturating_sub(launched_ms);
+        self.span_elapsed(Component::Circuit, "built", built_ms, "");
+        if let Some(request) = self.circs.get(id).and_then(|circ| circ.guard) {
+            let now = self.now;
+            let reported = self
+                .guards
+                .report(&mut self.rng, request, GuardStatus::Success, now);
+            self.note_guard_report(reported);
+            self.store_guards();
+            self.store_cbt();
+        }
+        self.serve_fetches();
+        self.serve_pending();
+    }
+
+    pub(crate) fn on_circuit_closed(&mut self, conn: ConnId, wire: u32, kind: Kind) {
+        if let Some(id) = self.circs.by_wire(conn, wire) {
+            self.drop_circuit(id, kind, false);
+        }
+    }
+
+    pub(crate) fn close_circuit(&mut self, id: CircId, kind: Kind) {
+        self.drop_circuit(id, kind, true);
+    }
+
+    fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
+        if let Err(error) = reported {
+            self.span(Component::Circuit, "guard-report", error.kind().name());
+        }
+    }
+
+    fn drop_circuit(&mut self, id: CircId, kind: Kind, send_destroy: bool) {
+        let Some(circ) = self.circs.remove(id) else {
+            return;
+        };
+        self.span(Component::Circuit, "closed", kind.name());
+        if send_destroy && let Some(wire) = circ.wire() {
+            let out = self
+                .chans
+                .get_mut(circ.conn)
+                .and_then(super::chan::Chan::conn)
+                .and_then(crate::conn::Conn::split);
+            if let Some((mux, out)) = out {
+                mux.close(wire, out);
+            }
+        }
+        if let Some(request) = circ.guard
+            && !circ.is_built()
+        {
+            let status = match &circ.phase {
+                Phase::Building(building) if building.hops_done > 0 => GuardStatus::Indeterminate,
+                _ => GuardStatus::Failure,
+            };
+            let now = self.now;
+            let reported = self.guards.report(&mut self.rng, request, status, now);
+            self.note_guard_report(reported);
+            self.store_guards();
+        }
+        self.defer(Work::CircuitLost(id, kind));
+    }
+
+    pub(crate) fn circuits_lost(&mut self, conn: ConnId, kind: Kind) {
+        for id in self.circs.on_conn(conn) {
+            self.drop_circuit(id, kind, false);
+        }
+    }
+
+    pub(crate) fn expire_circuits(&mut self) {
+        let now_ms = self.now.mono_ms;
+        let expired: Vec<(CircId, u8, u64)> = self
+            .circs
+            .iter()
+            .filter_map(|(id, circ)| {
+                if circ.is_built() {
+                    return None;
+                }
+                let elapsed_ms = now_ms.saturating_sub(circ.launched_ms);
+                let hops_done = match &circ.phase {
+                    Phase::Building(building) => building.hops_done,
+                    _ => 0,
+                };
+                (elapsed_ms >= circ.timeouts.close_ms).then_some((id, hops_done, elapsed_ms))
+            })
+            .collect();
+        for (id, hops_done, elapsed_ms) in expired {
+            if self
+                .circs
+                .get(id)
+                .is_some_and(|circ| circ.purpose == Purpose::Exit)
+            {
+                self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
+            }
+            self.close_circuit(id, Kind::TorNetworkTimeout);
+        }
+    }
+
+    pub(crate) fn send_relay(
+        &mut self,
+        id: CircId,
+        hop: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+    ) -> Result<crate::crypt::SendmeTag, Kind> {
+        let circ = self.circs.get(id).ok_or(Kind::CircuitCollapse)?;
+        let (conn, wire) = (circ.conn, circ.wire().ok_or(Kind::CircuitCollapse)?);
+        let rng = &mut self.rng;
+        self.chans
+            .get_mut(conn)
+            .and_then(super::chan::Chan::conn)
+            .and_then(crate::conn::Conn::split)
+            .and_then(|(mux, out)| {
+                let tunnel = mux.tunnel(wire)?;
+                Some(
+                    tunnel
+                        .circuit
+                        .send(hop, command, stream_id, data, rng, out)
+                        .map_err(|error| error.kind()),
+                )
+            })
+            .unwrap_or(Err(Kind::CircuitCollapse))
+    }
+
+    pub(crate) fn on_relay(
+        &mut self,
+        conn: ConnId,
+        wire: u32,
+        hop: usize,
+        command: u8,
+        stream_id: u16,
+        data: &[u8],
+    ) {
+        let Some(id) = self.circs.by_wire(conn, wire) else {
+            return;
+        };
+        let command = RelayCommand::from_u8(command);
+        if stream_id != 0 {
+            return self.on_stream_relay(id, hop, command, stream_id, data);
+        }
+        match command {
+            Some(RelayCommand::Sendme) => self.on_circuit_sendme(id, data),
+            Some(RelayCommand::Drop) => {}
+            _ => self.close_circuit(id, Kind::TorProtocolViolation),
+        }
+    }
+
+    fn on_circuit_sendme(&mut self, id: CircId, data: &[u8]) {
+        let now_us = self.now_us();
+        let Some(cc) = self.circs.get_mut(id).and_then(|circ| circ.cc.as_mut()) else {
+            return self.close_circuit(id, Kind::TorProtocolViolation);
+        };
+        let signals = Signals {
+            channel_blocked: false,
+            channel_outbound_cells: 0,
+        };
+        if cc.sendme_received(data, signals, now_us).is_err() {
+            return self.close_circuit(id, Kind::TorProtocolViolation);
+        }
+        self.pump_streams(id);
+    }
+
+    pub(crate) fn note_cell_received(
+        &mut self,
+        id: CircId,
+        hop: usize,
+        tag: &crate::crypt::SendmeTag,
+    ) {
+        let Some(circ) = self.circs.get_mut(id) else {
+            return;
+        };
+        if hop != circ.last_hop() {
+            return;
+        }
+        let Some(cc) = circ.cc.as_mut() else {
+            return;
+        };
+        if cc.data_received() {
+            let data = relay::sendme_v1(tag);
+            if let Err(kind) = self.send_relay(id, hop, RelayCommand::Sendme, 0, &data) {
+                self.close_circuit(id, kind);
+            }
+        }
+    }
+}

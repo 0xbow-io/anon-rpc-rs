@@ -2,30 +2,21 @@ use crate::chunked::CHUNK_SIZE_DIGITS_MAX;
 
 use crate::head::is_token_byte;
 
-/// The most header lines `write_request_head` writes.
 pub const REQUEST_HEADERS_MAX: usize = 100;
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 
 const _: () = assert!(usize::BITS / 4 <= CHUNK_SIZE_DIGITS_MAX as u32);
 
-/// Why a request head can't be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestError {
-    /// The method is empty or holds a byte that is not a token byte.
     Method,
-    /// The target is empty or holds a byte that is not visible ASCII.
     Target,
-    /// A header name is empty or holds a byte that is not a token byte.
     HeaderName,
-    /// A header value holds a control byte other than a tab, or DEL.
     HeaderValue,
-    /// There are more than `REQUEST_HEADERS_MAX` headers.
     TooManyHeaders,
 }
 
-/// Appends an HTTP/1.1 request line and header lines, then the empty line that ends the head,
-/// to `out`. On an error `out` is as it was.
 pub fn write_request_head(
     out: &mut Vec<u8>,
     method: &str,
@@ -63,8 +54,6 @@ pub fn write_request_head(
     Ok(())
 }
 
-/// Appends `data` as one chunk of a chunked request body; nothing when `data` is empty, since
-/// an empty chunk ends the body.
 pub fn write_chunk(out: &mut Vec<u8>, data: &[u8]) {
     if data.is_empty() {
         return;
@@ -88,7 +77,6 @@ pub fn write_chunk(out: &mut Vec<u8>, data: &[u8]) {
     out.extend_from_slice(b"\r\n");
 }
 
-/// Appends the last chunk and the empty trailer section that end a chunked request body.
 pub fn write_last_chunk(out: &mut Vec<u8>) {
     out.extend_from_slice(b"0\r\n\r\n");
 }

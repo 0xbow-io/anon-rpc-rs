@@ -12,7 +12,7 @@ readonly START_FROM=(
   crate::kernel::encode_chunk crate::kernel::encode_whole crate::kernel::encode_last
   crate::kernel::decode_chunk crate::kernel::decode_whole crate::kernel::decode_last
   crate::Alphabet crate::text_len crate::encode_to_slice crate::encode crate::unpadded
-  crate::decode crate::Encoding
+  crate::decode crate::decode_padding_optional crate::Encoding
 )
 # The register barrier is opaque: on aarch64 it passes its word through ct-choice's `hide`, which
 # ct-choice's own development models as the identity, and elsewhere it is the identity.

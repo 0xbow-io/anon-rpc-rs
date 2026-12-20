@@ -1,0 +1,132 @@
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
+
+use super::span::Component;
+use super::{Client, Key, Output, StorageError, Transport};
+use crate::kind::Kind;
+use crate::path::guard::GuardSet;
+use crate::path::state;
+
+pub(crate) struct Store {
+    loading: BTreeSet<Key>,
+    storing: BTreeSet<Key>,
+    dirty: BTreeSet<Key>,
+    loaded: bool,
+}
+
+impl Store {
+    pub(crate) fn new() -> Self {
+        Self {
+            loading: BTreeSet::new(),
+            storing: BTreeSet::new(),
+            dirty: BTreeSet::new(),
+            loaded: false,
+        }
+    }
+}
+
+pub(crate) fn load_error_kind(key: Key, error: StorageError) -> Option<Kind> {
+    match (error, key.in_state_dir()) {
+        (StorageError::Missing, _) => None,
+        (StorageError::Permission, _) => Some(Kind::FsPermissions),
+        (StorageError::AccessFailed | StorageError::Full, true) => {
+            Some(Kind::PersistentStateAccessFailed)
+        }
+        (StorageError::AccessFailed | StorageError::Full, false) => Some(Kind::CacheAccessFailed),
+    }
+}
+
+impl<T: Transport> Client<T> {
+    pub(crate) fn load_all(&mut self) {
+        self.store.loaded = false;
+        for key in Key::ALL {
+            self.store.loading.insert(key);
+            self.emit(Output::Load { key });
+        }
+    }
+
+    pub(crate) fn on_loaded(&mut self, key: Key, result: Result<&[u8], StorageError>) {
+        if !self.store.loading.remove(&key) {
+            return;
+        }
+        self.span(Component::Store, "loaded", key.file_name());
+        match result {
+            Ok(bytes) => self.boot_loaded(key, bytes),
+            Err(error) => {
+                if let Some(kind) = load_error_kind(key, error) {
+                    self.boot_block(kind, "Tor storage is unusable");
+                }
+            }
+        }
+        if self.store.loading.is_empty() {
+            self.store.loaded = true;
+            self.boot_start();
+        }
+    }
+
+    pub(crate) fn decode_guards(&mut self, bytes: &[u8]) -> Result<(), Kind> {
+        let set = match state::decode_guards(bytes) {
+            Ok(set) => set,
+            Err(_) if sim_canary!("client-corrupt-state-ignored") => GuardSet::default(),
+            Err(_) => return Err(Kind::PersistentStateCorrupted),
+        };
+        let now = self.now;
+        self.guards = crate::path::manager::GuardMgr::new(set, now);
+        Ok(())
+    }
+
+    pub(crate) fn decode_cbt(&mut self, bytes: &[u8]) -> Result<(), Kind> {
+        self.cbt = state::decode_cbt(bytes).map_err(|_| Kind::PersistentStateCorrupted)?;
+        Ok(())
+    }
+
+    fn encode(&self, key: Key) -> Vec<u8> {
+        match key {
+            Key::Guards => state::encode_guards(self.guards.guards()).into_bytes(),
+            Key::Cbt => state::encode_cbt(&self.cbt).into_bytes(),
+            Key::Consensus => self.boot.consensus_text().as_bytes().to_vec(),
+            Key::AuthCerts => self.boot.certs_text().as_bytes().to_vec(),
+            Key::Microdescs => self.boot.mds_text().as_bytes().to_vec(),
+        }
+    }
+
+    pub(crate) fn store_key(&mut self, key: Key) {
+        if !self.store.loaded {
+            return;
+        }
+        if self.store.storing.contains(&key) {
+            self.store.dirty.insert(key);
+            return;
+        }
+        let bytes = self.encode(key);
+        #[cfg(feature = "sim")]
+        assert!(match key {
+            Key::Guards => state::decode_guards(&bytes).is_ok(),
+            Key::Cbt => state::decode_cbt(&bytes).is_ok(),
+            Key::Consensus | Key::AuthCerts | Key::Microdescs => true,
+        });
+        self.store.storing.insert(key);
+        self.emit(Output::Store { key, bytes });
+    }
+
+    pub(crate) fn store_guards(&mut self) {
+        self.store_key(Key::Guards);
+    }
+
+    pub(crate) fn store_cbt(&mut self) {
+        self.store_key(Key::Cbt);
+    }
+
+    pub(crate) fn on_stored(&mut self, key: Key, result: Result<(), StorageError>) {
+        if !self.store.storing.remove(&key) {
+            return;
+        }
+        if let Err(error) = result {
+            let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
+            self.span(Component::Store, "store-failed", kind.name());
+        }
+        if self.store.dirty.remove(&key) {
+            self.store_key(key);
+        }
+    }
+}

@@ -1,16 +1,12 @@
-/// The most bytes of one chunk-size line, extensions and line end included.
 pub const CHUNK_LINE_BYTES_MAX: u32 = 4 * 1024;
 
-/// The most bytes of the trailer section after the last chunk, its empty line included.
 pub const TRAILER_BYTES_MAX: u32 = 16 * 1024;
 
-/// The most hex digits of a chunk size: as many as a `u64` holds, so a size never overflows.
 pub(crate) const CHUNK_SIZE_DIGITS_MAX: u8 = 16;
 
 const _: () = assert!(CHUNK_SIZE_DIGITS_MAX as u32 * 4 == u64::BITS);
 const _: () = assert!(CHUNK_SIZE_DIGITS_MAX as u32 + 2 <= CHUNK_LINE_BYTES_MAX);
 
-/// The bytes are no chunked body, or pass `CHUNK_LINE_BYTES_MAX` or `TRAILER_BYTES_MAX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChunkedError;
 
@@ -31,7 +27,6 @@ enum State {
     Done,
 }
 
-/// A chunked body's decoder, fed the body's bytes in pieces of any size.
 #[derive(Debug, Clone)]
 pub struct ChunkedDecoder {
     state: State,
@@ -56,7 +51,6 @@ const fn is_separator(byte: u8) -> bool {
 }
 
 impl ChunkedDecoder {
-    /// A decoder before the first chunk.
     pub const fn new() -> Self {
         Self {
             state: SIZE_START,
@@ -65,13 +59,10 @@ impl ChunkedDecoder {
         }
     }
 
-    /// Whether the decoder has read the body's last byte.
     pub const fn is_done(&self) -> bool {
         matches!(self.state, State::Done)
     }
 
-    /// Reads `input` up to the body's end, appends the chunks' data to `out`, and returns the
-    /// bytes it took: all of `input` until the body ends, and then none past its last byte.
     pub fn decode(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<usize, ChunkedError> {
         let mut index = 0;
         // Bound: each turn takes at least one byte of `input`, so at most `input.len()` turns.

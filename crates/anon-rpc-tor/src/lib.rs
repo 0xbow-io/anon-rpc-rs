@@ -17,6 +17,9 @@ extern crate alloc;
 
 #[cfg(feature = "sim")]
 macro_rules! sim_canary {
+    ($name:literal) => {
+        $crate::sim::armed($name)
+    };
     ($name:literal, $defect:block) => {
         if $crate::sim::armed($name) $defect
     };
@@ -24,18 +27,31 @@ macro_rules! sim_canary {
 
 #[cfg(not(feature = "sim"))]
 macro_rules! sim_canary {
+    ($name:literal) => {
+        false
+    };
     ($name:literal, $defect:block) => {};
 }
 
 pub mod cell;
 pub mod cert;
 pub mod channel;
+pub mod client;
 pub mod circuit;
+pub mod congestion;
+pub mod conn;
 pub mod crypt;
+pub mod dir;
+pub mod dirclient;
 pub mod handshake;
+pub mod kind;
 pub mod link;
+pub mod mux;
+pub mod onion;
+pub mod path;
 pub mod relay;
 pub mod rng;
 #[cfg(feature = "sim")]
 pub mod sim;
+pub mod stream;
 pub mod wire;

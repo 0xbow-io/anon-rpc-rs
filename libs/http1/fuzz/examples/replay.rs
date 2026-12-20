@@ -1,5 +1,3 @@
-//! Runs the committed inputs of both targets, then generated inputs from a seed, and prints how
-//! often each outcome came up: `cargo run --release --example replay -- [seed] [inputs]`.
 
 use http1_fuzz::{CLASSES, Counts, check_chunked, check_head};
 
@@ -19,8 +17,6 @@ impl Rng {
     }
 }
 
-/// Generated inputs draw their bytes from text that heads and chunked bodies hold, so that they
-/// reach past the first line.
 const ALPHABET: &[u8] = b"HTTP/1.01 200 OK\r\n\r\n:;\t abcfABCF0123456789x\x00\x7f\xff,chunked";
 
 fn committed(target: &str, check: fn(&[u8], &mut Counts), counts: &mut Counts) {
@@ -87,7 +83,6 @@ fn run(seed: u64, inputs: u64) -> Counts {
     counts
 }
 
-/// FNV-1a over the counts, so two runs of a seed can be compared at a glance.
 fn digest(counts: &Counts) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for count in std::iter::once(counts.inputs).chain(counts.reached) {

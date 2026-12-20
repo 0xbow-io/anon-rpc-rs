@@ -1,5 +1,3 @@
-//! Replacing workers and pools.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 

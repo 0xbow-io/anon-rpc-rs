@@ -93,7 +93,7 @@ structure checks.Offer where
   extensions : Slice Std.U16
 
 /-- [tls_client::error::Bound]
-    Source: 'src/error.rs', lines 183:0-192:1
+    Source: 'src/error.rs', lines 186:0-195:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Bound where
@@ -107,7 +107,7 @@ inductive error.Bound where
 | KeyUpdates : error.Bound
 
 /-- [tls_client::error::Reason]
-    Source: 'src/error.rs', lines 141:0-180:1
+    Source: 'src/error.rs', lines 141:0-183:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Reason where
@@ -149,6 +149,9 @@ inductive error.Reason where
 | Provider : error.Reason
 | Certificate : error.Reason
 | Closed : error.Reason
+| ExtendedMasterSecret : error.Reason
+| Renegotiation : error.Reason
+| PointFormat : error.Reason
 
 /-- [tls_client::error::AlertDescription]
     Source: 'src/error.rs', lines 4:0-34:1
@@ -186,7 +189,7 @@ inductive error.AlertDescription where
 | Unknown : Std.U8 → error.AlertDescription
 
 /-- [tls_client::error::Error]
-    Source: 'src/error.rs', lines 195:0-204:1
+    Source: 'src/error.rs', lines 198:0-207:1
     Visibility: public -/
 @[discriminant isize]
 inductive error.Error where
@@ -203,14 +206,14 @@ inductive error.Error where
 | Config : error.Error
 
 /-- [tls_client::messages::Extension]
-    Source: 'src/messages.rs', lines 91:0-95:1 -/
+    Source: 'src/messages.rs', lines 92:0-96:1 -/
 structure messages.Extension where
   kind : Std.U16
   start : Std.Usize
   len : Std.Usize
 
 /-- [tls_client::messages::Extensions]
-    Source: 'src/messages.rs', lines 98:0-102:1
+    Source: 'src/messages.rs', lines 99:0-103:1
     Visibility: public -/
 structure messages.Extensions where
   block : Slice Std.U8
@@ -218,7 +221,7 @@ structure messages.Extensions where
   len : Std.Usize
 
 /-- [tls_client::messages::ServerHello]
-    Source: 'src/messages.rs', lines 273:0-281:1
+    Source: 'src/messages.rs', lines 274:0-282:1
     Visibility: public -/
 structure messages.ServerHello where
   legacy_version : Std.U16
@@ -317,7 +320,7 @@ structure handshake.Connected where
   key_updates_sent : Std.U64
 
 /-- [tls_client::messages::Spans]
-    Source: 'src/messages.rs', lines 334:0-337:1
+    Source: 'src/messages.rs', lines 335:0-338:1
     Visibility: public -/
 structure messages.Spans where
   «at» : Array (Std.Usize × Std.Usize) 17#usize
@@ -601,7 +604,7 @@ structure provider.Provider (Self : Type _) (Self_Hash : Type _)
     provider.ProviderError) × (Slice Std.U8))
 
 /-- [tls_client::messages::Chain]
-    Source: 'src/messages.rs', lines 340:0-343:1
+    Source: 'src/messages.rs', lines 341:0-344:1
     Visibility: public -/
 structure messages.Chain where
   body : Slice Std.U8
@@ -620,11 +623,12 @@ structure verify.Authenticator (Self : Type _) (P : Type _) (Self_Clause0_Hash
     x509_verify.signature.PublicKey error.Error)
 
 /-- [tls_client::handshake::Env]
-    Source: 'src/handshake.rs', lines 152:0-156:1 -/
+    Source: 'src/handshake.rs', lines 152:0-157:1 -/
 structure handshake.Env (P : Type _) (V : Type _) where
   p : P
   config : client.Config V
   server : client.ServerName
+  schemes : Slice Std.U16
 
 /-- [tls_client::codec::Overflow]
     Source: 'src/codec.rs', lines 97:0-97:20
@@ -640,7 +644,7 @@ structure codec.Writer where
   len : Std.Usize
 
 /-- Trait declaration: [tls_client::messages::Entry]
-    Source: 'src/messages.rs', lines 472:0-475:1 -/
+    Source: 'src/messages.rs', lines 474:0-477:1 -/
 structure messages.Entry (Self : Type _) where
   write : Self → codec.Writer → Result ((core.result.Result Unit
     codec.Overflow) × codec.Writer × (codec.Writer → codec.Writer))
@@ -657,14 +661,14 @@ def codec.Writer.end_vector.closure := Unit
 def codec.Writer.uint.closure := Unit
 
 /-- [tls_client::messages::KeyShareEntry]
-    Source: 'src/messages.rs', lines 467:0-470:1
+    Source: 'src/messages.rs', lines 469:0-472:1
     Visibility: public -/
 structure messages.KeyShareEntry where
   group : Std.U16
   key_exchange : Slice Std.U8
 
 /-- [tls_client::messages::ClientHelloFields]
-    Source: 'src/messages.rs', lines 509:0-519:1
+    Source: 'src/messages.rs', lines 511:0-521:1
     Visibility: public -/
 structure messages.ClientHelloFields where
   random : Array Std.U8 32#usize
@@ -801,14 +805,14 @@ def record.Protection.new.closure (K : Type _) (P : Type _) (Clause1_Hash :
 Unit
 
 /-- [tls_client::messages::CertificateVerify]
-    Source: 'src/messages.rs', lines 436:0-439:1
+    Source: 'src/messages.rs', lines 438:0-441:1
     Visibility: public -/
 structure messages.CertificateVerify where
   scheme : Std.U16
   signature : Slice Std.U8
 
 /-- [tls_client::messages::MessageKind]
-    Source: 'src/messages.rs', lines 49:0-57:1
+    Source: 'src/messages.rs', lines 50:0-58:1
     Visibility: public -/
 @[discriminant isize]
 inductive messages.MessageKind where
@@ -821,15 +825,15 @@ inductive messages.MessageKind where
 | NewSessionTicket : messages.MessageKind
 
 /-- [tls_client::messages::Certificate]
-    Source: 'src/messages.rs', lines 376:0-380:1
+    Source: 'src/messages.rs', lines 377:0-381:1
     Visibility: public -/
 structure messages.Certificate where
   context : Slice Std.U8
   chain : messages.Chain
-  entry_extensions : Bool
+  unoffered_extension : Bool
 
 /-- [tls_client::messages::CertificateRequest]
-    Source: 'src/messages.rs', lines 317:0-320:1
+    Source: 'src/messages.rs', lines 318:0-321:1
     Visibility: public -/
 structure messages.CertificateRequest where
   context : Slice Std.U8

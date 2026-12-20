@@ -1,5 +1,3 @@
-//! Whether resolvers serve a bundle's bytes.
-
 use std::time::Duration;
 
 use anon_rpc::specifier;
@@ -9,19 +7,11 @@ use crate::{
     error::{Error, Kind, Result},
     hex, http,
 };
-
-/// The most bundle bytes a resolver can supply.
-const MAX_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
-
-/// Why fetching a resolver's bytes failed, and whether to try again.
+const BUNDLE_BYTES_MAX: usize = 64 * 1024 * 1024;
 struct Failure {
     message: String,
     retry: bool,
 }
-
-/// The bytes `resolver` serves: an `http:` or `https:` URL with a GET that
-/// follows redirects. `anon-rpc` no longer has a KPS client, so a `kps:`
-/// resolver, like any other kind, fails without a retry.
 async fn fetch(resolver: &str) -> std::result::Result<Vec<u8>, Failure> {
     if !(resolver.starts_with("https:") || resolver.starts_with("http:")) {
         return Err(Failure {
@@ -34,7 +24,7 @@ async fn fetch(resolver: &str) -> std::result::Result<Vec<u8>, Failure> {
         message,
         retry: true,
     };
-    let (status, bytes) = http::get(resolver, MAX_BUNDLE_BYTES)
+    let (status, bytes) = http::get(resolver, BUNDLE_BYTES_MAX)
         .await
         .map_err(failed)?;
     if !(200..300).contains(&status) {
@@ -42,14 +32,9 @@ async fn fetch(resolver: &str) -> std::result::Result<Vec<u8>, Failure> {
     }
     Ok(bytes)
 }
-
-/// Attempts per resolver; the retries give a CDN time to see a bundle
-/// after its push.
-const ATTEMPTS: u32 = 4;
+const ATTEMPTS_MAX: u32 = 4;
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 
-/// Check each resolver's bytes against `hash`: one verdict per resolver,
-/// and a resolver error that lists the failures and carries the verdicts.
 pub async fn check(hash: [u8; 32], resolvers: &[String]) -> Result<Vec<Value>> {
     let mut verdicts = Vec::new();
     let mut failed = Vec::new();
@@ -67,7 +52,7 @@ pub async fn check(hash: [u8; 32], resolvers: &[String]) -> Result<Vec<Value>> {
             };
             match problem {
                 None => break json!({ "resolver": resolver, "ok": true, "attempts": attempts }),
-                Some((problem, retry)) if !retry || attempts == ATTEMPTS => {
+                Some((problem, retry)) if !retry || attempts == ATTEMPTS_MAX => {
                     failed.push(format!("{resolver}: {problem}"));
                     break json!({
                         "resolver": resolver,

@@ -367,3 +367,7 @@ pub fn rejection(group: &str, seed: &[u8], server_share: &[u8]) -> Option<(Vec<u
     let ss = kem.decaps(seed, &ct).ok()?;
     Some((ct, ss))
 }
+
+pub fn ecdh(group: &Group, private: &[u8], peer: &[u8]) -> Vec<u8> {
+    group.ec.shared(private, peer).expect("an ECDH share")
+}

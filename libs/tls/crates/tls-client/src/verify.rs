@@ -254,12 +254,13 @@ pub fn certificate_verify_content(transcript_hash: &[u8], out: &mut [u8; MAX_CON
 )]
 pub fn check_certificate_verify<V: Verifier + ?Sized>(
     verifier: &V,
+    offered: &[u16],
     key: &PublicKey<'_>,
     code: u16,
     signature: &[u8],
     transcript_hash: &[u8],
 ) -> Result<(), Error> {
-    if !OFFERED_SCHEMES.contains(&code) {
+    if !offered.contains(&code) {
         return Err(Error::illegal(Reason::SignatureScheme));
     }
     let Some(scheme) = certificate_verify_scheme(code, key) else {

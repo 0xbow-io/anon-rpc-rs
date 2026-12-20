@@ -386,6 +386,24 @@ fn chacha_parts(imp: &str, op: &str, inputs: &Inputs, iterations: u64) -> Option
     Some(())
 }
 
+fn aes128_ctr(imp: &str, inputs: &Inputs, iterations: u64) -> Option<()> {
+    use ctr::cipher::{KeyIvInit as _, StreamCipher as _};
+    let mut buffer = inputs.message.clone();
+    for n in 0..iterations {
+        let i = usize::try_from(n).expect("iterations fit usize") % POOL;
+        let key = black_box(inputs.key16(i));
+        let iv: [u8; 16] = black_box(inputs.nonces[i][..16].try_into().expect("16 octets"));
+        match imp {
+            "ours" => aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut buffer),
+            "rustcrypto" => ctr::Ctr128BE::<aes::Aes128>::new(&key.into(), &iv.into())
+                .apply_keystream(&mut buffer),
+            _ => return None,
+        }
+    }
+    black_box(&buffer);
+    Some(())
+}
+
 fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
     let parts: Vec<&str> = op.split('-').collect();
     match parts.as_slice() {
@@ -394,6 +412,10 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
         ["chacha20", len] => {
             let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
             chacha_parts(imp, "chacha20", &Inputs::new(len), iterations)
+        }
+        ["aes128ctr", len] => {
+            let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
+            aes128_ctr(imp, &Inputs::new(len), iterations)
         }
         ["poly1305", len] => {
             let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;

@@ -1,5 +1,3 @@
-//! The refused specifier and bundle constructors, and buffered fetches.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 

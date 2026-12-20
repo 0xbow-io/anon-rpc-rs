@@ -1,0 +1,14 @@
+# RTT estimator known answers from C tor's src/test/test_congestion_control.c, as Arti 0.49
+# tor-proto congestion/rtt.rs `test_vectors` carries them, with the parameters of Arti's
+# test (cc_ewma_cwnd_pct=50 cc_ewma_max=10 cc_ewma_ss=2 cc_rtt_reset_pct=100, a window
+# of minimum 124 cells and sendme increment 31). One estimator runs through every sample.
+params cc_cwnd_init=124 cc_cwnd_inc_pct_ss=100 cc_cwnd_inc=1 cc_cwnd_inc_rate=31 cc_cwnd_min=124 cc_sendme_inc=31 cc_ewma_cwnd_pct=50 cc_ewma_max=10 cc_ewma_ss=2 cc_rtt_reset_pct=100 cc_vegas_alpha_exit=186 cc_vegas_beta_exit=248 cc_vegas_delta_exit=310 cc_vegas_gamma_exit=186 cc_sscap_exit=600 cc_ss_max=5000 cc_cwnd_full_gap=4 cc_cwnd_full_minpct=25 cc_cwnd_full_per_cwnd=1
+sample sent_us=100000 sendme_us=200000 cwnd=124 slow_start=1 last_us=100000 ewma_us=100000 min_us=100000
+sample sent_us=200000 sendme_us=300000 cwnd=124 slow_start=1 last_us=100000 ewma_us=100000 min_us=100000
+sample sent_us=350000 sendme_us=500000 cwnd=124 slow_start=1 last_us=150000 ewma_us=133333 min_us=100000
+sample sent_us=500000 sendme_us=550000 cwnd=124 slow_start=1 last_us=50000 ewma_us=77777 min_us=77777
+sample sent_us=600000 sendme_us=700000 cwnd=124 slow_start=1 last_us=100000 ewma_us=92592 min_us=77777
+sample sent_us=700000 sendme_us=750000 cwnd=124 slow_start=1 last_us=50000 ewma_us=64197 min_us=64197
+sample sent_us=750000 sendme_us=875000 cwnd=124 slow_start=0 last_us=125000 ewma_us=104732 min_us=104732
+sample sent_us=875000 sendme_us=900000 cwnd=124 slow_start=0 last_us=25000 ewma_us=51577 min_us=104732
+sample sent_us=900000 sendme_us=950000 cwnd=200 slow_start=0 last_us=50000 ewma_us=50525 min_us=50525

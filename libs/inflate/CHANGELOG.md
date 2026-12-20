@@ -1,0 +1,14 @@
+# Changelog
+
+## [Unreleased]
+
+### Added
+
+- `decompress`, which decodes one zlib or gzip member of a whole input under an output cap, and returns the output and the bytes after the member. A stream past the cap is `Error::OutputCap` and a cut one `Error::Truncated`; the output grows by doubling, never past one byte more than the cap.
+- `Inflate`, which decodes a member as it arrives: each call takes input, writes at most the room the caller grants into the caller's vector, and returns `Status::StreamEnd` or `Status::Pending`. `produced_bytes` counts its output.
+- `Error`, with a variant for each fault zlib reports, raised where zlib raises it, and `Error::message`, zlib's message for it. `Error::ALL` lists the variants.
+- The decoder comes from the privacy-pools relayer's `http/inflate.rs`, with the Adler-32 and CRC-32 of its `crypto` crate. On little-endian aarch64 with NEON, the checksums run the relayer's NEON Adler-32 kernel and its kernel on the Armv8 CRC32 instructions. Every other target runs the portable code.
+- The `std` feature, on by default, which detects the CRC32 instructions at run time on an aarch64 build that doesn't enable them.
+- The `checksums` feature, which makes public the `checksums` module: Adler-32 and CRC-32 with and without the CPU kernels.
+- One module, `arch::aarch64`, allows `unsafe`, in three blocks with Kani harnesses. The rest of the crate denies it.
+- Known-answer vectors answered by zlib-rs, a Lean specification that gives every answer, a differential against zlib-rs as a libFuzzer target and a seeded replay, a libFuzzer target that compares the CPU checksum kernels with the portable code, and a benchmark on a Tor consensus natively and under WebAssembly.

@@ -1,5 +1,3 @@
-//! The JSON that crosses the ABI, parsed and rendered by `anon-rpc-wire`.
-
 use std::sync::Arc;
 
 use anon_rpc::{Body, Error, TorConfig};
@@ -23,16 +21,10 @@ pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     crate::exclude_from_backup(&config.state_dir)?;
     Ok(config)
 }
-
-/// Check a specifier start's JSON, then refuse it: this build runs no
-/// worker bundles.
 pub(crate) fn worker_init(bytes: &[u8]) -> Result<(), AbiError> {
     parse::<SpecifierInit>(bytes, "worker init")?;
     Err(AbiError::unsupported(NO_BUNDLE_HOST))
 }
-
-/// Check a bundle start's JSON, then refuse it: this build runs no worker
-/// bundles.
 pub(crate) fn bundle_init(bytes: &[u8]) -> Result<(), AbiError> {
     parse::<WorkerSettings>(bytes, "bundle init")?;
     Err(AbiError::unsupported(NO_BUNDLE_HOST))
@@ -70,7 +62,6 @@ pub(crate) fn rpc_call(bytes: &[u8]) -> Result<RpcCall, AbiError> {
     Ok(parse(bytes, "RPC call")?)
 }
 
-/// The JSON result of a finished operation.
 pub(crate) fn render(done: Done) -> Vec<u8> {
     match done {
         Done::Ready => b"null".to_vec(),

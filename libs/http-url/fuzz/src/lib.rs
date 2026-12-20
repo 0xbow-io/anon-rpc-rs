@@ -1,7 +1,6 @@
 use http_url::{Host, ParseError};
 use url::Position;
 
-/// Bases for `join` inputs that carry no base of their own.
 pub const BASES: &[&str] = &[
     "http://example.org/foo/bar",
     "https://user:pass@sub.example.com:8443/a/b/c?x=1#frag",
@@ -11,7 +10,6 @@ pub const BASES: &[&str] = &[
     "http://h/a?b#c",
 ];
 
-/// Separates the base from the input in a `join` input.
 pub const BASE_SEPARATOR: u8 = 0xFF;
 
 #[derive(Debug, Default)]
@@ -77,8 +75,6 @@ fn needs_idna(input: &str) -> bool {
     !clean.is_ascii() || clean.contains('%') || clean.to_ascii_lowercase().contains("xn--")
 }
 
-/// Checks one outcome of http-url against url's for the same input, and panics where they
-/// differ in a way other than a refusal by design.
 pub fn agree(
     input: &str,
     mine: &Result<http_url::Url, ParseError>,
@@ -115,7 +111,6 @@ pub fn agree(
     }
 }
 
-/// Parses `data` as an absolute URL with both crates and compares the outcomes.
 pub fn check_parse(data: &[u8], counts: &mut Counts) {
     let input = String::from_utf8_lossy(data);
     let mine = http_url::Url::parse(&input);
@@ -137,9 +132,6 @@ pub fn check_parse(data: &[u8], counts: &mut Counts) {
     }
 }
 
-/// Splits `data` into a base and an input at [`BASE_SEPARATOR`], or takes the base from
-/// [`BASES`] by the first byte, then joins the input with both crates and compares the
-/// outcomes and the origins.
 pub fn check_join(data: &[u8], counts: &mut Counts) {
     let (base, input) = match data.iter().position(|&byte| byte == BASE_SEPARATOR) {
         Some(at) => (

@@ -1,4 +1,10 @@
 #![no_std]
+#![deny(
+    unsafe_op_in_unsafe_fn,
+    clippy::missing_safety_doc,
+    clippy::multiple_unsafe_ops_per_block,
+    clippy::undocumented_unsafe_blocks
+)]
 #![cfg_attr(
     not(test),
     deny(
@@ -12,6 +18,23 @@
         clippy::unwrap_used,
     )
 )]
+
+#[cfg(all(
+    target_arch = "aarch64",
+    target_feature = "neon",
+    not(target_feature = "sha2"),
+    feature = "std"
+))]
+extern crate std;
+
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[expect(
+    unsafe_code,
+    reason = "a #[target_feature] kernel needs an unsafe call from code without the attribute"
+)]
+mod aarch64;
+#[cfg(all(kani, target_arch = "aarch64", target_feature = "neon"))]
+mod proofs;
 
 pub const BLOCK_LEN: usize = 64;
 pub const DIGEST_LEN: usize = 20;
@@ -34,6 +57,8 @@ pub struct Sha1 {
     block: [u8; BLOCK_LEN],
     used: usize,
     bytes: u64,
+    #[cfg(feature = "fuzz")]
+    portable_only: bool,
 }
 
 impl Default for Sha1 {
@@ -49,7 +74,25 @@ impl Sha1 {
             block: [0; BLOCK_LEN],
             used: 0,
             bytes: 0,
+            #[cfg(feature = "fuzz")]
+            portable_only: false,
         }
+    }
+
+    #[cfg(feature = "fuzz")]
+    pub const fn new_portable() -> Self {
+        let mut hash = Self::new();
+        hash.portable_only = true;
+        hash
+    }
+
+    fn compress(&mut self, blocks: Option<&[[u8; BLOCK_LEN]]>) {
+        #[cfg(feature = "fuzz")]
+        let kernel = !self.portable_only;
+        #[cfg(not(feature = "fuzz"))]
+        let kernel = true;
+        let blocks = blocks.unwrap_or(core::slice::from_ref(&self.block));
+        compress(&mut self.state, blocks, kernel);
     }
 
     pub fn update(&mut self, mut data: &[u8]) {
@@ -66,13 +109,11 @@ impl Sha1 {
             if self.used < BLOCK_LEN {
                 return;
             }
-            compress(&mut self.state, &self.block);
+            self.compress(None);
             self.used = 0;
         }
         let (whole, rest) = data.as_chunks::<BLOCK_LEN>();
-        for block in whole {
-            compress(&mut self.state, block);
-        }
+        self.compress(Some(whole));
         if let Some(slot) = self.block.get_mut(..rest.len()) {
             slot.copy_from_slice(rest);
         }
@@ -111,7 +152,20 @@ pub fn sha1(data: &[u8]) -> [u8; DIGEST_LEN] {
     hash.finalize()
 }
 
-fn compress(state: &mut [u32; 5], block: &[u8; BLOCK_LEN]) {
+fn compress(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]], kernel: bool) {
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    if kernel && aarch64::available() {
+        aarch64::compress(state, blocks);
+        return;
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
+    let _ = kernel;
+    for block in blocks {
+        portable(state, block);
+    }
+}
+
+fn portable(state: &mut [u32; 5], block: &[u8; BLOCK_LEN]) {
     let mut w = [0u32; 80];
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_be_bytes(*bytes);

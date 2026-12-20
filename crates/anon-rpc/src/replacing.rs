@@ -1,11 +1,3 @@
-//! A worker replaced when it fails or its route stops carrying calls (SPEC
-//! §5.1).
-//!
-//! A worker keeps the route it picks when it starts. That route can stop
-//! carrying calls without the worker failing, and a worker that has failed
-//! stays failed. Either way, the only recovery is a new worker, which picks
-//! its route again.
-
 use std::{
     collections::{HashMap, HashSet},
     future::Future,
@@ -22,62 +14,18 @@ use crate::{AnonRpcWorker, Body, Error, ErrorCode, RequestFields, Value};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Starts a worker. The token is that worker's lifetime: it is cancelled
-/// when the worker is retired or closed.
 pub(crate) type Start = Arc<
     dyn Fn(CancellationToken) -> BoxFuture<'static, Result<AnonRpcWorker, Error>> + Send + Sync,
 >;
 
-/// The deadlines of a replacing worker, [`AnonRpcWorker::replacing`].
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ReplacingOptions {
-    /// How long a call can take once the worker is ready, to the end of its
-    /// response body. A call with no response head by then fails with
-    /// [`ErrorCode::Timeout`] and, without an isolation key, counts against
-    /// the route, as a failed call does; a body still being read then fails with
-    /// [`ErrorCode::Timeout`], and the route counts nothing more. Allow for a
-    /// cold route: the first call to a new host can take tens of seconds.
-    /// Without it, only calls that fail count, and a route that stops
-    /// answering after the worker's first answer is never replaced. A worker
-    /// that is not replacing has no call deadline.
     pub call_timeout: Option<Duration>,
-    /// How long starting a worker and its `ready` together can take before
-    /// the worker is closed and the calls waiting on it fail with
-    /// [`ErrorCode::Timeout`]; the next call starts another.
     pub ready_timeout: Option<Duration>,
 }
 
 impl AnonRpcWorker {
-    /// A worker that runs its calls on a worker from `start`, started at the
-    /// first call, and replaces it with a new one from `start` when it has
-    /// failed or its route stops carrying calls, as the anon-rpc
-    /// specification's `ReplacingWorker` does (§5.1).
-    ///
-    /// Route health counts calls without an `anonOptions.isolationKey`
-    /// (§9.3). A worker is replaced when such a call has failed or timed out
-    /// with none answering since (the second such call, once one has
-    /// answered), and either no call to another host is still waiting or the
-    /// call timed out with no call answering meanwhile. A call that answers
-    /// with any status shows the route works; one whose future is dropped, or
-    /// whose forwarded entries the worker refuses before sending it, counts
-    /// for nothing. A call under a key counts for nothing unless the worker
-    /// has failed: a worker that takes keys is a whole client, and it builds
-    /// its own routes again. Replacing closes the old worker, which fails
-    /// the calls still on it with [`ErrorCode::Closed`]. A worker that
-    /// fails to start, or is not ready within
-    /// [`ready_timeout`](ReplacingOptions::ready_timeout), is closed, and the
-    /// next call starts another.
-    ///
-    /// No call is sent twice. A host can send a call that failed with a Tor
-    /// exit failure again under a new random key (§9.3).
-    /// [`accept_log`](Self::accept_log) fails with
-    /// [`ErrorCode::Unsupported`]. Clones share one replacing worker;
-    /// dropping the last clone closes it.
-    ///
-    /// # Panics
-    ///
-    /// Panics when called outside a Tokio runtime.
     pub fn replacing<F>(start: F, options: ReplacingOptions) -> AnonRpcWorker
     where
         F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
@@ -93,7 +41,6 @@ impl AnonRpcWorker {
     }
 }
 
-/// The state of a replacing worker, shared by its clones.
 #[derive(Clone)]
 pub(crate) struct Replacing {
     inner: Arc<Inner>,
@@ -112,12 +59,9 @@ struct State {
     closed: bool,
 }
 
-/// One worker of a replacing worker, from its start until it is retired.
 struct Slot {
     lifetime: CancellationToken,
-    /// The worker once `start` has returned it, to close on retirement.
     worker: Mutex<Option<AnonRpcWorker>>,
-    /// The worker once it is ready, or why it did not start.
     started: watch::Sender<Option<Result<AnonRpcWorker, Error>>>,
     health: Mutex<RouteHealth>,
 }
@@ -152,10 +96,7 @@ impl Replacing {
         Box::pin(async move {
             let slot = self.slot()?;
             let worker = slot.worker().await?;
-            // Forwarded entries the worker refuses say nothing about its route.
             worker.check(&request)?;
-            // The deadline runs from here: waiting for a worker to start is
-            // not the route's fault.
             let sent = Instant::now();
             let options = &self.inner.options;
             let deadline = options.call_timeout.map(|timeout| sent + timeout);
@@ -186,7 +127,6 @@ impl Replacing {
         })
     }
 
-    /// Close the worker in use; pending and later calls fail with `closed`.
     pub(crate) fn close(&self) {
         let current = {
             let mut state = self.inner.state.lock().expect("replacing lock");
@@ -198,7 +138,6 @@ impl Replacing {
         }
     }
 
-    /// The worker in use, or a new one when there is none or it was retired.
     fn slot(&self) -> Result<Arc<Slot>, Error> {
         let mut state = self.inner.state.lock().expect("replacing lock");
         if state.closed {
@@ -239,7 +178,6 @@ impl Replacing {
                 worker.ready().await?;
                 Ok(worker)
             };
-            // The deadline covers `start` as well as `ready`: either may wait.
             let starting = async {
                 match ready_timeout {
                     Some(deadline) => tokio::time::timeout(deadline, starting)
@@ -268,7 +206,6 @@ impl Replacing {
 }
 
 impl Slot {
-    /// The worker once it is ready.
     async fn worker(&self) -> Result<AnonRpcWorker, Error> {
         let mut started = self.started.subscribe();
         let outcome = started
@@ -278,7 +215,6 @@ impl Slot {
         outcome.clone().expect("start settled")
     }
 
-    /// Close the worker; a replacing worker's next call starts another.
     fn retire(&self) {
         self.lifetime.cancel();
         if let Some(worker) = self.worker.lock().expect("slot lock").take() {
@@ -287,7 +223,6 @@ impl Slot {
     }
 }
 
-/// The response to `response`, unless `deadline` passes first.
 async fn head(
     response: impl Future<Output = Result<Response<Body>, Error>>,
     deadline: Option<Instant>,
@@ -298,11 +233,9 @@ async fn head(
     }
 }
 
-/// A call in flight on a slot. Dropped unsettled, it was abandoned.
 struct Call {
     slot: Arc<Slot>,
     host: String,
-    /// Under an isolation key, so route health does not count it.
     keyed: bool,
     answers_at_send: u64,
     settled: bool,
@@ -348,29 +281,14 @@ impl Drop for Call {
     }
 }
 
-/// How a call ended, for [`RouteHealth`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    /// A response arrived, whatever its status.
     Answered,
-    /// The worker's fetch failed.
     Failed,
-    /// No response head arrived within the call deadline.
     Timeout,
-    /// The caller gave the call up.
     Abandoned,
 }
 
-/// Whether a worker's route has stopped carrying its calls without an
-/// isolation key.
-///
-/// It has stopped when a call has failed or timed out with none answering
-/// since (the second such call, once the route has answered), and either no
-/// call to another host is still waiting or the call timed out with no call
-/// answering meanwhile. When one host fails while another might still answer,
-/// that endpoint has the problem, and replacing the worker cuts off the calls
-/// that work. A route that answered nothing for a whole call deadline has
-/// shown that no host still answers.
 #[derive(Default)]
 pub(crate) struct RouteHealth {
     waiting: HashMap<String, usize>,
@@ -380,13 +298,11 @@ pub(crate) struct RouteHealth {
 }
 
 impl RouteHealth {
-    /// One call to `host` has been sent; pass the result to `settled`.
     pub(crate) fn sent(&mut self, host: &str) -> u64 {
         *self.waiting.entry(host.to_owned()).or_default() += 1;
         self.answers
     }
 
-    /// One call has ended; true when the worker must be replaced.
     pub(crate) fn settled(&mut self, host: &str, outcome: Outcome, answers_at_send: u64) -> bool {
         if let Some(left) = self.waiting.get_mut(host) {
             *left -= 1;
@@ -418,8 +334,6 @@ impl RouteHealth {
     }
 }
 
-/// Whether `request` has an `anonOptions.isolationKey` that is a string. The
-/// worker judges the key.
 fn is_keyed(request: &Request<Body>) -> bool {
     request
         .extensions()
@@ -433,8 +347,6 @@ fn is_keyed(request: &Request<Body>) -> bool {
         })
 }
 
-/// The authority of `uri` without its userinfo, in lowercase: what calls to
-/// one endpoint share.
 pub(crate) fn host_of(uri: &Uri) -> String {
     match uri.authority() {
         Some(authority) => {

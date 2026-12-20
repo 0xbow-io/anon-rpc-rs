@@ -1,5 +1,3 @@
-//! Worker identity (§4 to §4.1) through a local provider.
-
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -12,7 +10,6 @@ use crate::{
 
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 
-/// A chain whose specifier pins `hash` and lists `resolvers`.
 struct Chain {
     hash: [u8; 32],
     resolvers: Vec<String>,
@@ -40,7 +37,6 @@ fn word(n: usize) -> [u8; 32] {
     word
 }
 
-/// ABI-encode a `string[]` return as a conforming contract does.
 fn encode_strings(strings: &[String]) -> Vec<u8> {
     let mut out = word(32).to_vec();
     out.extend(word(strings.len()));
@@ -142,8 +138,6 @@ fn refuses_a_specifier_that_pins_another_hash() {
     );
 }
 
-/// A provider that answers `eth_chainId` with `chain_id`, records each method
-/// it is asked for, and fails any `eth_call`.
 struct OnChain {
     chain_id: Json,
     methods: std::sync::Mutex<Vec<String>>,
@@ -223,10 +217,8 @@ fn parses_a_worker_hash_in_either_case_and_refuses_anything_else() {
     }
 }
 
-/// The shared cases of §4 checks and reads, which harness-core runs too.
 const SPECIFIER_CHECKS: &str = include_str!("fixtures/specifier-checks.json");
 
-/// The shared cases of §4 checks and reads, which harness-core runs too.
 #[tokio::test]
 async fn specifier_checks_match_the_shared_cases() {
     let fixture: Json = serde_json::from_str(SPECIFIER_CHECKS).unwrap();

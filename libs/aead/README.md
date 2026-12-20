@@ -81,6 +81,8 @@ On WebAssembly, the test checks the files one after another, because WASI has no
 
 The differential fuzz target in `fuzz/` compares `chacha20-poly1305` and `aes-gcm` with the RustCrypto releases they replace: `chacha20poly1305` 0.11.0, RustCrypto's `aes-gcm` 0.11.1, `chacha20` 0.10.2 for the ChaCha20 and XChaCha20 keystreams and HChaCha20, and `poly1305` 0.9.1. Each input seals one message with every AEAD, then opens the seal after flipping a bit of the ciphertext, tag, associated data, nonce or key, or dropping the last ciphertext octet. Every implementation must give the same ciphertext, tag, verdict and plaintext. An input holds up to 64 octets of associated data, four GHASH blocks, so every padding length runs. Its message holds up to 16,385 octets, so GCM's one-pass ARMv8 kernel, which runs from 512 octets, runs on messages of every length up to a 16 KiB record and one octet past it. Half the replay's inputs, and the short seeds, keep the message to 340 octets: five ChaCha20 blocks and part of a sixth, so a counter up to seven blocks from the end of its range runs into it, and 21 AES blocks, so the four-block CTR batches and their tail both run. A keystream canary arms only from 16 octets, because two shorter keystreams can agree by chance. GCM runs on the bitsliced AES and portable GHASH and on the detected instructions, and Poly1305 runs in both accumulator widths. ChaCha20's keystream runs on its vector backend and on 32-bit words.
 
+The target also compares AES-128 counter mode in `aes_gcm::ctr::Ctr` with `ctr` 0.10.1 over `aes` 0.9.4. `Ctr` runs in two calls, split at the length of the associated data. The initial counter block is 12 octets of the nonce and the shaped 32-bit counter, so the low word wraps within the message and carries into the nonce octets.
+
 The outputs agree everywhere except the last keystream block. `chacha20-poly1305` produces a keystream that ends exactly at block `2^32 - 1`, which `chacha20` refuses. On a bad tag, both crates zero the buffer, which the target checks after every refused open.
 
 The replay runs the target on 2,000 inputs generated from each of two seeds and on three messages of 16 KiB less one octet, 16 KiB and 16 KiB and one, twice per seed. The corpus holds seeds of those three lengths too, so libFuzzer's length bound reaches them. It requires the two runs to agree on every count, every planted bug to be caught, the last-block class and refused opens to be reached, and each seed's digest of the outputs to equal the committed one. The digest covers the first-party outputs only. The `libs-fuzz-check` gate replays without the fuzz crate's `oracle` feature, so it builds none of the four crates. Each output is then checked against the other first-party outputs and the committed digest, and each canary against the first-party answer:
@@ -169,6 +171,15 @@ From 512 octets, on the Armv8 AES and PMULL backends, `aes-gcm` runs counter mod
 | AES-256-GCM open, 16 KiB | 10,811 | 7,546 | 11,805 | 9,088 | 7,705 |
 
 Sealing 64 octets still trails RustCrypto's `aes-gcm` by about 18 cycles, as it did before the one-pass kernel. The SDK's `aes256_gcm_seal` takes 1.39 µs for 1 KiB and 12.4 µs for 64 KiB natively. On wasm32 under Node.js, where AES runs bitsliced, it takes 9.5 µs and 471 µs.
+
+`aes128ctr-N` runs `N` octets of counter mode in `aes_gcm::ctr::Ctr` and in RustCrypto's `ctr` 0.10.1 over `aes` 0.9.4. Each message gets a new key, as each Tor relay crypto layer does. On ARMv8, `Ctr` runs each run of 64-octet batches through the eight-block `gctr` kernel that GCM uses. That kernel increments only the low 32 bits of the counter block, so `Ctr` ends a run where the low word wraps and carries into the upper 96 bits. Elsewhere it encrypts four blocks a call. It keeps the rest of the last batch's keystream, so a message split across calls encrypts no extra blocks. On the same machine in December 2026, under a load average of 25 to 35, it takes these cycles:
+
+| Operation | `Ctr` | RustCrypto's `ctr` with `aes` |
+| --- | ---: | ---: |
+| Key setup and 509 octets | 192 | 542 |
+| Key setup and 16 KiB | 3,386 | 5,831 |
+
+On wasm32 under Node.js, where AES runs bitsliced, 509 octets of keystream from a keyed `Ctr` take 3.98 µs against 2.61 µs for `ctr` with `aes`. With the `simd128` target feature they take 2.14 µs against 2.48 µs.
 
 ## License
 

@@ -1,5 +1,3 @@
-//! Writes the WHATWG vectors in `../crates/http-url/tests/urltestdata.json` to `corpus/parse`
-//! (each input and base) and `corpus/join` (each input after its `http:` or `https:` base).
 
 use http_url_fuzz::BASE_SEPARATOR;
 

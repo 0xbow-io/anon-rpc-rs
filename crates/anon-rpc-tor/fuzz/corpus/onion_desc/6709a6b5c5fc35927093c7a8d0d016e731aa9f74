@@ -1,0 +1,15 @@
+create2-formats 2
+introduction-point AwAGfwAAAROLAhTRuYZz2NESDHti7fOl41R+cRXkHwMgwgPV92O6b4Bqw/4vDKmINKTvtfnOIqoixr0pbdVRHKc=
+onion-key ntor VTv5+eGXnW9dXX0guz/nJy4y4ituhuNcdqfKijd+QC8=
+auth-key
+-----BEGIN ED25519 CERT-----
+AQkABxkqAX1A4nKprWmBANQFoW/OnXdbBkGR371Iqboqwp2b4GyLAQAAABgK2K5u
+osE/UwK+JH1LEBb1uuMwpKC5AUT+8eS7eQTheoVPcxB/qupa7EBgX3mBgExdplpc
+A1kqAM45MK5SPQw=
+-----END ED25519 CERT-----
+enc-key ntor g1qMRPZZ8tDTUKgnR6m6OHk0P2OsZHxi7TyS2g2Ixjo=
+enc-key-cert
+-----BEGIN ED25519 CERT-----
+AQsABxkqAHDDkBsr4GtW9
+K+OOTSLbP4uOx8PJGQoqnFyLuX5si000weBq94LXiQZhTGKM3Qnw4M63EAY=
+-----END ED25519 CERT-----

@@ -1,0 +1,17 @@
+oniwfamily-ids ed25519:EfAxnyRjTQfH6KyJaNx9oJob0Nc8t1DxmBP67ot59lk
+id ed25519/ettKpws
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGGAKQZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT42oqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbYk3IbWlGJ1BERbf7+uNRg3KTFrjrGhFgybufLqllqHxvUxm4wLJ/ettKpws
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGGAKQZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt4K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbYk3IbWlGJ1BERbf7+uNRg
+family-ids ed25519:Ik61Orz0S1gxDUAwQXh3P6eobEVruQ

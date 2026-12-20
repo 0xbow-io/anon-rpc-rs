@@ -1,7 +1,3 @@
-//! The ABI over local servers, through workers that dial each origin
-//! directly. Each server is a thread with a blocking socket, so a test
-//! controls exactly when bytes reach the client.
-
 use std::{
     io::{Read as _, Write as _},
     net::{TcpListener, TcpStream},
@@ -37,7 +33,6 @@ fn empty() -> AnonRpcBuffer {
     }
 }
 
-/// The JSON in `buffer`, which this frees; `null` for an empty buffer.
 fn json(buffer: AnonRpcBuffer) -> Value {
     if buffer.ptr.is_null() {
         return Value::Null;
@@ -74,7 +69,6 @@ fn accept_log(worker: u64) -> u64 {
     operation
 }
 
-/// Start a fetch; returns its status, operation, request body and error.
 fn start_fetch(
     worker: u64,
     head: &str,
@@ -109,7 +103,6 @@ fn fetch(worker: u64, url: &str) -> u64 {
     operation
 }
 
-/// The body handle of a fetch's response.
 fn response_body(operation: u64) -> u64 {
     let (status, head) = wait(operation);
     assert_eq!(status, ANON_RPC_STATUS_OK, "{head}");
@@ -131,8 +124,6 @@ fn read(body: u64) -> (AnonRpcStatus, Vec<u8>, Value) {
     (status, buffer[..len].to_vec(), json(error))
 }
 
-/// A server for one connection, which `respond` handles after the request
-/// head is read. Returns the server's port.
 fn serve(respond: impl FnOnce(TcpStream) + Send + 'static) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -151,8 +142,6 @@ fn serve(respond: impl FnOnce(TcpStream) + Send + 'static) -> u16 {
     port
 }
 
-/// A server that sends `response`, then holds the connection open until the
-/// client closes it.
 fn hold(response: &'static [u8]) -> u16 {
     serve(move |mut stream| {
         stream.write_all(response).unwrap();
@@ -162,8 +151,6 @@ fn hold(response: &'static [u8]) -> u16 {
 
 const STREAMING: &[u8] = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
 
-/// Run a blocking `call` on a dedicated thread, failing the test if it
-/// does not return promptly.
 fn promptly<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
     let (result, on_result) = mpsc::channel();
     thread::spawn(move || result.send(call()));
@@ -175,12 +162,9 @@ fn promptly<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
 fn url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/")
 }
-
-/// Bytes that stand for a bundle; this build runs none.
 const BUNDLE: &str = "anonRpcWorker.signalReady();";
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 
-/// A server for one request that answers 200 with `body`.
 fn respond_with(body: &'static [u8]) -> u16 {
     serve(move |mut stream| {
         let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
@@ -218,7 +202,6 @@ fn from_bundle(bundle: &str, init: &str) -> (AnonRpcStatus, u64, Value) {
     (status, worker, json(error))
 }
 
-/// Fetch `request` whole through `worker` and wait for its outcome.
 fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
     let (mut operation, mut error) = (0, empty());
     let status = unsafe {
@@ -237,9 +220,6 @@ fn fetch_buffered(worker: u64, request: &str) -> (AnonRpcStatus, Value) {
     anon_rpc_operation_free(operation);
     outcome
 }
-
-/// A JSON-RPC endpoint for one request: reads the request's body, then
-/// answers 200 with `reply`.
 fn json_rpc(reply: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -289,8 +269,6 @@ fn http_request(provider: u64, call: &str) -> (AnonRpcStatus, Value) {
     outcome
 }
 
-/// Start a replacing worker or a pool through `create`; returns its status,
-/// handle, provider and error.
 fn start_create(
     create: unsafe extern "C" fn(
         *const u8,
@@ -318,9 +296,6 @@ fn start_create(
     };
     (status, handle, provider, json(error))
 }
-
-/// A Tor start whose directories are under the temporary directory, so a
-/// worker that never starts leaves nothing in the platform's directories.
 fn tor_start() -> String {
     let root = std::env::temp_dir().join("anon-rpc-c-abi-tests");
     format!(
@@ -337,7 +312,6 @@ fn pool_group(pool: u64, group: &str) -> (AnonRpcStatus, u64, Value) {
     (status, worker, json(error))
 }
 
-/// A fetch's status and response body, or its error.
 fn fetch_text(worker: u64, url: &str) -> (AnonRpcStatus, Value) {
     let operation = fetch(worker, url);
     let (status, head) = promptly(move || wait(operation));

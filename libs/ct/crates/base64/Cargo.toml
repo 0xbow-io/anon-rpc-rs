@@ -1,6 +1,6 @@
 [package]
 name = "ct-base64"
-description = "Strict Base64 in the standard padded and URL-safe unpadded alphabets, with masks instead of branches on symbol values, no_std."
+description = "Strict Base64 in the standard alphabet, padded or not, and the URL-safe unpadded one, with masks instead of branches on symbol values, no_std."
 version = "0.1.0-alpha.0"
 edition = "2024"
 rust-version = "1.94.1"

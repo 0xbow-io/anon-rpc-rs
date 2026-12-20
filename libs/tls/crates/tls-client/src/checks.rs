@@ -95,7 +95,7 @@ pub fn check_server_hello_common(
     clippy::large_types_passed_by_value,
     reason = "Aeneas extracts no loop over a borrow of a value that holds borrows"
 )]
-fn all_offered(offered: &[u16], exts: Extensions<'_>, retry: bool) -> bool {
+pub(crate) fn all_offered(offered: &[u16], exts: Extensions<'_>, retry: bool) -> bool {
     let mut i = 0;
     // Bound: one pass per extension in the block.
     while i < exts.len() && is_offered(offered, exts.kind(i), retry) {

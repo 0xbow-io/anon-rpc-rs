@@ -1,25 +1,17 @@
 use crate::head::{HeadError, ResponseHead};
 
-/// The largest `Content-Length` hyper takes: it keeps the two values above for its own use.
 pub const CONTENT_LENGTH_MAX: u64 = u64::MAX - 2;
 
 const _: () = assert!(CONTENT_LENGTH_MAX < u64::MAX);
 
-/// How a response's body ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyFraming {
-    /// The response has no body.
     Empty,
-    /// The body is this many bytes.
     Length(u64),
-    /// The body is in the chunked coding, which `ChunkedDecoder` reads.
     Chunked,
-    /// The body is every byte until the server closes the connection.
     UntilClose,
 }
 
-/// The body framing of a response to a request whose method is HEAD when `request_is_head`,
-/// and whether the connection can carry another request after the body.
 pub fn framing(
     head: &ResponseHead,
     request_is_head: bool,

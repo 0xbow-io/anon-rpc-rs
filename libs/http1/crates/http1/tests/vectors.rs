@@ -1,6 +1,3 @@
-//! Known-answer vectors: response heads as httparse 1.10.1 and hyper 1.13's client read them,
-//! body framing as hyper's client decides it, chunked bodies, and request heads and chunks.
-
 use http1::{
     AwaitingHead, Body, BodyEnd, BodyError, BodyFraming, CHUNK_LINE_BYTES_MAX, ChunkedDecoder,
     ChunkedError, HEAD_BYTES_MAX, HEADERS_MAX, HeadError, HeadRead, REQUEST_HEADERS_MAX,
@@ -10,7 +7,6 @@ use http1::{
 
 type Headers<'a> = &'a [(&'a str, &'a [u8])];
 
-/// A complete head: its bytes, minor version, status, headers and the bytes it takes.
 const HEADS: &[(&[u8], u8, u16, Headers<'_>, usize)] = &[
     (b"HTTP/1.1 200 OK\r\n\r\n", 1, 200, &[], 19),
     (b"HTTP/1.0 404 Not Found\r\nContent-Length: 5\r\n\r\nhello", 0, 404, &[("content-length", b"5")], 45),
@@ -32,7 +28,6 @@ const HEADS: &[(&[u8], u8, u16, Headers<'_>, usize)] = &[
     (b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\n", 1, 100, &[], 25),
 ];
 
-/// Bytes that are not yet a whole head.
 const PARTIAL: &[&[u8]] = &[
     b"",
     b"\r\n",
@@ -54,7 +49,6 @@ const PARTIAL: &[&[u8]] = &[
     b"HTTP/1.1 099 X\r\n",
 ];
 
-/// Bytes that are no head, and the error.
 const MALFORMED: &[(&[u8], HeadError)] = &[
     (b"HTTP/2.0 200 OK\r\n\r\n", HeadError::Version),
     (b"HTTP/1.2 200 OK\r\n\r\n", HeadError::Version),
@@ -209,7 +203,6 @@ fn interim_responses() {
 
 type Framed = Result<(BodyFraming, bool), HeadError>;
 
-/// A head, whether the request was HEAD, and its framing and keep-alive as hyper decides them.
 const FRAMINGS: &[(&[u8], bool, Framed)] = &[
     (b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n", false, Ok((BodyFraming::Length(8), true))),
     (b"HTTP/1.0 200 OK\r\nContent-Length: 8\r\n\r\n", false, Ok((BodyFraming::Length(8), false))),
@@ -274,7 +267,6 @@ fn framings() {
     }
 }
 
-/// A chunked body: its bytes, the data it carries, the bytes it takes, and whether it ends.
 const CHUNKED: &[(&[u8], &[u8], usize, bool)] = &[
     (
         b"4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n",
@@ -303,7 +295,6 @@ const CHUNKED: &[(&[u8], &[u8], usize, bool)] = &[
     (b"0\r\nT: 1\r\n", b"", 9, false),
 ];
 
-/// Bytes that are no chunked body.
 const NOT_CHUNKED: &[&[u8]] = &[
     b"\r\n",
     b"1x\r\n",
@@ -491,10 +482,6 @@ fn request_chunks() {
     );
 }
 
-/// Reads a whole response with the typestate reader: its interim heads, its final head, and
-/// its body in pieces of `piece` bytes, closing the connection after the last byte. Returns the
-/// final status, the body's data, how the body ended and the bytes it left for the next
-/// response.
 fn read_response(
     method: &str,
     bytes: &[u8],
@@ -553,8 +540,6 @@ type Read<'a> = (
 const KEEP: Result<BodyEnd, BodyError> = Ok(BodyEnd { keep_alive: true });
 const CLOSE: Result<BodyEnd, BodyError> = Ok(BodyEnd { keep_alive: false });
 
-/// A request method, the response's bytes, its final status, its body's data, how the body
-/// ends, and the bytes left after it.
 const RESPONSES: &[Read<'_>] = &[
     (
         "GET",

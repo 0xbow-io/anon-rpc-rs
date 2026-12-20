@@ -1,0 +1,494 @@
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::net::SocketAddr;
+
+use super::circ::{CircId, Launch, Purpose, circuit_params};
+use super::netdir::{HopKind, HopSpec};
+use super::span::Component;
+use super::{Client, Transport, Work};
+use crate::congestion::flow::StreamFlow;
+use crate::dirclient::{self, Encoding};
+use crate::kind::Kind;
+use crate::path::relay::RelayIds;
+use crate::relay::{RELAY_DATA_MAX, RelayCommand};
+use crate::stream::Kind as StreamKind;
+
+pub(crate) const FETCHES_MAX: usize = 32;
+pub(crate) const DIR_REQUEST_TIMEOUT_MS: u64 = 60_000;
+pub(crate) const RESPONSE_LEN_MAX: usize = crate::dir::CONSENSUS_LEN_MAX;
+pub const DECODED_LEN_MAX: usize = crate::dir::DOCUMENTS_LEN_MAX;
+pub(crate) const DEFLATE_MEMBERS_MAX: u32 = 64;
+pub(crate) const ZSTD_ATTEMPTS_MAX: u32 = 4;
+pub(crate) const ZSTD_WINDOW_MAX: u64 = 8 << 20;
+pub(crate) const ZSTD_RATIO_GUESS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Doc {
+    Consensus,
+    Certs(Vec<([u8; 20], [u8; 20])>),
+    Microdescs(Vec<[u8; 32]>),
+}
+
+impl Doc {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Consensus => "fetch-consensus",
+            Self::Certs(_) => "fetch-authority-certs",
+            Self::Microdescs(_) => "fetch-microdescs",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) ids: RelayIds,
+    pub(crate) address: SocketAddr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FetchId(u32);
+
+pub(crate) struct AwaitCircuit {
+    started_ms: u64,
+}
+
+pub(crate) struct AwaitConnected {
+    stream_id: u16,
+    started_ms: u64,
+}
+
+const PLACEHOLDER: FetchPhase = FetchPhase::AwaitCircuit(AwaitCircuit { started_ms: 0 });
+
+pub(crate) struct Reading {
+    stream_id: u16,
+    started_ms: u64,
+}
+
+pub(crate) enum FetchPhase {
+    AwaitCircuit(AwaitCircuit),
+    AwaitConnected(AwaitConnected),
+    Reading(Reading),
+}
+
+impl AwaitCircuit {
+    fn begun(self, stream_id: u16, now_ms: u64) -> (AwaitConnected, u64) {
+        let next = AwaitConnected {
+            stream_id,
+            started_ms: self.started_ms,
+        };
+        (next, now_ms.saturating_sub(self.started_ms))
+    }
+}
+
+impl AwaitConnected {
+    fn connected(self) -> Reading {
+        Reading {
+            stream_id: self.stream_id,
+            started_ms: self.started_ms,
+        }
+    }
+}
+
+impl FetchPhase {
+    fn stream_id(&self) -> Option<u16> {
+        match self {
+            Self::AwaitCircuit(_) => None,
+            Self::AwaitConnected(phase) => Some(phase.stream_id),
+            Self::Reading(phase) => Some(phase.stream_id),
+        }
+    }
+}
+
+pub(crate) struct Fetch {
+    pub(crate) doc: Doc,
+    pub(crate) source: Source,
+    circ: CircId,
+    phase: FetchPhase,
+    deadline_ms: u64,
+    body: Vec<u8>,
+    flow: Option<StreamFlow>,
+}
+
+pub(crate) struct Fetches {
+    map: BTreeMap<FetchId, Fetch>,
+    next_id: u32,
+}
+
+impl Fetches {
+    pub(crate) fn new() -> Self {
+        Self {
+            map: BTreeMap::new(),
+            next_id: 1,
+        }
+    }
+
+    pub(crate) fn next_deadline_ms(&self) -> Option<u64> {
+        self.map.values().map(|fetch| fetch.deadline_ms).min()
+    }
+
+    fn find(&self, circ: CircId, stream_id: u16) -> Option<FetchId> {
+        self.map
+            .iter()
+            .find(|(_, fetch)| fetch.circ == circ && fetch.phase.stream_id() == Some(stream_id))
+            .map(|(id, _)| *id)
+    }
+
+    pub(crate) fn owns(&self, circ: CircId, stream_id: u16) -> bool {
+        self.find(circ, stream_id).is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FetchError {
+    Timeout,
+    Circuit(Kind),
+    Ended(u8),
+    TooLarge,
+    Head,
+    Status(u16),
+    Encoding,
+    Decode,
+}
+
+impl FetchError {
+    pub(crate) fn kind(self) -> Kind {
+        match self {
+            Self::Timeout => Kind::TorNetworkTimeout,
+            Self::Circuit(kind) => kind,
+            Self::Ended(_)
+            | Self::TooLarge
+            | Self::Head
+            | Self::Status(_)
+            | Self::Encoding
+            | Self::Decode => Kind::TorDirectoryError,
+        }
+    }
+}
+
+fn md_path(digests: &[[u8; 32]]) -> String {
+    let mut path = String::from("/tor/micro/d/");
+    for (index, digest) in digests.iter().enumerate() {
+        if index > 0 {
+            path.push('-');
+        }
+        path.push_str(&ct_base64::encode(
+            digest,
+            ct_base64::Alphabet::StandardUnpadded,
+        ));
+    }
+    path
+}
+
+fn hex(bytes: &[u8], out: &mut String) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    for byte in bytes {
+        for nibble in [byte >> 4, byte & 0x0f] {
+            out.push(char::from(
+                DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0'),
+            ));
+        }
+    }
+}
+
+fn certs_path(pairs: &[([u8; 20], [u8; 20])]) -> String {
+    let mut path = String::from("/tor/keys/fp-sk/");
+    for (index, (identity, signing)) in pairs.iter().enumerate() {
+        if index > 0 {
+            path.push('+');
+        }
+        hex(identity, &mut path);
+        path.push('-');
+        hex(signing, &mut path);
+    }
+    path
+}
+
+pub(crate) fn request_path(doc: &Doc) -> String {
+    match doc {
+        Doc::Consensus => String::from("/tor/status-vote/current/consensus-microdesc"),
+        Doc::Certs(pairs) => certs_path(pairs),
+        Doc::Microdescs(digests) => md_path(digests),
+    }
+}
+
+fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    for _ in 0..DEFLATE_MEMBERS_MAX {
+        if rest.is_empty() {
+            return Ok(out);
+        }
+        let room = DECODED_LEN_MAX.saturating_sub(out.len());
+        let (bytes, after) =
+            inflate_decoder::decompress(inflate_decoder::Wrapper::Zlib, rest, room)
+                .map_err(|_| FetchError::Decode)?;
+        out.extend_from_slice(&bytes);
+        rest = after;
+    }
+    Err(FetchError::Decode)
+}
+
+fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
+    let mut decoder = zstd_decoder::Decoder::new();
+    let mut len = body
+        .len()
+        .saturating_mul(ZSTD_RATIO_GUESS)
+        .min(DECODED_LEN_MAX);
+    for _ in 0..ZSTD_ATTEMPTS_MAX {
+        match decoder.decode(body, len, ZSTD_WINDOW_MAX) {
+            Ok((bytes, [])) => return Ok(bytes),
+            Err(zstd_decoder::Error::Shorter { held }) => {
+                len = usize::try_from(held).map_err(|_| FetchError::Decode)?;
+            }
+            Err(zstd_decoder::Error::Longer { at_least }) if len < DECODED_LEN_MAX => {
+                let wanted = usize::try_from(at_least).unwrap_or(usize::MAX);
+                len = wanted.max(len.saturating_mul(2)).min(DECODED_LEN_MAX);
+            }
+            Ok(_) | Err(_) => return Err(FetchError::Decode),
+        }
+    }
+    Err(FetchError::Decode)
+}
+
+pub fn decode_dir_response(response: &[u8]) -> Result<Vec<u8>, Kind> {
+    decode_response(response).map_err(FetchError::kind)
+}
+
+pub(crate) fn decode_response(response: &[u8]) -> Result<Vec<u8>, FetchError> {
+    let (head, used) = dirclient::read_head(response)
+        .map_err(|_| FetchError::Head)?
+        .ok_or(FetchError::Head)?;
+    if head.status != 200 {
+        return Err(FetchError::Status(head.status));
+    }
+    let body = response.get(used..).unwrap_or_default();
+    match head.encoding(false).ok_or(FetchError::Encoding)? {
+        Encoding::Identity => Ok(body.to_vec()),
+        Encoding::Deflate => inflate(body),
+        Encoding::Zstd => unzstd(body),
+    }
+}
+
+impl<T: Transport> Client<T> {
+    pub(crate) fn start_fetch(&mut self, doc: Doc, source: Source) -> Result<(), Kind> {
+        if self.fetches.map.len() >= FETCHES_MAX {
+            return Err(Kind::TransientFailure);
+        }
+        let circ = match self.dir_circuit(source.ids) {
+            Some(circ) => circ,
+            None => self.launch(Launch {
+                purpose: Purpose::Dir,
+                hops: alloc::vec![HopSpec {
+                    ids: source.ids,
+                    address: source.address,
+                    kind: HopKind::Fast,
+                    message: Vec::new(),
+                    flow_control: false,
+                }],
+                guard: None,
+                params: circuit_params(&[], false),
+                isolation: None,
+                exit_ports: Vec::new(),
+            })?,
+        };
+        let id = FetchId(self.fetches.next_id);
+        self.fetches.next_id = self.fetches.next_id.wrapping_add(1).max(1);
+        let fetch = Fetch {
+            doc,
+            source,
+            circ,
+            phase: FetchPhase::AwaitCircuit(AwaitCircuit {
+                started_ms: self.now.mono_ms,
+            }),
+            deadline_ms: self.now.mono_ms.saturating_add(DIR_REQUEST_TIMEOUT_MS),
+            body: Vec::new(),
+            flow: None,
+        };
+        self.fetches.map.insert(id, fetch);
+        assert!(self.fetches.map.len() <= FETCHES_MAX);
+        self.span(Component::Fetch, "start", "");
+        self.serve_fetches();
+        Ok(())
+    }
+
+    fn dir_circuit(&self, ids: RelayIds) -> Option<CircId> {
+        self.circs
+            .iter()
+            .find(|(_, circ)| {
+                circ.purpose == Purpose::Dir && circ.hops.first().is_some_and(|hop| hop.ids == ids)
+            })
+            .map(|(id, _)| id)
+    }
+
+    pub(crate) fn serve_fetches(&mut self) {
+        let ready: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(_, fetch)| matches!(fetch.phase, FetchPhase::AwaitCircuit(_)))
+            .filter(|(_, fetch)| {
+                self.circs
+                    .get(fetch.circ)
+                    .is_some_and(super::circ::Circ::is_built)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ready {
+            self.begin_dir(id);
+        }
+    }
+
+    fn begin_dir(&mut self, id: FetchId) {
+        let Some(circ) = self.fetches.map.get(&id).map(|fetch| fetch.circ) else {
+            return;
+        };
+        let Some(stream_id) = self.open_stream_id(circ, StreamKind::Dir, 0) else {
+            return self.fetch_failed(id, FetchError::Circuit(Kind::TransientFailure));
+        };
+        if let Err(kind) = self.send_relay(circ, 0, RelayCommand::BeginDir, stream_id, &[]) {
+            return self.fetch_failed(id, FetchError::Circuit(kind));
+        }
+        let flow = self.circs.get(circ).and_then(|circ| {
+            let cc = circ.cc.as_ref()?;
+            Some(StreamFlow::new(cc, &circ.params, 0))
+        });
+        let now_ms = self.now.mono_ms;
+        let Some(fetch) = self.fetches.map.get_mut(&id) else {
+            return;
+        };
+        fetch.flow = flow;
+        let phase = core::mem::replace(&mut fetch.phase, PLACEHOLDER);
+        let FetchPhase::AwaitCircuit(waiting) = phase else {
+            fetch.phase = phase;
+            return;
+        };
+        let (connecting, waited_ms) = waiting.begun(stream_id, now_ms);
+        fetch.phase = FetchPhase::AwaitConnected(connecting);
+        self.span_elapsed(Component::Fetch, "circuit-wait", waited_ms, "");
+    }
+
+    pub(crate) fn fetch_connected(&mut self, circ: CircId, stream_id: u16) -> bool {
+        let Some(id) = self.fetches.find(circ, stream_id) else {
+            return false;
+        };
+        let Some(fetch) = self.fetches.map.get_mut(&id) else {
+            return true;
+        };
+        let phase = core::mem::replace(&mut fetch.phase, PLACEHOLDER);
+        let FetchPhase::AwaitConnected(waiting) = phase else {
+            fetch.phase = phase;
+            self.fetch_failed(id, FetchError::Circuit(Kind::TorProtocolViolation));
+            return true;
+        };
+        fetch.phase = FetchPhase::Reading(waiting.connected());
+        let request = dirclient::request(&request_path(&fetch.doc), false, None);
+        for chunk in request.chunks(RELAY_DATA_MAX) {
+            if let Err(kind) = self.send_relay(circ, 0, RelayCommand::Data, stream_id, chunk) {
+                self.fetch_failed(id, FetchError::Circuit(kind));
+                return true;
+            }
+        }
+        true
+    }
+
+    pub(crate) fn fetch_data(&mut self, circ: CircId, stream_id: u16) -> bool {
+        let Some(id) = self.fetches.find(circ, stream_id) else {
+            return false;
+        };
+        let mut bytes = Vec::new();
+        self.read_stream(circ, stream_id, &mut bytes);
+        let Some(fetch) = self.fetches.map.get_mut(&id) else {
+            return true;
+        };
+        if fetch.body.len() + bytes.len() > RESPONSE_LEN_MAX {
+            self.fetch_failed(id, FetchError::TooLarge);
+            return true;
+        }
+        fetch.body.extend_from_slice(&bytes);
+        let sendme = fetch.flow.as_mut().is_some_and(StreamFlow::data_received);
+        if sendme && let Err(kind) = self.send_relay(circ, 0, RelayCommand::Sendme, stream_id, &[])
+        {
+            self.fetch_failed(id, FetchError::Circuit(kind));
+        }
+        true
+    }
+
+    pub(crate) fn fetch_ended(&mut self, circ: CircId, stream_id: u16, reason: u8) -> bool {
+        let Some(id) = self.fetches.find(circ, stream_id) else {
+            return false;
+        };
+        self.forget_stream(circ, stream_id);
+        let Some(fetch) = self.fetches.map.remove(&id) else {
+            return true;
+        };
+        let FetchPhase::Reading(reading) = &fetch.phase else {
+            self.defer(Work::FetchDone(
+                fetch.doc,
+                fetch.source,
+                Err(FetchError::Ended(reason)),
+            ));
+            return true;
+        };
+        if reason != crate::relay::END_REASON_DONE {
+            self.defer(Work::FetchDone(
+                fetch.doc,
+                fetch.source,
+                Err(FetchError::Ended(reason)),
+            ));
+            return true;
+        }
+        let fetched_ms = self.now.mono_ms.saturating_sub(reading.started_ms);
+        self.span_elapsed(Component::Fetch, fetch.doc.name(), fetched_ms, "");
+        let decoded = decode_response(&fetch.body);
+        self.defer(Work::FetchDone(fetch.doc, fetch.source, decoded));
+        true
+    }
+
+    fn fetch_failed(&mut self, id: FetchId, error: FetchError) {
+        let Some(fetch) = self.fetches.map.remove(&id) else {
+            return;
+        };
+        if let Some(stream_id) = fetch.phase.stream_id() {
+            self.forget_stream(fetch.circ, stream_id);
+        }
+        self.span(Component::Fetch, "failed", error.kind().name());
+        self.defer(Work::FetchDone(fetch.doc, fetch.source, Err(error)));
+    }
+
+    pub(crate) fn fetches_lost(&mut self, circ: CircId, kind: Kind) {
+        let lost: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(_, fetch)| fetch.circ == circ)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in lost {
+            if let Some(fetch) = self.fetches.map.remove(&id) {
+                self.defer(Work::FetchDone(
+                    fetch.doc,
+                    fetch.source,
+                    Err(FetchError::Circuit(kind)),
+                ));
+            }
+        }
+    }
+
+    pub(crate) fn expire_fetches(&mut self) {
+        sim_canary!("client-fetch-never-expires", {
+            return;
+        });
+        let now_ms = self.now.mono_ms;
+        let expired: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(_, fetch)| fetch.deadline_ms <= now_ms)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in expired {
+            self.fetch_failed(id, FetchError::Timeout);
+        }
+    }
+}

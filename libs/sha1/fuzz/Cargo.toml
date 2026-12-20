@@ -1,0 +1,33 @@
+[package]
+name = "sha1-digest-fuzz"
+version = "0.0.0"
+description = "A libFuzzer target comparing sha1-digest's kernel, its portable code and RustCrypto's sha1."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+ours = { package = "sha1-digest", path = "../crates/sha1", features = ["fuzz"] }
+libfuzzer-sys = "0.4"
+# The oracle: the SHA-1 Arti 0.49 hashes relay cells with.
+oracle = { package = "sha1", version = "=0.11.0" }
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

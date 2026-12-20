@@ -439,7 +439,7 @@ def checks.u16_of (data : Slice Std.U8) : Result Std.U16 := do
   ok (core.num.U16.from_be_bytes (Array.make 2#usize [ i1, i2 ]))
 
 /-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::find]: loop body 0:
-    Source: 'src/messages.rs', lines 128:8-130:9
+    Source: 'src/messages.rs', lines 129:8-131:9
     Visibility: public -/
 @[rust_loop_body]
 def messages.Extensions.find_loop.body
@@ -457,7 +457,7 @@ def messages.Extensions.find_loop.body
   else ok (done i1)
 
 /-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::find]: loop 0:
-    Source: 'src/messages.rs', lines 128:8-130:9
+    Source: 'src/messages.rs', lines 129:8-131:9
     Visibility: public -/
 @[rust_loop]
 def messages.Extensions.find_loop
@@ -470,7 +470,7 @@ def messages.Extensions.find_loop
     i1
 
 /-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::find]:
-    Source: 'src/messages.rs', lines 125:4-137:5
+    Source: 'src/messages.rs', lines 126:4-138:5
     Visibility: public -/
 def messages.Extensions.find
   (self : messages.Extensions) (t : Std.U16) :
@@ -498,18 +498,18 @@ def checks.find_u16
               ok (some i)
 
 /-- [tls_client::messages::TLS13]
-    Source: 'src/messages.rs', lines 45:0-45:30
+    Source: 'src/messages.rs', lines 46:0-46:30
     Visibility: public -/
 @[global_simps, irreducible] def messages.TLS13 : Std.U16 := 772#u16
 
 /-- [tls_client::messages::extension_type::SUPPORTED_VERSIONS]
-    Source: 'src/messages.rs', lines 32:4-32:43
+    Source: 'src/messages.rs', lines 33:4-33:43
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SUPPORTED_VERSIONS : Std.U16 := 43#u16
 
 /-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::kind]:
-    Source: 'src/messages.rs', lines 117:4-119:5
+    Source: 'src/messages.rs', lines 118:4-120:5
     Visibility: public -/
 def messages.Extensions.kind
   (self : messages.Extensions) (i : Std.Usize) : Result Std.U16 := do
@@ -517,14 +517,14 @@ def messages.Extensions.kind
   ok e.kind
 
 /-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::len]:
-    Source: 'src/messages.rs', lines 105:4-107:5
+    Source: 'src/messages.rs', lines 106:4-108:5
     Visibility: public -/
 def messages.Extensions.impl.len
   (self : messages.Extensions) : Result Std.Usize := do
   ok self.len
 
 /-- [tls_client::messages::extension_type::COOKIE]
-    Source: 'src/messages.rs', lines 33:4-33:31
+    Source: 'src/messages.rs', lines 34:4-34:31
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.COOKIE : Std.U16 := 44#u16
@@ -740,7 +740,7 @@ def checks.RetryRequest.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::extension_type::KEY_SHARE]
-    Source: 'src/messages.rs', lines 39:4-39:34
+    Source: 'src/messages.rs', lines 40:4-40:34
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.KEY_SHARE : Std.U16 := 51#u16
@@ -762,7 +762,7 @@ def checks.is_new_share
     else ok false
 
 /-- [tls_client::error::{tls_client::error::Error}::decode]:
-    Source: 'src/error.rs', lines 215:4-217:5 -/
+    Source: 'src/error.rs', lines 218:4-220:5 -/
 def error.Error.decode : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.DecodeError error.Reason.Decode)
 
@@ -990,7 +990,7 @@ def checks.Selection.Insts.CoreMarkerCopy : core.marker.Copy checks.Selection
 }
 
 /-- [tls_client::messages::extension_type::PRE_SHARED_KEY]
-    Source: 'src/messages.rs', lines 30:4-30:39
+    Source: 'src/messages.rs', lines 31:4-31:39
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.PRE_SHARED_KEY : Std.U16 := 41#u16
@@ -1230,13 +1230,13 @@ def checks.check_server_hello
       checks.Selection (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::extension_type::EARLY_DATA]
-    Source: 'src/messages.rs', lines 31:4-31:35
+    Source: 'src/messages.rs', lines 32:4-32:35
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.EARLY_DATA : Std.U16 := 42#u16
 
 /-- [tls_client::messages::extension_type::ALPN]
-    Source: 'src/messages.rs', lines 25:4-25:29
+    Source: 'src/messages.rs', lines 26:4-26:29
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.ALPN : Std.U16 := 16#u16
@@ -1567,7 +1567,7 @@ def client.protocols_are_valid
     ok (i1 = i2)
 
 /-- [tls_client::messages::write_entries]: loop body 0:
-    Source: 'src/messages.rs', lines 668:4-671:5 -/
+    Source: 'src/messages.rs', lines 670:4-673:5 -/
 @[rust_loop_body]
 def messages.write_entries_loop.body
   {T : Type _} (EntryInst : messages.Entry T) (list : Slice T)
@@ -1593,7 +1593,7 @@ def messages.write_entries_loop.body
   else ok (done (w.out, w.len, res, fun s => back { w with out := s }))
 
 /-- [tls_client::messages::write_entries]: loop 0:
-    Source: 'src/messages.rs', lines 668:4-671:5 -/
+    Source: 'src/messages.rs', lines 670:4-673:5 -/
 @[rust_loop]
 def messages.write_entries_loop
   {T : Type _} (EntryInst : messages.Entry T)
@@ -1608,7 +1608,7 @@ def messages.write_entries_loop
     (back, w, i, res)
 
 /-- [tls_client::messages::write_entries]:
-    Source: 'src/messages.rs', lines 664:0-673:1 -/
+    Source: 'src/messages.rs', lines 666:0-675:1 -/
 def messages.write_entries
   {T : Type _} (EntryInst : messages.Entry T) (w : codec.Writer)
   (list : Slice T) :
@@ -1872,7 +1872,7 @@ def codec.Writer.impl.len (self : codec.Writer) : Result Std.Usize := do
   ok self.len
 
 /-- [tls_client::messages::write_list]:
-    Source: 'src/messages.rs', lines 652:0-658:1 -/
+    Source: 'src/messages.rs', lines 654:0-660:1 -/
 def messages.write_list
   {T : Type _} (EntryInst : messages.Entry T) (w : codec.Writer)
   (list : Slice T) :
@@ -1965,7 +1965,7 @@ def codec.Writer.u16
   ok (r, self1, back'a)
 
 /-- [tls_client::messages::write_list_extension]:
-    Source: 'src/messages.rs', lines 640:0-650:1 -/
+    Source: 'src/messages.rs', lines 642:0-652:1 -/
 def messages.write_list_extension
   {T : Type _} (EntryInst : messages.Entry T) (w : codec.Writer) (t : Std.U16)
   (list : Slice T) :
@@ -2109,7 +2109,7 @@ def codec.Writer.vector
     ok (r1, self1, back'a)
 
 /-- [tls_client::messages::write_cookie]:
-    Source: 'src/messages.rs', lines 632:0-638:1 -/
+    Source: 'src/messages.rs', lines 634:0-640:1 -/
 def messages.write_cookie
   (w : codec.Writer) (cookie : Option (Slice Std.U8)) :
   Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
@@ -2198,7 +2198,7 @@ def messages.write_cookie
       ok (r1, w1, back)
 
 /-- [tls_client::messages::extension_type::SERVER_NAME]
-    Source: 'src/messages.rs', lines 18:4-18:35
+    Source: 'src/messages.rs', lines 19:4-19:35
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SERVER_NAME : Std.U16 := 0#u16
@@ -2217,7 +2217,7 @@ def codec.Writer.u8
   ok (r, self1, back'a)
 
 /-- [tls_client::messages::write_server_name]:
-    Source: 'src/messages.rs', lines 621:0-630:1 -/
+    Source: 'src/messages.rs', lines 623:0-632:1 -/
 def messages.write_server_name
   (w : codec.Writer) («name» : Option (Slice Std.U8)) :
   Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
@@ -2451,13 +2451,13 @@ def messages.write_server_name
       ok (r1, w1, back)
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for u16}::written_len]:
-    Source: 'src/messages.rs', lines 503:4-505:5 -/
+    Source: 'src/messages.rs', lines 505:4-507:5 -/
 def U16.Insts.Tls_clientMessagesEntry.written_len
   (self : Std.U16) : Result Std.Usize := do
   ok 2#usize
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for u16}::write]:
-    Source: 'src/messages.rs', lines 499:4-501:5 -/
+    Source: 'src/messages.rs', lines 501:4-503:5 -/
 def U16.Insts.Tls_clientMessagesEntry.write
   (self : Std.U16) (w : codec.Writer) :
   Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
@@ -2468,7 +2468,7 @@ def U16.Insts.Tls_clientMessagesEntry.write
   ok (r, w1, back)
 
 /-- Trait implementation: [tls_client::messages::{impl tls_client::messages::Entry for u16}]
-    Source: 'src/messages.rs', lines 498:0-506:1 -/
+    Source: 'src/messages.rs', lines 500:0-508:1 -/
 @[reducible]
 def U16.Insts.Tls_clientMessagesEntry : messages.Entry Std.U16 := {
   write := U16.Insts.Tls_clientMessagesEntry.write
@@ -2476,14 +2476,14 @@ def U16.Insts.Tls_clientMessagesEntry : messages.Entry Std.U16 := {
 }
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for &'_0 [u8]}::written_len]:
-    Source: 'src/messages.rs', lines 493:4-495:5 -/
+    Source: 'src/messages.rs', lines 495:4-497:5 -/
 def Shared0SliceU8.Insts.Tls_clientMessagesEntry.written_len
   (self : Slice Std.U8) : Result Std.Usize := do
   let i := Slice.len self
   1#usize + i
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for &'_0 [u8]}::write]:
-    Source: 'src/messages.rs', lines 489:4-491:5 -/
+    Source: 'src/messages.rs', lines 491:4-493:5 -/
 def Shared0SliceU8.Insts.Tls_clientMessagesEntry.write
   (self : Slice Std.U8) (w : codec.Writer) :
   Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
@@ -2494,7 +2494,7 @@ def Shared0SliceU8.Insts.Tls_clientMessagesEntry.write
   ok (r, w1, back)
 
 /-- Trait implementation: [tls_client::messages::{impl tls_client::messages::Entry for &'_0 [u8]}]
-    Source: 'src/messages.rs', lines 488:0-496:1 -/
+    Source: 'src/messages.rs', lines 490:0-498:1 -/
 @[reducible]
 def Shared0SliceU8.Insts.Tls_clientMessagesEntry : messages.Entry (Slice
   Std.U8) := {
@@ -2503,14 +2503,14 @@ def Shared0SliceU8.Insts.Tls_clientMessagesEntry : messages.Entry (Slice
 }
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for tls_client::messages::KeyShareEntry<'_0>}::written_len]:
-    Source: 'src/messages.rs', lines 483:4-485:5 -/
+    Source: 'src/messages.rs', lines 485:4-487:5 -/
 def messages.KeyShareEntry.Insts.Tls_clientMessagesEntry.written_len
   (self : messages.KeyShareEntry) : Result Std.Usize := do
   let i := Slice.len self.key_exchange
   4#usize + i
 
 /-- [tls_client::messages::{impl tls_client::messages::Entry for tls_client::messages::KeyShareEntry<'_0>}::write]:
-    Source: 'src/messages.rs', lines 478:4-481:5 -/
+    Source: 'src/messages.rs', lines 480:4-483:5 -/
 def messages.KeyShareEntry.Insts.Tls_clientMessagesEntry.write
   (self : messages.KeyShareEntry) (w : codec.Writer) :
   Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
@@ -2535,7 +2535,7 @@ def messages.KeyShareEntry.Insts.Tls_clientMessagesEntry.write
     ok (r1, w1, back)
 
 /-- Trait implementation: [tls_client::messages::{impl tls_client::messages::Entry for tls_client::messages::KeyShareEntry<'_0>}]
-    Source: 'src/messages.rs', lines 477:0-486:1 -/
+    Source: 'src/messages.rs', lines 479:0-488:1 -/
 @[reducible]
 def messages.KeyShareEntry.Insts.Tls_clientMessagesEntry : messages.Entry
   messages.KeyShareEntry := {
@@ -2545,19 +2545,19 @@ def messages.KeyShareEntry.Insts.Tls_clientMessagesEntry : messages.Entry
 }
 
 /-- [tls_client::messages::extension_type::SIGNATURE_ALGORITHMS]
-    Source: 'src/messages.rs', lines 22:4-22:45
+    Source: 'src/messages.rs', lines 23:4-23:45
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SIGNATURE_ALGORITHMS : Std.U16 := 13#u16
 
 /-- [tls_client::messages::extension_type::SUPPORTED_GROUPS]
-    Source: 'src/messages.rs', lines 21:4-21:41
+    Source: 'src/messages.rs', lines 22:4-22:41
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SUPPORTED_GROUPS : Std.U16 := 10#u16
 
 /-- [tls_client::messages::write_extensions]:
-    Source: 'src/messages.rs', lines 604:0-619:1 -/
+    Source: 'src/messages.rs', lines 606:0-621:1 -/
 def messages.write_extensions
   (w : codec.Writer) (f : messages.ClientHelloFields) :
   Result ((core.result.Result Std.Usize codec.Overflow) × codec.Writer ×
@@ -3197,18 +3197,18 @@ def messages.write_extensions
     ok (r1, w1, back)
 
 /-- [tls_client::messages::TLS12]
-    Source: 'src/messages.rs', lines 46:0-46:30
+    Source: 'src/messages.rs', lines 47:0-47:30
     Visibility: public -/
 @[global_simps, irreducible] def messages.TLS12 : Std.U16 := 771#u16
 
 /-- [tls_client::messages::handshake_type::CLIENT_HELLO]
-    Source: 'src/messages.rs', lines 5:4-5:35
+    Source: 'src/messages.rs', lines 6:4-6:35
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.CLIENT_HELLO : Std.U8 := 1#u8
 
 /-- [tls_client::messages::encode_client_hello]:
-    Source: 'src/messages.rs', lines 586:0-602:1
+    Source: 'src/messages.rs', lines 588:0-604:1
     Visibility: public -/
 def messages.encode_client_hello
   (w : codec.Writer) (f : messages.ClientHelloFields) :
@@ -3800,7 +3800,7 @@ def messages.encode_client_hello
     ok (r1, w1, back)
 
 /-- [tls_client::messages::entries_len]: loop body 0:
-    Source: 'src/messages.rs', lines 579:4-582:5 -/
+    Source: 'src/messages.rs', lines 581:4-584:5 -/
 @[rust_loop_body]
 def messages.entries_len_loop.body
   {T : Type _} (EntryInst : messages.Entry T) (list : Slice T) (n : Std.Usize)
@@ -3818,7 +3818,7 @@ def messages.entries_len_loop.body
   else ok (done n)
 
 /-- [tls_client::messages::entries_len]: loop 0:
-    Source: 'src/messages.rs', lines 579:4-582:5 -/
+    Source: 'src/messages.rs', lines 581:4-584:5 -/
 @[rust_loop]
 def messages.entries_len_loop
   {T : Type _} (EntryInst : messages.Entry T) (list : Slice T) (n : Std.Usize)
@@ -3830,7 +3830,7 @@ def messages.entries_len_loop
     (n, i)
 
 /-- [tls_client::messages::entries_len]:
-    Source: 'src/messages.rs', lines 575:0-584:1 -/
+    Source: 'src/messages.rs', lines 577:0-586:1 -/
 @[reducible]
 def messages.entries_len
   {T : Type _} (EntryInst : messages.Entry T) (list : Slice T) :
@@ -3839,19 +3839,19 @@ def messages.entries_len
   messages.entries_len_loop EntryInst list 0#usize 0#usize
 
 /-- [tls_client::messages::optional_len]:
-    Source: 'src/messages.rs', lines 564:0-569:1 -/
+    Source: 'src/messages.rs', lines 566:0-571:1 -/
 def messages.optional_len (b : Option (Slice Std.U8)) : Result Std.Usize := do
   match b with
   | none => ok 0#usize
   | some b1 => ok (Slice.len b1)
 
 /-- [tls_client::messages::CLIENT_HELLO_FIXED]
-    Source: 'src/messages.rs', lines 551:0-551:38 -/
+    Source: 'src/messages.rs', lines 553:0-553:38 -/
 @[global_simps, irreducible]
 def messages.CLIENT_HELLO_FIXED : Std.Usize := 128#usize
 
 /-- [tls_client::messages::client_hello_room]:
-    Source: 'src/messages.rs', lines 553:0-562:1 -/
+    Source: 'src/messages.rs', lines 555:0-564:1 -/
 def messages.client_hello_room
   (f : messages.ClientHelloFields) : Result Std.Usize := do
   let i ← messages.optional_len f.server_name
@@ -3875,7 +3875,7 @@ def messages.client_hello_room
   i11 + i12
 
 /-- [tls_client::messages::offered_extensions]:
-    Source: 'src/messages.rs', lines 527:0-549:1
+    Source: 'src/messages.rs', lines 529:0-551:1
     Visibility: public -/
 def messages.offered_extensions
   (f : messages.ClientHelloFields) :
@@ -4068,7 +4068,7 @@ def codec.Writer.new
   ok ({ out, len := 0#usize }, back)
 
 /-- [tls_client::handshake::encode_hello]:
-    Source: 'src/handshake.rs', lines 415:0-448:1 -/
+    Source: 'src/handshake.rs', lines 416:0-449:1 -/
 def handshake.encode_hello
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -4380,7 +4380,7 @@ def group.KeyShare.generate
     ok (r2, out)
 
 /-- [tls_client::handshake::generate_shares]: loop body 0:
-    Source: 'src/handshake.rs', lines 395:4-404:5 -/
+    Source: 'src/handshake.rs', lines 396:4-405:5 -/
 @[rust_loop_body]
 def handshake.generate_shares_loop.body
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -4424,7 +4424,7 @@ def handshake.generate_shares_loop.body
   else ok (done (publics, shares, failed))
 
 /-- [tls_client::handshake::generate_shares]: loop 0:
-    Source: 'src/handshake.rs', lines 395:4-404:5 -/
+    Source: 'src/handshake.rs', lines 396:4-405:5 -/
 @[rust_loop]
 def handshake.generate_shares_loop
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -4446,7 +4446,7 @@ def handshake.generate_shares_loop
     (publics, shares, failed, i)
 
 /-- [tls_client::handshake::generate_shares]:
-    Source: 'src/handshake.rs', lines 385:0-409:1 -/
+    Source: 'src/handshake.rs', lines 386:0-410:1 -/
 def handshake.generate_shares
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -4477,7 +4477,7 @@ def group.NamedGroup.code (self : group.NamedGroup) : Result Std.U16 := do
   | group.NamedGroup.SecP384r1MlKem1024 => ok 4589#u16
 
 /-- [tls_client::handshake::write_codes]: loop body 0:
-    Source: 'src/handshake.rs', lines 375:4-378:5 -/
+    Source: 'src/handshake.rs', lines 376:4-379:5 -/
 @[rust_loop_body]
 def handshake.write_codes_loop.body
   (groups : Slice group.NamedGroup) (out : Slice Std.U16) (i : Std.Usize) :
@@ -4494,7 +4494,7 @@ def handshake.write_codes_loop.body
   else ok (done out)
 
 /-- [tls_client::handshake::write_codes]: loop 0:
-    Source: 'src/handshake.rs', lines 375:4-378:5 -/
+    Source: 'src/handshake.rs', lines 376:4-379:5 -/
 @[rust_loop]
 def handshake.write_codes_loop
   (groups : Slice group.NamedGroup) (out : Slice Std.U16) (i : Std.Usize) :
@@ -4505,7 +4505,7 @@ def handshake.write_codes_loop
     (out, i)
 
 /-- [tls_client::handshake::write_codes]:
-    Source: 'src/handshake.rs', lines 372:0-379:1 -/
+    Source: 'src/handshake.rs', lines 373:0-380:1 -/
 @[reducible]
 def handshake.write_codes
   (groups : Slice group.NamedGroup) (out : Slice Std.U16) :
@@ -4523,7 +4523,7 @@ def suite.CipherSuite.code (self : suite.CipherSuite) : Result Std.U16 := do
   | suite.CipherSuite.ChaCha20Poly1305Sha256 => ok 4867#u16
 
 /-- [tls_client::handshake::write_suites]: loop body 0:
-    Source: 'src/handshake.rs', lines 362:4-365:5 -/
+    Source: 'src/handshake.rs', lines 363:4-366:5 -/
 @[rust_loop_body]
 def handshake.write_suites_loop.body
   (suites : Slice suite.CipherSuite) (out : Slice Std.U16) (i : Std.Usize) :
@@ -4540,7 +4540,7 @@ def handshake.write_suites_loop.body
   else ok (done out)
 
 /-- [tls_client::handshake::write_suites]: loop 0:
-    Source: 'src/handshake.rs', lines 362:4-365:5 -/
+    Source: 'src/handshake.rs', lines 363:4-366:5 -/
 @[rust_loop]
 def handshake.write_suites_loop
   (suites : Slice suite.CipherSuite) (out : Slice Std.U16) (i : Std.Usize) :
@@ -4551,7 +4551,7 @@ def handshake.write_suites_loop
     (out, i)
 
 /-- [tls_client::handshake::write_suites]:
-    Source: 'src/handshake.rs', lines 359:0-366:1 -/
+    Source: 'src/handshake.rs', lines 360:0-367:1 -/
 @[reducible]
 def handshake.write_suites
   (suites : Slice suite.CipherSuite) (out : Slice Std.U16) :
@@ -4560,7 +4560,7 @@ def handshake.write_suites
   handshake.write_suites_loop suites out 0#usize
 
 /-- [tls_client::handshake::offer_data]:
-    Source: 'src/handshake.rs', lines 326:0-353:1 -/
+    Source: 'src/handshake.rs', lines 327:0-354:1 -/
 def handshake.offer_data
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -4647,7 +4647,7 @@ impl_def group.NamedGroup.Insts.CoreCmpPartialEqNamedGroup : core.cmp.PartialEq
 @[global_simps, irreducible] def group.MAX_KEY_SHARES : Std.Usize := 3#usize
 
 /-- [tls_client::handshake::shared_in_order]: loop body 0:
-    Source: 'src/handshake.rs', lines 312:4-318:5 -/
+    Source: 'src/handshake.rs', lines 313:4-319:5 -/
 @[rust_loop_body]
 def handshake.shared_in_order_loop.body
   (groups : Slice group.NamedGroup) (key_shares : Slice group.NamedGroup)
@@ -4678,7 +4678,7 @@ def handshake.shared_in_order_loop.body
   else ok (done (n, out))
 
 /-- [tls_client::handshake::shared_in_order]: loop 0:
-    Source: 'src/handshake.rs', lines 312:4-318:5 -/
+    Source: 'src/handshake.rs', lines 313:4-319:5 -/
 @[rust_loop]
 def handshake.shared_in_order_loop
   (groups : Slice group.NamedGroup) (key_shares : Slice group.NamedGroup)
@@ -4691,7 +4691,7 @@ def handshake.shared_in_order_loop
     (out, n, i)
 
 /-- [tls_client::handshake::shared_in_order]:
-    Source: 'src/handshake.rs', lines 304:0-320:1 -/
+    Source: 'src/handshake.rs', lines 305:0-321:1 -/
 @[reducible]
 def handshake.shared_in_order
   (groups : Slice group.NamedGroup) (key_shares : Slice group.NamedGroup)
@@ -4701,7 +4701,7 @@ def handshake.shared_in_order
   handshake.shared_in_order_loop groups key_shares out 0#usize 0#usize
 
 /-- [tls_client::handshake::all_in]: loop body 0:
-    Source: 'src/handshake.rs', lines 272:4-274:5 -/
+    Source: 'src/handshake.rs', lines 273:4-275:5 -/
 @[rust_loop_body]
 def handshake.all_in_loop.body
   (some1 : Slice group.NamedGroup) (all : Slice group.NamedGroup)
@@ -4722,7 +4722,7 @@ def handshake.all_in_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::all_in]: loop 0:
-    Source: 'src/handshake.rs', lines 272:4-274:5 -/
+    Source: 'src/handshake.rs', lines 273:4-275:5 -/
 @[rust_loop]
 def handshake.all_in_loop
   (some1 : Slice group.NamedGroup) (all : Slice group.NamedGroup)
@@ -4734,7 +4734,7 @@ def handshake.all_in_loop
     i
 
 /-- [tls_client::handshake::all_in]:
-    Source: 'src/handshake.rs', lines 269:0-276:1 -/
+    Source: 'src/handshake.rs', lines 270:0-277:1 -/
 def handshake.all_in
   (some1 : Slice group.NamedGroup) (all : Slice group.NamedGroup) :
   Result Bool
@@ -4744,7 +4744,7 @@ def handshake.all_in
   ok (i = i1)
 
 /-- [tls_client::handshake::distinct]: loop body 0:
-    Source: 'src/handshake.rs', lines 259:4-261:5 -/
+    Source: 'src/handshake.rs', lines 260:4-262:5 -/
 @[rust_loop_body]
 def handshake.distinct_loop.body
   (groups : Slice group.NamedGroup) (i : Std.Usize) :
@@ -4768,7 +4768,7 @@ def handshake.distinct_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::distinct]: loop 0:
-    Source: 'src/handshake.rs', lines 259:4-261:5 -/
+    Source: 'src/handshake.rs', lines 260:4-262:5 -/
 @[rust_loop]
 def handshake.distinct_loop
   (groups : Slice group.NamedGroup) (i : Std.Usize) : Result Std.Usize := do
@@ -4777,7 +4777,7 @@ def handshake.distinct_loop
     i
 
 /-- [tls_client::handshake::distinct]:
-    Source: 'src/handshake.rs', lines 256:0-263:1 -/
+    Source: 'src/handshake.rs', lines 257:0-264:1 -/
 def handshake.distinct (groups : Slice group.NamedGroup) : Result Bool := do
   let i ← handshake.distinct_loop groups 0#usize
   let i1 := Slice.len groups
@@ -4819,7 +4819,7 @@ def handshake.MAX_SUITES : Std.Usize :=
   Slice.len s
 
 /-- [tls_client::handshake::offer_is_valid]:
-    Source: 'src/handshake.rs', lines 240:0-250:1 -/
+    Source: 'src/handshake.rs', lines 241:0-251:1 -/
 def handshake.offer_is_valid
   {V : Type _} (config : client.Config V) : Result Bool := do
   let b ← core.slice.Slice.is_empty config.cipher_suites
@@ -4871,7 +4871,7 @@ def group.NamedGroup.Insts.CoreCloneClone : core.clone.Clone group.NamedGroup
 }
 
 /-- [tls_client::handshake::groups_to_share]:
-    Source: 'src/handshake.rs', lines 282:0-298:1 -/
+    Source: 'src/handshake.rs', lines 283:0-299:1 -/
 def handshake.groups_to_share
   {V : Type _} (config : client.Config V) (cached : Option group.NamedGroup) :
   Result (core.result.Result ((Array group.NamedGroup 3#usize) × Std.Usize)
@@ -5095,7 +5095,7 @@ def connection.Io.send_plaintext_handshake
     version 0#usize (core.result.Result.Ok ())
 
 /-- [tls_client::handshake::{tls_client::handshake::State<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::start]:
-    Source: 'src/handshake.rs', lines 159:4-178:5 -/
+    Source: 'src/handshake.rs', lines 160:4-179:5 -/
 def handshake.State.start
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -5222,7 +5222,7 @@ def connection.Connection.start
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::new]:
-    Source: 'src/client.rs', lines 130:4-151:5
+    Source: 'src/client.rs', lines 130:4-152:5
     Visibility: public -/
 def client.Client.new
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5245,9 +5245,11 @@ def client.Client.new
     let b1 ← client.ServerName.is_valid server
     if b1
     then
+      let s ← lift (Array.to_slice verify.OFFERED_SCHEMES)
       let r ←
         connection.Connection.start providerProviderInst
-          verifyAuthenticatorInst { p := provider, config, server } cached
+          verifyAuthenticatorInst
+          { p := provider, config, server, schemes := s } cached
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
@@ -5274,7 +5276,7 @@ def connection.Connection.output
   ok (alloc.vec.Vec.deref self.io.out)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/client.rs', lines 153:4-155:5
+    Source: 'src/client.rs', lines 154:4-156:5
     Visibility: public -/
 def client.Client.output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5307,7 +5309,7 @@ def connection.Connection.consume_output
   ok { self with io := { self.io with out := v } }
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/client.rs', lines 157:4-159:5
+    Source: 'src/client.rs', lines 158:4-160:5
     Visibility: public -/
 def client.Client.consume_output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5351,7 +5353,7 @@ def connection.Connection.status
   | connection.Phase.Failed _ => ok client.Status.Failed
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/client.rs', lines 161:4-163:5
+    Source: 'src/client.rs', lines 162:4-164:5
     Visibility: public -/
 def client.Client.status
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5381,7 +5383,7 @@ def connection.Connection.is_connected
   client.Status.Insts.CoreCmpPartialEqStatus.eq s client.Status.Connected
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
-    Source: 'src/client.rs', lines 165:4-167:5
+    Source: 'src/client.rs', lines 166:4-168:5
     Visibility: public -/
 def client.Client.is_connected
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5410,7 +5412,7 @@ def connection.Connection.impl.peer_closed
   ok self.peer_closed
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/client.rs', lines 169:4-171:5
+    Source: 'src/client.rs', lines 170:4-172:5
     Visibility: public -/
 def client.Client.peer_closed
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5439,7 +5441,7 @@ def connection.Connection.has_plaintext
   ok (self.plain_at < self.plain_end)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/client.rs', lines 173:4-175:5
+    Source: 'src/client.rs', lines 174:4-176:5
     Visibility: public -/
 def client.Client.has_plaintext
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5471,7 +5473,7 @@ def connection.Connection.error
   | connection.Phase.Failed e => ok (some e)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/client.rs', lines 177:4-179:5
+    Source: 'src/client.rs', lines 178:4-180:5
     Visibility: public -/
 def client.Client.error
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5511,7 +5513,7 @@ def connection.Connection.connected
   | connection.Phase.Failed _ => ok none
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
-    Source: 'src/client.rs', lines 181:4-183:5
+    Source: 'src/client.rs', lines 182:4-184:5
     Visibility: public -/
 def client.Client.negotiated_group
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5535,7 +5537,7 @@ def client.Client.negotiated_group
       group.NamedGroup residual
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
-    Source: 'src/client.rs', lines 185:4-187:5
+    Source: 'src/client.rs', lines 186:4-188:5
     Visibility: public -/
 def client.Client.cipher_suite
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5559,7 +5561,7 @@ def client.Client.cipher_suite
       suite.CipherSuite residual
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
-    Source: 'src/client.rs', lines 193:4-198:5
+    Source: 'src/client.rs', lines 194:4-199:5
     Visibility: public -/
 def client.Client.alpn_protocol
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -5909,7 +5911,7 @@ def schedule.exporter
     ok (r1, out)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
-    Source: 'src/client.rs', lines 200:4-216:5
+    Source: 'src/client.rs', lines 201:4-217:5
     Visibility: public -/
 def client.Client.export
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -6032,7 +6034,7 @@ def connection.Connection.live
   | connection.Phase.Failed e => ok (core.result.Result.Err e)
 
 /-- [tls_client::error::{tls_client::error::Error}::alert]:
-    Source: 'src/error.rs', lines 207:4-213:5
+    Source: 'src/error.rs', lines 210:4-216:5
     Visibility: public -/
 def error.Error.alert
   (self : error.Error) : Result (Option error.AlertDescription) := do
@@ -6419,7 +6421,7 @@ def record.Header.read (b : Slice Std.U8) : Result record.Header := do
   ok { content_type := i, version := i3, len := i6 }
 
 /-- [tls_client::messages::MAX_HANDSHAKE_MESSAGE]
-    Source: 'src/messages.rs', lines 42:0-42:48
+    Source: 'src/messages.rs', lines 43:0-43:48
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.MAX_HANDSHAKE_MESSAGE : Std.Usize := 65535#usize
@@ -6579,7 +6581,7 @@ def connection.Connection.messages
   | some e => ok (core.result.Result.Err e, self1)
 
 /-- [tls_client::error::{tls_client::error::Error}::unexpected]:
-    Source: 'src/error.rs', lines 223:4-228:5 -/
+    Source: 'src/error.rs', lines 226:4-231:5 -/
 def error.Error.unexpected : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.UnexpectedMessage
     error.Reason.UnexpectedMessage)
@@ -6859,49 +6861,49 @@ def transcript.is_hello_retry_request
   else ok false
 
 /-- [tls_client::messages::handshake_type::KEY_UPDATE]
-    Source: 'src/messages.rs', lines 14:4-14:34
+    Source: 'src/messages.rs', lines 15:4-15:34
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.KEY_UPDATE : Std.U8 := 24#u8
 
 /-- [tls_client::messages::handshake_type::FINISHED]
-    Source: 'src/messages.rs', lines 13:4-13:32
+    Source: 'src/messages.rs', lines 14:4-14:32
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.FINISHED : Std.U8 := 20#u8
 
 /-- [tls_client::messages::handshake_type::CERTIFICATE_VERIFY]
-    Source: 'src/messages.rs', lines 12:4-12:42
+    Source: 'src/messages.rs', lines 13:4-13:42
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.CERTIFICATE_VERIFY : Std.U8 := 15#u8
 
 /-- [tls_client::messages::handshake_type::CERTIFICATE_REQUEST]
-    Source: 'src/messages.rs', lines 11:4-11:43
+    Source: 'src/messages.rs', lines 12:4-12:43
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.CERTIFICATE_REQUEST : Std.U8 := 13#u8
 
 /-- [tls_client::messages::handshake_type::CERTIFICATE]
-    Source: 'src/messages.rs', lines 10:4-10:35
+    Source: 'src/messages.rs', lines 11:4-11:35
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.CERTIFICATE : Std.U8 := 11#u8
 
 /-- [tls_client::messages::handshake_type::ENCRYPTED_EXTENSIONS]
-    Source: 'src/messages.rs', lines 9:4-9:43
+    Source: 'src/messages.rs', lines 10:4-10:43
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.ENCRYPTED_EXTENSIONS : Std.U8 := 8#u8
 
 /-- [tls_client::messages::handshake_type::NEW_SESSION_TICKET]
-    Source: 'src/messages.rs', lines 7:4-7:41
+    Source: 'src/messages.rs', lines 8:4-8:41
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.NEW_SESSION_TICKET : Std.U8 := 4#u8
 
 /-- [tls_client::messages::handshake_type::SERVER_HELLO]
-    Source: 'src/messages.rs', lines 6:4-6:35
+    Source: 'src/messages.rs', lines 7:4-7:35
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.SERVER_HELLO : Std.U8 := 2#u8
@@ -7133,7 +7135,7 @@ def codec.Reader.finish
       error.AlertDescription.DecodeError error.Reason.TrailingBytes))
 
 /-- [tls_client::messages::decode_finished]:
-    Source: 'src/messages.rs', lines 449:0-454:1
+    Source: 'src/messages.rs', lines 451:0-456:1
     Visibility: public -/
 def messages.decode_finished
   (body : Slice Std.U8) (hash_len : Std.Usize) :
@@ -7236,7 +7238,7 @@ def schedule.master_secret
   schedule.extract providerProviderInst p alg s s1
 
 /-- [tls_client::handshake::application_secrets]:
-    Source: 'src/handshake.rs', lines 805:0-830:1 -/
+    Source: 'src/handshake.rs', lines 813:0-838:1 -/
 def handshake.application_secrets
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -7289,7 +7291,7 @@ def handshake.application_secrets
     }
 
 /-- [tls_client::handshake::EMPTY_CERTIFICATE]
-    Source: 'src/handshake.rs', lines 762:0-762:74 -/
+    Source: 'src/handshake.rs', lines 770:0-770:74 -/
 @[global_simps, irreducible]
 def handshake.EMPTY_CERTIFICATE : Array Std.U8 8#usize :=
   Array.make 8#usize [
@@ -7427,7 +7429,7 @@ def record.Protection.new
       (record.Protection K) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::protection]:
-    Source: 'src/handshake.rs', lines 450:0-457:1 -/
+    Source: 'src/handshake.rs', lines 451:0-458:1 -/
 def handshake.protection
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -7553,7 +7555,7 @@ def connection.Io.install_read
   ok { self with read := (some p) }
 
 /-- [tls_client::handshake::finished]:
-    Source: 'src/handshake.rs', lines 768:0-803:1 -/
+    Source: 'src/handshake.rs', lines 776:0-811:1 -/
 def handshake.finished
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -7907,22 +7909,21 @@ def verify.certificate_verify_scheme
   | _ => ok none
 
 /-- [tls_client::error::{tls_client::error::Error}::illegal]:
-    Source: 'src/error.rs', lines 219:4-221:5 -/
+    Source: 'src/error.rs', lines 222:4-224:5 -/
 def error.Error.illegal (reason : error.Reason) : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.IllegalParameter reason)
 
 /-- [tls_client::verify::check_certificate_verify]:
-    Source: 'src/verify.rs', lines 255:0-278:1
+    Source: 'src/verify.rs', lines 255:0-279:1
     Visibility: public -/
 def verify.check_certificate_verify
   {V : Type _} (x509_verifysignatureVerifierInst :
-  x509_verify.signature.Verifier V) (verifier : V)
+  x509_verify.signature.Verifier V) (verifier : V) (offered : Slice Std.U16)
   (key : x509_verify.signature.PublicKey) (code : Std.U16)
   (signature : Slice Std.U8) (transcript_hash : Slice Std.U8) :
   Result (core.result.Result Unit error.Error)
   := do
-  let s ← lift (Array.to_slice verify.OFFERED_SCHEMES)
-  let b ← core.slice.Slice.contains core.cmp.PartialEqU16 s code
+  let b ← core.slice.Slice.contains core.cmp.PartialEqU16 offered code
   if b
   then
     let o ← verify.certificate_verify_scheme code key
@@ -7934,13 +7935,13 @@ def verify.check_certificate_verify
       let content := Array.repeat 146#usize 0#u8
       let (n, content1) ←
         verify.certificate_verify_content transcript_hash content
-      let s1 ← x509_verify.signature.PublicKey.octets key
-      let s2 ←
+      let s ← x509_verify.signature.PublicKey.octets key
+      let s1 ←
         core.array.Array.index (core.ops.index.IndexSlice
           (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) content1
           { «end» := n }
       let b1 ←
-        x509_verifysignatureVerifierInst.verify verifier scheme s1 s2 signature
+        x509_verifysignatureVerifierInst.verify verifier scheme s s1 signature
       if b1
       then ok (core.result.Result.Ok ())
       else
@@ -7951,7 +7952,7 @@ def verify.check_certificate_verify
     ok (core.result.Result.Err e)
 
 /-- [tls_client::messages::decode_certificate_verify]:
-    Source: 'src/messages.rs', lines 441:0-447:1
+    Source: 'src/messages.rs', lines 443:0-449:1
     Visibility: public -/
 def messages.decode_certificate_verify
   (body : Slice Std.U8) :
@@ -7983,13 +7984,13 @@ def messages.decode_certificate_verify
       messages.CertificateVerify (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::new]:
-    Source: 'src/messages.rs', lines 346:4-351:5 -/
+    Source: 'src/messages.rs', lines 347:4-352:5 -/
 def messages.Chain.new
   (body : Slice Std.U8) (spans : messages.Spans) : Result messages.Chain := do
   ok { body, spans }
 
 /-- [tls_client::handshake::certificate_verify]:
-    Source: 'src/handshake.rs', lines 746:0-760:1 -/
+    Source: 'src/handshake.rs', lines 747:0-768:1 -/
 def handshake.certificate_verify
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -8025,8 +8026,8 @@ def handshake.certificate_verify
       let s3 ← transcript.Digest.as_bytes h
       let r2 ←
         verify.check_certificate_verify
-          providerProviderInst.x509_verifysignatureVerifierInst env.p val
-          cv.scheme cv.signature s3
+          providerProviderInst.x509_verifysignatureVerifierInst env.p
+          env.schemes val cv.scheme cv.signature s3
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -8049,7 +8050,7 @@ def handshake.certificate_verify
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::u16_vector]:
-    Source: 'src/messages.rs', lines 198:0-204:1 -/
+    Source: 'src/messages.rs', lines 199:0-205:1 -/
 def messages.u16_vector
   (r : codec.Reader) (min : Std.Usize) (max : Std.Usize) :
   Result ((core.result.Result Unit error.Error) × codec.Reader)
@@ -8071,7 +8072,7 @@ def messages.u16_vector
     ok (r3, r2)
 
 /-- [tls_client::messages::protocol_count]: loop body 0:
-    Source: 'src/messages.rs', lines 186:4-191:5 -/
+    Source: 'src/messages.rs', lines 187:4-192:5 -/
 @[rust_loop_body]
 def messages.protocol_count_loop.body
   (lr : codec.Reader) (n : Std.Usize) (failed : Option error.Error) :
@@ -8094,7 +8095,7 @@ def messages.protocol_count_loop.body
   else ok (done (n, failed))
 
 /-- [tls_client::messages::protocol_count]: loop 0:
-    Source: 'src/messages.rs', lines 186:4-191:5 -/
+    Source: 'src/messages.rs', lines 187:4-192:5 -/
 @[rust_loop]
 def messages.protocol_count_loop
   (lr : codec.Reader) (n : Std.Usize) (failed : Option error.Error) :
@@ -8106,7 +8107,7 @@ def messages.protocol_count_loop
     (lr, n, failed)
 
 /-- [tls_client::messages::protocol_count]:
-    Source: 'src/messages.rs', lines 181:0-196:1 -/
+    Source: 'src/messages.rs', lines 182:0-197:1 -/
 def messages.protocol_count
   (list : Slice Std.U8) :
   Result (core.result.Result Std.Usize error.Error)
@@ -8118,7 +8119,7 @@ def messages.protocol_count
   | some e => ok (core.result.Result.Err e)
 
 /-- [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::MessageKind> for tls_client::messages::MessageKind}::eq]:
-    Source: 'src/messages.rs', lines 48:29-48:38
+    Source: 'src/messages.rs', lines 49:29-49:38
     Visibility: public -/
 def messages.MessageKind.Insts.CoreCmpPartialEqMessageKind.eq
   (self : messages.MessageKind) (other : messages.MessageKind) :
@@ -8129,7 +8130,7 @@ def messages.MessageKind.Insts.CoreCmpPartialEqMessageKind.eq
   ok (self1 = other1)
 
 /-- [tls_client::messages::check_extension_data]:
-    Source: 'src/messages.rs', lines 140:0-179:1 -/
+    Source: 'src/messages.rs', lines 141:0-180:1 -/
 def messages.check_extension_data
   (kind : messages.MessageKind) (t : Std.U16) (data : Slice Std.U8) :
   Result (core.result.Result Unit error.Error)
@@ -8273,7 +8274,7 @@ def messages.check_extension_data
     | _ => ok (core.result.Result.Ok ())
 
 /-- Trait implementation: [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::MessageKind> for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 48:29-48:38 -/
+    Source: 'src/messages.rs', lines 49:29-49:38 -/
 @[reducible]
 impl_def messages.MessageKind.Insts.CoreCmpPartialEqMessageKind :
   core.cmp.PartialEq messages.MessageKind messages.MessageKind := {
@@ -8283,7 +8284,7 @@ impl_def messages.MessageKind.Insts.CoreCmpPartialEqMessageKind :
 }
 
 /-- [tls_client::messages::allowed_in]:
-    Source: 'src/messages.rs', lines 59:0-88:1
+    Source: 'src/messages.rs', lines 60:0-89:1
     Visibility: public -/
 def messages.allowed_in
   (t : Std.U16) (kind : messages.MessageKind) : Result (Option Bool) := do
@@ -8523,7 +8524,7 @@ def messages.allowed_in
   | _ => ok none
 
 /-- [tls_client::messages::MAX_EXTENSIONS]
-    Source: 'src/messages.rs', lines 44:0-44:37
+    Source: 'src/messages.rs', lines 45:0-45:37
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.MAX_EXTENSIONS : Std.Usize := 32#usize
@@ -8535,7 +8536,7 @@ def codec.Reader.position (self : codec.Reader) : Result Std.Usize := do
   ok self.pos
 
 /-- [tls_client::messages::decode_extension]:
-    Source: 'src/messages.rs', lines 245:0-270:1 -/
+    Source: 'src/messages.rs', lines 246:0-271:1 -/
 def messages.decode_extension
   (br : codec.Reader) (kind : messages.MessageKind) (out : messages.Extensions)
   :
@@ -8598,14 +8599,14 @@ def messages.decode_extension
     ok (r1, br1, out)
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extension}::clone]:
-    Source: 'src/messages.rs', lines 90:9-90:14
+    Source: 'src/messages.rs', lines 91:9-91:14
     Visibility: public -/
 def messages.Extension.Insts.CoreCloneClone.clone
   (self : messages.Extension) : Result messages.Extension := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 90:9-90:14 -/
+    Source: 'src/messages.rs', lines 91:9-91:14 -/
 @[reducible]
 def messages.Extension.Insts.CoreCloneClone : core.clone.Clone
   messages.Extension := {
@@ -8613,7 +8614,7 @@ def messages.Extension.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [tls_client::messages::decode_extensions]: loop body 0:
-    Source: 'src/messages.rs', lines 226:4-231:5
+    Source: 'src/messages.rs', lines 227:4-232:5
     Visibility: public -/
 @[rust_loop_body]
 def messages.decode_extensions_loop.body
@@ -8641,7 +8642,7 @@ def messages.decode_extensions_loop.body
     ok (done (r.input, r.pos, out.block, out.items, out.len, repeated, failed))
 
 /-- [tls_client::messages::decode_extensions]: loop 0:
-    Source: 'src/messages.rs', lines 226:4-231:5
+    Source: 'src/messages.rs', lines 227:4-232:5
     Visibility: public -/
 @[rust_loop]
 def messages.decode_extensions_loop
@@ -8656,7 +8657,7 @@ def messages.decode_extensions_loop
     (br, out, repeated, failed)
 
 /-- [tls_client::messages::decode_extensions]:
-    Source: 'src/messages.rs', lines 206:0-239:1
+    Source: 'src/messages.rs', lines 207:0-240:1
     Visibility: public -/
 def messages.decode_extensions
   (r : codec.Reader) (kind : messages.MessageKind) (floor : Std.Usize)
@@ -8689,23 +8690,17 @@ def messages.decode_extensions
         messages.Extensions (core.convert.FromSame error.Error) residual
     ok (r3, r2)
 
-/-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::is_empty]:
-    Source: 'src/messages.rs', lines 109:4-111:5
-    Visibility: public -/
-def messages.Extensions.is_empty
-  (self : messages.Extensions) : Result Bool := do
-  ok (self.len = 0#usize)
-
 /-- [tls_client::messages::MAX_CERTIFICATES]
-    Source: 'src/messages.rs', lines 43:0-43:39
+    Source: 'src/messages.rs', lines 44:0-44:39
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.MAX_CERTIFICATES : Std.Usize := 17#usize
 
 /-- [tls_client::messages::decode_certificate_entry]:
-    Source: 'src/messages.rs', lines 416:0-433:1 -/
+    Source: 'src/messages.rs', lines 417:0-435:1 -/
 def messages.decode_certificate_entry
-  (lr : codec.Reader) (list_at : Std.Usize) (spans : messages.Spans) :
+  (lr : codec.Reader) (list_at : Std.Usize) (spans : messages.Spans)
+  (offered : Slice Std.U16) :
   Result ((core.result.Result Bool error.Error) × codec.Reader ×
     messages.Spans)
   := do
@@ -8732,7 +8727,7 @@ def messages.decode_certificate_entry
         let i3 := Slice.len val
         let a ← Array.update spans.at spans.len (start, i3)
         let i4 ← spans.len + 1#usize
-        let b ← messages.Extensions.is_empty e
+        let b ← checks.all_offered offered e false
         ok (core.result.Result.Ok (¬ b), lr2, { «at» := a, len := i4 })
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r2 ←
@@ -8746,12 +8741,13 @@ def messages.decode_certificate_entry
     ok (r1, lr1, spans)
 
 /-- [tls_client::messages::decode_certificate]: loop body 0:
-    Source: 'src/messages.rs', lines 395:4-400:5
+    Source: 'src/messages.rs', lines 396:4-401:5
     Visibility: public -/
 @[rust_loop_body]
 def messages.decode_certificate_loop.body
-  (list_at : Std.Usize) (lr : codec.Reader) (spans : messages.Spans)
-  (entry_extensions : Bool) (failed : Option error.Error) :
+  (offered : Slice Std.U16) (list_at : Std.Usize) (lr : codec.Reader)
+  (spans : messages.Spans) (unoffered_extension : Bool)
+  (failed : Option error.Error) :
   Result (ControlFlow (codec.Reader × messages.Spans × Bool × (Option
     error.Error)) (messages.Spans × Bool × (Option error.Error)))
   := do
@@ -8760,37 +8756,38 @@ def messages.decode_certificate_loop.body
   then
     let b1 ← codec.Reader.is_empty lr
     if b1
-    then ok (done (spans, entry_extensions, failed))
+    then ok (done (spans, unoffered_extension, failed))
     else
       let (r, lr1, spans1) ←
-        messages.decode_certificate_entry lr list_at spans
+        messages.decode_certificate_entry lr list_at spans offered
       match r with
-      | core.result.Result.Ok extended =>
-        ok (cont (lr1, spans1, entry_extensions || extended, failed))
+      | core.result.Result.Ok unoffered =>
+        ok (cont (lr1, spans1, unoffered_extension || unoffered, failed))
       | core.result.Result.Err e =>
-        ok (cont (lr1, spans1, entry_extensions, some e))
-  else ok (done (spans, entry_extensions, failed))
+        ok (cont (lr1, spans1, unoffered_extension, some e))
+  else ok (done (spans, unoffered_extension, failed))
 
 /-- [tls_client::messages::decode_certificate]: loop 0:
-    Source: 'src/messages.rs', lines 395:4-400:5
+    Source: 'src/messages.rs', lines 396:4-401:5
     Visibility: public -/
 @[rust_loop]
 def messages.decode_certificate_loop
-  (list_at : Std.Usize) (lr : codec.Reader) (spans : messages.Spans)
-  (entry_extensions : Bool) (failed : Option error.Error) :
+  (offered : Slice Std.U16) (list_at : Std.Usize) (lr : codec.Reader)
+  (spans : messages.Spans) (unoffered_extension : Bool)
+  (failed : Option error.Error) :
   Result (messages.Spans × Bool × (Option error.Error))
   := do
   loop
-    (fun (lr1, spans1, entry_extensions1, failed1) =>
-      messages.decode_certificate_loop.body list_at lr1 spans1
-      entry_extensions1 failed1)
-    (lr, spans, entry_extensions, failed)
+    (fun (lr1, spans1, unoffered_extension1, failed1) =>
+      messages.decode_certificate_loop.body offered list_at lr1 spans1
+      unoffered_extension1 failed1)
+    (lr, spans, unoffered_extension, failed)
 
 /-- [tls_client::messages::decode_certificate]:
-    Source: 'src/messages.rs', lines 382:0-410:1
+    Source: 'src/messages.rs', lines 383:0-411:1
     Visibility: public -/
 def messages.decode_certificate
-  (body : Slice Std.U8) :
+  (body : Slice Std.U8) (offered : Slice Std.U16) :
   Result (core.result.Result messages.Certificate error.Error)
   := do
   let r ← codec.Reader.new body
@@ -8807,8 +8804,8 @@ def messages.decode_certificate
       let list_at ← i - i1
       let lr ← codec.Reader.new val1
       let a := Array.repeat 17#usize (0#usize, 0#usize)
-      let (spans, entry_extensions, failed) ←
-        messages.decode_certificate_loop list_at lr
+      let (spans, unoffered_extension, failed) ←
+        messages.decode_certificate_loop offered list_at lr
           { «at» := a, len := 0#usize } false none
       match failed with
       | none =>
@@ -8817,7 +8814,7 @@ def messages.decode_certificate
         match cf2 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
           ok (core.result.Result.Ok
-            { context := val, chain := { body, spans }, entry_extensions })
+            { context := val, chain := { body, spans }, unoffered_extension })
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             messages.Certificate (core.convert.FromSame error.Error) residual
@@ -8830,19 +8827,54 @@ def messages.decode_certificate
       messages.Certificate (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::spans]:
-    Source: 'src/messages.rs', lines 370:4-372:5 -/
+    Source: 'src/messages.rs', lines 371:4-373:5 -/
 def messages.Chain.impl.spans
   (self : messages.Chain) : Result messages.Spans := do
   ok self.spans
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::is_empty]:
-    Source: 'src/messages.rs', lines 357:4-359:5
+    Source: 'src/messages.rs', lines 358:4-360:5
     Visibility: public -/
 def messages.Chain.is_empty (self : messages.Chain) : Result Bool := do
   ok (self.spans.len = 0#usize)
 
+/-- [tls_client::handshake::{tls_client::handshake::OfferData}::offer]:
+    Source: 'src/handshake.rs', lines 44:4-55:5 -/
+def handshake.OfferData.offer
+  (self : handshake.OfferData) : Result checks.Offer := do
+  let s ← lift (Array.to_slice self.session_id)
+  let s1 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.suites
+      { «end» := self.n_suites }
+  let s2 ← lift (Array.to_slice (Array.make 1#usize [ messages.TLS13 ]))
+  let s3 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.groups
+      { «end» := self.n_groups }
+  let s4 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.share_groups
+      { «end» := self.n_shares }
+  let s5 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  let s6 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.extensions
+      { «end» := self.n_extensions }
+  ok
+    {
+      session_id := s,
+      cipher_suites := s1,
+      versions := s2,
+      groups := s3,
+      key_share_groups := s4,
+      psk_count := 0#usize,
+      psk_modes := s5,
+      extensions := s6
+    }
+
 /-- [tls_client::handshake::certificate]:
-    Source: 'src/handshake.rs', lines 716:0-740:1 -/
+    Source: 'src/handshake.rs', lines 717:0-741:1 -/
 def handshake.certificate
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -8856,7 +8888,8 @@ def handshake.certificate
     core.slice.index.Slice.index
       (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) msg
       { start := 4#usize }
-  let r ← messages.decode_certificate s
+  let o ← handshake.OfferData.offer k.offer
+  let r ← messages.decode_certificate s o.extensions
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue c =>
@@ -8869,7 +8902,7 @@ def handshake.certificate
         ok (core.result.Result.Err (error.Error.Local
           error.AlertDescription.DecodeError error.Reason.NoCertificate))
       else
-        if c.entry_extensions
+        if c.unoffered_extension
         then
           ok (core.result.Result.Err (error.Error.Local
             error.AlertDescription.UnsupportedExtension
@@ -8891,7 +8924,7 @@ def handshake.certificate
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::decode_certificate_request]:
-    Source: 'src/messages.rs', lines 322:0-331:1
+    Source: 'src/messages.rs', lines 323:0-332:1
     Visibility: public -/
 def messages.decode_certificate_request
   (body : Slice Std.U8) :
@@ -8926,7 +8959,7 @@ def messages.decode_certificate_request
       messages.CertificateRequest (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::certificate_request]:
-    Source: 'src/handshake.rs', lines 692:0-710:1 -/
+    Source: 'src/handshake.rs', lines 693:0-711:1 -/
 def handshake.certificate_request
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -8971,7 +9004,7 @@ def handshake.certificate_request
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::messages::decode_encrypted_extensions]:
-    Source: 'src/messages.rs', lines 309:0-314:1
+    Source: 'src/messages.rs', lines 310:0-315:1
     Visibility: public -/
 def messages.decode_encrypted_extensions
   (body : Slice Std.U8) :
@@ -8997,7 +9030,7 @@ def messages.decode_encrypted_extensions
       messages.Extensions (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::position]: loop body 0:
-    Source: 'src/handshake.rs', lines 682:4-684:5 -/
+    Source: 'src/handshake.rs', lines 683:4-685:5 -/
 @[rust_loop_body]
 def handshake.position_loop.body
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9019,7 +9052,7 @@ def handshake.position_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::position]: loop 0:
-    Source: 'src/handshake.rs', lines 682:4-684:5 -/
+    Source: 'src/handshake.rs', lines 683:4-685:5 -/
 @[rust_loop]
 def handshake.position_loop
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9032,7 +9065,7 @@ def handshake.position_loop
     i
 
 /-- [tls_client::handshake::position]:
-    Source: 'src/handshake.rs', lines 679:0-686:1 -/
+    Source: 'src/handshake.rs', lines 680:0-687:1 -/
 def handshake.position
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
   Std.U8)) (list : Slice T) («name» : Slice Std.U8) :
@@ -9045,43 +9078,8 @@ def handshake.position
   then ok (some i)
   else ok none
 
-/-- [tls_client::handshake::{tls_client::handshake::OfferData}::offer]:
-    Source: 'src/handshake.rs', lines 44:4-55:5 -/
-def handshake.OfferData.offer
-  (self : handshake.OfferData) : Result checks.Offer := do
-  let s ← lift (Array.to_slice self.session_id)
-  let s1 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.suites
-      { «end» := self.n_suites }
-  let s2 ← lift (Array.to_slice (Array.make 1#usize [ messages.TLS13 ]))
-  let s3 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.groups
-      { «end» := self.n_groups }
-  let s4 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.share_groups
-      { «end» := self.n_shares }
-  let s5 ← lift (Array.to_slice (Std.Array.empty Std.U8))
-  let s6 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U16)) self.extensions
-      { «end» := self.n_extensions }
-  ok
-    {
-      session_id := s,
-      cipher_suites := s1,
-      versions := s2,
-      groups := s3,
-      key_share_groups := s4,
-      psk_count := 0#usize,
-      psk_modes := s5,
-      extensions := s6
-    }
-
 /-- [tls_client::handshake::encrypted_extensions]:
-    Source: 'src/handshake.rs', lines 658:0-673:1 -/
+    Source: 'src/handshake.rs', lines 659:0-674:1 -/
 def handshake.encrypted_extensions
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9229,7 +9227,7 @@ def codec.Reader.u8
     ok (r1, self1)
 
 /-- [tls_client::messages::decode_server_hello]:
-    Source: 'src/messages.rs', lines 283:0-307:1
+    Source: 'src/messages.rs', lines 284:0-308:1
     Visibility: public -/
 def messages.decode_server_hello
   (body : Slice Std.U8) :
@@ -9338,7 +9336,7 @@ def transcript.after_retry
   ok { hash := hash3, alg }
 
 /-- [tls_client::handshake::copy_publics]: loop body 0:
-    Source: 'src/handshake.rs', lines 645:4-651:5 -/
+    Source: 'src/handshake.rs', lines 646:4-652:5 -/
 @[rust_loop_body]
 def handshake.copy_publics_loop.body
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
@@ -9377,7 +9375,7 @@ def handshake.copy_publics_loop.body
   else ok (done publics)
 
 /-- [tls_client::handshake::copy_publics]: loop 0:
-    Source: 'src/handshake.rs', lines 645:4-651:5 -/
+    Source: 'src/handshake.rs', lines 646:4-652:5 -/
 @[rust_loop]
 def handshake.copy_publics_loop
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
@@ -9390,7 +9388,7 @@ def handshake.copy_publics_loop
     (publics, «at», i)
 
 /-- [tls_client::handshake::copy_publics]:
-    Source: 'src/handshake.rs', lines 641:0-652:1 -/
+    Source: 'src/handshake.rs', lines 642:0-653:1 -/
 @[reducible]
 def handshake.copy_publics
   (client_hello : Slice Std.U8) (shares_at : Std.Usize)
@@ -9438,7 +9436,7 @@ def group.NamedGroup.from_code
   group.NamedGroup.from_code_loop c 0#usize
 
 /-- [tls_client::handshake::hello_retry_request]:
-    Source: 'src/handshake.rs', lines 584:0-635:1 -/
+    Source: 'src/handshake.rs', lines 585:0-636:1 -/
 def handshake.hello_retry_request
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9628,7 +9626,7 @@ def handshake.hello_retry_request
       error.AlertDescription.UnexpectedMessage error.Reason.SecondRetry), io)
 
 /-- [tls_client::handshake::install_handshake_keys]:
-    Source: 'src/handshake.rs', lines 564:0-582:1 -/
+    Source: 'src/handshake.rs', lines 565:0-583:1 -/
 def handshake.install_handshake_keys
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10107,7 +10105,7 @@ def group.KeyShare.agree
         ok (r2, out)
 
 /-- [tls_client::handshake::agree]:
-    Source: 'src/handshake.rs', lines 550:0-562:1 -/
+    Source: 'src/handshake.rs', lines 551:0-563:1 -/
 def handshake.agree
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10151,7 +10149,7 @@ def group.KeyShare.impl.group
   ok self.group
 
 /-- [tls_client::handshake::is_for]:
-    Source: 'src/handshake.rs', lines 539:0-544:1 -/
+    Source: 'src/handshake.rs', lines 540:0-545:1 -/
 def handshake.is_for
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10168,7 +10166,7 @@ def handshake.is_for
     ok (i = code)
 
 /-- [tls_client::handshake::take_share]: loop body 0:
-    Source: 'src/handshake.rs', lines 529:4-531:5 -/
+    Source: 'src/handshake.rs', lines 530:4-532:5 -/
 @[rust_loop_body]
 def handshake.take_share_loop.body
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -10190,7 +10188,7 @@ def handshake.take_share_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::take_share]: loop 0:
-    Source: 'src/handshake.rs', lines 529:4-531:5 -/
+    Source: 'src/handshake.rs', lines 530:4-532:5 -/
 @[rust_loop]
 def handshake.take_share_loop
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -10206,7 +10204,7 @@ def handshake.take_share_loop
     i
 
 /-- [tls_client::handshake::take_share]:
-    Source: 'src/handshake.rs', lines 526:0-537:1 -/
+    Source: 'src/handshake.rs', lines 527:0-538:1 -/
 def handshake.take_share
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10225,7 +10223,7 @@ def handshake.take_share
   else ok none
 
 /-- [tls_client::handshake::server_hello]:
-    Source: 'src/handshake.rs', lines 463:0-520:1 -/
+    Source: 'src/handshake.rs', lines 464:0-521:1 -/
 def handshake.server_hello
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -10440,7 +10438,7 @@ def handshake.server_hello
     ok (r1, io)
 
 /-- [tls_client::handshake::{tls_client::handshake::State<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::dispatch]:
-    Source: 'src/handshake.rs', lines 216:4-237:5 -/
+    Source: 'src/handshake.rs', lines 217:4-238:5 -/
 def handshake.State.dispatch
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -10490,7 +10488,7 @@ def handshake.State.dispatch
     ok (core.result.Result.Err e, io)
 
 /-- [tls_client::handshake::{tls_client::handshake::State<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::phase]:
-    Source: 'src/handshake.rs', lines 180:4-195:5 -/
+    Source: 'src/handshake.rs', lines 181:4-196:5 -/
 def handshake.State.phase
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10515,7 +10513,7 @@ def handshake.State.phase
   | handshake.State.Connected _ => ok machine.Phase.Connected
 
 /-- [tls_client::handshake::{tls_client::handshake::State<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::handle]:
-    Source: 'src/handshake.rs', lines 197:4-210:5 -/
+    Source: 'src/handshake.rs', lines 198:4-211:5 -/
 def handshake.State.handle
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -10581,7 +10579,7 @@ def schedule.next_application_traffic_secret
   schedule.expand_label_secret providerProviderInst p alg secret s s1
 
 /-- [tls_client::messages::decode_key_update]:
-    Source: 'src/messages.rs', lines 456:0-464:1
+    Source: 'src/messages.rs', lines 458:0-466:1
     Visibility: public -/
 def messages.decode_key_update
   (body : Slice Std.U8) : Result (core.result.Result Bool error.Error) := do
@@ -11759,7 +11757,7 @@ def connection.Connection.input
     ok (r1, self)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
-    Source: 'src/client.rs', lines 218:4-225:5
+    Source: 'src/client.rs', lines 219:4-227:5
     Visibility: public -/
 def client.Client.input
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -11775,10 +11773,12 @@ def client.Client.input
     Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
   := do
   let sn ← client.OwnedName.get self.server
+  let s ← lift (Array.to_slice verify.OFFERED_SCHEMES)
   let (r, c) ←
     connection.Connection.input providerProviderInst verifyAuthenticatorInst
       self.connection
-      { p := self.provider, config := self.config, server := sn } data
+      { p := self.provider, config := self.config, server := sn, schemes := s }
+      data
   ok (r, { self with connection := c })
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
@@ -11823,7 +11823,7 @@ def connection.Connection.read
       ok (core.result.Result.Ok n, { self with plain_at := i2 }, out1)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/client.rs', lines 227:4-229:5
+    Source: 'src/client.rs', lines 229:4-231:5
     Visibility: public -/
 def client.Client.read
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -12087,7 +12087,7 @@ def connection.Connection.write
     ok (r1, self)
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/client.rs', lines 231:4-233:5
+    Source: 'src/client.rs', lines 233:4-235:5
     Visibility: public -/
 def client.Client.write
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -12132,7 +12132,7 @@ def connection.Connection.close
   else ok { self with phase := p }
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/client.rs', lines 235:4-237:5
+    Source: 'src/client.rs', lines 237:4-239:5
     Visibility: public -/
 def client.Client.close
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -12693,98 +12693,98 @@ def machine.Received.Insts.CoreCmpEq : core.cmp.Eq machine.Received := {
 }
 
 /-- [tls_client::messages::handshake_type::END_OF_EARLY_DATA]
-    Source: 'src/messages.rs', lines 8:4-8:40
+    Source: 'src/messages.rs', lines 9:4-9:40
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.handshake_type.END_OF_EARLY_DATA : Std.U8 := 5#u8
 
 /-- [tls_client::messages::extension_type::MAX_FRAGMENT_LENGTH]
-    Source: 'src/messages.rs', lines 19:4-19:43
+    Source: 'src/messages.rs', lines 20:4-20:43
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.MAX_FRAGMENT_LENGTH : Std.U16 := 1#u16
 
 /-- [tls_client::messages::extension_type::STATUS_REQUEST]
-    Source: 'src/messages.rs', lines 20:4-20:38
+    Source: 'src/messages.rs', lines 21:4-21:38
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.STATUS_REQUEST : Std.U16 := 5#u16
 
 /-- [tls_client::messages::extension_type::USE_SRTP]
-    Source: 'src/messages.rs', lines 23:4-23:33
+    Source: 'src/messages.rs', lines 24:4-24:33
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.USE_SRTP : Std.U16 := 14#u16
 
 /-- [tls_client::messages::extension_type::HEARTBEAT]
-    Source: 'src/messages.rs', lines 24:4-24:34
+    Source: 'src/messages.rs', lines 25:4-25:34
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.HEARTBEAT : Std.U16 := 15#u16
 
 /-- [tls_client::messages::extension_type::SIGNED_CERTIFICATE_TIMESTAMP]
-    Source: 'src/messages.rs', lines 26:4-26:53
+    Source: 'src/messages.rs', lines 27:4-27:53
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SIGNED_CERTIFICATE_TIMESTAMP : Std.U16 := 18#u16
 
 /-- [tls_client::messages::extension_type::CLIENT_CERTIFICATE_TYPE]
-    Source: 'src/messages.rs', lines 27:4-27:48
+    Source: 'src/messages.rs', lines 28:4-28:48
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.CLIENT_CERTIFICATE_TYPE : Std.U16 := 19#u16
 
 /-- [tls_client::messages::extension_type::SERVER_CERTIFICATE_TYPE]
-    Source: 'src/messages.rs', lines 28:4-28:48
+    Source: 'src/messages.rs', lines 29:4-29:48
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SERVER_CERTIFICATE_TYPE : Std.U16 := 20#u16
 
 /-- [tls_client::messages::extension_type::PADDING]
-    Source: 'src/messages.rs', lines 29:4-29:32
+    Source: 'src/messages.rs', lines 30:4-30:32
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.PADDING : Std.U16 := 21#u16
 
 /-- [tls_client::messages::extension_type::PSK_KEY_EXCHANGE_MODES]
-    Source: 'src/messages.rs', lines 34:4-34:47
+    Source: 'src/messages.rs', lines 35:4-35:47
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.PSK_KEY_EXCHANGE_MODES : Std.U16 := 45#u16
 
 /-- [tls_client::messages::extension_type::CERTIFICATE_AUTHORITIES]
-    Source: 'src/messages.rs', lines 35:4-35:48
+    Source: 'src/messages.rs', lines 36:4-36:48
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.CERTIFICATE_AUTHORITIES : Std.U16 := 47#u16
 
 /-- [tls_client::messages::extension_type::OID_FILTERS]
-    Source: 'src/messages.rs', lines 36:4-36:36
+    Source: 'src/messages.rs', lines 37:4-37:36
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.OID_FILTERS : Std.U16 := 48#u16
 
 /-- [tls_client::messages::extension_type::POST_HANDSHAKE_AUTH]
-    Source: 'src/messages.rs', lines 37:4-37:44
+    Source: 'src/messages.rs', lines 38:4-38:44
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.POST_HANDSHAKE_AUTH : Std.U16 := 49#u16
 
 /-- [tls_client::messages::extension_type::SIGNATURE_ALGORITHMS_CERT]
-    Source: 'src/messages.rs', lines 38:4-38:50
+    Source: 'src/messages.rs', lines 39:4-39:50
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.extension_type.SIGNATURE_ALGORITHMS_CERT : Std.U16 := 50#u16
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}::clone]:
-    Source: 'src/messages.rs', lines 48:9-48:14
+    Source: 'src/messages.rs', lines 49:9-49:14
     Visibility: public -/
 def messages.MessageKind.Insts.CoreCloneClone.clone
   (self : messages.MessageKind) : Result messages.MessageKind := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 48:9-48:14 -/
+    Source: 'src/messages.rs', lines 49:9-49:14 -/
 @[reducible]
 def messages.MessageKind.Insts.CoreCloneClone : core.clone.Clone
   messages.MessageKind := {
@@ -12792,7 +12792,7 @@ def messages.MessageKind.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 48:16-48:20 -/
+    Source: 'src/messages.rs', lines 49:16-49:20 -/
 @[reducible]
 def messages.MessageKind.Insts.CoreMarkerCopy : core.marker.Copy
   messages.MessageKind := {
@@ -12800,14 +12800,14 @@ def messages.MessageKind.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 48:29-48:38 -/
+    Source: 'src/messages.rs', lines 49:29-49:38 -/
 @[reducible]
 def messages.MessageKind.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq messages.MessageKind := {
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 48:40-48:42 -/
+    Source: 'src/messages.rs', lines 49:40-49:42 -/
 @[reducible]
 impl_def messages.MessageKind.Insts.CoreCmpEq : core.cmp.Eq
   messages.MessageKind := {
@@ -12817,7 +12817,7 @@ impl_def messages.MessageKind.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 90:16-90:20 -/
+    Source: 'src/messages.rs', lines 91:16-91:20 -/
 @[reducible]
 def messages.Extension.Insts.CoreMarkerCopy : core.marker.Copy
   messages.Extension := {
@@ -12825,14 +12825,14 @@ def messages.Extension.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 90:29-90:38 -/
+    Source: 'src/messages.rs', lines 91:29-91:38 -/
 @[reducible]
 def messages.Extension.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq messages.Extension := {
 }
 
 /-- [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}::eq]:
-    Source: 'src/messages.rs', lines 90:29-90:38
+    Source: 'src/messages.rs', lines 91:29-91:38
     Visibility: public -/
 def messages.Extension.Insts.CoreCmpPartialEqExtension.eq
   (self : messages.Extension) (other : messages.Extension) : Result Bool := do
@@ -12843,7 +12843,7 @@ def messages.Extension.Insts.CoreCmpPartialEqExtension.eq
   else ok false
 
 /-- Trait implementation: [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 90:29-90:38 -/
+    Source: 'src/messages.rs', lines 91:29-91:38 -/
 @[reducible]
 impl_def messages.Extension.Insts.CoreCmpPartialEqExtension :
   core.cmp.PartialEq messages.Extension messages.Extension := {
@@ -12853,14 +12853,14 @@ impl_def messages.Extension.Insts.CoreCmpPartialEqExtension :
 }
 
 /-- [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}::assert_fields_are_eq]:
-    Source: 'src/messages.rs', lines 90:40-90:42
+    Source: 'src/messages.rs', lines 91:40-91:42
     Visibility: public -/
 def messages.Extension.Insts.CoreCmpEq.assert_fields_are_eq
   (self : messages.Extension) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 90:40-90:42 -/
+    Source: 'src/messages.rs', lines 91:40-91:42 -/
 @[reducible]
 def messages.Extension.Insts.CoreCmpEq : core.cmp.Eq messages.Extension := {
   partialEqInst := messages.Extension.Insts.CoreCmpPartialEqExtension
@@ -12869,14 +12869,14 @@ def messages.Extension.Insts.CoreCmpEq : core.cmp.Eq messages.Extension := {
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}::clone]:
-    Source: 'src/messages.rs', lines 97:9-97:14
+    Source: 'src/messages.rs', lines 98:9-98:14
     Visibility: public -/
 def messages.Extensions.Insts.CoreCloneClone.clone
   (self : messages.Extensions) : Result messages.Extensions := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}]
-    Source: 'src/messages.rs', lines 97:9-97:14 -/
+    Source: 'src/messages.rs', lines 98:9-98:14 -/
 @[reducible]
 def messages.Extensions.Insts.CoreCloneClone : core.clone.Clone
   messages.Extensions := {
@@ -12884,22 +12884,29 @@ def messages.Extensions.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extensions<'a>}]
-    Source: 'src/messages.rs', lines 97:16-97:20 -/
+    Source: 'src/messages.rs', lines 98:16-98:20 -/
 @[reducible]
 def messages.Extensions.Insts.CoreMarkerCopy : core.marker.Copy
   messages.Extensions := {
   cloneInst := messages.Extensions.Insts.CoreCloneClone
 }
 
+/-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::is_empty]:
+    Source: 'src/messages.rs', lines 110:4-112:5
+    Visibility: public -/
+def messages.Extensions.is_empty
+  (self : messages.Extensions) : Result Bool := do
+  ok (self.len = 0#usize)
+
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}::clone]:
-    Source: 'src/messages.rs', lines 272:9-272:14
+    Source: 'src/messages.rs', lines 273:9-273:14
     Visibility: public -/
 def messages.ServerHello.Insts.CoreCloneClone.clone
   (self : messages.ServerHello) : Result messages.ServerHello := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}]
-    Source: 'src/messages.rs', lines 272:9-272:14 -/
+    Source: 'src/messages.rs', lines 273:9-273:14 -/
 @[reducible]
 def messages.ServerHello.Insts.CoreCloneClone : core.clone.Clone
   messages.ServerHello := {
@@ -12907,7 +12914,7 @@ def messages.ServerHello.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ServerHello<'a>}]
-    Source: 'src/messages.rs', lines 272:16-272:20 -/
+    Source: 'src/messages.rs', lines 273:16-273:20 -/
 @[reducible]
 def messages.ServerHello.Insts.CoreMarkerCopy : core.marker.Copy
   messages.ServerHello := {
@@ -12915,7 +12922,7 @@ def messages.ServerHello.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}::clone]:
-    Source: 'src/messages.rs', lines 316:9-316:14
+    Source: 'src/messages.rs', lines 317:9-317:14
     Visibility: public -/
 def messages.CertificateRequest.Insts.CoreCloneClone.clone
   (self : messages.CertificateRequest) :
@@ -12924,7 +12931,7 @@ def messages.CertificateRequest.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}]
-    Source: 'src/messages.rs', lines 316:9-316:14 -/
+    Source: 'src/messages.rs', lines 317:9-317:14 -/
 @[reducible]
 def messages.CertificateRequest.Insts.CoreCloneClone : core.clone.Clone
   messages.CertificateRequest := {
@@ -12932,7 +12939,7 @@ def messages.CertificateRequest.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateRequest<'a>}]
-    Source: 'src/messages.rs', lines 316:16-316:20 -/
+    Source: 'src/messages.rs', lines 317:16-317:20 -/
 @[reducible]
 def messages.CertificateRequest.Insts.CoreMarkerCopy : core.marker.Copy
   messages.CertificateRequest := {
@@ -12940,55 +12947,55 @@ def messages.CertificateRequest.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}::clone]:
-    Source: 'src/messages.rs', lines 333:9-333:14
+    Source: 'src/messages.rs', lines 334:9-334:14
     Visibility: public -/
 def messages.Spans.Insts.CoreCloneClone.clone
   (self : messages.Spans) : Result messages.Spans := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}]
-    Source: 'src/messages.rs', lines 333:9-333:14 -/
+    Source: 'src/messages.rs', lines 334:9-334:14 -/
 @[reducible]
 def messages.Spans.Insts.CoreCloneClone : core.clone.Clone messages.Spans := {
   clone := messages.Spans.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Spans}]
-    Source: 'src/messages.rs', lines 333:16-333:20 -/
+    Source: 'src/messages.rs', lines 334:16-334:20 -/
 @[reducible]
 def messages.Spans.Insts.CoreMarkerCopy : core.marker.Copy messages.Spans := {
   cloneInst := messages.Spans.Insts.CoreCloneClone
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}::clone]:
-    Source: 'src/messages.rs', lines 339:9-339:14
+    Source: 'src/messages.rs', lines 340:9-340:14
     Visibility: public -/
 def messages.Chain.Insts.CoreCloneClone.clone
   (self : messages.Chain) : Result messages.Chain := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}]
-    Source: 'src/messages.rs', lines 339:9-339:14 -/
+    Source: 'src/messages.rs', lines 340:9-340:14 -/
 @[reducible]
 def messages.Chain.Insts.CoreCloneClone : core.clone.Clone messages.Chain := {
   clone := messages.Chain.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Chain<'a>}]
-    Source: 'src/messages.rs', lines 339:16-339:20 -/
+    Source: 'src/messages.rs', lines 340:16-340:20 -/
 @[reducible]
 def messages.Chain.Insts.CoreMarkerCopy : core.marker.Copy messages.Chain := {
   cloneInst := messages.Chain.Insts.CoreCloneClone
 }
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::len]:
-    Source: 'src/messages.rs', lines 353:4-355:5
+    Source: 'src/messages.rs', lines 354:4-356:5
     Visibility: public -/
 def messages.Chain.len (self : messages.Chain) : Result Std.Usize := do
   ok self.spans.len
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::cert]:
-    Source: 'src/messages.rs', lines 365:4-368:5
+    Source: 'src/messages.rs', lines 366:4-369:5
     Visibility: public -/
 def messages.Chain.cert
   (self : messages.Chain) (i : Std.Usize) : Result (Slice Std.U8) := do
@@ -13000,14 +13007,14 @@ def messages.Chain.cert
     Std.U8) self.body { start, «end» := i1 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}::clone]:
-    Source: 'src/messages.rs', lines 375:9-375:14
+    Source: 'src/messages.rs', lines 376:9-376:14
     Visibility: public -/
 def messages.Certificate.Insts.CoreCloneClone.clone
   (self : messages.Certificate) : Result messages.Certificate := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}]
-    Source: 'src/messages.rs', lines 375:9-375:14 -/
+    Source: 'src/messages.rs', lines 376:9-376:14 -/
 @[reducible]
 def messages.Certificate.Insts.CoreCloneClone : core.clone.Clone
   messages.Certificate := {
@@ -13015,7 +13022,7 @@ def messages.Certificate.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Certificate<'a>}]
-    Source: 'src/messages.rs', lines 375:16-375:20 -/
+    Source: 'src/messages.rs', lines 376:16-376:20 -/
 @[reducible]
 def messages.Certificate.Insts.CoreMarkerCopy : core.marker.Copy
   messages.Certificate := {
@@ -13023,14 +13030,14 @@ def messages.Certificate.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}::clone]:
-    Source: 'src/messages.rs', lines 435:9-435:14
+    Source: 'src/messages.rs', lines 437:9-437:14
     Visibility: public -/
 def messages.CertificateVerify.Insts.CoreCloneClone.clone
   (self : messages.CertificateVerify) : Result messages.CertificateVerify := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}]
-    Source: 'src/messages.rs', lines 435:9-435:14 -/
+    Source: 'src/messages.rs', lines 437:9-437:14 -/
 @[reducible]
 def messages.CertificateVerify.Insts.CoreCloneClone : core.clone.Clone
   messages.CertificateVerify := {
@@ -13038,7 +13045,7 @@ def messages.CertificateVerify.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateVerify<'a>}]
-    Source: 'src/messages.rs', lines 435:16-435:20 -/
+    Source: 'src/messages.rs', lines 437:16-437:20 -/
 @[reducible]
 def messages.CertificateVerify.Insts.CoreMarkerCopy : core.marker.Copy
   messages.CertificateVerify := {
@@ -13046,14 +13053,14 @@ def messages.CertificateVerify.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}::clone]:
-    Source: 'src/messages.rs', lines 466:9-466:14
+    Source: 'src/messages.rs', lines 468:9-468:14
     Visibility: public -/
 def messages.KeyShareEntry.Insts.CoreCloneClone.clone
   (self : messages.KeyShareEntry) : Result messages.KeyShareEntry := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}]
-    Source: 'src/messages.rs', lines 466:9-466:14 -/
+    Source: 'src/messages.rs', lines 468:9-468:14 -/
 @[reducible]
 def messages.KeyShareEntry.Insts.CoreCloneClone : core.clone.Clone
   messages.KeyShareEntry := {
@@ -13061,7 +13068,7 @@ def messages.KeyShareEntry.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::KeyShareEntry<'a>}]
-    Source: 'src/messages.rs', lines 466:16-466:20 -/
+    Source: 'src/messages.rs', lines 468:16-468:20 -/
 @[reducible]
 def messages.KeyShareEntry.Insts.CoreMarkerCopy : core.marker.Copy
   messages.KeyShareEntry := {
@@ -13069,14 +13076,14 @@ def messages.KeyShareEntry.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}::clone]:
-    Source: 'src/messages.rs', lines 508:9-508:14
+    Source: 'src/messages.rs', lines 510:9-510:14
     Visibility: public -/
 def messages.ClientHelloFields.Insts.CoreCloneClone.clone
   (self : messages.ClientHelloFields) : Result messages.ClientHelloFields := do
   ok self
 
 /-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}]
-    Source: 'src/messages.rs', lines 508:9-508:14 -/
+    Source: 'src/messages.rs', lines 510:9-510:14 -/
 @[reducible]
 def messages.ClientHelloFields.Insts.CoreCloneClone : core.clone.Clone
   messages.ClientHelloFields := {
@@ -13084,7 +13091,7 @@ def messages.ClientHelloFields.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ClientHelloFields<'a>}]
-    Source: 'src/messages.rs', lines 508:16-508:20 -/
+    Source: 'src/messages.rs', lines 510:16-510:20 -/
 @[reducible]
 def messages.ClientHelloFields.Insts.CoreMarkerCopy : core.marker.Copy
   messages.ClientHelloFields := {
@@ -13092,7 +13099,7 @@ def messages.ClientHelloFields.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [tls_client::messages::MAX_OFFERED_EXTENSIONS]
-    Source: 'src/messages.rs', lines 521:0-521:44
+    Source: 'src/messages.rs', lines 523:0-523:44
     Visibility: public -/
 @[global_simps, irreducible]
 def messages.MAX_OFFERED_EXTENSIONS : Std.Usize := 7#usize

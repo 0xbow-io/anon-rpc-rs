@@ -1,17 +1,9 @@
-//! The prompt the tracking issue offers to hand a coding agent. It holds
-//! only what the audit establishes (advisory IDs, severities, packages,
-//! versions, lockfiles and fixes), never an advisory's title or
-//! description, which the advisory databases write.
-
 use std::fmt::Write as _;
 
 use super::{Audit, Finding, Fix, accept};
 
 const SEVERITIES: [&str; 4] = ["critical", "high", "moderate", "low"];
 
-/// The prompt to fix what needs action, or `None` when nothing does.
-/// `pinned_actions` says zizmor reported advisories against the pinned
-/// actions.
 pub fn prompt(audit: &Audit, pinned_actions: bool) -> Option<String> {
     let mut items: Vec<String> = audit
         .findings
@@ -97,9 +89,6 @@ fn item(finding: &Finding) -> String {
     )
 }
 
-/// `text`, an ID or versions an advisory database gives, when it reads as
-/// one: letters, digits and `.+_:~-`, with " or " between versions.
-/// Anything else could carry instructions, so the prompt leaves it out.
 fn plain(text: &str) -> &str {
     let word = |part: &str| {
         !part.is_empty()

@@ -167,7 +167,7 @@ fn flight(iterations: u64) {
         black_box(sh.cipher_suite);
         let ee = messages::decode_encrypted_extensions(black_box(&msgs[1][4..])).expect("decodes");
         black_box(ee.len());
-        let c = messages::decode_certificate(black_box(&msgs[2][4..])).expect("decodes");
+        let c = messages::decode_certificate(black_box(&msgs[2][4..]), &[]).expect("decodes");
         black_box(c.chain.len());
         let cv = messages::decode_certificate_verify(black_box(&msgs[3][4..])).expect("decodes");
         black_box(cv.scheme);

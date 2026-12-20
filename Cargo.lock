@@ -823,7 +823,10 @@ dependencies = [
 name = "anon-rpc-tor"
 version = "0.4.0-beta.3"
 dependencies = [
+ "ct-base64",
  "ct-choice",
+ "ecc-25519",
+ "inflate-decoder",
  "keccak-kmac",
  "provisional-aes-gcm",
  "provisional-ed25519",
@@ -831,7 +834,11 @@ dependencies = [
  "rsa-verify",
  "sha1-digest",
  "sha2-hmac",
+ "tls-client",
+ "tor-cell",
+ "tor-error",
  "x509-verify",
+ "zstd-decoder",
 ]
 
 [[package]]
@@ -839,13 +846,27 @@ name = "anon-rpc-tor-sim"
 version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-tor",
+ "ct-base64",
+ "futures",
  "keccak-kmac",
  "provisional-aes-gcm",
  "provisional-ed25519",
  "provisional-x25519",
  "rsa",
+ "safelog",
  "sha1-digest",
  "sha2-hmac",
+ "tor-checkable",
+ "tor-circmgr",
+ "tor-error",
+ "tor-linkspec",
+ "tor-llcrypto",
+ "tor-netdir",
+ "tor-netdoc",
+ "tor-proto",
+ "tor-protover",
+ "tor-rtcompat",
+ "tor-rtmock",
 ]
 
 [[package]]
@@ -1287,6 +1308,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "assert_matches"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b34d609dfbaf33d6889b2b7106d3ca345eacad44200913df5ba02bfd31d2ba9"
 
 [[package]]
 name = "async-compression"
@@ -1994,6 +2021,13 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ct-base64"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
 ]
 
 [[package]]
@@ -3520,6 +3554,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "inotify"
 version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4679,6 +4717,17 @@ dependencies = [
  "fixed-hash",
  "impl-codec",
  "uint",
+]
+
+[[package]]
+name = "priority-queue"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93980406f12d9f8140ed5abe7155acb10bb1e69ea55c88960b9c2f117445ef96"
+dependencies = [
+ "equivalent",
+ "indexmap 2.14.2",
+ "serde",
 ]
 
 [[package]]
@@ -7415,6 +7464,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "tor-rtmock"
+version = "0.49.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae98b3940fdce5bfc29977c315ec46cf55c786b4a74cc0aad17c0e67f6f7ff66"
+dependencies = [
+ "amplify",
+ "assert_matches",
+ "async-trait",
+ "derive-deftly",
+ "derive_more",
+ "educe 0.4.23",
+ "futures",
+ "humantime",
+ "itertools 0.15.0",
+ "oneshot-fused-workaround",
+ "pin-project",
+ "priority-queue",
+ "slotmap-careful",
+ "strum",
+ "thiserror 2.0.21",
+ "tor-error",
+ "tor-general-addr",
+ "tor-rtcompat",
+ "tracing",
+ "void",
+ "web-time-compat",
+]
+
+[[package]]
 name = "tor-socksproto"
 version = "0.49.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8206,9 +8284,11 @@ version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",
+ "proc-macro2",
  "semver 1.0.28",
  "serde_json",
  "sha3 0.12.0",
+ "syn 3.0.10",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -8370,6 +8450,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
  "zstd-safe",
+]
+
+[[package]]
+name = "zstd-decoder"
+version = "0.1.0-beta.1"
+dependencies = [
+ "zstd",
 ]
 
 [[package]]

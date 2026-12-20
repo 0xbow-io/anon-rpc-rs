@@ -1,9 +1,3 @@
-//! Times http1 beside the incumbent on the work `anon-rpc` gives it. The exchanges run a whole
-//! request and response through hyper 1.13's client connection over an in-memory wire that
-//! hands out the response in pieces, and through http1's writer and typed reader over the same
-//! pieces. The parts compare a JSON-RPC response head with hyper's head path (httparse with 100
-//! header slots, then a `HeaderMap` of names and shared value slices), and a chunked body with a
-//! loop over httparse's `parse_chunk_size`. Run with `cargo run --release --example bench`.
 
 use std::future::Future;
 use std::hint::black_box;
@@ -52,8 +46,6 @@ fn elapsed(iterations: u32, work: &mut impl FnMut()) -> Duration {
     start.elapsed()
 }
 
-/// The fastest of `ROUNDS` rounds for each side, in nanoseconds per operation, with the two
-/// sides' rounds interleaved so both see the same load.
 fn best_ns_per_op(iterations: u32, mut theirs: impl FnMut(), mut ours: impl FnMut()) -> (f64, f64) {
     let mut best = (Duration::MAX, Duration::MAX);
     for _ in 0..ROUNDS {
@@ -115,8 +107,6 @@ fn httparse_chunked(body: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// An in-memory connection: once a request is written, reads hand out the response in pieces
-/// of `PIECE_BYTES`; writes are counted and dropped.
 struct Wire {
     response: Bytes,
     at: usize,
@@ -161,7 +151,6 @@ impl hyper::rt::Write for Wire {
     }
 }
 
-/// Polls `work` beside the connection until `work` is ready; the wire never waits.
 fn drive<T>(
     connection: &mut Pin<&mut impl Future>,
     work: impl Future<Output = T>,

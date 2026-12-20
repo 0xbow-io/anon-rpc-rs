@@ -1,5 +1,3 @@
-//! Workers for isolation groups under one budget (SPEC §5.2).
-
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
@@ -23,30 +21,17 @@ mod group;
 
 pub(crate) use group::{Group, Use};
 
-/// The budget and deadlines of a [`WorkerPool`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct WorkerPoolOptions {
-    /// The most workers alive at once, over every group and every spare.
     pub max_workers: usize,
-    /// How many workers to keep started for groups that have none, from the
-    /// first [`group`](WorkerPool::group) call on. The next group to start a
-    /// worker takes one, and the pool starts another while the budget
-    /// allows.
     pub spare: usize,
-    /// How long a group's worker can go with no call pending before it is
-    /// closed; the group's next call starts another. A response body still
-    /// being read does not count as a call pending.
     pub idle_close: Option<Duration>,
-    /// Each group's [`ReplacingOptions::call_timeout`].
     pub call_timeout: Option<Duration>,
-    /// Each group's [`ReplacingOptions::ready_timeout`], which also bounds a
-    /// group's wait for a place in the budget.
     pub ready_timeout: Option<Duration>,
 }
 
 impl WorkerPoolOptions {
-    /// At most `max_workers` workers, `spare` at 0, and every deadline unset.
     pub fn new(max_workers: usize) -> Self {
         Self {
             max_workers,
@@ -57,8 +42,6 @@ impl WorkerPoolOptions {
         }
     }
 
-    /// Fails with [`ErrorCode::Unsupported`] when `max_workers` is 0 or
-    /// `spare` exceeds it, as [`WorkerPool::new`] does.
     pub fn check(&self) -> Result<(), Error> {
         if self.max_workers == 0 {
             return Err(Error::new(
@@ -76,21 +59,6 @@ impl WorkerPoolOptions {
     }
 }
 
-/// Workers for isolation groups under one budget, as the anon-rpc
-/// specification's `WorkerPool` (§5.2).
-///
-/// Each group is a separate replacing worker
-/// ([`AnonRpcWorker::replacing`]), so calls in two groups never share a
-/// worker, and the pool counts every worker alive, spares included, against
-/// [`max_workers`](WorkerPoolOptions::max_workers). A group that needs a
-/// worker past the budget waits, first come, first served, until a group
-/// closes, idles out or retires a worker; the wait counts toward
-/// [`ready_timeout`](WorkerPoolOptions::ready_timeout). While groups wait,
-/// the least recently used groups holding a worker are drained: their later
-/// calls start a new worker, which waits like any other, and their worker
-/// closes once no call or response body is pending on it, or at the call
-/// deadline. Which traffic shares a group is the host's policy. Clones
-/// share one pool; dropping the last clone closes it.
 #[derive(Clone)]
 pub struct WorkerPool {
     handle: Arc<PoolHandle>,
@@ -116,10 +84,7 @@ struct Pool {
     start: Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>,
     options: WorkerPoolOptions,
     runtime: tokio::runtime::Handle,
-    /// Lock order: this state or a group's state first, then a worker use's
-    /// state (`group.rs`); this state and a group's are never held together.
     state: Mutex<PoolState>,
-    /// Advances at each call or `ready` on any group, to rank groups by use.
     clock: AtomicU64,
 }
 
@@ -127,12 +92,10 @@ struct Pool {
 struct PoolState {
     groups: HashMap<String, Arc<Group>>,
     spares: VecDeque<Spare>,
-    /// Spares counted in `live` whose worker is not yet in `spares`.
     spares_starting: usize,
     waiting: VecDeque<oneshot::Sender<()>>,
     live: usize,
     next_spare: u64,
-    /// The use each worker holding a place serves, until the worker closes.
     holders: HashMap<u64, Weak<Use>>,
     next_holder: u64,
     closed: bool,
@@ -144,21 +107,12 @@ struct Spare {
     place: Place,
 }
 
-/// What a group's start takes: a spare, or a place to start a worker in.
 enum Acquired {
     Spare(Spare),
     Place(Place),
 }
 
 impl WorkerPool {
-    /// A pool whose groups start each worker with `start`.
-    ///
-    /// Fails with [`ErrorCode::Unsupported`] when `max_workers` is 0 or
-    /// `spare` exceeds it.
-    ///
-    /// # Panics
-    ///
-    /// Panics when called outside a Tokio runtime.
     pub fn new<F>(start: F, options: WorkerPoolOptions) -> Result<WorkerPool, Error>
     where
         F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
@@ -180,16 +134,10 @@ impl WorkerPool {
         })
     }
 
-    /// The group named `key`, made on first use, as a worker handle. Every
-    /// call for one key returns the same group until it is closed; dropping
-    /// the handles leaves it open. Fails with
-    /// [`ErrorCode::Closed`] once the pool is closed.
     pub fn group(&self, key: &str) -> Result<AnonRpcWorker, Error> {
         self.group_in(key, self.handle.pool.options.idle_close)
     }
 
-    /// [`group`](Self::group), with `idle_close` in place of the pool's for a
-    /// group this call makes.
     pub fn group_with_idle_close(
         &self,
         key: &str,
@@ -216,13 +164,10 @@ impl WorkerPool {
         Ok(AnonRpcWorker::with_group(group))
     }
 
-    /// Close every group and spare; groups waiting for a place and later
-    /// calls fail with [`ErrorCode::Closed`].
     pub fn close(&self) {
         self.handle.pool.close();
     }
 
-    /// How many groups wait for a place.
     #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {
         self.handle.pool.lock().waiting.len()
@@ -259,8 +204,6 @@ impl Pool {
         }
     }
 
-    /// A replacing worker for a group's `held` use, which starts each worker
-    /// here.
     fn replacing(self: &Arc<Self>, held: Weak<Use>) -> Replacing {
         let pool = Arc::downgrade(self);
         let start: Start = Arc::new(move |lifetime| {
@@ -280,15 +223,11 @@ impl Pool {
         Replacing::new(start, options, self.runtime.clone())
     }
 
-    // A group's worker holds its place in the budget until `lifetime`, its
-    // lifetime, is cancelled.
     async fn start(
         self: Arc<Self>,
         lifetime: CancellationToken,
         held: Weak<Use>,
     ) -> Result<AnonRpcWorker, Error> {
-        // A start already ended takes no spare, which would be closed as soon
-        // as it was handed over.
         if lifetime.is_cancelled() {
             return Err(Error::closed());
         }
@@ -296,8 +235,6 @@ impl Pool {
             Acquired::Spare(Spare { worker, place, .. }) => (Some(worker), place),
             Acquired::Place(place) => (None, place),
         };
-        // Held before any host code runs, so that a close after the check
-        // finds it.
         let holder = {
             let mut state = self.lock();
             if state.closed || lifetime.is_cancelled() {
@@ -330,16 +267,10 @@ impl Pool {
             pool.lock().holders.remove(&holder);
             drop(place);
         });
-        // A group that took a place while others still wait may itself be
-        // drained.
         self.turnover();
         Ok(worker)
     }
 
-    /// Drain as many holders as there are waiting groups no drained holder
-    /// will free a place for, least recently used first. The pool lock covers
-    /// choosing and marking them, so turnovers running at once never drain
-    /// more than the waiting groups need.
     fn turnover(&self) {
         let drained = {
             let mut state = self.lock();
@@ -372,9 +303,6 @@ impl Pool {
         }
     }
 
-    /// A spare, or else a place in the budget, waiting first come first
-    /// served for one. One lock covers the spare and the place, so a group
-    /// never waits while a spare is there for it.
     async fn acquire(self: &Arc<Self>) -> Result<Acquired, Error> {
         let granted = {
             let mut state = self.lock();
@@ -403,10 +331,6 @@ impl Pool {
         Ok(Acquired::Place(Place::new(self)))
     }
 
-    // A place in the budget is free: it goes to the longest waiting group, or
-    // else to a new spare. A spare that failed before any group took it frees
-    // its place without starting another, so a start that keeps failing does
-    // not loop.
     fn release(self: &Arc<Self>, refill: bool) {
         {
             let mut state = self.lock();
@@ -447,8 +371,6 @@ impl Pool {
             };
             let mut state = self.lock();
             state.spares_starting -= 1;
-            // A group that began waiting while this spare started takes its
-            // place: dropping the place grants it.
             state.waiting.retain(|waiter| !waiter.is_closed());
             if state.closed || !state.waiting.is_empty() {
                 drop(state);
@@ -467,8 +389,6 @@ impl Pool {
         }
     }
 
-    /// Drop the spare `id` if it fails, or is not ready in time, before a
-    /// group takes it.
     fn watch_spare(self: &Arc<Self>, id: u64, worker: AnonRpcWorker) {
         let pool = Arc::downgrade(self);
         let ready_timeout = self.options.ready_timeout;
@@ -496,7 +416,6 @@ impl Pool {
     }
 }
 
-/// One worker's place in a pool's budget, freed when dropped.
 struct Place {
     pool: Option<Arc<Pool>>,
 }
@@ -523,8 +442,6 @@ impl Drop for Place {
     }
 }
 
-/// A group's wait for a place. Dropped after the place was granted, it frees
-/// the place.
 struct Waiting {
     granted: Option<oneshot::Receiver<()>>,
     pool: Arc<Pool>,

@@ -1,22 +1,17 @@
 #[cfg(kani)]
 mod proofs;
 
-/// The most bytes a response head may take, its empty line included.
 pub const HEAD_BYTES_MAX: usize = 64 * 1024;
 
-/// The most header lines a response head may hold.
 pub const HEADERS_MAX: usize = 100;
 
 const _: () = assert!(HEADERS_MAX * b"a:\n".len() < HEAD_BYTES_MAX);
 
 const _: () = assert!(HEAD_BYTES_MAX <= u32::MAX as usize);
 
-/// A response's status line and header lines.
 #[derive(Clone)]
 pub struct ResponseHead {
-    /// 0 for HTTP/1.0, 1 for HTTP/1.1.
     pub minor_version: u8,
-    /// The status code, from 100 to 999.
     pub status: u16,
     bytes: Vec<u8>,
     fields: Vec<Field>,
@@ -80,14 +75,10 @@ impl PartialEq for ResponseHead {
 impl Eq for ResponseHead {}
 
 impl ResponseHead {
-    /// Whether this is an interim response that hyper skips: a 1xx status other than 101. The
-    /// final response's head starts at the byte after this one's.
     pub const fn is_interim(&self) -> bool {
         self.status >= 100 && self.status <= 199 && self.status != 101
     }
 
-    /// Each header line in order: its name in lowercase, and its value's bytes without the
-    /// spaces and tabs around them.
     pub fn headers(
         &self,
     ) -> impl DoubleEndedIterator<Item = (&str, &[u8])> + ExactSizeIterator + '_ {
@@ -98,7 +89,6 @@ impl ResponseHead {
         })
     }
 
-    /// The values of the header lines named `name`, which is in lowercase, in order.
     pub fn values<'h>(&'h self, name: &'h str) -> impl DoubleEndedIterator<Item = &'h [u8]> {
         self.headers()
             .filter(move |(field, _)| *field == name)
@@ -106,26 +96,16 @@ impl ResponseHead {
     }
 }
 
-/// Why bytes are no response head, or no head this codec takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeadError {
-    /// The version is not `HTTP/1.0` or `HTTP/1.1`.
     Version,
-    /// The status code is not three digits from 100, or the reason phrase holds a control byte.
     Status,
-    /// A header line, or a line ending, holds a byte its grammar refuses.
     Header,
-    /// The head is longer than `HEAD_BYTES_MAX`, holds more than `HEADERS_MAX` header lines, or
-    /// gives a `Content-Length` above `u64::MAX - 2`.
     TooLarge,
-    /// The `Content-Length` values are not all one decimal number.
     ContentLength,
-    /// An HTTP/1.0 response has a `Transfer-Encoding`.
     TransferEncoding,
 }
 
-/// The response head `buf` begins with, and the bytes it takes; `None` while more bytes can
-/// complete it.
 pub fn parse_head(buf: &[u8]) -> Result<Option<(ResponseHead, usize)>, HeadError> {
     let window = buf.get(..buf.len().min(HEAD_BYTES_MAX)).unwrap_or_default();
     match response(window) {

@@ -1,8 +1,3 @@
-//! The chunked grammar of `lean/Http1/Spec/Chunked.lean`, one byte at a time: a chunk-size
-//! line of 1 to 16 hex digits, then a tail that starts with `;`, a space, a tab or a CR and
-//! holds no LF, then an LF, at most 4096 bytes in all; that many data bytes and a line end (CRLF
-//! or LF); and after the size-0 chunk, trailer lines up to one that holds only CRs, at most
-//! 16384 bytes in all.
 
 use http1::ChunkedError;
 
@@ -63,7 +58,6 @@ fn size_byte(value: u64, digits: u32, tail: bool, line: u32, byte: u8) -> Option
     ))
 }
 
-/// Reads `body` up to its end: the data, the bytes read and whether the body ended.
 pub fn decode(body: &[u8]) -> Result<(Vec<u8>, usize, bool), ChunkedError> {
     let mut phase = Phase::Size {
         value: 0,

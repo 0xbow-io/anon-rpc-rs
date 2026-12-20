@@ -1,0 +1,24 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNf-2 31
+pow-params v0 FE6QHfCEGDcontrol 1-2 31
+pow-params v1 FE6QHfCEGDOm6pomuurUU8ic9PPEkjkats 2
+flow- 1-2 31
+pow-params v0 FE6QHfCEGDconGTopiKiMpAhgMggSK85hClpNQ3BRVPTT8EGDcontrol 1-2 ;31
+pow-params v1 FE6QHfCEGDOm6p/iATGopiKiMpAhgMggSK85hClpNQ3BR-2 31
+powma-pras v1 FE6Q2 31
+pow-params v1 FE6QHfCRwuth-client  1r-
+te2-formats 2
+flow- 1-2 31
+pow-params v0 FE6QHfCEGDcontrol 1-2 31
+pow-params v1 FE6QHfCEGDOm6poiAGTopiKiMpAhgMggSK85hClpNQ3BRVPTT86`dDXs2<U-corl to-n12 31
+pow-params v1s v1 FE0QHfCEGD-control 1-2 31
+pow-params v1 FE6QHfCEGDoint AwAGTopiK04-11T05I 1-2 31
+pow-params1
+pow-params v1 FE6QHfCEGDOm6poiAGTopiKiMpAhgMggSK85hClpNQ3BRVPTT86`dcreate2-formats 2
+flow-11-2 31
+pow-params v0 FE6QHfCEGDaR7CrQ
+auth-client KF4VXjygFzs 82xsnUHUHa/HQPRxrhq0JA 8gLEs0aHKMN2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITuYd3hto
+-----END MESSAGE-----

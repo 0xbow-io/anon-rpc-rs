@@ -1,55 +1,21 @@
-//! Worker identity (§4 to §4.1): what a specifier contract pins.
-//!
-//! [`read`] returns a specifier's `workerHash()` and `workerResolvers()`.
-//! A resolver's bytes are untrusted until their [`keccak256`] equals the
-//! pinned hash. This crate no longer fetches or runs a bundle: the browser
-//! lanes do, and `anon-rpc-specifier` checks what each resolver serves.
-//!
-//! ```no_run
-//! use anon_rpc::{HttpRpcProvider, specifier};
-//!
-//! # async fn run() -> Result<(), anon_rpc::Error> {
-//! let provider = HttpRpcProvider::new("https://ethereum-rpc.publicnode.com");
-//! let address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27".parse()?;
-//! let pinned = specifier::read(&provider, &address).await?;
-//! assert!(!pinned.resolvers.is_empty());
-//! # Ok(())
-//! # }
-//! ```
-
 use serde_json::json;
 use sha3::{Digest as _, Keccak256};
 
 use crate::{Address, Error, ErrorCode, RpcProvider};
 
-/// `workerHash()`.
 const WORKER_HASH: &str = "0x3898587d";
-/// `workerResolvers()`.
 const WORKER_RESOLVERS: &str = "0x1c67ff29";
 
-/// What a specifier contract says about its worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Specifier {
-    /// `workerHash()`: the keccak256 of the worker bundle.
     pub hash: [u8; 32],
-    /// `workerResolvers()`: where the bundle can be fetched, in order.
     pub resolvers: Vec<String>,
 }
 
-/// The keccak256 hash of `bytes`, as `workerHash()` pins it.
 pub fn keccak256(bytes: &[u8]) -> [u8; 32] {
     Keccak256::digest(bytes).into()
 }
 
-/// Fail unless `provider` answers `eth_chainId` with `chain_id`, the chain a
-/// specifier is published on.
-///
-/// The same address on another chain might hold no contract, or one pinning
-/// different code, so a worker reads its specifier only through a provider
-/// on the chain it was published on. Fails with
-/// [`ErrorCode::ProtocolError`] on another chain or on an answer that is not
-/// a JSON-RPC quantity, with the provider's error when the call fails, and
-/// with [`ErrorCode::Unsupported`] for chain ID 0.
 pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<(), Error> {
     if chain_id == 0 {
         return Err(Error::new(
@@ -77,8 +43,6 @@ pub async fn check_chain(provider: &dyn RpcProvider, chain_id: u64) -> Result<()
     Ok(())
 }
 
-/// Fail unless the specifier pins `expected`, the bundle hash the host
-/// requires, with [`ErrorCode::ProtocolError`].
 pub fn check_hash(pinned: &Specifier, expected: &[u8; 32]) -> Result<(), Error> {
     if &pinned.hash == expected {
         return Ok(());
@@ -93,7 +57,6 @@ pub fn check_hash(pinned: &Specifier, expected: &[u8; 32]) -> Result<(), Error> 
     ))
 }
 
-/// A bundle hash as text: `0x` and 64 hex digits, in either case.
 pub fn parse_hash(text: &str) -> Option<[u8; 32]> {
     let digits = text.strip_prefix("0x")?;
     if digits.len() != 64 {
@@ -102,7 +65,6 @@ pub fn parse_hash(text: &str) -> Option<[u8; 32]> {
     hex(digits)?.try_into().ok()
 }
 
-/// A JSON-RPC quantity: `0x` and hex digits with no leading zero.
 fn parse_quantity(quantity: &str) -> Option<u128> {
     let digits = quantity.strip_prefix("0x")?;
     let well_formed = !digits.is_empty()
@@ -114,12 +76,6 @@ fn parse_quantity(quantity: &str) -> Option<u128> {
     u128::from_str_radix(digits, 16).ok()
 }
 
-/// Read the specifier contract at `address` through `provider`, at the
-/// `latest` block.
-///
-/// Fails with [`ErrorCode::ProtocolError`] when the contract's return data is
-/// not a well-formed `bytes32` and `string[]`, and with the provider's error
-/// when a call fails.
 pub async fn read(provider: &dyn RpcProvider, address: &Address) -> Result<Specifier, Error> {
     let hash = eth_call(provider, address, WORKER_HASH).await?;
     let resolvers = eth_call(provider, address, WORKER_RESOLVERS).await?;
@@ -156,8 +112,6 @@ pub(crate) fn decode_bytes32(data: &[u8]) -> Result<[u8; 32], Error> {
         .ok_or_else(|| abi("short bytes32 return"))
 }
 
-/// The word at `at` as an offset or length, failing when it lies out of
-/// bounds or exceeds the data's length.
 fn word(data: &[u8], at: usize) -> Result<usize, Error> {
     let end = at.checked_add(32).ok_or_else(|| abi("offset overflows"))?;
     let word = data.get(at..end).ok_or_else(|| abi("word out of bounds"))?;
@@ -171,8 +125,6 @@ fn word(data: &[u8], at: usize) -> Result<usize, Error> {
         .ok_or_else(|| abi("word exceeds the return data"))
 }
 
-/// Decode an ABI-encoded `string[]` return, bounds-checking every offset and
-/// length.
 pub(crate) fn decode_string_array(data: &[u8]) -> Result<Vec<String>, Error> {
     let base = word(data, 0)?;
     let count = word(data, base)?;

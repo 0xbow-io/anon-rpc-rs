@@ -1,6 +1,3 @@
-//! A minimal HTTP/1.1 client for the verifiers' APIs, over the same rustls
-//! and Mozilla roots as `anon-rpc`.
-
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
@@ -14,7 +11,6 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// The longest response body accepted.
 const MAX_BODY: usize = 16 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -30,14 +26,8 @@ static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
             .with_no_client_auth();
     Arc::new(config)
 });
-
-/// The most redirects a GET follows.
-const MAX_REDIRECTS: usize = 20;
-
-/// One response: its status, its `location`, and its body.
+const REDIRECTS_MAX: usize = 20;
 type Answer = (u16, Option<String>, Vec<u8>);
-
-/// Send one request and return the response's status and body.
 pub async fn send(
     method: Method,
     url: &str,
@@ -50,12 +40,9 @@ pub async fn send(
         .map_err(|_| format!("no response within {}s", TIMEOUT.as_secs()))??;
     Ok((status, body))
 }
-
-/// GET `url`, following redirects, and return the final status and a body
-/// of at most `cap` bytes.
 pub async fn get(url: &str, cap: usize) -> Result<(u16, Vec<u8>), String> {
     let mut url = url::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
-    for _ in 0..=MAX_REDIRECTS {
+    for _ in 0..=REDIRECTS_MAX {
         let exchange = exchange(Method::GET, url.as_str(), None, Vec::new(), cap);
         let (status, location, body) = tokio::time::timeout(TIMEOUT, exchange)
             .await

@@ -1,6 +1,3 @@
-//! The newest release of a crate on crates.io or a package on npm, and what
-//! it requires.
-
 use std::env;
 
 use semver::Version;
@@ -8,10 +5,6 @@ use serde_json::Value;
 
 use super::run_ok;
 
-/// The newest release of `package`, and its requirements on `dependency`,
-/// from the crates.io sparse index when `crates` is set and the npm
-/// registry otherwise. The newest crate is the highest version neither
-/// yanked nor a pre-release; the newest npm package is the `latest` tag.
 pub fn newest(
     crates: bool,
     package: &str,

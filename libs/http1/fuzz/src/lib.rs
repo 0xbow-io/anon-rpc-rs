@@ -1,6 +1,3 @@
-//! The fuzz checks. `check_head` compares `parse_head` with httparse 1.10.1 under hyper's
-//! parser configuration, and `check_chunked` compares `ChunkedDecoder`, fed in pieces, with
-//! `model`, the chunked grammar of the Lean development written as a plain byte automaton.
 
 mod model;
 
@@ -10,7 +7,6 @@ use http1::{
     write_chunk, write_last_chunk,
 };
 
-/// The outcomes each check counts, so a run shows which ones it reached.
 pub const CLASSES: [&str; 15] = [
     "head complete",
     "head partial",
@@ -52,8 +48,6 @@ const HEAD_PREFIXES: [&[u8]; 4] = [
     b"HTTP/1.0 200 OK\r\n",
 ];
 
-/// The first byte picks a prefix for the rest and a point to cut the input at; the parser must
-/// agree with httparse on the whole input and on the bytes before the cut.
 pub fn check_head(data: &[u8], counts: &mut Counts) {
     let Some((&choice, rest)) = data.split_first() else {
         return;
@@ -164,8 +158,6 @@ fn check_framing(head: &ResponseHead, body: &[u8], counts: &mut Counts) {
     }
 }
 
-/// Drives the typestate reader over `input` and checks it against `parse_head`, `framing` and
-/// the body each framing gives.
 fn check_reader(input: &[u8], head: &ResponseHead, taken: usize, counts: &mut Counts) {
     for method in ["GET", "HEAD"] {
         let framed = framing(head, method == "HEAD");
@@ -212,7 +204,6 @@ fn check_reader(input: &[u8], head: &ResponseHead, taken: usize, counts: &mut Co
 
 type BodyOutcome = (Result<BodyEnd, BodyError>, Vec<u8>, usize);
 
-/// Reads `bytes` in pieces of 7, and closes the connection after the last piece.
 fn read_body(mut body: Body, bytes: &[u8]) -> BodyOutcome {
     let mut out = Vec::new();
     let mut taken = 0;
@@ -260,8 +251,6 @@ fn expected_body(bytes: &[u8], framing: BodyFraming, keep_alive: bool) -> BodyOu
     }
 }
 
-/// The data a decoder fed `bytes` in pieces of 7 appends before its error, and the bytes of the
-/// pieces it took whole.
 fn decoded_before_error(bytes: &[u8]) -> (Vec<u8>, usize) {
     let mut decoder = ChunkedDecoder::new();
     let mut out = Vec::new();
@@ -277,8 +266,6 @@ fn decoded_before_error(bytes: &[u8]) -> (Vec<u8>, usize) {
 
 type Decoded = Result<(Vec<u8>, usize, bool), ChunkedError>;
 
-/// Decodes `body` in pieces whose sizes come from `seed`: 0 gives one piece, and others pieces
-/// of 1 to 64 bytes.
 fn decode_in_pieces(body: &[u8], seed: u8) -> (Decoded, usize) {
     let mut decoder = ChunkedDecoder::new();
     let mut out = Vec::new();
@@ -317,8 +304,6 @@ fn decode_in_pieces(body: &[u8], seed: u8) -> (Decoded, usize) {
     (Ok((out, taken, decoder.is_done())), pieces)
 }
 
-/// The first byte seeds the pieces. When its low bit is set, the rest is cut into chunks that
-/// `write_chunk` writes, and the decoder must read back their bytes.
 pub fn check_chunked(data: &[u8], counts: &mut Counts) {
     let Some((&seed, rest)) = data.split_first() else {
         return;
@@ -355,8 +340,6 @@ pub fn check_chunked(data: &[u8], counts: &mut Counts) {
     counts.inputs += 1;
 }
 
-/// The chunked body that writes `data` in chunks whose sizes the bytes of `data` give, and the
-/// data it carries.
 fn write_chunks(data: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut body = Vec::new();
     let mut carried = Vec::new();

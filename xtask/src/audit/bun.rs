@@ -1,6 +1,3 @@
-//! A Bun project's fixes, from `bun audit fix --dry-run --json`, and what
-//! pulls each package in, from its bun.lock.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -11,18 +8,11 @@ use serde_json::Value;
 
 use super::output;
 
-/// A locked package, by name and version.
 type Package = (String, String);
 
 pub struct Project {
-    /// Each vulnerable package that `bun audit fix` moves, with the version
-    /// it moves to.
     pub fixes: BTreeMap<Package, String>,
-    /// Each vulnerable package it leaves, with the dependents whose ranges
-    /// hold it.
     pub blocked: BTreeMap<Package, Vec<String>>,
-    /// Who requires each locked package: another package, or a manifest of
-    /// ours, by the name it gives the dependency.
     dependents: BTreeMap<Package, Vec<Result<Package, String>>>,
 }
 
@@ -66,12 +56,11 @@ pub fn project(root: &Path, project: &str) -> Result<Project, String> {
 }
 
 impl Project {
-    /// What pulls `name` `version` in, by the names our manifests give
-    /// their direct dependencies.
     pub fn via(&self, name: &str, version: &str) -> Vec<String> {
         let mut via = BTreeSet::new();
         let mut queue = vec![(name.to_owned(), version.to_owned())];
         let mut seen = BTreeSet::new();
+        // Bound: a package is expanded once, when it first joins `seen`, and the lockfile is finite.
         while let Some(package) = queue.pop() {
             if !seen.insert(package.clone()) {
                 continue;
@@ -89,8 +78,6 @@ impl Project {
     }
 }
 
-/// Who requires each locked package in the project's bun.lock. The
-/// workspaces and local `file:` packages are ours.
 fn dependents(
     root: &Path,
     project: &str,
@@ -102,14 +89,11 @@ fn dependents(
     let packages = lock["packages"]
         .as_object()
         .ok_or(format!("{path} has no packages"))?;
-    // A package key's name and version, from its `name@version` spec.
     let locked = |key: &str| -> Option<Package> {
         let spec = packages.get(key)?[0].as_str()?;
         let (name, version) = spec.rsplit_once('@')?;
         Some((name.to_owned(), version.to_owned()))
     };
-    // A dependency of the package at `key`, as Node resolves it: the copy
-    // nested deepest under `key`.
     let resolve = |key: &str, dependency: &str| -> Option<Package> {
         let segments = segments(key);
         (0..=segments.len()).rev().find_map(|depth| {
@@ -180,10 +164,10 @@ fn dependents(
     Ok(dependents)
 }
 
-/// The package names in a bun.lock key such as `@expo/cli/glob`.
 fn segments(key: &str) -> Vec<&str> {
     let mut segments = Vec::new();
     let mut rest = key;
+    // Bound: each pass consumes at least one byte of `rest`.
     while !rest.is_empty() {
         let end = if rest.starts_with('@') {
             rest.match_indices('/')
@@ -198,7 +182,6 @@ fn segments(key: &str) -> Vec<&str> {
     segments
 }
 
-/// bun.lock's JSON with its trailing commas removed.
 fn strip_trailing_commas(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let (mut in_string, mut escaped) = (false, false);

@@ -1,8 +1,8 @@
 #[cfg(feature = "oracle")]
 use base64ct::Encoding as _;
-use ct_base64::{Base64, Base64UrlUnpadded, Encoding as _, Error};
+use ct_base64::{Base64, Base64Unpadded, Base64UrlUnpadded, Encoding as _, Error};
 
-use crate::harness::{B64_DECODE, B64_ENCODE, Counts, agree};
+use crate::harness::{B64_DECODE, B64_ENCODE, B64_PADDING_OPTIONAL, Counts, agree};
 use crate::input::Input;
 
 const STANDARD: &[u8; 65] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
@@ -38,6 +38,62 @@ pub fn run(input: &Input, counts: &mut Counts) {
             &reference,
             Base64UrlUnpadded::encode_string,
             counts,
+        );
+    }
+    for text in texts(input, STANDARD, Base64Unpadded::encode_string(&input.first)) {
+        let reference = oracle_or!(
+            base64ct::Base64Unpadded::decode_vec(text_str(&text)).map_err(reference_error),
+            Base64Unpadded::decode_vec(text_str(&text))
+        );
+        decode(
+            &text,
+            &Base64Unpadded::decode_vec(text_str(&text)),
+            &reference,
+            Base64Unpadded::encode_string,
+            counts,
+        );
+    }
+    counts.evaluated(B64_PADDING_OPTIONAL);
+    let padded = texts(input, STANDARD, Base64::encode_string(&input.first));
+    let unpadded = texts(input, STANDARD, Base64Unpadded::encode_string(&input.first));
+    for text in padded.iter().chain(&unpadded) {
+        padding_optional(text, counts);
+    }
+}
+
+#[cfg(feature = "oracle")]
+fn tor_reference(text: &str) -> Result<Vec<u8>, Error> {
+    if text.len().is_multiple_of(4) {
+        base64ct::Base64::decode_vec(text).map_err(reference_error)
+    } else {
+        base64ct::Base64Unpadded::decode_vec(text).map_err(reference_error)
+    }
+}
+
+fn padding_optional(text: &[u8], counts: &mut Counts) {
+    let mine = ct_base64::decode_padding_optional(text);
+    let reference = oracle_or!(
+        tor_reference(text_str(text)),
+        ct_base64::decode_padding_optional(text)
+    );
+    agree(
+        counts,
+        B64_PADDING_OPTIONAL,
+        "base64ct as tor-netdoc's B64 picks it",
+        &verdict(&mine),
+        &verdict(&reference),
+    );
+    if let Ok(bytes) = &mine {
+        let reencoded = [
+            Base64::encode_string(bytes),
+            Base64Unpadded::encode_string(bytes),
+        ];
+        agree(
+            counts,
+            B64_PADDING_OPTIONAL,
+            "the text decoded",
+            &[u8::from(reencoded.iter().any(|t| t.as_bytes() == text))],
+            &[1],
         );
     }
 }
@@ -125,6 +181,14 @@ fn encode(bytes: &[u8], counts: &mut Counts) {
                 Base64UrlUnpadded::encode_string(bytes)
             ),
             Base64UrlUnpadded::encoded_len(bytes.len()),
+        ),
+        (
+            Base64Unpadded::encode_string(bytes),
+            oracle_or!(
+                base64ct::Base64Unpadded::encode_string(bytes),
+                Base64Unpadded::encode_string(bytes)
+            ),
+            Base64Unpadded::encoded_len(bytes.len()),
         ),
     ] {
         agree(

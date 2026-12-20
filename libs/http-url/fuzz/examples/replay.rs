@@ -1,5 +1,3 @@
-//! Runs every file in `corpus/parse` and `corpus/join`, or in the directories given as
-//! `parse=<dir>` and `join=<dir>`, through the differential checks and prints the counts.
 
 use http_url_fuzz::{Counts, check_join, check_parse};
 

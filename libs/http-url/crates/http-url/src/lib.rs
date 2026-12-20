@@ -1,8 +1,3 @@
-//! A parser for absolute `http:` and `https:` URLs that gives the serialization and components
-//! of the WHATWG URL Standard, as the `url` crate 2.5.9 gives them, with no dependencies.
-//!
-//! Hosts that need IDNA processing are refused with [`ParseError::Unsupported`]: a host with a
-//! non-ASCII code point, a label that starts with `xn--`, or a `%`.
 #![no_std]
 #![cfg_attr(
     not(test),
@@ -31,14 +26,11 @@ use core::net::{Ipv4Addr, Ipv6Addr};
 
 pub use error::ParseError;
 
-/// The longest input, in bytes, that [`Url::parse`] and [`Url::join`] read. A longer input
-/// returns [`ParseError::TooLong`].
 pub const MAX_INPUT_BYTES: usize = 65_536;
 
 const HTTP_PORT: u16 = 80;
 const HTTPS_PORT: u16 = 443;
 
-/// An absolute `http:` or `https:` URL, held as its WHATWG serialization.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Url {
     serialization: String,
@@ -59,46 +51,34 @@ pub(crate) enum HostKind {
     Ipv6(Ipv6Addr),
 }
 
-/// The host of a [`Url`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Host<'a> {
-    /// An ASCII domain, lowercased.
     Domain(&'a str),
-    /// An IPv4 address.
     Ipv4(Ipv4Addr),
-    /// An IPv6 address.
     Ipv6(Ipv6Addr),
 }
 
 impl Url {
-    /// Parses an absolute `http:` or `https:` URL.
     pub fn parse(input: &str) -> Result<Self, ParseError> {
         parser::parse(input, None)
     }
 
-    /// Parses `input` with `self` as the base URL, as a browser resolves a link or a redirect's
-    /// `Location`. An absolute URL whose scheme is neither `http` nor `https` returns
-    /// [`ParseError::Scheme`].
     pub fn join(&self, input: &str) -> Result<Self, ParseError> {
         parser::parse(input, Some(self))
     }
 
-    /// The URL's serialization, its `href`.
     pub fn as_str(&self) -> &str {
         &self.serialization
     }
 
-    /// Whether the scheme is `https`.
     pub fn is_https(&self) -> bool {
         self.https
     }
 
-    /// Whether the URL has a username or a password.
     pub fn has_userinfo(&self) -> bool {
         self.host_start > self.scheme_end() + "://".len()
     }
 
-    /// The host.
     pub fn host(&self) -> Host<'_> {
         match self.host {
             HostKind::Domain => Host::Domain(self.host_str()),
@@ -107,34 +87,28 @@ impl Url {
         }
     }
 
-    /// The host as serialized: an IPv6 address is in brackets.
     pub fn host_str(&self) -> &str {
         self.slice(self.host_start, self.host_end)
     }
 
-    /// The port, when the URL gives one other than its scheme's default.
     pub fn port(&self) -> Option<u16> {
         self.port
     }
 
-    /// The port, or the scheme's default: 80 for `http`, 443 for `https`.
     pub fn port_or_default(&self) -> u16 {
         self.port
             .unwrap_or(if self.https { HTTPS_PORT } else { HTTP_PORT })
     }
 
-    /// The host and any port, as `host[:port]`, without the userinfo.
     pub fn authority(&self) -> &str {
         self.slice(self.host_start, self.path_start)
     }
 
-    /// The path and any query, the request target of an HTTP request.
     pub fn path_and_query(&self) -> &str {
         let end = self.fragment_start.unwrap_or(self.serialization.len());
         self.slice(self.path_start, end)
     }
 
-    /// The URL without its fragment.
     #[must_use]
     pub fn without_fragment(&self) -> Self {
         let mut url = self.clone();
@@ -144,7 +118,6 @@ impl Url {
         url
     }
 
-    /// Whether both URLs have the same origin: scheme, host and port.
     pub fn same_origin(&self, other: &Self) -> bool {
         self.https == other.https
             && self.host_str() == other.host_str()

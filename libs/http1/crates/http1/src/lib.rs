@@ -1,7 +1,3 @@
-//! A sans-I/O HTTP/1.1 client codec: it writes request heads and chunked request bodies, and
-//! reads responses as hyper's client does, through typed states: `AwaitingHead` reads heads and
-//! skips interim ones, and the `BodyReader` it gives reads the body up to its last byte. The
-//! caller owns the connection and its buffers.
 #![cfg_attr(
     not(test),
     deny(

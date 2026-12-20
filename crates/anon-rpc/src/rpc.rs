@@ -10,12 +10,10 @@ use serde_json::{Value, json};
 
 use crate::{AnonRpcWorker, Body, Error, ErrorCode};
 
-/// The address of a worker's specifier contract.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Address([u8; 20]);
 
 impl Address {
-    /// The address's 20 bytes.
     pub fn as_bytes(&self) -> &[u8; 20] {
         &self.0
     }
@@ -30,7 +28,6 @@ impl From<[u8; 20]> for Address {
 impl std::str::FromStr for Address {
     type Err = Error;
 
-    /// Parse `0x` and 40 hexadecimal digits, in any case.
     fn from_str(text: &str) -> Result<Self, Error> {
         let invalid = || {
             Error::new(
@@ -45,7 +42,6 @@ impl std::str::FromStr for Address {
 }
 
 impl std::fmt::Display for Address {
-    /// `0x` and 40 lowercase hexadecimal digits.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "0x{}", crate::specifier::to_hex(&self.0))
     }
@@ -57,18 +53,11 @@ impl std::fmt::Debug for Address {
     }
 }
 
-/// An Ethereum JSON-RPC provider, shaped like EIP-1193's `request`.
-///
-/// [`specifier::read`](crate::specifier::read) reads a specifier through it. Implementations
-/// report a failure with [`Error::provider`].
 pub trait RpcProvider: Send + Sync {
-    /// Send one request and return its `result`.
     fn request<'a>(&'a self, method: &'a str, params: Value)
     -> BoxFuture<'a, Result<Value, Error>>;
 }
 
-/// An [`RpcProvider`] that posts JSON-RPC requests to a URL over the plain
-/// network. Its requests are not anonymized.
 pub struct HttpRpcProvider {
     url: String,
     next_id: AtomicU64,
@@ -76,7 +65,6 @@ pub struct HttpRpcProvider {
 }
 
 impl HttpRpcProvider {
-    /// A provider for the JSON-RPC endpoint at `url`.
     pub fn new(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),

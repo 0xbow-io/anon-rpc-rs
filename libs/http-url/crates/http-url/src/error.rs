@@ -1,24 +1,14 @@
 use core::fmt;
 
-/// Why an input is not an `http:` or `https:` URL this crate reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ParseError {
-    /// The input is longer than [`crate::MAX_INPUT_BYTES`].
     TooLong,
-    /// The input has no scheme, and there is no base URL.
     Relative,
-    /// The input has a scheme other than `http` or `https`.
     Scheme,
-    /// The host is empty or holds a forbidden code point.
     Host,
-    /// The host ends in a number but is not an IPv4 address.
     Ipv4,
-    /// The host is in brackets but is not an IPv6 address.
     Ipv6,
-    /// The port is not a number up to 65535.
     Port,
-    /// The host needs IDNA processing, which this crate refuses: it holds a non-ASCII code
-    /// point, a `%`, or a label that starts with `xn--`.
     Unsupported,
 }
 

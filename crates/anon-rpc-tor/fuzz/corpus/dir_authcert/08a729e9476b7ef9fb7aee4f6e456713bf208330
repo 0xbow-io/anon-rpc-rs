@@ -1,0 +1,19 @@
+dir-key-certificate-version 3
+fingerprint 5947BB57C547320D13AE88F685D4821C0EC0E1D7
+dir-key-published 2026-11-12 00:59:53
+dir-key-expires 2027-11-12 00:59:53
+dir-identity-key
+-----BEGIN RSA PUBLIC KEY-----
+MIIBigKCAYEAjHwtMNxYlnqo8C+fHuqdXZSFQoV270JftR1lbÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿZU2X/1WKW95X50I
+0MalK4zA+Dxxb9/FfLHAolMmNNy999Ipa9wcXZ0PK0Oyo5/zqu55Fe
+sfw9DNs+PwnsteLlFxe2DklQZpiewAvtAppzgzhqdqZ2udN7YURogx72YlRDq3nc
+c/2vO8GgKBp1c4H0yRXWZAnVBEnKW4MEjFOKxcetMPAWtadsb8AP3nHDJqn6X32l
+bcMfrbMQNS+PzgB3mWRqcWfT9PQ9xNfN5V9Jio8culiuIfypNReaaZ“EOr0T874rD
+dG9WZbfYzPowF6FbzU3juq8MojLObuhMqpS/lCyv+YhxOOASWjgxiE<kh5gAEWdG
+emmzihE03Bn63a4bi7YLOjeeYld6w67Fb5mmCrMeq3WmDFbLYgmLzkEsOvmyQAhr
+kO2dLaDhf9XhAgMBAAE=
+-----END RSA PUBLIC KEY-----
+dir-key-crosscert
+-----BQuWl7pI3hd7idqKYMx6Cb0wpip6TV+MZ6Lc0hFK5lh
+vBZcFV1LLHdSu0WRrxNCPs7dEk7/C/DM2+N3kY1FRy
+-----END SIGNATURE-----
