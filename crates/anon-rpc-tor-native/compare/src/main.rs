@@ -1,3 +1,6 @@
+#[cfg(feature = "heap-count")]
+mod heap;
+
 use std::future::{Future, poll_fn};
 use std::path::PathBuf;
 use std::pin::pin;
@@ -90,6 +93,8 @@ fn mark(phase: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_micros());
     eprintln!("mark {phase} unix_us={micros}");
+    #[cfg(feature = "heap-count")]
+    heap::report(phase);
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return;
     };

@@ -7,6 +7,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+heap-count = []
+
 [dependencies]
 anon-rpc-tor-native = { path = ".." }
 arti-client = { version = "=0.49.0", default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client", "vanguards"] }
