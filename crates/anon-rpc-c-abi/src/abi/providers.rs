@@ -14,7 +14,8 @@ pub unsafe extern "C" fn anon_rpc_provider_next(
             let provider = handles::get(provider, handles::provider)?;
             require(out_operation)?;
             let operation = Operation::start(async move { provider.next().await });
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }
@@ -109,7 +110,8 @@ pub unsafe extern "C" fn anon_rpc_http_provider_request(
                 let result = provider.request(&call.method, call.params).await?;
                 Ok(Done::RpcResult(result))
             });
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }

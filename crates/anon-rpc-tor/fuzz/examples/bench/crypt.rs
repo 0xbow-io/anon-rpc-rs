@@ -2,8 +2,8 @@ use anon_rpc_tor::crypt::{Body, ClientCrypt, TOR1_MATERIAL_LEN, Tor1Layer};
 use cipher::{KeyIvInit, StreamCipher};
 use digest::Digest;
 use tor_cell::chancell::ChanCmd;
-use tor_llcrypto::cipher::aes::Aes128Ctr;
-use tor_llcrypto::d::Sha1;
+use tor_llcrypto::cipher::aes::{Aes128Ctr, Aes256Ctr};
+use tor_llcrypto::d::{Sha1, Sha3_256};
 use tor_proto::bench_utils::tor1::CryptStatePair;
 use tor_proto::bench_utils::{
     CryptInit, InboundClientCrypt, InboundRelayLayer, OutboundClientCrypt, RelayCellBody,
@@ -94,6 +94,7 @@ pub fn run(meter: &Meter) {
             ],
         );
         decrypt(meter, &materials, hops, hop);
+        state(meter, &materials, hops);
     }
     primitives(meter);
 }
@@ -129,9 +130,24 @@ fn decrypt(meter: &Meter, materials: &[[u8; TOR1_MATERIAL_LEN]], hops: usize, ho
     );
 }
 
+fn state(meter: &Meter, materials: &[[u8; TOR1_MATERIAL_LEN]], hops: usize) {
+    meter.compare(
+        &format!("crypt state {hops} hops, both ways"),
+        1,
+        &mut [
+            ("ours", &mut || {
+                keep(ours_crypt(materials));
+            }),
+            ("arti", &mut || {
+                keep((arti_out(materials), arti_in(materials)));
+            }),
+        ],
+    );
+}
+
 fn primitives(meter: &Meter) {
     let key = [3u8; 16];
-    let mut ours = aes_gcm::ctr::Ctr::new(&key, &[0; 16]);
+    let mut ours = aes_gcm::ctr::Aes128Ctr::new(&key, &[0; 16]);
     let mut theirs = Aes128Ctr::new(&key.into(), &[0u8; 16].into());
     let mut buffer = [5u8; 509];
     let mut other = [5u8; 509];
@@ -150,6 +166,35 @@ fn primitives(meter: &Meter) {
     theirs.update(b"seed");
     meter.compare(
         "sha1 update 509 B + clone-finalize",
+        1,
+        &mut [
+            ("ours", &mut || {
+                running.update(keep(&data));
+                keep(running.clone().finalize());
+            }),
+            ("rustcr", &mut || {
+                Digest::update(&mut theirs, keep(&data));
+                keep(theirs.clone().finalize());
+            }),
+        ],
+    );
+    let key = [3u8; 32];
+    let mut ours = aes_gcm::ctr::Aes256Ctr::new(&key, &[0; 16]);
+    let mut theirs = Aes256Ctr::new(&key.into(), &[0u8; 16].into());
+    meter.compare(
+        "aes256-ctr 509 B",
+        1,
+        &mut [
+            ("ours", &mut || ours.apply(keep(&mut buffer))),
+            ("rustcr", &mut || theirs.apply_keystream(keep(&mut other))),
+        ],
+    );
+    let mut running = keccak_kmac::Sha3_256::new();
+    running.update(b"seed");
+    let mut theirs = Sha3_256::new();
+    theirs.update(b"seed");
+    meter.compare(
+        "sha3-256 update 509 B + clone-finalize",
         1,
         &mut [
             ("ours", &mut || {

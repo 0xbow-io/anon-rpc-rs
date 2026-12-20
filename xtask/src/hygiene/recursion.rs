@@ -106,7 +106,8 @@ pub(crate) fn self_test() -> Result<(), String> {
         .map(|cycle| {
             cycle
                 .iter()
-                .map(|position| functions[*position].name.as_str())
+                .filter_map(|position| functions.get(*position))
+                .map(|function| function.name.as_str())
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
@@ -134,7 +135,7 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
             .collect::<Vec<_>>();
         let (functions, cycles) = graph(&sources)?;
         for cycle in cycles {
-            let Some(first) = cycle.first().map(|position| &functions[*position]) else {
+            let Some(first) = cycle.first().and_then(|position| functions.get(*position)) else {
                 continue;
             };
             findings.push(Finding {
@@ -197,8 +198,8 @@ fn merge(graphs: Vec<FileGraph>) -> (Vec<Function>, BTreeMap<Vec<String>, Import
 fn describe(functions: &[Function], cycle: &[usize]) -> String {
     cycle
         .iter()
-        .map(|position| {
-            let function = &functions[*position];
+        .filter_map(|position| functions.get(*position))
+        .map(|function| {
             let name = function.owner.as_ref().map_or_else(
                 || function.name.clone(),
                 |owner| format!("{owner}::{}", function.name),

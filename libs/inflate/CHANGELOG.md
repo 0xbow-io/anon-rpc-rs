@@ -11,4 +11,7 @@
 - The `std` feature, on by default, which detects the CRC32 instructions at run time on an aarch64 build that doesn't enable them.
 - The `checksums` feature, which makes public the `checksums` module: Adler-32 and CRC-32 with and without the CPU kernels.
 - One module, `arch::aarch64`, allows `unsafe`, in three blocks with Kani harnesses. The rest of the crate denies it.
-- Known-answer vectors answered by zlib-rs, a Lean specification that gives every answer, a differential against zlib-rs as a libFuzzer target and a seeded replay, a libFuzzer target that compares the CPU checksum kernels with the portable code, and a benchmark on a Tor consensus natively and under WebAssembly.
+- On a WebAssembly build that enables `simd128`, Adler-32 runs on 128-bit vector instructions, in safe Rust.
+- The fast loop decodes up to two literals per table lookup through a pair table, which puts the crate ahead of zlib-rs on gzip under WebAssembly. The portable CRC-32 folds seven lanes of 1,024 bytes at a time.
+- Known-answer vectors answered by zlib-rs, a Lean specification that gives every answer, a differential against zlib-rs as a libFuzzer target and a seeded replay, a libFuzzer target and a seeded replay that compare the CPU checksum kernels with the portable code, and a benchmark on a Tor consensus natively and under WebAssembly.
+- `fuzz/wasi.mjs`, which runs the known answers and the replays as WebAssembly under Node.js.

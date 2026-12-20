@@ -159,9 +159,11 @@ impl<'a> Index<'a> {
                 .iter()
                 .copied()
                 .filter(|position| {
-                    scopes
-                        .iter()
-                        .any(|scope| self.functions[*position].module.starts_with(scope))
+                    scopes.iter().any(|scope| {
+                        self.functions
+                            .get(*position)
+                            .is_some_and(|function| function.module.starts_with(scope))
+                    })
                 })
                 .collect::<Vec<_>>();
             if !in_scope.is_empty() {

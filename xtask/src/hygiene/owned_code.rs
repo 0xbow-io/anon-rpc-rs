@@ -8,62 +8,55 @@ use super::{
 
 const CHECK: &str = "owned-code";
 
-struct Home {
-    what: &'static str,
-    owners: &'static [&'static str],
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Home {
+    Secp256k1,
+    P256,
+    P384,
+    Base64,
+    Choice,
+    Barrier,
+    Volatile,
 }
 
-const SECP256K1: usize = 0;
-const P256: usize = 1;
-const P384: usize = 2;
-const BASE64: usize = 3;
-const CHOICE: usize = 4;
-const BARRIER: usize = 5;
-const VOLATILE: usize = 6;
+impl Home {
+    fn what(self) -> &'static str {
+        match self {
+            Self::Secp256k1 => "secp256k1 constant (call ecc-k256)",
+            Self::P256 => "P-256 constant (call ecc-p256)",
+            Self::P384 => "P-384 constant (call ecc-p384)",
+            Self::Base64 => "base64 alphabet (encode and decode with ct-base64)",
+            Self::Choice => "`Choice` type (use ct-choice's)",
+            Self::Barrier => "assembly barrier (use ct-choice's `hide` or ct-wipe's `barrier`)",
+            Self::Volatile => "volatile write (wipe with ct-wipe)",
+        }
+    }
 
-const HOMES: &[Home] = &[
-    Home {
-        what: "secp256k1 constant (call ecc-k256)",
-        owners: &["libs/ecc/crates/k256/"],
-    },
-    Home {
-        what: "P-256 constant (call ecc-p256)",
-        owners: &["libs/ecc/crates/p256/"],
-    },
-    Home {
-        what: "P-384 constant (call ecc-p384)",
-        owners: &["libs/ecc/crates/p384/"],
-    },
-    Home {
-        what: "base64 alphabet (encode and decode with ct-base64)",
-        owners: &["libs/ct/crates/base64/"],
-    },
-    Home {
-        what: "`Choice` type (use ct-choice's)",
-        owners: &["libs/ct/crates/choice/"],
-    },
-    Home {
-        what: "assembly barrier (use ct-choice's `hide` or ct-wipe's `barrier`)",
-        owners: &["libs/ct/crates/choice/", "libs/ct/crates/wipe/"],
-    },
-    Home {
-        what: "volatile write (wipe with ct-wipe)",
-        owners: &["libs/ct/crates/wipe/"],
-    },
-];
+    fn owners(self) -> &'static [&'static str] {
+        match self {
+            Self::Secp256k1 => &["libs/ecc/crates/k256/"],
+            Self::P256 => &["libs/ecc/crates/p256/"],
+            Self::P384 => &["libs/ecc/crates/p384/"],
+            Self::Base64 => &["libs/ct/crates/base64/"],
+            Self::Choice => &["libs/ct/crates/choice/"],
+            Self::Barrier => &["libs/ct/crates/choice/", "libs/ct/crates/wipe/"],
+            Self::Volatile => &["libs/ct/crates/wipe/"],
+        }
+    }
+}
 
-const WORDS: &[(u128, usize)] = &[
-    (0xffff_fffe_ffff_fc2f, SECP256K1),
-    (0xf_fffe_ffff_fc2f, SECP256K1),
-    (0x1_0000_03d1, SECP256K1),
-    (0xbfd2_5e8c_d036_4141, SECP256K1),
-    (0xbaae_dce6_af48_a03b, SECP256K1),
-    (0xdfe9_2f46_681b_20a0, SECP256K1),
-    (0xf3b9_cac2_fc63_2551, P256),
-    (0xbce6_faad_a717_9e84, P256),
-    (0xecec_196a_ccc5_2973, P384),
-    (0x581a_0db2_48b0_a77a, P384),
-    (0xc763_4d81_f437_2ddf, P384),
+const WORDS: &[(u128, Home)] = &[
+    (0xffff_fffe_ffff_fc2f, Home::Secp256k1),
+    (0xf_fffe_ffff_fc2f, Home::Secp256k1),
+    (0x1_0000_03d1, Home::Secp256k1),
+    (0xbfd2_5e8c_d036_4141, Home::Secp256k1),
+    (0xbaae_dce6_af48_a03b, Home::Secp256k1),
+    (0xdfe9_2f46_681b_20a0, Home::Secp256k1),
+    (0xf3b9_cac2_fc63_2551, Home::P256),
+    (0xbce6_faad_a717_9e84, Home::P256),
+    (0xecec_196a_ccc5_2973, Home::P384),
+    (0x581a_0db2_48b0_a77a, Home::P384),
+    (0xc763_4d81_f437_2ddf, Home::P384),
 ];
 
 const BASE64_LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -91,14 +84,14 @@ fn wipe(word: &mut u64) {
 mod tests { const P: u64 = 0xecec_196a_ccc5_2973; }
 "#;
 
-const NEGATIVE_EXPECTED: &[(usize, usize)] = &[
-    (2, SECP256K1),
-    (3, P256),
-    (5, BASE64),
-    (6, CHOICE),
-    (10, BARRIER),
-    (15, VOLATILE),
-    (16, VOLATILE),
+const NEGATIVE_EXPECTED: &[(usize, Home)] = &[
+    (2, Home::Secp256k1),
+    (3, Home::P256),
+    (5, Home::Base64),
+    (6, Home::Choice),
+    (10, Home::Barrier),
+    (15, Home::Volatile),
+    (16, Home::Volatile),
 ];
 
 pub(crate) fn self_test() -> Result<(), String> {
@@ -124,9 +117,8 @@ pub(crate) fn check(files: &[File<'_>]) -> Result<Vec<Finding>, String> {
     let mut owned_words = Vec::new();
     for file in files {
         let Found { lines, words } = copies(file);
-        let owns = |home: usize| {
-            HOMES[home]
-                .owners
+        let owns = |home: Home| {
+            home.owners()
                 .iter()
                 .any(|owner| file.path.starts_with(owner))
         };
@@ -139,7 +131,7 @@ pub(crate) fn check(files: &[File<'_>]) -> Result<Vec<Finding>, String> {
                     check: CHECK,
                     path: file.path.to_owned(),
                     line,
-                    detail: format!("a copy of code with one home: {}", HOMES[home].what),
+                    detail: format!("a copy of code with one home: {}", home.what()),
                 }),
         );
     }
@@ -150,15 +142,15 @@ pub(crate) fn check(files: &[File<'_>]) -> Result<Vec<Finding>, String> {
         return Err(format!(
             "{CHECK}-word-unowned: {} holds no {word:#x}; the scan's word is wrong or the \
              constant moved",
-            HOMES[*home].owners[0]
+            home.owners().join(" or ")
         ));
     }
     Ok(findings)
 }
 
 struct Found {
-    lines: Vec<(usize, usize)>,
-    words: Vec<(u128, usize)>,
+    lines: Vec<(usize, Home)>,
+    words: Vec<(u128, Home)>,
 }
 
 fn copies(file: &File<'_>) -> Found {
@@ -177,7 +169,7 @@ fn copies(file: &File<'_>) -> Found {
                         }
                         lines.push((literal.span().start().line, home));
                     } else if text.contains(BASE64_LETTERS) {
-                        lines.push((literal.span().start().line, BASE64));
+                        lines.push((literal.span().start().line, Home::Base64));
                     }
                 }
                 TokenTree::Ident(ident) => {
@@ -187,15 +179,17 @@ fn copies(file: &File<'_>) -> Found {
                         && matches!(tokens.get(index + 2), Some(TokenTree::Group(fields))
                             if fields.delimiter() == Delimiter::Parenthesis)
                     {
-                        Some(CHOICE)
-                    } else if ident == "asm" && is_barrier(&tokens[index + 1..]) {
-                        Some(BARRIER)
+                        Some(Home::Choice)
+                    } else if ident == "asm"
+                        && is_barrier(tokens.get(index + 1..).unwrap_or_default())
+                    {
+                        Some(Home::Barrier)
                     } else if ident == "write_volatile"
                         || (ident == "black_box"
                             && matches!(next, Some(TokenTree::Group(arguments))
                                 if takes_mut(arguments)))
                     {
-                        Some(VOLATILE)
+                        Some(Home::Volatile)
                     } else {
                         None
                     };

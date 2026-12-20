@@ -17,7 +17,8 @@ pub unsafe extern "C" fn anon_rpc_worker_ready(
                 worker.ready().await?;
                 Ok(Done::Ready)
             });
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }
@@ -39,7 +40,8 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
                 let entry = worker.accept_log().await?;
                 Ok(Done::Log(entry))
             });
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }
@@ -91,7 +93,8 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
             if let Some(writer) = writer {
                 out_request_body.write(handles::insert(Object::RequestBody(writer)));
             }
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }
@@ -120,7 +123,8 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch_buffered(
                 let body = body.collect().await?.to_bytes();
                 Ok(Done::Buffered(parts, body))
             });
-            start(operation, out_operation)
+            start(operation, out_operation);
+            Ok(())
         })
     }
 }

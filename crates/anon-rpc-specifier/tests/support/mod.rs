@@ -1,6 +1,7 @@
-#![allow(dead_code)]
+#![expect(dead_code, reason = "each test binary uses part of the support module")]
 
 use std::{
+    fmt::Write as _,
     io::{BufRead as _, BufReader, Read as _, Write as _},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -159,7 +160,7 @@ impl Request {
 
 pub type Reply = (u16, Vec<(&'static str, String)>, Vec<u8>);
 
-pub fn ok_json(value: Value) -> Reply {
+pub fn ok_json(value: &Value) -> Reply {
     (200, Vec::new(), value.to_string().into_bytes())
 }
 
@@ -193,7 +194,7 @@ pub fn serve(handler: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> Ser
                         body.len()
                     );
                     for (name, value) in headers {
-                        out.push_str(&format!("{name}: {value}\r\n"));
+                        let _ = write!(out, "{name}: {value}\r\n");
                     }
                     out.push_str("\r\n");
                     let mut stream = stream;
@@ -256,7 +257,7 @@ pub fn post(url: &str, body: &[u8]) -> Vec<u8> {
     response.split_off(end)
 }
 
-pub fn rpc(url: &str, method: &str, params: Value) -> Value {
+pub fn rpc(url: &str, method: &str, params: &Value) -> Value {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let reply: Value = serde_json::from_slice(&post(url, body.to_string().as_bytes())).unwrap();
     reply["result"].clone()
@@ -296,16 +297,15 @@ impl Anvil {
                 }
             }
         });
-        match address.recv_timeout(Duration::from_secs(10)) {
-            Ok(address) => Some(Anvil {
+        if let Ok(address) = address.recv_timeout(Duration::from_secs(10)) {
+            Some(Anvil {
                 child,
                 url: format!("http://{address}"),
-            }),
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("anvil did not start");
-            }
+            })
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("anvil did not start");
         }
     }
 
@@ -313,7 +313,7 @@ impl Anvil {
         rpc(
             &self.url,
             "eth_getTransactionCount",
-            json!([address, "latest"]),
+            &json!([address, "latest"]),
         )
     }
 }

@@ -3,9 +3,10 @@ use alloc::vec::Vec;
 use curve25519::{EdwardsPoint, FieldElement};
 
 use crate::cert::{CertType, EdCert};
-use crate::onion::base64;
 use crate::onion::keys::KEY_LEN;
-use crate::onion::netdoc::{Item, Items, NetdocError, ObjectRule, Rule, Section, parse_unsigned};
+use crate::onion::rules::{
+    Item, Items, NetdocError, ObjectRule, Rule, Section, b64_array, parse_unsigned,
+};
 
 pub const INTRO_POINTS_MAX: usize = 20;
 pub const PROTO_VERSION_MAX: u64 = 63;
@@ -232,7 +233,7 @@ impl Collected {
         let enc_key = ntor_key(section, ENC_KEY)?;
         let enc_cert = section.required(ENC_KEY_CERT)?.object_bytes(CERT_TAG)?;
         let enc = certified(&enc_cert, CertType::HsIpCcSigning)?;
-        if montgomery_to_edwards(&enc_key) != Some(enc.subject) {
+        if edwards_y(&enc_key) != Some(enc.subject) {
             return Err(NetdocError::BadObjectValue);
         }
         self.signer(&enc)?;
@@ -254,16 +255,21 @@ impl Collected {
             .expires_s
             .map_or(cert.expires_s, |s| s.min(cert.expires_s));
         self.expires_s = Some(expires_s);
-        if *self.signing_key.get_or_insert(cert.signer) == cert.signer {
-            Ok(())
-        } else {
-            Err(NetdocError::BadObjectValue)
+        match self.signing_key {
+            Some(key) if key == cert.signer => Ok(()),
+            Some(_) => Err(NetdocError::BadObjectValue),
+            None => {
+                point(&cert.signer)?;
+                self.signing_key = Some(cert.signer);
+                Ok(())
+            }
         }
     }
 }
 
 fn link_specifiers(item: &Item<'_>) -> Result<Vec<u8>, NetdocError> {
-    let bytes = base64::decode_arg(item.required_arg(0)?).map_err(|_| NetdocError::BadArgument)?;
+    let bytes = ct_base64::decode_padding_optional(item.required_arg(0)?.as_bytes())
+        .map_err(|_| NetdocError::BadArgument)?;
     let (&count, mut rest) = bytes.split_first().ok_or(NetdocError::BadArgument)?;
     for _ in 0..count {
         let [_, len, body @ ..] = rest else {
@@ -284,10 +290,7 @@ fn ntor_key(section: &Section<'_, 5>, index: usize) -> Result<[u8; KEY_LEN], Net
     let (Some(item), None) = (ntor.next(), ntor.next()) else {
         return Err(NetdocError::MissingItem);
     };
-    base64::decode_arg(item.required_arg(1)?)
-        .map_err(|_| NetdocError::BadArgument)?
-        .try_into()
-        .map_err(|_| NetdocError::BadArgument)
+    b64_array(item.required_arg(1)?)
 }
 
 pub(crate) fn certified(bytes: &[u8], cert_type: CertType) -> Result<Certified, NetdocError> {
@@ -295,12 +298,10 @@ pub(crate) fn certified(bytes: &[u8], cert_type: CertType) -> Result<Certified, 
         .and_then(|cert| cert.of_type(cert_type))
         .map_err(|_| NetdocError::BadObjectValue)?;
     let signer = cert.signed_with.ok_or(NetdocError::BadObjectValue)?;
-    if cert.key_type != ED25519_KEY_TYPE
-        || EdwardsPoint::decompress(&cert.certified, false).is_none()
-        || EdwardsPoint::decompress(&signer, false).is_none()
-    {
+    if cert.key_type != ED25519_KEY_TYPE {
         return Err(NetdocError::BadObjectValue);
     }
+    point(&cert.certified)?;
     Ok(Certified {
         subject: cert.certified,
         signer,
@@ -308,18 +309,23 @@ pub(crate) fn certified(bytes: &[u8], cert_type: CertType) -> Result<Certified, 
     })
 }
 
-pub fn montgomery_to_edwards(u: &[u8; KEY_LEN]) -> Option<[u8; KEY_LEN]> {
+pub(crate) fn point(key: &[u8; KEY_LEN]) -> Result<(), NetdocError> {
+    EdwardsPoint::decompress(key, false)
+        .map(|_| ())
+        .ok_or(NetdocError::BadObjectValue)
+}
+
+fn edwards_y(u: &[u8; KEY_LEN]) -> Option<[u8; KEY_LEN]> {
     let u = FieldElement::from_bytes(u);
     let denominator = u.add(&FieldElement::ONE);
     if denominator.is_zero().to_bool() {
         return None;
     }
-    let y = u
-        .sub(&FieldElement::ONE)
-        .mul(&denominator.invert())
-        .to_bytes();
-    EdwardsPoint::decompress(&y, false)?;
-    Some(y)
+    Some(
+        u.sub(&FieldElement::ONE)
+            .mul(&denominator.invert())
+            .to_bytes(),
+    )
 }
 
 fn protocols_check(text: &str) -> Option<()> {
