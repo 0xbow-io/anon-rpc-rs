@@ -1736,46 +1736,46 @@ def dirclient.skip_empty_lines
   dirclient.skip_empty_lines_loop cursor
 
 /-- [anon_rpc_tor::link::AUTH_METHOD_LEN]
-    Source: 'src/link.rs', lines 8:0-8:33 -/
+    Source: 'src/link.rs', lines 9:0-9:33 -/
 @[global_simps, irreducible] def link.AUTH_METHOD_LEN : Std.Usize := 2#usize
 
 /-- [anon_rpc_tor::link::NETINFO_TIME_LEN]
-    Source: 'src/link.rs', lines 9:0-9:34 -/
+    Source: 'src/link.rs', lines 10:0-10:34 -/
 @[global_simps, irreducible] def link.NETINFO_TIME_LEN : Std.Usize := 4#usize
 
 /-- [anon_rpc_tor::link::ADDRESS_HEADER_LEN]
-    Source: 'src/link.rs', lines 10:0-10:36 -/
+    Source: 'src/link.rs', lines 11:0-11:36 -/
 @[global_simps, irreducible] def link.ADDRESS_HEADER_LEN : Std.Usize := 2#usize
 
 /-- [anon_rpc_tor::link::ADDRESS_TYPE_IPV4]
-    Source: 'src/link.rs', lines 11:0-11:32 -/
+    Source: 'src/link.rs', lines 12:0-12:32 -/
 @[global_simps, irreducible] def link.ADDRESS_TYPE_IPV4 : Std.U8 := 4#u8
 
 /-- [anon_rpc_tor::link::ADDRESS_TYPE_IPV6]
-    Source: 'src/link.rs', lines 12:0-12:32 -/
+    Source: 'src/link.rs', lines 13:0-13:32 -/
 @[global_simps, irreducible] def link.ADDRESS_TYPE_IPV6 : Std.U8 := 6#u8
 
 /-- [anon_rpc_tor::link::IPV4_LEN]
-    Source: 'src/link.rs', lines 13:0-13:23 -/
+    Source: 'src/link.rs', lines 14:0-14:23 -/
 @[global_simps, irreducible] def link.IPV4_LEN : Std.U8 := 4#u8
 
 /-- [anon_rpc_tor::link::IPV6_LEN]
-    Source: 'src/link.rs', lines 14:0-14:24 -/
+    Source: 'src/link.rs', lines 15:0-15:24 -/
 @[global_simps, irreducible] def link.IPV6_LEN : Std.U8 := 16#u8
 
 /-- [anon_rpc_tor::link::ADDRESS_COUNT_LEN]
-    Source: 'src/link.rs', lines 15:0-15:35 -/
+    Source: 'src/link.rs', lines 16:0-16:35 -/
 @[global_simps, irreducible] def link.ADDRESS_COUNT_LEN : Std.Usize := 1#usize
 
 /-- [anon_rpc_tor::link::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::link::LinkError}::from]:
-    Source: 'src/link.rs', lines 35:4-37:5
+    Source: 'src/link.rs', lines 36:4-38:5
     Visibility: public -/
 def link.LinkError.Insts.CoreConvertFromTruncated.from
   (t : wire.Truncated) : Result link.LinkError := do
   ok link.LinkError.Truncated
 
 /-- Trait implementation: [anon_rpc_tor::link::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::link::LinkError}]
-    Source: 'src/link.rs', lines 34:0-38:1 -/
+    Source: 'src/link.rs', lines 35:0-39:1 -/
 @[reducible]
 def link.LinkError.Insts.CoreConvertFromTruncated : core.convert.From
   link.LinkError wire.Truncated := {
@@ -1783,7 +1783,7 @@ def link.LinkError.Insts.CoreConvertFromTruncated : core.convert.From
 }
 
 /-- [anon_rpc_tor::link::read_cert]:
-    Source: 'src/link.rs', lines 109:0-114:1 -/
+    Source: 'src/link.rs', lines 108:0-113:1 -/
 def link.read_cert
   (reader : wire.Reader) :
   Result ((core.result.Result link.CertEntry wire.Truncated) × wire.Reader)
@@ -1819,7 +1819,7 @@ def link.read_cert
     ok (r1, reader1)
 
 /-- [anon_rpc_tor::link::{anon_rpc_tor::link::AuthChallenge}::parse]:
-    Source: 'src/link.rs', lines 123:4-129:5
+    Source: 'src/link.rs', lines 122:4-128:5
     Visibility: public -/
 def link.AuthChallenge.parse
   (body : Slice Std.U8) :
@@ -1854,7 +1854,7 @@ def link.AuthChallenge.parse
       link.AuthChallenge link.LinkError.Insts.CoreConvertFromTruncated residual
 
 /-- [anon_rpc_tor::link::write_address]:
-    Source: 'src/link.rs', lines 183:0-195:1 -/
+    Source: 'src/link.rs', lines 182:0-194:1 -/
 def link.write_address
   (address : link.NetAddress) (out : alloc.vec.Vec Std.U8) :
   Result (alloc.vec.Vec Std.U8)
@@ -1880,7 +1880,7 @@ def link.write_address
     alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
 
 /-- [anon_rpc_tor::link::{anon_rpc_tor::link::Netinfo}::client_body]:
-    Source: 'src/link.rs', lines 157:4-165:5 -/
+    Source: 'src/link.rs', lines 156:4-164:5 -/
 def link.Netinfo.client_body
   (relay : link.NetAddress) : Result (alloc.vec.Vec Std.U8) := do
   let a ← lift (core.num.U32.to_be_bytes 0#u32)
@@ -1899,7 +1899,7 @@ def link.Netinfo.client_body
   ok body2
 
 /-- [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure#1}}::call_once]:
-    Source: 'src/link.rs', lines 177:52-177:76 -/
+    Source: 'src/link.rs', lines 176:52-176:76 -/
 def
   link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
   (c : link.read_address.closure_1)
@@ -1909,7 +1909,7 @@ def
   ok link.LinkError.Truncated
 
 /-- Trait implementation: [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure#1}}]
-    Source: 'src/link.rs', lines 177:52-177:76 -/
+    Source: 'src/link.rs', lines 176:52-176:76 -/
 @[reducible]
 def
   link.read_address.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
@@ -1920,7 +1920,7 @@ def
 }
 
 /-- [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure}}::call_once]:
-    Source: 'src/link.rs', lines 174:52-174:76 -/
+    Source: 'src/link.rs', lines 173:52-173:76 -/
 def
   link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError.call_once
   (c : link.read_address.closure) (tupled_args : core.array.TryFromSliceError)
@@ -1930,7 +1930,7 @@ def
   ok link.LinkError.Truncated
 
 /-- Trait implementation: [anon_rpc_tor::link::read_address::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::link::LinkError> for anon_rpc_tor::link::read_address::{closure}}]
-    Source: 'src/link.rs', lines 174:52-174:76 -/
+    Source: 'src/link.rs', lines 173:52-173:76 -/
 @[reducible]
 def
   link.read_address.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorLinkError
@@ -1941,7 +1941,7 @@ def
 }
 
 /-- [anon_rpc_tor::link::read_address]:
-    Source: 'src/link.rs', lines 168:0-181:1 -/
+    Source: 'src/link.rs', lines 167:0-180:1 -/
 def link.read_address
   (reader : wire.Reader) :
   Result ((core.result.Result link.NetAddress link.LinkError) × wire.Reader)

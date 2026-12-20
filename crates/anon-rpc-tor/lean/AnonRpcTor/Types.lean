@@ -208,7 +208,7 @@ inductive dirclient.Step (T : Type _) where
 | Partial : dirclient.Step T
 
 /-- [anon_rpc_tor::link::LinkError]
-    Source: 'src/link.rs', lines 26:0-32:1
+    Source: 'src/link.rs', lines 27:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive link.LinkError where
@@ -219,21 +219,21 @@ inductive link.LinkError where
 | DuplicateCert : Std.U8 → link.LinkError
 
 /-- [anon_rpc_tor::link::CertEntry]
-    Source: 'src/link.rs', lines 64:0-67:1
+    Source: 'src/link.rs', lines 63:0-66:1
     Visibility: public -/
 structure link.CertEntry where
   cert_type : Std.U8
   body : Slice Std.U8
 
 /-- [anon_rpc_tor::link::AuthChallenge]
-    Source: 'src/link.rs', lines 117:0-120:1
+    Source: 'src/link.rs', lines 116:0-119:1
     Visibility: public -/
 structure link.AuthChallenge where
   challenge : Array Std.U8 32#usize
   methods : Std.U16
 
 /-- [anon_rpc_tor::link::NetAddress]
-    Source: 'src/link.rs', lines 133:0-137:1
+    Source: 'src/link.rs', lines 132:0-136:1
     Visibility: public -/
 @[discriminant isize]
 inductive link.NetAddress where
@@ -242,12 +242,12 @@ inductive link.NetAddress where
 | Other : link.NetAddress
 
 /-- [anon_rpc_tor::link::read_address::{closure#1}]
-    Source: 'src/link.rs', lines 177:52-177:76 -/
+    Source: 'src/link.rs', lines 176:52-176:76 -/
 @[reducible]
 def link.read_address.closure_1 := Unit
 
 /-- [anon_rpc_tor::link::read_address::{closure}]
-    Source: 'src/link.rs', lines 174:52-174:76 -/
+    Source: 'src/link.rs', lines 173:52-173:76 -/
 @[reducible]
 def link.read_address.closure := Unit
 
