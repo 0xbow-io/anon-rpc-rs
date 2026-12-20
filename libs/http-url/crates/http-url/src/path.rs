@@ -2,42 +2,68 @@ use alloc::string::String;
 
 use crate::encode::{EncodeSet, push_encoded};
 
-fn is_single_dot(segment: &str) -> bool {
-    segment == "." || segment.eq_ignore_ascii_case("%2e")
+const LONGEST_DOT_SEGMENT: usize = "%2e%2e".len();
+
+enum Dots {
+    None,
+    Single,
+    Double,
 }
 
-fn is_double_dot(segment: &str) -> bool {
-    segment == ".."
+fn dots(segment: &str) -> Dots {
+    if segment.len() > LONGEST_DOT_SEGMENT || !segment.starts_with(['.', '%']) {
+        return Dots::None;
+    }
+    if segment == "." || segment.eq_ignore_ascii_case("%2e") {
+        return Dots::Single;
+    }
+    if segment == ".."
         || segment.eq_ignore_ascii_case("%2e%2e")
         || segment.eq_ignore_ascii_case("%2e.")
         || segment.eq_ignore_ascii_case(".%2e")
+    {
+        return Dots::Double;
+    }
+    Dots::None
 }
 
-fn is_slash(c: char) -> bool {
-    c == '/' || c == '\\'
+pub(crate) fn is_slash(byte: u8) -> bool {
+    byte == b'/' || byte == b'\\'
 }
 
 pub(crate) fn push_path(serialization: &mut String, path_start: usize, input: &str) {
-    for piece in input.split_inclusive(is_slash) {
-        let (segment, ends_with_slash) = match piece.strip_suffix(is_slash) {
-            Some(segment) => (segment, true),
-            None => (piece, false),
+    let mut rest = input;
+    for _ in 0..=input.len() {
+        let slash = rest.bytes().position(is_slash);
+        let (segment, next) = match slash {
+            Some(slash) => (rest.get(..slash), rest.get(slash + 1..)),
+            None => (Some(rest), None),
         };
-        let segment_start = serialization.len();
-        assert!(segment_start > path_start && serialization.ends_with('/'));
-        if is_double_dot(segment) {
-            if can_remove_last_slash(serialization, path_start) {
-                serialization.pop();
+        assert!(segment.is_some());
+        let segment = segment.unwrap_or_default();
+        assert!(serialization.len() > path_start);
+        assert!(serialization.ends_with('/'));
+        match dots(segment) {
+            Dots::Double => {
+                if can_remove_last_slash(serialization, path_start) {
+                    serialization.pop();
+                }
+                pop_last_segment(serialization, path_start);
+                if slash.is_some() && !serialization.ends_with('/') {
+                    serialization.push('/');
+                }
             }
-            pop_last_segment(serialization, path_start);
-            if ends_with_slash && !serialization.ends_with('/') {
-                serialization.push('/');
+            Dots::Single => {}
+            Dots::None => {
+                push_encoded(serialization, segment, EncodeSet::Path);
+                if slash.is_some() {
+                    serialization.push('/');
+                }
             }
-        } else if !is_single_dot(segment) {
-            push_encoded(serialization, segment, EncodeSet::Path);
-            if ends_with_slash {
-                serialization.push('/');
-            }
+        }
+        match next {
+            Some(next) => rest = next,
+            None => return,
         }
     }
 }

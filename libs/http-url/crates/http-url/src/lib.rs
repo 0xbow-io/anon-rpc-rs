@@ -23,10 +23,16 @@ mod path;
 
 use alloc::string::String;
 use core::net::{Ipv4Addr, Ipv6Addr};
+use core::num::NonZeroU32;
 
 pub use error::ParseError;
 
 pub const MAX_INPUT_BYTES: usize = 65_536;
+
+pub(crate) const MAX_GROWTH_BYTES: usize = 3 * MAX_INPUT_BYTES + 64;
+pub(crate) const MAX_SERIALIZATION_BYTES: usize = u32::MAX as usize;
+
+const _: () = assert!(MAX_GROWTH_BYTES < MAX_SERIALIZATION_BYTES);
 
 const HTTP_PORT: u16 = 80;
 const HTTPS_PORT: u16 = 443;
@@ -34,14 +40,24 @@ const HTTPS_PORT: u16 = 443;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Url {
     serialization: String,
-    https: bool,
-    host_start: usize,
-    host_end: usize,
-    host: HostKind,
+    host_start: u32,
+    host_end: u32,
+    path_start: u32,
+    query_start: Option<NonZeroU32>,
+    fragment_start: Option<NonZeroU32>,
     port: Option<u16>,
-    path_start: usize,
-    query_start: Option<usize>,
-    fragment_start: Option<usize>,
+    https: bool,
+    host: HostKind,
+}
+
+pub(crate) fn index(offset: u32) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
+}
+
+pub(crate) fn offset(index: usize) -> u32 {
+    let offset = u32::try_from(index);
+    assert!(offset.is_ok());
+    offset.unwrap_or(u32::MAX)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,7 +92,7 @@ impl Url {
     }
 
     pub fn has_userinfo(&self) -> bool {
-        self.host_start > self.scheme_end() + "://".len()
+        index(self.host_start) > self.scheme_end() + "://".len()
     }
 
     pub fn host(&self) -> Host<'_> {
@@ -105,17 +121,18 @@ impl Url {
     }
 
     pub fn path_and_query(&self) -> &str {
-        let end = self.fragment_start.unwrap_or(self.serialization.len());
-        self.slice(self.path_start, end)
+        let start = index(self.path_start);
+        let end = self.fragment_end();
+        self.serialization.get(start..end).unwrap_or_default()
     }
 
     #[must_use]
     pub fn without_fragment(&self) -> Self {
-        let mut url = self.clone();
-        if let Some(start) = url.fragment_start.take() {
-            url.serialization.truncate(start);
+        Self {
+            serialization: String::from(self.before_fragment()),
+            fragment_start: None,
+            ..*self
         }
-        url
     }
 
     pub fn same_origin(&self, other: &Self) -> bool {
@@ -132,24 +149,44 @@ impl Url {
         }
     }
 
-    fn slice(&self, start: usize, end: usize) -> &str {
-        self.serialization.get(start..end).unwrap_or_default()
+    fn slice(&self, start: u32, end: u32) -> &str {
+        self.serialization
+            .get(index(start)..index(end))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn fragment_end(&self) -> usize {
+        self.fragment_start
+            .map_or(self.serialization.len(), |start| index(start.get()))
+    }
+
+    pub(crate) fn query_end(&self) -> usize {
+        self.query_start
+            .map_or_else(|| self.fragment_end(), |start| index(start.get()))
+    }
+
+    pub(crate) fn before_fragment(&self) -> &str {
+        self.serialization
+            .get(..self.fragment_end())
+            .unwrap_or_default()
     }
 
     fn assert_invariants(&self) {
         let len = self.serialization.len();
-        let fragment_or_end = self.fragment_start.unwrap_or(len);
-        let path_end = self.query_start.unwrap_or(fragment_or_end);
+        let fragment_or_end = self.fragment_end();
+        let path_end = self.query_end();
+        let (host_start, host_end) = (index(self.host_start), index(self.host_end));
+        let path_start = index(self.path_start);
         let scheme = if self.https { "https://" } else { "http://" };
-        assert!(self.serialization.is_ascii() && self.serialization.starts_with(scheme));
-        assert!(scheme.len() <= self.host_start);
-        assert!(self.host_start < self.host_end && self.host_end <= self.path_start);
-        assert!(
-            self.path_start < path_end && path_end <= fragment_or_end && fragment_or_end <= len
-        );
-        assert_eq!(
-            self.serialization.as_bytes().get(self.path_start),
-            Some(&b'/')
-        );
+        assert!(self.serialization.is_ascii());
+        assert!(self.serialization.starts_with(scheme));
+        assert!(len <= MAX_SERIALIZATION_BYTES);
+        assert!(scheme.len() <= host_start);
+        assert!(host_start < host_end);
+        assert!(host_end <= path_start);
+        assert!(path_start < path_end);
+        assert!(path_end <= fragment_or_end);
+        assert!(fragment_or_end <= len);
+        assert_eq!(self.serialization.as_bytes().get(path_start), Some(&b'/'));
     }
 }

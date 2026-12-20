@@ -58,7 +58,7 @@ The standard runs every host through IDNA: UTS #46 mapping, normalization, and P
 
 Hosts like these are the only inputs that `url` accepts and http-url refuses. A host in brackets goes to the IPv6 parser before these checks, as in the standard.
 
-`Url::parse` and `Url::join` read at most `MAX_INPUT_BYTES` (65,536) bytes and return `ParseError::TooLong` for a longer input. Every loop runs over the input once or over a fixed number of IPv4 parts or IPv6 pieces.
+`Url::parse` and `Url::join` read at most `MAX_INPUT_BYTES` (65,536) bytes and return `ParseError::TooLong` for a longer input. `Url` keeps its offsets in 32 bits, so `join` also returns `TooLong` when the base is too long to take another input within them. Each loop runs over the input a bounded number of times, over at most four IPv4 parts or eight IPv6 pieces, or over the 256 byte values of a table.
 
 ## Checks
 
@@ -81,6 +81,50 @@ cargo +nightly fuzz run --fuzz-dir . -O join -- -dict=url.dict -runs=5000000
 ```
 
 `cargo run --example replay` in `fuzz/` runs the committed corpus through both checks and prints how many inputs each crate accepted and refused.
+
+## Performance
+
+`bench/` measures `parse`, `join`, and the accessors that `anon-rpc` calls for each request against `url` 2.5.9. It builds with the repository's release settings, `lto` and one codegen unit, at `opt-level = "z"`, the workspace default, and at `opt-level = 3`. It times each call in interleaved rounds and gives the median, reads the instructions that `/usr/bin/time -l` reports, and counts allocations with a counting global allocator. Run it from `bench/`:
+
+```sh
+cargo run --release
+cargo run --profile release-o3
+```
+
+The inputs are RPC endpoints, redirect targets, and the WHATWG corpus:
+
+- RPC endpoints with a domain, an IPv4 or IPv6 address, a query, or percent-escapes.
+- Redirect targets joined to an Alchemy endpoint: absolute, path-absolute, relative, and scheme-relative.
+- The 849 WHATWG inputs in `fuzz/corpus/parse`, and the 170 of them that both crates read.
+
+The accessors run over the 19 endpoints. Instructions and allocations for one call on an Apple M5 Max:
+
+| Call | http-url at `z` | url at `z` | http-url at 3 | url at 3 | http-url allocations | url allocations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `parse`, domain endpoints | 4,928 | 7,948 | 2,847 | 4,111 | 1.00 | 1.33 |
+| `parse`, address endpoints | 5,517 | 8,158 | 2,598 | 4,543 | 1.00 | 2.00 |
+| `parse`, endpoints with a query | 5,069 | 7,397 | 2,914 | 3,736 | 1.00 | 1.00 |
+| `parse`, endpoints with escapes | 6,206 | 9,833 | 3,534 | 4,791 | 1.25 | 1.75 |
+| `parse`, WHATWG corpus | 1,732 | 4,589 | 1,000 | 2,339 | 0.55 | 1.65 |
+| `parse`, WHATWG inputs both read | 4,613 | 6,482 | 2,538 | 3,380 | 1.35 | 1.65 |
+| `join`, absolute | 5,146 | 7,832 | 2,896 | 3,968 | 1.00 | 1.00 |
+| `join`, path-absolute | 2,667 | 4,971 | 1,619 | 3,084 | 1.00 | 2.67 |
+| `join`, relative | 2,498 | 4,315 | 1,474 | 2,577 | 1.00 | 2.25 |
+| `join`, scheme-relative | 4,843 | 8,107 | 2,403 | 4,741 | 1.00 | 2.67 |
+| `authority` | 52 | 93 | 41 | 46 | 0 | 0 |
+| `path_and_query` | 44 | 89 | 41 | 41 | 0 | 0 |
+| `same_origin` | 105 | 2,380 | 75 | 1,734 | 0 | 3.47 |
+| `without_fragment` | 611 | 632 | 465 | 502 | 1.00 | 1.00 |
+
+For `url`, `authority` and `path_and_query` slice the URL by `Position`, `same_origin` compares two `origin()` values, and `without_fragment` clones the URL and clears its fragment, as `anon-rpc` did. The median times rank the crates the same way. A `Url` takes 72 bytes, and a `url::Url` takes 88. Neither crate does I/O.
+
+The parser gets there in these ways:
+
+- It borrows the trimmed input and copies it only when the input holds a tab or a newline.
+- It allocates the serialization once, sized from the input it has already read and checked against `MAX_INPUT_BYTES`, plus the base's prefix for `join`. That size leaves room for the slash that an empty path adds, so only percent-encoding grows it.
+- It looks up each byte's encode sets in a table and copies each run of bytes outside the set in one step.
+- It checks the host in one pass, copies it into the serialization and lowercases it there, and writes ports and IPv4 addresses without the formatting machinery.
+- `same_origin` compares slices of the two serializations, where `url` builds an `Origin` for each URL.
 
 ## License
 

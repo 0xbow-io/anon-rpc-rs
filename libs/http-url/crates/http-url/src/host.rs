@@ -1,4 +1,4 @@
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use core::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::{HostKind, ParseError};
@@ -15,6 +15,51 @@ enum Number {
     Invalid,
 }
 
+const ALL_BYTES: usize = 256;
+const FORBIDDEN: u8 = 1;
+const NEEDS_IDNA: u8 = 2;
+const CLASSES: [u8; ALL_BYTES] = classes();
+
+const fn class_of(byte: u8) -> u8 {
+    if byte >= 0x80 || byte == b'%' {
+        return NEEDS_IDNA;
+    }
+    let forbidden = byte <= b' '
+        || byte == 0x7F
+        || matches!(
+            byte,
+            b'#' | b'/' | b':' | b'<' | b'>' | b'?' | b'@' | b'[' | b'\\' | b']' | b'^' | b'|'
+        );
+    if forbidden { FORBIDDEN } else { 0 }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a byte indexes a 256-entry table in a const fn, where `get_mut` is unavailable"
+)]
+const fn classes() -> [u8; ALL_BYTES] {
+    let mut table = [0_u8; ALL_BYTES];
+    let mut byte: u8 = 0;
+    // Bound: `byte` counts up through the 256 byte values once.
+    loop {
+        table[byte as usize] = class_of(byte);
+        if byte == u8::MAX {
+            return table;
+        }
+        byte += 1;
+    }
+}
+
+fn classes_in(host: &str) -> u8 {
+    host.bytes().fold(0, |found, byte| {
+        found
+            | CLASSES
+                .get(usize::from(byte))
+                .copied()
+                .unwrap_or(NEEDS_IDNA)
+    })
+}
+
 pub(crate) fn parse(host: &str, serialization: &mut String) -> Result<HostKind, ParseError> {
     if let Some(bracketed) = host.strip_prefix('[') {
         let inner = bracketed.strip_suffix(']').ok_or(ParseError::Ipv6)?;
@@ -27,46 +72,40 @@ pub(crate) fn parse(host: &str, serialization: &mut String) -> Result<HostKind, 
     if host.is_empty() {
         return Err(ParseError::Host);
     }
-    if !host.is_ascii() || host.contains('%') {
+    let found = classes_in(host);
+    if found & NEEDS_IDNA != 0 {
         return Err(ParseError::Unsupported);
     }
-    if host.bytes().any(is_forbidden_domain_byte) {
+    if found & FORBIDDEN != 0 {
         return Err(ParseError::Host);
     }
-    let domain = host.to_ascii_lowercase();
+    let start = serialization.len();
+    serialization.push_str(host);
+    let domain = serialization.get_mut(start..).unwrap_or_default();
+    domain.make_ascii_lowercase();
+    let domain: &str = domain;
     if domain
         .split('.')
         .any(|label| label.starts_with(PUNYCODE_PREFIX))
     {
         return Err(ParseError::Unsupported);
     }
-    if ends_in_a_number(&domain) {
-        let address = parse_ipv4(&domain)?;
-        serialization.push_str(&address.to_string());
+    if ends_in_a_number(domain) {
+        let address = parse_ipv4(domain)?;
+        serialization.truncate(start);
+        push_ipv4(serialization, address);
         return Ok(HostKind::Ipv4(address));
     }
-    serialization.push_str(&domain);
     Ok(HostKind::Domain)
 }
 
-fn is_forbidden_domain_byte(byte: u8) -> bool {
-    byte <= b' '
-        || byte == 0x7F
-        || matches!(
-            byte,
-            b'%' | b'#'
-                | b'/'
-                | b':'
-                | b'<'
-                | b'>'
-                | b'?'
-                | b'@'
-                | b'['
-                | b'\\'
-                | b']'
-                | b'^'
-                | b'|'
-        )
+fn push_ipv4(serialization: &mut String, address: Ipv4Addr) {
+    for (index, octet) in address.octets().into_iter().enumerate() {
+        if index > 0 {
+            serialization.push('.');
+        }
+        crate::parser::push_decimal(serialization, u16::from(octet));
+    }
 }
 
 fn ends_in_a_number(domain: &str) -> bool {
