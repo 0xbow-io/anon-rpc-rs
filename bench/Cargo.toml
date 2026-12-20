@@ -7,15 +7,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-[features]
-# The `arti` lane: an Arti client in this process. Off by default, since it's the
-# only lane that compiles Arti.
-arti = ["dep:anon-rpc", "dep:tokio"]
-
 [dependencies]
-anon-rpc = { path = "../crates/anon-rpc", optional = true }
+anon-rpc = { path = "../crates/anon-rpc" }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "time"], optional = true }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

@@ -8,6 +8,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
+    "crates/anon-rpc-tor-native",
     "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-tower",
     "crates/anon-rpc-wire",

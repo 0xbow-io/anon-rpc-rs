@@ -30,8 +30,10 @@ header = """
  * anon_rpc_request_body_write) need a thread of the caller's that is not
  * running an asynchronous runtime; anon_rpc_operation_cancel,
  * anon_rpc_body_cancel and anon_rpc_worker_close wake them from another
- * thread. The library runs one multi-threaded Tokio runtime of its own,
- * created on first use, and never calls back into the caller.
+ * thread. The library runs one event-loop thread of its own,
+ * anon-rpc-c-abi, started on first use, and never calls back into the
+ * caller. A blocking export called on that thread fails with
+ * ANON_RPC_STATUS_INTERNAL_ERROR rather than wait on itself.
  *
  * Memory. The caller passes live memory of the sizes it states. A pointer
  * may be null only where its export says so, or where its length is 0.

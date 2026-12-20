@@ -12,8 +12,8 @@ class AnonRpcException implements Exception {
   /// The code a worker gave its own failure, such as `unsupported-chain`.
   final String? workerCode;
 
-  /// The failure's other properties (§8), such as `torKind`, Arti's kind
-  /// for a failed Tor stream, which tells an exit that failed to open a
+  /// The failure's other properties (§8), such as `torKind`, the Tor
+  /// client's kind for a failed Tor stream, which tells an exit that failed to open a
   /// stream from a destination that refused it.
   final Map<String, Object?> details;
 

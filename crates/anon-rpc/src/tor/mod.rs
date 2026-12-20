@@ -1,5 +1,5 @@
 #[cfg(feature = "tor")]
-mod arti;
+mod native;
 mod seam;
 
 use std::{
@@ -13,15 +13,13 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 
 #[cfg(feature = "tor")]
-pub use arti::TorConfig;
+pub use native::TorConfig;
 #[cfg(feature = "tor")]
-pub(crate) use arti::for_config;
+pub(crate) use native::client as native_client;
 #[cfg(all(feature = "tor", feature = "test-route"))]
-pub use arti::{SharedTorClient, blocked, tor_config_key};
-#[cfg(all(feature = "tor", feature = "test-route"))]
-pub use arti_client;
+pub use native::{failure_error, tor_error};
 
-pub use seam::{Events, NoEvents, Tor, TorError};
+pub use seam::{Events, NoEvents, Notes, Tor, TorError};
 
 use crate::{Error, ErrorCode, Value, policy::is_global};
 
@@ -103,7 +101,7 @@ pub(crate) fn classify(error: TorError) -> Error {
 pub(crate) fn obsolete_error() -> Error {
     Error::new(
         ErrorCode::Unsupported,
-        "the Tor network no longer supports this version of the Tor client; update anon-rpc to a release with a current arti-client",
+        "the Tor network no longer supports this version of the Tor client; update anon-rpc",
     )
 }
 
@@ -126,7 +124,7 @@ pub(crate) trait Source: Send + 'static {
         &mut self,
         poisoned: Arc<dyn Tor>,
         current: &mut Option<Arc<dyn Tor>>,
-    ) -> Option<Vec<String>>;
+    ) -> BoxFuture<Option<Vec<String>>>;
 
     fn obsolete(&mut self);
 }
@@ -145,8 +143,8 @@ impl Source for Fixed {
         &mut self,
         _poisoned: Arc<dyn Tor>,
         _current: &mut Option<Arc<dyn Tor>>,
-    ) -> Option<Vec<String>> {
-        None
+    ) -> BoxFuture<Option<Vec<String>>> {
+        Box::pin(std::future::ready(None))
     }
 
     fn obsolete(&mut self) {}
@@ -192,23 +190,6 @@ impl SharedClient {
         answer.await.ok()
     }
 
-    #[cfg(feature = "tor")]
-    pub(crate) fn downgrade(&self) -> std::sync::Weak<mpsc::Sender<ClientCommand>> {
-        Arc::downgrade(&self.mailbox)
-    }
-
-    #[cfg(feature = "tor")]
-    pub(crate) fn upgrade(
-        weak: &std::sync::Weak<mpsc::Sender<ClientCommand>>,
-    ) -> Option<SharedClient> {
-        weak.upgrade().map(|mailbox| SharedClient { mailbox })
-    }
-
-    #[cfg(all(feature = "tor", feature = "test-route"))]
-    pub(crate) fn same(&self, other: &SharedClient) -> bool {
-        Arc::ptr_eq(&self.mailbox, &other.mailbox)
-    }
-
     pub(crate) async fn register(&self, closer: mpsc::Sender<Error>) {
         let _ = self.mailbox.send(ClientCommand::Register(closer)).await;
     }
@@ -244,7 +225,8 @@ impl<S: Source> ClientActor<S> {
                     let _ = reply.send(self.current());
                 }
                 ClientCommand::Recover(poisoned, reply) => {
-                    let _ = reply.send(self.source.recover(poisoned, &mut self.tor));
+                    let moves = self.source.recover(poisoned, &mut self.tor).await;
+                    let _ = reply.send(moves);
                 }
                 ClientCommand::Register(closer) => self.register(closer),
                 ClientCommand::Obsolete(reply) => {

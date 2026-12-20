@@ -132,7 +132,7 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     });
     if outcome.plan.fault == client::Fault::None {
         mutated("unlisted-guards", &|copy| {
-            copy.observed.unlisted_guards = 1;
+            copy.observed.unlisted_guards = copy.observed.dropped_unlisted + 1;
         });
     }
     let strict = matches!(

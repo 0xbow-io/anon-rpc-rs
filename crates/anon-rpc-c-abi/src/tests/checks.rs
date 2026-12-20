@@ -109,3 +109,50 @@ fn a_check_refuses_an_unknown_kind() {
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
     assert_eq!(error["message"], "unknown init kind");
 }
+
+#[test]
+fn every_tor_failure_reaches_c_with_the_code_and_kind_it_had() {
+    use anon_rpc::{ErrorCode, vectors::failure_error};
+    use anon_rpc_tor::kind::Kind;
+    use anon_rpc_tor_native::Failure;
+
+    let storage = [
+        Kind::FsPermissions,
+        Kind::PersistentStateAccessFailed,
+        Kind::PersistentStateCorrupted,
+        Kind::CacheAccessFailed,
+        Kind::CacheCorrupted,
+    ];
+    let mut cases: Vec<(Failure, ErrorCode, Option<&str>)> = Kind::ALL
+        .iter()
+        .map(|&kind| {
+            let code = if storage.contains(&kind) {
+                ErrorCode::PermissionDenied
+            } else {
+                ErrorCode::NetworkError
+            };
+            let failure = Failure::Tor {
+                kind,
+                detail: "detail".into(),
+            };
+            (failure, code, Some(kind.name()))
+        })
+        .collect();
+    cases.extend([
+        (Failure::Closed, ErrorCode::Closed, None),
+        (Failure::Full("STREAMS_MAX"), ErrorCode::QueueFull, None),
+        (Failure::NoDirectory, ErrorCode::PermissionDenied, None),
+        (
+            Failure::Net(poll_loop::NetError::Refused),
+            ErrorCode::NetworkError,
+            None,
+        ),
+    ]);
+    for (failure, code, kind) in cases {
+        let rendered = crate::error::AbiError::from(failure_error(&failure)).json();
+        let value: Value = serde_json::from_slice(&rendered).unwrap();
+        assert_eq!(value["code"], code.as_str(), "{failure:?}");
+        let details = kind.map(|kind| serde_json::json!({ "map": [["torKind", kind]] }));
+        assert_eq!(value.get("details").cloned(), details, "{failure:?}");
+    }
+}

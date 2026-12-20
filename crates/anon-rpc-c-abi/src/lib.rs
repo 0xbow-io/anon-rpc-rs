@@ -34,21 +34,9 @@ mod tests;
 pub use abi::*;
 pub use anon_rpc_catalog::c_abi::{CAbiExport, CallShape, Ownership, c_abi_exports};
 
-use std::sync::LazyLock;
+mod executor;
 
-use tokio::runtime::Runtime;
-
-#[expect(
-    clippy::expect_used,
-    reason = "every export runs under catch_unwind, which turns this panic into an internal-error status"
-)]
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("anon-rpc")
-        .build()
-        .expect("start the anon-rpc Tokio runtime")
-});
+pub(crate) use executor::{block_on, spawn};
 
 #[cfg(target_os = "ios")]
 #[expect(

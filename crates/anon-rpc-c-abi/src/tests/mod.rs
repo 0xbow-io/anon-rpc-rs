@@ -12,7 +12,6 @@ use anon_rpc_catalog::ERROR_CODES;
 use serde_json::Value;
 
 use crate::{
-    RUNTIME,
     abi::*,
     error::status,
     handles::{Object, insert},
@@ -22,7 +21,6 @@ const PROMPTLY: Duration = Duration::from_secs(5);
 const SHORTLY: Duration = Duration::from_millis(100);
 
 fn direct_worker() -> u64 {
-    let _runtime = RUNTIME.enter();
     insert(Object::Worker(AnonRpcWorker::direct_for_tests()))
 }
 
@@ -337,5 +335,6 @@ mod checks;
 mod constructors;
 mod handles;
 mod http_provider;
+mod live;
 mod pools;
 mod streaming;

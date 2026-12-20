@@ -1,6 +1,6 @@
 # @0xbow/anon-rpc-rs-react-native
 
-Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs. They run the hash-pinned worker bundle in an embedded sandbox, or, with `AnonRpcWorker.tor()`, send every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client inside the app. On web, the same import is the browser harness.
+Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs. They run the hash-pinned worker bundle in an embedded sandbox, or, with `AnonRpcWorker.tor()`, send every request over a native Tor client inside the app. On web, the same import is the browser harness.
 
 ## Requirements
 

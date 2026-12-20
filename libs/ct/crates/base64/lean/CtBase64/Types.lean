@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace ct_base64
 
 /-- [ct_base64::Error]
-    Source: 'src/lib.rs', lines 30:0-33:1
+    Source: 'src/lib.rs', lines 32:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive Error where
@@ -30,7 +30,7 @@ inductive Error where
 | InvalidLength : Error
 
 /-- [ct_base64::Alphabet]
-    Source: 'src/lib.rs', lines 54:0-58:1
+    Source: 'src/lib.rs', lines 56:0-60:1
     Visibility: public -/
 @[discriminant isize]
 inductive Alphabet where
@@ -39,7 +39,7 @@ inductive Alphabet where
 | StandardUnpadded : Alphabet
 
 /-- Trait declaration: [ct_base64::Encoding]
-    Source: 'src/lib.rs', lines 182:0-209:1
+    Source: 'src/lib.rs', lines 205:0-232:1
     Visibility: public -/
 structure Encoding (Self : Type _) where
   ALPHABET : Result Alphabet
