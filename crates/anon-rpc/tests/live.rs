@@ -1,18 +1,23 @@
-//! Checks against the live Tor network, mainnet, and Sepolia. Run with
-//! `cargo test -p anon-rpc --locked -- --ignored --nocapture`.
+#![cfg_attr(
+    feature = "tor",
+    expect(
+        clippy::disallowed_methods,
+        reason = "the live checks time real bootstraps"
+    )
+)]
 
-use std::time::Duration;
 #[cfg(feature = "tor")]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use anon_rpc::{AnonRpcWorker, Body, HttpRpcProvider};
 #[cfg(feature = "tor")]
-use anon_rpc::{ErrorCode, RequestFields, TorConfig, Value};
-use http::{Request, StatusCode};
-use http_body_util::BodyExt as _;
+use anon_rpc::AnonRpcWorker;
+use anon_rpc::HttpRpcProvider;
+#[cfg(feature = "tor")]
+use anon_rpc::{ErrorCode, Request, RequestFields, TorConfig, Value};
 #[cfg(feature = "tor")]
 use tempfile::TempDir;
 
+#[cfg(feature = "tor")]
 const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(300);
 const MAINNET: &str = "https://ethereum-rpc.publicnode.com";
 const PASSTHROUGH: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
@@ -26,8 +31,7 @@ fn config(dir: &TempDir) -> TorConfig {
         cache_dir: dir.path().join("cache"),
     }
 }
-
-/// Wait for `worker` to be ready, or fail with the tail of its log.
+#[cfg(feature = "tor")]
 async fn ready(worker: &AnonRpcWorker) {
     let outcome = tokio::time::timeout(BOOTSTRAP_LIMIT, worker.ready()).await;
     if let Ok(Ok(())) = outcome {
@@ -40,18 +44,14 @@ async fn ready(worker: &AnonRpcWorker) {
     }
     panic!("bootstrap failed: {outcome:?}\n{}", tail.join("\n"));
 }
-
-/// GET `url`. After a network failure, such as an exit ending the stream,
-/// it tries again under a new isolation key, on a new circuit, as a host
-/// does: up to three attempts.
 #[cfg(feature = "tor")]
-async fn get(worker: &AnonRpcWorker, url: &str) -> (StatusCode, String) {
+async fn get(worker: &AnonRpcWorker, url: &str) -> (u16, String) {
     let mut attempt = 1;
     let response = loop {
-        let mut request = Request::get(url).body(Body::empty()).unwrap();
+        let mut request = Request::get(url);
         if attempt > 1 {
             let key = Value::String(format!("attempt-{attempt}"));
-            request.extensions_mut().insert(RequestFields(vec![(
+            request = request.with_fields(RequestFields(vec![(
                 "anonOptions".into(),
                 Value::Map(vec![("isolationKey".into(), key)]),
             )]));
@@ -65,14 +65,14 @@ async fn get(worker: &AnonRpcWorker, url: &str) -> (StatusCode, String) {
         }
     };
     let status = response.status();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let body = response.into_body().bytes().await.unwrap();
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
 #[cfg(feature = "tor")]
 async fn assert_is_tor(worker: &AnonRpcWorker) {
     let (status, body) = get(worker, "https://check.torproject.org/api/ip").await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, 200);
     assert!(body.contains("\"IsTor\":true"), "{body}");
 }
 
@@ -112,7 +112,7 @@ async fn fetches_an_onion_service() {
     let worker = AnonRpcWorker::tor(config(&dir));
     ready(&worker).await;
     let (status, _) = get(&worker, ONION).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, 200);
     worker.close();
 }
 
@@ -148,5 +148,5 @@ async fn reads_the_passthrough_specifier_on_mainnet() {
     let pinned = anon_rpc::specifier::read(&provider, &PASSTHROUGH.parse().unwrap())
         .await
         .unwrap();
-    assert!(!pinned.resolvers.is_empty());
+    assert_ne!(pinned.resolvers.len(), 0);
 }

@@ -1,0 +1,136 @@
+/-
+The axiom audit. `#audit_axioms` walks every declaration of every `AnonRpcTor` module, the
+generated `Types` and `Funs` included, collects the axioms each depends on transitively, and fails
+the compile when any is not one of Lean's three standard axioms. The `#print axioms` lines below
+are the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom
+is a visible change.
+-/
+import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Link
+import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Cbt
+import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.Weights
+import AnonRpcTor.Proofs.Crypt
+import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Spec.Params
+import AnonRpcTor.Spec.State
+
+open Lean Elab Command
+
+/-- The axioms a proof here may rest on: Lean's standard three. -/
+private def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+elab "#audit_axioms" : command => do
+  let env ← getEnv
+  let mut audited : Nat := 0
+  let mut offending : Array (Name × Name) := #[]
+  for h : index in [0:env.header.moduleNames.size] do
+    let moduleName := env.header.moduleNames[index]
+    unless (`AnonRpcTor).isPrefixOf moduleName do
+      continue
+    for constant in env.header.moduleData[index]!.constNames do
+      audited := audited + 1
+      for axiomName in ← liftCoreM (collectAxioms constant) do
+        unless allowedAxioms.contains axiomName do
+          offending := offending.push (constant, axiomName)
+  if audited == 0 then
+    throwError "axiom-audit: no AnonRpcTor declaration found"
+  unless offending.isEmpty do
+    throwError "axiom-audit: declarations depend on axioms beyond the standard three: {offending}"
+  logInfo m!"axiom-audit: {audited} declarations, none beyond propext, Classical.choice, Quot.sound"
+
+#audit_axioms
+
+
+#print axioms AnonRpcTor.Proofs.u8_spec
+#print axioms AnonRpcTor.Proofs.u16_spec
+#print axioms AnonRpcTor.Proofs.u32_spec
+#print axioms AnonRpcTor.Proofs.u64_spec
+#print axioms AnonRpcTor.Proofs.take_spec
+#print axioms AnonRpcTor.Proofs.array_spec
+#print axioms AnonRpcTor.Proofs.rest_spec
+#print axioms AnonRpcTor.Proofs.decode_total_spec
+#print axioms AnonRpcTor.Proofs.decode_spec
+#print axioms AnonRpcTor.Proofs.encode_fixed_spec
+#print axioms AnonRpcTor.Proofs.encode_var_spec
+#print axioms AnonRpcTor.Proofs.decode_encode_fixed
+#print axioms AnonRpcTor.Proofs.decode_encode_var
+#print axioms AnonRpcTor.Spec.frame_prefix_pending
+#print axioms AnonRpcTor.Spec.frame_append
+#print axioms AnonRpcTor.Spec.frame_used_le
+#print axioms AnonRpcTor.Spec.accept_allowed
+#print axioms AnonRpcTor.Proofs.relay_from_u8_eq
+#print axioms AnonRpcTor.Proofs.relayCmdOf_none_iff
+#print axioms AnonRpcTor.Proofs.relay_decode_spec
+#print axioms AnonRpcTor.Proofs.relay_encode_spec
+#print axioms AnonRpcTor.Proofs.relay_encode_too_long
+#print axioms AnonRpcTor.Proofs.relay_decode_encode
+#print axioms AnonRpcTor.Proofs.connected_parse_spec
+#print axioms AnonRpcTor.Proofs.end_reason_spec
+#print axioms AnonRpcTor.Proofs.sendme_v1_spec
+#print axioms AnonRpcTor.Proofs.parse_sendme_spec
+#print axioms AnonRpcTor.Proofs.sendme_round_trip
+#print axioms AnonRpcTor.Proofs.begin_spec
+#print axioms AnonRpcTor.Proofs.parse_extended2_spec
+#print axioms AnonRpcTor.Proofs.parse_resolved_spec
+#print axioms AnonRpcTor.Proofs.link_write_spec
+#print axioms AnonRpcTor.Proofs.extend2_spec
+#print axioms AnonRpcTor.Spec.parseRelay_encodeRelay
+#print axioms AnonRpcTor.Spec.parseConnected_encode
+#print axioms AnonRpcTor.Spec.parseSendme_encode
+#print axioms AnonRpcTor.Spec.parseExtended2_encode
+#print axioms AnonRpcTor.Proofs.weight_spec
+#print axioms AnonRpcTor.Proofs.weight_plain
+#print axioms AnonRpcTor.Proofs.weight_dir
+#print axioms AnonRpcTor.Proofs.scaled_spec
+#print axioms AnonRpcTor.Proofs.scaled_wraps
+#print axioms AnonRpcTor.Proofs.bits_upper_spec
+#print axioms AnonRpcTor.Spec.shift_keeps_total
+#print axioms AnonRpcTor.Spec.drawProbability_smul
+#print axioms AnonRpcTor.Proofs.find_spec
+#print axioms AnonRpcTor.Proofs.remove_spec
+#print axioms AnonRpcTor.Spec.draw_iff
+#print axioms AnonRpcTor.Spec.draw_count
+#print axioms AnonRpcTor.Spec.query_eq_prefix
+#print axioms AnonRpcTor.Proofs.bucket_center_spec
+#print axioms AnonRpcTor.Proofs.timeout_scale_spec
+#print axioms AnonRpcTor.Proofs.scaled_ms_spec
+#print axioms AnonRpcTor.Proofs.scaled_ms_build
+#print axioms AnonRpcTor.Proofs.mul_spec
+#print axioms AnonRpcTor.Proofs.exp_fraction_spec
+#print axioms AnonRpcTor.Proofs.exp2_scaled_spec
+#print axioms AnonRpcTor.Proofs.quantile_spec
+#print axioms AnonRpcTor.Spec.quantile_log2_form
+#print axioms AnonRpcTor.Spec.invAlpha_log2_form
+#print axioms AnonRpcTor.Proofs.set_digest_spec
+#print axioms AnonRpcTor.Proofs.recognize_spec
+#print axioms AnonRpcTor.Proofs.recognize_set_digest
+#print axioms AnonRpcTor.Proofs.tor1_layer_new_spec
+#print axioms AnonRpcTor.Proofs.push_spec
+#print axioms AnonRpcTor.Proofs.has_virtual_spec
+#print axioms AnonRpcTor.Proofs.push_virtual_spec
+#print axioms AnonRpcTor.Spec.Tor1.recognize_sealBody
+#print axioms AnonRpcTor.Spec.Tor1.sealBody_keeps
+#print axioms AnonRpcTor.Spec.Tor1.peel_wrap
+#print axioms AnonRpcTor.Proofs.token_spec
+#print axioms AnonRpcTor.Proofs.is_token_spec
+#print axioms AnonRpcTor.Proofs.is_text_spec
+#print axioms AnonRpcTor.Proofs.newline_spec
+#print axioms AnonRpcTor.Proofs.skip_empty_lines_spec
+#print axioms AnonRpcTor.Proofs.request_spec
+#print axioms AnonRpcTor.Spec.Http.acceptEncoding_plain
+#print axioms AnonRpcTor.Spec.Http.codings_anonymized
+#print axioms AnonRpcTor.Spec.Http.encoding_advertised
+#print axioms AnonRpcTor.Proofs.keyword_spec
+#print axioms AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine
+#print axioms AnonRpcTor.Proofs.read_cert_spec
+#print axioms AnonRpcTor.Proofs.auth_challenge_parse_spec
+#print axioms AnonRpcTor.Proofs.read_address_spec
+#print axioms AnonRpcTor.Proofs.write_address_spec
+#print axioms AnonRpcTor.Proofs.client_body_spec
+#print axioms AnonRpcTor.Proofs.read_write_address
+#print axioms AnonRpcTor.Proofs.versions_body_spec
+#print axioms AnonRpcTor.Spec.Link.readCert_writeCert
+#print axioms AnonRpcTor.Spec.Params.fromPairs_inRange

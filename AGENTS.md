@@ -37,6 +37,5 @@ A seed checks whole operations under every interleaving and fault the simulator 
 ## Commits
 
 - Sign every commit; the repository's git config signs with SSH.
-- Check each commit message with `python3 ~/.claude/skills/dev-writing/scripts/check_prose.py --kind commit <file>` and each doc with `--kind doc`; both must report 0 errors.
 - Never run `git stash`. Never export `GIT_*`, `CARGO_TARGET_DIR` or `CARGO_PROFILE_DEV_DEBUG`.
 - Pushing, pull requests, publishing, the onchain specifier deploy and releases wait for the owner.

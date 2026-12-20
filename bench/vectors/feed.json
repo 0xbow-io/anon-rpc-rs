@@ -1,0 +1,74 @@
+{
+  "verdict": [
+    {
+      "name": "no closed load says nothing",
+      "loads": [
+        [
+          null,
+          5.0
+        ]
+      ],
+      "broken": 0,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "a recovery after the close passes",
+      "loads": [
+        [
+          10.0,
+          65.0
+        ]
+      ],
+      "broken": 0,
+      "verdict": "pass"
+    },
+    {
+      "name": "no recovery fails",
+      "loads": [
+        [
+          10.0,
+          null
+        ]
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "a recovery before the close does not count",
+      "loads": [
+        [
+          10.0,
+          5.0
+        ]
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "every closed load must recover",
+      "loads": [
+        [
+          10.0,
+          65.0
+        ],
+        [
+          10.0,
+          null
+        ]
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "most loads missing is broken",
+      "loads": [
+        [
+          10.0,
+          65.0
+        ]
+      ],
+      "broken": 2,
+      "verdict": "bench-broken"
+    }
+  ]
+}

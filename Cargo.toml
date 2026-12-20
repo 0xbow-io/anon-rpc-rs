@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/anon-rpc",
+    "crates/anon-rpc-alloy",
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
@@ -11,6 +12,7 @@ members = [
     "crates/anon-rpc-tor-native/compare",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
+    "crates/anon-rpc-tower",
     "crates/anon-rpc-wire",
     "libs/channel/crates/channel",
     "libs/ct/crates/base64",
@@ -26,11 +28,14 @@ members = [
 exclude = ["third_party/arti-client"]
 
 [workspace.package]
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 edition = "2024"
 rust-version = "1.94.1"
 license = "MIT"
 repository = "https://github.com/0xbow-io/anon-rpc-rs"
+
+[workspace.metadata.kani.unstable]
+stubbing = true
 
 [patch.crates-io]
 arti-client = { path = "third_party/arti-client" }
@@ -40,37 +45,51 @@ arti-client = { path = "third_party/arti-client" }
 [profile.dev.package."*"]
 opt-level = 1
 
-# Whole-program optimization: a bootstrap spends less CPU time on the
-# directory, and the native library is about a fifth smaller.
+# Whole-program optimization: one LTO pass over every crate. The
+# package rows below still set how each crate's own code is optimized.
 [profile.release]
 lto = true
 codegen-units = 1
-# Optimize for size, except where a bootstrap and a worker spend their
-# CPU time: Tor directory parsing and validation, its signature checks,
-# SQLite, and the first-party TLS handshake and record crypto. At `z`
-# throughout, a warm bootstrap and an HTTPS handshake take more than twice
-# as long; at the default throughout, the library is a quarter larger.
+# Optimize for size, except the crates where a bootstrap, a Tor circuit and
+# an HTTPS request spend their CPU time: the worker's fetch path, the Tor
+# client and its directory decoders, the relay-cell digest, JSON, the HTTP
+# and URL codecs, the TLS stream and its poll loop, the TLS handshake and
+# record crypto, Arti's directory parsing and signature checks, and
+# SQLite. Each first-party row cut its crate's instructions on that crate's
+# benchmark for a small share of the library; docs/release-profile.md has
+# the measurements.
 opt-level = "z"
 
 [profile.release.package]
 aead-ciphers = { opt-level = 3 }
+anon-rpc = { opt-level = 3 }
+anon-rpc-tor = { opt-level = 3 }
+ct-base64 = { opt-level = 3 }
 ecc-25519 = { opt-level = 3 }
 ecc-ecdsa = { opt-level = 3 }
 ecc-field = { opt-level = 3 }
 ecc-p256 = { opt-level = 3 }
 ecc-p384 = { opt-level = 3 }
+http-url = { opt-level = 3 }
+http1 = { opt-level = 3 }
+inflate-decoder = { opt-level = 3 }
 keccak-kmac = { opt-level = 3 }
 ml-dsa-verify = { opt-level = 3 }
+poll-loop = { opt-level = 3 }
 provisional-aes-gcm = { opt-level = 3 }
 provisional-chacha20-poly1305 = { opt-level = 3 }
 provisional-ed25519 = { opt-level = 3 }
+provisional-json = { opt-level = 3 }
 provisional-ml-kem = { opt-level = 3 }
 provisional-x25519 = { opt-level = 3 }
 rsa-verify = { opt-level = 3 }
+sha1-digest = { opt-level = 3 }
 sha2-hmac = { opt-level = 3 }
 tls-client = { opt-level = 3 }
 tls-client-floor = { opt-level = 3 }
+tls-stream = { opt-level = 3 }
 x509-verify = { opt-level = 3 }
+zstd-decoder = { opt-level = 3 }
 tor-netdoc = { opt-level = 3 }
 tor-dirmgr = { opt-level = 3 }
 tor-llcrypto = { opt-level = 3 }

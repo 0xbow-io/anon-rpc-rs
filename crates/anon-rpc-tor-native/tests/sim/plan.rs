@@ -118,6 +118,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         opens: Vec::new(),
         warm: client::Warm::Cold,
         refresh: false,
+        rotate_guards: false,
         onion: plan.onion,
     }
 }

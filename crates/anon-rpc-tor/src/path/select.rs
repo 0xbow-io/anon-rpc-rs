@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use crate::path::params::{NetParams, ParamsError};
 use crate::path::random::{self, WeightError};
-use crate::path::relay::{Address, FamilyId, PortPolicy, Relay, RelayIds};
+use crate::path::relay::{Address, FamilyId, Relay, RelayIds, RelayTable};
 use crate::path::weights::{WeightRole, Weights, WeightsError};
 use crate::rng::{Drbg, RetriesExhausted};
 
@@ -52,34 +52,21 @@ enum Index<'a> {
 }
 
 pub struct Directory<'a> {
-    relays: &'a [Relay<'a>],
+    table: &'a RelayTable,
     index: Index<'a>,
-}
-
-fn policy_valid(policy: &PortPolicy<'_>) -> bool {
-    if policy.ranges.len() > PORT_RANGES_MAX {
-        return false;
-    }
-    let mut floor = 1u32;
-    for range in policy.ranges {
-        if u32::from(range.low) < floor || range.low > range.high {
-            return false;
-        }
-        floor = u32::from(range.high) + 1;
-    }
-    true
 }
 
 impl DirectoryIndex {
     pub(crate) fn new(
-        relays: &[Relay<'_>],
+        table: &RelayTable,
         bandwidth_weights: &[(&str, i32)],
         params: &[(&str, i32)],
         valid_after_s: u64,
     ) -> Result<Self, DirectoryError> {
-        if relays.len() > RELAYS_MAX {
-            return Err(DirectoryError::TooManyRelays);
+        if let Some(error) = table.rejected() {
+            return Err(error);
         }
+        let relays = table.relays();
         let params = NetParams::from_pairs(params).map_err(DirectoryError::Params)?;
         let weights = Weights::new(relays, bandwidth_weights, params.bw_weight_scale)
             .map_err(DirectoryError::Weights)?;
@@ -92,12 +79,6 @@ impl DirectoryIndex {
             let Some(md) = &relay.microdesc else {
                 continue;
             };
-            if md.family_ids.len() > FAMILY_IDS_MAX {
-                return Err(DirectoryError::TooManyFamilyIds);
-            }
-            if !policy_valid(&md.ipv4_policy) || !policy_valid(&md.ipv6_policy) {
-                return Err(DirectoryError::BadPortPolicy);
-            }
             if by_ed25519.insert(md.ed25519_id, index).is_some() {
                 return Err(DirectoryError::DuplicateEd25519Id);
             }
@@ -115,22 +96,22 @@ impl DirectoryIndex {
 
 impl<'a> Directory<'a> {
     pub fn new(
-        relays: &'a [Relay<'a>],
+        table: &'a RelayTable,
         bandwidth_weights: &[(&str, i32)],
         params: &[(&str, i32)],
         valid_after_s: u64,
     ) -> Result<Self, DirectoryError> {
-        let index = DirectoryIndex::new(relays, bandwidth_weights, params, valid_after_s)?;
+        let index = DirectoryIndex::new(table, bandwidth_weights, params, valid_after_s)?;
         Ok(Self {
-            relays,
+            table,
             index: Index::Owned(Box::new(index)),
         })
     }
 
-    pub(crate) fn indexed(relays: &'a [Relay<'a>], index: &'a DirectoryIndex) -> Self {
-        assert_eq!(relays.len(), index.relays_len);
+    pub(crate) fn indexed(table: &'a RelayTable, index: &'a DirectoryIndex) -> Self {
+        assert_eq!(table.relays().len(), index.relays_len);
         Self {
-            relays,
+            table,
             index: Index::Shared(index),
         }
     }
@@ -142,12 +123,16 @@ impl<'a> Directory<'a> {
         }
     }
 
-    pub fn relays(&self) -> &'a [Relay<'a>] {
-        self.relays
+    pub fn relays(&self) -> &'a [Relay] {
+        self.table.relays()
     }
 
-    pub fn relay(&self, index: usize) -> Option<&'a Relay<'a>> {
-        self.relays.get(index)
+    pub fn relay(&self, index: usize) -> Option<&'a Relay> {
+        self.table.relays().get(index)
+    }
+
+    pub fn table(&self) -> &'a RelayTable {
+        self.table
     }
 
     pub fn params(&self) -> &NetParams {
@@ -162,8 +147,8 @@ impl<'a> Directory<'a> {
         self.index().valid_after_s
     }
 
-    pub fn usable(&self) -> impl Iterator<Item = (usize, &'a Relay<'a>)> + '_ {
-        self.relays
+    pub fn usable(&self) -> impl Iterator<Item = (usize, &'a Relay)> + '_ {
+        self.relays()
             .iter()
             .enumerate()
             .filter(|(_, relay)| relay.usable().is_some())
@@ -171,14 +156,14 @@ impl<'a> Directory<'a> {
 
     pub fn by_ids(&self, ids: &RelayIds) -> Option<usize> {
         let index = *self.index().by_ed25519.get(&ids.ed25519)?;
-        let relay = self.relays.get(index)?;
+        let relay = self.relays().get(index)?;
         relay.usable()?;
         (relay.rsa_id == ids.rsa).then_some(index)
     }
 
     pub fn lookup(&self, ids: &RelayIds) -> Result<Option<usize>, ImpossibleIds> {
         let usable = |index: &usize| {
-            self.relays
+            self.relays()
                 .get(*index)
                 .is_some_and(|relay| relay.usable().is_some())
         };
@@ -194,7 +179,7 @@ impl<'a> Directory<'a> {
             (Some(ed), Some(rsa)) if ed != rsa => return Err(ImpossibleIds),
             (Some(index), _) | (None, Some(index)) => index,
         };
-        let relay = self.relays.get(index).ok_or(ImpossibleIds)?;
+        let relay = self.relays().get(index).ok_or(ImpossibleIds)?;
         let md = relay.usable().ok_or(ImpossibleIds)?;
         if relay.rsa_id == ids.rsa && md.ed25519_id == ids.ed25519 {
             Ok(Some(index))
@@ -207,7 +192,7 @@ impl<'a> Directory<'a> {
         let Some(&index) = self.index().by_rsa.get(&ids.rsa) else {
             return Some(false);
         };
-        let relay = self.relays.get(index)?;
+        let relay = self.relays().get(index)?;
         if relay.flags.has(crate::path::relay::Flags::NO_ED_CONSENSUS) {
             return Some(false);
         }
@@ -215,7 +200,7 @@ impl<'a> Directory<'a> {
     }
 
     pub fn weight(&self, index: usize, role: WeightRole) -> u64 {
-        self.relays
+        self.relays()
             .get(index)
             .map_or(0, |relay| self.index().weights.weight(relay, role))
     }
@@ -284,8 +269,8 @@ pub struct TargetPort {
 }
 
 impl TargetPort {
-    fn supported_by(self, relay: &Relay<'_>) -> bool {
-        relay.exit_policy(self.ipv6).allows_port(self.port)
+    fn supported_by(self, table: &RelayTable, relay: &Relay) -> bool {
+        table.exit_policy(relay, self.ipv6).allows_port(self.port)
     }
 
     fn needs_stable(self) -> bool {
@@ -369,22 +354,22 @@ impl<'u> Usage<'u> {
         }
     }
 
-    pub fn permits(&self, relay: &Relay<'_>) -> bool {
+    pub fn permits(&self, table: &RelayTable, relay: &Relay) -> bool {
         if !relay.is_fast() || (self.need_stable && !relay.is_stable()) {
             return false;
         }
         match self.kind {
             UsageKind::AnyExit => relay.allows_some_exit_port(),
-            UsageKind::ExitToAllPorts(ports) => ports.iter().all(|p| p.supported_by(relay)),
+            UsageKind::ExitToAllPorts(ports) => ports.iter().all(|p| p.supported_by(table, relay)),
             UsageKind::ExitToAnyPort(ports) => {
                 let stable_ok = relay.is_stable()
                     && ports
                         .iter()
-                        .any(|p| p.needs_stable() && p.supported_by(relay));
+                        .any(|p| p.needs_stable() && p.supported_by(table, relay));
                 stable_ok
                     || ports
                         .iter()
-                        .any(|p| !p.needs_stable() && p.supported_by(relay))
+                        .any(|p| !p.needs_stable() && p.supported_by(table, relay))
             }
             UsageKind::Middle | UsageKind::Vanguard => true,
             UsageKind::IntroPoint | UsageKind::RendPoint => relay.is_hs_point(),
@@ -453,7 +438,7 @@ impl Exclusion {
         self.use_family_ids |= other.use_family_ids;
     }
 
-    pub fn permits(&self, dir: &Directory<'_>, relay: &Relay<'_>) -> bool {
+    pub fn permits(&self, dir: &Directory<'_>, relay: &Relay) -> bool {
         let Some(md) = relay.usable() else {
             return false;
         };
@@ -471,18 +456,18 @@ impl Exclusion {
         }
         !self.families.iter().any(|&index| {
             dir.relay(index)
-                .is_some_and(|other| self.extended_family(relay, other))
+                .is_some_and(|other| self.extended_family(dir.table(), relay, other))
         })
     }
 
-    fn extended_family(&self, a: &Relay<'_>, b: &Relay<'_>) -> bool {
+    fn extended_family(&self, table: &RelayTable, a: &Relay, b: &Relay) -> bool {
         let (Some(a_md), Some(b_md)) = (a.usable(), b.usable()) else {
             return false;
         };
         if a.rsa_id == b.rsa_id && a_md.ed25519_id == b_md.ed25519_id {
             return true;
         }
-        if self.use_family_ids && shares_family_id(a_md.family_ids, b_md.family_ids) {
+        if self.use_family_ids && shares_family_id(table.family_ids(a_md), table.family_ids(b_md)) {
             return true;
         }
         a.addresses()
@@ -490,7 +475,7 @@ impl Exclusion {
     }
 }
 
-fn shares_family_id(a: &[FamilyId<'_>], b: &[FamilyId<'_>]) -> bool {
+fn shares_family_id(a: &[FamilyId], b: &[FamilyId]) -> bool {
     a.iter().any(|id| b.contains(id))
 }
 
@@ -522,8 +507,9 @@ impl<'u> Selector<'u> {
         &self.usage
     }
 
-    pub fn permits(&self, dir: &Directory<'_>, relay: &Relay<'_>) -> bool {
-        self.usage.permits(relay) && self.exclusions.iter().all(|e| e.permits(dir, relay))
+    pub fn permits(&self, dir: &Directory<'_>, relay: &Relay) -> bool {
+        self.usage.permits(dir.table(), relay)
+            && self.exclusions.iter().all(|e| e.permits(dir, relay))
     }
 
     fn relaxed(&self) -> Option<Self> {

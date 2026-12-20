@@ -40,7 +40,8 @@ carry_field_armv7
   ecc_25519.wasm32.carry_spec25 ecc_25519.wasm32.spec_eq_ok ecc_25519.wasm32.product_eq
   ecc_25519.wasm32.add_eq ecc_25519.wasm32.scale_eq ecc_25519.wasm32.scale_two
   ecc_25519.wasm32.scale_19 ecc_25519.wasm32.scale_38 ecc_25519.wasm32.loose_make
-  ecc_25519.wasm32.col5 ecc_25519.wasm32.col6 ecc_25519.wasm32.col10 ecc_25519.wasm32.mul_cols25
+  ecc_25519.wasm32.col5 ecc_25519.wasm32.col6 ecc_25519.wasm32.col10 ecc_25519.wasm32.column_eq
+  ecc_25519.wasm32.mul_cols25
   ecc_25519.wasm32.fe_mul_spec ecc_25519.wasm32.sq_cols25 ecc_25519.wasm32.fe_square_spec
   ecc_25519.wasm32.mul_a24_loop_spec ecc_25519.wasm32.digits_mul ecc_25519.wasm32.fe_mul_a24_spec
   ecc_25519.wasm32.IsMask32 ecc_25519.wasm32.select_word32 ecc_25519.wasm32.swap_word32

@@ -6,7 +6,7 @@ import AesGcm.Proofs.Wipe
 # Counter mode through `AESE` and `AESMC`
 
 `gctr_aes` (`src/aes/armv8.rs`) encrypts eight counter blocks at a time, then one at a time, then
-the last partial block, and XORs the keystream into the buffer. On round keys that hold the
+the last partial block through `xor_partial`, and XORs the keystream into the buffer. On round keys that hold the
 schedule it returns `CIPH_K(J_0)` and leaves `GCTR_K(inc_32(J_0), X)` in the buffer (SP 800-38D
 section 6.5), like the portable `Gcm::gctr`.
 -/
@@ -447,15 +447,15 @@ theorem gctr_tail_spec (ciph : Block → Block) (c : Nat) (b0 b : Slice Std.U8)
     (h16 : offset.val % 16 = 0) (hlt : len.val < offset.val + 16) (hol : offset.val ≤ len.val)
     (hpad : sv pad = ciph (ofInt (incN c (offset.val / 16))))
     (hd : CtrDone ciph c b0 b offset.val) :
-    aes.armv8.gctr_aes_loop3 b len offset pad 0#usize ⦃ r => CtrDone ciph c b0 r b0.length ⦄ := by
-  unfold aes.armv8.gctr_aes_loop3
+    aes.armv8.xor_partial_loop b offset len pad 0#usize ⦃ r => CtrDone ciph c b0 r b0.length ⦄ := by
+  unfold aes.armv8.xor_partial_loop
   have hmax : b0.length ≤ Usize.max := b0.property
   apply loop.spec_decr_nat
     (fun (x : Slice Std.U8 × Std.Usize) => len.val - offset.val - x.2.val)
     (fun x => offset.val + x.2.val ≤ len.val ∧ CtrDone ciph c b0 x.1 (offset.val + x.2.val))
   · rintro ⟨t, i⟩ ⟨hi, ht⟩
     simp only at hi ht ⊢
-    unfold aes.armv8.gctr_aes_loop3.body
+    unfold aes.armv8.xor_partial_loop.body
     have htl : t.length = b0.length := ht.1
     have htlv : t.val.length = b0.val.length := by simpa [Slice.length] using htl
     step as ⟨i1, hi1⟩
@@ -492,6 +492,34 @@ theorem gctr_tail_spec (ciph : Block → Block) (c : Nat) (b0 b : Slice Std.U8)
       rw [← hlen, show len.val = offset.val + i.val by scalar_tac]
       exact ht
   · exact ⟨by simpa using hol, by simpa using hd⟩
+
+/-- `xor_partial` XORs the keystream into the last partial block, if one is left. -/
+theorem xor_partial_spec (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
+    (rk : Array (BitVec 128) 15#usize) (W : _root_.Array Aes.Word) (hk : RegsOk rk W NR.val)
+    (X : Block) (base : BitVec 128) (first : Std.U32) (hb : vs base = X)
+    (hf : first.val = int X % 2 ^ 32) (b0 b : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+    (h : CtrInv (fun B => Aes.cipher B NR.val W) (incN (int X) 1) b0 b offset n)
+    (hlt : b0.length < offset.val + 16) :
+    aes.armv8.xor_partial NR rk base first n b offset ⦃ r =>
+      CtrDone (fun B => Aes.cipher B NR.val W) (incN (int X) 1) b0 r b0.length ⦄ := by
+  unfold aes.armv8.xor_partial
+  obtain ⟨q, hq, hol, hn, hd⟩ := h
+  have hl' : (Slice.len b).val = b0.length := by simp [hd.1]
+  simp only []
+  split
+  · rename_i hc
+    step with counter_at X base first n q hb hf hn as ⟨cb1, hcb1⟩
+    step with encrypt_block_spec NR h1 h14 rk W hk cb1 as ⟨p, hp⟩
+    step as ⟨pad, hpad⟩
+    step with gctr_tail_spec (fun B => Aes.cipher B NR.val W) (incN (int X) 1) b0 b
+      (Slice.len b) offset pad hl' (by omega) (by omega) (by omega)
+      (by rw [hpad, hp, hcb1, show offset.val / 16 = q by omega]) hd as ⟨b3, hb3⟩
+    step*
+  · rename_i hc
+    simp only [WP.spec_ok]
+    have : ¬ offset.val < (Slice.len b).val := by scalar_tac
+    rw [show b0.length = offset.val by omega]
+    exact hd
 
 /-! ## `gctr_rest` -/
 
@@ -684,22 +712,9 @@ theorem gctr_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR
     ⟨0, by simp, by simp, by simp, by simp [CtrDone]⟩ as ⟨b1, o, n, hinv⟩
   step with gctr_loop2_spec NR h1 h14 rk W hrk (blk j0) base first hb hf buffer b1
     (Slice.len buffer) o n hl' hinv as ⟨b2, o1, n1, hinv1, hlt⟩
-  obtain ⟨q, hq, hol, hn, hd⟩ := hinv1
-  split
-  · rename_i hc
-    step with counter_at (blk j0) base first n1 q hb hf hn as ⟨cb1, hcb1⟩
-    step with encrypt_block_spec NR h1 h14 rk W hrk cb1 as ⟨p, hp⟩
-    step as ⟨pad, hpad⟩
-    step with gctr_tail_spec (fun B => Aes.cipher B NR.val W) (incN (int (blk j0)) 1) buffer b2
-      (Slice.len buffer) o1 pad hl' (by omega) hlt (by omega)
-      (by rw [hpad, hp, hcb1, show o1.val / 16 = q by omega]) hd as ⟨b3, hb3⟩
-    step*
-  · rename_i hc
-    simp only [WP.spec_ok]
-    refine ⟨htagv, ?_⟩
-    have : ¬ o1.val < (Slice.len buffer).val := by scalar_tac
-    rw [show buffer.length = o1.val by omega]
-    exact hd
+  step with xor_partial_spec NR h1 h14 rk W hrk (blk j0) base first hb hf buffer b2 o1 n1 hinv1
+    (by simp only [Slice.len_val] at hlt; omega) as ⟨b3, hb3⟩
+  step*
 
 /-- SP 800-38D section 6.5 through the AES instructions, on a CPU that has them: `gctr` returns
 `CIPH_K(J_0)` and `GCTR_K(inc_32(J_0), X)`. -/

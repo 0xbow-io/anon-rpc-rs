@@ -1,11 +1,3 @@
-//! Native Arti through the app's Release build on the simulator and the emulator:
-//! calls and the settings Test, Explore, and a network drop. These reuse a build
-//! that carries the check screen, so they take seconds where a build takes minutes.
-//!
-//! iOS posts its reports to port 9100. An Android Release build blocks cleartext,
-//! so its reports come from logcat, where Hermes quotes each argument and a line is
-//! cut near 4 KB.
-
 use super::app_drop;
 use super::e2e;
 use crate::browser::{adb, android_serial, ios_simulator};
@@ -18,19 +10,38 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 const APP: &str = "com.privacypools.v2";
+const IOS_REPORT_PORT: u16 = 9100;
+const REPORT_POLL: Duration = Duration::from_millis(250);
+const SETUP_LIMIT: Duration = Duration::from_secs(120);
+const CHECK_LIMIT: Duration = Duration::from_secs(300);
+const EXPLORE_POLL: Duration = Duration::from_secs(2);
+const LANDING_TAPS_MAX: u32 = 3;
+const LANDING_LINKS: [&str; 5] = [
+    "Explore",
+    "Explore pools",
+    "Open app",
+    "Get started",
+    "Enter app",
+];
+const SCREEN_CHARS_MAX: usize = 300;
+const SHARED_EMULATOR: &str = "emulator-5554";
+const DROP_WARM_S: u64 = 30;
+const DROP_AFTER_S: u64 = 120;
+const DROP_PROBE_DELAY_S: u64 = 3;
+const NETWORK_BACK_S_MAX: f64 = 60.0;
+const DROP_REPORT_GRACE_S: u64 = 180;
 
-/// A report line as logcat gives it.
 #[derive(Debug, PartialEq)]
 pub enum LogReport {
     Whole(Value),
-    /// A drop report cut at logcat's line limit: the calls that arrived whole.
     CutDrop(Vec<Value>),
 }
 
-/// Reads one logcat line, which Hermes writes as `'[anon-rpc-e2e]', '{...}'`.
 pub fn parse_log_line(line: &str) -> Option<LogReport> {
     const QUOTED: &str = "'[anon-rpc-e2e]', '";
-    let text = line[line.find(QUOTED)? + QUOTED.len()..].trim_end_matches('\'');
+    let text = line
+        .get(line.find(QUOTED)? + QUOTED.len()..)?
+        .trim_end_matches('\'');
     if let Ok(value) = serde_json::from_str::<Value>(text) {
         return Some(LogReport::Whole(value));
     }
@@ -40,18 +51,25 @@ pub fn parse_log_line(line: &str) -> Option<LogReport> {
     None
 }
 
-/// The `{"sent":...}` objects in a report that was cut, up to the last whole one.
 fn whole_calls(text: &str) -> Vec<Value> {
     let mut calls = Vec::new();
     let mut rest = text;
+    // Bound: each pass moves `rest` past one `}`, so the loop ends at the end of `text`.
     while let Some(at) = rest.find("{\"sent\":") {
-        rest = &rest[at..];
-        let Some(end) = rest.find('}') else { break };
-        match serde_json::from_str::<Value>(&rest[..=end]) {
+        let Some((_, from_call)) = rest.split_at_checked(at) else {
+            break;
+        };
+        let Some(end) = from_call.find('}') else {
+            break;
+        };
+        let Some((call, after)) = from_call.split_at_checked(end + 1) else {
+            break;
+        };
+        match serde_json::from_str::<Value>(call) {
             Ok(call) => calls.push(call),
             Err(_) => break,
         }
-        rest = &rest[end + 1..];
+        rest = after;
     }
     calls
 }
@@ -72,15 +90,15 @@ fn simctl(args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Waits for a report that `want` accepts.
 fn wait_report(
     reports: &Receiver<Value>,
     want: impl Fn(&Value) -> bool,
     limit: Duration,
 ) -> Result<Value, String> {
     let began = Instant::now();
+    // Bound: ends once `limit` passes.
     while began.elapsed() < limit {
-        if let Ok(report) = reports.recv_timeout(Duration::from_millis(250))
+        if let Ok(report) = reports.recv_timeout(REPORT_POLL)
             && want(&report)
         {
             return Ok(report);
@@ -99,7 +117,7 @@ fn outcome(
     began: Instant,
     verdict: Verdict,
     reason: String,
-    detail: Value,
+    detail: &Value,
 ) -> Outcome {
     env.record("native", &json!({ "at": crate::env::unix_now(), "cell": cell, "verdict": verdict.name(), "reason": reason, "detail": detail }));
     Outcome {
@@ -111,83 +129,73 @@ fn outcome(
     }
 }
 
-/// The check screen on the iOS simulator.
-pub fn ios_checks(env: &Env, runs: usize) -> Vec<Outcome> {
-    let began = Instant::now();
-    let sim = ios_simulator();
-    let raw = match crate::serve::serve_reports(9100) {
-        Ok(raw) => raw,
-        Err(error) => {
-            return vec![outcome(
-                env,
-                "ios checks",
-                began,
-                Verdict::BenchBroken,
-                error,
-                Value::Null,
-            )];
-        }
-    };
+fn broken(env: &Env, cell: &str, began: Instant, reason: String) -> Outcome {
+    outcome(env, cell, began, Verdict::BenchBroken, reason, &Value::Null)
+}
+
+fn on_device_reports(raw: Receiver<String>) -> Receiver<Value> {
     let (tx, reports) = channel();
     std::thread::spawn(move || {
+        // Bound: ends when the report server drops its sender, at the latest when the process exits.
         while let Ok(text) = raw.recv() {
             if let Ok(value) = serde_json::from_str::<Value>(&text)
-                && value["onDevice"] != false
+                && value.get("onDevice").and_then(Value::as_bool) != Some(false)
             {
                 let _ = tx.send(value);
             }
         }
     });
-    let mut out = Vec::new();
-    let setup = (|| {
-        let _ = simctl(&["terminate", &sim, APP]);
-        simctl(&[
-            "openurl",
-            &sim,
-            &format!(
-                "privacypools://anon-rpc-e2e?setup=tor-js&gw={}",
-                encode(&env.config.gateway)
-            ),
-        ])?;
-        wait_report(&reports, |r| r["setup"] == true, Duration::from_secs(120))
+    reports
+}
+
+fn ios_setup(env: &Env, sim: &str, reports: &Receiver<Value>) -> Result<Value, String> {
+    let _ = simctl(&["terminate", sim, APP]);
+    simctl(&[
+        "openurl",
+        sim,
+        &format!(
+            "privacypools://anon-rpc-e2e?setup=tor-js&gw={}",
+            encode(&env.config.gateway)
+        ),
+    ])?;
+    wait_report(reports, |r| r["setup"] == true, SETUP_LIMIT)
+}
+
+fn ios_check(env: &Env, sim: &str, reports: &Receiver<Value>, run: usize) -> Outcome {
+    let started = Instant::now();
+    let cell = format!("ios checks {run}");
+    let report = (|| {
+        let _ = simctl(&["terminate", sim, APP]);
+        simctl(&["openurl", sim, "privacypools://anon-rpc-e2e"])?;
+        wait_report(
+            reports,
+            |r| r["setup"] != true && r.get("onDevice").is_some(),
+            CHECK_LIMIT,
+        )
     })();
-    if let Err(error) = setup {
-        return vec![outcome(
-            env,
-            "ios checks",
-            began,
-            Verdict::BenchBroken,
-            format!("setup: {error}"),
-            Value::Null,
-        )];
+    match report {
+        Ok(report) => {
+            let (verdict, reason) = e2e::verdict("tor-js", &report);
+            outcome(env, &cell, started, verdict, reason, &report)
+        }
+        Err(error) => broken(env, &cell, started, error),
     }
-    for run in 0..runs {
-        let started = Instant::now();
-        let cell = format!("ios checks {run}");
-        let report = (|| {
-            let _ = simctl(&["terminate", &sim, APP]);
-            simctl(&["openurl", &sim, "privacypools://anon-rpc-e2e"])?;
-            wait_report(
-                &reports,
-                |r| r["setup"] != true && r.get("onDevice").is_some(),
-                Duration::from_secs(300),
-            )
-        })();
-        out.push(match report {
-            Ok(report) => {
-                let (verdict, reason) = e2e::verdict("tor-js", &report);
-                outcome(env, &cell, started, verdict, reason, report)
-            }
-            Err(error) => outcome(
-                env,
-                &cell,
-                started,
-                Verdict::BenchBroken,
-                error,
-                Value::Null,
-            ),
-        });
+}
+
+pub fn ios_checks(env: &Env, runs: usize) -> Vec<Outcome> {
+    let began = Instant::now();
+    let sim = ios_simulator();
+    let raw = match crate::serve::serve_reports(IOS_REPORT_PORT) {
+        Ok(raw) => raw,
+        Err(error) => return vec![broken(env, "ios checks", began, error)],
+    };
+    let reports = on_device_reports(raw);
+    if let Err(error) = ios_setup(env, &sim, &reports) {
+        return vec![broken(env, "ios checks", began, format!("setup: {error}"))];
     }
+    let out = (0..runs)
+        .map(|run| ios_check(env, &sim, &reports, run))
+        .collect();
     let _ = simctl(&["terminate", &sim, APP]);
     out
 }
@@ -230,8 +238,9 @@ fn wait_log(
     limit: Duration,
 ) -> Result<LogReport, String> {
     let began = Instant::now();
+    // Bound: ends once `limit` passes.
     while began.elapsed() < limit {
-        if let Ok(report) = log.reports.recv_timeout(Duration::from_millis(250))
+        if let Ok(report) = log.reports.recv_timeout(REPORT_POLL)
             && want(&report)
         {
             return Ok(report);
@@ -257,8 +266,12 @@ fn open_android(serial: &str, url: &str) -> Result<(), String> {
     .map(|_| ())
 }
 
-fn save_android_settings(env: &Env, serial: &str, log: &Logcat) -> Result<(), String> {
+fn stop_android_app(serial: &str) {
     let _ = adb(serial, &["shell", "am", "force-stop", APP]);
+}
+
+fn save_android_settings(env: &Env, serial: &str, log: &Logcat) -> Result<(), String> {
+    stop_android_app(serial);
     open_android(
         serial,
         &format!(
@@ -269,88 +282,66 @@ fn save_android_settings(env: &Env, serial: &str, log: &Logcat) -> Result<(), St
     wait_log(
         log,
         |r| matches!(r, LogReport::Whole(v) if v["setup"] == true),
-        Duration::from_secs(120),
+        SETUP_LIMIT,
     )?;
-    let _ = adb(serial, &["shell", "am", "force-stop", APP]);
+    stop_android_app(serial);
     Ok(())
 }
 
-/// The check screen on the Android emulator.
+fn android_check(env: &Env, serial: &str, log: &Logcat, run: usize) -> Outcome {
+    let started = Instant::now();
+    let cell = format!("android checks {run}");
+    let report = (|| {
+        stop_android_app(serial);
+        open_android(serial, "privacypools://anon-rpc-e2e")?;
+        wait_log(
+            log,
+            |r| matches!(r, LogReport::Whole(v) if v.get("onDevice").is_some()),
+            CHECK_LIMIT,
+        )
+    })();
+    match report {
+        Ok(LogReport::Whole(report)) => {
+            let (verdict, reason) = e2e::verdict("tor-js", &report);
+            outcome(env, &cell, started, verdict, reason, &report)
+        }
+        Ok(LogReport::CutDrop(_)) => {
+            broken(env, &cell, started, "a drop report came instead".into())
+        }
+        Err(error) => broken(env, &cell, started, error),
+    }
+}
+
 pub fn android_checks(env: &Env, runs: usize) -> Vec<Outcome> {
     let began = Instant::now();
     let serial = android_serial();
     let log = match logcat(&serial) {
         Ok(log) => log,
-        Err(error) => {
-            return vec![outcome(
-                env,
-                "android checks",
-                began,
-                Verdict::BenchBroken,
-                error,
-                Value::Null,
-            )];
-        }
+        Err(error) => return vec![broken(env, "android checks", began, error)],
     };
     if let Err(error) = save_android_settings(env, &serial, &log) {
-        return vec![outcome(
+        return vec![broken(
             env,
             "android checks",
             began,
-            Verdict::BenchBroken,
             format!("setup: {error}"),
-            Value::Null,
         )];
     }
-    let mut out = Vec::new();
-    for run in 0..runs {
-        let started = Instant::now();
-        let cell = format!("android checks {run}");
-        let report = (|| {
-            let _ = adb(&serial, &["shell", "am", "force-stop", APP]);
-            open_android(&serial, "privacypools://anon-rpc-e2e")?;
-            wait_log(
-                &log,
-                |r| matches!(r, LogReport::Whole(v) if v.get("onDevice").is_some()),
-                Duration::from_secs(300),
-            )
-        })();
-        out.push(match report {
-            Ok(LogReport::Whole(report)) => {
-                let (verdict, reason) = e2e::verdict("tor-js", &report);
-                outcome(env, &cell, started, verdict, reason, report)
-            }
-            Ok(LogReport::CutDrop(_)) => outcome(
-                env,
-                &cell,
-                started,
-                Verdict::BenchBroken,
-                "a drop report came instead".into(),
-                Value::Null,
-            ),
-            Err(error) => outcome(
-                env,
-                &cell,
-                started,
-                Verdict::BenchBroken,
-                error,
-                Value::Null,
-            ),
-        });
-    }
-    let _ = adb(&serial, &["shell", "am", "force-stop", APP]);
+    let out = (0..runs)
+        .map(|run| android_check(env, &serial, &log, run))
+        .collect();
+    stop_android_app(&serial);
     out
 }
 
-/// One node of a `uiautomator dump`: its text and the middle of its bounds.
 fn nodes(dump: &str) -> Vec<(String, i32, i32)> {
     let mut out = Vec::new();
     for node in dump.split("<node ").skip(1) {
         let attr = |name: &str| {
             let key = format!("{name}=\"");
-            let at = node.find(&key)? + key.len();
-            let end = node[at..].find('"')? + at;
-            Some(node[at..end].to_owned())
+            let value = node.get(node.find(&key)? + key.len()..)?;
+            let end = value.find('"')?;
+            value.get(..end).map(str::to_owned)
         };
         let (Some(text), Some(bounds)) = (attr("text"), attr("bounds")) else {
             continue;
@@ -366,61 +357,62 @@ fn nodes(dump: &str) -> Vec<(String, i32, i32)> {
             .filter_map(|p| p.parse().ok())
             .collect();
         if let [x1, y1, x2, y2] = numbers[..] {
-            out.push((text, (x1 + x2) / 2, (y1 + y2) / 2));
+            out.push((text, i32::midpoint(x1, x2), i32::midpoint(y1, y2)));
         }
     }
     out
 }
 
-/// Whether a screen's text shows an APY, which is more than a screenshot proves.
 pub fn shows_apy(texts: &[String]) -> bool {
     texts.iter().any(|t| {
-        let digit_before = |at: usize| t[..at].ends_with(|c: char| c.is_ascii_digit());
+        let digit_before = |at: usize| {
+            t.get(..at)
+                .is_some_and(|head| head.ends_with(|c: char| c.is_ascii_digit()))
+        };
         t.find("% APY").is_some_and(digit_before) || (t.ends_with('%') && digit_before(t.len() - 1))
     })
 }
 
-/// Explore in the Android app: tap through the landing screen, then read the
-/// screen until APYs show.
+fn read_explore(
+    serial: &str,
+    began: Instant,
+    limit: Duration,
+) -> Result<(bool, Vec<String>), String> {
+    open_android(serial, "privacypools://explore")?;
+    let mut last = Vec::new();
+    let mut tapped = 0;
+    // Bound: ends once `limit` passes.
+    while began.elapsed() < limit {
+        std::thread::sleep(EXPLORE_POLL);
+        let dump = adb(serial, &["exec-out", "uiautomator", "dump", "/dev/tty"])?;
+        let found = nodes(&dump);
+        last = found
+            .iter()
+            .map(|n| n.0.clone())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if shows_apy(&last) {
+            return Ok((true, last));
+        }
+        if tapped < LANDING_TAPS_MAX
+            && let Some((_, x, y)) = found.iter().find(|n| LANDING_LINKS.contains(&n.0.as_str()))
+        {
+            adb(
+                serial,
+                &["shell", "input", "tap", &x.to_string(), &y.to_string()],
+            )?;
+            tapped += 1;
+        }
+    }
+    Ok((false, last))
+}
+
 pub fn android_explore(env: &Env, limit: Duration) -> Outcome {
     let serial = android_serial();
     let setup = logcat(&serial).and_then(|log| save_android_settings(env, &serial, &log));
     let began = Instant::now();
-    let result = setup.and_then(|()| -> Result<(bool, Vec<String>), String> {
-        open_android(&serial, "privacypools://explore")?;
-        let mut last = Vec::new();
-        let mut tapped = 0;
-        while began.elapsed() < limit {
-            std::thread::sleep(Duration::from_secs(2));
-            let dump = adb(&serial, &["exec-out", "uiautomator", "dump", "/dev/tty"])?;
-            let found = nodes(&dump);
-            last = found
-                .iter()
-                .map(|n| n.0.clone())
-                .filter(|t| !t.is_empty())
-                .collect();
-            if shows_apy(&last) {
-                return Ok((true, last));
-            }
-            // The landing screen leads with this link until it's been dismissed.
-            if tapped < 3
-                && let Some((_, x, y)) = found.iter().find(|n| {
-                    matches!(
-                        n.0.as_str(),
-                        "Explore" | "Explore pools" | "Open app" | "Get started" | "Enter app"
-                    )
-                })
-            {
-                adb(
-                    &serial,
-                    &["shell", "input", "tap", &x.to_string(), &y.to_string()],
-                )?;
-                tapped += 1;
-            }
-        }
-        Ok((false, last))
-    });
-    let _ = adb(&serial, &["shell", "am", "force-stop", APP]);
+    let result = setup.and_then(|()| read_explore(&serial, began, limit));
+    stop_android_app(&serial);
     match result {
         Ok((true, _)) => outcome(
             env,
@@ -431,7 +423,7 @@ pub fn android_explore(env: &Env, limit: Duration) -> Outcome {
                 "APYs read from the screen in {:.0} s",
                 began.elapsed().as_secs_f64()
             ),
-            Value::Null,
+            &Value::Null,
         ),
         Ok((false, last)) => outcome(
             env,
@@ -441,190 +433,195 @@ pub fn android_explore(env: &Env, limit: Duration) -> Outcome {
             format!(
                 "no APY in {} s; screen: {}",
                 limit.as_secs(),
-                last.join(" | ").chars().take(300).collect::<String>()
+                last.join(" | ")
+                    .chars()
+                    .take(SCREEN_CHARS_MAX)
+                    .collect::<String>()
             ),
-            json!(last),
+            &json!(last),
         ),
-        Err(error) => outcome(
-            env,
-            "android explore",
-            began,
-            Verdict::BenchBroken,
-            error,
-            Value::Null,
-        ),
+        Err(error) => broken(env, "android explore", began, error),
     }
 }
 
-/// Arti recovers from a network drop on the Android emulator: airplane mode cuts
-/// the device, which a shared emulator's other users would feel, so this refuses
-/// the shared one unless told.
+fn airplane(serial: &str, on: bool) -> Result<String, String> {
+    adb(
+        serial,
+        &[
+            "shell",
+            "cmd",
+            "connectivity",
+            "airplane-mode",
+            if on { "enable" } else { "disable" },
+        ],
+    )
+}
+
+fn reachable(serial: &str) -> bool {
+    adb(serial, &["shell", "ping", "-c", "1", "-W", "2", "1.1.1.1"]).is_ok()
+}
+
+struct DropRun {
+    calls: Vec<Value>,
+    down_s: f64,
+    up_s: f64,
+    cut: bool,
+    network_back_s: f64,
+}
+
+impl DropRun {
+    fn detail(&self) -> Value {
+        json!({ "calls": self.calls, "down_s": self.down_s, "up_s": self.up_s, "cut": self.cut, "network_back_s": self.network_back_s })
+    }
+}
+
+fn network_back_s(serial: &str, t0: Instant, up_s: f64) -> Option<f64> {
+    // Bound: ends once the device answers a ping, or NETWORK_BACK_S_MAX after the network returns.
+    while t0.elapsed().as_secs_f64() < up_s + NETWORK_BACK_S_MAX {
+        if reachable(serial) {
+            return Some(t0.elapsed().as_secs_f64() - up_s);
+        }
+    }
+    None
+}
+
+fn drop_run(env: &Env, serial: &str, down: u64) -> Result<DropRun, String> {
+    airplane(serial, false)?;
+    let log = logcat(serial)?;
+    save_android_settings(env, serial, &log)?;
+    let total = DROP_WARM_S + down + DROP_AFTER_S;
+    open_android(serial, &format!("privacypools://anon-rpc-e2e?drop={total}"))?;
+    let t0 = Instant::now();
+    std::thread::sleep(Duration::from_secs(DROP_WARM_S));
+    airplane(serial, true)?;
+    let down_s = t0.elapsed().as_secs_f64();
+    std::thread::sleep(Duration::from_secs(DROP_PROBE_DELAY_S));
+    let during = reachable(serial);
+    std::thread::sleep(Duration::from_secs(down.saturating_sub(DROP_PROBE_DELAY_S)));
+    airplane(serial, false)?;
+    let up_s = t0.elapsed().as_secs_f64();
+    let back_s = network_back_s(serial, t0, up_s);
+    if during {
+        return Err(
+            "the device stayed reachable in airplane mode, so the fault never happened".into(),
+        );
+    }
+    let Some(network_back_s) = back_s else {
+        return Err(format!(
+            "the network didn't come back within {NETWORK_BACK_S_MAX} s"
+        ));
+    };
+    let report = wait_log(
+        &log,
+        |r| match r {
+            LogReport::Whole(v) => v["drop"] == true || v.get("error").is_some(),
+            LogReport::CutDrop(_) => true,
+        },
+        Duration::from_secs(total + DROP_REPORT_GRACE_S),
+    )?;
+    let (calls, cut) = match report {
+        LogReport::Whole(v) => (
+            v.get("calls")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            false,
+        ),
+        LogReport::CutDrop(calls) => (calls, true),
+    };
+    Ok(DropRun {
+        calls,
+        down_s,
+        up_s,
+        cut,
+        network_back_s,
+    })
+}
+
 pub fn android_drop(env: &Env, down: u64, allow_shared: bool) -> Outcome {
-    const WARM: u64 = 30;
-    // Arti took 53 s after a 30 s drop, so a shorter window can't tell slow from stuck.
-    const AFTER: u64 = 120;
     let began = Instant::now();
     let serial = android_serial();
     let cell = format!("android drop {down} s");
-    if serial == "emulator-5554" && !allow_shared {
-        return outcome(
+    if serial == SHARED_EMULATOR && !allow_shared {
+        return broken(
             env,
             &cell,
             began,
-            Verdict::BenchBroken,
-            "emulator-5554 is shared; set ANDROID_SERIAL to one this run owns".into(),
-            Value::Null,
+            format!("{SHARED_EMULATOR} is shared; set ANDROID_SERIAL to one this run owns"),
         );
     }
-    let airplane = |on: bool| {
-        adb(
-            &serial,
-            &[
-                "shell",
-                "cmd",
-                "connectivity",
-                "airplane-mode",
-                if on { "enable" } else { "disable" },
-            ],
-        )
-    };
-    let reachable = || adb(&serial, &["shell", "ping", "-c", "1", "-W", "2", "1.1.1.1"]).is_ok();
-    let result = (|| -> Result<Value, String> {
-        airplane(false)?;
-        let log = logcat(&serial)?;
-        save_android_settings(env, &serial, &log)?;
-        let total = WARM + down + AFTER;
-        open_android(
-            &serial,
-            &format!("privacypools://anon-rpc-e2e?drop={total}"),
-        )?;
-        let t0 = Instant::now();
-        std::thread::sleep(Duration::from_secs(WARM));
-        airplane(true)?;
-        let down_s = t0.elapsed().as_secs_f64();
-        std::thread::sleep(Duration::from_secs(3));
-        let during = reachable();
-        std::thread::sleep(Duration::from_secs(down.saturating_sub(3)));
-        airplane(false)?;
-        let up_s = t0.elapsed().as_secs_f64();
-        let mut network_back_s = None;
-        while t0.elapsed().as_secs_f64() < up_s + 60.0 {
-            if reachable() {
-                network_back_s = Some(t0.elapsed().as_secs_f64() - up_s);
-                break;
-            }
-        }
-        if during {
-            return Err(
-                "the device stayed reachable in airplane mode, so the fault never happened".into(),
-            );
-        }
-        if network_back_s.is_none() {
-            return Err("the network didn't come back within 60 s".into());
-        }
-        let report = wait_log(
-            &log,
-            |r| match r {
-                LogReport::Whole(v) => v["drop"] == true || v.get("error").is_some(),
-                LogReport::CutDrop(_) => true,
-            },
-            Duration::from_secs(total + 180),
-        )?;
-        let (calls, cut) = match report {
-            LogReport::Whole(v) => (v["calls"].as_array().cloned().unwrap_or_default(), false),
-            LogReport::CutDrop(calls) => (calls, true),
-        };
-        Ok(
-            json!({ "calls": calls, "down_s": down_s, "up_s": up_s, "cut": cut, "network_back_s": network_back_s }),
-        )
-    })();
-    let _ = airplane(false);
-    let _ = adb(&serial, &["shell", "am", "force-stop", APP]);
+    let result = drop_run(env, &serial, down);
+    let _ = airplane(&serial, false);
+    stop_android_app(&serial);
     match result {
-        Ok(detail) => {
-            let calls = detail["calls"].as_array().cloned().unwrap_or_default();
-            let read = app_drop::phases(
-                &calls,
-                detail["down_s"].as_f64().unwrap_or(0.0),
-                detail["up_s"].as_f64().unwrap_or(0.0),
-            );
+        Ok(run) => {
+            let read = app_drop::phases(&run.calls, run.down_s, run.up_s);
             let (verdict, reason) = app_drop::verdict(std::slice::from_ref(&read), 0);
             let reason = format!(
                 "{} calls, before {:?}, network back in {:.1} s; {reason}",
-                calls.len(),
+                run.calls.len(),
                 read.before,
-                detail["network_back_s"].as_f64().unwrap_or(f64::NAN)
+                run.network_back_s
             );
-            // Logcat cut the report, so later failures may be missing.
-            let verdict = if detail["cut"] == true {
+            let verdict = if run.cut {
                 Verdict::BenchBroken
             } else {
                 verdict
             };
-            outcome(env, &cell, began, verdict, reason, detail)
+            outcome(env, &cell, began, verdict, reason, &run.detail())
         }
-        Err(error) => outcome(env, &cell, began, Verdict::BenchBroken, error, Value::Null),
+        Err(error) => broken(env, &cell, began, error),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::{Value, json};
 
-    // Real lines from `android-logcat-raw.log` and the drop lane, 2026-11-05.
-    const SETUP: &str = r#"'[anon-rpc-e2e]', '{"platform":"android","setup":true,"provider":"tor-js","saved":true}'"#;
-    const MOUNT: &str = r#"'[anon-rpc-e2e] mount', '{"setup":"tor-js","gw":"152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"}'"#;
+    use super::{LogReport, nodes, parse_log_line, shows_apy};
 
-    #[test]
-    fn reads_hermes_quoted_reports() {
-        let LogReport::Whole(value) = parse_log_line(SETUP).unwrap() else {
-            panic!("not whole")
-        };
-        assert_eq!(value["provider"], "tor-js");
-        assert_eq!(value["setup"], true);
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "native.json has no {key} cases");
+        cases
+    }
+
+    fn text<'a>(case: &'a Value, key: &str) -> &'a str {
+        case[key].as_str().unwrap()
     }
 
     #[test]
-    fn a_mount_line_is_not_a_report() {
-        assert_eq!(parse_log_line(MOUNT), None);
-        assert_eq!(parse_log_line("something else"), None);
-    }
-
-    #[test]
-    fn salvages_a_report_logcat_cut() {
-        let line = r#"'[anon-rpc-e2e]', '{"platform":"android","drop":true,"seconds":240,"calls":[{"sent":0,"ms":6082,"ok":true},{"sent":5017,"ms":1299,"ok":true},{"sent":60083,"ms":60000,"ok":false,"error":"aborted"},{"sent":650"#;
-        let LogReport::CutDrop(calls) = parse_log_line(line).unwrap() else {
-            panic!("not cut")
-        };
-        assert_eq!(calls.len(), 3);
-        assert_eq!(calls[2]["error"], "aborted");
-    }
-
-    #[test]
-    fn a_cut_line_that_is_not_a_drop_is_nothing() {
-        assert_eq!(
-            parse_log_line(r#"'[anon-rpc-e2e]', '{"platform":"android","groupRpc":{"#),
-            None
-        );
-    }
-
-    #[test]
-    fn reads_a_ui_dump() {
-        let dump = r#"<?xml version='1.0'?><hierarchy><node index="0" text="" content-desc="Explore" bounds="[0,100][200,300]" /><node text="1.18% APY" content-desc="" bounds="[10,10][20,20]" /></hierarchy>"#;
-        let found = nodes(dump);
-        assert_eq!(found[0], ("Explore".to_owned(), 100, 200));
-        assert_eq!(found[1].0, "1.18% APY");
-    }
-
-    #[test]
-    fn an_apy_needs_a_number() {
-        assert!(shows_apy(&["1.18% APY".to_owned()]));
-        assert!(shows_apy(&["3.05%".to_owned()]));
-        assert!(!shows_apy(&[
-            "APY".to_owned(),
-            "Explore".to_owned(),
-            "%".to_owned(),
-            "--% APY".to_owned()
-        ]));
+    fn reads_device_logs_and_screens() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/native.json")).unwrap();
+        for case in cases(&vectors, "log_line") {
+            let report = match parse_log_line(text(case, "line")) {
+                None => Value::Null,
+                Some(LogReport::Whole(value)) => json!({ "whole": value }),
+                Some(LogReport::CutDrop(calls)) => json!({ "cut_drop": calls }),
+            };
+            assert_eq!(report, case["report"], "{}", case["name"]);
+        }
+        for case in cases(&vectors, "nodes") {
+            let found: Vec<Value> = nodes(text(case, "dump"))
+                .into_iter()
+                .map(|(label, x, y)| json!([label, x, y]))
+                .collect();
+            assert_eq!(Some(&found), case["nodes"].as_array(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "shows_apy") {
+            let texts: Vec<String> = case["texts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|label| label.as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(
+                Some(shows_apy(&texts)),
+                case["apy"].as_bool(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

@@ -8,7 +8,10 @@ use core::net::{IpAddr, SocketAddr};
 use crate::dir::{self, Consensus, MD_DIGEST_LEN, Microdesc, ProtoKind, RouterStatus, Weight};
 use crate::handshake::{Ntor3Key, NtorKey};
 use crate::onion::hsdir::SharedRandom as HsDirSrv;
-use crate::path::relay::{Bandwidth, FamilyId, Flags, PortPolicy, PortRange, Relay, RelayIds};
+use crate::path::relay::{
+    Bandwidth, FamilyId, Flags, MicrodescInput, PortPolicy, PortRange, RelayIds, RelayInput,
+    RelayTable,
+};
 use crate::path::select::{Directory, DirectoryError, DirectoryIndex};
 use crate::relay::LinkSpecifier;
 
@@ -16,6 +19,7 @@ pub(crate) const MICRODESCS_MAX: usize = dir::RELAYS_MAX;
 pub(crate) const RELAY_NTOR_V3: u8 = 4;
 pub(crate) const FLOWCTRL_CC: u8 = 2;
 pub(crate) const DIRCACHE_V2: u8 = 2;
+const PROTOCOL_MEMO_LEN_MAX: usize = 32;
 
 const FLAG_MAP: [(u16, u16); 9] = [
     (dir::flags::FAST, Flags::FAST),
@@ -31,38 +35,43 @@ const FLAG_MAP: [(u16, u16); 9] = [
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NetRelay {
-    pub(crate) rsa_id: [u8; 20],
-    pub(crate) ipv4: [u8; 4],
-    pub(crate) or_port: u16,
-    pub(crate) ipv6: Option<([u8; 16], u16)>,
-    pub(crate) flags: Flags,
-    pub(crate) bandwidth: Bandwidth,
     pub(crate) md_digest: [u8; MD_DIGEST_LEN],
     pub(crate) md: Option<u32>,
     pub(crate) relay_mask: u64,
     pub(crate) flowctrl_mask: u64,
-    pub(crate) dircache_mask: u64,
-    pub(crate) hsdir_mask: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum OwnedFamily {
-    Ed25519([u8; 32]),
-    Unrecognized(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NetMd {
     pub(crate) ed25519_id: [u8; 32],
     pub(crate) ntor_key: [u8; 32],
-    family: Vec<OwnedFamily>,
+    family: Vec<FamilyId>,
     ipv4_ranges: Vec<PortRange>,
     ipv6_ranges: Vec<PortRange>,
 }
 
+impl NetMd {
+    fn input(&self) -> MicrodescInput<'_> {
+        MicrodescInput {
+            ed25519_id: self.ed25519_id,
+            family_ids: &self.family,
+            ipv4_policy: PortPolicy {
+                accept: true,
+                ranges: &self.ipv4_ranges,
+            },
+            ipv6_policy: PortPolicy {
+                accept: true,
+                ranges: &self.ipv6_ranges,
+            },
+        }
+    }
+}
+
 pub(crate) struct NetDir {
     relays: Vec<NetRelay>,
-    mds: Vec<NetMd>,
+    table: RelayTable,
+    ntor_keys: Vec<[u8; 32]>,
+    missing: Vec<u32>,
     weights: Vec<(String, i32)>,
     params: Vec<(String, i32)>,
     valid_after_s: u64,
@@ -91,8 +100,37 @@ fn ipv6_of(router: &RouterStatus<'_>) -> Option<([u8; 16], u16)> {
     })
 }
 
-fn relay_of(router: &RouterStatus<'_>) -> NetRelay {
-    let protocols = router.protocols();
+#[derive(Clone, Copy)]
+struct Masks {
+    relay: u64,
+    flowctrl: u64,
+    dircache: u64,
+}
+
+struct MaskMemo<'a> {
+    seen: Vec<(&'a str, Masks)>,
+}
+
+impl<'a> MaskMemo<'a> {
+    fn masks(&mut self, router: &RouterStatus<'a>) -> Masks {
+        let text = router.protocols_text();
+        if let Some(&(_, masks)) = self.seen.iter().find(|(seen, _)| *seen == text) {
+            return masks;
+        }
+        let protocols = router.protocols();
+        let masks = Masks {
+            relay: protocols.known_mask(ProtoKind::Relay),
+            flowctrl: protocols.known_mask(ProtoKind::FlowCtrl),
+            dircache: protocols.known_mask(ProtoKind::DirCache),
+        };
+        if self.seen.len() < PROTOCOL_MEMO_LEN_MAX {
+            self.seen.push((text, masks));
+        }
+        masks
+    }
+}
+
+fn relay_of(router: &RouterStatus<'_>, masks: Masks) -> (NetRelay, RelayInput<'static>) {
     let bandwidth = match router.weight {
         Weight::Measured(value) => Bandwidth {
             value,
@@ -103,20 +141,23 @@ fn relay_of(router: &RouterStatus<'_>) -> NetRelay {
             measured: false,
         },
     };
-    NetRelay {
+    let relay = NetRelay {
+        md_digest: router.md_digest,
+        md: None,
+        relay_mask: masks.relay,
+        flowctrl_mask: masks.flowctrl,
+    };
+    let input = RelayInput {
         rsa_id: router.rsa_identity,
         ipv4: router.ipv4.octets(),
         or_port: router.or_port,
         ipv6: ipv6_of(router),
         flags: flags_of(router),
+        dir_cache_protocol: supports(masks.dircache, DIRCACHE_V2),
         bandwidth,
-        md_digest: router.md_digest,
-        md: None,
-        relay_mask: protocols.known_mask(ProtoKind::Relay),
-        flowctrl_mask: protocols.known_mask(ProtoKind::FlowCtrl),
-        dircache_mask: protocols.known_mask(ProtoKind::DirCache),
-        hsdir_mask: protocols.known_mask(ProtoKind::HSDir),
-    }
+        microdesc: None,
+    };
+    (relay, input)
 }
 
 fn ranges(policy: &dir::PortPolicy) -> Vec<PortRange> {
@@ -132,8 +173,8 @@ pub(crate) fn md_of(md: &Microdesc<'_>) -> NetMd {
         .family_ids
         .iter()
         .map(|id| match id {
-            dir::FamilyId::Ed25519(key) => OwnedFamily::Ed25519(*key),
-            dir::FamilyId::Unrecognized(text) => OwnedFamily::Unrecognized(String::from(*text)),
+            dir::FamilyId::Ed25519(key) => FamilyId::Ed25519(*key),
+            dir::FamilyId::Unrecognized(text) => FamilyId::Unrecognized(Box::from(text.as_bytes())),
         })
         .collect();
     NetMd {
@@ -143,6 +184,17 @@ pub(crate) fn md_of(md: &Microdesc<'_>) -> NetMd {
         ipv4_ranges: ranges(&md.ipv4_policy),
         ipv6_ranges: ranges(&md.ipv6_policy),
     }
+}
+
+fn missing_by_digest(relays: &[NetRelay]) -> Vec<u32> {
+    let mut missing: Vec<u32> = (0..relays.len())
+        .filter_map(|position| u32::try_from(position).ok())
+        .collect();
+    missing.sort_unstable_by(|&left, &right| {
+        let digest = |position: u32| relays.get(position as usize).map(|relay| relay.md_digest);
+        digest(left).cmp(&digest(right))
+    });
+    missing
 }
 
 fn shared_random(value: Option<&dir::SharedRandom>) -> Option<HsDirSrv> {
@@ -165,9 +217,22 @@ fn pairs(params: &dir::Params<'_>) -> Vec<(String, i32)> {
 
 impl NetDir {
     pub(crate) fn new(consensus: &Consensus<'_>) -> Self {
+        let mut relays = Vec::new();
+        relays.reserve_exact(consensus.relays.len().min(dir::RELAYS_MAX));
+        let mut table = RelayTable::with_capacity(consensus.relays.len());
+        let mut memo = MaskMemo { seen: Vec::new() };
+        memo.seen.reserve_exact(PROTOCOL_MEMO_LEN_MAX);
+        for router in &consensus.relays {
+            let (relay, input) = relay_of(router, memo.masks(router));
+            relays.push(relay);
+            table.push(&input);
+        }
+        let missing = missing_by_digest(&relays);
         Self {
-            relays: consensus.relays.iter().map(relay_of).collect(),
-            mds: Vec::new(),
+            relays,
+            table,
+            ntor_keys: Vec::new(),
+            missing,
             weights: pairs(&consensus.bandwidth_weights),
             params: pairs(&consensus.params),
             valid_after_s: seconds(consensus.valid_after_s),
@@ -199,23 +264,58 @@ impl NetDir {
     }
 
     pub(crate) fn add_microdescs(&mut self, found: &BTreeMap<[u8; MD_DIGEST_LEN], NetMd>) -> usize {
+        let mut matched = self.matched(found);
+        matched.sort_unstable_by_key(|&(position, _)| position);
         let mut added = 0usize;
-        for relay in &mut self.relays {
-            if relay.md.is_some() || self.mds.len() >= MICRODESCS_MAX {
-                continue;
+        for (position, md) in matched {
+            if self.ntor_keys.len() >= MICRODESCS_MAX {
+                break;
             }
-            let Some(md) = found.get(&relay.md_digest) else {
+            let Some(relay) = self.relays.get_mut(position) else {
                 continue;
             };
-            let index = u32::try_from(self.mds.len()).unwrap_or(u32::MAX);
-            self.mds.push(md.clone());
+            assert!(relay.md.is_none());
+            let index = u32::try_from(self.ntor_keys.len()).unwrap_or(u32::MAX);
+            self.ntor_keys.push(md.ntor_key);
+            self.table.set_microdesc(position, &md.input());
             relay.md = Some(index);
             added += 1;
+        }
+        if added > 0 {
+            let relays = &self.relays;
+            self.missing.retain(|&position| {
+                relays
+                    .get(position as usize)
+                    .is_some_and(|relay| relay.md.is_none())
+            });
+            if self.missing.is_empty() {
+                self.missing = Vec::new();
+            }
         }
         if added > 0 && !sim_canary!("client-stale-directory-cache") {
             self.index = OnceCell::new();
         }
         added
+    }
+
+    fn matched<'f>(
+        &self,
+        found: &'f BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+    ) -> Vec<(usize, &'f NetMd)> {
+        let digest_at = |position: u32| {
+            self.relays
+                .get(position as usize)
+                .map_or([0xff; MD_DIGEST_LEN], |relay| relay.md_digest)
+        };
+        let mut matched = Vec::new();
+        for (digest, md) in found {
+            let start = self.missing.partition_point(|&at| digest_at(at) < *digest);
+            let tail = self.missing.get(start..).unwrap_or_default();
+            for &position in tail.iter().take_while(|&&at| digest_at(at) == *digest) {
+                matched.push((position as usize, md));
+            }
+        }
+        matched
     }
 
     pub(crate) fn md_count(&self) -> usize {
@@ -232,20 +332,25 @@ impl NetDir {
             .collect()
     }
 
-    pub(crate) fn md(&self, index: usize) -> Option<&NetMd> {
+    fn ntor_key(&self, index: usize) -> Option<[u8; 32]> {
         let relay = self.relays.get(index)?;
-        self.mds.get(usize::try_from(relay.md?).ok()?)
+        self.ntor_keys
+            .get(usize::try_from(relay.md?).ok()?)
+            .copied()
     }
 
     pub(crate) fn exit_ranges(&self, index: usize) -> Vec<PortRange> {
-        self.md(index)
-            .map(|md| md.ipv4_ranges.clone())
+        self.table
+            .relays()
+            .get(index)
+            .and_then(|relay| relay.microdesc.as_ref())
+            .map(|md| self.table.policy(md, false).ranges.to_vec())
             .unwrap_or_default()
     }
 
     pub(crate) fn ids(&self, index: usize) -> Option<RelayIds> {
-        let relay = self.relays.get(index)?;
-        let md = self.md(index)?;
+        let relay = self.table.relays().get(index)?;
+        let md = relay.microdesc.as_ref()?;
         Some(RelayIds {
             ed25519: md.ed25519_id,
             rsa: relay.rsa_id,
@@ -253,28 +358,30 @@ impl NetDir {
     }
 
     pub(crate) fn by_ed(&self, ed25519_id: &[u8; 32]) -> Option<usize> {
-        (0..self.relays.len()).find(|&index| {
-            self.md(index)
+        self.table.relays().iter().position(|relay| {
+            relay
+                .microdesc
                 .is_some_and(|md| md.ed25519_id == *ed25519_id)
         })
     }
 
     pub(crate) fn hop(&self, index: usize, ntor3_message: Option<&[u8]>) -> Option<HopSpec> {
         let relay = self.relays.get(index)?;
-        let md = self.md(index)?;
+        let row = self.table.relays().get(index)?;
+        let onion_key = self.ntor_key(index)?;
         let ids = self.ids(index)?;
         let key = if supports(relay.relay_mask, RELAY_NTOR_V3) {
             HopKind::Ntor3(Ntor3Key {
-                ed_id: md.ed25519_id,
-                onion_key: md.ntor_key,
+                ed_id: ids.ed25519,
+                onion_key,
             })
         } else {
             HopKind::Ntor(NtorKey {
-                rsa_id: relay.rsa_id,
-                onion_key: md.ntor_key,
+                rsa_id: ids.rsa,
+                onion_key,
             })
         };
-        let address = SocketAddr::new(IpAddr::from(relay.ipv4), relay.or_port);
+        let address = SocketAddr::new(IpAddr::from(row.ipv4), row.or_port);
         Some(HopSpec {
             ids,
             address,
@@ -289,78 +396,22 @@ impl NetDir {
         &self,
         f: impl FnOnce(&Directory<'_>) -> R,
     ) -> Result<R, DirectoryError> {
-        let arena: Vec<FamilyId<'_>> = self
-            .mds
-            .iter()
-            .flat_map(|md| md.family.iter())
-            .map(|family| match family {
-                OwnedFamily::Ed25519(key) => FamilyId::Ed25519(*key),
-                OwnedFamily::Unrecognized(text) => FamilyId::Unrecognized(text.as_bytes()),
-            })
-            .collect();
-        let mut starts = Vec::new();
-        let mut at = 0usize;
-        for md in &self.mds {
-            starts.push(at);
-            at += md.family.len();
-        }
-        assert_eq!(at, arena.len());
-        let relays: Vec<Relay<'_>> = self
-            .relays
-            .iter()
-            .map(|relay| self.view(relay, &arena, &starts))
-            .collect();
         let index = self
             .index
-            .get_or_init(|| self.build_index(&relays))
+            .get_or_init(|| self.build_index())
             .as_ref()
             .map_err(|error| *error)?;
-        Ok(f(&Directory::indexed(&relays, index)))
+        Ok(f(&Directory::indexed(&self.table, index)))
     }
 
-    fn build_index(&self, relays: &[Relay<'_>]) -> Result<Box<DirectoryIndex>, DirectoryError> {
+    fn build_index(&self) -> Result<Box<DirectoryIndex>, DirectoryError> {
         let weights: Vec<(&str, i32)> = self
             .weights
             .iter()
             .map(|(name, value)| (name.as_str(), *value))
             .collect();
         let params = self.param_pairs();
-        DirectoryIndex::new(relays, &weights, &params, self.valid_after_s).map(Box::new)
-    }
-
-    fn view<'a>(
-        &'a self,
-        relay: &'a NetRelay,
-        arena: &'a [FamilyId<'a>],
-        starts: &[usize],
-    ) -> Relay<'a> {
-        let microdesc = relay.md.and_then(|index| {
-            let index = usize::try_from(index).ok()?;
-            let md = self.mds.get(index)?;
-            let start = *starts.get(index)?;
-            Some(crate::path::relay::Microdesc {
-                ed25519_id: md.ed25519_id,
-                family_ids: arena.get(start..start + md.family.len())?,
-                ipv4_policy: PortPolicy {
-                    accept: true,
-                    ranges: &md.ipv4_ranges,
-                },
-                ipv6_policy: PortPolicy {
-                    accept: true,
-                    ranges: &md.ipv6_ranges,
-                },
-            })
-        });
-        Relay {
-            rsa_id: relay.rsa_id,
-            ipv4: relay.ipv4,
-            or_port: relay.or_port,
-            ipv6: relay.ipv6,
-            flags: relay.flags,
-            dir_cache_protocol: supports(relay.dircache_mask, DIRCACHE_V2),
-            bandwidth: relay.bandwidth,
-            microdesc,
-        }
+        DirectoryIndex::new(&self.table, &weights, &params, self.valid_after_s).map(Box::new)
     }
 }
 

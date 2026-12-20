@@ -14,7 +14,7 @@
 
 use std::{future::Future, panic::AssertUnwindSafe, sync::Arc};
 
-use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, WorkerPool};
+use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
     Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
     ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host,
@@ -22,7 +22,6 @@ use anon_rpc_wire::{
 };
 use bytes::Bytes;
 use futures_util::FutureExt as _;
-use http::{Request, Response};
 use napi::bindgen_prelude::{Buffer, Promise, within_runtime_if_available};
 use napi::threadsafe_function::ThreadsafeFunction;
 use napi_derive::napi;
@@ -186,7 +185,7 @@ impl NativeWorker {
     }
 }
 
-fn request(head: &[u8], body: Body) -> napi::Result<Request<Body>> {
+fn request(head: &[u8], body: Body) -> napi::Result<Request> {
     parse::<RequestHead>(head, "request head")
         .and_then(|head| head.request(body))
         .map_err(|error| wire(&error))
@@ -320,7 +319,7 @@ pub struct NativeResponse {
 }
 
 impl NativeResponse {
-    fn new(response: Response<Body>, worker: AnonRpcWorker) -> Self {
+    fn new(response: Response, worker: AnonRpcWorker) -> Self {
         let (parts, body) = response.into_parts();
         let head = ResponseHead::new(&parts, 0);
         Self {

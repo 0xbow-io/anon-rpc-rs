@@ -8,7 +8,7 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 51, 68, 78, 89, 98, 100,
+    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 17, 18, 19, 20, 26, 29, 37, 39, 42, 51, 68, 78, 89, 98, 100,
     230,
 ];
 
@@ -27,16 +27,45 @@ fn fails(seed: u64) -> bool {
     matches!(verdict(&client::run(seed)), Verdict::Fail(_))
 }
 
-fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
+fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
+    let mut copy = Outcome {
+        plan: outcome.plan.clone(),
+        digest: outcome.digest,
+        observed: outcome.observed.clone(),
+    };
+    change(&mut copy);
+    !matches!(verdict(&copy), Verdict::Fail(_))
+}
+
+fn timing_rejects(outcome: &Outcome) -> Vec<&'static str> {
     let mut missed = Vec::new();
     let mut mutated = |name: &'static str, change: &dyn Fn(&mut Outcome)| {
-        let mut copy = Outcome {
-            plan: outcome.plan.clone(),
-            digest: outcome.digest,
-            observed: outcome.observed.clone(),
-        };
-        change(&mut copy);
-        if !matches!(verdict(&copy), Verdict::Fail(_)) {
+        if accepts_mutated(outcome, change) {
+            missed.push(name);
+        }
+    };
+    if outcome.observed.stalled > 0 {
+        mutated("stall-open", &|copy| {
+            copy.observed.stalls_open.push((0, 1));
+        });
+    }
+    if let Some(&dropped) = outcome.observed.refresh_dropped.first() {
+        mutated("rotated-guard-create", &|copy| {
+            copy.observed.refresh_creates.push(dropped);
+        });
+        if outcome.plan.fault != client::Fault::FullDisk {
+            mutated("rotated-guard-listed", &|copy| {
+                copy.observed.dropped_unlisted = 0;
+            });
+        }
+    }
+    missed
+}
+
+fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
+    let mut missed = timing_rejects(outcome);
+    let mut mutated = |name: &'static str, change: &dyn Fn(&mut Outcome)| {
+        if accepts_mutated(outcome, change) {
             missed.push(name);
         }
     };
@@ -107,7 +136,8 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             verdict(&again),
             "seed {seed} replayed differently"
         );
-        if !first.plan.opens.is_empty() && expect(first.plan.fault) == Expect::Bootstraps {
+        let opens = !matches!(expect(first.plan.fault), Expect::BootFails(_));
+        if !first.plan.opens.is_empty() && opens {
             let missed = comparator_rejects(&first);
             assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
         }
@@ -153,6 +183,12 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
         if plan.refresh {
             candidates.push(Plan {
                 refresh: false,
+                ..plan.clone()
+            });
+        }
+        if plan.rotate_guards {
+            candidates.push(Plan {
+                rotate_guards: false,
                 ..plan.clone()
             });
         }

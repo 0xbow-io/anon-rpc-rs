@@ -6,6 +6,7 @@ A TLS 1.3 client (RFC 9846) in the `no_std` crate `tls-client`, which needs `all
 - TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 by default, and TLS_AES_256_GCM_SHA384.
 - Certificates through `x509-verify`: Ed25519, ECDSA on P-256 and P-384, RSA-PSS, ML-DSA and Merkle Tree Certificates, with ML-DSA in CertificateVerify (draft-ietf-tls-mldsa-06).
 - ALPN (RFC 7301), KeyUpdate in both directions, and the exporter (RFC 9846 section 7.5).
+- A TLS 1.2 fallback for servers without TLS 1.3, through `Client::with_tls12`, described in [The TLS 1.2 fallback](#the-tls-12-fallback).
 
 Each handshake state of RFC 9846 appendix A.1 is its own type, and a state's method consumes it and returns the next, so a message out of order has no method to call. The `machine` module gives appendix A.1's transitions as one function, `machine::next`, and the handshake asserts each transition it takes against it. The primitives sit behind the `Provider` trait: hashing, HMAC, the AEAD, ECDH, ML-KEM, randomness and signature verification. The `tls-client-aws-lc` crate fills it with aws-lc-rs, the primitives of rustls's default crypto provider. The `tls-client-floor` crate fills it with the first-party libraries: SHA-2 and HMAC from sha2-hmac, AES-GCM from aes-gcm, ChaCha20-Poly1305 from chacha20-poly1305, X25519 from x25519, ML-KEM from xwing-mlkem, P-256 and P-384 from ecc-p256 and ecc-p384, and signature verification from ed25519, ecc-p256, ecc-p384, rsa-verify and ml-dsa-verify. It is `no_std` and draws its randomness from a function the caller passes to `Floor::new`. HKDF and the key schedule are the crate's own, over the provider's HMAC, and follow the Lean specification under `lean/` (`Tls.Spec`).
 
@@ -45,7 +46,7 @@ A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` i
 
 A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key and extensions `x509-verify` decodes, and refuses one with a critical extension it doesn't recognize, as rustls does when Arti runs it. It keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key. Over TLS 1.3, as in rustls, CertificateVerify must use one of the nine schemes the link hello offers, so an ML-DSA signature is `illegal_parameter`. A Certificate entry can carry a stapled OCSP response in the `status_request` extension the hello offered, and the client ignores it.
 
-The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client` and its default hello stay as they are.
+The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client::new` and its hello stay as they are.
 
 `LinkClient` takes a provider that implements `prf::PrfProvider`, the TLS 1.2 PRF of RFC 5246 section 5. The trait's default method computes it with the provider's hash, keying HMAC once for each call. `AwsLc` overrides it with aws-lc's own PRF, the one rustls calls, and `Floor` keeps the default. Another provider needs one line: `impl PrfProvider for MyProvider {}`.
 
@@ -64,7 +65,28 @@ fn link(name: &[u8], now: DateTime) -> Result<(), tls_client::Error> {
 }
 ```
 
-`TlsClientFloor.shipped` covers `Client`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+`TlsClientFloor.shipped` covers a `Client` from `Client::new`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+
+## The TLS 1.2 fallback
+
+`Client::with_tls12` takes the same arguments as `Client::new` and returns a `Client` that offers TLS 1.3 and TLS 1.2 in one ClientHello, for servers that don't speak TLS 1.3. Its provider implements `prf::PrfProvider`. The TLS 1.3 part of the hello is the one `Client::new` sends for the same `Config`, and a server that picks TLS 1.3 gets the same handshake states. The TLS 1.2 part offers a subset of what rustls's client supports:
+
+- ECDHE over the groups of `Config::groups` among X25519 and P-256. A `Config` with neither is `Error::Config`.
+- The six ECDHE suites with ECDSA or RSA signatures whose AEAD is one of the configured TLS 1.3 suites': AES-128-GCM, AES-256-GCM or ChaCha20-Poly1305.
+- Server signatures in ECDSA, Ed25519, RSASSA-PKCS1-v1_5 and RSASSA-PSS.
+- The extended master secret, which it requires (RFC 7627), and the `renegotiation_info` signaling suite (RFC 5746). It has no renegotiation, resumption, CBC suites or static RSA key exchange.
+
+Over TLS 1.2 the client runs the `tls12` states that `LinkClient` runs, with the verifier of its `Config`. As over TLS 1.3, the chain must reach one of its roots and name the server. A TLS 1.2 ServerHello can echo `server_name` and select one ALPN protocol the hello offered. A ServerHello random that ends in RFC 8446 section 4.1.3's downgrade sentinel is `illegal_parameter`. After a HelloRetryRequest the second ClientHello offers both versions again.
+
+`Client::version` gives 0x0304 or 0x0303 after the client connects, and `Client::suite_code` gives the suite's code over either version. `Client::cipher_suite` names TLS 1.3 suites only, so it gives `None` over TLS 1.2. `Client::export` is `Error::Config` over TLS 1.2, which has no RFC 9846 exporter. A `Client` from `Client::new` runs the code it ran before: the two-version client is a second variant of `Client`, so the TLS 1.3 client keeps its allocations.
+
+`TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. The two-version hello, the choice of version and the TLS 1.2 states are outside the extraction. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The `client12` fuzz target, the interoperability tests and the TLS 1.2 known answers cover the rest.
+
+`fuzz/examples/probe12.rs` connects to each server named on its input with `Client::with_tls12` and the roots of `/etc/ssl/cert.pem`, and sends a JSON-RPC `eth_chainId`. It offers SecP384r1MLKEM1024, X25519MLKEM768, X25519 and P-384; `--p256` adds P-256, and `--floor` runs the first-party provider. `fuzz/probe12-hosts.txt` lists 19 public RPC servers that a scan found to speak TLS 1.2 only. On 2026-12-19, with P-256 and on either provider, 18 of them connected and answered with an HTTP status line: 16 over TLS 1.2, and 2 that have since added TLS 1.3. `node.expanse.tech` was refused, because it doesn't send the extended master secret. Without P-256, 9 of the 18 were refused: 8 chose P-256 though the hello didn't offer it, which the client refuses with `illegal_parameter`, and 1 failed the handshake. A `Config` for such servers lists `NamedGroup::Secp256r1`. To run it:
+
+```sh
+cd libs/tls/fuzz && cargo run --release --example probe12 -- --p256 < probe12-hosts.txt
+```
 
 ## Specifications
 
@@ -87,6 +109,7 @@ Each module of `tls-client` names the parts of the specifications it implements.
 | `roots` | RFC 5280 section 6.1's name chaining. |
 | `prf` | RFC 5246 section 5's PRF, section 6.3's key block and section 7.4.9's verify_data; RFC 7627 section 4's extended master secret. |
 | `tls12` | RFC 5246 sections 6.2.3.3, 7.4 and 8.1, RFC 8422 section 5, RFC 7627, the suites of RFC 5289 and RFC 7905, and RFC 5746 section 3.4's empty `renegotiation_info`. |
+| `versions` | RFC 8446 section 4.2.1's `supported_versions` with TLS 1.3 and TLS 1.2 in one ClientHello, and section 4.1.3's downgrade check; the TLS 1.2 offer of RFC 8422 sections 5.1.1 and 5.1.2, RFC 7627 and RFC 5746. |
 | `link` | tor-spec's TLS handshake, and the `SIGNING_V_TLS_CERT` whose subject is the SHA-256 of the relay's TLS certificate; the ClientHello is Arti's, captured under `lean/vectors/arti`. |
 | `tls-client-floor` | X25519 (RFC 7748), ML-KEM (FIPS 203), P-256 and P-384 ECDH (SP 800-56A), ECDSA (FIPS 186-5), Ed25519 (RFC 8032), RSA (RFC 8017) and ML-DSA (FIPS 204). |
 
@@ -132,7 +155,7 @@ The comparisons with third-party code live in the fuzz workspace, which has its 
 
 - `fuzz/tests/kat.rs` runs the same known answers on the aws-lc-rs provider.
 - `fuzz/tests/link.rs` connects `LinkClient` to a rustls 0.23.46 server that offers only the version under test. Over TLS 1.2, it connects 81 times: each suite with each group and each signature scheme. The schemes are ECDSA on P-256 and P-384, Ed25519, and RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 and SHA-512. Over TLS 1.3 it connects 54 times, with a HelloRetryRequest for P-256 and P-384. Each echoes 20,000 octets and checks the end entity's hash. A server that staples an OCSP response connects too, over either version. Over TLS 1.3, a server that signs CertificateVerify with ML-DSA, which the link hello doesn't offer, is refused with `illegal_parameter`. The client must refuse, each with its alert, a server without the extended master secret, a suite it didn't offer, a bad ServerKeyExchange or CertificateVerify signature, and a server Finished re-sealed with one bit flipped. It must answer a HelloRequest with `no_renegotiation`, in a record whose explicit nonce is the one rustls would send: the key block's 8 octets after the IVs, XORed with the sequence number.
-- `fuzz/tests/interop.rs` runs handshakes in process against a rustls 0.23.46 server. With one key share, each of the six groups connects with and without a HelloRetryRequest, and again with the cached choice, which saves the retry. With the default key shares, a server that takes SecP384r1MLKEM1024, X25519MLKEM768 or X25519 connects without one. Each cipher suite echoes 40,000 octets on the four default groups. A chain connects for each of the seven key kinds: Ed25519, ECDSA P-256 and P-384, RSA-PSS, and ML-DSA-44, -65 and -87. A Merkle Tree Certificate with an ECDSA P-256 or ML-DSA-44 key connects when the client trusts the hash of its subtree and is refused with `bad_certificate` when it doesn't. Key updates run in both directions, and the client refuses an untrusted root with `unknown_ca` and a wrong name with `bad_certificate`.
+- `fuzz/tests/interop.rs` runs handshakes in process against a rustls 0.23.46 server. With one key share, each of the six groups connects with and without a HelloRetryRequest, and again with the cached choice, which saves the retry. With the default key shares, a server that takes SecP384r1MLKEM1024, X25519MLKEM768 or X25519 connects without one. Each cipher suite echoes 40,000 octets on the four default groups. A chain connects for each of the seven key kinds: Ed25519, ECDSA P-256 and P-384, RSA-PSS, and ML-DSA-44, -65 and -87. A Merkle Tree Certificate with an ECDSA P-256 or ML-DSA-44 key connects when the client trusts the hash of its subtree and is refused with `bad_certificate` when it doesn't. Key updates run in both directions, and the client refuses an untrusted root with `unknown_ca` and a wrong name with `bad_certificate`. `Client::with_tls12` connects over TLS 1.2 with each suite on X25519 and on P-256, under ECDSA P-256 and P-384, Ed25519 and RSA certificates. Given a server that also speaks TLS 1.3, it takes TLS 1.3, with and without a HelloRetryRequest. Over TLS 1.2 it refuses an untrusted root with `unknown_ca`, a wrong name with `bad_certificate`, and a server that picks P-384 with `illegal_parameter`.
 
 ## Proofs
 
@@ -220,7 +243,7 @@ The input also picks how the flight's plaintext messages are split into records:
 
 Each client must connect with the same version, suite, group and end-entity hash, and echo data both ways. Otherwise it must stop in the same round as the others, and in the same way. It's refused with the same alert sent or received, stalled, or rejected by the server because the change reached the transcript. The server reads each client's protected alert, and the alert that the typed error of `LinkClient` names must be the one it sent. On a flipped ServerKeyExchange signature that rustls refuses, a `LinkClient` whose provider accepts every signature must diverge from rustls, which shows the target catches a client that skips the check.
 
-Eleven classes of disagreement are expected:
+Twelve classes of disagreement are expected:
 
 | Class | `LinkClient` | rustls | Why |
 |---|---|---|---|
@@ -234,7 +257,8 @@ Eleven classes of disagreement are expected:
 | `PlaintextRecordVersion` | connects | `decode_error` | A plaintext record whose version isn't 0x0303. RFC 8446 section 5.1 ignores `legacy_record_version`. rustls refuses a major version other than 3, and parses a message by the version of its first record. |
 | `CiphertextVersion` | `bad_record_mac` | connects | A TLS 1.3 protected record with version 0x0301, 0x0302, 0x0304 or 0x0300. RFC 8446 section 5.2 puts the received `legacy_record_version` in the additional data; rustls builds it with 0x0303. |
 | `CcsDropped` | `unexpected_message` | stalls | The relay's TLS 1.2 `ChangeCipherSpec` dropped. rustls reads the sealed Finished as a plaintext message header and waits when the length it reads is short enough. |
-| `ServerHelloExtension` | `unsupported_extension` | sends its Finished | A TLS 1.2 ServerHello with an extension the link hello offered but a TLS 1.2 server doesn't send, such as `signature_algorithms`, which RFC 5246 section 7.4.1.4.1 forbids there. `LinkClient` accepts only the extensions a TLS 1.2 ServerHello carries. rustls accepts any type the hello offered, and the server then refuses the client's Finished. |
+| `ServerHelloExtension` | `unsupported_extension` | sends its Finished | A TLS 1.2 ServerHello with an extension the hello offered but a TLS 1.2 server doesn't send, such as `signature_algorithms`, which RFC 5246 section 7.4.1.4.1 forbids there, or one the client's TLS 1.2 offer left out, such as `status_request` for `Client`. The client accepts only the extensions its TLS 1.2 offer asks for. rustls accepts any type the hello offered, and the server then refuses the client's Finished. |
+| `Tls12Group` | `illegal_parameter` | connects | A TLS 1.2 server that picks P-384, in the `client12` target only. The TLS 1.2 offer of `Client` has X25519 and P-256 only. The rustls client offers the groups `Client` offers for TLS 1.3, P-384 among them, over both versions. |
 
 To replay the corpus and 2,000 inputs from a seed, run:
 
@@ -242,7 +266,15 @@ To replay the corpus and 2,000 inputs from a seed, run:
 cd libs/tls/fuzz && cargo run --release --example replay_link12
 ```
 
-The replay runs twice, and the runs must agree on how many inputs connect and on the canary. Every change must apply, the canary must fire on every arming, and every class but `CcsDropped`, which depends on the ciphertext, must be reached. `--survey` lists each disagreement with the input that shows it, and `--input HEX` runs one input.
+The replay runs twice, and the runs must agree on how many inputs connect and on the canary. No input may keep flights of different lengths through every attempt. Every change must apply, and the canary must fire on every arming. Every class must be reached but `CcsDropped`, which depends on the ciphertext, and `Tls12Group`, which belongs to the next target. `--survey` lists each disagreement with the input that shows it, and `--input HEX` runs one input.
+
+### The TLS 1.2 fallback target
+
+A fourth target, `client12`, runs the same inputs through a `Client` from `Client::with_tls12` on both providers, with `Roots` holding a generated root. The server sends the end entity and an intermediate under that root, and selects `http/1.1` from the client's ALPN offer. It staples no OCSP response, because `Client` doesn't offer `status_request` and rustls does, so a stapled flight would differ in length between the clients. The rustls client checks the chain with `WebPkiServerVerifier` under the same root at the same time, and requires the extended master secret. It offers what `Client` offers: every TLS 1.3 and TLS 1.2 suite, X25519, P-256 and P-384, and `h2` and `http/1.1`. Each client must also select the same ALPN protocol. A second canary runs every input on which the unchanged server connects with a `Client` that trusts another root, which must be refused with `unknown_ca`. `LeafDecode` doesn't apply, because the end entity under a root is always one `x509-verify` decodes. To replay its corpus, `fuzz/corpus/client12`, run:
+
+```sh
+cd libs/tls/fuzz && cargo run --release --example replay_link12 -- --target web
+```
 
 ## Benchmarks
 
@@ -291,39 +323,50 @@ cd libs/tls/bench && cargo build --release && ./target/release/measure --reps 3
 - `prf` derives a TLS 1.2 handshake's secrets: the extended master secret, the key block and both verify_data.
 - `handshake-13` and `handshake-12` run one full handshake on both sides, so the server's work is in every row. The `Client` rows run the SDK's TLS 1.3 `Client` with the same offer and verifier, for comparison.
 - `send-12` and `recv-12` move one 16 KiB record over an open TLS 1.2 connection. A receive row includes the server's sealing.
+- `web-handshake-12` and `web-handshake-13` run one full handshake of `Client::with_tls12` with a server that speaks only that version. The server sends the end entity and an intermediate. The client holds the root in `Roots` and offers every suite, X25519, P-256 and P-384, with an X25519 share. The rustls client offers the same, checks the chain with `WebPkiServerVerifier` under the same root, and doesn't hash the end entity. `web-handshake-13-new` runs `Client::new` with the same `Config` and server, for comparison.
 
-The table gives the least of seven repetitions, on 2026-12-19 on an Apple M5 Max with 18 cores, under a load average of 27 to 30. The instruction and heap counts don't depend on load; the wall time and cycles do. Peak heap is the most live heap during the run, setup excluded:
+The table gives the least of seven repetitions, on 2026-12-19 on an Apple M5 Max with 18 cores, under a load average of 6 to 11. The instruction and heap counts don't depend on load; the wall time and cycles do. Peak heap is the most live heap during the run, setup excluded:
 
 | client | op | wall ns/op | instructions/op | cycles/op | heap allocations/op | heap bytes/op | peak heap bytes |
 |---|---|---:|---:|---:|---:|---:|---:|
-| `Client`, aws-lc-rs | handshake-13 | 173,037 | 1,737,821 | 457,688 | 89 | 14,793 | 45,083 |
-| `Client`, first-party | handshake-13 | 240,539 | 2,480,788 | 659,558 | 87 | 14,728 | 45,083 |
-| `LinkClient`, aws-lc-rs | hello | 8,490 | 115,321 | 35,964 | 3 | 1,017 | 37,873 |
-| `LinkClient`, first-party | hello | 9,716 | 157,653 | 41,391 | 3 | 1,017 | 37,873 |
-| rustls | hello | 14,197 | 167,074 | 59,708 | 26 | 4,191 | 39,235 |
-| `LinkClient`, aws-lc-rs | prf | 1,810 | 30,055 | 7,731 | 8 | 288 | 1,088 |
-| `LinkClient`, first-party | prf | 1,215 | 12,218 | 5,238 | 0 | 0 | 1,088 |
-| rustls | prf | 1,807 | 29,971 | 7,728 | 8 | 288 | 1,088 |
-| `LinkClient`, aws-lc-rs | handshake-13 | 109,894 | 1,731,852 | 472,325 | 94 | 15,713 | 45,698 |
-| `LinkClient`, first-party | handshake-13 | 160,287 | 2,476,478 | 681,475 | 92 | 15,647 | 45,698 |
-| rustls | handshake-13 | 114,460 | 1,758,428 | 490,841 | 156 | 27,786 | 50,163 |
-| `LinkClient`, aws-lc-rs | handshake-12 | 108,589 | 1,702,828 | 466,530 | 110 | 17,951 | 115,525 |
-| `LinkClient`, first-party | handshake-12 | 159,521 | 2,564,376 | 689,066 | 100 | 17,580 | 115,455 |
-| rustls | handshake-12 | 117,367 | 1,771,573 | 514,060 | 169 | 28,268 | 119,253 |
-| `LinkClient`, aws-lc-rs | send-12-aes128gcm | 1,676 | 39,813 | 7,552 | 0 | 0 | 92,617 |
-| `LinkClient`, first-party | send-12-aes128gcm | 1,644 | 49,497 | 6,892 | 0 | 0 | 92,617 |
-| rustls | send-12-aes128gcm | 1,689 | 40,030 | 7,293 | 1 | 16,412 | 96,933 |
-| `LinkClient`, aws-lc-rs | recv-12-aes128gcm | 3,997 | 85,944 | 17,314 | 1 | 16,413 | 108,672 |
-| `LinkClient`, first-party | recv-12-aes128gcm | 3,901 | 94,779 | 16,973 | 1 | 16,413 | 108,671 |
-| rustls | recv-12-aes128gcm | 5,164 | 102,395 | 22,059 | 6 | 94,236 | 125,701 |
-| `LinkClient`, aws-lc-rs | send-12-chacha20poly1305 | 7,755 | 118,810 | 33,213 | 0 | 0 | 92,601 |
-| `LinkClient`, first-party | send-12-chacha20poly1305 | 13,924 | 141,746 | 59,315 | 0 | 0 | 92,601 |
-| rustls | send-12-chacha20poly1305 | 7,798 | 120,038 | 33,330 | 0 | 16,404 | 96,909 |
-| `LinkClient`, aws-lc-rs | recv-12-chacha20poly1305 | 16,516 | 244,120 | 71,038 | 1 | 16,405 | 108,647 |
-| `LinkClient`, first-party | recv-12-chacha20poly1305 | 22,590 | 268,327 | 95,370 | 1 | 16,405 | 108,647 |
-| rustls | recv-12-chacha20poly1305 | 17,167 | 260,888 | 73,665 | 6 | 94,228 | 125,678 |
+| `Client`, aws-lc-rs | client-13 | 98,573 | 1,738,434 | 430,154 | 89 | 14,801 | 45,086 |
+| `Client`, first-party | client-13 | 136,794 | 2,483,572 | 585,530 | 87 | 14,728 | 45,083 |
+| `LinkClient`, aws-lc-rs | hello | 8,549 | 116,252 | 36,380 | 3 | 1,017 | 37,873 |
+| `LinkClient`, first-party | hello | 9,573 | 157,635 | 41,198 | 3 | 1,017 | 37,873 |
+| rustls | hello | 13,620 | 166,329 | 58,139 | 26 | 4,191 | 39,235 |
+| `LinkClient`, aws-lc-rs | prf | 1,726 | 30,026 | 7,367 | 8 | 288 | 1,088 |
+| `LinkClient`, first-party | prf | 1,179 | 12,223 | 5,046 | 0 | 0 | 1,088 |
+| rustls | prf | 1,722 | 29,934 | 7,377 | 8 | 288 | 1,088 |
+| `LinkClient`, aws-lc-rs | handshake-13 | 95,639 | 1,732,823 | 412,868 | 94 | 15,712 | 45,698 |
+| `LinkClient`, first-party | handshake-13 | 135,568 | 2,475,230 | 579,800 | 92 | 15,648 | 45,698 |
+| rustls | handshake-13 | 100,704 | 1,758,841 | 430,663 | 156 | 27,780 | 50,163 |
+| `LinkClient`, aws-lc-rs | handshake-12 | 96,323 | 1,713,625 | 413,207 | 110 | 17,938 | 115,519 |
+| `LinkClient`, first-party | handshake-12 | 140,552 | 2,556,424 | 602,040 | 100 | 17,578 | 115,455 |
+| rustls | handshake-12 | 101,765 | 1,766,262 | 437,023 | 169 | 28,268 | 119,253 |
+| `LinkClient`, aws-lc-rs | send-12-aes128gcm | 1,499 | 39,309 | 6,521 | 0 | 0 | 92,617 |
+| `LinkClient`, first-party | send-12-aes128gcm | 1,479 | 49,252 | 6,324 | 0 | 0 | 92,617 |
+| rustls | send-12-aes128gcm | 1,547 | 40,359 | 6,594 | 1 | 16,412 | 96,933 |
+| `LinkClient`, aws-lc-rs | recv-12-aes128gcm | 3,349 | 85,753 | 14,305 | 1 | 16,413 | 108,672 |
+| `LinkClient`, first-party | recv-12-aes128gcm | 3,274 | 94,937 | 14,053 | 1 | 16,413 | 108,670 |
+| rustls | recv-12-aes128gcm | 4,343 | 102,766 | 18,877 | 6 | 94,236 | 125,701 |
+| `LinkClient`, aws-lc-rs | send-12-chacha20poly1305 | 7,516 | 118,902 | 32,806 | 0 | 0 | 92,599 |
+| `LinkClient`, first-party | send-12-chacha20poly1305 | 13,189 | 141,954 | 56,495 | 0 | 0 | 92,599 |
+| rustls | send-12-chacha20poly1305 | 7,513 | 119,643 | 32,199 | 1 | 16,405 | 96,909 |
+| `LinkClient`, aws-lc-rs | recv-12-chacha20poly1305 | 15,802 | 244,019 | 67,390 | 1 | 16,405 | 108,647 |
+| `LinkClient`, first-party | recv-12-chacha20poly1305 | 21,126 | 267,838 | 90,384 | 1 | 16,405 | 108,648 |
+| rustls | recv-12-chacha20poly1305 | 16,492 | 260,760 | 70,368 | 5 | 94,228 | 125,677 |
+| `Client::with_tls12`, aws-lc-rs | web-handshake-12 | 150,543 | 2,875,705 | 653,607 | 113 | 20,648 | 117,476 |
+| `Client::with_tls12`, first-party | web-handshake-12 | 274,573 | 5,143,326 | 1,190,513 | 103 | 20,287 | 117,476 |
+| rustls | web-handshake-12 | 184,251 | 2,854,280 | 762,741 | 172 | 30,036 | 119,368 |
+| `Client::with_tls12`, aws-lc-rs | web-handshake-13 | 156,168 | 2,894,812 | 672,794 | 98 | 19,695 | 46,363 |
+| `Client::with_tls12`, first-party | web-handshake-13 | 274,939 | 5,061,827 | 1,177,411 | 96 | 19,631 | 46,363 |
+| rustls | web-handshake-13 | 154,117 | 2,847,378 | 656,231 | 159 | 30,815 | 50,163 |
+| `Client::new`, aws-lc-rs | web-handshake-13-new | 151,437 | 2,886,696 | 647,761 | 92 | 19,252 | 46,230 |
+| `Client::new`, first-party | web-handshake-13-new | 255,566 | 5,056,611 | 1,167,611 | 90 | 19,188 | 46,230 |
 
 On aws-lc-rs, `LinkClient` takes fewer instructions and fewer cycles than rustls for the hello, both handshakes and receiving records. Its PRF and sending take the same instructions as rustls's, within 1%, because both spend them in aws-lc. Each handshake and record row allocates fewer heap bytes than rustls's and peaks lower, and the PRF rows allocate the same. On the first-party provider, a handshake takes 1.4 to 1.5 times the instructions it takes on aws-lc-rs, and the PRF fewer than half. The difference is in the primitives.
+
+With chain checks, `Client::with_tls12` takes 0.8% more instructions than rustls over TLS 1.2 and 1.7% more over TLS 1.3, where `Client::new` takes 1.4% more. Both spend most of a handshake in aws-lc, the server's work included, and the difference falls in the decoding and path building of `x509-verify` and the copying of handshake state. It makes 34% to 38% fewer allocations than rustls, allocates 31% to 36% fewer heap bytes, and peaks lower. Its two-version hello costs a TLS 1.3 handshake 0.3% of the instructions and 6 allocations over `Client::new`.
 
 To run it:
 

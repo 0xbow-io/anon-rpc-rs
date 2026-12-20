@@ -1,7 +1,9 @@
 use std::mem::MaybeUninit;
 
-use super::{NARROW, WIDE, WINDOW_BYTES, WINDOW_MOVE_MAX, Wild, batch};
-use crate::{CHUNK, Cursor, Literals, Reader, SLACK, Sequence};
+use super::{NARROW, WIDE, WINDOW_BYTES, WINDOW_MOVE_MAX, Wild, batch, four_windows};
+use crate::{
+    CHUNK, Cursor, Literals, Reader, Result, SLACK, STATE_BITS, Sequence, Sequences, Stream,
+};
 
 fn any_reader() -> Reader {
     let shift: u32 = kani::any();
@@ -49,6 +51,27 @@ fn a_window_keeps_the_next_within_the_frame() {
     reader.advance(kani::any());
     assert!(reader.shift < 8);
     assert!(within(reader, left - 1, len));
+}
+
+const FRAME_MAX: usize = 3 * WINDOW_BYTES;
+const DECODES_MAX: usize = 4;
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn the_windows_of_every_batch_load_inside_the_frame() {
+    let bytes: [u8; FRAME_MAX] = kani::any();
+    let len = kani::any_where(|&n: &usize| n <= FRAME_MAX);
+    let mut readers = [any_reader(), any_reader(), any_reader(), any_reader()];
+    let mut decodes = 0;
+    four_windows(&bytes[..len], &mut readers, |marked| {
+        for word in marked.iter_mut() {
+            let read = kani::any_where(|&n: &u32| (1..=56).contains(&n));
+            *word <<= read;
+        }
+        decodes += 1;
+        decodes < DECODES_MAX && kani::any()
+    });
+    kani::cover!(decodes > 1, "more than one window");
 }
 
 const LIMIT_MAX: usize = 2 * SLACK + 2;
@@ -162,6 +185,69 @@ fn copies_of_literals_in_the_output_start_within_the_block() {
 #[kani::unwind(20)]
 fn copies_of_literals_in_the_output_end_within_the_block() {
     literals_in_the_output(true);
+}
+
+fn decode_any_sequence<const FIXED: bool>(
+    _: &mut Stream<'_>,
+    _: (&[u64; 4 << STATE_BITS], u64),
+    _: &mut [u32; 3],
+    _: &mut [usize; 3],
+    _: bool,
+) -> Result<Sequence> {
+    Ok(any_sequence())
+}
+
+#[kani::proof]
+#[kani::unwind(20)]
+#[kani::stub(crate::decode_sequence, decode_any_sequence)]
+fn the_sequence_loop_copies_within_the_block() {
+    let limit = kani::any_where(|&n: &usize| n <= LIMIT_MAX);
+    let at = kani::any_where(|&n: &usize| n <= limit);
+    let count = kani::any_where(|&n: &usize| n <= COUNT_MAX);
+    let mut out = [MaybeUninit::<u8>::uninit(); LIMIT_MAX + 2 * SLACK];
+    let held = [MaybeUninit::<u8>::uninit(); COUNT_MAX + SLACK];
+    let input: [u8; COUNT_MAX + SLACK] = kani::any();
+    let source: u8 = kani::any();
+    let literals = match source {
+        0 => Literals::Held(&held[..count + SLACK]),
+        1 => Literals::Input(&input[..count + SLACK]),
+        _ => {
+            kani::assume(at + count <= limit);
+            Literals::Output {
+                start: limit + SLACK - count,
+                count,
+            }
+        }
+    };
+    let mut wild = Wild::new(&mut out[..limit + 2 * SLACK], literals, at, (limit, limit));
+    let tables = [0u64; 4 << STATE_BITS];
+    let frame = [0u8; WINDOW_BYTES];
+    let mut sequences = Sequences {
+        bits: Stream {
+            frame: &frame,
+            at: 0,
+        },
+        tables: &tables,
+        states: [0; 3],
+        cursor: Cursor {
+            at,
+            left: count,
+            room: wild.room(at, count),
+            history: [1, 4, 8],
+        },
+        left: SEQUENCES,
+    };
+    let ran = if kani::any() {
+        sequences.run::<true>(&mut wild, 0)
+    } else {
+        sequences.run::<false>(&mut wild, 0)
+    };
+    if ran.is_ok() {
+        let cursor = sequences.cursor;
+        assert_eq!(cursor.room, wild.room(cursor.at, cursor.left));
+        let _ = wild.rest(cursor.left, cursor.at);
+    }
+    kani::cover!(ran.is_ok() && source == 1, "input literals copied");
 }
 
 fn repeated(before: &[u8], back: usize, j: usize) -> Option<u8> {

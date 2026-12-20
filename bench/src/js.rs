@@ -1,17 +1,9 @@
-//! JavaScript that has to run inside a page.
-
-/// The page a transport sample runs in: the harness alone, with no app.
-pub const HARNESS_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>anon-rpc bench</title><body><script type="module">
+pub(crate) const HARNESS_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>anon-rpc bench</title><body><script type="module">
 import * as harness from "/host.js";
 window.harness = harness;
 </script><script src="/sample.js"></script>"#;
 
-/// A page's shape of public calls through the harness, built as the frontend
-/// builds it, with no retry above it. `current` is the pool or replacing worker
-/// the frontend uses; `simple` replaces a worker only when it has died. The
-/// bench wraps `start`, so it sees each worker and every call without changing
-/// the harness.
-pub const TRANSPORT_SAMPLE: &str = r#"
+pub(crate) const TRANSPORT_SAMPLE: &str = r#"
 window.__sample = async ({ id, gateway, asp, seconds, setup, rpcCalls, gap, maxWorkers, spare, extraGroups, outageAt, outageFor, idleClose, openMs, callMs, readyMs }) => {
   const { AnonRpcWorker, ReplacingWorker, WorkerPool, isTorExitFailure, knownWorker, knownWorkerInit } = window.harness;
   const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ethereum-sepolia-rpc.publicnode.com" };
@@ -137,12 +129,9 @@ window.__run = (args) => {
 };
 "#;
 
-/// The app's check screen's result, once it has one.
-pub const E2E_RESULT: &str = r#"(() => { const t = document.querySelector('[data-testid="anon-rpc-e2e-result"]')?.textContent; return t && t !== "running" ? t : null; })()"#;
+pub(crate) const E2E_RESULT: &str = r#"(() => { const t = document.querySelector('[data-testid="anon-rpc-e2e-result"]')?.textContent; return t && t !== "running" ? t : null; })()"#;
 
-/// The harness's stored records, by key as a size and a hash, its Web Locks, and
-/// whether APYs show. The guard state lives in these records.
-pub const STORAGE_SNAPSHOT: &str = r#"(async () => {
+pub(crate) const STORAGE_SNAPSHOT: &str = r#"(async () => {
   const db = await new Promise((resolve, reject) => { const r = indexedDB.open("anon-rpc-harness"); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
   const records = {};
   if (db.objectStoreNames.contains("kv")) {
@@ -163,9 +152,6 @@ pub const STORAGE_SNAPSHOT: &str = r#"(async () => {
   return { guards: records, held: locks?.held.map((l) => l.name) ?? null, pending: locks?.pending.map((l) => l.name) ?? null };
 })()"#;
 
-/// Counts WebAssembly instantiations in the top document, which should stay at
-/// zero: a worker's own iframe and Web Worker have documents of their own.
-pub const COUNT_HOST_WASM: &str = r#"if (window === window.top) { window.__hostWasm = 0; for (const name of ["instantiate", "instantiateStreaming", "compile", "compileStreaming"]) { const real = WebAssembly[name]; if (real) WebAssembly[name] = function (...args) { window.__hostWasm++; return real.apply(this, args); }; } }"#;
+pub(crate) const COUNT_HOST_WASM: &str = r#"if (window === window.top) { window.__hostWasm = 0; for (const name of ["instantiate", "instantiateStreaming", "compile", "compileStreaming"]) { const real = WebAssembly[name]; if (real) WebAssembly[name] = function (...args) { window.__hostWasm++; return real.apply(this, args); }; } }"#;
 
-/// The page's last fetches and its frames, as text.
-pub const RESOURCES: &str = r#"JSON.stringify({ frames: [...document.querySelectorAll('iframe')].map((f) => (f.src || 'srcdoc').slice(0, 80)), fetched: performance.getEntriesByType('resource').slice(-30).map((e) => `${e.name.slice(0, 90)} ${Math.round(e.duration)}ms ${e.responseStatus ?? ''}`) })"#;
+pub(crate) const RESOURCES: &str = r"JSON.stringify({ frames: [...document.querySelectorAll('iframe')].map((f) => (f.src || 'srcdoc').slice(0, 80)), fetched: performance.getEntriesByType('resource').slice(-30).map((e) => `${e.name.slice(0, 90)} ${Math.round(e.duration)}ms ${e.responseStatus ?? ''}`) })";

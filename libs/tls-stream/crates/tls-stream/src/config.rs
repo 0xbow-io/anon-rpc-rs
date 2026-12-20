@@ -14,17 +14,18 @@ pub(crate) const SUITES: [CipherSuite; 3] = [
     CipherSuite::Aes256GcmSha384,
     CipherSuite::ChaCha20Poly1305Sha256,
 ];
-pub(crate) const GROUPS: [NamedGroup; 4] = [
+pub(crate) const GROUPS: [NamedGroup; 5] = [
     NamedGroup::X25519MlKem768,
     NamedGroup::SecP384r1MlKem1024,
     NamedGroup::X25519,
+    NamedGroup::Secp256r1,
     NamedGroup::Secp384r1,
 ];
 pub(crate) const KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
 pub(crate) const ALPN: [&[u8]; 1] = [b"http/1.1"];
 
 const _: () = assert!(KEY_SHARES.len() <= tls_client::group::MAX_KEY_SHARES);
-const _: () = assert!(GROUPS.len() == NamedGroup::DEFAULT.len());
+const _: () = assert!(GROUPS.len() == NamedGroup::DEFAULT.len() + 1);
 
 #[derive(Clone)]
 pub struct TlsConfig {

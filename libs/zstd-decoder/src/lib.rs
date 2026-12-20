@@ -162,10 +162,34 @@ impl Header {
             _ => Ok(()),
         }
     }
+
+    fn room(&self, room: Room, window: u64) -> Result<(usize, bool)> {
+        match (room, self.content) {
+            (Room::Exact(len), _) => self.check(len, window).map(|()| (len, true)),
+            (Room::UpTo(len_max), Some(content)) => {
+                let len = usize::try_from(content)
+                    .ok()
+                    .filter(|&len| len <= len_max)
+                    .ok_or(Error::Longer { at_least: content })?;
+                self.check(len, window).map(|()| (len, true))
+            }
+            (Room::UpTo(len_max), None) => self.check(len_max, window).map(|()| (len_max, false)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Room {
+    Exact(usize),
+    UpTo(usize),
 }
 
 pub fn decode(frame: &[u8], len: usize, window: u64) -> Result<(Vec<u8>, &[u8])> {
     Decoder::new().decode(frame, len, window)
+}
+
+pub fn decode_up_to(frame: &[u8], len_max: usize, window: u64) -> Result<(Vec<u8>, &[u8])> {
+    Decoder::new().decode_up_to(frame, len_max, window)
 }
 
 pub struct Decoder {
@@ -201,25 +225,34 @@ impl Decoder {
         len: usize,
         window: u64,
     ) -> Result<(Vec<u8>, &'f [u8])> {
-        decode_frame(self, frame, len, window)
+        decode_frame(self, frame, Room::Exact(len), window)
+    }
+
+    pub fn decode_up_to<'f>(
+        &mut self,
+        frame: &'f [u8],
+        len_max: usize,
+        window: u64,
+    ) -> Result<(Vec<u8>, &'f [u8])> {
+        decode_frame(self, frame, Room::UpTo(len_max), window)
     }
 }
 
 fn decode_frame<'f>(
     scratch: &mut Decoder,
     frame: &'f [u8],
-    len: usize,
+    room: Room,
     window: u64,
 ) -> Result<(Vec<u8>, &'f [u8])> {
     let mut bytes = Bytes(frame);
     let header = Header::read(&mut bytes)?;
-    header.check(len, window)?;
+    let (len, exact) = header.room(room, window)?;
     let mut blocks = Blocks::new(frame, len, scratch, &header)?;
     blocks.run(&mut bytes)?;
     if header.checksum {
         bytes.take(4)?;
     }
-    Ok((blocks.finish()?, bytes.0))
+    Ok((blocks.finish(exact)?, bytes.0))
 }
 
 struct Blocks<'a, 's> {
@@ -308,13 +341,13 @@ impl<'a, 's> Blocks<'a, 's> {
         }
     }
 
-    fn finish(self) -> Result<Vec<u8>> {
-        if self.at < self.len {
+    fn finish(self, exact: bool) -> Result<Vec<u8>> {
+        if exact && self.at < self.len {
             return Err(Error::Shorter {
                 held: self.at as u64,
             });
         }
-        assert_eq!(self.at, self.len);
+        assert!(self.at <= self.len);
         #[expect(unsafe_code, reason = "the output's bytes, which the blocks wrote")]
         // SAFETY: `at` counts the bytes the blocks wrote, from the first: `raw`, the RLE
         // fill, and `block`, through `Wild`, each write the bytes up to the `at` they set.
@@ -1630,23 +1663,39 @@ fn read_counts(bytes: &mut Bytes<'_>, counts: &mut [i16], max_log: u8) -> Result
     Ok((log, symbols))
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    clippy::expect_used,
-    reason = "places are masked to the slots, and the assertions and the test of `total` bound the rest"
-)]
+const SPREAD_ORDER_LEN: usize = (1 << STATE_BITS) + 8;
+
 fn spread<T: Copy + From<u8>, const SLOTS: usize>(
     log: u8,
     counts: &[i16],
     symbols: &mut [T; SLOTS],
     next: &mut [u16],
 ) -> Result<()> {
-    assert!(SLOTS <= 1 << STATE_BITS && 1 << log <= SLOTS);
-    assert!(counts.len() <= 256 && next.len() >= counts.len());
+    assert!(SLOTS <= 1 << STATE_BITS);
+    assert!(1 << log <= SLOTS);
+    assert!(counts.len() <= 256);
+    assert!(next.len() >= counts.len());
     let size = 1usize << log;
-    let mask = size - 1;
+    let mut order = [0u8; SPREAD_ORDER_LEN];
+    let high = lay_out(size, counts, symbols, next, &mut order)?;
+    scatter(size, high, &order, symbols);
+    Ok(())
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "places are masked to the slots, and the assertions in `spread` bound the rest"
+)]
+#[inline]
+fn lay_out<T: Copy + From<u8>, const SLOTS: usize>(
+    size: usize,
+    counts: &[i16],
+    symbols: &mut [T; SLOTS],
+    next: &mut [u16],
+    order: &mut [u8; SPREAD_ORDER_LEN],
+) -> Result<usize> {
     let mut high = size;
-    let mut order = [0u8; (1 << STATE_BITS) + 8];
     let mut total = 0usize;
     #[cfg(feature = "fuzz")]
     let mut masked = false;
@@ -1680,6 +1729,22 @@ fn spread<T: Copy + From<u8>, const SLOTS: usize>(
     }
     #[cfg(feature = "fuzz")]
     assert!(!masked);
+    Ok(high)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "places are masked to the table, and `lay_out` checked that `high` is the total"
+)]
+#[inline]
+fn scatter<T: Copy + From<u8>, const SLOTS: usize>(
+    size: usize,
+    high: usize,
+    order: &[u8; SPREAD_ORDER_LEN],
+    symbols: &mut [T; SLOTS],
+) {
+    let mask = size - 1;
     let step = size / 2 + size / 8 + 3;
     assert!(!step.is_multiple_of(2));
     let mut at = 0;
@@ -1706,7 +1771,6 @@ fn spread<T: Copy + From<u8>, const SLOTS: usize>(
         assert_eq!(skips, 0);
     }
     assert_eq!(at, 0);
-    Ok(())
 }
 
 const WEIGHT_STATES: usize = 1 << 6;

@@ -19,8 +19,7 @@ arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-b
 
 ```rust,no_run
 # #[cfg(feature = "tor")]
-use anon_rpc::{AnonRpcWorker, Body, TorConfig};
-use http_body_util::BodyExt;
+use anon_rpc::{AnonRpcWorker, Body, Request, TorConfig};
 
 # #[cfg(feature = "tor")]
 #[tokio::main]
@@ -32,13 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // worker.ready().await?;
 
     // A standard HTTP request, sent over Tor.
-    let request = http::Request::post("https://rpc.example/")
-        .header("content-type", "application/json")
-        .body(Body::from(
+    let request = Request::post("https://rpc.example/")
+        .header("content-type", "application/json")?
+        .with_body(Body::from(
             r#"{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}"#,
-        ))?;
+        ));
     let response = worker.fetch(request).await?;
-    let body = response.into_body().collect().await?.to_bytes();
+    let body = response.into_body().bytes().await?;
     println!("{}", String::from_utf8_lossy(&body));
 
     worker.close(); // fails anything still in flight with `closed`
@@ -54,26 +53,25 @@ The quick start is also the `eth_block_number` example. To run it, replace `RPC_
 cargo run -p anon-rpc --example eth_block_number -- RPC_URL
 ```
 
-`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots in `webpki-roots` inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
+`fetch` returns when the response headers arrive, and the body streams. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
 
-Redirects follow the Fetch standard. Set `anon_rpc::Redirect::Manual` or `Redirect::Error` as a request extension to change the default, `Redirect::Follow`. Every response carries its final URL as an `anon_rpc::ResponseUrl` extension.
-
-`AnonRpcWorker` is also a `tower_service::Service<http::Request<Body>>`, for clients that take a `tower` service.
+Redirects follow the Fetch standard. Set `Request::redirect` to `Redirect::Manual` or `Redirect::Error` to change the default, `Redirect::Follow`. `Response::url` is the final URL.
 
 Failures are `anon_rpc::Error` values whose `code()` is one of the specification's error codes, such as `network-error` or `closed`. Messages this crate writes never contain request or response content.
 
-## alloy
+## tower and alloy
 
-With the `alloy` feature, `AnonRpcWorker::alloy_transport(url)` returns an alloy transport, so a provider's JSON-RPC traffic goes through the worker:
+`anon-rpc-tower` serves a worker as a `tower_service::Service` over `http::Request` and `http::Response`. `anon-rpc-alloy` provides `AnonRpcTransport`, an alloy transport, so a provider's JSON-RPC traffic goes through the worker:
 
 ```rust,ignore
-let client = alloy_rpc_client::RpcClient::new(worker.alloy_transport(url), false);
+let transport = anon_rpc_alloy::AnonRpcTransport::new(worker, url);
+let client = alloy_rpc_client::RpcClient::new(transport, false);
 let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 ```
 
 ## Features
 
-`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else, including `alloy`.
+`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else.
 
 ## Specifiers
 
@@ -102,13 +100,12 @@ On the web, tor-js reaches Tor through a KPS gateway. A gateway is blind to cont
 ```rust,no_run
 # #[cfg(feature = "tor")]
 # async fn run(worker: anon_rpc::AnonRpcWorker, rpc: &str, account: &str) -> Result<(), anon_rpc::Error> {
-use anon_rpc::{Body, RequestFields, Value};
+use anon_rpc::{Body, Request, RequestFields, Value};
 
-let mut request = http::Request::post(rpc).body(Body::from("{}")).unwrap();
 let options = Value::Map(vec![("isolationKey".into(), Value::String(account.into()))]);
-request
-    .extensions_mut()
-    .insert(RequestFields(vec![("anonOptions".into(), options)]));
+let request = Request::post(rpc)
+    .with_body(Body::from("{}"))
+    .with_fields(RequestFields(vec![("anonOptions".into(), options)]));
 let response = worker.fetch(request).await?;
 # Ok(())
 # }
@@ -122,7 +119,9 @@ A worker's route can stop carrying traffic without the worker failing. `AnonRpcW
 # #[cfg(feature = "tor")]
 use std::time::Duration;
 # #[cfg(feature = "tor")]
-use anon_rpc::{AnonRpcWorker, ReplacingOptions, TorConfig, WorkerPool, WorkerPoolOptions};
+use anon_rpc::{
+    AnonRpcWorker, ReplacingOptions, TlsRoots, TorConfig, WorkerPool, WorkerPoolOptions,
+};
 
 # #[cfg(feature = "tor")]
 #[tokio::main]
@@ -134,7 +133,9 @@ async fn main() -> Result<(), anon_rpc::Error> {
     let mut options = WorkerPoolOptions::new(4); // every worker alive, spares included
     options.spare = 1;
     options.idle_close = Some(Duration::from_secs(120));
-    let pool = WorkerPool::new(|| AnonRpcWorker::tor(TorConfig::default()), options)?;
+    let roots = TlsRoots::mozilla()?; // read once, shared by every worker the pool starts
+    let start = move || AnonRpcWorker::tor_with_roots(TorConfig::default(), &roots);
+    let pool = WorkerPool::new(start, options)?;
     let account = pool.group("account:0")?; // an AnonRpcWorker for this group
 #   let _ = (reads, account);
     Ok(())
@@ -142,6 +143,8 @@ async fn main() -> Result<(), anon_rpc::Error> {
 # #[cfg(not(feature = "tor"))]
 # fn main() {}
 ```
+
+`AnonRpcWorker::tor` reads the Mozilla root certificates for each worker it starts. `TlsRoots::mozilla` reads them once, and `tor_with_roots` gives each worker a share of that copy.
 
 Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. When the budget is spent, a group that needs a worker waits, first come, first served. The least recently used group gives up its worker to it after that worker's calls and response bodies finish, or `call_timeout` after the group gave up its place. That group's later calls then wait for a place in turn. Which traffic shares a group is yours to decide.
 
@@ -197,4 +200,20 @@ With the `tor` feature, a build for iOS fails on libc 0.2.190 and later, which d
 
 ```sh
 cargo update -p libc --precise 0.2.189
+```
+
+## Benchmarks
+
+The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time and retired instructions per request subtract a run that only sets the client up.
+
+- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime.
+- `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.
+- `hyper-resume` is the same client with resumption on, against a server that sends tickets.
+- `hyper-mt` is the `hyper` client on a multi-thread runtime.
+
+In `small-seq`, `small-c8` and `small-c64`, 1, 8 and 64 callers at once send a 115-byte JSON-RPC request and read a 227-byte response. In `big-seq`, one caller reads 1 MiB bodies. In `cold`, the server closes each connection, so every request connects and shakes hands. To run every scenario, or one scenario for a comma-separated list of clients:
+
+```sh
+cargo bench -p anon-rpc --no-default-features --features test-route --bench direct
+cargo bench -p anon-rpc --no-default-features --features test-route --bench direct -- small-seq anon-rpc,hyper
 ```

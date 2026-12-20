@@ -48,6 +48,7 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::TruncatingCache { relay }
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
+        Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
         ),
@@ -222,13 +223,58 @@ fn check_refresh(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_guards(outcome: &Outcome) -> Result<(), String> {
-    let unlisted = outcome.observed.unlisted_guards;
-    if outcome.plan.fault == Fault::None && unlisted > 0 {
+    let observed = &outcome.observed;
+    let listed_unlisted = observed.unlisted_guards - observed.dropped_unlisted;
+    if outcome.plan.fault == Fault::None && listed_unlisted > 0 {
         return Err(format!(
-            "the client stored {unlisted} listed guards as unlisted"
+            "the client stored {listed_unlisted} listed guards as unlisted"
         ));
     }
     Ok(())
+}
+
+fn check_stalls(outcome: &Outcome) -> Result<(), String> {
+    match outcome.observed.stalls_open.first() {
+        Some(circuit) => Err(format!(
+            "circuit {circuit:?} stalled at the silent relay and was never closed"
+        )),
+        None => Ok(()),
+    }
+}
+
+fn rotation_planned(outcome: &Outcome) -> bool {
+    let observed = &outcome.observed;
+    outcome.plan.rotate_guards && !observed.refresh_dir_relays.is_empty()
+}
+
+fn check_rotation(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if !rotation_planned(outcome) {
+        return Ok(());
+    }
+    if let Some(relay) = observed
+        .refresh_creates
+        .iter()
+        .find(|relay| observed.refresh_dropped.contains(relay))
+    {
+        return Err(format!(
+            "the client built a circuit through guard {relay} after the consensus dropped it"
+        ));
+    }
+    let stored = outcome.plan.fault != Fault::FullDisk;
+    if stored && observed.dropped_unlisted != observed.refresh_dropped.len() {
+        return Err(format!(
+            "the client stored {} of {} dropped guards as unlisted",
+            observed.dropped_unlisted,
+            observed.refresh_dropped.len()
+        ));
+    }
+    Ok(())
+}
+
+fn rotation_exercised(outcome: &Outcome) -> bool {
+    let observed = &outcome.observed;
+    !rotation_planned(outcome) || !observed.refresh_dropped.is_empty()
 }
 
 pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
@@ -307,12 +353,17 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_warm(outcome))
     .and_then(|()| check_refresh(outcome))
     .and_then(|()| check_guards(outcome))
+    .and_then(|()| check_rotation(outcome))
+    .and_then(|()| check_stalls(outcome))
     .and_then(|()| check_onion(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {
             Verdict::Inconclusive(format!("{:?} never came into play", outcome.plan.fault))
         }
+        Ok(()) if !rotation_exercised(outcome) => Verdict::Inconclusive(String::from(
+            "the client used no guard before the rotated consensus",
+        )),
         Ok(()) => Verdict::Pass(outcome.digest),
     }
 }

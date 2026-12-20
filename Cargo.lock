@@ -712,52 +712,58 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
- "alloy-json-rpc",
- "alloy-rpc-client",
- "alloy-transport",
  "anon-rpc-catalog",
  "arti-client",
- "bytes",
- "dirs 7.0.0",
+ "channel",
  "fslock-guard",
- "futures-util",
- "http",
- "http-body",
+ "futures-core",
+ "futures-io",
  "http-body-util",
+ "http-url",
+ "http1",
  "hyper",
  "hyper-util",
+ "platform-dirs",
+ "poll-loop",
  "rcgen",
  "rustls",
  "serde_json",
  "sha3 0.12.0",
  "tempfile",
+ "tls-stream",
  "tokio",
  "tokio-rustls",
- "tokio-util",
  "tor-rtcompat",
  "tower-service",
- "tracing",
- "tracing-subscriber",
- "url",
- "webpki-roots",
+]
+
+[[package]]
+name = "anon-rpc-alloy"
+version = "0.4.0-beta.4"
+dependencies = [
+ "alloy-json-rpc",
+ "alloy-rpc-client",
+ "alloy-transport",
+ "anon-rpc",
+ "serde_json",
+ "tokio",
+ "tower-service",
 ]
 
 [[package]]
 name = "anon-rpc-bench"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
- "http",
- "http-body-util",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
 name = "anon-rpc-c-abi"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -765,8 +771,6 @@ dependencies = [
  "bytes",
  "core-foundation-sys",
  "futures-util",
- "http",
- "http-body-util",
  "liblzma",
  "object 0.41.0",
  "serde_json",
@@ -777,18 +781,16 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-catalog"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 
 [[package]]
 name = "anon-rpc-node"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
  "bytes",
  "futures-util",
- "http",
- "http-body-util",
  "napi",
  "napi-build",
  "napi-derive",
@@ -799,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-specifier"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "alloy",
  "anon-rpc",
@@ -821,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "ct-base64",
  "ct-choice",
@@ -843,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-native"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "anon-rpc-tor-sim",
@@ -858,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-native-compare"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor-native",
  "arti-client",
@@ -873,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-sim"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "ct-base64",
@@ -883,11 +885,14 @@ dependencies = [
  "provisional-aes-gcm",
  "provisional-ed25519",
  "provisional-x25519",
+ "rand_core 0.10.1",
  "rsa",
  "safelog",
  "sha1-digest",
  "sha2-hmac",
  "tokio",
+ "tor-bytes",
+ "tor-cell",
  "tor-checkable",
  "tor-circmgr",
  "tor-error",
@@ -900,11 +905,12 @@ dependencies = [
  "tor-protover",
  "tor-rtcompat",
  "tor-rtmock",
+ "zstd-decoder",
 ]
 
 [[package]]
 name = "anon-rpc-tor-wasm"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "http1",
@@ -917,16 +923,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-tower"
+version = "0.4.0-beta.4"
+dependencies = [
+ "anon-rpc",
+ "bytes",
+ "futures-core",
+ "http",
+ "http-body",
+ "http-body-util",
+ "tokio",
+ "tower-service",
+]
+
+[[package]]
 name = "anon-rpc-wire"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
  "base64 0.23.1",
  "bytes",
  "futures-util",
- "http",
- "http-body-util",
  "serde",
  "serde_json",
  "tokio",
@@ -4281,15 +4299,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nu-ansi-term"
-version = "0.50.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5984,15 +5993,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sharded-slab"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
-dependencies = [
- "lazy_static",
-]
-
-[[package]]
 name = "shellexpand"
 version = "3.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6405,15 +6405,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "thread_local"
-version = "1.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
-dependencies = [
- "cfg-if",
 ]
 
 [[package]]
@@ -7827,32 +7818,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
- "valuable",
-]
-
-[[package]]
-name = "tracing-log"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
-dependencies = [
- "log",
- "once_cell",
- "tracing-core",
-]
-
-[[package]]
-name = "tracing-subscriber"
-version = "0.3.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
-dependencies = [
- "nu-ansi-term",
- "sharded-slab",
- "smallvec",
- "thread_local",
- "tracing-core",
- "tracing-log",
 ]
 
 [[package]]
@@ -8521,7 +8486,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",

@@ -52,26 +52,124 @@ impl Flag {
     }
 }
 
+kernel_queue! {
+mod queue {
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+
+    pub(crate) struct Sequence(AtomicUsize);
+
+    impl Sequence {
+        pub(crate) fn new() -> Self {
+            Self(AtomicUsize::new(0))
+        }
+
+        pub(crate) fn next(&self, skip: usize) -> usize {
+            let taken = self.0.fetch_add(1, Ordering::Relaxed);
+            if taken == skip {
+                return self.0.fetch_add(1, Ordering::Relaxed);
+            }
+            taken
+        }
+    }
+
+    pub(crate) struct Edges([AtomicU32; 2], AtomicBool);
+
+    impl Edges {
+        pub(crate) fn new() -> Self {
+            Self([AtomicU32::new(0), AtomicU32::new(0)], AtomicBool::new(false))
+        }
+
+        fn get(&self, write: bool) -> &AtomicU32 {
+            let [read_edges, write_edges] = &self.0;
+            if write { write_edges } else { read_edges }
+        }
+
+        pub(crate) fn end(&self) {
+            self.1.store(true, Ordering::Release);
+        }
+
+        pub(crate) fn ended(&self) -> bool {
+            self.1.load(Ordering::Acquire)
+        }
+
+        pub(crate) fn seen(&self, write: bool) -> u32 {
+            self.get(write).load(Ordering::Acquire)
+        }
+
+        pub(crate) fn bump(&self, write: bool) {
+            self.get(write).fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+    pub(crate) use queue::{Edges, Sequence};
+}
+
+pub(crate) struct Pending(AtomicU32);
+
+impl Pending {
+    pub(crate) const SPAWNS: u32 = 1;
+    pub(crate) const TIMERS: u32 = 1 << 1;
+    pub(crate) const MAILBOX: u32 = 1 << 2;
+
+    pub(crate) fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    pub(crate) fn mark(&self, bits: u32) {
+        self.0.fetch_or(bits, Ordering::SeqCst);
+    }
+
+    pub(crate) fn take(&self) -> u32 {
+        if self.0.load(Ordering::SeqCst) == 0 {
+            return 0;
+        }
+        self.0.swap(0, Ordering::SeqCst)
+    }
+}
+
 const READY_WORDS: usize = TASKS_MAX.div_ceil(u64::BITS) as usize;
 
-pub(crate) struct ReadySet([AtomicU64; READY_WORDS]);
+const _: () = assert!(READY_WORDS <= u64::BITS as usize);
+
+pub(crate) struct ReadySet {
+    summary: AtomicU64,
+    words: [AtomicU64; READY_WORDS],
+}
 
 impl ReadySet {
     pub(crate) fn new() -> Self {
-        Self(core::array::from_fn(|_| AtomicU64::new(0)))
+        Self {
+            summary: AtomicU64::new(0),
+            words: core::array::from_fn(|_| AtomicU64::new(0)),
+        }
     }
 
     pub(crate) fn mark(&self, slot: u32) -> bool {
         let bit = 1_u64 << (slot % u64::BITS);
-        let word = usize::try_from(slot / u64::BITS).unwrap_or(usize::MAX);
-        let Some(word) = self.0.get(word) else {
+        let index = slot / u64::BITS;
+        let Some(word) = self.words.get(usize::try_from(index).unwrap_or(usize::MAX)) else {
             return false;
         };
-        word.fetch_or(bit, Ordering::SeqCst) & bit == 0
+        if word.fetch_or(bit, Ordering::SeqCst) & bit != 0 {
+            return false;
+        }
+        self.summary.fetch_or(1_u64 << index, Ordering::SeqCst);
+        true
     }
 
     pub(crate) fn drain_into(&self, slots: &mut VecDeque<u32>) {
-        for (index, word) in (0_u32..).zip(&self.0) {
+        if self.summary.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        let mut words = self.summary.swap(0, Ordering::SeqCst);
+        // Bound: one pass per set bit of the summary, at most READY_WORDS.
+        while words != 0 {
+            let index = words.trailing_zeros();
+            words &= words - 1;
+            let Some(word) = self.words.get(usize::try_from(index).unwrap_or(usize::MAX)) else {
+                continue;
+            };
             let mut bits = word.swap(0, Ordering::SeqCst);
             // Bound: one pass per set bit, at most 64 a word.
             while bits != 0 {

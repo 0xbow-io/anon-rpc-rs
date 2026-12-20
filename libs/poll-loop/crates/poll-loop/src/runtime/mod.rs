@@ -1,27 +1,32 @@
 mod executor;
 mod helpers;
+kernel_queue! {
+    #[path = "queue.rs"]
+    mod readiness;
+}
+no_kernel_queue! {
+    #[path = "scan.rs"]
+    mod readiness;
+}
 mod reactor;
 mod shared;
 mod sleep;
 mod storage;
 mod stream;
 mod timers;
-mod wake;
 
 use std::fmt;
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Sender, channel};
 use std::task::Waker;
 
 use crate::bounds::{SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
-use crate::sys;
 use reactor::Reactor;
-use shared::{Clock, Counters, Flag, Locked, Permit};
+use readiness::{Mailbox, Socket, WakeSignal, Watch};
+use shared::{Clock, Counters, Flag, Locked, Pending, Permit};
 use timers::{TimerKey, Timers};
-use wake::{WakePair, WakeSignal};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeConfig {
@@ -34,16 +39,19 @@ pub struct Runtime(Arc<Handle>);
 
 pub(crate) struct Handle {
     shared: Arc<Shared>,
-    mailbox: Sender<Arc<Socket>>,
+    mailbox: Mailbox,
 }
 
 pub(crate) struct Shared {
     closed: Flag,
+    released: Flag,
+    pending: Pending,
     counters: Arc<Counters>,
     timers: Timers,
     clock: Clock,
     signal: Arc<WakeSignal>,
     spawns: Locked<Spawns>,
+    helper_waiters: Locked<Vec<Waker>>,
     storage_dir: Option<PathBuf>,
     name: String,
 }
@@ -59,27 +67,30 @@ pub(crate) struct Spawns {
     sealed: bool,
 }
 
-pub(crate) struct Socket {
-    stream: TcpStream,
-    raw: sys::Raw,
-    watch: Locked<Watch>,
+#[derive(Clone, Copy)]
+pub(crate) enum Direction {
+    Read,
+    Write,
 }
 
-#[derive(Default)]
-pub(crate) struct Watch {
-    read: Option<Waker>,
-    write: Option<Waker>,
-    queued: bool,
+impl Shared {
+    fn queued(&self, bits: u32) {
+        self.pending.mark(bits);
+        self.signal.signal();
+    }
 }
 
-impl Handle {
-    fn watch(&self, socket: Arc<Socket>) -> Result<(), NetError> {
-        self.mailbox.send(socket).map_err(|_| NetError::Shutdown)?;
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.shared.released.set();
         self.shared.signal.signal();
-        if self.shared.closed.is_set() {
-            return Err(NetError::Shutdown);
-        }
-        Ok(())
+    }
+}
+
+fn wake_socket(socket: &Socket) {
+    let wakers = socket.watch.with(Watch::take_all);
+    for waker in wakers.into_iter().flatten() {
+        waker.wake();
     }
 }
 
@@ -90,19 +101,21 @@ const _: () = assert!(MAILBOX_MAX > 0 && INTERRUPTS_MAX > 0);
 
 impl Runtime {
     pub fn start(config: RuntimeConfig) -> Result<Self, NetError> {
-        let (reader, signal) = WakePair::open()?.split()?;
-        let (mailbox, commands) = channel();
+        let (waiter, signal, mailbox) = readiness::open()?;
         let shared = Arc::new(Shared {
             closed: Flag::new(false),
+            released: Flag::new(false),
+            pending: Pending::new(),
             counters: Arc::new(Counters::new()),
             timers: Timers::new(),
             clock: Clock::start(),
             signal: Arc::new(signal),
             spawns: Locked::new(Spawns::default()),
+            helper_waiters: Locked::new(Vec::new()),
             storage_dir: config.storage_dir,
             name: config.name,
         });
-        let reactor = Reactor::new(Arc::clone(&shared), reader, commands);
+        let reactor = Reactor::new(Arc::clone(&shared), waiter);
         shared::start_thread(shared.name.clone(), move || reactor.run())?;
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
@@ -162,11 +175,16 @@ impl Net for Runtime {
         if refused.is_some() {
             return Err(NetError::Shutdown);
         }
-        shared.signal.signal();
+        shared.queued(Pending::SPAWNS);
         Ok(())
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {
+        if let Ok(literal) = host.parse::<IpAddr>() {
+            return Box::pin(core::future::ready(Ok(vec![SocketAddr::new(
+                literal, port,
+            )])));
+        }
         let host = host.to_owned();
         let handle = Arc::clone(&self.0);
         Box::pin(async move {

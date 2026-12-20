@@ -725,35 +725,35 @@ def kernel.mask_bytes
   kernel.mask_bytes_loop out keep 0#usize
 
 /-- [ct_hex::{ct_hex::Alphabet}::upper_mask]:
-    Source: 'src/lib.rs', lines 41:4-46:5 -/
+    Source: 'src/lib.rs', lines 43:4-48:5 -/
 def Alphabet.upper_mask (self : Alphabet) : Result Std.U16 := do
   match self with
   | Alphabet.Either => ok core.num.U16.MAX
   | Alphabet.Lower => ok 0#u16
 
 /-- [ct_hex::{ct_hex::Alphabet}::fold]:
-    Source: 'src/lib.rs', lines 49:4-54:5 -/
+    Source: 'src/lib.rs', lines 51:4-56:5 -/
 def Alphabet.fold (self : Alphabet) : Result Std.U8 := do
   match self with
   | Alphabet.Either => ok 32#u8
   | Alphabet.Lower => ok 0#u8
 
 /-- [ct_hex::{ct_hex::Alphabet}::ct_upper_mask]:
-    Source: 'src/lib.rs', lines 57:4-62:5 -/
+    Source: 'src/lib.rs', lines 59:4-64:5 -/
 def Alphabet.ct_upper_mask (self : Alphabet) : Result Std.U32 := do
   match self with
   | Alphabet.Either => ok core.num.U32.MAX
   | Alphabet.Lower => ok 0#u32
 
 /-- [ct_hex::{ct_hex::Case}::is_upper]:
-    Source: 'src/lib.rs', lines 73:4-75:5 -/
+    Source: 'src/lib.rs', lines 75:4-77:5 -/
 def Case.is_upper (self : Case) : Result Bool := do
   match self with
   | Case.Lower => ok false
   | Case.Upper => ok true
 
 /-- [ct_hex::nibble_in]:
-    Source: 'src/lib.rs', lines 105:0-112:1
+    Source: 'src/lib.rs', lines 107:0-114:1
     Visibility: public -/
 def nibble_in
   (digit1 : Std.U8) (alphabet : Alphabet) : Result (Option Std.U8) := do
@@ -767,13 +767,13 @@ def nibble_in
   else ok none
 
 /-- [ct_hex::nibble]:
-    Source: 'src/lib.rs', lines 99:0-101:1
+    Source: 'src/lib.rs', lines 101:0-103:1
     Visibility: public -/
 def nibble (digit1 : Std.U8) : Result (Option Std.U8) := do
   nibble_in digit1 Alphabet.Either
 
 /-- [ct_hex::digit]:
-    Source: 'src/lib.rs', lines 116:0-118:1
+    Source: 'src/lib.rs', lines 118:0-120:1
     Visibility: public -/
 def digit (nibble1 : Std.U8) (case : Case) : Result Std.U8 := do
   let i ← lift (nibble1 &&& 15#u8)
@@ -782,7 +782,7 @@ def digit (nibble1 : Std.U8) (case : Case) : Result Std.U8 := do
   kernel.digit_of i1 b
 
 /-- [ct_hex::is_hex]:
-    Source: 'src/lib.rs', lines 122:0-124:1
+    Source: 'src/lib.rs', lines 124:0-126:1
     Visibility: public -/
 def is_hex (digits : Slice Std.U8) (alphabet : Alphabet) : Result Bool := do
   let i ← Alphabet.fold alphabet
@@ -790,7 +790,7 @@ def is_hex (digits : Slice Std.U8) (alphabet : Alphabet) : Result Bool := do
   ok (i1 = 0#u8)
 
 /-- [ct_hex::first_invalid]:
-    Source: 'src/lib.rs', lines 255:0-262:1 -/
+    Source: 'src/lib.rs', lines 257:0-264:1 -/
 def first_invalid
   (digits : Slice Std.U8) (alphabet : Alphabet) : Result Error := do
   let i ← Alphabet.upper_mask alphabet
@@ -800,7 +800,7 @@ def first_invalid
   ok (Error.InvalidDigit index)
 
 /-- [ct_hex::check_pairs]:
-    Source: 'src/lib.rs', lines 236:0-244:1 -/
+    Source: 'src/lib.rs', lines 238:0-246:1 -/
 def check_pairs
   (digits : Std.Usize) (bytes : Std.Usize) :
   Result (core.result.Result Unit Error)
@@ -815,7 +815,7 @@ def check_pairs
     else ok (core.result.Result.Ok ())
 
 /-- [ct_hex::decode_to_slice]:
-    Source: 'src/lib.rs', lines 127:0-134:1
+    Source: 'src/lib.rs', lines 129:0-136:1
     Visibility: public -/
 def decode_to_slice
   (digits : Slice Std.U8) (out : Slice Std.U8) (alphabet : Alphabet) :
@@ -842,7 +842,7 @@ def decode_to_slice
     ok (r1, out)
 
 /-- [ct_hex::decode_padded_to_slice]:
-    Source: 'src/lib.rs', lines 141:0-163:1
+    Source: 'src/lib.rs', lines 143:0-165:1
     Visibility: public -/
 def decode_padded_to_slice
   (digits : Slice Std.U8) (out : Slice Std.U8) (alphabet : Alphabet) :
@@ -884,7 +884,7 @@ def decode_padded_to_slice
       ok (core.result.Result.Err e, out2)
 
 /-- [ct_hex::decode_array]:
-    Source: 'src/lib.rs', lines 166:0-170:1
+    Source: 'src/lib.rs', lines 168:0-172:1
     Visibility: public -/
 def decode_array
   (N : Std.Usize) (digits : Slice Std.U8) (alphabet : Alphabet) :
@@ -903,7 +903,7 @@ def decode_array
       (Array Std.U8 N) (core.convert.FromSame Error) residual
 
 /-- [ct_hex::decode]:
-    Source: 'src/lib.rs', lines 174:0-181:1
+    Source: 'src/lib.rs', lines 176:0-183:1
     Visibility: public -/
 def decode
   (digits : Slice Std.U8) (alphabet : Alphabet) :
@@ -929,12 +929,12 @@ def decode
         (alloc.vec.Vec Std.U8) (core.convert.FromSame Error) residual
 
 /-- [ct_hex::digits_text]:
-    Source: 'src/lib.rs', lines 265:0-276:1 -/
+    Source: 'src/lib.rs', lines 267:0-278:1 -/
 def digits_text (out : Slice Std.U8) : Result Str := do
   core.str.converts.from_utf8_unchecked out
 
 /-- [ct_hex::check_digits]:
-    Source: 'src/lib.rs', lines 247:0-252:1 -/
+    Source: 'src/lib.rs', lines 249:0-254:1 -/
 def check_digits
   (bytes : Std.Usize) (digits : Std.Usize) :
   Result (core.result.Result Unit Error)
@@ -949,7 +949,7 @@ def check_digits
     else ok (core.result.Result.Ok ())
 
 /-- [ct_hex::encode_to_str]:
-    Source: 'src/lib.rs', lines 184:0-192:1
+    Source: 'src/lib.rs', lines 186:0-194:1
     Visibility: public -/
 def encode_to_str
   (bytes : Slice Std.U8) (out : Slice Std.U8) (case : Case) :
@@ -972,7 +972,7 @@ def encode_to_str
     ok (r1, out)
 
 /-- [ct_hex::encode]:
-    Source: 'src/lib.rs', lines 197:0-203:1
+    Source: 'src/lib.rs', lines 199:0-205:1
     Visibility: public -/
 def encode (bytes : Slice Std.U8) (case : Case) : Result String := do
   let i := Slice.len bytes
@@ -989,7 +989,7 @@ def encode (bytes : Slice Std.U8) (case : Case) : Result String := do
     alloc.string.String.Insts.CoreDefaultDefault text
 
 /-- [ct_hex::ct_decode_to_slice]:
-    Source: 'src/lib.rs', lines 206:0-216:1
+    Source: 'src/lib.rs', lines 208:0-218:1
     Visibility: public -/
 def ct_decode_to_slice
   (digits : Slice Std.U8) (out : Slice Std.U8) (alphabet : Alphabet) :
@@ -1016,7 +1016,7 @@ def ct_decode_to_slice
     ok (r1, out)
 
 /-- [ct_hex::ct_encode_to_slice]:
-    Source: 'src/lib.rs', lines 219:0-223:1
+    Source: 'src/lib.rs', lines 221:0-225:1
     Visibility: public -/
 def ct_encode_to_slice
   (bytes : Slice Std.U8) (out : Slice Std.U8) (case : Case) :
@@ -1038,7 +1038,7 @@ def ct_encode_to_slice
     ok (r1, out)
 
 /-- [ct_hex::ct_encode_to_str]:
-    Source: 'src/lib.rs', lines 226:0-233:1
+    Source: 'src/lib.rs', lines 228:0-235:1
     Visibility: public -/
 def ct_encode_to_str
   (bytes : Slice Std.U8) (out : Slice Std.U8) (case : Case) :

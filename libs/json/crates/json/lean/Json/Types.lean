@@ -269,7 +269,7 @@ inductive read.KeyIs where
 def read.Parser.text_plain_unsigned.closure := Unit
 
 /-- [json::de::Expecting]
-    Source: 'libs/json/crates/json/src/de.rs', lines 2050:0-2053:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2081:0-2084:1 -/
 @[discriminant isize]
 inductive de.Expecting where
 | Named : Str → Str → de.Expecting

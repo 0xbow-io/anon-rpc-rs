@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use poll_loop::{ByteStream, Net, NetError};
 
-use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, REQUESTS_MAX};
+use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
 use crate::name::Name;
@@ -32,6 +32,11 @@ enum Reading {
     Ended,
 }
 
+struct Returned {
+    buffer: Vec<u8>,
+    count: usize,
+}
+
 pub struct TlsStream<S> {
     driver: Option<Driver>,
     requests: SyncSender<Request>,
@@ -41,10 +46,13 @@ pub struct TlsStream<S> {
     life: Life,
     reading: Reading,
     writing: bool,
-    received: Option<Box<[u8]>>,
+    received: Option<Vec<u8>>,
     received_at: usize,
     received_end: usize,
+    lent: bool,
+    returned: Option<Returned>,
     spare_write: Option<Vec<u8>>,
+    read_bytes: usize,
     handshake_ms: u64,
     stream: PhantomData<fn() -> S>,
 }
@@ -76,7 +84,10 @@ pub async fn connect<S: ByteStream>(
         received: None,
         received_at: 0,
         received_end: 0,
+        lent: false,
+        returned: None,
         spare_write: None,
+        read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
         stream: PhantomData,
     };
@@ -131,12 +142,13 @@ impl<S> TlsStream<S> {
                 self.life = Life::Open;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
-            Answer::ReadEnd => {
+            Answer::ReadEnd(buffer) => {
                 assert!(
                     self.reading == Reading::Waiting,
                     "an end answers a read request"
                 );
                 self.reading = Reading::Ended;
+                self.keep(buffer, 0);
             }
             Answer::Wrote(data) => {
                 assert!(self.writing, "a write's answer follows its request");
@@ -152,13 +164,14 @@ impl<S> TlsStream<S> {
             }
             Answer::Failed(error) => {
                 self.reading = Reading::Idle;
+                self.lent = false;
                 self.writing = false;
                 self.life = Life::Failed(error);
             }
         }
     }
 
-    fn take_read(&mut self, buffer: Box<[u8]>, count: usize) {
+    fn take_read(&mut self, buffer: Vec<u8>, count: usize) {
         assert!(
             self.reading == Reading::Waiting,
             "a read answers a read request"
@@ -168,11 +181,32 @@ impl<S> TlsStream<S> {
             "a read fills part of its buffer"
         );
         self.reading = Reading::Idle;
+        if !self.lent && count == buffer.len() {
+            self.read_bytes = PLAINTEXT_CHUNK_BYTES;
+        }
+        let mut count = count;
+        if sim_canary!(self.config, "read-drops-a-byte") && count > 1 {
+            count -= 1;
+        }
+        self.keep(buffer, count);
+    }
+
+    fn keep(&mut self, buffer: Vec<u8>, count: usize) {
+        if std::mem::take(&mut self.lent) {
+            assert!(self.returned.is_none(), "one lent buffer is out at a time");
+            self.returned = Some(Returned { buffer, count });
+            return;
+        }
         self.received = Some(buffer);
         self.received_at = 0;
         self.received_end = count;
-        if sim_canary!(self.config, "read-drops-a-byte") && count > 1 {
-            self.received_end = count - 1;
+    }
+
+    fn reclaim(&mut self) {
+        if let Some(Returned { buffer, count }) = self.returned.take() {
+            self.received = Some(buffer);
+            self.received_at = 0;
+            self.received_end = count;
         }
     }
 
@@ -200,13 +234,79 @@ impl<S> TlsStream<S> {
         if self.reading != Reading::Idle || !matches!(self.life, Life::Open | Life::Closing) {
             return;
         }
-        let size = wanted.min(PLAINTEXT_CHUNK_BYTES);
+        let size = wanted.min(self.read_bytes);
         let buffer = match self.received.take() {
             Some(buffer) if buffer.len() >= size => buffer,
-            Some(_) | None => vec![0; size].into_boxed_slice(),
+            Some(_) | None => vec![0; size],
         };
         self.reading = Reading::Waiting;
         self.send(Request::Read(buffer));
+    }
+
+    fn lend(&mut self, chunk: &mut Vec<u8>) {
+        if self.reading != Reading::Idle || !matches!(self.life, Life::Open | Life::Closing) {
+            return;
+        }
+        self.reading = Reading::Waiting;
+        self.lent = true;
+        self.send(Request::Read(std::mem::take(chunk)));
+    }
+
+    fn give_back(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
+        let Returned { buffer, count } = self.returned.take()?;
+        *chunk = buffer;
+        Some(count)
+    }
+
+    pub fn poll_read_into(
+        &mut self,
+        cx: &mut Context<'_>,
+        chunk: &mut Vec<u8>,
+    ) -> Poll<Result<usize, NetError>> {
+        if let Some(count) = self.give_back(chunk) {
+            return Poll::Ready(Ok(count));
+        }
+        if let Some(count) = self.copy_or_lend(chunk) {
+            return Poll::Ready(Ok(count));
+        }
+        self.drive(cx);
+        if let Some(count) = self.give_back(chunk) {
+            return Poll::Ready(Ok(count));
+        }
+        if !self.lent {
+            if let Some(count) = self.copy_or_lend(chunk) {
+                return Poll::Ready(Ok(count));
+            }
+            if self.lent {
+                self.drive(cx);
+            }
+            if let Some(count) = self.give_back(chunk) {
+                return Poll::Ready(Ok(count));
+            }
+        }
+        self.end_of_read()
+    }
+
+    fn copy_or_lend(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
+        if self.lent || matches!(self.life, Life::Failed(_)) {
+            return None;
+        }
+        assert!(!chunk.is_empty(), "a read has room");
+        if let Some(count) = self.take_received(chunk) {
+            return Some(count);
+        }
+        self.lend(chunk);
+        None
+    }
+
+    fn end_of_read(&self) -> Poll<Result<usize, NetError>> {
+        if let Some(error) = self.failure() {
+            return Poll::Ready(Err(error));
+        }
+        if self.reading == Reading::Ended || matches!(self.life, Life::Closed) {
+            return Poll::Ready(Ok(0));
+        }
+        Poll::Pending
     }
 
     fn failure(&self) -> Option<NetError> {
@@ -222,21 +322,17 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
         }
+        self.reclaim();
         if let Some(count) = self.take_received(buf) {
             return Poll::Ready(Ok(count));
         }
         self.request_read(buf.len());
         self.drive(cx);
+        self.reclaim();
         if let Some(count) = self.take_received(buf) {
             return Poll::Ready(Ok(count));
         }
-        if let Some(error) = self.failure() {
-            return Poll::Ready(Err(error));
-        }
-        if self.reading == Reading::Ended || matches!(self.life, Life::Closed) {
-            return Poll::Ready(Ok(0));
-        }
-        Poll::Pending
+        self.end_of_read()
     }
 
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {

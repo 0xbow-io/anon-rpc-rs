@@ -1,14 +1,10 @@
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicU64, Ordering},
-};
+use std::{future::Future, pin::Pin};
 
-use futures_util::future::BoxFuture;
-use http::{Request, header::CONTENT_TYPE};
-use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 
-use crate::{AnonRpcWorker, Body, Error, ErrorCode};
+use crate::{AnonRpcWorker, Body, Error, ErrorCode, Request};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Address([u8; 20]);
@@ -60,16 +56,14 @@ pub trait RpcProvider: Send + Sync {
 
 pub struct HttpRpcProvider {
     url: String,
-    next_id: AtomicU64,
-    network: OnceLock<AnonRpcWorker>,
+    network: AnonRpcWorker,
 }
 
 impl HttpRpcProvider {
     pub fn new(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
-            next_id: AtomicU64::new(1),
-            network: OnceLock::new(),
+            network: AnonRpcWorker::plain(true),
         }
     }
 }
@@ -89,21 +83,20 @@ impl RpcProvider for HttpRpcProvider {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, Error>> {
         Box::pin(async move {
-            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            let id = 1;
             let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-            let request = Request::post(&self.url)
-                .header(CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .map_err(|_| Error::provider("invalid RPC provider URL"))?;
-            let network = self.network.get_or_init(|| AnonRpcWorker::plain(true));
-            let response = network.fetch(request).await?;
+            let request = Request::post(self.url.as_str())
+                .header("content-type", "application/json")
+                .map_err(|_| Error::provider("invalid RPC provider URL"))?
+                .with_body(Body::from(body.to_string()));
+            let response = self.network.fetch(request).await?;
             let status = response.status();
-            if !status.is_success() {
+            if !(200..300).contains(&status) {
                 return Err(Error::provider(format!(
                     "RPC provider answered HTTP {status}"
                 )));
             }
-            let bytes = response.into_body().collect().await?.to_bytes();
+            let bytes = response.into_body().bytes().await?;
             let mut reply: Value = serde_json::from_slice(&bytes)
                 .map_err(|_| Error::provider("RPC provider answered with invalid JSON"))?;
             if let Some(error) = reply.get("error") {

@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use anon_rpc::{Body, Error, TorConfig};
+use anon_rpc::{Body, Error, Request, TorConfig};
 use anon_rpc_wire::{
     BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
     PoolInit, ProviderRequest, ProviderResponse, ReplacingInit, RequestHead, ResponseHead, RpcCall,
     SpecifierInit, TorInit, WorkerSettings, parse,
 };
-use http::Request;
 use serde_json::Value;
 
 use crate::{
@@ -46,11 +45,11 @@ pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, Ab
     Ok(parse::<ProviderResponse>(bytes, "provider response")?.into_result())
 }
 
-pub(crate) fn request(head: &[u8], body: Body) -> Result<Request<Body>, AbiError> {
+pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
     Ok(parse::<RequestHead>(head, "request head")?.request(body)?)
 }
 
-pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request<Body>, AbiError> {
+pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request, AbiError> {
     Ok(parse::<BufferedRequest>(bytes, "buffered request")?.request()?)
 }
 

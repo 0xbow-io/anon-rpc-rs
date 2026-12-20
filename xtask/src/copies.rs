@@ -84,7 +84,7 @@ const MODELED_KEYS: &[(&str, &str, &str)] = &[
         "]);",
     ),
     (
-        "crates/anon-rpc/src/fetch.rs",
+        "crates/anon-rpc/src/message.rs",
         "const MODELED_INIT_KEYS: &[&str] = &[",
         "];",
     ),

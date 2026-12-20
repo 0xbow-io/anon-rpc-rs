@@ -13,7 +13,9 @@ use std::thread::{self, JoinHandle};
 
 use poll_loop::{ByteStream, Net, NetError, Runtime, RuntimeConfig};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
-use support::{Chain, block_on, chain, exchange, pattern, read_to_end, server_config};
+use support::{
+    Chain, block_on, chain, exchange, exchange_for, pattern, read_to_end, server_config,
+};
 use tls_client::AlertDescription;
 use tls_stream::{HANDSHAKE_BYTES_MAX, TlsConfig, TlsError, TlsStream, connect};
 
@@ -137,6 +139,65 @@ fn tls13_echoes_with_alpn_and_close_notify() {
     );
     assert_eq!(report.received.len(), 100_000);
     assert!(report.close_notify, "the server saw close_notify");
+    runtime.shutdown();
+}
+
+#[test]
+fn lent_reads_carry_a_large_transfer_with_generic_reads_between() {
+    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let (address, server) = serve(
+        server_config(&chain, &[&rustls::version::TLS13]),
+        echo_until_close,
+    );
+    let (runtime, net) = runtime();
+    let config = trusting(&chain);
+    let sent = pattern(LARGE_BYTES, 5);
+    let echoed = block_on(async {
+        let mut tls = open(&net, &config, address, HOST)
+            .await
+            .expect("a handshake");
+        let mut written = 0;
+        let mut echoed = Vec::new();
+        let mut turn = 0_u32;
+        while echoed.len() < sent.len() {
+            if written == echoed.len() {
+                let end = (written + 100_000).min(sent.len());
+                written += poll_fn(|cx| tls.poll_write(cx, &sent[written..end]))
+                    .await
+                    .expect("a write");
+            }
+            let room = (written - echoed.len()).min(70_000);
+            if turn % 3 == 2 {
+                let mut buffer = vec![0_u8; room.min(1000)];
+                let count = poll_fn(|cx| tls.poll_read(cx, &mut buffer))
+                    .await
+                    .expect("a read");
+                echoed.extend_from_slice(&buffer[..count]);
+            } else {
+                let mut chunk = vec![0_u8; room];
+                let count = poll_fn(|cx| tls.poll_read_into(cx, &mut chunk))
+                    .await
+                    .expect("a lent read");
+                assert!(
+                    count > 0 && count <= room,
+                    "a lent read fills part of its room"
+                );
+                assert_eq!(chunk.len(), room, "the chunk comes back whole");
+                echoed.extend_from_slice(&chunk[..count]);
+            }
+            turn += 1;
+        }
+        poll_fn(|cx| tls.poll_close(cx))
+            .await
+            .expect("close_notify");
+        let mut chunk = vec![0_u8; 64];
+        let end = poll_fn(|cx| tls.poll_read_into(cx, &mut chunk)).await;
+        assert_eq!(end, Ok(0), "a lent read after the close reads the end");
+        assert_eq!(chunk.len(), 64, "the end hands the chunk back");
+        echoed
+    });
+    assert!(echoed == sent, "every byte comes back in order");
+    assert!(server.join().expect("the server").close_notify);
     runtime.shutdown();
 }
 
@@ -273,18 +334,66 @@ fn an_untrusted_root_is_a_certificate_failure() {
 }
 
 #[test]
-fn a_tls12_only_server_is_refused_for_now() {
+fn a_tls12_only_server_echoes() {
     let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
-    let error = refused(
+    let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS12]),
-        &trusting(&chain),
-        HOST,
+        echo_until_close,
     );
-    assert!(error.is_protocol_violation(), "{error:?}");
-    assert_eq!(
-        error,
-        TlsError::Protocol(tls_client::Error::Peer(AlertDescription::ProtocolVersion))
-    );
+    let (runtime, net) = runtime();
+    let config = trusting(&chain);
+    let echoed = block_on(async {
+        let mut tls = open(&net, &config, address, HOST)
+            .await
+            .expect("a handshake");
+        let sent = pattern(100_000, 3);
+        let echoed = exchange(&mut tls, &sent).await.expect("the echo");
+        poll_fn(|cx| tls.poll_close(cx))
+            .await
+            .expect("close_notify");
+        echoed == sent
+    });
+    let report = server.join().expect("the server");
+    assert!(echoed, "the echo matches");
+    assert_eq!(report.version, Some(rustls::ProtocolVersion::TLSv1_2));
+    assert_eq!(report.received.len(), 100_000);
+    assert!(report.close_notify, "the server saw close_notify");
+    runtime.shutdown();
+}
+
+#[test]
+fn a_tls12_server_on_p256_alone_echoes() {
+    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let mut provider = rustls::crypto::ring::default_provider();
+    provider
+        .kx_groups
+        .retain(|group| group.name() == rustls::NamedGroup::secp256r1);
+    let config = ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS12])
+        .expect("TLS 1.2")
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![rustls::pki_types::CertificateDer::from(chain.leaf.clone())],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(chain.key.clone().into()),
+        )
+        .expect("a certificate");
+    let (address, server) = serve(Arc::new(config), echo_until_close);
+    let (runtime, net) = runtime();
+    let trust = trusting(&chain);
+    let echoed = block_on(async {
+        let mut tls = open(&net, &trust, address, HOST)
+            .await
+            .expect("a handshake");
+        let echoed = exchange(&mut tls, b"p256").await.expect("the echo");
+        poll_fn(|cx| tls.poll_close(cx))
+            .await
+            .expect("close_notify");
+        echoed == b"p256"
+    });
+    let report = server.join().expect("the server");
+    assert!(echoed, "the echo matches");
+    assert_eq!(report.group, Some(rustls::NamedGroup::secp256r1));
+    runtime.shutdown();
 }
 
 #[test]
@@ -367,7 +476,13 @@ fn a_handshake_past_its_byte_bound_is_refused() {
             written += flood.len();
         }
     });
-    assert_eq!(error, TlsError::HandshakeBytes);
+    assert!(
+        matches!(
+            error,
+            TlsError::HandshakeBytes | TlsError::Protocol(tls_client::Error::Bound(..))
+        ),
+        "{error:?}"
+    );
     assert!(error.is_protocol_violation());
 }
 
@@ -397,4 +512,35 @@ fn a_bad_server_name_is_refused_before_any_byte() {
     drop(listener);
     assert_eq!(error, Some(TlsError::ServerName));
     runtime.shutdown();
+}
+
+#[test]
+#[ignore = "reaches TLS 1.2-only hosts on the live internet"]
+fn reaches_a_live_tls12_only_host() {
+    let hosts = include_str!("../../../../tls/fuzz/probe12-hosts.txt");
+    let (runtime, net) = runtime();
+    let config = TlsConfig::mozilla().expect("the Mozilla roots");
+    let reached: Vec<&str> = hosts
+        .lines()
+        .filter(|host| !host.is_empty())
+        .filter(|host| {
+            block_on(async {
+                let addresses = net.resolve(host, 443).await.ok()?;
+                let address = *addresses.first()?;
+                let mut tls = open(&net, &config, address, host).await.ok()?;
+                let request =
+                    format!("HEAD / HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n\r\n");
+                let head = exchange_for(&mut tls, request.as_bytes(), 5).await.ok()?;
+                (head == b"HTTP/").then_some(())
+            })
+            .is_some()
+        })
+        .collect();
+    runtime.shutdown();
+    eprintln!(
+        "reached {} of {} hosts: {reached:?}",
+        reached.len(),
+        hosts.lines().count()
+    );
+    assert!(!reached.is_empty(), "no TLS 1.2-only host answered");
 }

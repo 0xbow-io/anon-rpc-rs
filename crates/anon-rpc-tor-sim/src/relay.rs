@@ -54,6 +54,20 @@ pub enum Event {
     OnionBegin {
         relay: usize,
     },
+    Create {
+        relay: usize,
+    },
+    Stalled {
+        circuit: (usize, u32),
+    },
+    Destroyed {
+        circuit: (usize, u32),
+    },
+    OnionCell {
+        relay: usize,
+        command: u8,
+        data: Vec<u8>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -214,6 +228,9 @@ impl Network {
             Command::Destroy => {
                 if let Some(hop) = link.circuits.remove(&raw.circ_id) {
                     self.drop_chain(hop);
+                    self.events.push(Event::Destroyed {
+                        circuit: (link.relay, raw.circ_id),
+                    });
                 }
             }
             _ => {}
@@ -309,6 +326,7 @@ impl Network {
         };
         let hop = self.push_hop(link.relay, &created, None, raw.circ_id);
         link.circuits.insert(raw.circ_id, hop);
+        self.events.push(Event::Create { relay: link.relay });
         if htype.is_none() {
             cell::encode_fixed(
                 raw.circ_id,
@@ -437,8 +455,14 @@ impl Network {
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }
-            Some(RelayCommand::EstablishRendezvous) => self.establish_rendezvous(link, at, &data),
-            Some(RelayCommand::Introduce1) => self.introduce(link, at, &data),
+            Some(RelayCommand::EstablishRendezvous) => {
+                self.log_onion(at, command, &data);
+                self.establish_rendezvous(link, at, &data);
+            }
+            Some(RelayCommand::Introduce1) => {
+                self.log_onion(at, command, &data);
+                self.introduce(link, at, &data);
+            }
             _ => {}
         }
     }
@@ -460,6 +484,11 @@ impl Network {
         let len = usize::from(u16::from_be_bytes([data[pos + 2], data[pos + 3]]));
         let onionskin = data[pos + 4..pos + 4 + len].to_vec();
         if target.is_some_and(|relay| self.relays[relay].behavior == Behavior::Silent) {
+            let first = self.first_hop(at);
+            let circ_id = self.hop(first).circ_id;
+            self.events.push(Event::Stalled {
+                circuit: (link.relay, circ_id),
+            });
             return;
         }
         let created =
@@ -587,6 +616,11 @@ impl Network {
             .nth(1)
             .expect("a request line names a path")
             .to_owned();
+        assert!(
+            !path.starts_with(anon_rpc_tor::onion::desc::FETCH_PATH_PREFIX)
+                || accept_encoding(&request) == Some(ANONYMIZED_ENCODINGS),
+            "an onion descriptor request admits only the encodings every client has"
+        );
         let relay = self.hop(at).relay;
         self.events.push(Event::DirRequest {
             relay,
@@ -601,7 +635,8 @@ impl Network {
             self.send_back(link, at, RelayCommand::End, stream_id, &[END_REASON_MISC]);
             return;
         }
-        let response = self.dir_response(relay, &path);
+        let accepted = accept_encoding(&request).unwrap_or_default().to_owned();
+        let response = self.dir_response(relay, &path, &accepted);
         let response = if behavior == Behavior::TruncatingCache {
             response[..response.len() / 2].to_vec()
         } else {
@@ -643,7 +678,7 @@ impl Network {
         Some(body)
     }
 
-    fn dir_response(&self, relay: usize, path: &str) -> Vec<u8> {
+    fn dir_response(&self, relay: usize, path: &str, accepted: &str) -> Vec<u8> {
         let Some(body) = self.dir_body(relay, path) else {
             return b"HTTP/1.0 404 Not found\r\n\r\n".to_vec();
         };
@@ -653,6 +688,12 @@ impl Network {
             .get(relay)
             .copied()
             .unwrap_or(crate::compress::Encoding::Identity);
+        let encoding = match encoding.header() {
+            Some(name) if !accepted.split(',').any(|offer| offer.trim() == name) => {
+                crate::compress::Encoding::Deflate
+            }
+            _ => encoding,
+        };
         let mut out = b"HTTP/1.0 200 OK\r\n".to_vec();
         if let Some(name) = encoding.header() {
             out.extend_from_slice(format!("Content-Encoding: {name}\r\n").as_bytes());
@@ -661,6 +702,16 @@ impl Network {
         out.extend_from_slice(&crate::compress::encode(encoding, body.as_bytes()));
         out
     }
+}
+
+const ANONYMIZED_ENCODINGS: &str = "deflate, identity";
+
+fn accept_encoding(request: &str) -> Option<&str> {
+    request.split("\r\n").find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("accept-encoding")
+            .then_some(value.trim())
+    })
 }
 
 const ACK_SUCCESS: u16 = 0;
@@ -679,6 +730,15 @@ impl Network {
                 self.pending_back.push((hop, command, stream_id, data));
             }
         }
+    }
+
+    fn log_onion(&mut self, at: usize, command: u8, data: &[u8]) {
+        let relay = self.hop(at).relay;
+        self.events.push(Event::OnionCell {
+            relay,
+            command,
+            data: data.to_vec(),
+        });
     }
 
     fn establish_rendezvous(&mut self, link: &mut Link, at: usize, data: &[u8]) {

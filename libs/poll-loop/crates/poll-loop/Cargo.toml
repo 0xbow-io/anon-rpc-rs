@@ -1,6 +1,6 @@
 [package]
 name = "poll-loop"
-description = "One network thread over poll() or WSAPoll behind a seam that a deterministic simulation replaces."
+description = "One network thread over kqueue, epoll, poll() or WSAPoll behind a seam that a deterministic simulation replaces."
 version = "0.1.0-alpha.0"
 edition = "2024"
 rust-version = "1.94.1"

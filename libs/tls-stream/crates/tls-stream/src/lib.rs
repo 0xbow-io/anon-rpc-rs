@@ -27,6 +27,7 @@ mod bounds;
 mod config;
 mod error;
 mod name;
+mod pool;
 mod seam;
 mod session;
 #[cfg(feature = "sim")]
@@ -34,7 +35,8 @@ pub mod sim;
 mod stream;
 
 pub use bounds::{
-    HANDSHAKE_BYTES_MAX, INCOMING_BYTES, PLAINTEXT_CHUNK_BYTES, ROOTS_MAX, STEPS_PER_POLL_MAX,
+    HANDSHAKE_BYTES_MAX, INCOMING_BYTES, INCOMING_BYTES_MAX, PLAINTEXT_CHUNK_BYTES, ROOTS_MAX,
+    STEPS_PER_POLL_MAX,
 };
 pub use config::TlsConfig;
 pub use error::TlsError;

@@ -1,25 +1,23 @@
-use std::{
-    collections::{HashMap, VecDeque},
-    fmt,
-    sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+mod actor;
+mod flags;
 
-use http::{Request, Response};
-use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
+use std::{fmt, sync::Arc, time::Duration};
+
+use channel::{mpsc, oneshot};
+use poll_loop::{BoxFuture, Net};
 
 use crate::{
-    AnonRpcWorker, Body, Error, ErrorCode,
-    replacing::{BoxFuture, Replacing, ReplacingOptions, Start},
+    AnonRpcWorker, Error, ErrorCode, Request, Response,
+    replacing::{Replacing, Starter},
+    tor::offer,
 };
 
-mod group;
+pub(crate) const POOL_MAILBOX_MAX: u32 = 256;
+pub(crate) const POOL_CALLS_MAX: u32 = 4096;
+pub(crate) const POOL_WORKERS_MAX: u32 = 4096;
+pub(crate) const RELEASES_MAX: u32 = 2 * POOL_CALLS_MAX + POOL_WORKERS_MAX + 64;
 
-pub(crate) use group::{Group, Use};
+const _: () = assert!(RELEASES_MAX > 2 * POOL_CALLS_MAX + POOL_WORKERS_MAX);
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -32,8 +30,8 @@ pub struct WorkerPoolOptions {
 }
 
 impl WorkerPoolOptions {
-    pub fn new(max_workers: usize) -> Self {
-        Self {
+    pub fn new(max_workers: usize) -> WorkerPoolOptions {
+        WorkerPoolOptions {
             max_workers,
             spare: 0,
             idle_close: None,
@@ -47,6 +45,12 @@ impl WorkerPoolOptions {
             return Err(Error::new(
                 ErrorCode::Unsupported,
                 "max_workers must be at least 1",
+            ));
+        }
+        if self.max_workers > POOL_WORKERS_MAX as usize {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "max_workers must be at most 4096",
             ));
         }
         if self.spare > self.max_workers {
@@ -70,46 +74,65 @@ impl fmt::Debug for WorkerPool {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct Channels {
+    mailbox: mpsc::Sender<Command>,
+    releases: mpsc::Sender<Release>,
+}
+
 struct PoolHandle {
-    pool: Arc<Pool>,
+    channels: Channels,
+    flags: flags::Flags,
 }
 
 impl Drop for PoolHandle {
     fn drop(&mut self) {
-        self.pool.close();
+        self.close();
     }
 }
 
-struct Pool {
-    start: Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>,
-    options: WorkerPoolOptions,
-    runtime: tokio::runtime::Handle,
-    state: Mutex<PoolState>,
-    clock: AtomicU64,
+impl PoolHandle {
+    fn close(&self) {
+        if self.flags.close() {
+            offer(&self.channels.mailbox, Command::Close);
+        }
+    }
 }
 
-#[derive(Default)]
-struct PoolState {
-    groups: HashMap<String, Arc<Group>>,
-    spares: VecDeque<Spare>,
-    spares_starting: usize,
-    waiting: VecDeque<oneshot::Sender<()>>,
-    live: usize,
-    next_spare: u64,
-    holders: HashMap<u64, Weak<Use>>,
-    next_holder: u64,
-    closed: bool,
+pub(crate) enum Command {
+    Touch {
+        key: String,
+        handle: u64,
+        idle_close: Option<Duration>,
+    },
+    Begin {
+        key: String,
+        handle: u64,
+        idle_close: Option<Duration>,
+        reply: oneshot::Sender<Result<(u64, Replacing), Error>>,
+    },
+    Start {
+        use_id: u64,
+        reply: oneshot::Sender<Result<AnonRpcWorker, Error>>,
+    },
+    SpareFailed(u64),
+    IdleFire {
+        group: u64,
+        generation: u64,
+    },
+    DeadlineFire(u64),
+    CloseGroup(u64),
+    Close,
+    #[cfg(feature = "test-route")]
+    Waiting(oneshot::Sender<u32>),
 }
 
-struct Spare {
-    id: u64,
-    worker: AnonRpcWorker,
-    place: Place,
-}
-
-enum Acquired {
-    Spare(Spare),
-    Place(Place),
+pub(crate) enum Release {
+    EndBusy(u64),
+    Answered(u64),
+    EndReading(u64),
+    Retired(AnonRpcWorker),
+    Forget(u64),
 }
 
 impl WorkerPool {
@@ -117,25 +140,50 @@ impl WorkerPool {
     where
         F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
     {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            panic!("WorkerPool::new must be called from within a Tokio runtime");
-        };
         options.check()?;
+        let config = poll_loop::RuntimeConfig {
+            name: "anon-rpc-pool".to_owned(),
+            storage_dir: None,
+        };
+        let runtime = poll_loop::Runtime::start(config).map_err(|_| {
+            Error::new(
+                ErrorCode::InternalError,
+                "cannot start the pool's network thread",
+            )
+        })?;
+        let net: Arc<dyn Net> = Arc::new(runtime);
+        WorkerPool::on(start, options, &net)
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn for_tests<F>(
+        start: F,
+        options: WorkerPoolOptions,
+        net: &Arc<dyn Net>,
+    ) -> Result<WorkerPool, Error>
+    where
+        F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        options.check()?;
+        WorkerPool::on(start, options, net)
+    }
+
+    fn on<F>(start: F, options: WorkerPoolOptions, net: &Arc<dyn Net>) -> Result<WorkerPool, Error>
+    where
+        F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        let channels = actor::spawn(Arc::new(start), options, net)?;
         Ok(WorkerPool {
             handle: Arc::new(PoolHandle {
-                pool: Arc::new(Pool {
-                    start: Arc::new(start),
-                    options,
-                    runtime,
-                    state: Mutex::default(),
-                    clock: AtomicU64::new(0),
-                }),
+                channels,
+                flags: flags::Flags::new(),
             }),
         })
     }
 
     pub fn group(&self, key: &str) -> Result<AnonRpcWorker, Error> {
-        self.group_in(key, self.handle.pool.options.idle_close)
+        self.group_in(key, None)
     }
 
     pub fn group_with_idle_close(
@@ -147,313 +195,151 @@ impl WorkerPool {
     }
 
     fn group_in(&self, key: &str, idle_close: Option<Duration>) -> Result<AnonRpcWorker, Error> {
-        let pool = &self.handle.pool;
-        let group = {
-            let mut state = pool.lock();
-            if state.closed {
-                return Err(Error::closed());
-            }
-            if let Some(group) = state.groups.get(key) {
-                return Ok(AnonRpcWorker::with_group(group.clone()));
-            }
-            let group = Arc::new(Group::new(key, pool.clone(), idle_close));
-            state.groups.insert(key.to_owned(), group.clone());
-            group
-        };
-        pool.refill();
-        Ok(AnonRpcWorker::with_group(group))
+        if self.handle.flags.is_closed() {
+            return Err(Error::closed());
+        }
+        let handle = self.handle.flags.next_handle();
+        let channels = self.handle.channels.clone();
+        offer(
+            &channels.mailbox,
+            Command::Touch {
+                key: key.to_owned(),
+                handle,
+                idle_close,
+            },
+        );
+        Ok(AnonRpcWorker::with_group(Arc::new(Group {
+            channels,
+            handle,
+            key: key.to_owned(),
+            idle_close,
+        })))
     }
 
     pub fn close(&self) {
-        self.handle.pool.close();
+        self.handle.close();
     }
 
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
-        self.handle.pool.lock().waiting.len()
-    }
-}
-
-impl Pool {
-    fn lock(&self) -> std::sync::MutexGuard<'_, PoolState> {
-        self.state.lock().expect("pool lock")
-    }
-
-    fn close(&self) {
-        let (groups, spares) = {
-            let mut state = self.lock();
-            if state.closed {
-                return;
-            }
-            state.closed = true;
-            state.waiting.clear();
-            (
-                state
-                    .groups
-                    .drain()
-                    .map(|(_, group)| group)
-                    .collect::<Vec<_>>(),
-                state.spares.drain(..).collect::<Vec<_>>(),
-            )
-        };
-        for group in groups {
-            group.close();
-        }
-        for spare in spares {
-            spare.worker.close();
-        }
-    }
-
-    fn replacing(self: &Arc<Self>, held: Weak<Use>) -> Replacing {
-        let pool = Arc::downgrade(self);
-        let start: Start = Arc::new(move |lifetime| {
-            let pool = pool.clone();
-            let held = held.clone();
-            Box::pin(async move {
-                match pool.upgrade() {
-                    Some(pool) => pool.start(lifetime, held).await,
-                    None => Err(Error::closed()),
-                }
-            })
-        });
-        let options = ReplacingOptions {
-            call_timeout: self.options.call_timeout,
-            ready_timeout: self.options.ready_timeout,
-        };
-        Replacing::new(start, options, self.runtime.clone())
-    }
-
-    async fn start(
-        self: Arc<Self>,
-        lifetime: CancellationToken,
-        held: Weak<Use>,
-    ) -> Result<AnonRpcWorker, Error> {
-        if lifetime.is_cancelled() {
-            return Err(Error::closed());
-        }
-        let (spare, place) = match self.acquire().await? {
-            Acquired::Spare(Spare { worker, place, .. }) => (Some(worker), place),
-            Acquired::Place(place) => (None, place),
-        };
-        let holder = {
-            let mut state = self.lock();
-            if state.closed || lifetime.is_cancelled() {
-                drop(state);
-                if let Some(spare) = spare {
-                    spare.close();
-                }
-                return Err(Error::closed());
-            }
-            let id = state.next_holder;
-            state.next_holder += 1;
-            state.holders.insert(id, held);
-            id
-        };
-        let worker = match spare {
-            Some(spare) => {
-                self.refill();
-                spare
-            }
-            None => {
-                let _runtime = self.runtime.enter();
-                (self.start)()
-            }
-        };
-        let pool = self.clone();
-        let closing = worker.clone();
-        self.runtime.spawn(async move {
-            lifetime.cancelled().await;
-            closing.close();
-            pool.lock().holders.remove(&holder);
-            drop(place);
-        });
-        self.turnover();
-        Ok(worker)
-    }
-
-    fn turnover(&self) {
-        let drained = {
-            let mut state = self.lock();
-            state.waiting.retain(|waiter| !waiter.is_closed());
-            let waiting = state.waiting.len();
-            let holders: Vec<Arc<Use>> = state.holders.values().filter_map(Weak::upgrade).collect();
-            let draining = holders.iter().filter(|held| held.lock().draining).count();
-            let mut candidates: Vec<(u64, Arc<Use>)> = holders
-                .into_iter()
-                .filter_map(|held| {
-                    let state = held.lock();
-                    let last_use = (!state.draining).then_some(state.last_use);
-                    drop(state);
-                    last_use.map(|last_use| (last_use, held))
-                })
-                .collect();
-            candidates.sort_by_key(|(last_use, _)| *last_use);
-            let drained: Vec<Arc<Use>> = candidates
-                .into_iter()
-                .take(waiting.saturating_sub(draining))
-                .map(|(_, held)| held)
-                .collect();
-            for held in &drained {
-                held.lock().draining = true;
-            }
-            drained
-        };
-        for held in drained {
-            held.detach();
-        }
-    }
-
-    async fn acquire(self: &Arc<Self>) -> Result<Acquired, Error> {
-        let granted = {
-            let mut state = self.lock();
-            if state.closed {
-                return Err(Error::closed());
-            }
-            if let Some(spare) = state.spares.pop_front() {
-                return Ok(Acquired::Spare(spare));
-            }
-            if state.live < self.options.max_workers {
-                state.live += 1;
-                return Ok(Acquired::Place(Place::new(self)));
-            }
-            let (grant, granted) = oneshot::channel();
-            state.waiting.push_back(grant);
-            granted
-        };
-        self.turnover();
-        let mut wait = Waiting {
-            granted: Some(granted),
-            pool: self.clone(),
-        };
-        let granted = wait.granted.as_mut().expect("waiting");
-        granted.await.map_err(|_| Error::closed())?;
-        wait.granted = None;
-        Ok(Acquired::Place(Place::new(self)))
-    }
-
-    fn release(self: &Arc<Self>, refill: bool) {
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub async fn waiting_for_tests(&self) -> u32 {
+        let (reply, answer) = oneshot::channel();
+        if self
+            .handle
+            .channels
+            .mailbox
+            .send(Command::Waiting(reply))
+            .await
+            .is_err()
         {
-            let mut state = self.lock();
-            while let Some(waiter) = state.waiting.pop_front() {
-                if waiter.send(()).is_ok() {
-                    return;
-                }
-            }
-            state.live -= 1;
+            return 0;
         }
-        if refill {
-            self.refill();
+        answer.await.unwrap_or(0)
+    }
+}
+
+pub(crate) struct Group {
+    channels: Channels,
+    handle: u64,
+    key: String,
+    idle_close: Option<Duration>,
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        offer(&self.channels.releases, Release::Forget(self.handle));
+    }
+}
+
+struct Busy {
+    releases: mpsc::Sender<Release>,
+    use_id: u64,
+    armed: bool,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if self.armed {
+            offer(&self.releases, Release::EndBusy(self.use_id));
         }
     }
+}
 
-    fn refill(self: &Arc<Self>) {
-        let wanted = self.options.spare;
-        let count = {
-            let mut state = self.lock();
-            state.waiting.retain(|waiter| !waiter.is_closed());
-            let mut count = 0;
-            while !state.closed
-                && state.spares.len() + state.spares_starting < wanted
-                && state.live < self.options.max_workers
-                && state.waiting.is_empty()
-            {
-                state.live += 1;
-                state.spares_starting += 1;
-                count += 1;
-            }
-            count
+struct Reading {
+    releases: mpsc::Sender<Release>,
+    use_id: u64,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        offer(&self.releases, Release::EndReading(self.use_id));
+    }
+}
+
+impl Group {
+    async fn begin(&self) -> Result<(Busy, Replacing), Error> {
+        let (reply, answer) = oneshot::channel();
+        self.channels
+            .mailbox
+            .send(Command::Begin {
+                key: self.key.clone(),
+                handle: self.handle,
+                idle_close: self.idle_close,
+                reply,
+            })
+            .await
+            .map_err(|_| Error::closed())?;
+        let (use_id, replacing) = answer.await.map_err(|_| Error::closed())??;
+        let busy = Busy {
+            releases: self.channels.releases.clone(),
+            use_id,
+            armed: true,
         };
-        for _ in 0..count {
-            let place = Place::new(self);
-            let worker = {
-                let _runtime = self.runtime.enter();
-                (self.start)()
-            };
-            let mut state = self.lock();
-            state.spares_starting -= 1;
-            state.waiting.retain(|waiter| !waiter.is_closed());
-            if state.closed || !state.waiting.is_empty() {
-                drop(state);
-                worker.close();
-                continue;
-            }
-            let id = state.next_spare;
-            state.next_spare += 1;
-            state.spares.push_back(Spare {
-                id,
-                worker: worker.clone(),
-                place,
-            });
-            drop(state);
-            self.watch_spare(id, worker);
-        }
+        Ok((busy, replacing))
     }
 
-    fn watch_spare(self: &Arc<Self>, id: u64, worker: AnonRpcWorker) {
-        let pool = Arc::downgrade(self);
-        let ready_timeout = self.options.ready_timeout;
-        self.runtime.spawn(async move {
-            let ready = match ready_timeout {
-                Some(deadline) => tokio::time::timeout(deadline, worker.ready())
-                    .await
-                    .unwrap_or_else(|_| Err(Error::closed())),
-                None => worker.ready().await,
-            };
-            let Some(pool) = pool.upgrade() else { return };
-            if ready.is_ok() {
-                return;
-            }
-            let spare = {
-                let mut state = pool.lock();
-                let at = state.spares.iter().position(|spare| spare.id == id);
-                at.and_then(|at| state.spares.remove(at))
-            };
-            if let Some(spare) = spare {
-                spare.worker.close();
-                spare.place.free(false);
-            }
-        });
+    pub(crate) async fn ready(&self) -> Result<(), Error> {
+        let (_busy, replacing) = self.begin().await?;
+        replacing.ready().await
+    }
+
+    pub(crate) async fn fetch(&self, request: Request) -> Result<Response, Error> {
+        let (mut busy, replacing) = self.begin().await?;
+        let response = replacing.fetch(request).await?;
+        busy.armed = false;
+        offer(&self.channels.releases, Release::Answered(busy.use_id));
+        let reading = Reading {
+            releases: self.channels.releases.clone(),
+            use_id: busy.use_id,
+        };
+        Ok(response.map_body(|body| body.holding(reading)))
+    }
+
+    pub(crate) fn close(&self) {
+        offer(&self.channels.mailbox, Command::CloseGroup(self.handle));
     }
 }
 
-struct Place {
-    pool: Option<Arc<Pool>>,
+struct PoolStarter {
+    channels: Channels,
+    use_id: u64,
 }
 
-impl Place {
-    fn new(pool: &Arc<Pool>) -> Place {
-        Place {
-            pool: Some(pool.clone()),
-        }
+impl Starter for PoolStarter {
+    fn start(&self) -> BoxFuture<Result<AnonRpcWorker, Error>> {
+        let mailbox = self.channels.mailbox.clone();
+        let use_id = self.use_id;
+        Box::pin(async move {
+            let (reply, answer) = oneshot::channel();
+            mailbox
+                .send(Command::Start { use_id, reply })
+                .await
+                .map_err(|_| Error::closed())?;
+            answer.await.map_err(|_| Error::closed())?
+        })
     }
 
-    fn free(mut self, refill: bool) {
-        if let Some(pool) = self.pool.take() {
-            pool.release(refill);
-        }
-    }
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        if let Some(pool) = self.pool.take() {
-            pool.release(true);
-        }
-    }
-}
-
-struct Waiting {
-    granted: Option<oneshot::Receiver<()>>,
-    pool: Arc<Pool>,
-}
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        if let Some(mut granted) = self.granted.take() {
-            granted.close();
-            if granted.try_recv().is_ok() {
-                Place::new(&self.pool).free(true);
-            }
-        }
+    fn retired(&self, worker: AnonRpcWorker) {
+        offer(&self.channels.releases, Release::Retired(worker));
     }
 }

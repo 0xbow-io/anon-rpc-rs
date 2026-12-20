@@ -2,13 +2,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
 
-use super::shared::{Locked, Permit};
-use super::{Handle, INTERRUPTS_MAX, Socket, Watch, helpers};
-use crate::bounds::CONNECT_TIMEOUT_MS;
+use super::shared::Permit;
+use super::{Direction, Handle, INTERRUPTS_MAX, Socket, readiness};
 use crate::seam::{Bound, ByteStream, NetError};
-use crate::sys;
 
 pub(super) async fn connect(
     handle: Arc<Handle>,
@@ -18,28 +15,13 @@ pub(super) async fn connect(
         return Err(NetError::Shutdown);
     }
     let permit = Permit::take(&handle.shared.counters, Bound::Sockets)?;
-    let stream = helpers::run(&handle.shared, move || open(address)).await?;
-    let raw = sys::raw(&stream).ok_or(NetError::Io(ErrorKind::InvalidInput))?;
+    let socket = readiness::connect(&handle, address).await?;
     Ok(Box::new(TcpByteStream {
-        socket: Arc::new(Socket {
-            stream,
-            raw,
-            watch: Locked::new(Watch::default()),
-        }),
+        socket,
         handle,
+        blocked: [None; 2],
         _permit: permit,
     }))
-}
-
-fn open(address: SocketAddr) -> Result<TcpStream, NetError> {
-    let timeout = Duration::from_millis(CONNECT_TIMEOUT_MS);
-    let stream =
-        TcpStream::connect_timeout(&address, timeout).map_err(|error| net_error(&error))?;
-    stream
-        .set_nonblocking(true)
-        .and_then(|()| stream.set_nodelay(true))
-        .map_err(|error| net_error(&error))?;
-    Ok(stream)
 }
 
 pub(super) fn net_error(error: &std::io::Error) -> NetError {
@@ -56,13 +38,15 @@ pub(super) fn net_error(error: &std::io::Error) -> NetError {
 struct TcpByteStream {
     socket: Arc<Socket>,
     handle: Arc<Handle>,
+    blocked: [Option<readiness::Seen>; 2],
     _permit: Permit,
 }
 
-#[derive(Clone, Copy)]
-enum Direction {
-    Read,
-    Write,
+fn side(direction: Direction) -> usize {
+    match direction {
+        Direction::Read => 0,
+        Direction::Write => 1,
+    }
 }
 
 impl TcpByteStream {
@@ -76,62 +60,43 @@ impl TcpByteStream {
         if self.handle.shared.closed.is_set() {
             return Poll::Ready(Err(NetError::Shutdown));
         }
-        if self.waiting(context, direction) {
-            return Poll::Pending;
+        let blocked = self.blocked.get_mut(side(direction));
+        let Some(blocked) = blocked else {
+            return Poll::Ready(Err(NetError::Io(ErrorKind::InvalidInput)));
+        };
+        let seen = readiness::seen(&self.socket, direction);
+        if readiness::unchanged(*blocked, seen) {
+            match readiness::interest(&self.handle, &self.socket, direction, seen, context) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => return Poll::Pending,
+            }
         }
         for _ in 0..INTERRUPTS_MAX {
+            let seen = readiness::seen(&self.socket, direction);
             match call(&self.socket.stream) {
                 Ok(done) => {
-                    if done > 0 && done < wanted {
-                        let _ = self.interest(context, direction);
-                    }
+                    let drained = matches!(direction, Direction::Read)
+                        && done > 0
+                        && done < wanted
+                        && readiness::drained_by_short_read(&self.socket);
+                    *blocked = drained.then_some(seen);
                     return Poll::Ready(Ok(done));
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    return self.interest(context, direction);
+                    *blocked = Some(seen);
+                    match readiness::interest(&self.handle, &self.socket, direction, seen, context)
+                    {
+                        Poll::Ready(Ok(())) => {}
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                    }
                 }
                 Err(error) => return Poll::Ready(Err(net_error(&error))),
             }
         }
         Poll::Ready(Err(NetError::Io(ErrorKind::Interrupted)))
-    }
-
-    fn waiting(&self, context: &mut Context<'_>, direction: Direction) -> bool {
-        self.socket.watch.with(|watch| {
-            let slot = match direction {
-                Direction::Read => &mut watch.read,
-                Direction::Write => &mut watch.write,
-            };
-            slot.as_mut()
-                .map(|kept| kept.clone_from(context.waker()))
-                .is_some()
-        })
-    }
-
-    fn interest(
-        &self,
-        context: &mut Context<'_>,
-        direction: Direction,
-    ) -> Poll<Result<usize, NetError>> {
-        let queue = self.socket.watch.with(|watch| {
-            let slot = match direction {
-                Direction::Read => &mut watch.read,
-                Direction::Write => &mut watch.write,
-            };
-            match slot {
-                Some(kept) => kept.clone_from(context.waker()),
-                None => *slot = Some(context.waker().clone()),
-            }
-            !std::mem::replace(&mut watch.queued, true)
-        });
-        if !queue {
-            return Poll::Pending;
-        }
-        match self.handle.watch(Arc::clone(&self.socket)) {
-            Ok(()) => Poll::Pending,
-            Err(error) => Poll::Ready(Err(error)),
-        }
     }
 }
 
@@ -152,7 +117,8 @@ impl ByteStream for TcpByteStream {
         context: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<Result<usize, NetError>> {
-        self.attempt(context, Direction::Write, buf.len(), |mut stream| {
+        let wanted = buf.len();
+        self.attempt(context, Direction::Write, wanted, |mut stream| {
             stream.write(buf)
         })
     }
@@ -171,6 +137,6 @@ impl ByteStream for TcpByteStream {
 
 impl Drop for TcpByteStream {
     fn drop(&mut self) {
-        drop(self.socket.stream.shutdown(Shutdown::Both));
+        readiness::release(&self.socket);
     }
 }

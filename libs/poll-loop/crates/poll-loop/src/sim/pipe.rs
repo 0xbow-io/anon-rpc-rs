@@ -135,14 +135,15 @@ pub(super) async fn connect(
             .contains(&address)
             .then_some(state.now_ms + CONNECT_TIMEOUT_MS)
     });
-    if let Some(deadline_ms) = dropped_ms {
+    let unanswered_ms = dropped_ms.or_else(|| inner.state.with(State::unanswered_ms));
+    if let Some(deadline_ms) = unanswered_ms {
         let net = super::SimNet {
             inner: Arc::clone(&inner),
         };
         net.sleep_until_ms(deadline_ms).await?;
         inner
             .state
-            .with(|state| state.record(&Event::Dropped { address }));
+            .with(|state| state.record(&Event::TimedOut { address }));
         return Err(NetError::Timeout);
     }
     let handshake_ms = inner.state.with(|state| {
@@ -164,6 +165,19 @@ pub(super) async fn connect(
 }
 
 impl State {
+    fn unanswered_ms(&mut self) -> Option<u64> {
+        if !self.rng.roll(self.timeouts_per_mille) {
+            return None;
+        }
+        self.injected.timeouts += 1;
+        let timeout_ms = if sim_canary!(self, "connect-times-out-early") {
+            CONNECT_TIMEOUT_MS / 2
+        } else {
+            CONNECT_TIMEOUT_MS
+        };
+        Some(self.now_ms + timeout_ms)
+    }
+
     fn open(&mut self, address: SocketAddr) -> Result<u64, NetError> {
         let refuse = self.rng.roll(self.faults.connect_refused_per_mille)
             && !sim_canary!(self, "faults-ignore-their-setting");

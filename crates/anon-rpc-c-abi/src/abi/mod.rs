@@ -9,7 +9,6 @@ use anon_rpc::{
     WorkerPool, WorkerPoolOptions,
 };
 use anon_rpc_wire::{Starter, WorkerStart, host};
-use http_body_util::BodyExt as _;
 
 use crate::{
     RUNTIME,
@@ -138,7 +137,7 @@ unsafe fn input<'a>(data: *const u8, len: usize) -> Result<&'a [u8], Failure> {
 unsafe fn start(operation: Arc<Operation>, out_operation: *mut u64) {
     let handle = handles::insert(Object::Operation(operation));
     // SAFETY: the caller's contract.
-    unsafe { out_operation.write(handle) };
+    unsafe { put(out_operation, handle) };
 }
 
 fn require<T>(out: *mut T) -> Result<(), Failure> {
@@ -194,6 +193,9 @@ mod providers;
 mod calls;
 
 mod io;
+
+#[cfg(kani)]
+mod proofs;
 
 pub use calls::*;
 pub use checks::*;

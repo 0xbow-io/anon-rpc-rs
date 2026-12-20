@@ -13,7 +13,7 @@ use poll_loop::{ByteStream, Net, NetError};
 use rustls::{ServerConfig, ServerConnection};
 use support::{Chain, chain, exchange_for, server_config, write_all};
 use tls_stream::sim::{CANARIES, arm};
-use tls_stream::{TlsConfig, TlsError, connect};
+use tls_stream::{TlsConfig, TlsError, TlsStream, connect};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const ECHO_CLIENTS: u32 = 3;
@@ -21,6 +21,7 @@ const CUT_CLIENTS: u32 = 2;
 const NAME_CLIENTS: u32 = 1;
 const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
+const CHUNK_BYTES_MAX: u64 = 70_000;
 const HEADER_BYTES: usize = 5;
 const SETTLE_MS: u64 = 1_000;
 const HOST: &str = "rpc.sim";
@@ -83,6 +84,69 @@ fn draw(net: &dyn Net, bound: u64) -> u64 {
 
 async fn read_some(stream: &mut dyn ByteStream, buffer: &mut [u8]) -> Result<usize, NetError> {
     poll_fn(|context| stream.poll_read(context, buffer)).await
+}
+
+fn read_one(
+    tls: &mut TlsStream<Box<dyn ByteStream>>,
+    net: &dyn Net,
+    context: &mut Context<'_>,
+    lending: &mut Option<Vec<u8>>,
+    wanted: usize,
+) -> Poll<Result<Vec<u8>, NetError>> {
+    if lending.is_none() && draw(net, 2) == 0 {
+        let mut buffer = vec![0_u8; wanted.min(4096)];
+        return tls
+            .poll_read(context, &mut buffer)
+            .map_ok(|count| buffer[..count].to_vec());
+    }
+    let chunk = lending.get_or_insert_with(|| {
+        let room = usize::try_from(1 + draw(net, CHUNK_BYTES_MAX)).expect("small");
+        vec![0_u8; room.min(wanted)]
+    });
+    let read = std::task::ready!(tls.poll_read_into(context, chunk));
+    let mut chunk = lending.take().unwrap_or_default();
+    Poll::Ready(read.map(|count| {
+        chunk.truncate(count);
+        chunk
+    }))
+}
+
+async fn exchange_mixed(
+    tls: &mut TlsStream<Box<dyn ByteStream>>,
+    net: &dyn Net,
+    sent: &[u8],
+    expected: usize,
+) -> Result<Vec<u8>, NetError> {
+    let mut received = Vec::new();
+    let mut written = 0;
+    let mut lending = None;
+    poll_fn(|context| {
+        while written < sent.len() {
+            match tls.poll_write(context, &sent[written..]) {
+                Poll::Ready(Ok(count)) => written += count,
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => break,
+            }
+        }
+        while received.len() < expected {
+            let wanted = expected - received.len();
+            match read_one(tls, net, context, &mut lending, wanted) {
+                Poll::Ready(Ok(bytes)) if bytes.is_empty() => {
+                    return Poll::Ready(Err(NetError::Reset));
+                }
+                Poll::Ready(Ok(bytes)) => received.extend_from_slice(&bytes),
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => break,
+            }
+        }
+        if written == sent.len() && received.len() == expected {
+            Poll::Ready(Ok(()))
+        } else {
+            Poll::Pending
+        }
+    })
+    .await?;
+    Ok(received)
 }
 
 async fn flush(connection: &mut ServerConnection, stream: &mut dyn ByteStream) -> bool {
@@ -241,9 +305,12 @@ async fn client(net: Arc<dyn Net>, config: Arc<TlsConfig>, mode: u8) -> Result<R
     let mut header = vec![mode];
     header.extend_from_slice(&u32::try_from(length).expect("small").to_le_bytes());
     header.extend_from_slice(&payload);
-    let echoed = exchange_for(&mut tls, &header, payload.len())
-        .await
-        .map_err(TlsError::Net)?;
+    let echoed = if draw(&*net, 2) == 0 {
+        exchange_for(&mut tls, &header, payload.len()).await
+    } else {
+        exchange_mixed(&mut tls, &*net, &header, payload.len()).await
+    }
+    .map_err(TlsError::Net)?;
     let equal = echoed == payload;
     if mode == b'T' {
         let mut after = [0_u8; 16];

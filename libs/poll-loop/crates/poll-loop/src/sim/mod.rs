@@ -26,6 +26,7 @@ pub const DELAY_MS_MAX: u64 = 10_000;
 pub const PIPE_BYTES_MAX: u64 = 64 * 1024;
 pub const BACKLOG_MAX: u32 = 64;
 pub const UNIX_TIME_S_AT_START: u64 = 1_798_761_600;
+pub const PER_MILLE_MAX: u16 = 1000;
 
 macro_rules! sim_canary {
     ($state:expr, $name:literal) => {
@@ -57,6 +58,10 @@ pub const CANARIES: &[Canary] = &[
         name: "faults-ignore-their-setting",
         sentence: "Connect refusals and resets are never injected, whatever the faults ask.",
     },
+    Canary {
+        name: "connect-times-out-early",
+        sentence: "A connect whose handshake never answers times out at half of CONNECT_TIMEOUT_MS.",
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +76,7 @@ pub struct Injected {
     pub refused: u32,
     pub resets: u32,
     pub delayed: u32,
+    pub timeouts: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +108,7 @@ pub(super) struct State {
     trace: Trace,
     armed: Option<&'static str>,
     faults: Faults,
+    timeouts_per_mille: u16,
     injected: Injected,
     tasks: Vec<Option<SimTask>>,
     free: Vec<u32>,
@@ -151,6 +158,7 @@ impl World {
             trace: Trace::new(seed, std::env::var_os("SIM_TRACE").is_some()),
             armed: None,
             faults: Faults::default(),
+            timeouts_per_mille: 0,
             injected: Injected::default(),
             tasks: Vec::new(),
             free: Vec::new(),
@@ -187,6 +195,13 @@ impl World {
             ..faults
         };
         self.inner.state.with(|state| state.faults = faults);
+    }
+
+    pub fn set_connect_timeouts(&self, per_mille: u16) {
+        let per_mille = per_mille.min(PER_MILLE_MAX);
+        self.inner
+            .state
+            .with(|state| state.timeouts_per_mille = per_mille);
     }
 
     pub fn set_unix_time_s(&self, unix_time_s: u64) {

@@ -7,15 +7,14 @@ use std::{
 use anon_rpc::{Body, LogEntry};
 use anon_rpc_wire::host;
 use bytes::{Buf as _, Bytes};
-use http::Response;
 
 use crate::{RUNTIME, error::AbiError, error::lock, json};
 
 pub(crate) enum Done {
     Ready,
     Log(LogEntry),
-    Response(Response<Body>),
-    Buffered(http::response::Parts, Bytes),
+    Response(anon_rpc::Response),
+    Buffered(anon_rpc::Parts, Vec<u8>),
     ProviderRequest {
         id: u64,
         method: String,

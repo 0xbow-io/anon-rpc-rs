@@ -484,6 +484,10 @@ impl Service {
             .then_some(self.descriptor.as_str())
     }
 
+    pub fn intro_secret(&self, intro: usize) -> [u8; 32] {
+        self.intros[intro].enc_secret
+    }
+
     pub fn intro_at(&self, relay: usize, auth_key: &[u8]) -> Option<usize> {
         self.intros.iter().position(|intro| {
             intro.relay == relay && intro.auth.public_key().as_slice() == auth_key

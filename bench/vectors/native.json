@@ -1,0 +1,99 @@
+{
+  "log_line": [
+    {
+      "name": "a Hermes-quoted report",
+      "line": "'[anon-rpc-e2e]', '{\"platform\":\"android\",\"setup\":true,\"provider\":\"tor-js\",\"saved\":true}'",
+      "report": {
+        "whole": {
+          "platform": "android",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        }
+      }
+    },
+    {
+      "name": "a mount line is not a report",
+      "line": "'[anon-rpc-e2e] mount', '{\"setup\":\"tor-js\",\"gw\":\"152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ\"}'",
+      "report": null
+    },
+    {
+      "name": "another line is not a report",
+      "line": "something else",
+      "report": null
+    },
+    {
+      "name": "a drop report that logcat cut keeps its whole calls",
+      "line": "'[anon-rpc-e2e]', '{\"platform\":\"android\",\"drop\":true,\"seconds\":240,\"calls\":[{\"sent\":0,\"ms\":6082,\"ok\":true},{\"sent\":5017,\"ms\":1299,\"ok\":true},{\"sent\":60083,\"ms\":60000,\"ok\":false,\"error\":\"aborted\"},{\"sent\":650",
+      "report": {
+        "cut_drop": [
+          {
+            "sent": 0,
+            "ms": 6082,
+            "ok": true
+          },
+          {
+            "sent": 5017,
+            "ms": 1299,
+            "ok": true
+          },
+          {
+            "sent": 60083,
+            "ms": 60000,
+            "ok": false,
+            "error": "aborted"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a cut report that is not a drop is nothing",
+      "line": "'[anon-rpc-e2e]', '{\"platform\":\"android\",\"groupRpc\":{",
+      "report": null
+    }
+  ],
+  "nodes": [
+    {
+      "name": "a UI dump gives each node's label and centre",
+      "dump": "<?xml version='1.0'?><hierarchy><node index=\"0\" text=\"\" content-desc=\"Explore\" bounds=\"[0,100][200,300]\" /><node text=\"1.18% APY\" content-desc=\"\" bounds=\"[10,10][20,20]\" /></hierarchy>",
+      "nodes": [
+        [
+          "Explore",
+          100,
+          200
+        ],
+        [
+          "1.18% APY",
+          15,
+          15
+        ]
+      ]
+    }
+  ],
+  "shows_apy": [
+    {
+      "name": "a percent APY",
+      "texts": [
+        "1.18% APY"
+      ],
+      "apy": true
+    },
+    {
+      "name": "a bare percent",
+      "texts": [
+        "3.05%"
+      ],
+      "apy": true
+    },
+    {
+      "name": "labels with no number",
+      "texts": [
+        "APY",
+        "Explore",
+        "%",
+        "--% APY"
+      ],
+      "apy": false
+    }
+  ]
+}

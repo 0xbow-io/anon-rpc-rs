@@ -20,11 +20,13 @@ const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u32 = 150_000;
 const TIMER_MS_MAX: u64 = 1_000;
 const HOST: &str = "echo.sim";
+const TIMEOUTS_PER_MILLE: u16 = 150;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Report {
     Echoed { equal: bool },
     Failed(NetError),
+    TimedOutEarly { waited_ms: u64 },
     Woke { deadline_ms: u64, now_ms: u64 },
 }
 
@@ -56,6 +58,10 @@ fn faults(seed: u64) -> Faults {
             ..Faults::default()
         },
     }
+}
+
+fn connect_timeouts(seed: u64) -> u16 {
+    if seed % 3 == 1 { TIMEOUTS_PER_MILLE } else { 0 }
 }
 
 fn draw(net: &dyn Net, bound: u64) -> u64 {
@@ -91,12 +97,17 @@ async fn client(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
         net.fill_entropy(&mut payload)?;
         let mut refused = NetError::Refused;
         for _ in 0..ATTEMPTS {
+            let started_ms = net.now_ms();
             match net.connect(address).await {
                 Ok(mut stream) => {
                     let received = exchange(&mut *stream, &payload).await?;
                     return Ok(Report::Echoed {
                         equal: received == payload,
                     });
+                }
+                Err(NetError::Timeout) if net.now_ms() - started_ms < CONNECT_TIMEOUT_MS => {
+                    let waited_ms = net.now_ms() - started_ms;
+                    return Ok(Report::TimedOutEarly { waited_ms });
                 }
                 Err(error) => refused = error,
             }
@@ -137,6 +148,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let world = World::new(seed);
     assert!(world.arm(canary), "a known canary");
     world.set_faults(faults(seed));
+    world.set_connect_timeouts(connect_timeouts(seed));
     let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
     world.name(HOST, &[server.ip()]).expect("a name");
     let listener = world.listen(server).expect("a listener");
@@ -187,6 +199,9 @@ fn judge(seed: u64, stored: Result<(), String>, reports: &[Report], injected: In
                 return Verdict::Fail(String::from("an echo differs"));
             }
             Report::Echoed { equal: true } => echoed += 1,
+            Report::TimedOutEarly { waited_ms } => {
+                return Verdict::Fail(format!("a connect timed out after {waited_ms} ms"));
+            }
             Report::Woke {
                 deadline_ms,
                 now_ms,
@@ -197,7 +212,7 @@ fn judge(seed: u64, stored: Result<(), String>, reports: &[Report], injected: In
                 return Verdict::Fail(String::from("timers woke out of deadline order"));
             }
             Report::Woke { now_ms, .. } => last_wake_ms = now_ms,
-            Report::Failed(NetError::Refused | NetError::Reset) if faulty => {}
+            Report::Failed(NetError::Refused | NetError::Reset | NetError::Timeout) if faulty => {}
             Report::Failed(ref error) => return Verdict::Fail(format!("a task failed: {error}")),
         }
     }
@@ -222,8 +237,9 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
         total.refused += outcome.injected.refused;
         total.resets += outcome.injected.resets;
         total.delayed += outcome.injected.delayed;
+        total.timeouts += outcome.injected.timeouts;
     }
-    if total.refused == 0 || total.resets == 0 || total.delayed == 0 {
+    if total.refused == 0 || total.resets == 0 || total.delayed == 0 || total.timeouts == 0 {
         return Err(format!(
             "the seeds asked for faults that never came up: {total:?}"
         ));

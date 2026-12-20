@@ -892,20 +892,34 @@ pub fn deferred_named(env: Env, resource: &'static str) -> JsResult<(Deferred, P
     // SAFETY: `env` is the live environment of this JavaScript-thread call.
     let status = unsafe { sys::napi_create_promise(env.0, &raw mut raw, &raw mut promise) };
     check(env, status, "create a promise")?;
-    let abandon = |thrown: Thrown| {
-        let mut undefined = ptr::null_mut();
-        // SAFETY: `env` is live, as above.
-        unsafe { sys::napi_get_undefined(env.0, &raw mut undefined) };
-        // SAFETY: the promise never reaches JavaScript; rejecting it frees its resolver.
-        unsafe { sys::napi_reject_deferred(env.0, raw, undefined) };
-        thrown
-    };
-    let name = resource.to_js(env).map_err(abandon)?;
+    let name = resource
+        .to_js(env)
+        .map_err(|thrown| abandon(env, raw, thrown))?;
     let shared = Arc::new(Shared::new(Slot {
         tsfn: None,
         hooked: false,
     }));
-    let finalize_data = Arc::into_raw(Arc::clone(&shared))
+    let finalize_data = settler(env, &name, &shared).map_err(|thrown| abandon(env, raw, thrown))?;
+    watch_teardown(env, &shared, finalize_data).map_err(|thrown| abandon(env, raw, thrown))?;
+    let deferred = Deferred {
+        shared,
+        raw,
+        settled: false,
+    };
+    Ok((deferred, Promise(Value(promise))))
+}
+
+fn abandon(env: Env, raw: RawDeferred, thrown: Thrown) -> Thrown {
+    let mut undefined = ptr::null_mut();
+    // SAFETY: `env` is the live environment of this JavaScript-thread call.
+    unsafe { sys::napi_get_undefined(env.0, &raw mut undefined) };
+    // SAFETY: the promise never reaches JavaScript; rejecting it frees its resolver.
+    unsafe { sys::napi_reject_deferred(env.0, raw, undefined) };
+    thrown
+}
+
+fn settler(env: Env, name: &Value, shared: &Arc<Shared>) -> JsResult<*mut c_void> {
+    let finalize_data = Arc::into_raw(Arc::clone(shared))
         .cast_mut()
         .cast::<c_void>();
     let mut tsfn = ptr::null_mut();
@@ -929,34 +943,25 @@ pub fn deferred_named(env: Env, resource: &'static str) -> JsResult<(Deferred, P
     if status != sys::OK {
         // SAFETY: Node-API took no ownership of the count.
         drop(unsafe { Arc::from_raw(finalize_data.cast::<Shared>()) });
-        return Err(abandon(failure(
-            env,
-            status,
-            "create a threadsafe function",
-        )));
+        return Err(failure(env, status, "create a threadsafe function"));
     }
-    lock(&shared).tsfn = Some(tsfn);
-    // SAFETY: as above; `finalize_data` stays valid until `finalized`, which Node-API runs
+    lock(shared).tsfn = Some(tsfn);
+    Ok(finalize_data)
+}
+
+fn watch_teardown(env: Env, shared: &Shared, finalize_data: *mut c_void) -> JsResult<()> {
+    // SAFETY: `env` is live; `finalize_data` stays valid until `finalized`, which Node-API runs
     // after this hook, since hooks run in reverse order of registration.
     let status = unsafe { sys::napi_add_env_cleanup_hook(env.0, Some(teardown), finalize_data) };
     if status != sys::OK {
-        if let Some(tsfn) = lock(&shared).tsfn.take() {
+        if let Some(tsfn) = lock(shared).tsfn.take() {
             // SAFETY: the function is ours and unused; aborting it runs `finalized`.
             unsafe { sys::napi_release_threadsafe_function(tsfn, sys::TSFN_ABORT) };
         }
-        return Err(abandon(failure(
-            env,
-            status,
-            "watch the environment's teardown",
-        )));
+        return Err(failure(env, status, "watch the environment's teardown"));
     }
-    lock(&shared).hooked = true;
-    let deferred = Deferred {
-        shared,
-        raw,
-        settled: false,
-    };
-    Ok((deferred, Promise(Value(promise))))
+    lock(shared).hooked = true;
+    Ok(())
 }
 
 impl Deferred {

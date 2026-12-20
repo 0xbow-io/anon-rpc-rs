@@ -1,14 +1,13 @@
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::process::ExitCode;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use zstd_decoder::{Decoder, decode};
+
+#[path = "decode/heap.rs"]
+mod heap;
+
+use heap::heap_peak;
 
 const BATCHES: u32 = 15;
 const BATCH_BYTES: usize = 32 << 20;
@@ -175,59 +174,4 @@ fn shaped(shape: usize, len: usize) -> Vec<u8> {
     }
     out.truncate(len);
     out
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-static LIVE: AtomicU64 = AtomicU64::new(0);
-#[expect(
-    clippy::disallowed_types,
-    reason = "a global allocator keeps its counts in statics"
-)]
-static PEAK: AtomicU64 = AtomicU64::new(0);
-
-struct Counting;
-
-#[expect(
-    unsafe_code,
-    reason = "a global allocator is an unsafe trait; each method forwards to System"
-)]
-// SAFETY: every method forwards its arguments unchanged to `System`, which upholds
-// `GlobalAlloc`'s contract; the counters only add and subtract.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        grow(layout.size() as u64);
-        // SAFETY: the caller's contract for `alloc` is `System`'s.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        LIVE.fetch_sub(layout.size() as u64, Ordering::Relaxed);
-        // SAFETY: `ptr` came from `alloc` or `realloc` above, so from `System`.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        LIVE.fetch_sub(layout.size() as u64, Ordering::Relaxed);
-        grow(new_size as u64);
-        // SAFETY: `ptr` came from `System`, and the caller's contract is `System`'s.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-fn grow(bytes: u64) {
-    let live = LIVE.fetch_add(bytes, Ordering::Relaxed) + bytes;
-    PEAK.fetch_max(live, Ordering::Relaxed);
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
-
-fn heap_peak(call: impl FnOnce()) -> u64 {
-    let before = LIVE.load(Ordering::Relaxed);
-    PEAK.store(before, Ordering::Relaxed);
-    call();
-    PEAK.load(Ordering::Relaxed) - before
 }

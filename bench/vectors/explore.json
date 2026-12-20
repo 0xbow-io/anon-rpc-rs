@@ -1,0 +1,174 @@
+{
+  "verdict": [
+    {
+      "name": "one load must fill",
+      "provider": "nox",
+      "loads": [
+        {
+          "ok": {}
+        }
+      ],
+      "not_allowed": [],
+      "verdict": "fail"
+    },
+    {
+      "name": "a dead gateway is not the app's failure",
+      "provider": "tor-js",
+      "loads": [
+        {
+          "ok": {
+            "console": [
+              "warn: [worker] [11.170] [tor_js] Fast bootstrap failed (continuing normally): JsValue(Error: all gateways failed for /bootstrap.zip.zst: 152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ: peer connection failed"
+            ]
+          }
+        }
+      ],
+      "not_allowed": [],
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "no loads is broken, not passed",
+      "provider": "nox",
+      "loads": [],
+      "not_allowed": [],
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "most loads missing is broken",
+      "provider": "nox",
+      "loads": [
+        {
+          "err": "no browser"
+        },
+        {
+          "err": "no browser"
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        }
+      ],
+      "not_allowed": [],
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "direct traffic fails even when full",
+      "provider": "nox",
+      "loads": [
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 2.0,
+            "full_s": 2.0
+          }
+        }
+      ],
+      "not_allowed": [
+        "POST https://x/"
+      ],
+      "verdict": "fail",
+      "reason_contains": "POST https://x/"
+    },
+    {
+      "name": "nym is allowed its dead workers",
+      "provider": "nym",
+      "loads": [
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {}
+        },
+        {
+          "ok": {}
+        },
+        {
+          "ok": {}
+        }
+      ],
+      "not_allowed": [],
+      "verdict": "pass"
+    },
+    {
+      "name": "nox is not allowed dead workers",
+      "provider": "nox",
+      "loads": [
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {
+            "fill_s": 1.0,
+            "full_s": 1.0
+          }
+        },
+        {
+          "ok": {}
+        },
+        {
+          "ok": {}
+        },
+        {
+          "ok": {}
+        }
+      ],
+      "not_allowed": [],
+      "verdict": "fail"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use tls_client_fuzz::MAX_INPUT;
-use tls_client_fuzz::link12::{Change, Counts, EXCUSES, Excuse, check, compare, excuse};
+use tls_client_fuzz::link12::{Change, Counts, EXCUSES, Excuse, Target, check, compare, excuse};
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_INPUTS: u64 = 2_000;
@@ -28,8 +28,12 @@ fn inputs(seed: u64, n: u64) -> impl Iterator<Item = Vec<u8>> {
     })
 }
 
-fn corpus() -> Vec<Vec<u8>> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/link12");
+fn corpus(target: Target) -> Vec<Vec<u8>> {
+    let name = match target {
+        Target::Link => "corpus/link12",
+        Target::Web => "corpus/client12",
+    };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
     let mut paths: Vec<_> = std::fs::read_dir(&dir)
         .expect("the corpus directory")
         .map(|e| e.expect("a corpus entry").path())
@@ -41,20 +45,20 @@ fn corpus() -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn run(seed: u64, n: u64) -> Counts {
+fn run(target: Target, seed: u64, n: u64) -> Counts {
     let mut counts = Counts::default();
-    for data in corpus().into_iter().chain(inputs(seed, n)) {
-        check(&data, &mut counts);
+    for data in corpus(target).into_iter().chain(inputs(seed, n)) {
+        check(target, &data, &mut counts);
     }
     counts
 }
 
-fn survey(seed: u64, n: u64) {
+fn survey(target: Target, seed: u64, n: u64) {
     let mut kinds: BTreeMap<String, (u64, String)> = BTreeMap::new();
     for data in inputs(seed, n) {
-        let o = compare(&data);
+        let o = compare(target, &data);
         if o.even && o.ours != o.theirs {
-            let class = excuse(&o.scenario, &o.ours, &o.theirs)
+            let class = excuse(target, &o.scenario, &o.ours, &o.theirs)
                 .map_or("unexpected".into(), |c| format!("{c:?}"));
             let key = format!(
                 "{class} {:?}\n  tls-client {:?}\n  rustls     {:?}",
@@ -74,6 +78,7 @@ fn survey(seed: u64, n: u64) {
 }
 
 struct Options {
+    target: Target,
     seed: u64,
     inputs: u64,
     survey: bool,
@@ -82,6 +87,7 @@ struct Options {
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
+        target: Target::Link,
         seed: DEFAULT_SEED,
         inputs: DEFAULT_INPUTS,
         survey: false,
@@ -92,6 +98,14 @@ fn parse(args: &[String]) -> Result<Options, String> {
         match rest {
             [flag, tail @ ..] if flag == "--survey" => {
                 options.survey = true;
+                rest = tail;
+            }
+            [flag, value, tail @ ..] if flag == "--target" => {
+                options.target = match value.as_str() {
+                    "link" => Target::Link,
+                    "web" => Target::Web,
+                    _ => return Err(format!("--target {value} is not link or web")),
+                };
                 rest = tail;
             }
             [flag, value, tail @ ..] if flag == "--input" => {
@@ -114,7 +128,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
             [] => break,
             [_] => {
                 return Err(
-                    "usage: replay_link12 [--seed <n>] [--inputs <n>] [--survey] [--input <hex>]"
+                    "usage: replay_link12 [--target link|web] [--seed <n>] [--inputs <n>] [--survey] \
+                     [--input <hex>]"
                         .into(),
                 );
             }
@@ -129,8 +144,19 @@ fn parse(args: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
-fn report(seed: u64, counts: &Counts) {
+fn reachable(target: Target, e: Excuse) -> bool {
+    match target {
+        Target::Link => !matches!(e, Excuse::CcsDropped | Excuse::Tls12Group),
+        Target::Web => !matches!(e, Excuse::CcsDropped | Excuse::LeafDecode),
+    }
+}
+
+fn report(target: Target, seed: u64, counts: &Counts) {
     println!("inputs    {}, {} uneven", counts.inputs, counts.uneven);
+    assert_eq!(
+        counts.uneven, 0,
+        "an input's flights differed in length on every attempt"
+    );
     println!(
         "both      {} connected, {} refused alike, {} stalled alike",
         counts.both_connect, counts.both_refuse, counts.both_stall
@@ -161,7 +187,7 @@ fn report(seed: u64, counts: &Counts) {
     for e in EXCUSES {
         let n = counts.excused.get(&e).copied().unwrap_or(0);
         assert!(
-            n > 0 || e == Excuse::CcsDropped,
+            n > 0 || !reachable(target, e),
             "the expected divergence {e:?} was never reached"
         );
         println!("expected  {e:?} {n}");
@@ -178,8 +204,22 @@ fn report(seed: u64, counts: &Counts) {
         "canary    accept-all armed {} fired {}",
         counts.canary_armed, counts.canary_fired
     );
+    if target == Target::Web {
+        assert!(
+            counts.root_canary_armed > 0,
+            "the foreign-root canary was never armed"
+        );
+    }
+    assert_eq!(
+        counts.root_canary_armed, counts.root_canary_fired,
+        "the foreign-root canary fired on every arming"
+    );
     println!(
-        "replay ok: seed {seed}, {} inputs, run twice",
+        "canary    foreign-root armed {} fired {}",
+        counts.root_canary_armed, counts.root_canary_fired
+    );
+    println!(
+        "replay ok: {target:?}, seed {seed}, {} inputs, run twice",
         counts.inputs
     );
 }
@@ -194,7 +234,7 @@ fn main() -> std::process::ExitCode {
         }
     };
     if let Some(data) = &options.input {
-        let o = compare(data);
+        let o = compare(options.target, data);
         println!(
             "{:?}\n  tls-client {:?}\n  rustls     {:?}",
             o.scenario, o.ours, o.theirs
@@ -202,18 +242,26 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     if options.survey {
-        survey(options.seed, options.inputs);
+        survey(options.target, options.seed, options.inputs);
         return std::process::ExitCode::SUCCESS;
     }
-    let first = run(options.seed, options.inputs);
-    let second = run(options.seed, options.inputs);
-    let decisions = |c: &Counts| (c.inputs, c.both_connect, c.canary_armed, c.canary_fired);
+    let first = run(options.target, options.seed, options.inputs);
+    let second = run(options.target, options.seed, options.inputs);
+    let decisions = |c: &Counts| {
+        (
+            c.inputs,
+            c.both_connect,
+            c.canary_armed,
+            c.canary_fired,
+            c.root_canary_armed,
+        )
+    };
     assert_eq!(
         decisions(&first),
         decisions(&second),
         "two runs of seed {} agree",
         options.seed
     );
-    report(options.seed, &first);
+    report(options.target, options.seed, &first);
     std::process::ExitCode::SUCCESS
 }

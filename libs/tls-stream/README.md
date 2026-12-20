@@ -45,12 +45,12 @@ let config = TlsConfig::mozilla().expect("the bundled roots load");
 
 ## What the client offers
 
-- TLS 1.3 only, with the suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256`.
-- The groups `X25519MLKEM768`, `SecP384r1MLKEM1024`, `X25519` and `secp384r1`, in that order, with key shares for `X25519MLKEM768` and `X25519`. The groups are `NamedGroup::DEFAULT` reordered so that each kind's group with a share comes first. Some servers, `rustls` among them, take the first group in the client's list that they support. In the default order, such a server without ML-KEM takes `secp384r1` and answers with a `HelloRetryRequest`. That costs a round trip and a P-384 key.
+- TLS 1.3, with the suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256`, and TLS 1.2 as a fallback through `Client::with_tls12` in `libs/tls`, with the ECDHE suites that `Client` offers there.
+- The groups `X25519MLKEM768`, `SecP384r1MLKEM1024`, `X25519`, `secp256r1` and `secp384r1`, in that order, with key shares for `X25519MLKEM768` and `X25519`. The groups are `NamedGroup::DEFAULT` reordered so that each kind's group with a share comes first, plus `secp256r1`, which many TLS 1.2-only servers require. Some servers, `rustls` among them, take the first group in the client's list that they support. In the default order, such a server without ML-KEM takes `secp384r1` and answers with a `HelloRetryRequest`. That costs a round trip and a P-384 key.
 - ALPN `http/1.1`.
 - A full handshake on every connection. A connection keeps nothing for the next, so a server can't link two connections through a resumed session or a remembered group.
 
-A server that speaks only TLS 1.2 fails the handshake with `Protocol(Peer(ProtocolVersion))`. The `Client` in `libs/tls` speaks TLS 1.3 alone. Its TLS 1.2 states serve only `LinkClient`, whose hello is fixed for Tor links and offers neither ML-KEM nor ALPN. The incumbent `rustls` client connects to such servers, so this is a gap until `libs/tls` offers TLS 1.2 from `Client`.
+A server that speaks only TLS 1.2 gets the TLS 1.2 handshake. The ignored test `reaches_a_live_tls12_only_host` connects to the hosts in `libs/tls/fuzz/probe12-hosts.txt`.
 
 ## Roots
 
@@ -66,7 +66,7 @@ The stream is a handle, and the block is its session. They trade messages throug
 
 The split costs one copy each way. A write copies the caller's bytes before the session seals them. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to `PLAINTEXT_CHUNK_BYTES`, and kept for the next read.
 
-The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls.
+The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls. Those calls show in a large transfer, so a read that fills the whole buffer widens it to `INCOMING_BYTES_MAX`, two whole records, for the connection's later reads. The session hands `tls-client` the staged bytes from an offset and moves none of them, and it reads the transport again only once `tls-client` has taken them all.
 
 ## Bounds
 
@@ -75,7 +75,7 @@ The session reads the transport into a staging buffer of `INCOMING_BYTES`, the s
 | Roots in a bundle | `ROOTS_MAX` | `TlsError::Roots` |
 | Bytes the server sends before the handshake ends | `HANDSHAKE_BYTES_MAX` | `TlsError::HandshakeBytes` |
 | Plaintext bytes per write and per read | `PLAINTEXT_CHUNK_BYTES` | `poll_write` takes the first `PLAINTEXT_CHUNK_BYTES` |
-| Bytes read from the transport at a time | `INCOMING_BYTES` | the next read waits until `tls-client` takes these |
+| Bytes read from the transport at a time | `INCOMING_BYTES`, then `INCOMING_BYTES_MAX` once a read fills the buffer | the next read waits until `tls-client` takes these |
 | Steps of the session per poll | `STEPS_PER_POLL_MAX` | the session wakes itself and yields |
 
 Nothing is allocated from a length the server sent. `tls-client` and `x509-verify` bound the records, messages and certificates they parse.
@@ -116,7 +116,7 @@ A seed whose faults refused or reset every client is inconclusive. The set fails
 
 ## Checks
 
-- `cargo test -p tls-stream --test runtime` runs a local `rustls` server on its own thread against the real `poll-loop` runtime. One test checks TLS 1.3, ALPN, the negotiated group and `close_notify`. One echoes several megabytes each way. The rest cover the server's `close_notify`, a transport cut without `close_notify`, a wrong name and an untrusted root. They also cover a TLS 1.2-only server, an IP literal, a server that sends garbage, a handshake past its byte bound, a refused connection and a bad server name.
+- `cargo test -p tls-stream --test runtime` runs a local `rustls` server on its own thread against the real `poll-loop` runtime. One test checks TLS 1.3, ALPN, the negotiated group and `close_notify`. One echoes several megabytes each way. The rest cover the server's `close_notify`, a transport cut without `close_notify`, a wrong name and an untrusted root. They also cover a TLS 1.2-only server, a TLS 1.2 server with `secp256r1` alone, an IP literal, a server that sends garbage, a handshake past its byte bound, a refused connection and a bad server name.
 - `cargo test -p tls-stream --test vectors` checks that the bundled roots are the 112 roots of `webpki-roots` 1.0.12 and that each malformed bundle is refused. It also checks each server name against the `rustls` parser.
 - `cargo test -p tls-stream --features sim --test sim` runs the committed seeds twice and compares the outcomes and digests, checks that each canary makes a seed fail, and checks that the comparator sees a changed run.
 - `SIM_FROM=<seed> SIM_COUNT=<count> cargo test --release -p tls-stream --features sim --test sim hunt -- --ignored` runs fresh seeds.
