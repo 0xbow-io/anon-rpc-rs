@@ -40,7 +40,7 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|event| matches!(event, Event::DirRequest { relay, .. } if *relay == wanted))
     };
     match outcome.plan.fault {
-        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } => {
+        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } | Fault::BrokenTls { relay } => {
             observed.connects.contains(&relay)
         }
         Fault::SlowCache { relay }

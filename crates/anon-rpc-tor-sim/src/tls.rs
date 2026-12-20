@@ -6,6 +6,7 @@ pub struct SimTls {
     plain: Vec<u8>,
     plain_at: usize,
     leaf_sha256: [u8; 32],
+    writes_left: Option<u32>,
 }
 
 impl SimTls {
@@ -16,6 +17,14 @@ impl SimTls {
             plain: Vec::new(),
             plain_at: 0,
             leaf_sha256,
+            writes_left: None,
+        }
+    }
+
+    pub fn breaking_after(leaf_sha256: [u8; 32], writes: u32) -> Self {
+        Self {
+            writes_left: Some(writes),
+            ..Self::new(leaf_sha256)
         }
     }
 }
@@ -52,6 +61,12 @@ impl Tls for SimTls {
     }
 
     fn write(&mut self, data: &[u8]) -> Result<usize, TlsFailure> {
+        if let Some(left) = self.writes_left.as_mut() {
+            if *left == 0 {
+                return Err(TlsFailure);
+            }
+            *left -= 1;
+        }
         self.out.extend_from_slice(data);
         Ok(data.len())
     }
