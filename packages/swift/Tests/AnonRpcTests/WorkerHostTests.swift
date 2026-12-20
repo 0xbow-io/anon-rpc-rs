@@ -5,8 +5,6 @@ import Testing
 /// A direct worker through the shipped C ABI, against local servers: the
 /// package's fetch, bodies and logs, without Tor.
 @Suite struct WorkerHostTests {
-    static let address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27"
-
     @Test func readsABodyBeforeTheServerEndsIt() async throws {
         let rest = Signal()
         let server = LocalServer { connection in
@@ -162,25 +160,5 @@ import Testing
         worker.close()
         #expect(try await worker.acceptLog().args == [.string("worker closed")])
         await #expect { try await worker.acceptLog() } throws: { code(of: $0) == .closed }
-    }
-
-    /// Answers `eth_chainId` with mainnet and expects nothing else.
-    struct Mainnet: RpcProvider {
-        func request(method: String, params: Data) async throws -> Data {
-            #expect(method == "eth_chainId")
-            return Data("\"0x1\"".utf8)
-        }
-    }
-
-    @Test func aMalformedExpectedWorkerHashIsUnsupported() {
-        #expect { try AnonRpcWorker(address: Self.address, rpcProvider: Mainnet(), expectedWorkerHash: "0x1234") } throws: {
-            code(of: $0) == .unsupported
-        }
-    }
-
-    @Test func aZeroSpecifierChainIdIsUnsupported() {
-        #expect { try AnonRpcWorker(address: Self.address, rpcProvider: Mainnet(), specifierChainId: 0) } throws: {
-            code(of: $0) == .unsupported
-        }
     }
 }

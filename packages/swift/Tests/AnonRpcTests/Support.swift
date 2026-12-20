@@ -116,11 +116,6 @@ final class Signal: @unchecked Sendable {
     }
 }
 
-/// A fresh storage directory, never the user's own.
-func temporaryStorage() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent("anon-rpc-\(UUID().uuidString)")
-}
-
 extension Array where Element == UInt8 {
     func ends(with suffix: [UInt8]) -> Bool {
         count >= suffix.count && Array(self[(count - suffix.count)...]) == suffix
