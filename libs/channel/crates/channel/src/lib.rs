@@ -27,7 +27,7 @@ pub mod oneshot;
 )]
 #[expect(
     unsafe_code,
-    reason = "the oneshot's value and waker cells, the atomic waker, the mpsc ring's slots and \
+    reason = "the oneshot's value and waker cells, the atomic waker, the mpsc queue's blocks and \
               the wait stack's nodes move values between threads under atomic protocols that \
               safe std types can't express without a lock or a narrower `Send`"
 )]

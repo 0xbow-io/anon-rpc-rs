@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Poll, Wake, Waker};
 
-use super::{AtomicWaker, REGISTERING, Ring, WAITING, WAKING, WaitNode, WaitStack, oneshot};
+use super::{AtomicWaker, Queue, REGISTERING, WAITING, WAKING, WaitNode, WaitStack, oneshot};
 
 struct Count(AtomicU32);
 
@@ -96,26 +96,49 @@ fn a_oneshot_hands_its_value_over_once_in_any_order() {
 }
 
 #[kani::proof]
-#[kani::unwind(5)]
-fn a_ring_returns_its_values_in_order_and_drops_the_rest() {
+#[kani::unwind(9)]
+fn a_queue_returns_its_values_in_order_and_drops_the_rest() {
     let capacity = 2;
-    let ring = Ring::<Box<u32>>::new(capacity);
+    let (queue, mut taker) = Queue::<Box<u32>>::new(capacity);
     let mut pushed = 0_u32;
     let mut popped = 0_u32;
-    for _ in 0..4 {
+    for _ in 0..8 {
         if kani::any() {
             let room = pushed - popped < capacity;
-            assert_eq!(ring.has_room(), room);
-            assert_eq!(ring.push(Box::new(pushed)).is_ok(), room);
+            assert_eq!(queue.has_room(), room);
+            assert_eq!(queue.push(Box::new(pushed)).is_ok(), room);
             pushed += u32::from(room);
         } else {
-            let value = ring.pop();
+            let value = queue.pop(&mut taker);
             assert_eq!(value.is_some(), pushed > popped);
             if let Some(value) = value {
                 assert_eq!(*value, popped);
                 popped += 1;
             }
         }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn a_closed_queue_drops_each_value_once() {
+    let (queue, mut taker) = Queue::<Box<u32>>::new(2);
+    let held: u32 = kani::any_where(|held| *held <= 2);
+    for value in 0..held {
+        assert!(queue.push(Box::new(value)).is_ok());
+    }
+    if kani::any() {
+        queue.drain_closed();
+    }
+    queue.close(&mut taker);
+    assert_eq!(queue.head.load(Ordering::Relaxed), held as usize);
+    if kani::any() {
+        assert!(queue.push(Box::new(held)).is_ok());
+        queue.drain_closed();
+        assert_eq!(
+            queue.head.load(Ordering::Relaxed),
+            queue.tail.load(Ordering::Relaxed)
+        );
     }
 }
 

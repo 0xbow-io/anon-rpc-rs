@@ -1,4 +1,5 @@
 mod counting;
+mod footprint;
 mod runs;
 
 use std::process::Command;
@@ -7,6 +8,7 @@ const OPERATIONS: u64 = 1_000_000;
 const REPETITIONS: usize = 5;
 const CHILD: &str = "--child";
 
+const FOOTPRINT: &str = "mpsc-memory";
 const SCENARIOS: [&str; 4] = ["mpsc-same", "mpsc-cross", "oneshot-same", "oneshot-cross"];
 const CHANNELS: [&str; 3] = ["channel", "tokio", "futures"];
 
@@ -85,6 +87,9 @@ fn main() {
         return;
     }
     let only: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    if only.is_empty() || only.contains(&FOOTPRINT) {
+        footprint::report();
+    }
     for scenario in SCENARIOS {
         if !only.is_empty() && !only.contains(&scenario) {
             continue;
