@@ -22,9 +22,20 @@ const PERMUTATION_FRAME_OCTETS: usize = if cfg!(target_arch = "aarch64") {
     512
 };
 
+// Bound: the 128 octets below the stack pointer that the x86-64 System V ABI lets a function
+// write without moving the stack pointer. `keccak256_64` calls nothing, so it keeps the node
+// hash's state there too, below its frame.
+const RED_ZONE_OCTETS: usize = if cfg!(target_arch = "x86_64") { 128 } else { 0 };
+
 // Bound: `keccak256_64`'s frame, where the inlined permutation spills the node hash's state: on
-// aarch64 it is 416 octets, and the residue example needs more than 384 and at most 448.
-const NODE_FRAME_OCTETS: usize = 448;
+// aarch64 it is 416 octets, and the residue example needs more than 384 and at most 448. On
+// x86-64 it is 384 octets with its saved registers and the return address, under the red zone,
+// and the residue example needs more than 480 and at most 496.
+const NODE_FRAME_OCTETS: usize = if cfg!(target_arch = "x86_64") {
+    384 + RED_ZONE_OCTETS
+} else {
+    448
+};
 
 // Bound: the AVX2 four-way kernel's frame on x86-64.
 const X4_FRAME_OCTETS: usize = if cfg!(target_arch = "x86_64") {
