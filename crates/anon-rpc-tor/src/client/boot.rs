@@ -1047,12 +1047,20 @@ pub(super) fn parse_mds(
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
     let mut found = BTreeMap::new();
     let mut strays = Vec::new();
+    let sorted = wanted.map(|wanted| {
+        let mut sorted = wanted.to_vec();
+        sorted.sort_unstable();
+        sorted
+    });
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {
         let Ok(md) = document.parsed else {
             continue;
         };
         let digest = dir::microdesc_digest(document.text);
-        if wanted.is_some_and(|wanted| !wanted.contains(&digest)) {
+        if sorted
+            .as_ref()
+            .is_some_and(|sorted| sorted.binary_search(&digest).is_err())
+        {
             if sim_canary!("client-skip-md-digest") {
                 strays.push(md_of(&md));
             }
