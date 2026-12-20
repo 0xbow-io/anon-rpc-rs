@@ -196,7 +196,18 @@ impl<'a> Consensus<'a> {
         self.check_lifetime(now_s)
     }
 
-    pub(crate) fn check_lifetime(&self, now_s: u64) -> Result<(), VerifyError> {
+    pub(crate) fn verify_signatures(
+        &self,
+        certs: &[VerifiedAuthCert<'_>],
+    ) -> Result<(), VerifyError> {
+        let mut trusted = [[0u8; RSA_ID_LEN]; AUTHORITIES.len()];
+        for (slot, authority) in trusted.iter_mut().zip(AUTHORITIES.iter()) {
+            *slot = authority.v3ident;
+        }
+        self.verify_signatures_by(certs, &trusted)
+    }
+
+    pub fn check_lifetime(&self, now_s: u64) -> Result<(), VerifyError> {
         let now_s = i64::try_from(now_s).unwrap_or(i64::MAX);
         let start_s = self
             .valid_after_s
@@ -212,16 +223,20 @@ impl<'a> Consensus<'a> {
         }
     }
 
-    pub(crate) fn verify_signatures(
+    pub fn verify_signatures_by(
         &self,
         certs: &[VerifiedAuthCert<'_>],
+        authorities: &[[u8; RSA_ID_LEN]],
     ) -> Result<(), VerifyError> {
+        if authorities.is_empty() || authorities.len() > AUTHORITY_ENTRIES_MAX {
+            return Err(VerifyError::UntrustedAuthority);
+        }
         let digests = Digests::new(self);
-        let mut signed = [false; AUTHORITIES.len()];
+        let mut signed = [false; AUTHORITY_ENTRIES_MAX];
         for signature in &self.signatures {
-            let Some(index) = AUTHORITIES
+            let Some(index) = authorities
                 .iter()
-                .position(|authority| authority.v3ident == signature.identity)
+                .position(|v3ident| *v3ident == signature.identity)
             else {
                 continue;
             };
@@ -244,7 +259,7 @@ impl<'a> Consensus<'a> {
             }
         }
         let valid = signed.iter().filter(|signed| **signed).count();
-        let needed = AUTHORITIES.len() / 2 + 1;
+        let needed = authorities.len() / 2 + 1;
         if valid >= needed {
             return Ok(());
         }

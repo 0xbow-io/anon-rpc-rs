@@ -242,3 +242,10 @@ path = "bench/path_bench.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
+test = false
+doc = false
+bench = false

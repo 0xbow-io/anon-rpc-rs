@@ -69,7 +69,7 @@ fn rtt_matches_c_tor() {
         assert_eq!(stall, ClockStall::NotDetected, "{line}");
         assert_eq!(rtt.last_us(), Some(num(&f, "last_us")), "{line}");
         assert_eq!(rtt.ewma_us(), Some(num(&f, "ewma_us")), "{line}");
-        assert_eq!(rtt.min_us(), Some(num(&f, "min_us")), "{line}");
+        assert_eq!(rtt.us_min(), Some(num(&f, "min_us")), "{line}");
     }
     assert_eq!(lines.len(), 10);
 }
@@ -102,7 +102,7 @@ fn vegas_matches_c_tor() {
         };
         vegas.sendme_received(rtt, signals, stall);
         assert_eq!(rtt.ewma_us(), Some(num(&f, "ewma_us")), "{line}");
-        assert_eq!(rtt.min_us(), Some(num(&f, "min_us")), "{line}");
+        assert_eq!(rtt.us_min(), Some(num(&f, "min_us")), "{line}");
         assert_eq!(u64::from(vegas.cwnd().get()), num(&f, "cwnd"), "{line}");
         assert_eq!(vegas.in_slow_start(), num(&f, "slow_start") == 1, "{line}");
         assert_eq!(vegas.cwnd().is_full(), num(&f, "full") == 1, "{line}");
@@ -268,7 +268,7 @@ fn bucket_step(bucket: &mut TokenBucket, step: &str) {
         "refill" => bucket.refill(num(&f, "now_us")),
         "drain" => assert!(bucket.drain(rest.parse().unwrap())),
         "expect" => {
-            let checks = [("bytes", bucket.bytes()), ("max", bucket.max_bytes())];
+            let checks = [("bytes", bucket.bytes()), ("max", bucket.bytes_max())];
             for (key, value) in checks {
                 if f.contains_key(key) {
                     assert_eq!(value, num(&f, key), "{step}");

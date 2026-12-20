@@ -1,0 +1,414 @@
+mod boot;
+mod chan;
+mod circ;
+mod fetch;
+mod netdir;
+mod progress;
+mod span;
+mod store;
+mod stream;
+mod transport;
+
+use alloc::collections::VecDeque;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::net::SocketAddr;
+
+use crate::kind::Kind;
+use crate::path::guard::Now;
+use crate::path::manager::GuardMgr;
+use crate::rng::{Drbg, SEED_LEN};
+
+pub use boot::process_directory;
+pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
+pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
+pub use transport::{LinkTransport, Transport};
+
+pub const OUTPUTS_MAX: usize = 65_536;
+pub const WORK_MAX: usize = 4_096;
+
+pub(crate) enum Work {
+    FetchDone(
+        fetch::Doc,
+        fetch::Source,
+        Result<Vec<u8>, fetch::FetchError>,
+    ),
+    CircuitLost(circ::CircId, Kind),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConnId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StreamId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestId(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IsolationKey(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Key {
+    Guards,
+    Cbt,
+    Consensus,
+    AuthCerts,
+    Microdescs,
+}
+
+impl Key {
+    pub const ALL: [Self; 5] = [
+        Self::Guards,
+        Self::Cbt,
+        Self::Consensus,
+        Self::AuthCerts,
+        Self::Microdescs,
+    ];
+
+    pub fn in_state_dir(self) -> bool {
+        matches!(self, Self::Guards | Self::Cbt)
+    }
+
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Guards => "guards",
+            Self::Cbt => "circuit-timeouts",
+            Self::Consensus => "consensus-microdesc",
+            Self::AuthCerts => "authority-certs",
+            Self::Microdescs => "microdescs",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StorageError {
+    Missing,
+    Permission,
+    AccessFailed,
+    Full,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input<'a> {
+    Tick {
+        now: Now,
+    },
+    Connected {
+        conn: ConnId,
+    },
+    ConnectFailed {
+        conn: ConnId,
+    },
+    Received {
+        conn: ConnId,
+        bytes: &'a [u8],
+    },
+    Closed {
+        conn: ConnId,
+    },
+    Loaded {
+        key: Key,
+        result: Result<&'a [u8], StorageError>,
+    },
+    Stored {
+        key: Key,
+        result: Result<(), StorageError>,
+    },
+    Bootstrap,
+    Open {
+        request: RequestId,
+        isolation: IsolationKey,
+        target: &'a Target,
+    },
+    Write {
+        stream: StreamId,
+        bytes: &'a [u8],
+    },
+    Shutdown {
+        stream: StreamId,
+    },
+    Release {
+        stream: StreamId,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Output {
+    Connect {
+        conn: ConnId,
+        address: SocketAddr,
+    },
+    Send {
+        conn: ConnId,
+        bytes: Vec<u8>,
+    },
+    Close {
+        conn: ConnId,
+    },
+    WakeAt {
+        now_ms: u64,
+    },
+    Load {
+        key: Key,
+    },
+    Store {
+        key: Key,
+        bytes: Vec<u8>,
+    },
+    Progress {
+        text: String,
+    },
+    Span(Span),
+    Bootstrapped,
+    Opened {
+        request: RequestId,
+        stream: StreamId,
+    },
+    Data {
+        stream: StreamId,
+        bytes: Vec<u8>,
+    },
+    Ended {
+        stream: StreamId,
+        kind: Option<Kind>,
+    },
+    Failed {
+        request: Option<RequestId>,
+        kind: Kind,
+        detail: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fallback {
+    pub rsa_id: [u8; 20],
+    pub ed_id: [u8; 32],
+    pub address: SocketAddr,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub authorities: Vec<[u8; 20]>,
+    pub fallbacks: Vec<Fallback>,
+}
+
+pub const FALLBACKS_MAX: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    NoAuthorities,
+    TooManyAuthorities,
+    NoFallbacks,
+    TooManyFallbacks,
+}
+
+impl Config {
+    pub fn tor_network() -> Self {
+        let authorities = crate::dir::AUTHORITIES
+            .iter()
+            .map(|authority| authority.v3ident)
+            .collect();
+        let fallbacks = crate::dir::FALLBACK_DIRS
+            .iter()
+            .filter_map(|dir| {
+                let address = dir.or_ports.iter().find(|address| address.is_ipv4())?;
+                Some(Fallback {
+                    rsa_id: dir.rsa_identity,
+                    ed_id: dir.ed25519_identity,
+                    address: *address,
+                })
+            })
+            .take(FALLBACKS_MAX)
+            .collect();
+        Self {
+            authorities,
+            fallbacks,
+        }
+    }
+}
+
+const _: () = assert!(crate::dir::FALLBACK_DIRS.len() <= FALLBACKS_MAX);
+const _: () = assert!(crate::dir::AUTHORITIES.len() <= crate::dir::AUTHORITY_ENTRIES_MAX);
+
+pub struct Client<T: Transport> {
+    config: Config,
+    transport: T,
+    rng: Drbg,
+    now: Now,
+    outputs: VecDeque<Output>,
+    wake_ms: Option<u64>,
+    chans: chan::Chans<T::Tls>,
+    circs: circ::Circs,
+    streams: stream::Streams,
+    fetches: fetch::Fetches,
+    boot: boot::Boot,
+    store: store::Store,
+    guards: GuardMgr,
+    cbt: crate::path::cbt::Cbt,
+    work: VecDeque<Work>,
+}
+
+impl<T: Transport> Client<T> {
+    pub fn new(
+        config: Config,
+        transport: T,
+        entropy_seed: &[u8; SEED_LEN],
+        now: Now,
+    ) -> Result<Self, ConfigError> {
+        if config.authorities.is_empty() {
+            return Err(ConfigError::NoAuthorities);
+        }
+        if config.authorities.len() > crate::dir::AUTHORITY_ENTRIES_MAX {
+            return Err(ConfigError::TooManyAuthorities);
+        }
+        if config.fallbacks.is_empty() {
+            return Err(ConfigError::NoFallbacks);
+        }
+        if config.fallbacks.len() > FALLBACKS_MAX {
+            return Err(ConfigError::TooManyFallbacks);
+        }
+        Ok(Self {
+            config,
+            transport,
+            rng: Drbg::new(entropy_seed),
+            now,
+            outputs: VecDeque::new(),
+            wake_ms: None,
+            chans: chan::Chans::new(),
+            circs: circ::Circs::new(),
+            streams: stream::Streams::new(),
+            fetches: fetch::Fetches::new(),
+            boot: boot::Boot::new(),
+            store: store::Store::new(),
+            guards: GuardMgr::new(crate::path::guard::GuardSet::default(), now),
+            cbt: crate::path::cbt::Cbt::default(),
+            work: VecDeque::new(),
+        })
+    }
+
+    pub fn poll_output(&mut self) -> Option<Output> {
+        self.outputs.pop_front()
+    }
+
+    pub fn handle(&mut self, input: Input<'_>) {
+        match input {
+            Input::Tick { now } => self.tick(now),
+            Input::Connected { conn } => self.on_connected(conn),
+            Input::ConnectFailed { conn } | Input::Closed { conn } => self.on_conn_lost(conn),
+            Input::Received { conn, bytes } => self.on_received(conn, bytes),
+            Input::Loaded { key, result } => self.on_loaded(key, result),
+            Input::Stored { key, result } => self.on_stored(key, result),
+            Input::Bootstrap => self.bootstrap(),
+            Input::Open {
+                request,
+                isolation,
+                target,
+            } => self.open(request, isolation, target),
+            Input::Write { stream, bytes } => self.write(stream, bytes),
+            Input::Shutdown { stream } => self.shutdown(stream),
+            Input::Release { stream } => self.release(stream),
+        }
+        self.run_work();
+        self.settle();
+    }
+
+    fn defer(&mut self, work: Work) {
+        assert!(self.work.len() < WORK_MAX);
+        self.work.push_back(work);
+    }
+
+    fn run_work(&mut self) {
+        for _ in 0..WORK_MAX {
+            let Some(work) = self.work.pop_front() else {
+                return;
+            };
+            match work {
+                Work::FetchDone(doc, source, result) => self.fetch_done(doc, source, result),
+                Work::CircuitLost(id, kind) => {
+                    self.fetches_lost(id, kind);
+                    self.streams_lost(id, kind);
+                    self.serve_pending();
+                }
+            }
+        }
+        assert!(self.work.is_empty());
+    }
+
+    fn emit(&mut self, output: Output) {
+        assert!(self.outputs.len() < OUTPUTS_MAX);
+        self.outputs.push_back(output);
+    }
+
+    fn fail(&mut self, request: Option<RequestId>, kind: Kind, detail: &str) {
+        self.span(Component::Client, "failed", kind.name());
+        self.emit(Output::Failed {
+            request,
+            kind,
+            detail: String::from(detail),
+        });
+    }
+
+    fn span(&mut self, component: Component, event: &'static str, detail: &str) {
+        self.span_elapsed(component, event, 0, detail);
+    }
+
+    fn span_elapsed(
+        &mut self,
+        component: Component,
+        event: &'static str,
+        elapsed_ms: u64,
+        detail: &str,
+    ) {
+        self.emit(Output::Span(Span {
+            at_ms: self.now.mono_ms,
+            elapsed_ms,
+            component,
+            event,
+            detail: span::clip(detail),
+        }));
+    }
+
+    fn tick(&mut self, now: Now) {
+        if now.mono_ms >= self.now.mono_ms {
+            self.now = now;
+        }
+        self.expire_circuits();
+        self.expire_fetches();
+        self.expire_streams();
+        self.boot_tick();
+        self.serve_pending();
+    }
+
+    fn settle(&mut self) {
+        self.flush_all();
+        let wake_ms = self.next_wake_ms();
+        if wake_ms != self.wake_ms {
+            self.wake_ms = wake_ms;
+            if let Some(now_ms) = wake_ms {
+                self.emit(Output::WakeAt { now_ms });
+            }
+        }
+    }
+
+    fn next_wake_ms(&self) -> Option<u64> {
+        [
+            self.circs.next_deadline_ms(),
+            self.fetches.next_deadline_ms(),
+            self.streams.next_deadline_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    fn now_us(&self) -> u64 {
+        self.now.mono_ms.saturating_mul(1_000)
+    }
+}

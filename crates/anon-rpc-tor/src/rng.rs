@@ -76,19 +76,26 @@ impl Drbg {
         out
     }
 
-    pub fn below(&mut self, bound: u64) -> u64 {
+    pub fn below(&mut self, bound: u64) -> Result<u64, RetriesExhausted> {
         assert!(bound > 0);
         let zone = u64::MAX - (u64::MAX % bound);
-        let mut draws = 0u32;
-        // Bound: each draw lands in `zone` with probability above one half, and `RETRIES_MAX` caps the draws.
-        loop {
+        for _ in 0..RETRIES_MAX {
             let value = u64::from_be_bytes(self.array());
-            draws += 1;
-            if value < zone || draws >= RETRIES_MAX {
-                return value % bound;
+            if value < zone {
+                return Ok(value % bound);
             }
         }
+        Err(RetriesExhausted)
     }
 }
 
-const RETRIES_MAX: u32 = 64;
+pub const RETRIES_MAX: u32 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetriesExhausted;
+
+impl RetriesExhausted {
+    pub fn kind(self) -> crate::kind::Kind {
+        crate::kind::Kind::Internal
+    }
+}

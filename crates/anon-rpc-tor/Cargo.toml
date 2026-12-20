@@ -41,8 +41,9 @@ x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = 
 tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
 curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519" }
+inflate-decoder = { path = "../../libs/inflate" }
+zstd-decoder = { path = "../../libs/zstd-decoder" }
 
 [dev-dependencies]
 tor-cell = "=0.49.0"
 tor-error = "=0.49.0"
-zstd-decoder = { path = "../../libs/zstd-decoder" }

@@ -11,6 +11,7 @@ use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 use anon_rpc_tor::stream::{Kind as StreamKind, StreamError};
 use sha2_hmac::Sha256;
 
+use crate::Draw;
 use crate::identity::Identity;
 use crate::keys;
 use crate::relay::{Behavior, Link, Network, Relay};
@@ -77,21 +78,21 @@ pub(crate) fn seeded(seed: u64, label: &[u8]) -> Drbg {
 
 pub fn plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"plan");
-    let hops = 1 + usize::try_from(rng.below(3)).expect("small");
+    let hops = 1 + usize::try_from(rng.draw(3)).expect("small");
     let kinds: Vec<Kind> = (0..hops)
-        .map(|hop| match rng.below(if hop == 0 { 3 } else { 2 }) {
+        .map(|hop| match rng.draw(if hop == 0 { 3 } else { 2 }) {
             0 => Kind::Ntor3,
             1 => Kind::Ntor,
             _ => Kind::Fast,
         })
         .collect();
     let ntor3_hops: Vec<usize> = (0..hops).filter(|&hop| kinds[hop] == Kind::Ntor3).collect();
-    let fault = match rng.below(11) {
+    let fault = match rng.draw(11) {
         0 | 1 => Fault::LieOnCreate {
-            hop: usize::try_from(rng.below(hops as u64)).expect("small"),
+            hop: usize::try_from(rng.draw(hops as u64)).expect("small"),
         },
         2 => Fault::CorruptBackward {
-            hop: usize::try_from(rng.below(hops as u64)).expect("small"),
+            hop: usize::try_from(rng.draw(hops as u64)).expect("small"),
         },
         3 => Fault::MitmTls,
         4 => Fault::ExpiredCerts,
@@ -99,13 +100,13 @@ pub fn plan(seed: u64) -> Plan {
         6 => Fault::DataBeforeConnected,
         7 => Fault::StrayStream,
         8 if !ntor3_hops.is_empty() => Fault::BadExtensions {
-            hop: ntor3_hops[usize::try_from(rng.below(ntor3_hops.len() as u64)).expect("small")],
+            hop: ntor3_hops[usize::try_from(rng.draw(ntor3_hops.len() as u64)).expect("small")],
         },
         _ => Fault::None,
     };
-    let streams = 1 + usize::try_from(rng.below(3)).expect("small");
-    let echo_lens = (0..=rng.below(ECHO_CELLS_MAX))
-        .map(|_| 1 + usize::try_from(rng.below(498)).expect("small"))
+    let streams = 1 + usize::try_from(rng.draw(3)).expect("small");
+    let echo_lens = (0..=rng.draw(ECHO_CELLS_MAX))
+        .map(|_| 1 + usize::try_from(rng.draw(498)).expect("small"))
         .collect();
     Plan {
         kinds,
@@ -171,7 +172,7 @@ impl Driver {
         let take = if available == 0 {
             0
         } else {
-            1 + usize::try_from(self.rng.below(available as u64)).expect("fits")
+            1 + usize::try_from(self.rng.draw(available as u64)).expect("fits")
         };
         let chunk: Vec<u8> = self.link.to_client.drain(..take).collect();
         self.transcript.update(&[1]);
