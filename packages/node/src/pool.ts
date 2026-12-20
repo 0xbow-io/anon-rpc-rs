@@ -5,12 +5,13 @@ import type { AnonFetch } from "./plain-values.js";
 import {
   poolInit,
   replacingInit,
+  wireStart,
   type ReplacingWorkerOptions,
   type WorkerGroup,
   type WorkerPoolOptions,
 } from "./start.js";
 import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g.js";
-import { binding, fetchThrough, native, nativeStart, rpcError } from "./worker.js";
+import { binding, fetchThrough, native, rpcError } from "./worker.js";
 
 /**
  * A `fetch` over a worker it starts on first use and replaces when the
@@ -24,9 +25,8 @@ export class ReplacingWorker {
   #native: Binding.NativeWorker;
 
   constructor(options: ReplacingWorkerOptions) {
-    const [start, bundle, provider] = nativeStart(options.start);
-    const init = encodeReplacingInit(replacingInit(start, options));
-    this.#native = native(() => binding.NativeWorker.replacing(JSON.stringify(init), bundle, provider));
+    const init = encodeReplacingInit(replacingInit(wireStart(options.start), options));
+    this.#native = native(() => binding.NativeWorker.replacing(JSON.stringify(init)));
     this.fetch = (input, init) => fetchThrough(this.#native, input, init);
   }
 
@@ -54,9 +54,8 @@ export class WorkerPool {
   #groups = new Map<string, WorkerGroup>();
 
   constructor(options: WorkerPoolOptions) {
-    const [start, bundle, provider] = nativeStart(options.start);
-    const init = encodePoolInit(poolInit(start, options));
-    this.#native = native(() => binding.NativePool.create(JSON.stringify(init), bundle, provider));
+    const init = encodePoolInit(poolInit(wireStart(options.start), options));
+    this.#native = native(() => binding.NativePool.create(JSON.stringify(init)));
   }
 
   /**

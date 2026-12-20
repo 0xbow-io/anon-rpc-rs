@@ -1,6 +1,8 @@
 # @0xbow/anon-rpc-rs-react-native
 
-Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs. They run the hash-pinned worker bundle in an embedded sandbox, or, with `AnonRpcWorker.tor()`, send every request over a native Tor client inside the app. On web, the same import is the browser harness.
+Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Start it with `AnonRpcWorker.tor()`, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which send every request over a native Tor client inside the app. On web, the same import is the browser harness.
+
+Worker bundles, which a specifier address names, run only in the browser lanes, so on iOS and Android the package has no address or bundle constructor. On web, the browser harness runs them, as [Web](#web) describes. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
 
 ## Requirements
 
@@ -91,30 +93,15 @@ maven { url "$rootDir/../node_modules/@0xbow/anon-rpc-rs-react-native/native/and
 
 ## Quick start
 
-The following example starts the passthrough worker from its specifier contract on mainnet and sends one JSON-RPC call through it:
+The following example starts a Tor worker and sends one JSON-RPC call through it:
 
 ```ts
 import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-react-native";
 
-const worker = new AnonRpcWorker({
-  // The anonymizing network's specifier contract, on mainnet.
-  address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-  preExisting: {
-    // Reads the specifier contract once; any EIP-1193-style provider works.
-    rpcProvider: {
-      request: async ({ method, params }) => {
-        const response = await fetch("https://ethereum-rpc.publicnode.com", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        });
-        return ((await response.json()) as { result: unknown }).result;
-      },
-    },
-  },
-});
+// Bootstraps Tor in the background; fetches made before readiness wait for it.
+const worker = AnonRpcWorker.tor();
 
-// A standard fetch, routed through the hash-pinned worker.
+// A standard fetch, routed over Tor.
 const res = await worker.fetch("https://ethereum-rpc.publicnode.com", {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -126,7 +113,7 @@ console.log(result);
 worker.close();
 ```
 
-The passthrough worker fulfills calls with an ordinary fetch: it exercises the sandbox and hash pinning and anonymizes nothing. On iOS and Android, the sandbox has no `WebAssembly` and no nested `Worker`, so the tor-js, Nym, and Nox workers don't run in it. Their `ready` fails, and the package doesn't substitute Tor for them. For Tor, construct `AnonRpcWorker.tor()`.
+On web, `AnonRpcWorker.tor()` takes the tor-js worker's options, as [Web](#web) describes.
 
 ## Fetch
 
@@ -134,19 +121,8 @@ The passthrough worker fulfills calls with an ordinary fetch: it exercises the s
 
 - Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included.
 - Aborting the request's `signal` cancels the native transfer.
-- Any other member of `init` is a forwarded entry (SPEC §9.1), which an embedded worker receives as a member of its `requestInit`. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
+- Any other member of `init` is a forwarded entry (SPEC §9.1), which crosses to the worker. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
 - A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation). On the web, the tor-js worker reads it too.
-
-## Embedded workers
-
-`new AnonRpcWorker({ address, config, preExisting: { rpcProvider } })` reads the specifier's `workerHash()` and `workerResolvers()` through `rpcProvider`, fetches the bundle from the first resolver that serves bytes with that hash, and runs only those bytes. `AnonRpcWorker.bundle(bytes, { config })` runs bundle bytes you already hold, identified by their keccak256 hash.
-
-- The specifier read and the bundle fetch are not anonymized.
-- `config` is a plain value (SPEC §9.4): JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`, with numbers delivered exactly. It reaches the worker as `anonRpcWorker.config`. Any other value throws a `TypeError`.
-- `storageDir` sets where worker storage lives. It defaults to `anon-rpc/worker-storage` in the app's data directory.
-- Inside the worker, `fetch` refuses loopback and private network addresses unless `allowPrivateNetworks` is `true`.
-- `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
-- `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
 ## Testing without Tor
 
@@ -162,7 +138,7 @@ Both constructors take the following options:
 
 | Option | Taken by | Description |
 | --- | --- | --- |
-| `start` | Both | How every worker starts: `{ tor: torConfig }`, `{ direct: true }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
+| `start` | Both | How every worker starts: `{ tor: torConfig }` or `{ direct: true }`. On web, `{ tor }` or `{ specifier: workerInit }`. |
 | `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. |
 | `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
@@ -172,7 +148,7 @@ Both constructors take the following options:
 Both types also supervise each call:
 
 - **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
-- **Hash refusal.** When a start fails because the specifier pins a bundle other than `expectedWorkerHash`, no other worker starts. That call, every waiting call, and every later `fetch` and `ready()` fail with the same error until `close()`. In a pool, it also fails later `group()` calls, later starts, and spare refills; a group whose worker is already running or starting keeps it. Other start failures still retire the worker and restart.
+- **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind`, on the error or its `cause`, is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
@@ -189,6 +165,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. The entry's `ReplacingWorker` and `WorkerPool` run the harness's workers and start each one as `start` says. On web, the package differs from iOS and Android in the following ways:
 
 - `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, and a `tor` start takes the same object.
+- `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` runs the worker bundle that a specifier address names, and a `{ specifier: workerInit }` start takes the same object.
 - The harness's `AnonRpcWorker` has no `direct()`, and a `bundle` or `direct` start fails with `unsupported`.
 - `iframeUrl` is honored.
 - Response bodies stream.
