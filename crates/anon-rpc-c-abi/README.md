@@ -36,7 +36,7 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 2 keeps ABI 1's exports and refuses to start worker bundles, as [Workers](#workers) describes.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 

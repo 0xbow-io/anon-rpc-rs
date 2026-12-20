@@ -20,7 +20,7 @@ import { Card, Cards } from "vocs";
 anon-rpc-rs is a fork of anon-rpc. It keeps the standard's specification and its JavaScript browser harness, and adds a host written in Rust for apps outside the browser:
 
 - **Tor in your process.** The [`anon-rpc` crate](/crates/anon-rpc/) sends every request over a native Tor client, written in this repository, running in your process.
-- **A hash-pinned worker host.** The same crate starts a worker from its specifier contract, fetches the bundle, and runs only bytes with the pinned hash. Those bytes run in an embedded QuickJS sandbox that implements the specification's capability API.
+- **Replacing workers and pools.** The same crate replaces a worker whose route stops carrying calls, and a pool keeps one worker per isolation group under a budget of live workers. The native packages run no worker bundles; the browser harnesses still run hash-pinned bundles from a specifier address.
 - **Platform packages.** The Swift, Kotlin, and Flutter packages bring the crate to iOS, macOS, and Android through its C ABI. The Node package binds it through a Node-API add-on. The React Native and Expo module covers iOS, Android, and web.
 
 ## Platforms
