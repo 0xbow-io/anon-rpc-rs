@@ -122,6 +122,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "relay_begin"
+path = "fuzz_targets/relay_begin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "dirclient"
 path = "fuzz_targets/dirclient.rs"
 test = false
