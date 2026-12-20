@@ -1,0 +1,232 @@
+# anon-rpc-tor-native
+
+`anon-rpc-tor-native` runs the first-party sans-I/O Tor client,
+`anon_rpc_tor::client::Client`, on the poll loop. It's the native Tor seam: the
+piece that replaces Arti behind the `tor()` function of `anon-rpc`. The crate depends only on
+first-party crates; `cargo tree -e normal -p anon-rpc-tor-native` lists no
+third-party crate.
+
+## Use it
+
+Start a driver on a poll-loop `Net`, bootstrap it, and open streams:
+
+```rust,ignore
+let net: Arc<dyn Net> = Arc::new(Runtime::start(config)?);
+let tor = Tor::start(net, Config::tor_network(), Dirs::platform()?)?;
+tor.bootstrap().await?;
+let stream = tor.connect("ethereum-rpc.publicnode.com", 443).await?;
+```
+
+The handle's methods:
+
+| Method | What it does |
+| --- | --- |
+| `Tor::start(net, config, dirs)` | Spawns the driver with file storage under `dirs` and the link TLS of `tls-client-floor`. |
+| `Tor::start_with(net, config, storage, transport)` | Spawns the driver with the storage and link transport you give it. The simulation uses this. |
+| `isolated()` | A handle with a fresh isolation key. Its streams never share a circuit with another key's. |
+| `bootstrap()` | Resolves when the client has a usable directory, or with the failure that blocked it. A second call after a failure starts again. |
+| `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
+| `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
+| `recover()` | Moves the state files that couldn't be loaded aside, as C tor does, and returns a message per move. It returns `None` when another process holds the state lock. |
+| `close()` | Ends the driver. Pending opens and bootstraps resolve with `Failure::Closed`. |
+
+`Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
+`ErrorKind` does, so the cutover can fill `torKind` without a table.
+`is_storage()`, `is_corrupted_state()` and `is_obsolete()` answer the questions
+`anon-rpc` asks of a Tor error.
+
+`Dirs::platform()` puts state under the platform's local data directory and the
+directory cache under its cache directory, both in an `anon-rpc` folder.
+
+## How the driver works
+
+One task owns everything: the client, its sockets, the dials in flight, the
+timer and the storage requests. The handle talks to that task through a bounded
+`channel` mailbox. The task shares nothing, so the crate needs neither locks
+nor globals. Each turn polls the mailbox, the dials, the sockets, storage, the
+timer and the streams. It feeds what it found to the client, then carries out
+the client's outputs:
+
+| Client output | What the driver does |
+| --- | --- |
+| `Connect` | `Net::connect`, then `Connected` or `ConnectFailed`. The client wraps the socket in link TLS. `CONNECT_MS_MAX` bounds the connect, the TLS and the link handshake together. |
+| `Send`, `Close` | Queue bytes on the socket, or drop it. |
+| `WakeAt` | Replace the timer. When it fires, the client gets a `Tick`. |
+| `Load`, `Store` | Ask storage, then feed `Loaded` or `Stored` with a typed error. |
+| `Progress`, `Span` | Publish an event to every subscriber. |
+| `Opened`, `Data`, `Ended` | Hand the stream to the caller and move its bytes. |
+| `Bootstrapped`, `Failed` | Resolve the bootstraps and opens that wait on them. |
+
+Time comes from `Net::now_ms` and `Net::unix_time_s`. The client's seed, the
+isolation keys and the storage nonce come from `Net::fill_entropy`. The
+crate's `clippy.toml` bans every other clock, entropy source and thread spawn,
+so the simulation sees every input.
+
+A caller that drops a `TorStream` releases its client stream. A caller that
+stops reading leaves its data in a backlog of up to `STREAM_BACKLOG_BYTES_MAX`;
+past that the driver ends the stream with `Kind::Internal` rather than grow
+without bound.
+
+The client hands over a stream's bytes a cell at a time. The driver joins the
+cells a pass delivers into one chunk of up to 64 KiB, and hands the chunk to
+the stream's channel at the end of the pass. The reader then wakes once per
+pass, not once per cell, and the channel holds `STREAM_CHUNKS_MAX` chunks. The
+driver builds a span event only when something subscribes to events.
+
+## Storage
+
+The client's guard and circuit-timeout state lives in the state directory and
+its directory documents in the cache directory. A store writes a staging file
+named after the target and a nonce, syncs it, renames it over the target and
+syncs the directory. A crash at any point leaves either the old file or the new
+one whole. The driver takes an exclusive lock on `state.lock` in
+the state directory before it reads state. When another process holds the
+lock, the driver reads state but doesn't write it, as Arti does.
+
+A refused read or write reaches the client as `StorageError::Permission`, and
+the bootstrap fails with `Kind::FsPermissions`. A full disk reaches it as
+`StorageError::Full`. The client records a `store-failed` span and keeps
+running on what it holds in memory. The file storage runs on one thread of its
+own, fed through a bounded queue, so a slow disk never stalls the network. The
+simulation runs the same storage protocol inline.
+
+## Bounds
+
+Every queue, buffer and retry has a named bound in `src/bounds.rs`. Reaching a
+bound returns a typed failure or ends the one stream or socket that hit it.
+
+| Bound | Value | At the bound |
+| --- | --- | --- |
+| `MAILBOX_MAX` | 256 commands | Senders wait. |
+| `OPENS_MAX` | 256 opens | `Failure::Full("pending opens")`. |
+| `STREAMS_MAX` | 1,024 streams | `Failure::Full("streams")`. |
+| `CONNS_MAX` | 32 sockets | The client gets `ConnectFailed`. |
+| `CONNECT_MS_MAX` | 5,000 ms | A dial fails with `NetError::Timeout`, or a socket whose link isn't open closes. |
+| `CONN_OUT_BYTES_MAX` | 8 MiB per socket | The socket closes. |
+| `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
+| `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
+| `STREAM_CHUNKS_MAX` | 2 chunks per stream | Further bytes wait in the stream's backlog. |
+| `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
+| `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
+| `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
+
+`CONNECT_MS_MAX` matches the timeout Arti puts on a direct channel, which
+covers the same three steps. Without it, a relay that drops the SYN holds the
+bootstrap for the poll loop's connect timeout of 15 seconds. One that accepts
+the connection and then stays silent holds it longer. The client
+doesn't report which socket a channel opened on, so the driver credits the
+client's channel `open` span to the socket whose input produced it. Feeds
+never nest, which makes that attribution exact.
+
+## Differences from Arti
+
+- A stream whose reader falls behind by more than its backlog bound ends with
+  `Kind::Internal`. Arti applies back-pressure through the circuit window.
+- The client accepts up to 1 MiB of unsent data per stream and doesn't report
+  when it drains, so a writer can't wait for room. Arti's `DataStream` waits.
+- A bootstrap waits for every microdescriptor. Arti reports a usable directory
+  when it holds enough to build paths.
+
+## Checks
+
+### Simulation
+
+`tests/sim` runs the driver under the poll loop's `sim::World` against the
+relays, directory authorities and onion service of `anon-rpc-tor-sim`. Each
+seed plans a run. A run has a fault and opens on three isolation groups, some
+with slow readers. An open echoes up to 200,000 bytes. That stays under the
+stream window of 500 cells, because the simulated exit sends no stream-level
+`SENDME`, and it's enough for a slow reader to fill a stream's channel. Some runs add an onion service, an idle stretch past the
+consensus lifetime, or a restart on the stored state.
+
+The faults:
+
+- Refused connects to one relay.
+- A relay whose connects never complete, through the poll loop's `World::black_hole`.
+- A relay that accepts connections and never answers.
+- A silent relay.
+- Refusals, resets and delays from the poll loop.
+- A full disk.
+- A state directory that refuses reads.
+- Corrupt state.
+- A skewed clock.
+- A crash in the middle of a guard-state write.
+
+Each run gets one of three verdicts. It passes, it fails with a reason, or it's
+inconclusive when its fault never came into play. Every committed seed must
+replay to the same digest twice. The verdict checks:
+
+- Each echo.
+- Circuit isolation, from the relays' log of stream starts.
+- The failure kind for each fault.
+- Spans from every component.
+- The stored files.
+- The store failure on a full disk.
+- A consensus refresh while idle.
+- No connect or link handshake outlives `CONNECT_MS_MAX`.
+- The restart.
+
+Each canary in `src/sim.rs` arms one driver mistake:
+
+- A store in place.
+- A connect that runs past `CONNECT_MS_MAX`.
+- A link handshake that runs past `CONNECT_MS_MAX`.
+- A dropped `WakeAt`.
+- Merged isolation keys.
+- Data dropped for a full stream.
+- A permission failure reported as an access failure.
+
+A committed seed must catch
+every canary. A comparator check confirms that the verdict sees a changed run.
+
+```sh
+cargo test -p anon-rpc-tor-native --features sim --test sim
+SIM_FROM=1000 SIM_COUNT=200 cargo test -p anon-rpc-tor-native --features sim --test sim hunt -- --ignored --nocapture
+```
+
+`SIM_CANARY` arms a canary for a hunt, `SIM_SHRINK` shrinks each failing plan
+and `SIM_TRACE` prints every run. The `find_seeds` check re-picks the committed
+seeds.
+
+### Live gate
+
+`tests/live.rs` bootstraps on the real Tor network from empty directories,
+sends `eth_chainId` over an unkeyed and a keyed circuit and fetches the Tor
+Project's onion site. It prints the ready time, the first request's time, the
+repeat requests' times and the onion request's time.
+
+```sh
+cargo test --release -p anon-rpc-tor-native --test live -- --ignored --nocapture
+```
+
+The `native-driver-linux` and `native-driver-macos` jobs in
+`.github/workflows/tor-live.yml` run it and print the peak resident set size.
+
+### Comparison with Arti
+
+`compare` runs one engine per process, ours or Arti's, from empty directories:
+a bootstrap, a first `eth_chainId`, repeat requests on the same isolation key
+and one on a new key. Each engine's requests run on the engine's own thread:
+ours as a task on the poll loop, as anon-rpc's worker runs them, and Arti's on
+its single-thread runtime. The repeats run in one task, as Arti's run inside
+one `block_on`, so no hand-off between threads counts in the per-request
+figures. Each request opens a Tor stream and an HTTPS connection and sends
+`Connection: close`. Arti's rustls runs with resumption off, as `tls-stream`
+always does, so both sides make a full TLS handshake and check the
+certificate chain on every request. Run each under `time` for the peak
+resident set size:
+
+```sh
+cargo build --release -p anon-rpc-tor-native-compare
+/usr/bin/time -l target/release/anon-rpc-tor-native-compare ours
+/usr/bin/time -l target/release/anon-rpc-tor-native-compare arti
+```
+
+`COMPARE_REPEATS` sets the number of repeat requests, 10 by default.
+`COMPARE_TRACE` prints our driver's spans. The harness prints a mark at the
+start, at the ready point, after the first request and after the repeats. On
+Linux, each mark also prints every thread's CPU time and voluntary context
+switches and the process's resident set size, so the repeats' CPU and wakeups
+per request come out per thread. A request that succeeds only on a later host
+prints the earlier hosts' errors, since an HTTP 429 doubles that request's
+work.

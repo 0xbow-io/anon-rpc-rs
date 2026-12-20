@@ -556,7 +556,7 @@ def kernel.decode_last
   ok (i15, tail1)
 
 /-- [ct_base64::{ct_base64::Alphabet}::symbol_62]:
-    Source: 'src/lib.rs', lines 63:4-68:5
+    Source: 'src/lib.rs', lines 65:4-70:5
     Visibility: public -/
 def Alphabet.symbol_62 (self : Alphabet) : Result Std.U8 := do
   match self with
@@ -565,7 +565,7 @@ def Alphabet.symbol_62 (self : Alphabet) : Result Std.U8 := do
   | Alphabet.StandardUnpadded => ok 43#u8
 
 /-- [ct_base64::{ct_base64::Alphabet}::symbol_63]:
-    Source: 'src/lib.rs', lines 72:4-77:5
+    Source: 'src/lib.rs', lines 74:4-79:5
     Visibility: public -/
 def Alphabet.symbol_63 (self : Alphabet) : Result Std.U8 := do
   match self with
@@ -574,7 +574,7 @@ def Alphabet.symbol_63 (self : Alphabet) : Result Std.U8 := do
   | Alphabet.StandardUnpadded => ok 47#u8
 
 /-- [ct_base64::{ct_base64::Alphabet}::padded]:
-    Source: 'src/lib.rs', lines 81:4-86:5
+    Source: 'src/lib.rs', lines 83:4-88:5
     Visibility: public -/
 def Alphabet.padded (self : Alphabet) : Result Bool := do
   match self with
@@ -583,7 +583,7 @@ def Alphabet.padded (self : Alphabet) : Result Bool := do
   | Alphabet.StandardUnpadded => ok false
 
 /-- [ct_base64::text_len]:
-    Source: 'src/lib.rs', lines 91:0-102:1
+    Source: 'src/lib.rs', lines 93:0-104:1
     Visibility: public -/
 def text_len
   (input_len : Std.Usize) (alphabet : Alphabet) : Result Std.Usize := do
@@ -602,7 +602,7 @@ def text_len
   i + last
 
 /-- [ct_base64::encode_to_slice]:
-    Source: 'src/lib.rs', lines 105:0-118:1
+    Source: 'src/lib.rs', lines 107:0-120:1
     Visibility: public -/
 def encode_to_slice
   (input : Slice Std.U8) (text : Slice Std.U8) (alphabet : Alphabet) :
@@ -637,7 +637,7 @@ def encode_to_slice
       ok (core.result.Result.Ok (), text1)
 
 /-- [ct_base64::encode]:
-    Source: 'src/lib.rs', lines 123:0-130:1
+    Source: 'src/lib.rs', lines 125:0-132:1
     Visibility: public -/
 def encode (input : Slice Std.U8) (alphabet : Alphabet) : Result String := do
   let i := Slice.len input
@@ -655,7 +655,7 @@ def encode (input : Slice Std.U8) (alphabet : Alphabet) : Result String := do
     alloc.string.String.Insts.CoreDefaultDefault text2
 
 /-- [ct_base64::unpadded]:
-    Source: 'src/lib.rs', lines 138:0-152:1 -/
+    Source: 'src/lib.rs', lines 140:0-154:1 -/
 def unpadded
   (text : Slice Std.U8) (alphabet : Alphabet) :
   Result (core.result.Result (Slice Std.U8) Error)
@@ -712,7 +712,7 @@ def unpadded
   else ok (core.result.Result.Ok text)
 
 /-- [ct_base64::decode]:
-    Source: 'src/lib.rs', lines 156:0-169:1
+    Source: 'src/lib.rs', lines 158:0-171:1
     Visibility: public -/
 def decode
   (text : Slice Std.U8) (alphabet : Alphabet) :
@@ -756,8 +756,295 @@ def decode
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       (alloc.vec.Vec Std.U8) (core.convert.FromSame Error) residual
 
+/-- [ct_base64::vartime::INVALID]
+    Source: 'src/vartime.rs', lines 1:0-1:36 -/
+@[global_simps, irreducible] def vartime.INVALID : Std.U8 := 255#u8
+
+/-- [ct_base64::vartime::decode_rest]: loop body 0:
+    Source: 'src/vartime.rs', lines 98:4-101:5 -/
+@[rust_loop_body]
+def vartime.decode_rest_loop.body
+  (bytes : Array Std.U8 3#usize) (extra : Std.U8) (index : Std.Usize) :
+  Result (ControlFlow (Std.U8 × Std.Usize) Std.U8)
+  := do
+  if index < 3#usize
+  then
+    let i ← Array.index_usize bytes index
+    let extra1 ← lift (extra ||| i)
+    let index1 ← index + 1#usize
+    ok (cont (extra1, index1))
+  else ok (done extra)
+
+/-- [ct_base64::vartime::decode_rest]: loop 0:
+    Source: 'src/vartime.rs', lines 98:4-101:5 -/
+@[rust_loop]
+def vartime.decode_rest_loop
+  (bytes : Array Std.U8 3#usize) (extra : Std.U8) (index : Std.Usize) :
+  Result Std.U8
+  := do
+  loop
+    (fun (extra1, index1) => vartime.decode_rest_loop.body bytes extra1 index1)
+    (extra, index)
+
+/-- [ct_base64::vartime::decode_rest]:
+    Source: 'src/vartime.rs', lines 70:0-103:1 -/
+def vartime.decode_rest
+  (text : Slice Std.U8) (blocks : Std.Usize) (rest : Std.Usize)
+  (table : Array Std.U8 256#usize) :
+  Result (Std.U8 × (Slice Std.U8))
+  := do
+  massert (rest < 4#usize)
+  let i := Slice.len text
+  let i1 ← i / 4#usize
+  massert (blocks <= i1)
+  let i2 := Slice.len text
+  let i3 ← 4#usize * blocks
+  let i4 ← i2 - i3
+  massert (rest <= i4)
+  let a ←
+    if rest > 0#usize
+    then
+      do
+      let i5 ← Slice.index_usize text i3
+      let i6 ← lift (core.convert.num.FromUsizeU8.from i5)
+      Array.index_usize table i6
+    else ok 0#u8
+  let b ←
+    if rest > 1#usize
+    then
+      do
+      let i5 ← i3 + 1#usize
+      let i6 ← Slice.index_usize text i5
+      let i7 ← lift (core.convert.num.FromUsizeU8.from i6)
+      Array.index_usize table i7
+    else ok 0#u8
+  let c ←
+    if rest > 2#usize
+    then
+      do
+      let i5 ← i3 + 2#usize
+      let i6 ← Slice.index_usize text i5
+      let i7 ← lift (core.convert.num.FromUsizeU8.from i6)
+      Array.index_usize table i7
+    else ok 0#u8
+  let i5 ← a <<< 2#i32
+  let i6 ← b >>> 4#i32
+  let i7 ← lift (i5 ||| i6)
+  let i8 ← b <<< 4#i32
+  let i9 ← c >>> 2#i32
+  let i10 ← lift (i8 ||| i9)
+  let i11 ← c <<< 6#i32
+  let i12 ← 3#usize * rest
+  let written ← i12 / 4#usize
+  let write ← 3#usize * blocks
+  let i13 ← write + written
+  let (s, index_mut_back) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) text
+      { start := write, «end» := i13 }
+  let s1 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8))
+      (Array.make 3#usize [ i7, i10, i11 ]) { «end» := written }
+  let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+  let extra ← lift (core.convert.num.FromU8Bool.from (rest = 1#usize))
+  let text1 := index_mut_back s2
+  let extra1 ←
+    vartime.decode_rest_loop (Array.make 3#usize [ i7, i10, i11 ]) extra
+      written
+  let i14 ← lift (a ||| b)
+  let i15 ← lift (i14 ||| c)
+  let i16 ← if extra1 = 0#u8
+              then ok 0#u8
+              else ok vartime.INVALID
+  let i17 ← lift (i15 ||| i16)
+  ok (i17, text1)
+
+/-- [ct_base64::vartime::decode_blocks]: loop body 0:
+    Source: 'src/vartime.rs', lines 51:4-61:5 -/
+@[rust_loop_body]
+def vartime.decode_blocks_loop.body
+  (blocks : Std.Usize) (table : Array Std.U8 256#usize) (text : Slice Std.U8)
+  (flags : Std.U8) (block : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.U8 × Std.Usize) (Std.U8 × (Slice
+    Std.U8)))
+  := do
+  if block < blocks
+  then
+    let i ← 4#usize * block
+    let i1 ← Slice.index_usize text i
+    let i2 ← lift (core.convert.num.FromUsizeU8.from i1)
+    let a ← Array.index_usize table i2
+    let i3 ← i + 1#usize
+    let i4 ← Slice.index_usize text i3
+    let i5 ← lift (core.convert.num.FromUsizeU8.from i4)
+    let b ← Array.index_usize table i5
+    let i6 ← i + 2#usize
+    let i7 ← Slice.index_usize text i6
+    let i8 ← lift (core.convert.num.FromUsizeU8.from i7)
+    let c ← Array.index_usize table i8
+    let i9 ← i + 3#usize
+    let i10 ← Slice.index_usize text i9
+    let i11 ← lift (core.convert.num.FromUsizeU8.from i10)
+    let d ← Array.index_usize table i11
+    let i12 ← lift (a ||| b)
+    let i13 ← lift (i12 ||| c)
+    let i14 ← lift (i13 ||| d)
+    let flags1 ← lift (flags ||| i14)
+    let i15 ← a <<< 2#i32
+    let i16 ← b >>> 4#i32
+    let i17 ← 3#usize * block
+    let i18 ← lift (i15 ||| i16)
+    let text1 ← Slice.update text i17 i18
+    let i19 ← b <<< 4#i32
+    let i20 ← c >>> 2#i32
+    let i21 ← i17 + 1#usize
+    let i22 ← lift (i19 ||| i20)
+    let text2 ← Slice.update text1 i21 i22
+    let i23 ← c <<< 6#i32
+    let i24 ← i17 + 2#usize
+    let i25 ← lift (i23 ||| d)
+    let s ← Slice.update text2 i24 i25
+    let block1 ← block + 1#usize
+    ok (cont (s, flags1, block1))
+  else ok (done (flags, text))
+
+/-- [ct_base64::vartime::decode_blocks]: loop 0:
+    Source: 'src/vartime.rs', lines 51:4-61:5 -/
+@[rust_loop]
+def vartime.decode_blocks_loop
+  (text : Slice Std.U8) (blocks : Std.Usize) (table : Array Std.U8 256#usize)
+  (flags : Std.U8) (block : Std.Usize) :
+  Result (Std.U8 × (Slice Std.U8))
+  := do
+  loop
+    (fun (text1, flags1, block1) => vartime.decode_blocks_loop.body blocks
+      table text1 flags1 block1)
+    (text, flags, block)
+
+/-- [ct_base64::vartime::decode_blocks]:
+    Source: 'src/vartime.rs', lines 46:0-63:1 -/
+def vartime.decode_blocks
+  (text : Slice Std.U8) (blocks : Std.Usize) (table : Array Std.U8 256#usize) :
+  Result (Std.U8 × (Slice Std.U8))
+  := do
+  let i := Slice.len text
+  let i1 ← i / 4#usize
+  massert (blocks <= i1)
+  vartime.decode_blocks_loop text blocks table 0#u8 0#usize
+
+/-- [ct_base64::vartime::URL]
+    Source: 'src/vartime.rs', lines 22:0-39:2 -/
+@[global_simps, irreducible]
+def vartime.URL : Array Std.U8 256#usize :=
+  Array.make 256#usize [
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    62#u8, 255#u8, 255#u8, 52#u8, 53#u8, 54#u8, 55#u8, 56#u8, 57#u8, 58#u8,
+    59#u8, 60#u8, 61#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 0#u8, 1#u8, 2#u8, 3#u8, 4#u8, 5#u8, 6#u8, 7#u8, 8#u8, 9#u8, 10#u8,
+    11#u8, 12#u8, 13#u8, 14#u8, 15#u8, 16#u8, 17#u8, 18#u8, 19#u8, 20#u8,
+    21#u8, 22#u8, 23#u8, 24#u8, 25#u8, 255#u8, 255#u8, 255#u8, 255#u8, 63#u8,
+    255#u8, 26#u8, 27#u8, 28#u8, 29#u8, 30#u8, 31#u8, 32#u8, 33#u8, 34#u8,
+    35#u8, 36#u8, 37#u8, 38#u8, 39#u8, 40#u8, 41#u8, 42#u8, 43#u8, 44#u8,
+    45#u8, 46#u8, 47#u8, 48#u8, 49#u8, 50#u8, 51#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8
+    ]
+
+/-- [ct_base64::vartime::STANDARD]
+    Source: 'src/vartime.rs', lines 3:0-20:2 -/
+@[global_simps, irreducible]
+def vartime.STANDARD : Array Std.U8 256#usize :=
+  Array.make 256#usize [
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 62#u8, 255#u8,
+    255#u8, 255#u8, 63#u8, 52#u8, 53#u8, 54#u8, 55#u8, 56#u8, 57#u8, 58#u8,
+    59#u8, 60#u8, 61#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 0#u8, 1#u8, 2#u8, 3#u8, 4#u8, 5#u8, 6#u8, 7#u8, 8#u8, 9#u8, 10#u8,
+    11#u8, 12#u8, 13#u8, 14#u8, 15#u8, 16#u8, 17#u8, 18#u8, 19#u8, 20#u8,
+    21#u8, 22#u8, 23#u8, 24#u8, 25#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 26#u8, 27#u8, 28#u8, 29#u8, 30#u8, 31#u8, 32#u8, 33#u8, 34#u8,
+    35#u8, 36#u8, 37#u8, 38#u8, 39#u8, 40#u8, 41#u8, 42#u8, 43#u8, 44#u8,
+    45#u8, 46#u8, 47#u8, 48#u8, 49#u8, 50#u8, 51#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8, 255#u8,
+    255#u8, 255#u8, 255#u8, 255#u8
+    ]
+
+/-- [ct_base64::vartime_decode_in_place]:
+    Source: 'src/lib.rs', lines 175:0-192:1
+    Visibility: public -/
+def vartime_decode_in_place
+  (text : alloc.vec.Vec Std.U8) (alphabet : Alphabet) :
+  Result (core.result.Result (alloc.vec.Vec Std.U8) Error)
+  := do
+  let table ←
+    match alphabet with
+    | Alphabet.Standard => ok vartime.STANDARD
+    | Alphabet.UrlUnpadded => ok vartime.URL
+    | Alphabet.StandardUnpadded => ok vartime.STANDARD
+  let s := alloc.vec.Vec.deref text
+  let r ← unpadded s alphabet
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let symbols := Slice.len val
+    let blocks ← symbols / 4#usize
+    let rest ← symbols % 4#usize
+    let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut text)
+    let (i, s2) ← vartime.decode_blocks s1 blocks table
+    let text1 := deref_mut_back s2
+    let (s3, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut text1)
+    let (i1, s4) ← vartime.decode_rest s3 blocks rest table
+    let flags ← lift (i ||| i1)
+    if flags > 63#u8
+    then ok (core.result.Result.Err Error.InvalidEncoding)
+    else
+      let text2 := deref_mut_back1 s4
+      let i2 ← 3#usize * blocks
+      let i3 ← 3#usize * rest
+      let i4 ← i3 / 4#usize
+      let i5 ← i2 + i4
+      let text3 ← alloc.vec.Vec.truncate alloc.alloc.Global text2 i5
+      ok (core.result.Result.Ok text3)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (alloc.vec.Vec Std.U8) (core.convert.FromSame Error) residual
+
 /-- [ct_base64::decode_padding_optional]:
-    Source: 'src/lib.rs', lines 173:0-180:1
+    Source: 'src/lib.rs', lines 196:0-203:1
     Visibility: public -/
 def decode_padding_optional
   (text : Slice Std.U8) :
@@ -774,7 +1061,7 @@ def decode_padding_optional
   decode text alphabet
 
 /-- [ct_base64::Encoding::encode_string]:
-    Source: 'src/lib.rs', lines 188:4-190:5
+    Source: 'src/lib.rs', lines 211:4-213:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encode_string.default
@@ -785,7 +1072,7 @@ def Encoding.encode_string.default
   encode input a
 
 /-- [ct_base64::Encoding::encoded_len]:
-    Source: 'src/lib.rs', lines 194:4-196:5
+    Source: 'src/lib.rs', lines 217:4-219:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encoded_len.default
@@ -796,7 +1083,7 @@ def Encoding.encoded_len.default
   text_len input_len a
 
 /-- [ct_base64::Encoding::encode_into]:
-    Source: 'src/lib.rs', lines 199:4-202:5
+    Source: 'src/lib.rs', lines 222:4-225:5
     Visibility: public -/
 @[trait_default]
 def Encoding.encode_into.default
@@ -811,7 +1098,7 @@ def Encoding.encode_into.default
   ok text1
 
 /-- [ct_base64::Encoding::decode_vec]:
-    Source: 'src/lib.rs', lines 206:4-208:5
+    Source: 'src/lib.rs', lines 229:4-231:5
     Visibility: public -/
 @[trait_default]
 def Encoding.decode_vec.default

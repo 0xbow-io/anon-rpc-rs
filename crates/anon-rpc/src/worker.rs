@@ -21,7 +21,7 @@ use crate::{
     pool::Group,
     replacing::Replacing,
     shelf::Shelf,
-    tor::{Plain, SharedClient, Tor, TorError, next_event, offer},
+    tor::{Notes, Plain, SharedClient, Tor, TorError, next_event, offer},
 };
 
 pub(crate) const MAILBOX_MAX: u32 = 64;
@@ -32,6 +32,7 @@ pub(crate) const TERMS_HANDED_MAX: u32 = 8;
 pub(crate) const IDLE_AGE_MS: u64 = 15_000;
 pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
+pub(crate) const NOTES_PER_TURN_MAX: u32 = 64;
 
 const _: () = assert!(TASKS_MAX + 64 <= poll_loop::TASKS_MAX as usize);
 const _: () = assert!(PENDING_MAX <= TASKS_MAX);
@@ -125,8 +126,8 @@ impl AnonRpcWorker {
 
     #[cfg(feature = "tor")]
     pub fn tor_with_roots(config: TorConfig, roots: &TlsRoots) -> AnonRpcWorker {
-        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, roots, move |_net| {
-            Box::pin(crate::tor::for_config(config))
+        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, roots, move |net| {
+            Box::pin(async move { crate::tor::native_client(&net, config) })
         })
     }
 
@@ -455,8 +456,36 @@ async fn boot(
 ) {
     let booted =
         crate::client::guarded(bootstrap(client, &inner, closer), &mut term, |_| false).await;
-    if let Ok(booted) = booted {
-        let _ = inner.send(Inner::Booted(Box::new(booted))).await;
+    let Ok(booted) = booted else {
+        return;
+    };
+    let (booted, notes) = match booted {
+        Ok((route, notes)) => (Ok(route), Some(notes)),
+        Err(error) => (Err(error), None),
+    };
+    let _ = inner.send(Inner::Booted(Box::new(booted))).await;
+    if let Some(mut notes) = notes {
+        let forward = forward_notes(&mut notes, &inner);
+        let _ = crate::client::guarded(forward, &mut term, |_| false).await;
+    }
+}
+
+fn drain_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>, cx: &mut Context<'_>) {
+    for _ in 0..NOTES_PER_TURN_MAX {
+        match notes.as_mut().poll_next(cx) {
+            Poll::Ready(Some(note)) => offer(inner, Inner::Note(note)),
+            Poll::Ready(None) | Poll::Pending => return,
+        }
+    }
+    cx.waker().wake_by_ref();
+}
+
+async fn forward_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>) {
+    // Bound: each turn forwards one note, and the loop ends when the Tor client closes.
+    while let Some(note) = poll_fn(|cx| notes.as_mut().poll_next(cx)).await {
+        if inner.send(Inner::Note(note)).await.is_err() {
+            return;
+        }
     }
 }
 
@@ -464,7 +493,7 @@ async fn bootstrap(
     client: ClientStart,
     inner: &mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
-) -> Result<Route, Error> {
+) -> Result<(Route, Notes), Error> {
     let (client, moves) = client.await?;
     for moved in moves {
         let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
@@ -478,9 +507,10 @@ async fn bootstrap(
             Err(error) => return Err(client.error(error).await),
         };
         let tor = base.isolated();
-        match bootstrap_tor(&tor, inner).await {
+        let mut notes = tor.notes();
+        match bootstrap_tor(&tor, &mut notes, inner).await {
             Ok(()) => {
-                return Ok(Route { tor, client });
+                return Ok((Route { tor, client }, notes));
             }
             Err(error) if error.corrupted() && !recovered => {
                 drop(tor);
@@ -497,7 +527,11 @@ async fn bootstrap(
     }
 }
 
-async fn bootstrap_tor(tor: &Arc<dyn Tor>, inner: &mpsc::Sender<Inner>) -> Result<(), TorError> {
+async fn bootstrap_tor(
+    tor: &Arc<dyn Tor>,
+    notes: &mut Notes,
+    inner: &mpsc::Sender<Inner>,
+) -> Result<(), TorError> {
     let mut events = tor.bootstrap_events();
     let mut bootstrap = pin!(tor.bootstrap());
     let mut last: Option<String> = None;
@@ -507,6 +541,7 @@ async fn bootstrap_tor(tor: &Arc<dyn Tor>, inner: &mpsc::Sender<Inner>) -> Resul
             if let Poll::Ready(done) = bootstrap.as_mut().poll(cx) {
                 return Poll::Ready(Step::Done(done));
             }
+            drain_notes(notes, inner, cx);
             next.as_mut().poll(cx).map(Step::Event)
         })
         .await;

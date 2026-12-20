@@ -50,7 +50,7 @@ lanes:
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
   app-drop --site SITE [--engines ...] [--samples N] [--down S] [--after S]
   target --site SITE --provider P --engine E --target R --failures N --deadline S [--at-once N] [--loads N]
-  arti --samples N --at-once N [--rounds N] (needs --features arti)
+  tor --samples N --at-once N [--rounds N]
   native --checks ios|android|all [--runs N]; --explore; --drop S [--allow-shared]
   summarize --in FILE --by a,b
 
@@ -320,16 +320,15 @@ fn target(args: &Args, lane: &str, began: Instant) -> Result<i32, String> {
     ))
 }
 
-#[cfg(feature = "arti")]
-fn arti(args: &Args, lane: &str, began: Instant) -> Result<i32, String> {
+fn tor(args: &Args, lane: &str, began: Instant) -> Result<i32, String> {
     let env = lane_env(args, lane)?;
-    let plan = lanes::arti::Plan {
+    let plan = lanes::tor::Plan {
         samples: args.num("samples", 8)?,
         at_once: args.num("at-once", 4)?,
         rounds: args.num("rounds", 3)?,
         asp: env.config.asp.clone(),
     };
-    Ok(finish(&env, lane, began, &[lanes::arti::run(&env, &plan)]))
+    Ok(finish(&env, lane, began, &[lanes::tor::run(&env, &plan)]))
 }
 
 fn native(args: &Args, lane: &str, began: Instant) -> Result<i32, String> {
@@ -376,8 +375,7 @@ fn dispatch(args: &Args) -> Result<i32, String> {
         "transport" => transport(args, lane, began),
         "app-drop" => app_drop(args, lane, began),
         "target" => target(args, lane, began),
-        #[cfg(feature = "arti")]
-        "arti" => arti(args, lane, began),
+        "tor" => tor(args, lane, began),
         "native" => native(args, lane, began),
         _ => Err(USAGE.to_owned()),
     }

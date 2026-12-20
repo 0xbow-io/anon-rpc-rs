@@ -23,9 +23,14 @@ pub struct Params {
 impl Params {
     pub fn from_ours(p: &CbtParams) -> Self {
         let timeout = Duration::from_millis(u64::from(p.initial_timeout_ms));
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Arti truncates cbtmincircs to u16 the same way"
+        )]
+        let min_observations = p.circs_min as u16;
         Params {
             use_estimates: !p.learning_disabled,
-            min_observations: p.circs_min as u16,
+            min_observations,
             significant_hop: 2,
             timeout_quantile: f64::from(p.timeout_quantile_pct) / 100.0,
             abandon_quantile: f64::from(p.abandon_quantile_pct) / 100.0,
@@ -178,21 +183,21 @@ impl Oracle {
         if n_observations == 0 {
             None
         } else {
-            Some((total / u64::from(n_observations)) as u32)
+            u32::try_from(total / u64::from(n_observations)).ok()
         }
     }
 
     pub fn pareto(&self) -> Option<(f64, f64)> {
         let xm = self.estimate_xm()?;
-        let n = self.times.inner.len();
+        let n = f64::from(u32::try_from(self.times.inner.len()).ok()?);
         let sum_log: f64 = self
             .times
             .inner
             .iter()
             .map(|m| f64::from((*m).max(xm)).ln())
             .sum();
-        let sum_log_xm = (n as f64) * f64::from(xm).ln();
-        let inv_alpha = (sum_log - sum_log_xm) / (n as f64);
+        let sum_log_xm = n * f64::from(xm).ln();
+        let inv_alpha = (sum_log - sum_log_xm) / n;
         Some((f64::from(xm), inv_alpha))
     }
 
@@ -234,7 +239,7 @@ impl Oracle {
         let Base::Ok((t, a)) = self.base_timeouts() else {
             return None;
         };
-        let multiplier = (scale as f64) / 12.0;
+        let multiplier = f64::from(u32::try_from(scale).ok()?) / 12.0;
         Some((mul(t, multiplier), mul(a, multiplier)))
     }
 

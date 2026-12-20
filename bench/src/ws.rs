@@ -1,11 +1,10 @@
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 const MESSAGE_LEN_MAX: usize = 256 * 1024 * 1024;
 const HEAD_LEN_MAX: usize = 16 * 1024;
+const PAYLOAD_CHUNK_LEN: usize = 16 * 1024;
 const MASK_STEP: u32 = 0x9e37_79b9;
-static MASK: AtomicU32 = AtomicU32::new(MASK_STEP);
 
 const FIN: u8 = 0x80;
 const MASKED: u8 = 0x80;
@@ -48,9 +47,12 @@ pub(crate) fn connect(url: &str) -> io::Result<(Reader, Writer)> {
     Ok((
         Reader {
             stream: stream.try_clone()?,
-            partial_text: Vec::new(),
+            buffers: Buffers::default(),
         },
-        Writer { stream },
+        Writer {
+            stream,
+            mask: MASK_STEP,
+        },
     ))
 }
 
@@ -69,12 +71,18 @@ fn read_head(stream: &mut TcpStream) -> io::Result<String> {
 
 pub(crate) struct Reader {
     stream: TcpStream,
+    buffers: Buffers,
+}
+
+#[derive(Default)]
+struct Buffers {
     partial_text: Vec<u8>,
+    payload: Vec<u8>,
 }
 
 impl Reader {
     pub(crate) fn next(&mut self) -> io::Result<Message> {
-        read_message(&mut self.stream, &mut self.partial_text)
+        read_message(&mut self.stream, &mut self.buffers)
     }
 }
 
@@ -98,7 +106,28 @@ fn read_len(stream: &mut impl Read, short: u8, text_len: usize) -> io::Result<us
         .ok_or_else(|| io::Error::other("WebSocket message too long"))
 }
 
-fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Message> {
+fn read_payload(stream: &mut impl Read, len: usize, payload: &mut Vec<u8>) -> io::Result<()> {
+    payload.clear();
+    let mut chunk = [0u8; PAYLOAD_CHUNK_LEN];
+    // Bound: each pass adds at least one byte toward `len`, or returns at EOF or a read error.
+    while payload.len() < len {
+        let want = (len - payload.len()).min(PAYLOAD_CHUNK_LEN);
+        let read = match stream.read(chunk.get_mut(..want).unwrap_or_default()) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        payload.extend_from_slice(chunk.get(..read).unwrap_or_default());
+    }
+    Ok(())
+}
+
+fn read_message(stream: &mut impl Read, buffers: &mut Buffers) -> io::Result<Message> {
+    let Buffers {
+        partial_text: text,
+        payload,
+    } = buffers;
     // Bound: ends at a final data frame, a ping, a close or a read error; data grows only to MESSAGE_LEN_MAX.
     loop {
         let mut head = [0u8; 2];
@@ -112,8 +141,7 @@ fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Messag
         if masked {
             stream.read_exact(&mut mask)?;
         }
-        let mut payload = vec![0u8; len];
-        stream.read_exact(&mut payload)?;
+        read_payload(stream, len, payload)?;
         if masked {
             for (b, m) in payload.iter_mut().zip(mask.iter().cycle()) {
                 *b ^= m;
@@ -121,7 +149,7 @@ fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Messag
         }
         match opcode {
             0..=2 => {
-                text.extend_from_slice(&payload);
+                text.extend_from_slice(payload);
                 if fin {
                     return String::from_utf8(std::mem::take(text))
                         .map(Message::Text)
@@ -129,7 +157,7 @@ fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Messag
                 }
             }
             OPCODE_CLOSE => return Ok(Message::Close),
-            OPCODE_PING => return Ok(Message::Ping(payload)),
+            OPCODE_PING => return Ok(Message::Ping(std::mem::take(payload))),
             _ => {}
         }
     }
@@ -137,6 +165,7 @@ fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Messag
 
 pub(crate) struct Writer {
     stream: TcpStream,
+    mask: u32,
 }
 
 impl Writer {
@@ -149,13 +178,11 @@ impl Writer {
     }
 
     fn frame(&mut self, opcode: u8, payload: &[u8]) -> io::Result<()> {
-        let out = encode_frame(opcode, payload, next_mask());
+        let mask = self.mask.to_be_bytes();
+        self.mask = self.mask.wrapping_add(MASK_STEP);
+        let out = encode_frame(opcode, payload, mask);
         self.stream.write_all(&out)
     }
-}
-
-fn next_mask() -> [u8; 4] {
-    MASK.fetch_add(MASK_STEP, Ordering::Relaxed).to_be_bytes()
 }
 
 fn encode_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
@@ -182,7 +209,7 @@ fn encode_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
 mod tests {
     use serde_json::Value;
 
-    use super::{Message, OPCODE_TEXT, encode_frame, read_message};
+    use super::{Buffers, Message, OPCODE_TEXT, encode_frame, read_message};
 
     fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
         let cases = vectors[key].as_array().unwrap();
@@ -216,16 +243,26 @@ mod tests {
             let payload = "x".repeat(length);
             let mask: [u8; 4] = bytes(case["mask"].as_str().unwrap()).try_into().unwrap();
             let frame = encode_frame(OPCODE_TEXT, payload.as_bytes(), mask);
-            let got = read_message(&mut frame.as_slice(), &mut Vec::new()).unwrap();
+            let got = read_message(&mut frame.as_slice(), &mut Buffers::default()).unwrap();
             assert_eq!(got, Message::Text(payload), "{}", case["name"]);
         }
         for case in cases(&vectors, "read") {
             let frames = bytes(case["frames"].as_str().unwrap());
-            let (mut stream, mut partial) = (frames.as_slice(), Vec::new());
+            let (mut stream, mut buffers) = (frames.as_slice(), Buffers::default());
             for expected in case["messages"].as_array().unwrap() {
-                let got = read_message(&mut stream, &mut partial).unwrap();
+                let got = read_message(&mut stream, &mut buffers).unwrap();
                 assert_eq!(got, message(expected), "{}", case["name"]);
             }
+        }
+        for case in cases(&vectors, "refuse") {
+            let frames = bytes(case["frames"].as_str().unwrap());
+            let mut buffers = Buffers::default();
+            let error = read_message(&mut frames.as_slice(), &mut buffers).unwrap_err();
+            let kind = format!("{:?}", error.kind());
+            assert_eq!(kind, case["kind"].as_str().unwrap(), "{}", case["name"]);
+            let held_max = usize::try_from(case["held_max"].as_u64().unwrap()).unwrap();
+            let held = buffers.payload.capacity() + buffers.partial_text.capacity();
+            assert!(held <= held_max, "{}: holds {held} bytes", case["name"]);
         }
     }
 }

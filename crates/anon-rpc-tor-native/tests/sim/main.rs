@@ -1,0 +1,219 @@
+mod disk;
+mod plan;
+mod relays;
+mod run;
+mod verdict;
+
+use anon_rpc_tor_native::sim::CANARIES;
+
+use crate::plan::{Fault, Plan, plan, shrink_steps};
+use crate::run::{Opened, Outcome, run};
+use crate::verdict::{Verdict, verdict};
+
+const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 1009];
+
+fn env(name: &str, default: u64) -> u64 {
+    std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
+}
+
+fn armed_from_env() -> Option<&'static str> {
+    let wanted = std::env::var("SIM_CANARY").ok()?;
+    let canary = CANARIES.iter().find(|canary| canary.name == wanted);
+    Some(canary.expect("a known canary").name)
+}
+
+fn judged(seed: u64, plan: Plan, armed: Option<&'static str>) -> (Outcome, Verdict) {
+    let outcome = run(seed, plan, armed);
+    let verdict = verdict(&outcome);
+    if std::env::var_os("SIM_TRACE").is_some() {
+        println!(
+            "seed {seed} {:?}: {verdict:?}\n{:#?}",
+            outcome.plan, outcome.observed
+        );
+    }
+    (outcome, verdict)
+}
+
+fn shrink(seed: u64, mut plan: Plan, armed: Option<&'static str>) -> Plan {
+    for _ in 0..64 {
+        let smaller = shrink_steps(&plan)
+            .into_iter()
+            .find(|smaller| matches!(judged(seed, smaller.clone(), armed).1, Verdict::Fail(_)));
+        match smaller {
+            Some(smaller) => plan = smaller,
+            None => break,
+        }
+    }
+    plan
+}
+
+#[test]
+fn committed_seeds_replay_and_hold() {
+    let mut passed = 0;
+    for &seed in SEEDS {
+        let (first, verdict) = judged(seed, plan(seed), None);
+        let (again, _) = judged(seed, plan(seed), None);
+        assert_eq!(
+            first.digest, again.digest,
+            "seed {seed} replayed differently"
+        );
+        println!(
+            "seed {seed} {:?}: boot {} ms, done {} ms, {verdict:?}",
+            first.plan.fault, first.observed.boot_ms, first.observed.done_ms
+        );
+        match verdict {
+            Verdict::Fail(reason) => panic!("seed {seed} failed: {reason}"),
+            Verdict::Pass(_) => passed += 1,
+            Verdict::Inconclusive(_) => {}
+        }
+    }
+    assert!(passed > 0, "no committed seed passed");
+}
+
+#[test]
+fn every_canary_is_caught() {
+    let mut uncaught = Vec::new();
+    for canary in CANARIES {
+        let caught =
+            SEEDS.iter().find_map(
+                |&seed| match judged(seed, plan(seed), Some(canary.name)).1 {
+                    Verdict::Fail(reason) => Some((seed, reason)),
+                    Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
+                },
+            );
+        match caught {
+            Some((seed, reason)) => println!("canary {}: seed {seed}: {reason}", canary.name),
+            None => uncaught.push(canary.name),
+        }
+    }
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
+}
+
+#[test]
+fn the_comparator_sees_a_changed_run() {
+    let seed = SEEDS
+        .iter()
+        .copied()
+        .find(|&seed| {
+            plan(seed).fault == Fault::None
+                && matches!(judged(seed, plan(seed), None).1, Verdict::Pass(_))
+        })
+        .expect("a passing seed without faults");
+    let (outcome, _) = judged(seed, plan(seed), None);
+    let (other, _) = judged(seed + 1, plan(seed + 1), None);
+    assert_ne!(outcome.digest, other.digest, "two seeds share a digest");
+    let mut missed = Vec::new();
+    let mut mutated = |name: &'static str, change: &dyn Fn(&mut Outcome)| {
+        let mut copy = Outcome {
+            seed: outcome.seed,
+            plan: outcome.plan.clone(),
+            digest: outcome.digest,
+            observed: outcome.observed.clone(),
+        };
+        change(&mut copy);
+        if !matches!(verdict(&copy), Verdict::Fail(_)) {
+            missed.push(name);
+        }
+    };
+    mutated("stall", &|copy| {
+        copy.observed.stalled = Some(String::from("stalled"));
+    });
+    mutated("no ready event", &|copy| copy.observed.ready = 0);
+    mutated("no spans", &|copy| copy.observed.spans.clear());
+    mutated("an echo differs", &|copy| {
+        if let Some(opened) = copy.observed.opens.values_mut().next() {
+            *opened = Opened::Echoed {
+                matches: false,
+                len: 1,
+            };
+        }
+    });
+    mutated("an open missing", &|copy| {
+        copy.observed.opens.pop_first();
+    });
+    mutated("a staging file left", &|copy| {
+        copy.observed.files.map.insert(
+            (
+                anon_rpc_tor_native::Area::State,
+                String::from(".guards.0.staged"),
+            ),
+            Vec::new(),
+        );
+    });
+    assert!(missed.is_empty(), "the comparator missed {missed:?}");
+}
+
+#[test]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_SHRINK shrinks a failure"]
+fn hunt() {
+    let from = env("SIM_FROM", 1_000);
+    let count = env("SIM_COUNT", 64);
+    let armed = armed_from_env();
+    let mut tally = [0_u32; 3];
+    let mut failures = Vec::new();
+    for seed in from..from + count {
+        let (outcome, verdict) = judged(seed, plan(seed), armed);
+        println!(
+            "seed {seed} {:?}: boot {} ms, done {} ms",
+            outcome.plan.fault, outcome.observed.boot_ms, outcome.observed.done_ms
+        );
+        match verdict {
+            Verdict::Pass(_) => tally[0] += 1,
+            Verdict::Inconclusive(_) => tally[2] += 1,
+            Verdict::Fail(reason) => {
+                tally[1] += 1;
+                let plan = if std::env::var_os("SIM_SHRINK").is_some() {
+                    shrink(seed, plan(seed), armed)
+                } else {
+                    plan(seed)
+                };
+                failures.push(format!("seed {seed}: {reason}\n{plan:?}"));
+            }
+        }
+    }
+    println!(
+        "{count} seeds: {} pass, {} fail, {} inconclusive",
+        tally[0], tally[1], tally[2]
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+#[ignore = "re-picks SEEDS: the first passing seeds under SIM_COUNT that catch each canary"]
+fn find_seeds() {
+    let count = env("SIM_COUNT", 64);
+    let mut seeds = std::collections::BTreeSet::new();
+    for canary in CANARIES {
+        let caught = (0..count).find(|&seed| {
+            !matches!(judged(seed, plan(seed), None).1, Verdict::Fail(_))
+                && matches!(
+                    judged(seed, plan(seed), Some(canary.name)).1,
+                    Verdict::Fail(_)
+                )
+        });
+        let seed =
+            caught.unwrap_or_else(|| panic!("no seed under {count} catches {}", canary.name));
+        seeds.insert(seed);
+    }
+    let mut shapes = std::collections::BTreeSet::new();
+    for seed in 0..count {
+        let plan = plan(seed);
+        let shape = format!("{:?}", std::mem::discriminant(&plan.fault));
+        let onion = format!("{:?}", plan.onion);
+        let fresh = [shape, onion, format!("idle {}", plan.idle)]
+            .into_iter()
+            .filter(|key| !shapes.contains(key))
+            .collect::<Vec<_>>();
+        if !fresh.is_empty() && !matches!(judged(seed, plan.clone(), None).1, Verdict::Fail(_)) {
+            shapes.extend(fresh);
+            seeds.insert(seed);
+        }
+    }
+    println!(
+        "const SEEDS: &[u64] = &{:?};",
+        seeds.into_iter().collect::<Vec<_>>()
+    );
+}

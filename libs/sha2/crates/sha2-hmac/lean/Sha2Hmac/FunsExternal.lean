@@ -9,10 +9,10 @@ The items the extraction reaches and Aeneas's library does not define, written b
   slices hold the same bytes, and the model fails where the Rust asserts equal lengths.
 - The wipes (`src/wipe.rs`) write zeros through `ct-wipe`, whose volatile stores, compiler fence
   and assembly barrier keep the stores in the compiled code. Each is the zeros it writes:
-  `wipe_bytes` fills the slice with zeros and keeps its length, `wipe_words32` and
-  `wipe_words64` return eight zero words, and `wipe_block32` returns sixteen. `wipe_frames`,
-  `wipe_portable_frames` and `wipe_mac_frames` zero the stack below their caller's frame, which
-  holds no value of the model's, so they return unit.
+  `wipe_bytes` fills the slice with zeros and keeps its length, and `wipe_words32` and
+  `wipe_words64` return eight zero words. `wipe_frames`, `wipe_portable_frames` and
+  `wipe_mac_frames` zero the stack below their caller's frame, which holds no value of the
+  model's, so they return unit.
 - `<[[T; N]]>::as_flattened` is the slice's arrays one after another. Rust documents a panic
   when the length overflows `usize`, which only arrays of zero-sized types can reach.
 - `<[T]>::as_chunks::<N>` splits the slice into its whole `N`-element arrays, in order, and the
@@ -209,9 +209,6 @@ def wipe.wipe_mac_frames : Result Unit := ok ()
 
 def wipe.wipe_words32 (_words : Array Std.U32 8#usize) : Result (Array Std.U32 8#usize) :=
   ok (Array.repeat 8#usize 0#u32)
-
-def wipe.wipe_block32 (_words : Array Std.U32 16#usize) : Result (Array Std.U32 16#usize) :=
-  ok (Array.repeat 16#usize 0#u32)
 
 def wipe.wipe_words64 (_words : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) :=
   ok (Array.repeat 8#usize 0#u64)

@@ -24,11 +24,6 @@ pub(crate) fn sha256_compress(state: &mut [u32; 8], data: &[u8]) {
     }
 }
 
-#[inline]
-pub(crate) fn sha256_compress_words(state: &mut [u32; 8], words: &[u32; 16]) {
-    sha256::compress_words(state, words);
-}
-
 #[inline(never)]
 pub(crate) fn sha512_compress(state: &mut [u64; 8], data: &[u8]) {
     assert!(
@@ -142,22 +137,6 @@ mod sha256 {
             load_words(block, 2),
             load_words(block, 3),
         ];
-        compress_vectors(state, x);
-    }
-
-    #[inline]
-    pub(super) fn compress_words(state: &mut [u32; 8], w: &[u32; 16]) {
-        let x = [
-            u32x4(w[0], w[1], w[2], w[3]),
-            u32x4(w[4], w[5], w[6], w[7]),
-            u32x4(w[8], w[9], w[10], w[11]),
-            u32x4(w[12], w[13], w[14], w[15]),
-        ];
-        compress_vectors(state, x);
-    }
-
-    #[inline]
-    fn compress_vectors(state: &mut [u32; 8], x: [v128; 4]) {
         let k = core::hint::black_box(&K);
         let v = Vars::new(state);
         let (v, x) = sixteen_rounds(v, k, x, 0);

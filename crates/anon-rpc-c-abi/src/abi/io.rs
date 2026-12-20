@@ -1,6 +1,6 @@
 use super::{
-    AbiError, AnonRpcBuffer, AnonRpcStatus, AssertUnwindSafe, RUNTIME, catch_unwind, export,
-    handles, input, operation, operation::ResponseBody, ptr, put, require,
+    AbiError, AnonRpcBuffer, AnonRpcStatus, AssertUnwindSafe, catch_unwind, export, handles, input,
+    operation, operation::ResponseBody, ptr, put, require,
 };
 
 /// # Safety
@@ -114,9 +114,7 @@ pub unsafe extern "C" fn anon_rpc_request_body_write(
         export(out_error, || {
             let writer = handles::get(request_body, handles::request_body)?;
             let data = input(data, len)?.to_vec();
-            RUNTIME
-                .block_on(writer.write(data))
-                .map_err(AbiError::from)?;
+            crate::block_on(writer.write(data)).map_err(AbiError::from)?;
             Ok(())
         })
     }

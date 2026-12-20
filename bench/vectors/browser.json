@@ -58,5 +58,25 @@
       "text": "3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n",
       "body": "abcde"
     }
+  ],
+  "response_cap": [
+    {
+      "name": "a response of exactly the cap reads whole",
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 16777171\r\n\r\n",
+      "fill_len": 16777171,
+      "body_len": 16777171
+    },
+    {
+      "name": "a response one byte past the cap is refused",
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 16777172\r\n\r\n",
+      "fill_len": 16777172,
+      "error": "HTTP response longer than 16777216 bytes"
+    },
+    {
+      "name": "a response past the cap with no head is refused",
+      "head": "",
+      "fill_len": 16777217,
+      "error": "HTTP response longer than 16777216 bytes"
+    }
   ]
 }

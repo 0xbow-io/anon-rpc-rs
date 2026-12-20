@@ -75,7 +75,6 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_second_block
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.finish_tail
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.first_block
-  sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.hmac_chain
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.wipe_state
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
   sha2_hmac.sha256.Sha256.finalize sha2_hmac.sha256.Sha256.new sha2_hmac.sha256.Sha256.update
@@ -93,7 +92,6 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_second_block
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.finish_tail
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.first_block
-  sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.hmac_chain
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
   sha2_hmac.sha512.Sha384.finalize sha2_hmac.sha512.Sha384.new sha2_hmac.sha512.Sha384.update

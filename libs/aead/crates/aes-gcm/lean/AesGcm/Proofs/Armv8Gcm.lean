@@ -491,7 +491,7 @@ theorem gcm_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 12 ∨ NR.
 /-- `gcm` on a CPU that has the AES and `PMULL` instructions. -/
 theorem gcm_spec (hcpu : cpuHasAes = true) (hpm : cpuHasPmull = true)
     (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
-    (hnr : rounds.val = 10 ∨ rounds.val = 12 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
+    (hnr : rounds.val = 10 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
     (hk : KeysOk keys W rounds.val) (H : Block) (ps : Array Std.U128 8#usize)
     (hp : PowersOk ps (ψ H)) (j0 : Array Std.U8 16#usize) (aad buffer : Slice Std.U8)
     (lengths : Array Std.U8 16#usize) (op : Bool) :
@@ -504,9 +504,12 @@ theorem gcm_spec (hcpu : cpuHasAes = true) (hpm : cpuHasPmull = true)
         (Aes.cipher (blk j0) rounds.val W) ⦄ := by
   unfold aes.armv8.gcm aes.armv8.available ghash.pmull.available
   simp only [hcpu, hpm, bind_ok, massert, ↓reduceIte]
-  rcases hnr with h | h | h <;> rw [h] <;> simp only <;> rw [h] at hk
-  · exact gcm_aes_spec 10#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
-  · exact gcm_aes_spec 12#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
-  · exact gcm_aes_spec 14#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
+  rcases hnr with h | h
+  · obtain rfl : rounds = 10#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.true_or, ↓reduceIte, bind_ok]
+    exact gcm_aes_spec 10#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
+  · obtain rfl : rounds = 14#usize := (UScalar.eq_equiv _ _).mpr (by simpa using h)
+    simp only [decide_true, Bool.or_true, ↓reduceIte, bind_ok]
+    exact gcm_aes_spec 14#usize (by simp) keys W hk H ps hp j0 aad buffer lengths op
 
 end AesGcm.Armv8

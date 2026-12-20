@@ -62,6 +62,9 @@ impl Reactor {
                     self.busy_turns = 0;
                 }
             } else {
+                if let Some(loose) = self.loose.as_mut() {
+                    loose.armed.drop_released(&self.shared.timers);
+                }
                 let timeout_ms = self.timeout_ms();
                 self.waiter.wait(&self.shared.signal, timeout_ms);
                 self.busy_turns = 0;

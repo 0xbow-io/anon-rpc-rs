@@ -47,6 +47,7 @@ enum Engine<const ROUND_KEYS: usize> {
     #[cfg(target_arch = "aarch64")]
     Armv8 {
         keys: [Block; aes::MAX_ROUND_KEYS],
+        pad: Block,
         used: u8,
     },
     #[cfg(target_arch = "x86_64")]
@@ -116,8 +117,8 @@ impl<const ROUND_KEYS: usize> Ctr<ROUND_KEYS> {
     pub fn apply(&mut self, data: &mut [u8]) {
         match &mut self.engine {
             #[cfg(target_arch = "aarch64")]
-            Engine::Armv8 { keys, used } => {
-                apply_armv8(keys, ROUND_KEYS - 1, used, &mut self.counter, data);
+            Engine::Armv8 { keys, pad, used } => {
+                apply_armv8(keys, ROUND_KEYS - 1, pad, used, &mut self.counter, data);
             }
             #[cfg(target_arch = "x86_64")]
             Engine::AesNi { keys, batch } => batch.apply(&mut self.counter, data, |blocks| {
@@ -177,6 +178,7 @@ impl<const ROUND_KEYS: usize> Engine<ROUND_KEYS> {
         assert!(Self::key_len_is_valid(key));
         Self::Armv8 {
             keys: aes::armv8::expand(key),
+            pad: [0; BLOCK_BYTES],
             used: 0,
         }
     }
@@ -219,55 +221,145 @@ impl<const ROUND_KEYS: usize> Engine<ROUND_KEYS> {
 fn apply_armv8(
     keys: &[Block; aes::MAX_ROUND_KEYS],
     rounds: usize,
+    pad: &mut Block,
     used: &mut u8,
     counter: &mut u128,
     data: &mut [u8],
 ) {
+    let rest = xor_buffered(pad, used, data);
+    if rest.len() == BLOCK_BYTES {
+        armv8_one(keys, rounds, *counter, rest);
+        *counter = counter.wrapping_add(1);
+        return;
+    }
+    if rest.len() <= FOUR_BYTES && rest.len().is_multiple_of(BLOCK_BYTES) && !rest.is_empty() {
+        let blocks = (rest.len() / BLOCK_BYTES) as u128;
+        if *counter % LOW_WORD_BLOCKS + blocks <= LOW_WORD_BLOCKS {
+            aes::armv8::ctr_xor(keys, rounds, &counter.to_be_bytes(), rest);
+            *counter = counter.wrapping_add(blocks);
+            return;
+        }
+    }
+    let short = rest.len() > BLOCK_BYTES && rest.len() < FOUR_BYTES;
+    if short && !rest.len().is_multiple_of(BLOCK_BYTES) {
+        armv8_four(keys, rounds, pad, used, counter, rest);
+        return;
+    }
+    let tail_len = rest.len() % BLOCK_BYTES;
+    let (whole, tail) = rest.split_at_mut(rest.len() - tail_len);
+    armv8_whole(keys, rounds, counter, whole);
+    if !tail.is_empty() {
+        armv8_tail(keys, rounds, pad, used, counter, tail);
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+fn xor_buffered<'a>(pad: &Block, used: &mut u8, data: &'a mut [u8]) -> &'a mut [u8] {
     let pending = usize::from(*used);
     assert!(pending < BLOCK_BYTES);
-    let start = *counter;
-    let head_len = if pending == 0 {
-        0
-    } else {
-        (BLOCK_BYTES - pending).min(data.len())
-    };
+    if pending == 0 {
+        return data;
+    }
+    let head_len = (BLOCK_BYTES - pending).min(data.len());
     let (head, rest) = data.split_at_mut(head_len);
-    let rest_len = rest.len();
-    let mut head_pad = None;
-    let mut rest = rest;
+    xor(head, pad.get(pending..).unwrap_or_default());
+    let next = u8::try_from((pending + head_len) % BLOCK_BYTES);
+    assert!(next.is_ok());
+    *used = next.unwrap_or_default();
+    assert!(*used == 0 || rest.is_empty());
+    rest
+}
+
+#[cfg(target_arch = "aarch64")]
+fn armv8_one(keys: &[Block; aes::MAX_ROUND_KEYS], rounds: usize, counter: u128, block: &mut [u8]) {
+    assert_eq!(block.len(), BLOCK_BYTES);
+    let mut pad = aes::armv8::encrypt_one(keys, rounds, &counter.to_be_bytes());
+    xor(block, &pad);
+    pad.wipe();
+}
+
+#[cfg(target_arch = "aarch64")]
+fn armv8_whole(
+    keys: &[Block; aes::MAX_ROUND_KEYS],
+    rounds: usize,
+    counter: &mut u128,
+    whole: &mut [u8],
+) {
+    assert!(whole.len().is_multiple_of(BLOCK_BYTES));
+    let mut whole = whole;
     // Bound: each turn consumes the blocks up to the next wrap of the counter's low 32 bits,
     // at least one block, and a slice holds fewer than 2^60 blocks.
-    while !rest.is_empty() {
+    while !whole.is_empty() {
         let low = *counter % LOW_WORD_BLOCKS;
-        let blocks = rest.len().div_ceil(BLOCK_BYTES) as u128;
+        let blocks = (whole.len() / BLOCK_BYTES) as u128;
         let run = blocks.min(LOW_WORD_BLOCKS - low);
         let run_len = usize::try_from(run)
             .unwrap_or(usize::MAX)
             .saturating_mul(BLOCK_BYTES);
-        let (now, later) = rest.split_at_mut(run_len.min(rest.len()));
-        let j0 = (*counter - low) | (low.wrapping_sub(1) % LOW_WORD_BLOCKS);
-        let mut pad = aes::armv8::gctr(keys, rounds, &j0.to_be_bytes(), now);
-        if *counter == start && low != 0 {
-            head_pad = Some(pad);
+        let (now, later) = whole.split_at_mut(run_len.min(whole.len()));
+        if now.len() == BLOCK_BYTES {
+            armv8_one(keys, rounds, *counter, now);
+        } else if now.len() <= FOUR_BYTES {
+            aes::armv8::ctr_xor(keys, rounds, &counter.to_be_bytes(), now);
+        } else {
+            let (first, others) = now.split_at_mut(BLOCK_BYTES);
+            let mut pad = aes::armv8::gctr(keys, rounds, &counter.to_be_bytes(), others);
+            xor(first, &pad);
+            pad.wipe();
         }
-        pad.wipe();
         *counter = counter.wrapping_add(run);
-        rest = later;
+        whole = later;
     }
-    if !head.is_empty() {
-        let mut pad = head_pad.unwrap_or_else(|| {
-            aes::armv8::gctr(keys, rounds, &start.wrapping_sub(1).to_be_bytes(), &mut [])
-        });
-        xor(head, pad.get(pending..).unwrap_or_default());
-        pad.wipe();
+}
+
+#[cfg(target_arch = "aarch64")]
+const FOUR_BYTES: usize = 4 * BLOCK_BYTES;
+
+#[cfg(target_arch = "aarch64")]
+fn armv8_four(
+    keys: &[Block; aes::MAX_ROUND_KEYS],
+    rounds: usize,
+    pad: &mut Block,
+    used: &mut u8,
+    counter: &mut u128,
+    rest: &mut [u8],
+) {
+    assert_eq!(*used, 0);
+    assert_ne!(rest.len(), 0);
+    assert!(rest.len() <= FOUR_BYTES);
+    let start = *counter;
+    let mut blocks: [Block; 4] =
+        core::array::from_fn(|i| start.wrapping_add(i as u128).to_be_bytes());
+    aes::armv8::encrypt4(keys, rounds, &mut blocks);
+    xor(rest, blocks.as_flattened());
+    let taken = rest.len().div_ceil(BLOCK_BYTES);
+    let tail_len = rest.len() % BLOCK_BYTES;
+    if tail_len != 0 {
+        *pad = blocks.get(taken - 1).copied().unwrap_or_default();
+        let next = u8::try_from(tail_len);
+        assert!(next.is_ok());
+        *used = next.unwrap_or_default();
     }
-    head_pad.wipe();
-    let next = if rest_len == 0 {
-        (pending + head_len) % BLOCK_BYTES
-    } else {
-        rest_len % BLOCK_BYTES
-    };
-    let next = u8::try_from(next);
+    blocks.wipe();
+    *counter = counter.wrapping_add(taken as u128);
+}
+
+#[cfg(target_arch = "aarch64")]
+fn armv8_tail(
+    keys: &[Block; aes::MAX_ROUND_KEYS],
+    rounds: usize,
+    pad: &mut Block,
+    used: &mut u8,
+    counter: &mut u128,
+    tail: &mut [u8],
+) {
+    assert_eq!(*used, 0);
+    assert_ne!(tail.len(), 0);
+    assert!(tail.len() < BLOCK_BYTES);
+    *pad = aes::armv8::encrypt_one(keys, rounds, &counter.to_be_bytes());
+    xor(tail, pad);
+    *counter = counter.wrapping_add(1);
+    let next = u8::try_from(tail.len());
     assert!(next.is_ok());
     *used = next.unwrap_or_default();
 }
@@ -388,7 +480,12 @@ fn encrypt_sliced<const ROUND_KEYS: usize>(sliced: &[Slices; ROUND_KEYS], blocks
 
 fn xor(data: &mut [u8], keystream: &[u8]) {
     assert!(data.len() <= keystream.len());
-    for (byte, key) in data.iter_mut().zip(keystream) {
+    let (words, rest) = data.as_chunks_mut::<8>();
+    for (word, key) in words.iter_mut().zip(keystream.as_chunks::<8>().0) {
+        *word = (u64::from_ne_bytes(*word) ^ u64::from_ne_bytes(*key)).to_ne_bytes();
+    }
+    let keys = keystream.get(8 * words.len()..).unwrap_or_default();
+    for (byte, key) in rest.iter_mut().zip(keys) {
         *byte ^= key;
     }
 }
@@ -397,7 +494,10 @@ impl<const ROUND_KEYS: usize> Drop for Ctr<ROUND_KEYS> {
     fn drop(&mut self) {
         match &mut self.engine {
             #[cfg(target_arch = "aarch64")]
-            Engine::Armv8 { keys, .. } => keys.wipe(),
+            Engine::Armv8 { keys, pad, .. } => {
+                keys.wipe();
+                pad.wipe();
+            }
             #[cfg(target_arch = "x86_64")]
             Engine::AesNi { keys, batch } => {
                 keys.wipe();

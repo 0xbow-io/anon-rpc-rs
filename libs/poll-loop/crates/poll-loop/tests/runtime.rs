@@ -272,6 +272,19 @@ fn timers_fire_in_deadline_order_and_never_early() {
 }
 
 #[test]
+fn a_sleep_past_its_deadline_is_ready_while_the_loop_waits() {
+    let net = runtime("past-deadline");
+    let start_ms = net.now_ms();
+    block_on(net.sleep_until_ms(start_ms + 10)).expect("sleeps");
+    thread::sleep(Duration::from_millis(120));
+    let mut late = net.sleep_until_ms(start_ms + 100);
+    assert!(
+        matches!(late.as_mut().poll(&mut noop_context()), Poll::Ready(Ok(()))),
+        "a sleep whose deadline has passed waits for the loop to wake"
+    );
+}
+
+#[test]
 fn timers_stop_at_their_bound() {
     let net = runtime("timer-bound");
     let far_ms = net.now_ms() + 3_600_000;

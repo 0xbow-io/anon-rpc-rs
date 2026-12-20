@@ -27,15 +27,12 @@ pub(crate) trait Oracle {
     fn hkdf_expand(salt: Option<&[u8]>, ikm: &[u8], info: &[u8], len: usize) -> Option<Vec<u8>>;
     fn hkdf_from_prk(prk: &[u8], info: &[u8], len: usize) -> FromPrk;
     fn mgf1(seed: &[u8], len: usize) -> Vec<u8>;
-    fn pbkdf2(password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Vec<u8>;
     #[cfg(feature = "oracle")]
     fn ring_digest() -> Option<&'static ring::digest::Algorithm>;
     #[cfg(feature = "oracle")]
     fn ring_hmac() -> Option<ring::hmac::Algorithm>;
     #[cfg(feature = "oracle")]
     fn ring_hkdf() -> Option<ring::hkdf::Algorithm>;
-    #[cfg(feature = "oracle")]
-    fn ring_pbkdf2() -> Option<ring::pbkdf2::Algorithm>;
 }
 
 pub(crate) const MGF1_MAX_COUNTERS: usize = OUT_MAX / 28 + 1;
@@ -83,7 +80,7 @@ pub(crate) fn ring_expand(prk: &ring::hkdf::Prk, info: &[u8], len: usize) -> Opt
 macro_rules! oracle {
     ($oracle:ident, $name:literal, $check:expr, $ours:ident, $oneshot:ident, $rc:ident,
      $iv:ident, $compress:ident, $block:ident,
-     $ring_digest:expr, $ring_hmac:expr, $ring_hkdf:expr, $ring_pbkdf2:expr, $ring_kdf:literal) => {
+     $ring_digest:expr, $ring_hmac:expr, $ring_hkdf:expr, $ring_kdf:literal) => {
         pub(crate) struct $oracle;
 
         impl Oracle for $oracle {
@@ -192,16 +189,6 @@ macro_rules! oracle {
                 })
             }
 
-            fn pbkdf2(password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Vec<u8> {
-                let mut out = vec![0u8; len];
-                oracle_or!(
-                    pbkdf2::pbkdf2_hmac::<sha2::$rc>(password, salt, iterations, &mut out),
-                    provisional_pbkdf2::pbkdf2::<ours::$ours>(password, salt, iterations, &mut out)
-                        .unwrap_or_default()
-                );
-                out
-            }
-
             #[cfg(feature = "oracle")]
             fn ring_digest() -> Option<&'static ring::digest::Algorithm> {
                 $ring_digest
@@ -215,11 +202,6 @@ macro_rules! oracle {
             #[cfg(feature = "oracle")]
             fn ring_hkdf() -> Option<ring::hkdf::Algorithm> {
                 $ring_hkdf
-            }
-
-            #[cfg(feature = "oracle")]
-            fn ring_pbkdf2() -> Option<ring::pbkdf2::Algorithm> {
-                $ring_pbkdf2
             }
         }
     };
@@ -238,7 +220,6 @@ oracle!(
     None,
     None,
     None,
-    None,
     false
 );
 oracle!(
@@ -254,7 +235,6 @@ oracle!(
     Some(&ring::digest::SHA256),
     Some(ring::hmac::HMAC_SHA256),
     Some(ring::hkdf::HKDF_SHA256),
-    Some(ring::pbkdf2::PBKDF2_HMAC_SHA256),
     true
 );
 oracle!(
@@ -270,7 +250,6 @@ oracle!(
     Some(&ring::digest::SHA384),
     Some(ring::hmac::HMAC_SHA384),
     Some(ring::hkdf::HKDF_SHA384),
-    Some(ring::pbkdf2::PBKDF2_HMAC_SHA384),
     true
 );
 oracle!(
@@ -286,7 +265,6 @@ oracle!(
     Some(&ring::digest::SHA512),
     Some(ring::hmac::HMAC_SHA512),
     Some(ring::hkdf::HKDF_SHA512),
-    Some(ring::pbkdf2::PBKDF2_HMAC_SHA512),
     true
 );
 oracle!(
@@ -299,7 +277,6 @@ oracle!(
     SHA512_224_IV,
     sha512_compress,
     SHA512_BLOCK_LEN,
-    None,
     None,
     None,
     None,
@@ -316,7 +293,6 @@ oracle!(
     sha512_compress,
     SHA512_BLOCK_LEN,
     Some(&ring::digest::SHA512_256),
-    None,
     None,
     None,
     false

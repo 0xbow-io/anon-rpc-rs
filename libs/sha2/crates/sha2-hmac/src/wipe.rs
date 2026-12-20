@@ -13,11 +13,6 @@ pub(crate) fn wipe_words32(words: &mut [u32; 8]) {
 }
 
 #[inline]
-pub(crate) fn wipe_block32(words: &mut [u32; 16]) {
-    words.wipe();
-}
-
-#[inline]
 pub(crate) fn wipe_words64(words: &mut [u64; 8]) {
     words.wipe();
 }
@@ -43,13 +38,12 @@ const MAC_FRAME_OCTETS: usize = if KERNELS_KEEP_STATE_IN_REGISTERS {
     2048
 };
 
-// Bound: the frames of the aarch64 HMAC-SHA-256 kernels, measured from their prologues:
-// `hmac_tail` takes 64 octets and `hmac_chain` 112. They hold the frame record, the caller's
-// saved registers and the round constants, and no state; the residue example's
-// `hmac_sha256_tail`, `hmac_sha256_frames` and `pbkdf2_sha256` cases check it. Each frame fits
-// under the per-call wipe of every caller, so a kernel that spilled would still be covered
-// wherever the wipe runs.
-const HMAC_KERNEL_FRAME_OCTETS: usize = 112;
+// Bound: the frame of the aarch64 HMAC-SHA-256 kernel `hmac_tail`, measured from its prologue
+// at opt-level 3: 48 octets, which hold the caller's saved vector registers and the address of
+// the round constants, and no state; the residue example's `hmac_sha256_tail` and
+// `hmac_sha256_frames` cases check it. The frame fits under the per-call wipe of every caller,
+// so a kernel that spilled would still be covered wherever the wipe runs.
+const HMAC_KERNEL_FRAME_OCTETS: usize = 48;
 
 const _: () = assert!(
     COMPRESSION_FRAME_OCTETS.is_multiple_of(16) && MAC_FRAME_OCTETS.is_multiple_of(16),
@@ -57,9 +51,13 @@ const _: () = assert!(
 );
 
 const _: () = assert!(
-    HMAC_KERNEL_FRAME_OCTETS <= COMPRESSION_FRAME_OCTETS
-        && HMAC_KERNEL_FRAME_OCTETS <= MAC_FRAME_OCTETS,
-    "the HMAC kernels' frames fall under the per-call wipes"
+    HMAC_KERNEL_FRAME_OCTETS <= COMPRESSION_FRAME_OCTETS,
+    "the HMAC kernel's frame falls under the compressions' wipe"
+);
+
+const _: () = assert!(
+    HMAC_KERNEL_FRAME_OCTETS <= MAC_FRAME_OCTETS,
+    "the HMAC kernel's frame falls under the one-call MAC's wipe"
 );
 
 #[expect(

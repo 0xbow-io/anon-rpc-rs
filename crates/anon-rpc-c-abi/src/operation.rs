@@ -8,7 +8,7 @@ use anon_rpc::{Body, ErrorCode, LogEntry};
 use anon_rpc_wire::host::{self, Canceller, Outcome, WAITERS_MAX};
 
 use crate::{
-    RUNTIME,
+    block_on,
     error::{AbiError, Failure},
     handles, json,
 };
@@ -75,12 +75,7 @@ impl Operation {
     where
         F: Future<Output = Result<Done, AbiError>> + Send + 'static,
     {
-        let operation = host::Operation::start(
-            |task| {
-                RUNTIME.spawn(task);
-            },
-            work,
-        );
+        let operation = host::Operation::start(crate::spawn, work);
         let (canceller, outcome) = operation.into_parts();
         Self {
             canceller,
@@ -148,7 +143,7 @@ fn restore_outcome(object: &mut handles::Object, outcome: Outcome<Done, AbiError
 }
 
 fn settle(outcome: &mut Outcome<Done, AbiError>) -> Result<Vec<u8>, AbiError> {
-    RUNTIME.block_on(outcome.finished());
+    block_on(outcome.finished());
     outcome.take().map_or_else(
         || {
             Err(AbiError::new(
@@ -210,7 +205,7 @@ struct Reader {
 impl Reader {
     fn fill(&mut self) -> Result<(), AbiError> {
         if self.pending.held().is_empty()
-            && let Some(chunk) = RUNTIME.block_on(self.body.next())?
+            && let Some(chunk) = block_on(self.body.next())?
         {
             self.pending = Pending {
                 bytes: chunk,

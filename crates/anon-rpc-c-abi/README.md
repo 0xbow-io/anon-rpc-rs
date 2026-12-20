@@ -88,7 +88,7 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 - `anon_rpc_request_body_finish` ends the request body.
 - `anon_rpc_request_body_free` frees the request body handle. An unfinished body ends in an error, which fails its fetch.
 
-The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel` and `anon_rpc_worker_close` wake them from another thread. The library runs one multi-threaded Tokio runtime of its own, created on first use.
+The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel` and `anon_rpc_worker_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
 
 ## Providers
 

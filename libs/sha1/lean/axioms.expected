@@ -1,0 +1,12 @@
+axiom-audit: 823 declarations, none beyond propext, Classical.choice, Quot.sound
+'Sha1.portable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.portable_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.compress_portable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.compress_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.update_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.finalize_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.update_finalize_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.sha1_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.SpecBytes.sha1_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Sha1.SpecBytes.sha1Compress_eq' depends on axioms: [propext, Classical.choice, Quot.sound]

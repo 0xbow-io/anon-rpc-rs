@@ -36,6 +36,7 @@ impl Sleep {
         let shared = &self.handle.shared;
         let key = match self.key {
             Some(key) => key,
+            None if shared.clock.tick_ms() >= self.deadline_ms => return Poll::Ready(Ok(())),
             None => match shared.timers.claim() {
                 Ok(key) => *self.key.insert(key),
                 Err(error) => return Poll::Ready(Err(error)),

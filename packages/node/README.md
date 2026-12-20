@@ -1,6 +1,6 @@
 # @0xbow/anon-rpc-rs-node
 
-Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client inside your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
+Anonymized HTTP for Node applications. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Construct it from a specifier address, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker runs the hash-pinned worker bundle in an embedded sandbox, or `AnonRpcWorker.tor()` sends every request over a native Tor client inside your process. Both come from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
 
 ## Requirements
 
@@ -152,7 +152,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 `acceptLog({ signal })` returns the worker's log entries one at a time; an aborted call consumes no entry. A worker retains up to 1,000 undelivered entries and drops the oldest after that. Entries retained before `close()` stay readable after it.
 
-`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories Arti uses. By default, state lives in `anon-rpc/tor-state` in the platform's local data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories the Tor client uses. By default, state lives in `anon-rpc/tor-state` in the platform's local data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 ## Replacing workers and pools
 

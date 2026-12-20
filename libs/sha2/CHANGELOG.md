@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
-sha2 is the SHA-2 library of the Privacy Pools Rust libraries: sha2-hmac and the `hkdf`, `pbkdf2` and `scrypt` crates. It has no release, and its API might change before 0.1.0.
+sha2 is the SHA-2 library of the Privacy Pools Rust libraries: sha2-hmac and the `hkdf` crate. It has no release, and its API might change before 0.1.0.
+
+### Removed
+
+- The `pbkdf2` and `scrypt` crates (packages `provisional-pbkdf2` and `provisional-scrypt`), with their Lean packages, tests, Kani harnesses, fuzz comparisons and benchmark cases. The Lean spec and its vectors drop PBKDF2 and scrypt too. anon-rpc-rs uses neither, so its copy of the library leaves them out.
+- `Hmac::chain` and `Sealed::hmac_chain`, PBKDF2-HMAC-SHA256's inner loop, which only the `pbkdf2` crate called. Its aarch64 kernel, word loop and `simd128` compression of words go with it, as do their Lean proofs and the kernel's Kani harness. The crates that extract sha2-hmac's types drop `hmac_chain` from their Lean externals.
 
 ### Changed
 

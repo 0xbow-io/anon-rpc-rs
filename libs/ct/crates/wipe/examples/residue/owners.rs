@@ -145,12 +145,4 @@ owners! {
     "ml_kem_shared_secret" => MlKemShared: ml_kem::SharedSecret = |key| {
         ml_kem::SharedSecret::new(key_octets::<32>(key))
     };
-    "xwing_decapsulation_key" => XWingKey: xwing_mlkem::xwing::DecapsulationKey = |key| {
-        xwing_mlkem::xwing::DecapsulationKey::from_seed(&key_octets::<32>(key))
-    };
-    "mlkem1024_p384_decapsulation_key" => HybridKey: xwing_mlkem::mlkem1024_p384::DecapsulationKey =
-        |key| {
-            xwing_mlkem::mlkem1024_p384::DecapsulationKey::from_seed(&key_octets::<32>(key))
-                .expect("a P-384 scalar")
-        };
 }

@@ -1,6 +1,6 @@
 [package]
 name = "xwing-mlkem-bench"
-description = "Instruction-count and wall-time benchmarks of ml-kem and xwing-mlkem against libcrux-ml-kem, RustCrypto ml-kem and a libcrux and RustCrypto p384 MLKEM1024-P384."
+description = "Instruction-count and wall-time benchmarks of ml-kem against libcrux-ml-kem and RustCrypto ml-kem, and of the first-party X25519 against x25519-dalek."
 version = "0.1.0-alpha.0"
 edition = "2024"
 rust-version = "1.94.1"
@@ -42,19 +42,13 @@ harness = false
 libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024"] }
 ml-kem = { package = "provisional-ml-kem", path = "../ml-kem", default-features = false }
 ml-kem-reference = { package = "ml-kem", version = "0.3.4" }
-# The incumbent MLKEM1024-P384: libcrux-ml-kem's ML-KEM-1024 with RustCrypto's P-384, SHAKE256
-# and SHA3-256, composed as the draft writes it.
-p384 = { version = "0.13.1", default-features = false, features = ["arithmetic"] }
-sha3 = "0.12.0"
-shake = "0.1.0"
-x-wing = { version = "0.1.1", features = ["hazmat"] }
-xwing-mlkem = { path = "../xwing-mlkem", default-features = false }
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024", "simd128"] }
 
 [dev-dependencies]
 curve25519-dalek = "5.0.0"
+x25519 = { package = "provisional-x25519", path = "../../../ecc/crates/x25519" }
 x25519-dalek = "3.0.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

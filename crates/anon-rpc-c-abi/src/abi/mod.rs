@@ -11,7 +11,6 @@ use anon_rpc::{
 use anon_rpc_wire::{Starter, WorkerStart, host};
 
 use crate::{
-    RUNTIME,
     error::{AbiError, Failure, status},
     handles::{self, Object},
     json,

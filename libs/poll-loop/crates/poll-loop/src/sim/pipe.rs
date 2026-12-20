@@ -129,7 +129,13 @@ pub(super) async fn connect(
     inner: Arc<Inner>,
     address: SocketAddr,
 ) -> Result<Box<dyn ByteStream>, NetError> {
-    let unanswered_ms = inner.state.with(State::unanswered_ms);
+    let dropped_ms = inner.state.with(|state| {
+        state
+            .black_holes
+            .contains(&address)
+            .then_some(state.now_ms + CONNECT_TIMEOUT_MS)
+    });
+    let unanswered_ms = dropped_ms.or_else(|| inner.state.with(State::unanswered_ms));
     if let Some(deadline_ms) = unanswered_ms {
         let net = super::SimNet {
             inner: Arc::clone(&inner),

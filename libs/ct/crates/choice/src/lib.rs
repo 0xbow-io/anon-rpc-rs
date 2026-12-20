@@ -18,6 +18,8 @@
 
 mod barrier;
 mod choice;
+#[cfg(kani)]
+mod proofs;
 mod traits;
 
 pub use barrier::hide;

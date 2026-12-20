@@ -433,3 +433,29 @@ fn a_stalled_world_says_so() {
     });
     assert_eq!(stalled, Err(SimError::Stalled { now_ms: 0 }));
 }
+
+#[test]
+fn a_black_holed_connect_times_out_as_the_runtime_does() {
+    let world = World::new(4);
+    let net = world.net();
+    let dropped = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)), 443);
+    let _listener = world.listen(dropped).expect("a listener");
+    world.black_hole(dropped).expect("under the bound");
+    let connected = world
+        .block_on(net.connect(dropped))
+        .expect("the world runs");
+    assert_eq!(connected.err(), Some(NetError::Timeout));
+    assert_eq!(world.now_ms(), CONNECT_TIMEOUT_MS);
+    for octet in 0..ADDRESSES_MAX - 1 {
+        let address = SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(10, 1, 0, 0)),
+            1 + u16::try_from(octet).expect("small"),
+        );
+        world.black_hole(address).expect("under the bound");
+    }
+    let over = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 2, 0, 0)), 1);
+    assert_eq!(
+        world.black_hole(over),
+        Err(NetError::Full(Bound::Addresses))
+    );
+}

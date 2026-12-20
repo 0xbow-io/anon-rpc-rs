@@ -2,8 +2,8 @@
 # sha2-hmac's Lean development: the Charon and Aeneas extraction of the crate (compressions,
 # padding and finalization, HMAC and MGF1) for the host and for each target with code of its own,
 # every proof against the specification in libs/sha2/lean, and the axiom list, through the
-# workspace's check (lean/harness/check.sh names the pinned stack). The HKDF, PBKDF2 and scrypt
-# crates beside this one extract and prove themselves over this package.
+# workspace's check (lean/harness/check.sh names the pinned stack). The HKDF crate beside this one
+# extracts and proves itself over this package.
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 
@@ -47,7 +47,7 @@ readonly EXTERNAL_FUNS=(core.core_arch.aarch64.neon.generated.vsha512h2q_u64
   core.hint.black_box core.slice.Slice.as_chunks core.slice.SliceArray.as_flattened
   hmac.bytes_equal
   hw.aarch64.load_u32x4 hw.aarch64.load_u8x16 hw.aarch64.sha256_available
-  hw.aarch64.sha512_available hw.aarch64.u64x2 wipe.wipe_block32 wipe.wipe_bytes wipe.wipe_frames
+  hw.aarch64.sha512_available hw.aarch64.u64x2 wipe.wipe_bytes wipe.wipe_frames
   wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32 wipe.wipe_words64)
 readonly RELATIVE_SOURCES=true
 
@@ -75,13 +75,13 @@ readonly X86_EXTERNAL_FUNS=(core.core_arch.x86.sha._mm_sha256msg1_epu32
   core.core_arch.x86.sse41._mm_blend_epi16 core.core_arch.x86.sse41._mm_extract_epi32
   core.core_arch.x86.ssse3._mm_alignr_epi8 core.core_arch.x86.ssse3._mm_shuffle_epi8
   core.slice.Slice.as_chunks core.slice.SliceArray.as_flattened hmac.bytes_equal
-  hw.x86.sha256_available wipe.wipe_block32 wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames
+  hw.x86.sha256_available wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames
   wipe.wipe_words32 wipe.wipe_words64)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${SHARED_OPAQUE[@]}")
 readonly Wasm32_HOST_TYPES=("${SHARED_TYPES[@]}")
-readonly Wasm32_EXTERNAL_FUNS=(core.slice.SliceArray.as_flattened hmac.bytes_equal wipe.wipe_block32
+readonly Wasm32_EXTERNAL_FUNS=(core.slice.SliceArray.as_flattened hmac.bytes_equal
   wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32 wipe.wipe_words64)
 readonly Simd128_TARGET=wasm32-unknown-unknown
 readonly Simd128_RUSTC_ARGS=(-Ctarget-feature=+simd128)
@@ -98,7 +98,7 @@ readonly Simd128_EXTERNAL_FUNS=(core.core_arch.wasm32.simd128.i32x4_add
   core.core_arch.wasm32.simd128.u32x4_shr core.core_arch.wasm32.simd128.u64x2
   core.core_arch.wasm32.simd128.u64x2_extract_lane core.core_arch.wasm32.simd128.u64x2_shr
   core.core_arch.wasm32.simd128.v128_xor core.hint.black_box core.slice.Slice.as_chunks
-  core.slice.SliceArray.as_flattened hmac.bytes_equal wipe.wipe_block32 wipe.wipe_bytes
+  core.slice.SliceArray.as_flattened hmac.bytes_equal wipe.wipe_bytes
   wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32 wipe.wipe_words64)
 readonly Armv7_TARGET=armv7-linux-androideabi
 readonly Armv7_BUILD_STD=core,alloc
@@ -106,7 +106,7 @@ readonly Armv7_START_FROM=("${START_FROM[@]}")
 readonly Armv7_CHARON_ARGS=("${SHARED_OPAQUE[@]}")
 readonly Armv7_HOST_TYPES=("${SHARED_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=(core.hint.black_box core.slice.SliceArray.as_flattened hmac.bytes_equal
-  wipe.wipe_block32 wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32
+  wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32
   wipe.wipe_words64)
 
 lean_check "$@"

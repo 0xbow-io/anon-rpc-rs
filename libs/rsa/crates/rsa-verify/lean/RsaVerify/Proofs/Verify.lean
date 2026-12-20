@@ -1,6 +1,7 @@
 /-
-`src/verify.rs` against RFC 8017 sections 8.1.2 and 8.2.2: `verify_pss` is RSASSA-PSS-VERIFY and
-`verify_pkcs1v15` is RSASSA-PKCS1-V1_5-VERIFY, refusal by refusal, for every message and signature.
+`src/verify.rs` against RFC 8017 sections 8.1.2 and 8.2.2: `verify_pss` is RSASSA-PSS-VERIFY,
+`verify_pkcs1v15` is RSASSA-PKCS1-V1_5-VERIFY, and `verify_pkcs1v15_unprefixed` is that
+verification with the unprefixed encoding, refusal by refusal, for every message and signature.
 -/
 import RsaVerify.Proofs.Pss
 
@@ -454,5 +455,130 @@ theorem verify_pss_correct (n e : Slice Std.U8) :
     exact verify_pss_spec (sha2_lawful sha2) params key hv message signature
   · intro P M S
     exact pss_invalid_key P _ M S _ (by rw [octKey_eq]; exact hk)
+
+theorem rsassaPkcs1v15VerifyUnprefixed_eq (K : Rsa.Spec.PublicKey) (D S : ByteArray)
+    (hK : K.check = .ok ()) : Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed K D S =
+      if S.size ≠ K.k then .error .signatureLength
+      else match Rsa.Spec.representative K S with
+        | .error e => .error e
+        | .ok m => match Rsa.Spec.i2osp m K.k with
+          | none => .error .integerTooLarge
+          | some EM => match Rsa.Spec.emsaPkcs1v15EncodeUnprefixed D K.k with
+            | .error .messageTooLong => .error .messageTooLong
+            | .error .emLenTooShort => .error .modulusTooShort
+            | .ok EM' => if EM.data == EM'.data then .ok () else .error .encodingMismatch := by
+  unfold Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
+  rw [hK]
+  by_cases h1 : S.size ≠ K.k
+  · rw [ite_eq_left h1]
+    simp only [h1, ne_eq, not_false_eq_true, ite_true]
+    rfl
+  rw [ite_eq_right h1]
+  simp only [h1, ite_false]
+  cases Rsa.Spec.representative K S with
+  | error e => rfl
+  | ok m =>
+    cases hm : Rsa.Spec.i2osp m K.k with
+    | none => simp only [Except.mapError, Bind.bind, Except.bind, hm]; rfl
+    | some EM =>
+      simp only [Except.mapError, Bind.bind, Except.bind, hm]
+      cases Rsa.Spec.emsaPkcs1v15EncodeUnprefixed D K.k with
+      | error e => cases e <;> rfl
+      | ok EM' =>
+        by_cases hq : (EM.data == EM'.data) = true
+        · simp only [hq, ite_true]; rfl
+        · simp only [hq]; rfl
+
+/-- What `verify_pkcs1v15_unprefixed` returns: `ModulusTooLarge` above 8,192 bits once the length
+check passes, and otherwise the specification's result for the data as the signer padded it. -/
+theorem verify_pkcs1v15_unprefixed_spec (key : public_key.PublicKey) (hv : ValidKey key)
+    (data signature : Slice Std.U8) (hdata : data.length + 11 ≤ Usize.max) :
+    verify.verify_pkcs1v15_unprefixed key data signature ⦃ r =>
+      if signature.length = (keyOf key).k ∧ 8192 < (keyOf key).modBits then r = .Err .ModulusTooLarge
+      else resultOf r = some (Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed (keyOf key) (oct data.val)
+        (oct signature.val)) ⦄ := by
+  obtain ⟨hpos, hk, hbits⟩ := key_sizes key hv
+  have hz := (leading_zeros_u8 _ (hv.n_trimmed hpos)).1
+  have hbig : 8192 < (keyOf key).modBits ↔ 1024 < key.n.length := by
+    simp only [Slice.length]; omega
+  unfold verify.verify_pkcs1v15_unprefixed
+  step with representative_spec key hv signature _ as ⟨r, b, hr⟩
+  rw [rsassaPkcs1v15VerifyUnprefixed_eq _ _ _ hv.check]
+  simp only [hbig, hk, size_oct]
+  have hsl : signature.length = signature.val.length := rfl
+  have hnl : key.n.length = key.n.val.length := rfl
+  by_cases h1 : signature.length ≠ key.n.length
+  · simp only [h1, ite_true, ne_eq, not_false_eq_true] at hr
+    have h1' : ¬ signature.val.length = key.n.val.length := h1
+    simp [hr, h1', core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, WP.spec_ok, resultOf, refusalOf]
+  have h1' : signature.val.length = key.n.val.length := by simpa using h1
+  simp only [h1, ite_false] at hr
+  by_cases h2 : 1024 < key.n.length
+  · simp only [h2, ite_true] at hr
+    simp [hr, h1', h2, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, WP.spec_ok]
+  simp only [h2, ite_false] at hr
+  simp only [hsl, h1', h2, and_false, ite_false, ne_eq, not_true_eq_false]
+  cases hm : Rsa.Spec.representative (keyOf key) (oct signature.val) with
+  | error e =>
+    rw [hm] at hr
+    obtain ⟨rfl, hr⟩ := hr
+    simp [hr, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, WP.spec_ok, resultOf, refusalOf]
+  | ok m =>
+  rw [hm] at hr
+  obtain ⟨em, rfl, hel, hem⟩ := hr
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  have hel' : em.val.length = key.n.val.length := hel
+  rw [← hem, ← hel', i2osp_oct]
+  step with emsa_pkcs1v15_unprefixed_matches_spec data em hdata as ⟨r1, hr1⟩
+  unfold UnprefixedPost at hr1
+  rw [show em.length = em.val.length from rfl] at hr1
+  cases he : Rsa.Spec.emsaPkcs1v15EncodeUnprefixed (oct data.val) em.val.length with
+  | error e =>
+    rw [he] at hr1
+    cases e <;> simp only at hr1 <;> simp [hr1, WP.spec_ok, resultOf, refusalOf]
+  | ok EM' =>
+    rw [he] at hr1
+    simp only at hr1
+    have hd : ((oct em.val).data == EM'.data) = decide (oct em.val = EM') := by
+      rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
+      exact ⟨fun h => ByteArray.ext h, fun h => by rw [h]⟩
+    simp only [hr1, hd]
+    by_cases hq : oct em.val = EM'
+    · simp [hq, WP.spec_ok, resultOf]
+    · simp [hq, WP.spec_ok, resultOf, refusalOf]
+
+theorem pkcs1v15_unprefixed_invalid_key (K : Rsa.Spec.PublicKey) (D S : ByteArray)
+    (x : Rsa.Spec.KeyError) (h : K.check = .error x) :
+    Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed K D S = .error (.invalidKey x) := by
+  unfold Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed; rw [h]; rfl
+
+/-- Headline: `PublicKey::new` then `verify_pkcs1v15_unprefixed` is RSASSA-PKCS1-V1_5-VERIFY
+with the unprefixed encoding on the octets given, for every key and signature, and all data
+Rust can hold in a slice, whose length is at most `isize::MAX`. The library's one own refusal is
+stated exactly: a modulus above 8,192 bits with a signature of its length. -/
+theorem verify_pkcs1v15_unprefixed_correct (n e : Slice Std.U8) :
+    public_key.PublicKey.new n e ⦃ k => match k with
+      | .Err x => ∀ D S, Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed (octKey n e) D S =
+          .error (.invalidKey (keyError x))
+      | .Ok key => ∀ (data signature : Slice Std.U8), data.length + 11 ≤ Usize.max →
+          verify.verify_pkcs1v15_unprefixed key data signature ⦃ r =>
+            if signature.length = (octKey n e).k ∧ 8192 < (octKey n e).modBits then
+              r = .Err .ModulusTooLarge
+            else resultOf r = some (Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed (octKey n e)
+              (oct data.val) (oct signature.val)) ⦄ ⦄ := by
+  apply WP.spec_mono (new_spec n e)
+  rintro (key | x) hk
+  · obtain ⟨hv, hk⟩ := hk
+    intro data signature hdata
+    rw [octKey_eq, ← hk]
+    exact verify_pkcs1v15_unprefixed_spec key hv data signature hdata
+  · intro D S
+    exact pkcs1v15_unprefixed_invalid_key _ D S _ (by rw [octKey_eq]; exact hk)
 
 end RsaVerify

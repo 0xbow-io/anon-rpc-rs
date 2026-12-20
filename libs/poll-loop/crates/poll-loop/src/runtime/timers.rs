@@ -169,6 +169,30 @@ impl Armed {
         }
     }
 
+    pub(crate) fn drop_released(&mut self, timers: &Timers) {
+        // Bound: pops each entry at most once, and TIMERS_MAX bounds the heap.
+        for _ in 0..self.heap.len() {
+            let Some(Reverse((_, key))) = self.heap.peek() else {
+                return;
+            };
+            let key = *key;
+            if timers.live(key) {
+                return;
+            }
+            self.heap.pop();
+            let kept = usize::try_from(key.slot)
+                .ok()
+                .and_then(|index| self.wakers.get_mut(index));
+            if let Some(kept) = kept
+                && kept
+                    .as_ref()
+                    .is_some_and(|(generation, _)| *generation == key.generation)
+            {
+                *kept = None;
+            }
+        }
+    }
+
     pub(crate) fn close(&mut self, wakers: &mut Vec<Waker>) {
         if let Some(mut arms) = self.arms.take() {
             let mut quiet = Context::from_waker(Waker::noop());

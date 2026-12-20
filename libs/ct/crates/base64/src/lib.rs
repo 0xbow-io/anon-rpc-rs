@@ -20,6 +20,8 @@
 extern crate alloc;
 
 mod kernel;
+#[cfg(feature = "alloc")]
+mod vartime;
 
 use core::fmt;
 
@@ -166,6 +168,27 @@ pub fn decode(text: &[u8], alphabet: Alphabet) -> Result<alloc::vec::Vec<u8>, Er
         return Err(Error::InvalidEncoding);
     }
     Ok(bytes)
+}
+
+#[cfg(feature = "alloc")]
+#[inline]
+pub fn vartime_decode_in_place(
+    mut text: alloc::vec::Vec<u8>,
+    alphabet: Alphabet,
+) -> Result<alloc::vec::Vec<u8>, Error> {
+    let table = match alphabet {
+        Alphabet::Standard | Alphabet::StandardUnpadded => &vartime::STANDARD,
+        Alphabet::UrlUnpadded => &vartime::URL,
+    };
+    let symbols = unpadded(&text, alphabet)?.len();
+    let (blocks, rest) = (symbols / 4, symbols % 4);
+    let flags = vartime::decode_blocks(&mut text, blocks, table)
+        | vartime::decode_rest(&mut text, blocks, rest, table);
+    if flags > 0x3f {
+        return Err(Error::InvalidEncoding);
+    }
+    text.truncate(3 * blocks + 3 * rest / 4);
+    Ok(text)
 }
 
 #[cfg(feature = "alloc")]

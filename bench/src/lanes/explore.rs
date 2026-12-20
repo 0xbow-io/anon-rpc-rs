@@ -1,10 +1,10 @@
-use super::{load, load_deadline, locked, median, provider_cap, taken};
+use super::{load, load_deadline, median, provider_cap};
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
 use serde_json::json;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::mpsc::SyncSender;
 use std::time::Instant;
 
 pub struct Plan {
@@ -85,9 +85,9 @@ pub fn verdict(
     (Verdict::Pass, summary)
 }
 
-type Cells = Mutex<HashMap<(String, &'static str), Cell>>;
+type Loaded = ((String, &'static str), Result<load::Load, String>);
 
-fn tasks<'a>(env: &'a Env, plan: &'a Plan, cells: &'a Cells) -> Vec<Keyed<'a>> {
+fn tasks<'a>(env: &'a Env, plan: &'a Plan, loaded: &'a SyncSender<Loaded>) -> Vec<Keyed<'a>> {
     let mut tasks: Vec<Keyed<'a>> = Vec::new();
     for sample in 0..plan.samples {
         for provider in &plan.providers {
@@ -112,7 +112,7 @@ fn tasks<'a>(env: &'a Env, plan: &'a Plan, cells: &'a Cells) -> Vec<Keyed<'a>> {
                         env.busy.since(started),
                     );
                     env.record("explore", &line);
-                    locked(cells).entry((provider.clone(), engine.name())).or_default().loads.push(result);
+                    let _ = loaded.send(((provider.clone(), engine.name()), result));
                 }) });
             }
         }
@@ -151,9 +151,11 @@ fn not_allowed(env: &Env, plan: &Plan, cell: &Cell) -> Vec<String> {
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     let began = Instant::now();
-    let cells: Cells = Mutex::new(HashMap::new());
-    env.slots.run(&provider_cap, tasks(env, plan, &cells));
-    let cells = taken(cells);
+    let loaded = gathered(|loaded| env.slots.run(&provider_cap, tasks(env, plan, loaded)));
+    let mut cells: HashMap<(String, &'static str), Cell> = HashMap::new();
+    for (key, result) in loaded {
+        cells.entry(key).or_default().loads.push(result);
+    }
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {

@@ -30,7 +30,7 @@ The [specification](SPEC.md) adds these to upstream's:
 | [Rust](crates/anon-rpc/) | `anon-rpc` | Rust applications |
 | [Specifier CLI](crates/anon-rpc-specifier/) | `anon-rpc-specifier` | macOS, Linux, and Windows |
 
-The native packages run the worker in an embedded sandbox, or send every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. The specifier CLI manages the onchain contract that pins a worker's code by hash.
+The native packages run the worker in an embedded sandbox, or send every request over a Tor client in your process, written in this repository. The specifier CLI manages the onchain contract that pins a worker's code by hash.
 
 ## Install
 

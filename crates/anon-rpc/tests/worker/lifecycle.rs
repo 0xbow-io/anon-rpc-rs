@@ -187,15 +187,16 @@ async fn keeps_the_newest_thousand_log_entries() {
 
 #[cfg(feature = "tor")]
 #[tokio::test]
-async fn a_clock_skew_arti_reports_fails_ready() {
-    use anon_rpc::vectors::{arti_client::status::BlockageKind, blocked};
+async fn a_clock_skew_the_tor_client_reports_fails_ready() {
+    use anon_rpc::vectors::tor_error;
+    use anon_rpc_tor_native::Failure;
 
-    let blockage = "Clock is skewed. (Clock is 3 hours fast)";
-    assert!(blocked(&BlockageKind::Offline, &blockage).is_none());
+    let blockage = "the relay's certificates expired 3 hours ago by this clock";
     let fake = Fake::gated();
-    fake.report(vec![Err(
-        blocked(&BlockageKind::ClockSkewed, &blockage).unwrap()
-    )]);
+    fake.report(vec![Err(tor_error(&Failure::Tor {
+        kind: anon_rpc_tor::kind::Kind::ClockSkew,
+        detail: blockage.into(),
+    }))]);
 
     let error = fake.worker().ready().await.unwrap_err();
 
