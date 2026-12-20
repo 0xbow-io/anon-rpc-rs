@@ -120,15 +120,6 @@ def wrap : List Hop → Nat → List Nat → Option (List Nat × List Nat × Lis
       let (b2, s) := h.stream.apply b1
       some (tag, b2, { h with stream := s } :: hs')
 
-/-- Passing on a cell another layer already sealed: each hop from the last to the first adds its
-layer, and none seals it. The encrypted body and the new states. -/
-def through : List Hop → List Nat → List Nat × List Hop
-  | [], b => (b, [])
-  | h :: hs, b =>
-    let (b1, hs') := through hs b
-    let (b2, s) := h.stream.apply b1
-    (b2, { h with stream := s } :: hs')
-
 /-- Receiving a cell through `hops` in order: each decrypts its layer and checks for recognition.
 The recognizing hop's index and digest (`none` if no hop recognizes the cell), the body as the
 last hop to decrypt it left it, and the new states. -/

@@ -94,23 +94,11 @@ fn recv(fields: &[&str]) -> String {
     out.join(",")
 }
 
-fn through(fields: &[&str]) -> String {
-    let mut crypt = client(field(fields, "layers"), false);
-    let mut out = Vec::new();
-    for plain in list(field(fields, "bodies")) {
-        let mut cell = body(&plain);
-        crypt.encrypt_through(&mut cell);
-        out.push(to_hex(&cell));
-    }
-    out.join(",")
-}
-
 pub(super) fn run(kind: &str, fields: &[&str]) -> Option<String> {
     let result = match kind {
         "tor1-send" => send(fields),
         "tor1-reply" => reply(fields),
         "tor1-recv" => recv(fields),
-        "tor1-through" => through(fields),
         _ => return None,
     };
     Some(format!("{kind} {result}"))
