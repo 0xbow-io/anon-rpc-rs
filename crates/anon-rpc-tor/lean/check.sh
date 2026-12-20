@@ -46,5 +46,8 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreDefaultDefault.default
   core.option.OptionShared0T.copied core.slice.Slice.first core.slice.Slice.split_at_checked
   core.slice.Slice.split_first_chunk rng.Drbg.fill_padding)
 readonly RELATIVE_SOURCES=true
+# Parity.lean models the weight table and the timeout estimate around the extracted functions;
+# tests/lean_parity.rs runs the crate on the same vectors.
+readonly PARITY_TEST=(-p anon-rpc-tor --test lean_parity)
 
 lean_check "$@"
