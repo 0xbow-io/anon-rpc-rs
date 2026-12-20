@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace ct_hex
 
 /-- [ct_hex::Alphabet]
-    Source: 'src/lib.rs', lines 34:0-37:1
+    Source: 'src/lib.rs', lines 36:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive Alphabet where
@@ -30,7 +30,7 @@ inductive Alphabet where
 | Lower : Alphabet
 
 /-- [ct_hex::Case]
-    Source: 'src/lib.rs', lines 66:0-69:1
+    Source: 'src/lib.rs', lines 68:0-71:1
     Visibility: public -/
 @[discriminant isize]
 inductive Case where
@@ -38,7 +38,7 @@ inductive Case where
 | Upper : Case
 
 /-- [ct_hex::Error]
-    Source: 'src/lib.rs', lines 79:0-83:1
+    Source: 'src/lib.rs', lines 81:0-85:1
     Visibility: public -/
 inductive Error where
 | InvalidDigit : Std.Usize → Error
