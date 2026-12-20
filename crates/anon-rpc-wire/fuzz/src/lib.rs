@@ -5,7 +5,7 @@
 
 pub mod oracle;
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, future::Future as _};
 
 use anon_rpc_wire as wire;
 use serde::{Serialize, de::DeserializeOwned};
@@ -693,12 +693,45 @@ fn buffered_request(bytes: &[u8], counts: &mut Counts) {
     }
 }
 
+fn body_of(request: anon_rpc::Request) -> Vec<u8> {
+    let mut bytes = std::pin::pin!(request.body.bytes());
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match bytes.as_mut().poll(&mut context) {
+        std::task::Poll::Ready(read) => read.expect("a whole body reads"),
+        std::task::Poll::Pending => panic!("a whole body is ready at once"),
+    }
+}
+
+fn wire_body(text: &str) -> Option<Vec<u8>> {
+    let request = wire::BufferedRequest {
+        head: wire::RequestHead {
+            method: None,
+            url: "https://example.org/".to_owned(),
+            headers: None,
+            redirect: None,
+            fields: None,
+        },
+        body: Some(text.to_owned()),
+    };
+    match request.request() {
+        Ok(request) => Some(body_of(request)),
+        Err(error) => {
+            assert_eq!(error.message(), "the request body is not base64");
+            None
+        }
+    }
+}
+
 fn base64(text: &[u8], counts: &mut Counts) {
     counts.base64 += 1;
-    let ours = ct_base64::decode(text, ct_base64::Alphabet::Standard).ok();
     let theirs = std::str::from_utf8(text).ok().and_then(oracle::decode_body);
-    assert_eq!(ours, theirs, "{}", String::from_utf8_lossy(text));
-    if ours.is_none() {
+    if let Ok(text) = std::str::from_utf8(text) {
+        assert_eq!(wire_body(text), theirs, "{text}");
+        let tagged = json::json!({ "bytes": text });
+        let ours = wire::value(&tagged).ok();
+        assert_eq!(ours.is_some(), theirs.is_some(), "{text}");
+    }
+    if theirs.is_none() {
         counts.base64_refused += 1;
     }
     let encoded = ct_base64::encode(text, ct_base64::Alphabet::Standard);
@@ -712,8 +745,7 @@ fn base64(text: &[u8], counts: &mut Counts) {
         text,
     );
     assert_eq!(response.body, encoded);
-    let decoded = ct_base64::decode(encoded.as_bytes(), ct_base64::Alphabet::Standard).ok();
-    assert_eq!(decoded.as_deref(), Some(text));
+    assert_eq!(wire_body(&encoded).as_deref(), Some(text));
     assert_eq!(oracle::decode_body(&encoded).as_deref(), Some(text));
 }
 
@@ -725,7 +757,32 @@ fn same_text(ours: &[u8], theirs: &[u8], input: &str) {
     );
 }
 
+const SYMBOLS: &[u8; 65] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+const EDITS_MAX: u8 = 3;
+
+fn near_base64(data: &[u8], counts: &mut Counts) {
+    let mut input = Input { data, at: 0 };
+    let len = usize::from(input.below(48));
+    let raw: Vec<u8> = (0..len).map(|_| input.byte()).collect();
+    let mut text = ct_base64::encode(&raw, ct_base64::Alphabet::Standard).into_bytes();
+    // Bound: at most EDITS_MAX edits.
+    for _ in 0..input.below(EDITS_MAX + 1) {
+        let at = usize::from(input.byte()) % (text.len() + 1);
+        let symbol = SYMBOLS[usize::from(input.byte()) % SYMBOLS.len()];
+        match input.below(3) {
+            0 if at < text.len() => text[at] = symbol,
+            1 if at < text.len() => {
+                text.remove(at);
+            }
+            _ => text.insert(at, symbol),
+        }
+    }
+    base64(&text, counts);
+}
+
 pub fn self_test() {
+    let quiet = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
     let document = br#"{"status":200,"headers":[["a","b"]],"url":"u","body":"aGk="}"#;
     let ours = wire::render(&wire::parse::<wire::BufferedResponse>(document, "case").unwrap());
     let theirs =
@@ -737,6 +794,7 @@ pub fn self_test() {
     assert!(caught.is_err(), "the comparator misses a planted space");
     let planted = String::from_utf8_lossy(&ours).replace("aGk=", "aGl=");
     let caught = std::panic::catch_unwind(|| same_text(planted.as_bytes(), &theirs, "a body"));
+    std::panic::set_hook(quiet);
     assert!(caught.is_err(), "the comparator misses a changed body");
     let refused = wire::parse::<wire::TorInit>(br#"{"state_dir":1}"#, "case").unwrap_err();
     let theirs = oracle::parse::<oracle::TorInit>(br#"{"state_dir":1}"#, "case").unwrap_err();
@@ -751,7 +809,8 @@ pub fn check(data: &[u8], counts: &mut Counts) {
     let kind = usize::from(mode >> 2) % KINDS;
     match mode & 3 {
         0 => kind_document(kind, rest, counts),
-        3 => base64(rest, counts),
+        3 if mode & 4 == 0 => base64(rest, counts),
+        3 => near_base64(rest, counts),
         _ => {
             let text = document(kind, &mut Input { data: rest, at: 0 });
             kind_document(kind, text.as_bytes(), counts);
