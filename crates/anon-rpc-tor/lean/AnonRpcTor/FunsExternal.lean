@@ -7,6 +7,12 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - `split_first_chunk::<N>` is the first `N` elements as an array and the rest, or `None` when the
   slice is shorter.
 - `mem::take` returns the value and leaves the type's default; a slice's default is empty.
+- `<[T]>::first` is the first element, or `None` for an empty slice, and `Option<&T>::copied`
+  copies the element out; a shared reference is the value in the extraction.
+- `Drbg::fill_padding` overwrites all of `out` with the generator's next padding octets and
+  advances the generator. Which octets those are is `rng.Drbg.paddingStream`, kept opaque: the
+  Rust takes them from AES-CTR or SHAKE256, and a proof about a caller may use only that the
+  slice keeps its length.
 -/
 module
 public import Aeneas
@@ -54,5 +60,24 @@ def core.mem.take {T : Type _} (defaultDefaultInst : core.default.Default T) (x 
     Result (T × T) := do
   let d ← defaultDefaultInst.default
   ok (x, d)
+
+@[rust_fun "core::slice::{[@T]}::first"]
+def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) :=
+  ok s.val.head?
+
+@[rust_fun "core::option::{core::option::Option<&'0 @T>}::copied"]
+def core.option.OptionShared0T.copied {T : Type _} (_ : core.marker.Copy T) (o : Option T) :
+    Result (Option T) :=
+  ok o
+
+/-- The `n` padding octets the generator gives next, and the generator after them. -/
+opaque rng.Drbg.paddingStream : rng.Drbg → (n : Nat) →
+    { l : List Std.U8 // l.length = n } × rng.Drbg :=
+  fun g n => (⟨List.replicate n 0#u8, List.length_replicate⟩, g)
+
+def rng.Drbg.fill_padding (self : rng.Drbg) (out : Slice Std.U8) :
+    Result (rng.Drbg × Slice Std.U8) :=
+  let (p, g) := rng.Drbg.paddingStream self out.length
+  ok (g, Slice.from p.val (by rw [p.property]; exact out.property))
 
 end anon_rpc_tor

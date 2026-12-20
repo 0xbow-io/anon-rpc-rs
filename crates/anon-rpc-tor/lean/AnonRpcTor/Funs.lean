@@ -801,6 +801,675 @@ def cell.encode_var
     massert (left_val1 = right_val1)
     ok out4
 
+/-- [anon_rpc_tor::relay::RELAY_HEADER_LEN]
+    Source: 'src/relay.rs', lines 7:0-7:39
+    Visibility: public -/
+@[global_simps, irreducible] def relay.RELAY_HEADER_LEN : Std.Usize := 11#usize
+
+/-- [anon_rpc_tor::relay::RELAY_DATA_MAX]
+    Source: 'src/relay.rs', lines 8:0-8:38
+    Visibility: public -/
+@[global_simps, irreducible] def relay.RELAY_DATA_MAX : Std.Usize := 498#usize
+
+/-- [anon_rpc_tor::relay::PADDING_ZEROS]
+    Source: 'src/relay.rs', lines 9:0-9:35
+    Visibility: public -/
+@[global_simps, irreducible] def relay.PADDING_ZEROS : Std.Usize := 4#usize
+
+/-- [anon_rpc_tor::relay::LINK_SPECIFIERS_MAX]
+    Source: 'src/relay.rs', lines 12:0-12:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def relay.LINK_SPECIFIERS_MAX : Std.Usize := 8#usize
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCommand}::from_u8]:
+    Source: 'src/relay.rs', lines 43:4-68:5
+    Visibility: public -/
+def relay.RelayCommand.from_u8
+  (value : Std.U8) : Result (Option relay.RelayCommand) := do
+  match value with
+  | 1#uscalar => ok (some relay.RelayCommand.Begin)
+  | 2#uscalar => ok (some relay.RelayCommand.Data)
+  | 3#uscalar => ok (some relay.RelayCommand.End)
+  | 4#uscalar => ok (some relay.RelayCommand.Connected)
+  | 5#uscalar => ok (some relay.RelayCommand.Sendme)
+  | 7#uscalar => ok (some relay.RelayCommand.Extended)
+  | 8#uscalar => ok (some relay.RelayCommand.Truncate)
+  | 9#uscalar => ok (some relay.RelayCommand.Truncated)
+  | 10#uscalar => ok (some relay.RelayCommand.Drop)
+  | 11#uscalar => ok (some relay.RelayCommand.Resolve)
+  | 12#uscalar => ok (some relay.RelayCommand.Resolved)
+  | 13#uscalar => ok (some relay.RelayCommand.BeginDir)
+  | 14#uscalar => ok (some relay.RelayCommand.Extend2)
+  | 15#uscalar => ok (some relay.RelayCommand.Extended2)
+  | 33#uscalar => ok (some relay.RelayCommand.EstablishRendezvous)
+  | 34#uscalar => ok (some relay.RelayCommand.Introduce1)
+  | 37#uscalar => ok (some relay.RelayCommand.Rendezvous2)
+  | 39#uscalar => ok (some relay.RelayCommand.RendezvousEstablished)
+  | 40#uscalar => ok (some relay.RelayCommand.IntroduceAck)
+  | 43#uscalar => ok (some relay.RelayCommand.Xoff)
+  | 44#uscalar => ok (some relay.RelayCommand.Xon)
+  | _ => ok none
+
+/-- [anon_rpc_tor::relay::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::relay::RelayError}::from]:
+    Source: 'src/relay.rs', lines 82:4-84:5
+    Visibility: public -/
+def relay.RelayError.Insts.CoreConvertFromTruncated.from
+  (t : wire.Truncated) : Result relay.RelayError := do
+  ok relay.RelayError.Truncated
+
+/-- Trait implementation: [anon_rpc_tor::relay::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::relay::RelayError}]
+    Source: 'src/relay.rs', lines 81:0-85:1 -/
+@[reducible]
+def relay.RelayError.Insts.CoreConvertFromTruncated : core.convert.From
+  relay.RelayError wire.Truncated := {
+  «from» := relay.RelayError.Insts.CoreConvertFromTruncated.from
+}
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCell<'a>}::decode]:
+    Source: 'src/relay.rs', lines 95:4-111:5
+    Visibility: public -/
+def relay.RelayCell.decode
+  (body : Array Std.U8 509#usize) :
+  Result (core.result.Result relay.RelayCell relay.RelayError)
+  := do
+  let s ← lift (Array.to_slice body)
+  let reader ← wire.Reader.new s
+  let (r, reader1) ← wire.Reader.u8 reader
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r1, reader2) ← wire.Reader.take reader1 2#usize
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let (r2, reader3) ← wire.Reader.u16 reader2
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let (r3, reader4) ← wire.Reader.take reader3 4#usize
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r4, reader5) ← wire.Reader.u16 reader4
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            let i ← lift (core.convert.num.FromUsizeU16.from val2)
+            if i > relay.RELAY_DATA_MAX
+            then ok (core.result.Result.Err relay.RelayError.LengthTooLarge)
+            else
+              let i1 ← lift (core.convert.num.FromUsizeU16.from val2)
+              let (r5, _) ← wire.Reader.take reader5 i1
+              let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+              match cf5 with
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                ok (core.result.Result.Ok
+                  { command := val, stream_id := val1, data := val3 })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  relay.RelayCell
+                  relay.RelayError.Insts.CoreConvertFromTruncated residual
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated
+              residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated
+            residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated
+          residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated
+        residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated residual
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCell<'a>}::command]:
+    Source: 'src/relay.rs', lines 113:4-115:5
+    Visibility: public -/
+def relay.RelayCell.impl.command
+  (self : relay.RelayCell) :
+  Result (core.result.Result relay.RelayCommand relay.RelayError)
+  := do
+  let o ← relay.RelayCommand.from_u8 self.command
+  core.option.Option.ok_or o (relay.RelayError.UnknownCommand self.command)
+
+/-- [anon_rpc_tor::relay::encode]:
+    Source: 'src/relay.rs', lines 118:0-144:1
+    Visibility: public -/
+def relay.encode
+  (command : relay.RelayCommand) (stream_id : Std.U16) (data : Slice Std.U8)
+  (drbg : rng.Drbg) :
+  Result ((Array Std.U8 509#usize) × rng.Drbg)
+  := do
+  let i := Slice.len data
+  massert (i <= relay.RELAY_DATA_MAX)
+  let a ← lift (core.num.U16.to_be_bytes stream_id)
+  let stream_high ← Array.index_usize a 0#usize
+  let stream_low ← Array.index_usize a 1#usize
+  let i1 := Slice.len data
+  let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i1
+  let i2 ← lift (core.result.Result.unwrap_or r 0#u16)
+  let a1 ← lift (core.num.U16.to_be_bytes i2)
+  let len_high ← Array.index_usize a1 0#usize
+  let len_low ← Array.index_usize a1 1#usize
+  let command1 := read_discriminant command
+  let i3 ← lift (UScalar.cast .U8 command1)
+  let body := Array.repeat 509#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut body)
+  let ((head, rest), split_at_mut_back) ←
+    core.slice.Slice.split_at_mut s relay.RELAY_HEADER_LEN
+  let s1 ←
+    lift (Array.to_slice
+      (Array.make 11#usize [
+        i3, 0#u8, 0#u8, stream_high, stream_low, 0#u8, 0#u8, 0#u8, 0#u8,
+        len_high, len_low
+        ]))
+  let head1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 head s1
+  let i4 := Slice.len data
+  let ((payload, padding), split_at_mut_back1) ←
+    core.slice.Slice.split_at_mut rest i4
+  let payload1 ←
+    core.slice.Slice.copy_from_slice core.marker.CopyU8 payload data
+  let i5 := Slice.len padding
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U8) padding { start := relay.PADDING_ZEROS, «end» := i5 }
+  match o with
+  | none =>
+    let padding1 := get_mut_back none
+    let rest1 := split_at_mut_back1 (payload1, padding1)
+    let s2 := split_at_mut_back (head1, rest1)
+    let body1 := to_slice_mut_back s2
+    ok (body1, drbg)
+  | some random =>
+    let (drbg1, random1) ← rng.Drbg.fill_padding drbg random
+    let padding1 := get_mut_back (some random1)
+    let rest1 := split_at_mut_back1 (payload1, padding1)
+    let s2 := split_at_mut_back (head1, rest1)
+    let body1 := to_slice_mut_back s2
+    ok (body1, drbg1)
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::Connected}::parse]:
+    Source: 'src/relay.rs', lines 170:4-188:5
+    Visibility: public -/
+def relay.Connected.parse
+  (data : Slice Std.U8) :
+  Result (core.result.Result relay.Connected relay.RelayError)
+  := do
+  let b ← core.slice.Slice.is_empty data
+  if b
+  then ok (core.result.Result.Ok { address := none })
+  else
+    let reader ← wire.Reader.new data
+    let (r, reader1) ← wire.Reader.array 4#usize reader
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let a := Array.repeat 4#usize 0#u8
+      let b1 ←
+        core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 val a
+      if b1
+      then
+        let (r1, reader2) ← wire.Reader.u8 reader1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          if val1 != 6#u8
+          then ok (core.result.Result.Err relay.RelayError.BadAddressType)
+          else
+            let (r2, reader3) ← wire.Reader.array 16#usize reader2
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              let (r3, _) ← wire.Reader.u32 reader3
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                ok (core.result.Result.Ok
+                  { address := (some (relay.Address.V6 val2, val3)) })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  relay.Connected
+                  relay.RelayError.Insts.CoreConvertFromTruncated residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                relay.Connected relay.RelayError.Insts.CoreConvertFromTruncated
+                residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            relay.Connected relay.RelayError.Insts.CoreConvertFromTruncated
+            residual
+      else
+        let (r1, _) ← wire.Reader.u32 reader1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok
+            { address := (some (relay.Address.V4 val, val1)) })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            relay.Connected relay.RelayError.Insts.CoreConvertFromTruncated
+            residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        relay.Connected relay.RelayError.Insts.CoreConvertFromTruncated
+        residual
+
+/-- [anon_rpc_tor::relay::END_REASON_MISC]
+    Source: 'src/relay.rs', lines 191:0-191:34
+    Visibility: public -/
+@[global_simps, irreducible] def relay.END_REASON_MISC : Std.U8 := 1#u8
+
+/-- [anon_rpc_tor::relay::end_reason]:
+    Source: 'src/relay.rs', lines 206:0-208:1
+    Visibility: public -/
+def relay.end_reason (data : Slice Std.U8) : Result Std.U8 := do
+  let o ← core.slice.Slice.first data
+  let o1 ← core.option.OptionShared0T.copied core.marker.CopyU8 o
+  ok (core.option.Option.unwrap_or o1 relay.END_REASON_MISC)
+
+/-- [anon_rpc_tor::relay::sendme_v1]:
+    Source: 'src/relay.rs', lines 210:0-216:1
+    Visibility: public -/
+def relay.sendme_v1
+  (tag : Array Std.U8 20#usize) : Result (alloc.vec.Vec Std.U8) := do
+  let data ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) 1#u8
+  let s ← lift (Array.to_slice (Array.make 2#usize [ 0#u8, 20#u8 ]))
+  let data1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data s
+  let s1 ← lift (Array.to_slice tag)
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data1 s1
+
+/-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::is_empty]:
+    Source: 'src/wire.rs', lines 18:4-20:5
+    Visibility: public -/
+def wire.Reader.is_empty (self : wire.Reader) : Result Bool := do
+  core.slice.Slice.is_empty self.rest
+
+/-- [anon_rpc_tor::relay::parse_sendme]:
+    Source: 'src/relay.rs', lines 218:0-231:1
+    Visibility: public -/
+def relay.parse_sendme
+  (data : Slice Std.U8) :
+  Result (core.result.Result (Option (Slice Std.U8)) relay.RelayError)
+  := do
+  let reader ← wire.Reader.new data
+  let b ← wire.Reader.is_empty reader
+  if b
+  then ok (core.result.Result.Ok none)
+  else
+    let (r, reader1) ← wire.Reader.u8 reader
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | 0#uscalar => ok (core.result.Result.Ok none)
+      | 1#uscalar =>
+        let (r1, reader2) ← wire.Reader.u16 reader1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let i ← lift (core.convert.num.FromUsizeU16.from val1)
+          let (r2, _) ← wire.Reader.take reader2 i
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            ok (core.result.Result.Ok (some val2))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option (Slice Std.U8))
+              relay.RelayError.Insts.CoreConvertFromTruncated residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Option (Slice Std.U8))
+            relay.RelayError.Insts.CoreConvertFromTruncated residual
+      | _ =>
+        ok (core.result.Result.Err (relay.RelayError.UnknownSendmeVersion val))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Option (Slice Std.U8)) relay.RelayError.Insts.CoreConvertFromTruncated
+        residual
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::kind]:
+    Source: 'src/relay.rs', lines 242:4-249:5 -/
+def relay.LinkSpecifier.kind (self : relay.LinkSpecifier) : Result Std.U8 := do
+  match self with
+  | relay.LinkSpecifier.Ipv4 _ _ => ok 0#u8
+  | relay.LinkSpecifier.Ipv6 _ _ => ok 1#u8
+  | relay.LinkSpecifier.RsaId _ => ok 2#u8
+  | relay.LinkSpecifier.Ed25519Id _ => ok 3#u8
+
+/-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write]:
+    Source: 'src/relay.rs', lines 251:4-271:5 -/
+def relay.LinkSpecifier.write
+  (self : relay.LinkSpecifier) (out : alloc.vec.Vec Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let start := alloc.vec.Vec.len out
+  let i ← relay.LinkSpecifier.kind self
+  let s ← lift (Array.to_slice (Array.make 2#usize [ i, 0#u8 ]))
+  let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+  let out2 ←
+    match self with
+    | relay.LinkSpecifier.Ipv4 address port =>
+      do
+      let s1 ← lift (Array.to_slice address)
+      let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+      let a ← lift (core.num.U16.to_be_bytes port)
+      let s2 ← lift (Array.to_slice a)
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out3 s2
+    | relay.LinkSpecifier.Ipv6 address port =>
+      do
+      let s1 ← lift (Array.to_slice address)
+      let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+      let a ← lift (core.num.U16.to_be_bytes port)
+      let s2 ← lift (Array.to_slice a)
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out3 s2
+    | relay.LinkSpecifier.RsaId id =>
+      do
+      let s1 ← lift (Array.to_slice id)
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+    | relay.LinkSpecifier.Ed25519Id id =>
+      do
+      let s1 ← lift (Array.to_slice id)
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  let i1 := alloc.vec.Vec.len out2
+  let i2 ← i1 - start
+  let i3 ← i2 - 2#usize
+  let len ← lift (UScalar.cast .U8 i3)
+  let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out2)
+  let i4 ← start + 1#usize
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U8) s1
+      i4
+  match o with
+  | none => let s2 := get_mut_back none
+            ok (deref_mut_back s2)
+  | some _ => let s2 := get_mut_back (some len)
+              ok (deref_mut_back s2)
+
+/-- [anon_rpc_tor::relay::extend2]: loop body 0:
+    Source: 'src/relay.rs', lines 285:4-287:5
+    Visibility: public -/
+@[rust_loop_body]
+def relay.extend2_loop.body
+  (iter : core.slice.iter.Iter relay.LinkSpecifier)
+  (data : alloc.vec.Vec Std.U8) :
+  Result (ControlFlow ((core.slice.iter.Iter relay.LinkSpecifier) ×
+    (alloc.vec.Vec Std.U8)) (alloc.vec.Vec Std.U8))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done data)
+  | some specifier =>
+    let data1 ← relay.LinkSpecifier.write specifier data
+    ok (cont (iter1, data1))
+
+/-- [anon_rpc_tor::relay::extend2]: loop 0:
+    Source: 'src/relay.rs', lines 285:4-287:5
+    Visibility: public -/
+@[rust_loop]
+def relay.extend2_loop
+  (iter : core.slice.iter.Iter relay.LinkSpecifier)
+  (data : alloc.vec.Vec Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (iter1, data1) => relay.extend2_loop.body iter1 data1)
+    (iter, data)
+
+/-- [anon_rpc_tor::relay::extend2]:
+    Source: 'src/relay.rs', lines 277:0-293:1
+    Visibility: public -/
+def relay.extend2
+  (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
+  (onionskin : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i := Slice.len specifiers
+  massert (i <= relay.LINK_SPECIFIERS_MAX)
+  let i1 := Slice.len specifiers
+  let i2 ← lift (UScalar.cast .U8 i1)
+  let data ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) i2
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      specifiers
+  let data1 ← relay.extend2_loop iter data
+  let a ← lift (core.num.U16.to_be_bytes handshake_type)
+  let s ← lift (Array.to_slice a)
+  let data2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data1 s
+  let i3 := Slice.len onionskin
+  let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i3
+  let len ← lift (core.result.Result.unwrap_or r core.num.U16.MAX)
+  let a1 ← lift (core.num.U16.to_be_bytes len)
+  let s1 ← lift (Array.to_slice a1)
+  let data3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data2 s1
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data3 onionskin
+
+/-- [anon_rpc_tor::relay::parse_extended2]:
+    Source: 'src/relay.rs', lines 295:0-299:1
+    Visibility: public -/
+def relay.parse_extended2
+  (data : Slice Std.U8) :
+  Result (core.result.Result (Slice Std.U8) relay.RelayError)
+  := do
+  let reader ← wire.Reader.new data
+  let (r, reader1) ← wire.Reader.u16 reader
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let i ← lift (core.convert.num.FromUsizeU16.from val)
+    let (r1, _) ← wire.Reader.take reader1 i
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      ok (core.result.Result.Ok val1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Slice Std.U8) relay.RelayError.Insts.CoreConvertFromTruncated residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (Slice Std.U8) relay.RelayError.Insts.CoreConvertFromTruncated residual
+
+/-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}::call_once]:
+    Source: 'src/relay.rs', lines 323:59-323:89 -/
+def
+  relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
+  (c : relay.parse_resolved.closure_1)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result relay.RelayError
+  := do
+  ok relay.RelayError.BadAddressType
+
+/-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}]
+    Source: 'src/relay.rs', lines 323:59-323:89 -/
+@[reducible]
+def
+  relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
+  : core.ops.function.FnOnce relay.parse_resolved.closure_1
+  core.array.TryFromSliceError relay.RelayError := {
+  call_once :=
+    relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
+}
+
+/-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}::call_once]:
+    Source: 'src/relay.rs', lines 322:58-322:88 -/
+def
+  relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
+  (c : relay.parse_resolved.closure)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result relay.RelayError
+  := do
+  ok relay.RelayError.BadAddressType
+
+/-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}]
+    Source: 'src/relay.rs', lines 322:58-322:88 -/
+@[reducible]
+def
+  relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
+  : core.ops.function.FnOnce relay.parse_resolved.closure
+  core.array.TryFromSliceError relay.RelayError := {
+  call_once :=
+    relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
+}
+
+/-- [anon_rpc_tor::relay::parse_resolved]: loop body 0:
+    Source: 'src/relay.rs', lines 315:4-332:1
+    Visibility: public -/
+@[rust_loop_body]
+def relay.parse_resolved_loop.body
+  (reader : wire.Reader) (answers : alloc.vec.Vec (relay.Answer × Std.U32)) :
+  Result (ControlFlow (wire.Reader × (alloc.vec.Vec (relay.Answer ×
+    Std.U32))) (core.result.Result (alloc.vec.Vec (relay.Answer × Std.U32))
+    relay.RelayError))
+  := do
+  let b ← wire.Reader.is_empty reader
+  if b
+  then ok (done (core.result.Result.Ok answers))
+  else
+    let (r, reader1) ← wire.Reader.u8 reader
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r1, reader2) ← wire.Reader.u8 reader1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let i ← lift (core.convert.num.FromUsizeU8.from val1)
+        let (r2, reader3) ← wire.Reader.take reader2 i
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let (r3, reader4) ← wire.Reader.u32 reader3
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val3 =>
+            let i1 := Slice.len val2
+            match val with
+            | 0#uscalar =>
+              let answers1 ←
+                alloc.vec.Vec.push answers (relay.Answer.Hostname val2, val3)
+              ok (cont (reader4, answers1))
+            | 4#uscalar =>
+              match i1.val with
+              | 4 =>
+                let r4 ←
+                  core.array.TryFromArrayCopySlice.try_from 4#usize
+                    core.marker.CopyU8 val2
+                let r5 ←
+                  core.result.Result.map_err
+                    relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
+                    r4 ()
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue val4 =>
+                  let answers1 ←
+                    alloc.vec.Vec.push answers (relay.Answer.V4 val4, val3)
+                  ok (cont (reader4, answers1))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r6 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (alloc.vec.Vec (relay.Answer × Std.U32))
+                      (core.convert.FromSame relay.RelayError) residual
+                  ok (done r6)
+              | _ =>
+                ok (done (core.result.Result.Err
+                  relay.RelayError.BadAddressType))
+            | 6#uscalar =>
+              match i1.val with
+              | 16 =>
+                let r4 ←
+                  core.array.TryFromArrayCopySlice.try_from 16#usize
+                    core.marker.CopyU8 val2
+                let r5 ←
+                  core.result.Result.map_err
+                    relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
+                    r4 ()
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue val4 =>
+                  let answers1 ←
+                    alloc.vec.Vec.push answers (relay.Answer.V6 val4, val3)
+                  ok (cont (reader4, answers1))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r6 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (alloc.vec.Vec (relay.Answer × Std.U32))
+                      (core.convert.FromSame relay.RelayError) residual
+                  ok (done r6)
+              | _ =>
+                ok (done (core.result.Result.Err
+                  relay.RelayError.BadAddressType))
+            | 240#uscalar =>
+              let answers1 ←
+                alloc.vec.Vec.push answers (relay.Answer.TransientError, val3)
+              ok (cont (reader4, answers1))
+            | 241#uscalar =>
+              let answers1 ←
+                alloc.vec.Vec.push answers (relay.Answer.NontransientError,
+                  val3)
+              ok (cont (reader4, answers1))
+            | _ =>
+              let answers1 ←
+                alloc.vec.Vec.push answers (relay.Answer.Unknown, val3)
+              ok (cont (reader4, answers1))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r4 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (alloc.vec.Vec (relay.Answer × Std.U32))
+                relay.RelayError.Insts.CoreConvertFromTruncated residual
+            ok (done r4)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (alloc.vec.Vec (relay.Answer × Std.U32))
+              relay.RelayError.Insts.CoreConvertFromTruncated residual
+          ok (done r3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (alloc.vec.Vec (relay.Answer × Std.U32))
+            relay.RelayError.Insts.CoreConvertFromTruncated residual
+        ok (done r2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (alloc.vec.Vec (relay.Answer × Std.U32))
+          relay.RelayError.Insts.CoreConvertFromTruncated residual
+      ok (done r1)
+
+/-- [anon_rpc_tor::relay::parse_resolved]: loop 0:
+    Source: 'src/relay.rs', lines 315:4-332:1
+    Visibility: public -/
+@[rust_loop]
+def relay.parse_resolved_loop
+  (reader : wire.Reader) (answers : alloc.vec.Vec (relay.Answer × Std.U32)) :
+  Result (core.result.Result (alloc.vec.Vec (relay.Answer × Std.U32))
+    relay.RelayError)
+  := do
+  loop
+    (fun (reader1, answers1) => relay.parse_resolved_loop.body reader1
+      answers1)
+    (reader, answers)
+
+/-- [anon_rpc_tor::relay::parse_resolved]:
+    Source: 'src/relay.rs', lines 311:0-332:1
+    Visibility: public -/
+def relay.parse_resolved
+  (data : Slice Std.U8) :
+  Result (core.result.Result (alloc.vec.Vec (relay.Answer × Std.U32))
+    relay.RelayError)
+  := do
+  let reader ← wire.Reader.new data
+  relay.parse_resolved_loop reader (alloc.vec.Vec.new (relay.Answer ×
+    Std.U32))
+
 /-- [anon_rpc_tor::wire::{impl core::clone::Clone for anon_rpc_tor::wire::Truncated}::clone]:
     Source: 'src/wire.rs', lines 1:9-1:14
     Visibility: public -/
@@ -873,12 +1542,6 @@ def wire.Reader.Insts.CoreCloneClone.clone
 def wire.Reader.Insts.CoreCloneClone : core.clone.Clone wire.Reader := {
   clone := wire.Reader.Insts.CoreCloneClone.clone
 }
-
-/-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::is_empty]:
-    Source: 'src/wire.rs', lines 18:4-20:5
-    Visibility: public -/
-def wire.Reader.is_empty (self : wire.Reader) : Result Bool := do
-  core.slice.Slice.is_empty self.rest
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::u64]:
     Source: 'src/wire.rs', lines 47:4-49:5

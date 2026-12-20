@@ -2,6 +2,7 @@
 -- [anon_rpc_tor]: type definitions
 module
 public import Aeneas
+public import AnonRpcTor.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -72,5 +73,98 @@ def wire.Truncated := Unit
     Visibility: public -/
 structure wire.Reader where
   rest : Slice Std.U8
+
+/-- [anon_rpc_tor::relay::RelayCommand]
+    Source: 'src/relay.rs', lines 18:0-40:1
+    Visibility: public -/
+@[discriminant u8 [1,2,3,4,5,7,8,9,10,11,12,13,14,15,33,34,37,39,40,43,44]]
+inductive relay.RelayCommand where
+| Begin : relay.RelayCommand
+| Data : relay.RelayCommand
+| End : relay.RelayCommand
+| Connected : relay.RelayCommand
+| Sendme : relay.RelayCommand
+| Extended : relay.RelayCommand
+| Truncate : relay.RelayCommand
+| Truncated : relay.RelayCommand
+| Drop : relay.RelayCommand
+| Resolve : relay.RelayCommand
+| Resolved : relay.RelayCommand
+| BeginDir : relay.RelayCommand
+| Extend2 : relay.RelayCommand
+| Extended2 : relay.RelayCommand
+| EstablishRendezvous : relay.RelayCommand
+| Introduce1 : relay.RelayCommand
+| Rendezvous2 : relay.RelayCommand
+| RendezvousEstablished : relay.RelayCommand
+| IntroduceAck : relay.RelayCommand
+| Xoff : relay.RelayCommand
+| Xon : relay.RelayCommand
+
+/-- [anon_rpc_tor::relay::RelayError]
+    Source: 'src/relay.rs', lines 72:0-79:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.RelayError where
+| Truncated : relay.RelayError
+| LengthTooLarge : relay.RelayError
+| UnknownCommand : Std.U8 → relay.RelayError
+| EmptyData : relay.RelayError
+| UnknownSendmeVersion : Std.U8 → relay.RelayError
+| BadAddressType : relay.RelayError
+
+/-- [anon_rpc_tor::relay::RelayCell]
+    Source: 'src/relay.rs', lines 88:0-92:1
+    Visibility: public -/
+structure relay.RelayCell where
+  command : Std.U8
+  stream_id : Std.U16
+  data : Slice Std.U8
+
+/-- [anon_rpc_tor::relay::Address]
+    Source: 'src/relay.rs', lines 159:0-162:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.Address where
+| V4 : Array Std.U8 4#usize → relay.Address
+| V6 : Array Std.U8 16#usize → relay.Address
+
+/-- [anon_rpc_tor::relay::Connected]
+    Source: 'src/relay.rs', lines 165:0-167:1
+    Visibility: public -/
+structure relay.Connected where
+  address : Option (relay.Address × Std.U32)
+
+/-- [anon_rpc_tor::relay::LinkSpecifier]
+    Source: 'src/relay.rs', lines 234:0-239:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.LinkSpecifier where
+| Ipv4 : Array Std.U8 4#usize → Std.U16 → relay.LinkSpecifier
+| Ipv6 : Array Std.U8 16#usize → Std.U16 → relay.LinkSpecifier
+| RsaId : Array Std.U8 20#usize → relay.LinkSpecifier
+| Ed25519Id : Array Std.U8 32#usize → relay.LinkSpecifier
+
+/-- [anon_rpc_tor::relay::Answer]
+    Source: 'src/relay.rs', lines 302:0-309:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.Answer where
+| Hostname : Slice Std.U8 → relay.Answer
+| V4 : Array Std.U8 4#usize → relay.Answer
+| V6 : Array Std.U8 16#usize → relay.Answer
+| TransientError : relay.Answer
+| NontransientError : relay.Answer
+| Unknown : relay.Answer
+
+/-- [anon_rpc_tor::relay::parse_resolved::{closure#1}]
+    Source: 'src/relay.rs', lines 323:59-323:89 -/
+@[reducible]
+def relay.parse_resolved.closure_1 := Unit
+
+/-- [anon_rpc_tor::relay::parse_resolved::{closure}]
+    Source: 'src/relay.rs', lines 322:58-322:88 -/
+@[reducible]
+def relay.parse_resolved.closure := Unit
 
 end anon_rpc_tor

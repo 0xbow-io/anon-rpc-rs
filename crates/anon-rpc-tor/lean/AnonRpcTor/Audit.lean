@@ -5,7 +5,7 @@ the compile when any is not one of Lean's three standard axioms. The `#print axi
 are the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom
 is a visible change.
 -/
-import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Relay
 
 open Lean Elab Command
 
@@ -51,3 +51,24 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.frame_append
 #print axioms AnonRpcTor.Spec.frame_used_le
 #print axioms AnonRpcTor.Spec.accept_allowed
+#print axioms AnonRpcTor.Proofs.relay_from_u8_eq
+#print axioms AnonRpcTor.Proofs.relayCmdOf_none_iff
+#print axioms AnonRpcTor.Proofs.relay_decode_spec
+#print axioms AnonRpcTor.Proofs.relay_encode_spec
+#print axioms AnonRpcTor.Proofs.relay_encode_too_long
+#print axioms AnonRpcTor.Proofs.relay_decode_encode
+#print axioms AnonRpcTor.Proofs.connected_parse_spec
+#print axioms AnonRpcTor.Proofs.end_reason_spec
+#print axioms AnonRpcTor.Proofs.sendme_v1_spec
+#print axioms AnonRpcTor.Proofs.parse_sendme_spec
+#print axioms AnonRpcTor.Proofs.sendme_round_trip
+#print axioms AnonRpcTor.Proofs.parse_extended2_spec
+#print axioms AnonRpcTor.Proofs.parse_resolved_spec
+#print axioms AnonRpcTor.Proofs.link_write_spec
+#print axioms AnonRpcTor.Proofs.extend2_spec
+#print axioms AnonRpcTor.Proofs.extend2_encode
+#print axioms AnonRpcTor.Proofs.extend2_too_many
+#print axioms AnonRpcTor.Spec.parseRelay_encodeRelay
+#print axioms AnonRpcTor.Spec.parseConnected_encode
+#print axioms AnonRpcTor.Spec.parseSendme_encode
+#print axioms AnonRpcTor.Spec.parseExtended2_encode
