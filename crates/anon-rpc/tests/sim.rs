@@ -470,6 +470,62 @@ fn run_worker(seed: u64, canary: Option<&str>) -> Outcome {
     outcome(&world, seed, judged, summary)
 }
 
+const ABANDON_DELAY_MS: u64 = 20;
+const ABANDON_WITHIN_MS_MAX: u64 = 2 * ABANDON_DELAY_MS;
+
+async fn abandoning(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    plans: Vec<Planned>,
+    reports: mpsc::Sender<Report>,
+) {
+    for plan in plans {
+        if draw(&*net, 2) == 0 {
+            let slow = Request::get(format!("http://rpc.sim/delay/{ABANDON_DELAY_MS}"));
+            let deadline_ms = 1 + draw(&*net, ABANDON_WITHIN_MS_MAX);
+            let _ = within(&net, deadline_ms, call(&worker, slow, b"ok")).await;
+        }
+        let report = call(&worker, plan.request, &plan.expected).await;
+        reports.send(report).await.ok();
+    }
+}
+
+fn run_abandoning(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, mut arrivals) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = sim_worker(&net, 0, Route::Ok);
+    let clients = 2 + draw(&*net, CLIENTS_MAX - 1);
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for _ in 0..clients {
+        let calls = 1 + draw(&*net, CALLS_PER_CLIENT_MAX);
+        let plans = (0..calls).map(|_| plan_call(&*net)).collect();
+        let task = abandoning(net.clone(), worker.clone(), plans, reports.clone());
+        net.spawn(Box::pin(task)).expect("a client");
+    }
+    drop(reports);
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        let mut all = Vec::new();
+        while let Some(report) = received.recv().await {
+            all.push(report);
+        }
+        worker.close();
+        sleep(&settle, SETTLE_MS).await;
+        all
+    });
+    let accepted = drain(&mut arrivals)
+        .iter()
+        .filter(|event| matches!(event, Event::Accepted(_)))
+        .count();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|reports| judge_reports(seed, &reports, &[ErrorCode::NetworkError]));
+    let summary = format!("{clients} clients, {accepted} connections");
+    outcome(&world, seed, judged, summary)
+}
+
 struct Started {
     workers: Arc<Mutex<Vec<AnonRpcWorker>>>,
 }
@@ -779,6 +835,11 @@ fn worker_seeds_pass_and_replay() {
 }
 
 #[test]
+fn abandoning_seeds_pass_and_replay() {
+    replays("abandoning", run_abandoning);
+}
+
+#[test]
 fn replacing_seeds_pass_and_replay() {
     replays("replacing", run_replacing);
 }
@@ -793,6 +854,12 @@ fn worker_seeds_catch_canaries() {
     let caught = caught("worker", run_worker);
     assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
     assert!(caught.contains(&"reader-wake-lost"), "{caught:?}");
+}
+
+#[test]
+fn abandoning_seeds_catch_canaries() {
+    let caught = caught("abandoning", run_abandoning);
+    assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
 }
 
 #[test]
@@ -850,8 +917,9 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 3] = [
+    let scenarios: [(&str, Scenario); 4] = [
         ("worker", run_worker),
+        ("abandoning", run_abandoning),
         ("replacing", run_replacing),
         ("pool", run_pool),
     ];

@@ -24,6 +24,7 @@ mod policy;
 mod pool;
 mod replacing;
 mod rpc;
+mod shelf;
 #[expect(
     clippy::indexing_slicing,
     clippy::expect_used,

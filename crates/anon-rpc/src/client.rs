@@ -62,6 +62,7 @@ pub(crate) struct Conn {
     pub(crate) since_ms: u64,
     pub(crate) inbox: Inbox,
     pub(crate) origin: Origin,
+    pub(crate) term: Option<oneshot::Receiver<Error>>,
     outbox: Vec<u8>,
 }
 
@@ -131,14 +132,23 @@ impl Inbox {
 }
 
 impl Conn {
-    pub(crate) fn new(transport: Transport, since_ms: u64, origin: Origin) -> Conn {
-        Conn {
+    pub(crate) fn new(transport: Transport, since_ms: u64, origin: Origin) -> Box<Conn> {
+        Box::new(Conn {
             transport,
             since_ms,
             inbox: Inbox::new(),
             origin,
+            term: None,
             outbox: Vec::new(),
-        }
+        })
+    }
+
+    pub(crate) fn is_watched(&mut self) -> bool {
+        let Some(term) = self.term.as_mut() else {
+            return false;
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        Pin::new(term).poll(&mut cx).is_pending()
     }
 
     pub(crate) fn is_open(&mut self) -> bool {
@@ -410,12 +420,12 @@ pub(crate) async fn guarded<F: Future>(
 }
 
 pub(crate) enum Pumped {
-    Reusable(Conn),
+    Reusable(Box<Conn>),
     Spent,
 }
 
 pub(crate) async fn pump(
-    mut conn: Conn,
+    mut conn: Box<Conn>,
     mut body: http1::Body,
     mut pump: Pump,
     term: &mut oneshot::Receiver<Error>,

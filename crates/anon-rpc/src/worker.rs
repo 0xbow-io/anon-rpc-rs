@@ -8,7 +8,6 @@ use std::{
 };
 
 use channel::{mpsc, oneshot};
-use http_url::Url;
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
@@ -16,11 +15,11 @@ use tls_stream::TlsConfig;
 use crate::TorConfig;
 use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
-    client::Conn,
-    fetch::{self, Inner, Job, Route},
+    fetch::{self, Caller, Inner, Job, Route, Span, Trip},
     log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
+    shelf::Shelf,
     tor::{Plain, SharedClient, Tor, TorError, next_event, offer},
 };
 
@@ -28,7 +27,6 @@ pub(crate) const MAILBOX_MAX: u32 = 64;
 pub(crate) const INNER_MAX: u32 = 256;
 pub(crate) const PENDING_MAX: usize = 512;
 pub(crate) const TASKS_MAX: usize = 896;
-pub(crate) const IDLE_MAX: usize = 64;
 pub(crate) const IDLE_AGE_MS: u64 = 15_000;
 pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
@@ -67,11 +65,13 @@ impl Drop for Handle {
 pub(crate) struct Own {
     mailbox: mpsc::Sender<Command>,
     closer: mpsc::Sender<Error>,
+    context: fetch::Context,
 }
 
 pub(crate) enum Command {
     Ready(oneshot::Sender<Result<(), Error>>),
     Fetch(Request, oneshot::Sender<Result<Response, Error>>),
+    Resume(Trip, oneshot::Sender<Result<Response, Error>>),
     Log(Taker),
     Ended(oneshot::Sender<bool>),
     #[cfg(feature = "test-route")]
@@ -212,13 +212,16 @@ impl AnonRpcWorker {
         let (mailbox, commands) = mpsc::channel(MAILBOX_MAX);
         let (closer, close_queue) = mpsc::channel(1);
         let (inner, inners) = mpsc::channel(INNER_MAX);
+        let (spans, spans_queue) = mpsc::channel(fetch::SPANS_MAX);
         let (boot_term, term) = oneshot::channel();
         let context = fetch::Context {
             net: net.clone(),
             tls,
             inner: inner.clone(),
+            spans,
+            shelf: Arc::new(Shelf::new()),
         };
-        let mut worker = Worker::new(context);
+        let mut worker = Worker::new(context.clone());
         if !logs_open {
             worker.logs.close(Error::closed());
         }
@@ -228,6 +231,7 @@ impl AnonRpcWorker {
             commands,
             closes: close_queue,
             inners,
+            spans: spans_queue,
         };
         let started = net
             .spawn(Box::pin(worker.run(channels)))
@@ -238,7 +242,11 @@ impl AnonRpcWorker {
                 "the network loop is full",
             ));
         }
-        AnonRpcWorker::with_handle(Handle::Own(Own { mailbox, closer }))
+        AnonRpcWorker::with_handle(Handle::Own(Own {
+            mailbox,
+            closer,
+            context,
+        }))
     }
 
     fn failed(error: Error) -> AnonRpcWorker {
@@ -346,7 +354,11 @@ impl AnonRpcWorker {
 impl Own {
     async fn fetch(&self, mut request: Request) -> Result<Response, Error> {
         empty_user_agent(&mut request.headers)?;
-        self.ask(|reply| Command::Fetch(request, reply)).await?
+        match fetch::on_caller(&self.context, request).await {
+            Caller::Done(result) => result,
+            Caller::Loop(request) => self.ask(|reply| Command::Fetch(request, reply)).await?,
+            Caller::Resume(trip) => self.ask(|reply| Command::Resume(trip, reply)).await?,
+        }
     }
 
     async fn ask<T>(
@@ -420,11 +432,7 @@ async fn bootstrap(
         let tor = base.isolated();
         match bootstrap_tor(&tor, inner).await {
             Ok(()) => {
-                return Ok(Route {
-                    tor,
-                    client,
-                    key: None,
-                });
+                return Ok(Route { tor, client });
             }
             Err(error) if error.corrupted() && !recovered => {
                 drop(tor);
@@ -479,6 +487,7 @@ struct Channels {
     commands: mpsc::Receiver<Command>,
     closes: mpsc::Receiver<Error>,
     inners: mpsc::Receiver<Inner>,
+    spans: mpsc::Receiver<Span>,
 }
 
 enum Event {
@@ -493,6 +502,10 @@ impl Channels {
         poll_fn(|cx| {
             if let Poll::Ready(Some(error)) = self.closes.poll_recv(cx) {
                 return Poll::Ready(Event::Close(error));
+            }
+            let mut quiet = Context::from_waker(Waker::noop());
+            if let Poll::Ready(Some((component, elapsed_ms))) = self.spans.poll_recv(&mut quiet) {
+                return Poll::Ready(Event::Inner(Inner::Span(component, elapsed_ms)));
             }
             if let Poll::Ready(Some(inner)) = self.inners.poll_recv(cx) {
                 return Poll::Ready(Event::Inner(inner));
@@ -519,7 +532,6 @@ struct Worker {
     waiters: Vec<oneshot::Sender<Result<(), Error>>>,
     pending: Vec<(Request, oneshot::Sender<Result<Response, Error>>)>,
     logs: Logs,
-    idle: Vec<Conn>,
     keys: BTreeMap<String, Arc<dyn Tor>>,
     terms: Vec<oneshot::Sender<Error>>,
 }
@@ -532,7 +544,6 @@ impl Worker {
             waiters: Vec::new(),
             pending: Vec::new(),
             logs: Logs::default(),
-            idle: Vec::new(),
             keys: BTreeMap::new(),
             terms: Vec::new(),
         }
@@ -576,10 +587,7 @@ impl Worker {
                 }
             }
             Inner::Booted(Err(error)) => self.close(error),
-            Inner::Checkout(url, key, reply) => {
-                let _ = reply.send(self.checkout(&url, key.as_deref()));
-            }
-            Inner::Checkin(conn) => self.checkin(conn),
+            Inner::Watch(watch) => self.watch(watch),
             Inner::Note(entry) => self.logs.push(entry),
             Inner::Span(component, elapsed_ms) => {
                 self.logs.retain(Retained::Span(component, elapsed_ms));
@@ -602,6 +610,12 @@ impl Worker {
                 }
             },
             Command::Fetch(request, reply) => self.fetch(request, reply),
+            Command::Resume(trip, reply) => match self.route(trip.key.clone()) {
+                Some(route) => self.launch(trip, route, reply),
+                None => {
+                    let _ = reply.send(Err(self.ended()));
+                }
+            },
             Command::Log(taker) => self.logs.take(taker),
             Command::Ended(reply) => {
                 let _ = reply.send(matches!(self.state, State::Ended(_)));
@@ -639,7 +653,7 @@ impl Worker {
                 return;
             }
         };
-        let Some(route) = self.route(key) else {
+        let Some(route) = self.route(key.clone()) else {
             let _ = reply.send(Err(Error::closed()));
             return;
         };
@@ -650,17 +664,25 @@ impl Worker {
                 return;
             }
         };
+        self.launch(Trip::new(request, url, key), route, reply);
+    }
+
+    fn launch(
+        &mut self,
+        trip: Trip,
+        route: Route,
+        reply: oneshot::Sender<Result<Response, Error>>,
+    ) {
         self.terms.retain_mut(|term| !is_canceled(term));
         if self.terms.len() >= TASKS_MAX {
             let _ = reply.send(Err(queue_full()));
             return;
         }
-        let conn = self.checkout(&url, route.key.as_deref());
+        let conn = self.context.checkout(&trip.url, trip.key.as_deref());
         let (term, stop) = oneshot::channel();
         self.terms.push(term);
         let job = Job {
-            request,
-            url,
+            trip,
             conn,
             reply,
             route,
@@ -669,6 +691,26 @@ impl Worker {
         };
         let spawned = self.context.net.spawn(Box::pin(fetch::run(job)));
         assert!(spawned.is_ok() || matches!(spawned, Err(poll_loop::NetError::Shutdown)));
+    }
+
+    fn watch(&mut self, watch: oneshot::Sender<Error>) {
+        if let State::Ended(error) = &self.state {
+            let _ = watch.send(error.clone());
+            return;
+        }
+        self.terms.retain_mut(|term| !is_canceled(term));
+        if self.terms.len() >= TASKS_MAX {
+            let _ = watch.send(queue_full());
+            return;
+        }
+        self.terms.push(watch);
+    }
+
+    fn ended(&self) -> Error {
+        match &self.state {
+            State::Ended(error) => error.clone(),
+            State::Booting | State::Ready(_) => Error::closed(),
+        }
     }
 
     fn route(&mut self, key: Option<String>) -> Option<Route> {
@@ -680,47 +722,17 @@ impl Worker {
         };
         if !self.keys.contains_key(&key) && self.keys.len() >= ISOLATION_KEYS_MAX {
             self.keys.clear();
-            self.idle.retain(|conn| conn.origin.key.is_none());
+            self.context.shelf.retain(|conn| conn.origin.key.is_none());
         }
         let tor = self
             .keys
-            .entry(key.clone())
+            .entry(key)
             .or_insert_with(|| base.tor.isolated())
             .clone();
         Some(Route {
             tor,
             client: base.client.clone(),
-            key: Some(key),
         })
-    }
-
-    fn checkout(&mut self, url: &Url, key: Option<&str>) -> Option<Conn> {
-        let now_ms = self.context.net.now_ms();
-        self.idle
-            .retain(|conn| now_ms.saturating_sub(conn.since_ms) < IDLE_AGE_MS);
-        // Bound: each turn removes one idle connection, and at most IDLE_MAX are kept.
-        while let Some(at) = self
-            .idle
-            .iter()
-            .rposition(|idle| idle.origin.serves(url, key))
-        {
-            let mut conn = self.idle.remove(at);
-            if conn.is_open() {
-                return Some(conn);
-            }
-        }
-        None
-    }
-
-    fn checkin(&mut self, conn: Conn) {
-        if !matches!(self.state, State::Ready(_)) {
-            return;
-        }
-        if self.idle.len() >= IDLE_MAX {
-            self.idle.remove(0);
-        }
-        self.idle.push(conn);
-        assert!(self.idle.len() <= IDLE_MAX);
     }
 
     fn terminate(&mut self, error: Error, entry: LogEntry) {
@@ -738,7 +750,7 @@ impl Worker {
         for term in self.terms.drain(..) {
             let _ = term.send(error.clone());
         }
-        self.idle.clear();
+        self.context.shelf.close();
         self.keys.clear();
         self.state = State::Ended(error);
     }
