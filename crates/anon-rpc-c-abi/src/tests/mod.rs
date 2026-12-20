@@ -9,7 +9,7 @@ use std::{
 
 use anon_rpc::ErrorCode;
 use anon_rpc_catalog::ERROR_CODES;
-use serde_json::Value;
+use json::Value;
 
 use crate::{abi::*, error::status};
 
@@ -35,8 +35,7 @@ fn json(buffer: AnonRpcBuffer) -> Value {
         return Value::Null;
     }
     // SAFETY: the library returned this buffer.
-    let value =
-        serde_json::from_slice(unsafe { slice::from_raw_parts(buffer.ptr, buffer.len) }).unwrap();
+    let value = json::from_slice(unsafe { slice::from_raw_parts(buffer.ptr, buffer.len) }).unwrap();
     unsafe { anon_rpc_buffer_free(buffer) };
     value
 }

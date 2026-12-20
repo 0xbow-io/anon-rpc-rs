@@ -1,11 +1,51 @@
 [package]
 name = "anon-rpc-tor-native-compare"
-version.workspace = true
+version = "0.0.0"
 description = "Measures the native Tor driver against Arti on the live Tor network"
 publish = false
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+
+# Its own workspace, so the root workspace resolves no third-party crate.
+[workspace]
+
+# The root workspace's release profile, which anon-rpc ships with:
+# docs/release-profile.md gives the measurement behind each row.
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+
+[profile.release.package]
+aead-ciphers = { opt-level = 3 }
+anon-rpc-tor = { opt-level = 3 }
+anon-rpc-tor-native = { opt-level = 3 }
+ct-base64 = { opt-level = 3 }
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
+ecc-ecdsa = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+inflate-decoder = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+poll-loop = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+sha1-digest = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+tls-stream = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
+zstd-decoder = { opt-level = 3 }
 
 [features]
 heap-count = []

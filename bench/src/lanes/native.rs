@@ -3,7 +3,7 @@ use super::e2e;
 use crate::browser::{adb, android_serial, ios_simulator};
 use crate::env::Env;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -42,7 +42,7 @@ pub fn parse_log_line(line: &str) -> Option<LogReport> {
     let text = line
         .get(line.find(QUOTED)? + QUOTED.len()..)?
         .trim_end_matches('\'');
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
+    if let Ok(value) = json::from_str::<Value>(text) {
         return Some(LogReport::Whole(value));
     }
     if text.contains("\"drop\":true") {
@@ -65,7 +65,7 @@ fn whole_calls(text: &str) -> Vec<Value> {
         let Some((call, after)) = from_call.split_at_checked(end + 1) else {
             break;
         };
-        match serde_json::from_str::<Value>(call) {
+        match json::from_str::<Value>(call) {
             Ok(call) => calls.push(call),
             Err(_) => break,
         }
@@ -138,7 +138,7 @@ fn on_device_reports(raw: Receiver<String>) -> Receiver<Value> {
     std::thread::spawn(move || {
         // Bound: ends when the report server drops its sender, at the latest when the process exits.
         while let Ok(text) = raw.recv() {
-            if let Ok(value) = serde_json::from_str::<Value>(&text)
+            if let Ok(value) = json::from_str::<Value>(&text)
                 && value.get("onDevice").and_then(Value::as_bool) != Some(false)
             {
                 let _ = tx.send(value);
@@ -576,7 +576,7 @@ pub fn android_drop(env: &Env, down: u64, allow_shared: bool) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use json::{Value, json};
 
     use super::{LogReport, nodes, parse_log_line, shows_apy};
 
@@ -592,8 +592,7 @@ mod tests {
 
     #[test]
     fn reads_device_logs_and_screens() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/native.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/native.json")).unwrap();
         for case in cases(&vectors, "log_line") {
             let report = match parse_log_line(text(case, "line")) {
                 None => Value::Null,

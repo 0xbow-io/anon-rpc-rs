@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use serde_json::{Value, json};
+use json::{Value, json};
 use support::{
     ADDRESS_0, ADDRESS_1, API_KEY, Anvil, KEY_0, KEY_1, Sandbox, ok_json, post, resolver, serve,
 };
@@ -486,7 +486,7 @@ fn verifies_through_etherscan_and_waits_for_the_verdict() {
             .unwrap()
             .starts_with("v0.8.28+commit.")
     );
-    let source: Value = serde_json::from_str(&submit.form("sourceCode").unwrap()).unwrap();
+    let source: Value = json::from_str(&submit.form("sourceCode").unwrap()).unwrap();
     assert_eq!(source["language"], "Solidity");
     let arguments = submit.form("constructorArguements").unwrap();
     let hash = read(&sandbox, &anvil, &address)["hash"].as_str().unwrap()[2..].to_owned();

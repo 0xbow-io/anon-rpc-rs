@@ -79,7 +79,7 @@ name = "json-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
- "provisional-json",
+ "provisional-json-reference",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -117,8 +117,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "provisional-json"
-version = "0.1.0-alpha.0"
+name = "provisional-json-reference"
+version = "0.0.0"
 dependencies = [
  "ct-hex",
  "ct-wipe",

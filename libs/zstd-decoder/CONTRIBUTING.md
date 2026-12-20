@@ -8,7 +8,7 @@ The repository holds one crate, `zstd-decoder`, at its root, and these helpers:
 | --- | --- |
 | `src/wild/proofs.rs` | Kani proofs that the four-stream Huffman decode's unchecked loads stay within the frame, and that the chunk copies of the sequences `Wild::sequence` accepts stay within the output and the literals. |
 | `src/canary.rs` | The bugs the replay plants and the lenient readings it compares with libzstd, built only with the `fuzz` feature. |
-| `benches/decode.rs` | A benchmark of the decoder against libzstd, in microseconds per frame, and a mode that runs one component a given number of times and reports its peak heap. |
+| `bench/` | A benchmark of the decoder against libzstd, in microseconds per frame, and a mode that runs one component a given number of times and reports its peak heap, a crate outside the workspace with its own lockfile. |
 | `fuzz/` | The seeded replay and the libFuzzer target `zstd_frames`, a crate outside the workspace with its own lockfile. |
 
 The library's commands are the crate `xtask-lib-zstd-decoder` in `xtask/libs/zstd-decoder`, which `cargo xtask libs zstd-decoder <command>` runs.
@@ -24,7 +24,7 @@ cargo xtask libs zstd-decoder lint              # clippy natively and on wasm32,
 cargo xtask libs zstd-decoder test              # the README's samples
 cargo xtask libs zstd-decoder replay            # the seeded replay of seeds 1 and 2 against their digests
 cargo xtask libs zstd-decoder fuzz [--seconds <n>]  # zstd_frames for 60 s by default
-cargo bench                   # the decode time per frame against libzstd
+cargo run --release --locked --manifest-path bench/Cargo.toml  # the decode time per frame against libzstd
 cargo xtask kani --package zstd-decoder  # the Kani proofs, in about 6 minutes
 ```
 

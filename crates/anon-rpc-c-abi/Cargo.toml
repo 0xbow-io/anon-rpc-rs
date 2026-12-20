@@ -41,6 +41,4 @@ poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
 anon-rpc = { path = "../anon-rpc", features = ["test-route"] }
 anon-rpc-tor = { path = "../anon-rpc-tor" }
 anon-rpc-tor-native = { path = "../anon-rpc-tor-native" }
-object = "0.41"
-serde_json = "1"
-sha3 = "0.12"
+json = { package = "provisional-json", path = "../../libs/json/crates/json" }

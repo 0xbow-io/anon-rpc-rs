@@ -2,7 +2,7 @@ use super::{load, load_deadline, median, provider_cap};
 use crate::browser::Engine;
 use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
+use json::json;
 use std::collections::HashMap;
 use std::sync::mpsc::SyncSender;
 use std::time::Instant;
@@ -183,7 +183,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{load, verdict};
 
@@ -211,8 +211,7 @@ mod tests {
 
     #[test]
     fn judges_explore_loads() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/explore.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/explore.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "explore.json has no verdict cases");
         for case in cases {

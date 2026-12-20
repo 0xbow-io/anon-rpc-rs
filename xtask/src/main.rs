@@ -213,11 +213,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)));
-    for path in version::MANIFESTS {
-        outputs.push((path, version::synced(root, path)?));
+    let release = version::release(root)?;
+    for path in version::MANIFESTS.iter().chain(version::CARGO_FILES) {
+        outputs.push((path, version::synced(root, path, &release)?));
     }
     for path in version::DOCS {
-        outputs.push((path, version::doc_synced(root, path)?));
+        outputs.push((path, version::doc_synced(root, path, &release)?));
     }
     let license = copies::license(root)?;
     for path in copies::LICENSES {

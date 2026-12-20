@@ -123,9 +123,10 @@ Ours refuses the following inputs, which the oracle accepts:
   body past 32 MiB.
 
 `roots/webpki-root-certs.bin` must equal the certificates in
-`webpki-root-certs`, and the `roots` test checks it octet for octet and
-loads every one. Set `ROOTS_WRITE` to write the file again after an
-update.
+`webpki-root-certs`. The `roots` test loads every one. The test in
+`roots/oracle`, a workspace of its own that holds `webpki-root-certs`,
+checks the file octet for octet; set `ROOTS_WRITE` there to write the file
+again after an update.
 
 ## Checks
 
@@ -134,6 +135,7 @@ cargo clippy -p anon-rpc-tor-wasm --all-targets -- -D warnings
 cargo clippy -p anon-rpc-tor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --release -p anon-rpc-tor-wasm --features sim --test seeds
 cargo test -p anon-rpc-tor-wasm --test roots
+cargo test --manifest-path crates/anon-rpc-tor-wasm/roots/oracle/Cargo.toml --locked
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
 ```
 

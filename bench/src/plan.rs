@@ -33,7 +33,7 @@ pub(crate) fn sign_test(wins: u64, losses: u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{samples_for, sign_test};
 
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn plans_and_tests() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/plan.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/plan.json")).unwrap();
         for case in cases(&vectors, "samples_for") {
             let target = case["target"].as_f64().unwrap();
             let samples = samples_for(target, case["allowed"].as_u64().unwrap());

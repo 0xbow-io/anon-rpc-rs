@@ -20,8 +20,8 @@ use crate::tls::SimTls;
 
 pub const NOW_S: u64 = 1_798_000_000;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
-pub(crate) const STEPS_MAX: u32 = 4_096;
-pub(crate) const STEP_MS: u64 = 7;
+pub const STEPS_MAX: u32 = 4_096;
+pub const STEP_MS: u64 = 7;
 const ECHO_CELLS_MAX: u64 = 12;
 const BULK_ONE_IN: u64 = 8;
 const BULK_CELLS: usize = 240;
@@ -75,7 +75,7 @@ pub struct Outcome {
     pub result: Result<Vec<u8>, Failure>,
 }
 
-pub(crate) fn seeded(seed: u64, label: &[u8]) -> Drbg {
+pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
     let mut bytes = [0u8; SEED_LEN];
     bytes[..8].copy_from_slice(&seed.to_be_bytes());
     bytes[8..8 + label.len()].copy_from_slice(label);
@@ -125,7 +125,7 @@ pub fn plan(seed: u64) -> Plan {
     }
 }
 
-pub(crate) trait Observer {
+pub trait Observer {
     fn served(&mut self, sent: &[u8], replied: &[u8]);
     fn data(&mut self, data: &[u8]);
 }
@@ -208,7 +208,7 @@ impl Driver {
     }
 }
 
-pub(crate) fn world(seed: u64, plan: &Plan) -> Network {
+pub fn world(seed: u64, plan: &Plan) -> Network {
     let mut rng = seeded(seed, b"world");
     let relays = keys::pool(1024)
         .into_iter()
@@ -239,7 +239,7 @@ pub(crate) fn world(seed: u64, plan: &Plan) -> Network {
     Network::new(relays, seeded(seed, b"relays"), NOW_S)
 }
 
-pub(crate) fn hop_key(identity: &Identity, kind: Kind) -> HopKey {
+pub fn hop_key(identity: &Identity, kind: Kind) -> HopKey {
     match kind {
         Kind::Fast => HopKey::Fast,
         Kind::Ntor => HopKey::Ntor(identity.ntor_key()),
@@ -251,7 +251,7 @@ pub fn run(seed: u64) -> Outcome {
     run_observed(seed, Box::new(Unobserved))
 }
 
-pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
+pub fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
     run_plan_observed(seed, plan(seed), observer).0
 }
 
@@ -259,11 +259,7 @@ pub fn run_timed(seed: u64, plan: Plan) -> (Outcome, Timing) {
     run_plan_observed(seed, plan, Box::new(Unobserved))
 }
 
-pub(crate) fn run_plan_observed(
-    seed: u64,
-    plan: Plan,
-    observer: Box<dyn Observer>,
-) -> (Outcome, Timing) {
+pub fn run_plan_observed(seed: u64, plan: Plan, observer: Box<dyn Observer>) -> (Outcome, Timing) {
     let net = world(seed, &plan);
     let mut driver = Driver {
         net,
@@ -322,7 +318,7 @@ fn open_channel(driver: &mut Driver, plan: &Plan) -> Result<(), Failure> {
     Err(Failure::Stalled)
 }
 
-pub(crate) fn specifiers(identity: &Identity, address: [u8; 4]) -> Vec<LinkSpecifier> {
+pub fn specifiers(identity: &Identity, address: [u8; 4]) -> Vec<LinkSpecifier> {
     vec![
         LinkSpecifier::Ipv4(address, 9001),
         LinkSpecifier::RsaId(identity.rsa_id()),
@@ -367,7 +363,7 @@ fn pump(driver: &mut Driver) -> Result<Note, Failure> {
     }
 }
 
-pub(crate) fn closed(hops: usize, cause: Cause) -> Failure {
+pub fn closed(hops: usize, cause: Cause) -> Failure {
     match cause {
         Cause::Circuit(error) => Failure::Circuit { hops, error },
         Cause::Stream(error) => Failure::Stream(error),

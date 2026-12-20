@@ -9,8 +9,7 @@ license.workspace = true
 
 [dependencies]
 anon-rpc = { path = "../crates/anon-rpc" }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+json = { package = "provisional-json", path = "../libs/json/crates/json" }
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

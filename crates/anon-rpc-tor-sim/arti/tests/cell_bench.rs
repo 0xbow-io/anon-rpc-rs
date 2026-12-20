@@ -1,5 +1,5 @@
-use anon_rpc_tor_sim::arti;
 use anon_rpc_tor_sim::world::{self, Fault, Kind, Plan, Timing};
+use anon_rpc_tor_sim_arti::arti;
 
 const ROUNDS: usize = 15;
 const BULK_CELLS: usize = 400;
@@ -40,7 +40,7 @@ fn client_ns(plan: &Plan, arti_side: bool) -> u128 {
 }
 
 #[test]
-#[ignore = "a benchmark: run with --release --features arti -- --ignored --nocapture"]
+#[ignore = "a benchmark: run with --release --features bench -- --ignored --nocapture"]
 fn cell_bench() {
     let base = plan(1, vec![1]);
     let bulk = plan(1, vec![CELL_DATA_LEN; BULK_CELLS]);

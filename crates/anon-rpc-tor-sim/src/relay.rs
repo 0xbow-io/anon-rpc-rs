@@ -115,11 +115,11 @@ pub struct Relay {
     pub behavior: Behavior,
 }
 
-pub(crate) struct Hop {
+pub struct Hop {
     relay: usize,
-    pub(crate) layer: RelayLayer,
+    pub layer: RelayLayer,
     prev: Option<usize>,
-    pub(crate) next: Option<usize>,
+    pub next: Option<usize>,
     circ_id: u32,
     streams: Vec<u16>,
     dir_streams: BTreeMap<u16, Vec<u8>>,
@@ -130,7 +130,7 @@ pub(crate) struct Hop {
     joined: Option<Joined>,
 }
 
-pub(crate) struct Joined {
+pub struct Joined {
     layer: ServiceLayer,
     streams: Vec<u16>,
     data_cells: u32,
@@ -140,8 +140,8 @@ pub struct Link {
     pub relay: usize,
     pub from_client: Vec<u8>,
     pub to_client: Vec<u8>,
-    pub(crate) open: bool,
-    pub(crate) circuits: BTreeMap<u32, usize>,
+    pub open: bool,
+    pub circuits: BTreeMap<u32, usize>,
     carried: bool,
     extended: bool,
 }
@@ -162,7 +162,7 @@ impl Link {
 
 pub struct Network {
     pub relays: Vec<Relay>,
-    pub(crate) hops: Vec<Option<Hop>>,
+    pub hops: Vec<Option<Hop>>,
     pub rng: Drbg,
     pub now_s: u64,
     pub dir: DirService,
@@ -174,7 +174,7 @@ pub struct Network {
     fed: BTreeSet<(usize, u16)>,
 }
 
-pub(crate) const CELLS_PER_STEP_MAX: usize = 1_024;
+pub const CELLS_PER_STEP_MAX: usize = 1_024;
 
 impl Network {
     pub fn new(relays: Vec<Relay>, rng: Drbg, now_s: u64) -> Self {
@@ -232,7 +232,7 @@ impl Network {
         panic!("more than {CELLS_PER_STEP_MAX} cells in one step");
     }
 
-    pub(crate) fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
+    pub fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
         match raw.command {
             Command::Versions => self.open_link(link),
             Command::CreateFast | Command::Create2 => self.create(link, raw),
@@ -390,7 +390,7 @@ impl Network {
         self.hops.len() - 1
     }
 
-    pub(crate) fn hop(&mut self, index: usize) -> &mut Hop {
+    pub fn hop(&mut self, index: usize) -> &mut Hop {
         self.hops[index].as_mut().expect("a live hop")
     }
 
@@ -418,7 +418,7 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    pub(crate) fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
+    pub fn destroy_from_first(&mut self, link: &mut Link, first: usize) {
         let circ_id = self.hop(first).circ_id;
         link.circuits.remove(&circ_id);
         self.drop_chain(first);
@@ -450,7 +450,7 @@ impl Network {
             })
     }
 
-    pub(crate) fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
+    pub fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
         let cell = RelayCell::decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
         match RelayCommand::from_u8(command) {
@@ -598,12 +598,7 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    pub(crate) fn count_data(
-        &mut self,
-        link: &mut Link,
-        at: usize,
-        tag: &anon_rpc_tor::crypt::SendmeTag,
-    ) {
+    pub fn count_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
         let hop = self.hop(at);
         hop.data_cells += 1;
         if !hop.data_cells.is_multiple_of(hop.sendme_inc) {

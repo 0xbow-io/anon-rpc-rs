@@ -1,7 +1,7 @@
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::Parser;
 
-const TOOLING_FEATURES: &[&str] = &["arti", "fuzz", "serde-reference", "sim", "test-route"];
+const TOOLING_FEATURES: &[&str] = &["fuzz", "serde-reference", "sim", "test-route"];
 const TOOLING_CFGS: &[&str] = &["test", "kani", "fuzzing", "miri"];
 const CFG_NESTING_MAX: usize = 32;
 

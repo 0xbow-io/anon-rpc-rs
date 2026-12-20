@@ -1,5 +1,5 @@
 use crate::conn::Conn;
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
@@ -450,7 +450,7 @@ fn android_debugger_url(port: u16) -> Result<String, String> {
     // Bound: ends when Android Chrome opens its debugging socket or STARTUP_DEADLINE passes.
     loop {
         let found = http_get(port, "/json/version").ok().and_then(|text| {
-            let value: Value = serde_json::from_str(&text).ok()?;
+            let value: Value = json::from_str(&text).ok()?;
             str_at(&value, "/webSocketDebuggerUrl").map(str::to_owned)
         });
         if let Some(url) = found {
@@ -694,7 +694,7 @@ fn webdriver(port: u16, method: &str, path: &str, body: &Value) -> Result<Value,
         body.to_string()
     };
     let text = http(port, method, path, &body)?;
-    let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}: {text}"))?;
+    let value: Value = json::from_str(&text).map_err(|e| format!("{path}: {e}: {text}"))?;
     let value = value.get("value").cloned().unwrap_or_default();
     if let Some(error) = str_at(&value, "/error") {
         return Err(format!(
@@ -1334,7 +1334,7 @@ impl Page {
         let Some(text) = text else {
             return Ok(Value::Null);
         };
-        let value: Value = serde_json::from_str(&text).map_err(|e| format!("eval result: {e}"))?;
+        let value: Value = json::from_str(&text).map_err(|e| format!("eval result: {e}"))?;
         if let Some(thrown) = value.get("__thrown") {
             return Err(format!("page threw: {thrown}"));
         }
@@ -1424,7 +1424,7 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
     use std::io::Read;
 
     use super::{origin_of, parse_bidi_line, parse_devtools_port, read_response, unchunk};
@@ -1441,7 +1441,7 @@ mod tests {
 
     #[test]
     fn reads_what_browsers_print_and_serve() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/browser.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/browser.json")).unwrap();
         for case in cases(&vectors, "devtools_port") {
             let url = parse_devtools_port(text(case, "text"));
             assert_eq!(url.as_deref(), case["url"].as_str(), "{}", case["name"]);

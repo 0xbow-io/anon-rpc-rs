@@ -2,17 +2,14 @@
 resolver = "3"
 members = [
     "crates/anon-rpc",
-    "crates/anon-rpc-alloy",
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-native",
-    "crates/anon-rpc-tor-native/compare",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
-    "crates/anon-rpc-tower",
     "crates/anon-rpc-wire",
     "libs/channel/crates/channel",
     "libs/ct/crates/base64",
@@ -25,7 +22,6 @@ members = [
     "libs/poll-loop/crates/poll-loop",
     "libs/tls-stream/crates/tls-stream",
     "bench",
-    "xtask",
 ]
 
 [workspace.package]

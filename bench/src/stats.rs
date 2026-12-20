@@ -1,4 +1,4 @@
-use serde_json::Value;
+use json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -54,7 +54,7 @@ fn errored(row: &Value) -> bool {
 pub(crate) fn summarize(lines: &str, by: &[&str]) -> String {
     let mut groups: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for line in lines.lines() {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = json::from_str::<Value>(line) else {
             continue;
         };
         groups.entry(group_key(&value, by)).or_default().push(value);
@@ -110,13 +110,13 @@ fn summary_row(out: &mut String, key: &str, rows: &[Value]) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::summarize;
 
     #[test]
     fn groups_and_counts() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/stats.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/stats.json")).unwrap();
         let cases = vectors["summarize"].as_array().unwrap();
         assert!(!cases.is_empty(), "stats.json has no summarize cases");
         for case in cases {

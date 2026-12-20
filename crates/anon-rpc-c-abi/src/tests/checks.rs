@@ -128,9 +128,9 @@ fn every_tor_failure_reaches_c_with_the_code_and_kind_it_had() {
     ]);
     for (failure, code, kind) in cases {
         let rendered = crate::error::AbiError::from(failure_error(&failure)).json();
-        let value: Value = serde_json::from_slice(&rendered).unwrap();
+        let value: Value = json::from_slice(&rendered).unwrap();
         assert_eq!(value["code"], code.as_str(), "{failure:?}");
-        let details = kind.map(|kind| serde_json::json!({ "map": [["torKind", kind]] }));
+        let details = kind.map(|kind| json::json!({ "map": [["torKind", kind]] }));
         assert_eq!(value.get("details").cloned(), details, "{failure:?}");
     }
 }

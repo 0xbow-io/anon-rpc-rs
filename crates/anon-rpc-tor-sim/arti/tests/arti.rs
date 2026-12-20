@@ -3,8 +3,8 @@ use anon_rpc_tor::circuit::CircuitError;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::relay::RelayCommand;
 use anon_rpc_tor::sim::{CANARIES, arm};
-use anon_rpc_tor_sim::arti::{self, ArtiFailure, ArtiOutcome, Observed, Sent};
 use anon_rpc_tor_sim::world;
+use anon_rpc_tor_sim_arti::arti::{self, ArtiFailure, ArtiOutcome, Observed, Sent};
 
 const SEEDS: &[u64] = &[
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 24, 30, 31, 33, 34, 50, 52, 53,

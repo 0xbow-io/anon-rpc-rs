@@ -70,9 +70,13 @@ jobs:
           persist-credentials: false
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
+      # xtask is its own workspace, with its own target directory.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            xtask
 
       - run: cargo fmt --all --check
 
@@ -86,10 +90,21 @@ jobs:
 
       - run: cargo clippy --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --all-targets --locked -- -D warnings
 
+      - run: cargo fmt --manifest-path xtask/Cargo.toml --check
+
+      - run: cargo clippy --manifest-path xtask/Cargo.toml --all-targets --locked -- -D warnings
+
+      - run: cargo test --manifest-path xtask/Cargo.toml --locked
+
       # The static checks on the Rust code: comments, loop bounds,
       # recursion, debug assertions, lint suppressions and copies of code
       # with one home. xtask/README.md describes each and the allowlist.
       - run: cargo xtask hygiene
+
+      # The root workspace resolves no third-party crate; each check that
+      # needs one runs in a side workspace, in the side job.
+      - name: Root lockfile names no registry package
+        run: "! grep -n 'source = \"registry' Cargo.lock"
 
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.
@@ -98,11 +113,68 @@ jobs:
           version: v1.8.6
 
       # Unit and doc tests over local servers; the live Tor tests are
-      # ignored here and run in tor-live.yml. The alloy feature only adds
-      # code, so one build with it covers every test.
-      - run: cargo test --workspace --features anon-rpc/alloy --locked
+      # ignored here and run in tor-live.yml.
+      - run: cargo test --workspace --locked
 
       - run: forge test --root crates/anon-rpc-specifier/contract
+
+  # The side workspaces. The root workspace resolves no third-party crate:
+  # the adapters for third-party APIs, the tests against third-party peers
+  # and oracles, the benchmarks against third-party incumbents and Arti's
+  # comparison harness each sit in a workspace of their own, with their own
+  # Cargo.lock. `package` limits a workspace to one of its packages.
+  side:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - workspace: crates/anon-rpc-alloy
+            test: true
+          - workspace: crates/anon-rpc-tower
+            test: true
+          - workspace: crates/anon-rpc/interop
+            test: true
+          - workspace: crates/anon-rpc/bench
+            test: false
+          - workspace: crates/anon-rpc-tor-native/compare
+            test: false
+          - workspace: crates/anon-rpc-tor-sim/arti
+            test: true
+          - workspace: crates/anon-rpc-tor-wasm/roots/oracle
+            test: true
+          - workspace: libs/json/fuzz
+            package: provisional-json-reference
+            test: false
+          - workspace: libs/platform-dirs/compare
+            test: true
+          - workspace: libs/tls-stream/interop
+            test: true
+          - workspace: libs/zstd-decoder/bench
+            test: false
+    env:
+      WORKSPACE: ${{ matrix.workspace }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: ${{ matrix.workspace }}
+
+      - if: ${{ !matrix.package }}
+        run: cargo fmt --manifest-path "$WORKSPACE/Cargo.toml" --check
+
+      - run: >-
+          cargo clippy --manifest-path "$WORKSPACE/Cargo.toml" ${PACKAGE:+-p "$PACKAGE"}
+          --all-targets --all-features --locked -- -D warnings
+
+      - if: ${{ matrix.test }}
+        run: cargo test --manifest-path "$WORKSPACE/Cargo.toml" --all-features --locked
 
   # ct-wipe's residue example on x86_64 Linux: it reads the stack and the
   # freed heap blocks after each library wipes its secrets, and fails on
@@ -218,6 +290,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            xtask
 
       - run: cargo xtask audit
 
@@ -268,6 +343,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            xtask
 
       - run: bun install --frozen-lockfile --cwd impl
 

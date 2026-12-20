@@ -2,7 +2,7 @@ mod tagged;
 
 use std::time::Instant;
 
-use anon_rpc_tor_sim::levers::{self, Meter, Shape};
+use anon_rpc_tor_sim_arti::levers::{self, Meter, Shape};
 
 const USAGE: &str =
     "usage: levers [--rounds N] [--circuits N] [--streams N] [--bulk N] [ours|arti]";

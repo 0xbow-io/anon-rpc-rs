@@ -10,10 +10,6 @@ publish = false
 [lib]
 name = "platform_dirs"
 
-[dev-dependencies]
-# The oracle of the differential test: the release in the workspace's Cargo.lock.
-dirs = "=7.0.0"
-
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "forbid"

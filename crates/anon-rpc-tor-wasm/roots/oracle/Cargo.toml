@@ -1,0 +1,28 @@
+[package]
+name = "anon-rpc-tor-wasm-roots-oracle"
+version = "0.0.0"
+description = "Checks that anon-rpc-tor-wasm's roots file holds the certificates of webpki-root-certs, octet for octet."
+publish = false
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+
+# Its own workspace, so the root workspace resolves no third-party crate.
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+[dev-dependencies]
+anon-rpc-tor-wasm = { path = "../.." }
+# Oracle: the Mozilla roots that roots/webpki-root-certs.bin must hold, octet for octet.
+webpki-root-certs = "=1.0.12"

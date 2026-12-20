@@ -153,8 +153,9 @@ fn remedy(
         hit.fixed_in()
             .map_or(Fix::None, |to| Fix::Blocked { to, blockers })
     };
-    if hit.lockfile == "Cargo.lock" {
-        let fix = match cargo::refresh(root, &hit.package, &hit.version)? {
+    if osv::is_cargo(&hit.lockfile) {
+        let workspace = root.join(Path::new(&hit.lockfile).parent().unwrap_or(Path::new("")));
+        let fix = match cargo::refresh(&workspace, &hit.package, &hit.version)? {
             Some(cargo::Refreshed { to }) if fixes(to.as_deref()) => Fix::Refresh {
                 to,
                 command: format!("cargo update -p {}@{}", hit.package, hit.version),
@@ -162,7 +163,7 @@ fn remedy(
             _ => blocked(Vec::new()),
         };
         let spec = format!("{}@{}", hit.package, hit.version);
-        return Ok((fix, cargo::reached_from(root, &spec)?));
+        return Ok((fix, cargo::reached_from(&workspace, &spec)?));
     }
     let Some(project) = hit.lockfile.strip_suffix("/bun.lock") else {
         let fix = hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to });
