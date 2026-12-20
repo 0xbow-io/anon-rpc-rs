@@ -33,7 +33,7 @@ assert_eq!(hash.finalize(), digest);
 
 The portable code follows section 6.1.2. It loads the block as 16 big-endian words and expands them to the 80-word schedule. It then runs the four groups of 20 rounds and adds the working variables to the hash value. `rounds::<PART>` runs one group, with the function and constant of section 4.1.1 and 4.2.1 picked by `PART` at compile time.
 
-On aarch64 with NEON, `src/aarch64.rs` compresses with the FEAT_SHA1 instructions (`SHA1C`, `SHA1P`, `SHA1M`, `SHA1H`, `SHA1SU0` and `SHA1SU1`) when the CPU has them. Every other target, and an aarch64 CPU without them, uses the portable code.
+On aarch64 with NEON, `src/aarch64.rs` compresses with the FEAT_SHA1 instructions (`SHA1C`, `SHA1P`, `SHA1M`, `SHA1H`, `SHA1SU0` and `SHA1SU1`) when the CPU has them. Every other target, and an aarch64 CPU without them, uses the portable code. The kernel reads each 16 bytes of a block as two little-endian 64-bit words, joins them in a vector register and reverses the bytes of each 32-bit lane, which LLVM compiles to vector loads and a table lookup. It read the block as 16 big-endian words in general-purpose registers before, which took 4% more instructions over 1 MiB.
 
 The schedule XORs its four words oldest first, `W[t-16] ^ W[t-14] ^ W[t-8] ^ W[t-3]`, and section 6.1.2 lists them newest first. Both orders give the same word. The oldest-first order measured faster than newest-first on an aarch64 Mac, natively, and no slower in an x86_64 build run there under Rosetta 2. `Sha1.xor_rev` in the Lean proofs equates the two orders.
 
@@ -64,6 +64,26 @@ bash libs/sha1/lean/check.sh
 ```
 
 The first fuzz command replays the committed seeds; the second runs libFuzzer from them. The Kani harness needs an aarch64 host.
+
+## Benchmarks
+
+`bench/` counts the instructions retired and cycles of `sha1` against RustCrypto's `sha1` 0.11.0, which Arti 0.49 hashes relay cells with, under `/usr/bin/time -l` on macOS. `measure` runs each case with zero and with `N` iterations, divides the difference by `N`, and keeps the least of the repetitions. `digest-N` hashes an `N`-byte message, and `cell` feeds a 509-byte relay cell to a running hasher and finalizes a clone of it, as Tor's relay crypto does for each cell. The benchmark is a workspace of its own, so the oracle stays out of the repository's lockfile:
+
+```sh
+cargo run --release --manifest-path libs/sha1/bench/Cargo.toml --bin measure
+```
+
+On an Apple M5 Max on 2026-12-20, at load averages of 11 to 17, the least of nine runs took:
+
+| Operation | `sha1-digest` before | `sha1-digest` | `sha1` 0.11.0 |
+| --- | ---: | ---: | ---: |
+| 20 bytes | 371 instructions, 102 cycles | 369 instructions, 92 cycles | 224 instructions, 80 cycles |
+| 64 bytes | 392 instructions, 171 cycles | 388 instructions, 162 cycles | 337 instructions, 159 cycles |
+| 509 bytes | 1,294 instructions, 804 cycles | 1,263 instructions, 794 cycles | 1,093 instructions, 790 cycles |
+| 1 MiB | 1,838,514 instructions, 1,476,613 cycles | 1,770,467 instructions, 1,458,723 cycles | 1,737,252 instructions, 1,458,737 cycles |
+| A cell into a running hasher | 1,367 instructions, 826 cycles | 1,315 instructions, 818 cycles | 1,150 instructions, 812 cycles |
+
+A `Sha1` is 104 bytes, against 96 for RustCrypto's. The kernel matches `sha1` 0.11.0 over 1 MiB, and `sha1-digest` still takes more cycles on short messages and on a cell. `finalize` builds a 72-byte padding and passes it to `update`, and `update` calls the kernel even with no whole block. Writing the padding into the buffer in place and skipping the empty call brought 20 bytes to 84 cycles against 79 and 509 bytes to 780 against 791, but a cell stayed at 823 against 816. Both change code that `Sha1.update_spec` and `Sha1.finalize_spec` cover, so they wait for those proofs to be redone. Loading and storing the hash value's first four words as one vector, through two `unsafe` blocks, brought 20 bytes to 80 cycles against 79 but left 64 bytes at 169 against 159 and a cell at 826 against 809, so the kernel keeps its safe load and store.
 
 ## Safety
 

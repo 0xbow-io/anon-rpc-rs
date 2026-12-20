@@ -1,6 +1,7 @@
 use core::arch::aarch64::{
-    uint32x4_t, vaddq_u32, vcombine_u32, vcreate_u32, vdupq_n_u32, vgetq_lane_u32, vsha1cq_u32,
-    vsha1h_u32, vsha1mq_u32, vsha1pq_u32, vsha1su0q_u32, vsha1su1q_u32,
+    uint32x4_t, vaddq_u32, vcombine_u8, vcombine_u32, vcreate_u8, vcreate_u32, vdupq_n_u32,
+    vgetq_lane_u32, vreinterpretq_u32_u8, vrev32q_u8, vsha1cq_u32, vsha1h_u32, vsha1mq_u32,
+    vsha1pq_u32, vsha1su0q_u32, vsha1su1q_u32,
 };
 
 use crate::{BLOCK_LEN, K};
@@ -48,34 +49,11 @@ fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
     let mut abcd = words(first, second, third, fourth);
     for block in blocks {
         let (abcd_in, e_in) = (abcd, e);
-        let [
-            w0,
-            w1,
-            w2,
-            w3,
-            w4,
-            w5,
-            w6,
-            w7,
-            w8,
-            w9,
-            w10,
-            w11,
-            w12,
-            w13,
-            w14,
-            w15,
-        ] = block.as_chunks::<4>().0
-        else {
-            return;
-        };
-        let be = |bytes: &[u8; 4]| u32::from_be_bytes(*bytes);
-        let mut m = [
-            words(be(w0), be(w1), be(w2), be(w3)),
-            words(be(w4), be(w5), be(w6), be(w7)),
-            words(be(w8), be(w9), be(w10), be(w11)),
-            words(be(w12), be(w13), be(w14), be(w15)),
-        ];
+        let (quarters, _) = block.as_chunks::<16>();
+        let mut m = [vdupq_n_u32(0); 4];
+        for (slot, quarter) in m.iter_mut().zip(quarters) {
+            *slot = big_endian_words(quarter);
+        }
         let [k0, k1, k2, k3] = K;
         (abcd, e) = quarter::<0>(abcd, e, &mut m, k0);
         (abcd, e) = quarter::<1>(abcd, e, &mut m, k1);
@@ -91,6 +69,15 @@ fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
         vgetq_lane_u32::<3>(abcd),
         e,
     ];
+}
+
+#[inline]
+#[target_feature(enable = "sha2")]
+fn big_endian_words(quarter: &[u8; 16]) -> uint32x4_t {
+    let (low, high) = quarter.split_at(8);
+    let half = |octets: &[u8]| u64::from_le_bytes(octets.try_into().unwrap_or_default());
+    let octets = vcombine_u8(vcreate_u8(half(low)), vcreate_u8(half(high)));
+    vreinterpretq_u32_u8(vrev32q_u8(octets))
 }
 
 #[inline]
