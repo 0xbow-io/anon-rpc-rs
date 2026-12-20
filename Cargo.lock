@@ -348,6 +348,7 @@ version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
+ "channel",
  "futures-util",
  "napi",
  "napi-build",

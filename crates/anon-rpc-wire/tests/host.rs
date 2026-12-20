@@ -56,7 +56,7 @@ fn response_body(frames: &[Value]) -> ResponseBody {
 fn response_bodies() {
     let vectors = vectors();
     for case in cases(&vectors, "response_body") {
-        let body = response_body(case["frames"].as_array().unwrap());
+        let mut body = response_body(case["frames"].as_array().unwrap());
         let steps = case["steps"].as_array().unwrap();
         let outcomes: Vec<Value> = steps
             .iter()
@@ -108,7 +108,7 @@ fn operations() {
     for case in cases(&vectors, "operation") {
         let task = Arc::new(Mutex::new(None::<BoxFuture<'static, ()>>));
         let holder = task.clone();
-        let operation = Operation::<bool, Error>::start(
+        let mut operation = Operation::<bool, Error>::start(
             move |future| *holder.lock().unwrap() = Some(future),
             async { Ok(true) },
         );
@@ -127,7 +127,7 @@ fn operations() {
                     Value::Null
                 }
                 Some("finished") => {
-                    support::block_on(operation.finished()).unwrap();
+                    support::block_on(operation.finished());
                     Value::Null
                 }
                 Some("take") => match operation.take() {
@@ -140,4 +140,112 @@ fn operations() {
             .collect();
         assert_eq!(&Value::from(outcomes), &case["expect"], "{}", case["name"]);
     }
+}
+
+struct Silent;
+
+impl anon_rpc::Stream for Silent {
+    type Item = Result<Vec<u8>, Error>;
+
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Poll::Pending
+    }
+}
+
+const SHORTLY: std::time::Duration = std::time::Duration::from_millis(50);
+
+#[test]
+fn a_canceller_on_another_thread_wakes_a_blocked_read() {
+    let mut body = ResponseBody::new(Body::from_stream(Silent));
+    let canceller = body.canceller().unwrap();
+    assert!(body.canceller().is_none());
+    let cancelling = std::thread::spawn(move || {
+        std::thread::sleep(SHORTLY);
+        canceller.cancel();
+        canceller.cancel();
+    });
+    let error = support::block_on(body.next()).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Cancelled);
+    assert_eq!(
+        support::block_on(body.next()).unwrap_err().code(),
+        ErrorCode::Cancelled
+    );
+    cancelling.join().unwrap();
+}
+
+#[test]
+fn a_dropped_canceller_leaves_the_body_readable() {
+    let mut body = response_body(&[json!({"data": "kept"})]);
+    drop(body.canceller());
+    let chunk = support::block_on(body.next()).unwrap();
+    assert_eq!(chunk.as_deref(), Some(&b"kept"[..]));
+    assert_eq!(support::block_on(body.next()).unwrap(), None);
+}
+
+#[test]
+fn an_operation_cancelled_from_another_thread_settles_cancelled() {
+    let (sender, task) = std::sync::mpsc::channel::<BoxFuture<'static, ()>>();
+    let mut operation = Operation::<bool, Error>::start(
+        move |future| sender.send(future).unwrap(),
+        std::future::pending(),
+    );
+    let running = std::thread::spawn(move || support::block_on(task.recv().unwrap()));
+    std::thread::sleep(SHORTLY);
+    operation.cancel();
+    running.join().unwrap();
+    support::block_on(operation.finished());
+    let outcome = operation.take().unwrap().unwrap_err();
+    assert_eq!(outcome.code(), ErrorCode::Cancelled);
+}
+
+#[test]
+fn an_operation_whose_task_is_dropped_settles_with_an_internal_error() {
+    let mut operation = Operation::<bool, Error>::start(drop, async { Ok(true) });
+    support::block_on(operation.finished());
+    let outcome = operation.take().unwrap().unwrap_err();
+    assert_eq!(outcome.code(), ErrorCode::InternalError);
+}
+
+#[test]
+fn finishing_on_another_thread_ends_a_waiting_body() {
+    let (writer, body) = RequestBody::new();
+    let reading = std::thread::spawn(move || support::block_on(body.bytes()));
+    std::thread::sleep(SHORTLY);
+    writer.finish();
+    assert_eq!(reading.join().unwrap().unwrap(), b"");
+}
+
+#[test]
+fn a_finish_behind_a_queued_chunk_delivers_the_chunk_first() {
+    let (writer, body) = RequestBody::new();
+    support::block_on(writer.write(b"queued".to_vec())).unwrap();
+    writer.finish();
+    let error = support::block_on(writer.write(b"late".to_vec())).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Unsupported);
+    writer.abandon();
+    assert_eq!(support::block_on(body.bytes()).unwrap(), b"queued");
+}
+
+#[test]
+fn an_abandon_behind_a_queued_chunk_fails_the_body_after_the_chunk() {
+    let (writer, mut body) = RequestBody::new();
+    support::block_on(writer.write(b"queued".to_vec())).unwrap();
+    writer.abandon();
+    writer.finish();
+    let first = support::block_on(body.next_chunk()).unwrap().unwrap();
+    assert_eq!(first, b"queued");
+    let failed = support::block_on(body.next_chunk()).unwrap().unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::NetworkError);
+    assert!(support::block_on(body.next_chunk()).is_none());
+}
+
+#[test]
+fn a_write_after_the_fetch_failed_reports_the_fetch_failure() {
+    let (writer, body) = RequestBody::new();
+    writer
+        .fetch_failure()
+        .set(&Error::new(ErrorCode::Timeout, "the fetch timed out"));
+    drop(body);
+    let error = support::block_on(writer.write(b"more".to_vec())).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Timeout);
 }

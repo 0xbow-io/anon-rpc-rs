@@ -49,6 +49,7 @@ Each check finds the code that breaks one rule in `AGENTS.md`:
 | `debug-assertion` | `debug_assert!`, `debug_assert_eq!` and `debug_assert_ne!`, because an invariant check stays on in release | Release crate sources and `xtask` |
 | `banned-text` | `#[allow(` and `#![allow(`, because a lint is suppressed only with `#[expect(lint, reason = "...")]` on the narrowest item | Release files |
 | `owned-code` | A copy of code that has one home: the secp256k1, P-256 and P-384 constants of `libs/ecc`, the base64 alphabet of `ct-base64`, the `Choice` type of `ct-choice`, assembly barriers and volatile writes | Release files |
+| `lock` | `Mutex`, `RwLock`, `Condvar` and the parking_lot and spin lock types, by name or through a `use` rename anywhere in the crate, because state has one owner | Release files |
 | `lint-table` | A crate manifest whose `[lints]` table doesn't set clippy's `all`, `pedantic`, `allow_attributes` and `allow_attributes_without_reason` to `warn` or `deny`, and `unsafe_code` to `deny` or `forbid`, either itself or through `[workspace.lints]` | Release crates and `xtask` |
 | `lint-root` | A crate root, `src/lib.rs` or `src/main.rs`, that doesn't deny `clippy::expect_used`, `clippy::indexing_slicing`, `clippy::panic`, `clippy::unreachable` and `clippy::unwrap_used` outside tests | Release crates and `xtask` |
 | `lint-config` | A `rustflags`, `rustdocflags`, `linker`, `runner`, `rustc`, `rustdoc` or wrapper key, or `build.target`, in `.cargo/config.toml`, which changes how every crate compiles or lints | `.cargo/config.toml` |
@@ -71,6 +72,8 @@ Before it reads the tree, every check runs on a fixed negative case and compares
 1. The check, such as `comment`.
 2. The file's path from the repository root.
 3. The 64-bit FNV-1a hash of the finding's line with its leading and trailing whitespace removed, as 16 lowercase hex digits.
+
+A `lock` row adds a fourth field, `os: <boundary>` or `ffi: <boundary>`, with the OS or FFI boundary that forces the lock. The command refuses a `lock` row without one, and a row of any other check with one.
 
 A row matches one finding, so a file with the same line twice needs two rows. The hash keys a row to the line's text and not its number, so code that moves keeps its rows, and a changed line is a new finding.
 

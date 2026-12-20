@@ -12,14 +12,16 @@
     )
 )]
 
-use std::{future::Future, panic::AssertUnwindSafe, sync::Arc};
+use std::{future::Future, panic::AssertUnwindSafe};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
     Failure, LogEntry, NO_BUNDLE_HOST, PoolGroup, PoolInit, ReplacingInit, RequestHead,
-    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart, host,
+    ResponseHead, SpecifierInit, Starter, TorInit, WireError, WorkerSettings, WorkerStart,
+    host::{self, Canceller},
     parse,
 };
+use channel::{mpsc, oneshot};
 use futures_util::FutureExt as _;
 use napi::bindgen_prelude::{Buffer, Promise, within_runtime_if_available};
 use napi::threadsafe_function::ThreadsafeFunction;
@@ -68,26 +70,59 @@ fn starter(
     start.starter(&bundle).map_err(|error| wire(&error))
 }
 
-type Operation<T> = Arc<host::Operation<T, Error>>;
+fn lost() -> napi::Error {
+    reject(
+        ErrorCode::InternalError,
+        "the operation ended without a result",
+        None,
+    )
+}
+
+const QUEUE_MAX: u32 = 64;
+
+const _: () = assert!(QUEUE_MAX as usize == host::WAITERS_MAX);
+
+type Join<T> = oneshot::Sender<Option<Result<T, Error>>>;
+
+struct Operation<T> {
+    canceller: Canceller,
+    joins: mpsc::Sender<Join<T>>,
+}
+
+impl<T> Operation<T> {
+    fn cancel(&self) {
+        self.canceller.cancel();
+    }
+}
 
 fn start<T: Send + 'static>(
     work: impl Future<Output = Result<T, Error>> + Send + 'static,
 ) -> Operation<T> {
-    host::Operation::start(
-        |task| {
-            within_runtime_if_available(|| tokio::spawn(task));
-        },
-        work,
-    )
+    let mut task = None;
+    let operation = host::Operation::start(|work| task = Some(work), work);
+    let (canceller, mut outcome) = operation.into_parts();
+    let (joins, mut requests) = mpsc::channel::<Join<T>>(QUEUE_MAX);
+    within_runtime_if_available(|| {
+        tokio::spawn(async move {
+            if let Some(task) = task {
+                task.await;
+            }
+            outcome.finished().await;
+            // Bound: one pass per join request; the loop ends when the call's handle drops.
+            while let Some(reply) = requests.recv().await {
+                let _ = reply.send(outcome.take());
+            }
+        })
+    });
+    Operation { canceller, joins }
 }
 
 async fn join<T: Send + 'static>(operation: &Operation<T>) -> napi::Result<T> {
-    operation
-        .finished()
+    let (reply, joined) = oneshot::channel();
+    operation.joins.send(reply).await.map_err(|_| lost())?;
+    joined
         .await
-        .map_err(|error| failure(&error))?;
-    let result = operation.take();
-    result
+        .map_err(|_| lost())?
         .ok_or_else(|| unsupported("the result was already taken"))?
         .map_err(|error| failure(&error))
 }
@@ -316,14 +351,33 @@ pub struct NativeResponse {
     status: u16,
     headers: Vec<Vec<String>>,
     url: String,
-    body: host::ResponseBody,
+    reads: mpsc::Sender<Read>,
+    canceller: Option<Canceller>,
     _worker: AnonRpcWorker,
+}
+
+type Read = oneshot::Sender<Result<Option<Vec<u8>>, Error>>;
+
+fn reader(body: Body) -> (mpsc::Sender<Read>, Option<Canceller>) {
+    let mut body = host::ResponseBody::new(body);
+    let canceller = body.canceller();
+    let (reads, mut requests) = mpsc::channel::<Read>(QUEUE_MAX);
+    within_runtime_if_available(|| {
+        tokio::spawn(async move {
+            // Bound: one pass per read request; the loop ends when the response drops.
+            while let Some(reply) = requests.recv().await {
+                let _ = reply.send(body.next().await);
+            }
+        })
+    });
+    (reads, canceller)
 }
 
 impl NativeResponse {
     fn new(response: Response, worker: AnonRpcWorker) -> Self {
         let (parts, body) = response.into_parts();
         let head = ResponseHead::new(&parts, 0);
+        let (reads, canceller) = reader(body);
         Self {
             status: head.status,
             headers: head
@@ -332,7 +386,8 @@ impl NativeResponse {
                 .map(|(name, value)| vec![name, value])
                 .collect(),
             url: head.url,
-            body: host::ResponseBody::new(body),
+            reads,
+            canceller,
             _worker: worker,
         }
     }
@@ -358,7 +413,12 @@ impl NativeResponse {
     #[napi(catch_unwind)]
     pub async fn read(&self) -> napi::Result<Option<Buffer>> {
         guarded(async {
-            let chunk = self.body.next().await.map_err(|error| failure(&error))?;
+            let (reply, read) = oneshot::channel();
+            self.reads.send(reply).await.map_err(|_| lost())?;
+            let chunk = read
+                .await
+                .map_err(|_| lost())?
+                .map_err(|error| failure(&error))?;
             Ok(chunk.map(Buffer::from))
         })
         .await
@@ -366,6 +426,14 @@ impl NativeResponse {
 
     #[napi(catch_unwind)]
     pub fn cancel(&self) {
-        self.body.cancel();
+        if let Some(canceller) = &self.canceller {
+            canceller.cancel();
+        }
+    }
+}
+
+impl Drop for NativeResponse {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }

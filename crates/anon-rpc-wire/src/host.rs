@@ -2,302 +2,241 @@ use std::{
     future::{Future, poll_fn},
     pin::{Pin, pin},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     task::{Context, Poll, Waker},
 };
 
 use anon_rpc::{Body, BoxFuture, Error, ErrorCode};
-use channel::mpsc;
+use channel::{mpsc, oneshot};
 
 pub const WAITERS_MAX: usize = 64;
 
-pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub const BODY_CHUNKS_MAX: u32 = 1;
 
 fn cancelled() -> Error {
     Error::new(ErrorCode::Cancelled, "operation cancelled")
 }
 
-fn crowded() -> Error {
+fn lost() -> Error {
     Error::new(
-        ErrorCode::QueueFull,
-        format!("more than {WAITERS_MAX} callers wait on one operation"),
+        ErrorCode::InternalError,
+        "the operation ended without a result",
     )
 }
 
-#[derive(Default)]
-struct Waiters {
-    next_id: u64,
-    slots: Vec<(u64, Waker)>,
+pub struct Canceller {
+    raised: AtomicBool,
+    sender: mpsc::Sender<()>,
 }
 
-impl Waiters {
-    fn register(&mut self, id: &mut Option<u64>, waker: &Waker) -> Result<(), Error> {
-        if let Some(slot) = id.and_then(|id| self.slots.iter_mut().find(|slot| slot.0 == id)) {
-            if !slot.1.will_wake(waker) {
-                slot.1.clone_from(waker);
-            }
-            return Ok(());
+impl Canceller {
+    pub fn cancel(&self) {
+        if self.raised.swap(true, Ordering::AcqRel) {
+            return;
         }
-        if self.slots.len() == WAITERS_MAX {
-            return Err(crowded());
-        }
-        let fresh = self.next_id;
-        self.next_id += 1;
-        self.slots.push((fresh, waker.clone()));
-        *id = Some(fresh);
-        Ok(())
-    }
-
-    fn remove(&mut self, id: Option<u64>) {
-        if let Some(id) = id {
-            self.slots.retain(|slot| slot.0 != id);
-        }
-    }
-
-    fn wake_all(&mut self) {
-        // Bound: one pass per registered waiter, at most WAITERS_MAX.
-        for (_, waker) in self.slots.drain(..) {
-            waker.wake();
-        }
+        let sent = self
+            .sender
+            .poll_send(&mut Some(()), &mut Context::from_waker(Waker::noop()));
+        assert!(sent.is_ready(), "the one cancel finds its queue empty");
     }
 }
 
-#[derive(Default)]
-struct Flag {
-    raised: bool,
-    waiters: Waiters,
+enum Watch {
+    Open(mpsc::Receiver<()>),
+    Raised,
+    Never,
 }
 
-#[derive(Default)]
-pub(crate) struct Signal(Mutex<Flag>);
+pub struct Cancel(Watch);
 
-impl Signal {
-    fn raise(&self) -> bool {
-        let mut flag = lock(&self.0);
-        let first = !flag.raised;
-        flag.raised = true;
-        flag.waiters.wake_all();
-        first
-    }
-
-    fn is_raised(&self) -> bool {
-        lock(&self.0).raised
-    }
-
-    fn poll_raised(&self, id: &mut Option<u64>, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        let mut flag = lock(&self.0);
-        if flag.raised {
-            flag.waiters.remove(id.take());
-            return Poll::Ready(Ok(()));
-        }
-        match flag.waiters.register(id, cx.waker()) {
-            Ok(()) => Poll::Pending,
-            Err(error) => Poll::Ready(Err(error)),
-        }
-    }
-
-    fn forget(&self, id: Option<u64>) {
-        lock(&self.0).waiters.remove(id);
-    }
-
-    async fn raised(&self) -> Result<(), Error> {
-        let mut waiting = Waiting {
-            signal: self,
-            id: None,
-        };
-        poll_fn(|cx| waiting.poll(cx)).await
-    }
-}
-
-struct Waiting<'a> {
-    signal: &'a Signal,
-    id: Option<u64>,
-}
-
-impl Waiting<'_> {
-    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        self.signal.poll_raised(&mut self.id, cx)
-    }
-}
-
-impl Drop for Waiting<'_> {
-    fn drop(&mut self) {
-        self.signal.forget(self.id.take());
-    }
-}
-
-async fn unless_cancelled<T>(
-    cancel: &Signal,
-    work: impl Future<Output = Result<T, Error>>,
-) -> Result<T, Error> {
-    let mut work = pin!(work);
-    let mut waiting = Waiting {
-        signal: cancel,
-        id: None,
+pub fn cancellation() -> (Canceller, Cancel) {
+    let (sender, receiver) = mpsc::channel(1);
+    let canceller = Canceller {
+        raised: AtomicBool::new(false),
+        sender,
     };
-    poll_fn(|cx| match waiting.poll(cx) {
-        Poll::Ready(Ok(())) => Poll::Ready(Err(cancelled())),
-        Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-        Poll::Pending => work.as_mut().poll(cx),
-    })
-    .await
+    (canceller, Cancel(Watch::Open(receiver)))
+}
+
+impl Cancel {
+    fn poll_raised(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let Watch::Open(receiver) = &mut self.0 else {
+            return match self.0 {
+                Watch::Raised => Poll::Ready(()),
+                Watch::Open(_) | Watch::Never => Poll::Pending,
+            };
+        };
+        match receiver.poll_recv(cx) {
+            Poll::Ready(Some(())) => {
+                self.0 = Watch::Raised;
+                Poll::Ready(())
+            }
+            Poll::Ready(None) => {
+                self.0 = Watch::Never;
+                Poll::Pending
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    pub fn is_raised(&mut self) -> bool {
+        self.poll_raised(&mut Context::from_waker(Waker::noop()))
+            .is_ready()
+    }
+
+    pub async fn guard<T>(
+        &mut self,
+        work: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let mut work = pin!(work);
+        poll_fn(|cx| match self.poll_raised(cx) {
+            Poll::Ready(()) => Poll::Ready(Err(cancelled())),
+            Poll::Pending => work.as_mut().poll(cx),
+        })
+        .await
+    }
+}
+
+enum Settling<T, E> {
+    Waiting(oneshot::Receiver<Result<T, E>>),
+    Settled(Option<Result<T, E>>),
+}
+
+pub struct Outcome<T, E>(Settling<T, E>);
+
+impl<T, E: From<Error>> Outcome<T, E> {
+    pub async fn finished(&mut self) {
+        if let Settling::Waiting(receiver) = &mut self.0 {
+            let outcome = receiver.await.unwrap_or_else(|_| Err(lost().into()));
+            self.0 = Settling::Settled(Some(outcome));
+        }
+    }
+
+    pub fn take(&mut self) -> Option<Result<T, E>> {
+        match &mut self.0 {
+            Settling::Settled(outcome) => outcome.take(),
+            Settling::Waiting(_) => None,
+        }
+    }
 }
 
 pub struct Operation<T, E> {
-    cancel: Signal,
-    finished: Signal,
-    result: Mutex<Option<Result<T, E>>>,
+    canceller: Canceller,
+    outcome: Outcome<T, E>,
 }
 
 impl<T: Send + 'static, E: From<Error> + Send + 'static> Operation<T, E> {
-    pub fn start<F>(spawn: impl FnOnce(BoxFuture<'static, ()>), work: F) -> Arc<Self>
+    pub fn start<F>(spawn: impl FnOnce(BoxFuture<'static, ()>), work: F) -> Self
     where
         F: Future<Output = Result<T, E>> + Send + 'static,
     {
-        let operation = Arc::new(Self {
-            cancel: Signal::default(),
-            finished: Signal::default(),
-            result: Mutex::new(None),
-        });
-        let completion = Completion(operation.clone());
+        let (canceller, mut cancel) = cancellation();
+        let (sender, receiver) = oneshot::channel();
         spawn(Box::pin(async move {
-            let cancel = &completion.0.cancel;
-            let outcome = match unless_cancelled(cancel, async { Ok(work.await) }).await {
+            let outcome = match cancel.guard(async { Ok(work.await) }).await {
                 Ok(outcome) => outcome,
                 Err(error) => Err(error.into()),
             };
-            completion.0.finish(outcome);
+            let _ = sender.send(outcome);
         }));
-        operation
-    }
-
-    fn finish(&self, outcome: Result<T, E>) {
-        let mut result = lock(&self.result);
-        if !self.finished.is_raised() {
-            *result = Some(outcome);
-            drop(result);
-            self.finished.raise();
+        Self {
+            canceller,
+            outcome: Outcome(Settling::Waiting(receiver)),
         }
     }
 
-    pub async fn finished(&self) -> Result<(), Error> {
-        self.finished.raised().await
-    }
-
-    pub fn take(&self) -> Option<Result<T, E>> {
-        lock(&self.result).take()
-    }
-
     pub fn cancel(&self) {
-        self.cancel.raise();
+        self.canceller.cancel();
+    }
+
+    pub async fn finished(&mut self) {
+        self.outcome.finished().await;
+    }
+
+    pub fn take(&mut self) -> Option<Result<T, E>> {
+        self.outcome.take()
+    }
+
+    pub fn into_parts(self) -> (Canceller, Outcome<T, E>) {
+        (self.canceller, self.outcome)
     }
 }
 
-struct Completion<T: Send + 'static, E: From<Error> + Send + 'static>(Arc<Operation<T, E>>);
+const OPEN: u8 = 0;
+const FINISHED: u8 = 1;
+const ABANDONED: u8 = 2;
 
-impl<T: Send + 'static, E: From<Error> + Send + 'static> Drop for Completion<T, E> {
-    fn drop(&mut self) {
-        let lost = Error::new(
-            ErrorCode::InternalError,
-            "the operation ended without a result",
-        );
-        self.0.finish(Err(lost.into()));
-    }
+struct Shared {
+    ended: AtomicU8,
+    failure: OnceLock<Error>,
 }
-
-type Chunk = Result<Vec<u8>, Error>;
-
-pub const BODY_CHUNKS_MAX: u32 = 1;
 
 pub struct RequestBody {
-    sender: Mutex<Option<mpsc::Sender<Chunk>>>,
-    abandoned: Arc<AtomicBool>,
-    failure: Arc<Mutex<Option<Error>>>,
+    sender: mpsc::Sender<Vec<u8>>,
+    shared: Arc<Shared>,
 }
 
 impl RequestBody {
     pub fn new() -> (Self, Body) {
-        let (sender, receiver) = mpsc::channel::<Chunk>(BODY_CHUNKS_MAX);
-        let abandoned = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = mpsc::channel(BODY_CHUNKS_MAX);
+        let shared = Arc::new(Shared {
+            ended: AtomicU8::new(OPEN),
+            failure: OnceLock::new(),
+        });
         let chunks = Chunks {
             receiver,
-            abandoned: abandoned.clone(),
+            shared: shared.clone(),
+            done: false,
         };
-        let writer = Self {
-            sender: Mutex::new(Some(sender)),
-            abandoned,
-            failure: Arc::default(),
-        };
-        (writer, Body::from_stream(chunks))
+        (Self { sender, shared }, Body::from_stream(chunks))
     }
 
     pub fn fetch_failure(&self) -> FetchFailure {
-        FetchFailure(self.failure.clone())
+        FetchFailure(self.shared.clone())
     }
 
     pub async fn write(&self, data: Vec<u8>) -> Result<(), Error> {
-        let failed = || lock(&self.failure).clone();
-        if let Some(error) = failed() {
-            return Err(error);
+        if let Some(error) = self.shared.failure.get() {
+            return Err(error.clone());
         }
-        let sender = lock(&self.sender).clone().ok_or_else(|| {
-            Error::new(
+        if self.shared.ended.load(Ordering::Acquire) != OPEN {
+            return Err(Error::new(
                 ErrorCode::Unsupported,
                 "the request body is already finished",
-            )
-        })?;
+            ));
+        }
         if data.is_empty() {
             return Ok(());
         }
-        sender.send(Ok(data)).await.map_err(|_| {
-            failed().unwrap_or_else(|| {
+        self.sender.send(data).await.map_err(|_| {
+            self.shared.failure.get().cloned().unwrap_or_else(|| {
                 Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
             })
         })
     }
 
     pub fn finish(&self) {
-        lock(&self.sender).take();
+        self.end(FINISHED);
     }
 
     pub fn abandon(&self) {
-        let sender = lock(&self.sender).take();
-        if sender.is_some() {
-            self.abandoned.store(true, Ordering::SeqCst);
-        }
+        self.end(ABANDONED);
     }
-}
 
-struct Chunks {
-    receiver: mpsc::Receiver<Chunk>,
-    abandoned: Arc<AtomicBool>,
-}
-
-impl anon_rpc::Stream for Chunks {
-    type Item = Chunk;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Chunk>> {
-        match self.receiver.poll_recv(cx) {
-            Poll::Ready(None) if self.abandoned.swap(false, Ordering::SeqCst) => {
-                Poll::Ready(Some(Err(Error::new(
-                    ErrorCode::NetworkError,
-                    "request body stream failed",
-                ))))
-            }
-            other => other,
+    fn end(&self, how: u8) {
+        let ended =
+            self.shared
+                .ended
+                .compare_exchange(OPEN, how, Ordering::AcqRel, Ordering::Acquire);
+        if ended.is_ok() {
+            let wake = self.sender.clone();
+            let _ = wake.poll_send(
+                &mut Some(Vec::new()),
+                &mut Context::from_waker(Waker::noop()),
+            );
         }
-    }
-}
-
-pub struct FetchFailure(Arc<Mutex<Option<Error>>>);
-
-impl FetchFailure {
-    pub fn set(&self, error: &Error) {
-        *lock(&self.0) = Some(error.clone());
     }
 }
 
@@ -307,135 +246,114 @@ impl Drop for RequestBody {
     }
 }
 
+struct Chunks {
+    receiver: mpsc::Receiver<Vec<u8>>,
+    shared: Arc<Shared>,
+    done: bool,
+}
+
+impl anon_rpc::Stream for Chunks {
+    type Item = Result<Vec<u8>, Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.done {
+            return Poll::Ready(None);
+        }
+        // Bound: each pass takes one queued chunk; only `end` queues an empty one, and it
+        // runs once, so a second empty pass cannot follow the first.
+        let closed = loop {
+            match self.receiver.poll_recv(cx) {
+                Poll::Ready(Some(data)) if !data.is_empty() => return Poll::Ready(Some(Ok(data))),
+                Poll::Ready(Some(_)) => {}
+                Poll::Ready(None) => break true,
+                Poll::Pending => break false,
+            }
+        };
+        match self.shared.ended.load(Ordering::Acquire) {
+            OPEN if !closed => Poll::Pending,
+            FINISHED => {
+                self.done = true;
+                Poll::Ready(None)
+            }
+            _ => {
+                self.done = true;
+                Poll::Ready(Some(Err(Error::new(
+                    ErrorCode::NetworkError,
+                    "request body stream failed",
+                ))))
+            }
+        }
+    }
+}
+
+pub struct FetchFailure(Arc<Shared>);
+
+impl FetchFailure {
+    pub fn set(&self, error: &Error) {
+        let _ = self.0.failure.set(error.clone());
+    }
+}
+
 pub struct ResponseBody {
-    cancel: Signal,
-    state: Mutex<Reading>,
-}
-
-struct Reading {
     body: Option<Body>,
-    busy: bool,
     failed: Option<Error>,
-    turns: Waiters,
-}
-
-struct Turn<'a> {
-    body: &'a ResponseBody,
-    id: Option<u64>,
-}
-
-impl Turn<'_> {
-    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        let mut state = lock(&self.body.state);
-        if !state.busy {
-            state.turns.remove(self.id.take());
-            return Poll::Ready(Ok(()));
-        }
-        match state.turns.register(&mut self.id, cx.waker()) {
-            Ok(()) => Poll::Pending,
-            Err(error) => Poll::Ready(Err(error)),
-        }
-    }
-}
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        lock(&self.body.state).turns.remove(self.id.take());
-    }
-}
-
-enum Step {
-    Done(Result<Option<Vec<u8>>, Error>),
-    Read(Body),
+    cancel: Cancel,
+    canceller: Option<Canceller>,
+    cancelled: bool,
 }
 
 impl ResponseBody {
     pub fn new(body: Body) -> Self {
+        let (canceller, cancel) = cancellation();
         Self {
-            cancel: Signal::default(),
-            state: Mutex::new(Reading {
-                body: Some(body),
-                busy: false,
-                failed: None,
-                turns: Waiters::default(),
-            }),
+            body: Some(body),
+            failed: None,
+            cancel,
+            canceller: Some(canceller),
+            cancelled: false,
         }
     }
 
-    pub async fn next(&self) -> Result<Option<Vec<u8>>, Error> {
-        let mut turn = Turn {
-            body: self,
-            id: None,
-        };
+    pub fn canceller(&mut self) -> Option<Canceller> {
+        self.canceller.take()
+    }
+
+    pub fn cancel(&mut self) {
+        self.cancelled = true;
+        self.body = None;
+    }
+
+    pub async fn next(&mut self) -> Result<Option<Vec<u8>>, Error> {
         // Bound: each pass takes one frame of the body, which a peer sends finitely many of
-        // before it ends or fails, or ends the read on cancellation; a pass that waits for
-        // another reader's turn ends when that reader puts the body back.
+        // before it ends or fails, or ends the read on cancellation.
         loop {
-            let mut body = match self.step() {
-                Some(Step::Done(outcome)) => return outcome,
-                Some(Step::Read(body)) => body,
-                None => {
-                    poll_fn(|cx| turn.poll(cx)).await?;
-                    continue;
-                }
+            if self.cancelled || self.cancel.is_raised() {
+                self.cancel();
+                return Err(cancelled());
+            }
+            if let Some(error) = &self.failed {
+                return Err(error.clone());
+            }
+            let Some(body) = self.body.as_mut() else {
+                return Ok(None);
             };
-            let chunk = unless_cancelled(&self.cancel, async { Ok(body.next_chunk().await) }).await;
-            if let Some(outcome) = self.put_back(body, chunk) {
-                return outcome;
+            match self
+                .cancel
+                .guard(async { Ok(body.next_chunk().await) })
+                .await
+            {
+                Err(error) => {
+                    self.cancel();
+                    return Err(error);
+                }
+                Ok(None) => self.body = None,
+                Ok(Some(Err(error))) => {
+                    self.body = None;
+                    self.failed = Some(error);
+                }
+                Ok(Some(Ok(data))) if !data.is_empty() => return Ok(Some(data)),
+                Ok(Some(Ok(_))) => {}
             }
-        }
-    }
-
-    fn step(&self) -> Option<Step> {
-        let mut state = lock(&self.state);
-        if state.busy {
-            return None;
-        }
-        if self.cancel.is_raised() {
-            state.body = None;
-            return Some(Step::Done(Err(cancelled())));
-        }
-        if let Some(error) = &state.failed {
-            return Some(Step::Done(Err(error.clone())));
-        }
-        let Some(body) = state.body.take() else {
-            return Some(Step::Done(Ok(None)));
-        };
-        state.busy = true;
-        Some(Step::Read(body))
-    }
-
-    fn put_back(
-        &self,
-        body: Body,
-        chunk: Result<Option<Result<Vec<u8>, Error>>, Error>,
-    ) -> Option<Result<Option<Vec<u8>>, Error>> {
-        let mut state = lock(&self.state);
-        state.busy = false;
-        let outcome = match chunk {
-            Err(error) => {
-                state.body = None;
-                Some(Err(error))
-            }
-            Ok(None) => None,
-            Ok(Some(Err(error))) => {
-                state.failed = Some(error);
-                None
-            }
-            Ok(Some(Ok(data))) => {
-                state.body = Some(body);
-                (!data.is_empty()).then_some(Ok(Some(data)))
-            }
-        };
-        state.turns.wake_all();
-        outcome
-    }
-
-    pub fn cancel(&self) {
-        self.cancel.raise();
-        let mut state = lock(&self.state);
-        if !state.busy {
-            state.body = None;
         }
     }
 }
