@@ -3,11 +3,10 @@ import XwingMlkem.Spec.Bytes
 /-!
 # Known-answer harness
 
-Reads the compact vector files under `crates/ml-kem/tests/data` and
-`crates/xwing-mlkem/tests/data` (one case per line, space-separated fields, hex bytes, `-` for an
-empty value) and records each mismatch. The `xwing-mlkem-vectors` executable exits nonzero when
-any suite has a mismatch or runs a different number of cases than it expects, so a vector file
-that loses cases fails too.
+Reads the compact vector files under `crates/ml-kem/tests/data` (one case per line,
+space-separated fields, hex bytes, `-` for an empty value) and records each mismatch. The
+`xwing-mlkem-vectors` executable exits nonzero when any suite has a mismatch or runs a different
+number of cases than it expects, so a vector file that loses cases fails too.
 -/
 
 namespace XwingMlkem.Vectors

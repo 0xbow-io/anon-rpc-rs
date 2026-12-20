@@ -2,16 +2,6 @@
 
 This repository carries patched copies of the following third-party packages. Each entry names the upstream release and its checksum, why the patch exists, the files it touches, and when to remove it.
 
-## arti-client 0.49.0
-
-`arti-client/` is `arti-client-0.49.0.crate` from crates.io (SHA-256 `47b3624d7bee91f821b04fe5412f561671e5500677781d3f070a2fa101a128b0`), unpacked unchanged apart from the files listed in this entry. The published crate carries no license files; its `Cargo.toml` declares `MIT OR Apache-2.0`. The root `Cargo.toml` points `arti-client` at this directory through `[patch.crates-io]`.
-
-**Purpose.** When a Tor consensus lists a protocol this release lacks as required for clients, upstream's protocol-recommendation monitor calls `std::process::exit(1)` ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). A library embedded in a wallet must not end its host process. The patch records the error in the client instead. Every later bootstrap or connection attempt on that client, its isolated clients included, fails with it (`ErrorKind::SoftwareDeprecated`), and `anon-rpc` turns that into a terminal `unsupported` failure for each worker on the client. The patch adds no public API, so `anon-rpc` builds unchanged against upstream.
-
-**Files touched.** `src/client.rs`.
-
-**Removal.** Delete this directory, this entry and the `[patch.crates-io]` entry after an arti-client release handles this condition without exiting the process.
-
 ## @kpstreams/webrtc-client 0.2.1
 
 `impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` and depends on `@kpstreams/core` directly, so its consumers run the patched client.

@@ -6,7 +6,10 @@
 // This file and `driver.rs` stand in for the parts of tor-proto those files
 // import.
 
-#![expect(dead_code, reason = "the copies keep Arti's items the fuzz targets don't call")]
+#![expect(
+    dead_code,
+    reason = "the copies keep Arti's items the fuzz targets don't call"
+)]
 
 #[expect(
     clippy::disallowed_types,
@@ -16,7 +19,10 @@
 )]
 pub mod bench;
 pub mod circmgr;
-#[expect(clippy::disallowed_types, reason = "Arti's RTT estimator, kept as copied")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "Arti's RTT estimator, kept as copied"
+)]
 pub(crate) mod congestion;
 #[expect(
     clippy::disallowed_types,
@@ -31,7 +37,10 @@ pub(crate) mod util {
     pub(crate) mod notify;
 }
 
-#[expect(clippy::collapsible_if, reason = "Arti's XON/XOFF state, kept as copied")]
+#[expect(
+    clippy::collapsible_if,
+    reason = "Arti's XON/XOFF state, kept as copied"
+)]
 pub(crate) mod stream {
     pub(crate) const RECV_WINDOW_INIT: u16 = 500;
     pub(crate) const STREAM_READER_BUFFER: usize = (2 * RECV_WINDOW_INIT) as usize;

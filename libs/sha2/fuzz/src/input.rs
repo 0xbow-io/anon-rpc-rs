@@ -55,15 +55,6 @@ impl<'a> Input<'a> {
         }
     }
 
-    pub fn iterations(&self) -> u32 {
-        u32::try_from(self.tag_len % 4).expect("below 4")
-    }
-
-    pub fn scrypt_cost(&self) -> (u32, usize, usize) {
-        let log_n = 1 + u32::try_from(self.chunk % 4).expect("below 4");
-        (log_n, 1 + self.tag_len % 3, 1 + self.split % 2)
-    }
-
     pub fn okm_len(&self, hash_len: usize) -> usize {
         let bound = 255 * hash_len;
         match self.okm_len {

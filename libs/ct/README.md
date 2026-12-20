@@ -128,7 +128,7 @@ Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onio
   - The definitions of a wipe that the other libraries' Lean packages use in place of the code of `ct-wipe` are equal to it.
 
   The volatile store loop, the barrier and the standard library's slice views are defined by hand, and the Kani proofs check the volatile loop. The array theorems assume that the octets of an array fit `usize`. The `ct-wipe-lean` gate runs `crates/wipe/lean/check.sh`.
-- **Kani proofs.** Every `unsafe` block of `ct-wipe` but the assembly barrier runs in the Kani proofs of `crates/wipe/src/proofs.rs`, at fixed sizes: every octet a wipe covers is zero afterwards, no write leaves the value, and a wiped string is valid UTF-8. A vector's capacity is fixed because a symbolic one makes Kani's allocator model too large.
+- **Kani proofs.** Every `unsafe` block of `ct-wipe` but the assembly barrier runs in the Kani proofs of `crates/wipe/src/proofs.rs`, at fixed sizes: every octet a wipe covers is zero afterwards, no write leaves the value, and a wiped string is valid UTF-8. A vector's capacity is fixed because a symbolic one makes Kani's allocator model too large. `crates/choice/src/proofs.rs` runs the barrier of `ct-choice` as Kani sees it, `core::hint::black_box`: the barrier returns every word unchanged, and a mask made from a comparison selects the operand the comparison names, for words and for arrays. Kani can't run the inline assembly, which `scripts/ct_asm.sh` checks.
 - **Stores the compiler keeps.** The proofs are about the source, and the optimizer may delete a store that nothing reads. `cargo xtask libs ct wipes`, the `ct-wipes` gate, checks release builds: the assembly of five targets keeps the stores of every wipe, and a program that reads the stack and the freed heap blocks after a secret is wiped finds no copy of it. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) describes both. They cover the call sites they compile, so a new caller's wipe isn't checked until it has a probe.
 - **Known answers.** `vectors/choice.txt`, which `vectors/generate.py` computes with Python's integers, runs through every width's comparisons and selections in `crates/choice/tests/kat.rs`. `vectors/hex.txt` holds decodes, padded decodes, encodes and digit values for edge cases and a fixed random sample. `vectors/generate_hex.py` computes them from the alphabet written out in Python, and `crates/hex/tests/kat.rs` runs them through both paths. `vectors/base64.txt` holds encodes and decodes in the three alphabets and padding-optional decodes, refusals among them and Tor keys from a consensus and a microdescriptor, which `vectors/generate_base64.py` computes with Python's `base64` module, and `crates/base64/tests/kat.rs` runs them through every function. `cargo xtask libs ct test` runs all three natively and on `wasm32-wasip1`.
 - **Differential fuzzing.** The fuzz target in `fuzz/` checks every comparison, ordering and selection against `subtle` 2.6.1, against Rust's `==` and `<`, and against an `if`. It checks the wipes of every element type, of vectors with their spare capacity and of strings against `zeroize` 1.9.2, the copies and the debug text of a `Secret`, every hex decode and encode of both paths against the `hex` crate 0.4.3, and every Base64 decode and encode against `base64ct` 1.8.3, the padding-optional decode against `base64ct` with the alphabet `tor-netdoc` 0.49 picks, and `vartime_decode_in_place` against the constant-time decode of every text in each alphabet, output and refusal alike. Nine planted bugs, among them a selection that picks the wrong operand, a wipe that skips the last element, a lowercase decode that accepts `A` to `F`, a padded decode that accepts text without its padding, a padding-optional decode that requires padding and a variable-time decode that reads the wrong alphabet's table, must each be caught. A replay fails unless every check runs on every input, every canary is armed and caught, and the comparator passes its self-test. The digest covers the first-party outputs only, and the variable-time decode adds nothing to it, because its output must equal the constant-time decode's. It is FNV-1a, for comparing two runs of one seed, not a cryptographic hash. A replay takes at most 1,000,000 inputs, which run in seconds to minutes in a release build. The same digest must come from a `wasm32-wasip1` build, where the choices and the wipes run without inline assembly. The `libs-fuzz-check` gate replays 2,000 inputs from each of two seeds without the fuzz crate's `oracle` feature, so it builds none of the four crates. Each output is then checked against the other first-party outputs and the committed digest, and each canary against the first-party answer:
@@ -169,7 +169,8 @@ From `zeroize` 1.9.2:
 `bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1, `zeroize` 1.9.2 and, for the selections, ecc's own `Choice`. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/ct/bench/Cargo.toml
+libs/ct/bench/target/release/measure
 ```
 
 On an Apple M5 Max, each operation takes these instructions, and its function this many octets of code:
@@ -220,7 +221,8 @@ The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-
 `ops` also runs `ct-base64` beside the crates it replaced in anon-rpc: `base64ct` 1.8.3, which Arti's `tor-netdoc` 0.49 decodes with, and `base64` 0.23.1 and 0.22.1, which anon-rpc and anon-rpc-wire used at `12ac10eb`. Each operation decodes to or encodes into a new buffer. The cases are `ours`, `base64ct`, `base64-0.22` or `base64-0.23` with `r64-<form>-<decode|encode>-<octets>`, where the form is `tor-arg`, `tor-object`, `std`, `std-nopad` or `url-nopad`:
 
 ```sh
-cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure -- ours:r64-tor-arg-decode-32 base64ct:r64-tor-arg-decode-32
+cargo build --release --manifest-path libs/ct/bench/Cargo.toml
+libs/ct/bench/target/release/measure ours:r64-tor-arg-decode-32 base64ct:r64-tor-arg-decode-32
 ```
 
 On 20 December 2026, at load averages near 17, the instructions per operation were:
@@ -241,6 +243,21 @@ On 20 December 2026, at load averages near 17, the instructions per operation we
 | Encode 65,536 octets, against `base64` 0.23.1 | 140,578 | 369,909 |
 
 The unpadded and URL-safe forms are within 1% of the standard one, and `base64` 0.22.1 within 2% of 0.23.1. `base64` decodes through a table indexed by the symbol, which this crate's constant-time design rules out. The padding-optional decode adds nothing measurable to the decode it picks.
+
+Tor's documents carry keys, digests and certificates in the standard alphabet without padding, and Arti's `tor-netdoc` 0.49 reads and writes them with `base64ct` 1.8.3. The benchmark also runs `Alphabet::StandardUnpadded` against the `Base64Unpadded` of `base64ct` and against `STANDARD_NO_PAD` of `base64` 0.23.1, the most used base64 crate, whose decode looks symbols up in a table and so isn't constant time. On the same machine on 2026-12-20, at a load average near 7, the least of five runs took these cycles:
+
+| Operation | `ct-base64` | `base64ct` | `base64` |
+|---|---:|---:|---:|
+| Encode 32 octets | 46 | 63 | 31 |
+| Encode 43 octets | 52 | 85 | 43 |
+| Encode 300 octets | 131 | 306 | 275 |
+| Encode 1,400 octets | 543 | 1,305 | 1,222 |
+| Decode 32 octets | 189 | 206 | 97 |
+| Decode 43 octets | 193 | 264 | 110 |
+| Decode 300 octets | 746 | 646 | 375 |
+| Decode 1,400 octets | 2,849 | 2,556 | 1,396 |
+
+`ct-base64` encodes faster than both from 300 octets and faster than `base64ct` at every length. It decodes a 32-octet key or digest faster than `base64ct`, and slower from 300 octets. `base64` decodes about twice as fast at every length. The unpadded alphabet adds no work over the padded one: both run the kernel above. A decode in 64-bit words, which tests four ranges a byte with carries kept inside each byte and packs eight 6-bit values in two steps, is the lever for the decode. It changes the kernel that the Lean proofs in `crates/base64/lean` cover, so it needs those proofs redone.
 
 ecc's own `Choice`, whose barrier is `black_box`, takes 38 instructions to select a field element in 112 octets and 481 for the lookup in 196 octets. The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
 

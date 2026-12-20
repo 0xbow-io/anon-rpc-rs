@@ -153,7 +153,8 @@ cargo xtask libs ml-dsa replay --oracle
 `bench/` counts the instructions retired, cycles and heap allocations of a verification under `/usr/bin/time -l` on macOS. It compares `ml-dsa-verify` with RustCrypto's `ml-dsa` 0.1.2, `libcrux-ml-dsa` 0.0.12 with its default features, and `fips204` 0.5.1. Each verification decodes the public key from its bytes. Then it checks one ML-DSA.Verify signature over a 130-byte message with an empty context, the length of a TLS 1.3 `CertificateVerify` over SHA-256. The benchmark is a workspace of its own, so the other verifiers stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/ml-dsa/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/ml-dsa/bench/Cargo.toml
+libs/ml-dsa/bench/target/release/measure
 ```
 
 On an Apple M5 Max, a verification takes these instructions per operation, the least of three runs on a loaded machine:

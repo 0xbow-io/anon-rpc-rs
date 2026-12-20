@@ -3,8 +3,8 @@ import Sha2Hmac.Proofs.Inst512
 /-!
 # Lemmas the HMAC-based derivations share
 
-Byte-list and slice facts, and the clone of a keyed HMAC, that MGF1 here and the HKDF, PBKDF2 and
-scrypt packages beside this one use.
+Byte-list and slice facts, and the clone of a keyed HMAC, that MGF1 here and the HKDF package
+beside this one use.
 -/
 
 open Aeneas Aeneas.Std Result

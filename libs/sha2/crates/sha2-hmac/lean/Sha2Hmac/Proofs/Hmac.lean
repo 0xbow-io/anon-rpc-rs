@@ -115,12 +115,7 @@ theorem xor_byte_spec (bytes : Slice Std.U8) (byte : Std.U8) :
       simp [hs, this]
   · simp
 
-/-- `n` steps of PBKDF2's inner loop from `(U, T)`: each takes `U` to `f U` and `T` to `T ⊕ f U`. -/
-def iterL (f : List UInt8 → List UInt8) : Nat → List UInt8 × List UInt8 → List UInt8 × List UInt8
-  | 0, p => p
-  | n + 1, p => (f (iterL f n p).1, List.zipWith (· ^^^ ·) (iterL f n p).2 (f (iterL f n p).1))
-
-/-- What the HMAC, HKDF and PBKDF2 proofs use of a hash instance. `Abs m h`: `h` has absorbed `m`.
+/-- What the HMAC, HKDF and MGF1 proofs use of a hash instance. `Abs m h`: `h` has absorbed `m`.
 `KS b st`: `st` is the state after the one block `b`. `dv`: a digest's bytes. -/
 structure Lawful {H D S : Type} (inst : hash.HashFunction H D S) (Hs : Sha2.Spec.HashFunction)
     (Abs : List Std.U8 → H → Prop) (KS : List Std.U8 → S → Prop) (dv : D → List Std.U8) :
@@ -162,14 +157,6 @@ structure Lawful {H D S : Type} (inst : hash.HashFunction H D S) (Hs : Sha2.Spec
   xor_pairs : ∀ m h (d : Slice Std.U8), Abs m h → m.length < 2 ^ 63 →
     d.length ≤ 2 ^ 32 * Hs.L → inst.sealedSealedInst.xor_counter_pairs h d ⦃ d' =>
       ∃ c, d.length ≤ c * Hs.L ∧ Mgf1P.Masked Hs (m.map w8) d.val d'.val c d.length ⦄
-  chain : ∀ ki ko h st (u t : Slice Std.U8) (count : Std.U32), Abs ki h → KS ko st →
-    ki.length = Hs.B → u.length = Hs.L → t.length = Hs.L →
-    inst.sealedSealedInst.hmac_chain h st u t count ⦃ b u' t' =>
-      u'.length = Hs.L ∧ t'.length = Hs.L ∧
-      (b = true → (u'.val.map w8, t'.val.map w8) =
-        iterL (fun U => hl Hs (ko.map w8 ++ hl Hs (ki.map w8 ++ U))) count.val
-          (u.val.map w8, t.val.map w8)) ∧
-      (b = false → u' = u ∧ t' = t) ⦄
   finish_tail : ∀ m h b st (out : Slice Std.U8), Abs m h → KS b st → m.length < 2 ^ 64 →
     out.length = Hs.L → inst.sealedSealedInst.finish_tail h st out ⦃ r o =>
       o.length = out.length ∧ (r = true → o.val.map w8 = hl Hs (b.map w8 ++ hl Hs (m.map w8))) ⦄
@@ -414,38 +401,6 @@ theorem tag_spec (law : Lawful inst Hs Abs KS dv) (K m : List Std.U8) (mac : hma
     step with hmut ih as ⟨s4, back4, _, _⟩
     step
     rw [hback s3 hs3l, hs3, List.map_append, hs, hih, hko, List.map_append, hki, hmacL]
-
-/-- `chain` runs `count` steps of PBKDF2's inner loop on `(u, t)` with the HMAC `mac` keys, when
-it returns `true`, and leaves both digests alone when it returns `false`. -/
-theorem chain_spec (law : Lawful inst Hs Abs KS dv) (K : List Std.U8) (mac : hmac.Hmac H D S)
-    (h : HAbs Hs Abs KS K [] mac) (u t : D) (count : Std.U32) (hu : (dv u).length = Hs.L)
-    (ht : (dv t).length = Hs.L) :
-    hmac.Hmac.chain inst mac u t count ⦃ b u' t' =>
-      (dv u').length = Hs.L ∧ (dv t').length = Hs.L ∧
-      (b = true → ((dv u').map w8, (dv t').map w8) =
-        iterL (hmacL Hs (K.map w8)) count.val ((dv u).map w8, (dv t).map w8)) ∧
-      (b = false → dv u' = dv u ∧ dv t' = dv t) ⦄ := by
-  obtain ⟨ki, ko, hki, hko, hin, hout⟩ := h
-  have hkl : ki.length = Hs.B := by
-    rw [← List.length_map (f := w8), hki, List.length_map, key0_len Hs law.hLB law.hHL]
-  have hmut := law.as_mut
-  have hchain := law.chain
-  unfold hmac.Hmac.chain
-  step with hmut u as ⟨s, back, hs, hback⟩
-  step with hmut t as ⟨s1, back1, hs1, hback1⟩
-  step with hchain ki ko mac.inner mac.outer s s1 count (by simpa using hin) hout hkl
-    (by rw [Slice.length, hs, hu]) (by rw [Slice.length, hs1, ht])
-    as ⟨b, s2, s3, h2l, h3l, htrue, hfalse⟩
-  have e2 := hback s2 (by rw [h2l, hu])
-  have e3 := hback1 s3 (by rw [h3l, ht])
-  refine ⟨by rw [e2]; exact h2l, by rw [e3]; exact h3l, fun hb => ?_, fun hb => ?_⟩
-  · rw [e2, e3, htrue hb, hs, hs1]
-    congr 1
-    funext U
-    rw [hmacL, hki, hko]
-  · obtain ⟨r2, r3⟩ := hfalse hb
-    rw [e2, e3, r2, r3, hs, hs1]
-    exact ⟨rfl, rfl⟩
 
 theorem finalize_unwiped_spec (law : Lawful inst Hs Abs KS dv) (K m : List Std.U8)
     (mac : hmac.Hmac H D S) (h : HAbs Hs Abs KS K m mac) (hb : m.length < 2 ^ 63) :

@@ -10,8 +10,6 @@ Sources, each named in the header of the file it feeds:
     and Wycheproof), all as blobby (.blb) files;
   - the vector tables of Go's standard library tests (crypto/sha256, crypto/sha512, crypto/hmac,
     crypto/hkdf), compiled by Go itself from the test sources so no literal is re-parsed here;
-  - RFC 7914's test vectors (sections 8 to 12), read from the RFC's text (`rfc7914.txt` in
-    SHA2_TEXTS);
   - boundary vectors computed by two independent implementations that must agree: SHA-2 and HMAC
     by Python's hashlib and hmac (OpenSSL 3) and Go; the compression functions by Nettle's
     sha256_compress/sha512_compress and Go (through its hash-state marshalling); HKDF by the
@@ -842,58 +840,13 @@ def boundary_vectors(go, native):
 
 def refusal_vectors():
     """Refusals the texts require of every input past a bound, so no implementation computes
-    them: RFC 5869 section 2.3 (L ≤ 255·HashLen), RFC 8017 appendix B.2.1 step 1
-    (maskLen ≤ 2^32·hLen) and RFC 8018 section 5.2 step 1 (dkLen ≤ (2^32 - 1)·hLen)."""
+    them: RFC 5869 section 2.3 (L ≤ 255·HashLen) and RFC 8017 appendix B.2.1 step 1
+    (maskLen ≤ 2^32·hLen)."""
     out = []
     for alg, (B, L, _, _, _) in HASHES.items():
         out.append(f"hkdf-expand hash={alg} prk={pattern(L, 1).hex()} info= len={255 * L + 1} okm=error")
         out.append(f"hkdf hash={alg} salt=none ikm=0b0b info= len={10 ** 6} okm=error")
         out.append(f"mgf1 hash={alg} seed=00 len={2 ** 32 * L + 1} mask=error")
-        out.append(f"pbkdf2 hash={alg} password= salt= c=1 len={(2 ** 32 - 1) * L + 1} dk=error")
-    return out
-
-# ---------------------------------------------------------------------------------------------
-# RFC 7914's test vectors
-
-
-def hexrun(text):
-    return "".join(re.findall(r"\b[0-9a-f]{2}\b", text))
-
-
-def rfc7914_vectors():
-    """Sections 8 to 12: Salsa20/8 Core, scryptBlockMix, scryptROMix, PBKDF2-HMAC-SHA-256 and
-    scrypt. Section 12's fourth vector (N = 2^20) needs 1 GiB and is left out."""
-    lines = (TEXTS / "rfc7914.txt").read_text().split("\n")
-    t = "\n".join(l for l in lines if not l.startswith(("Percival", "RFC 7914")) and "\f" not in l)
-
-    def section(a, b):
-        start = t.index("\n" + a)
-        return t[start:t.index("\n" + b, start)]
-
-    def pair(s, before, after, strip):
-        i, o = s.index(before), s.index(after)
-        return hexrun(re.sub(strip, "", s[i + len(before):o])), hexrun(re.sub(strip, "", s[o + len(after):]))
-
-    salsa = pair(section("8.  Test Vectors for Salsa20/8 Core", "9.  Test Vectors"), "INPUT:", "OUTPUT:", "^$")
-    mix = pair(section("9.  Test Vectors for scryptBlockMix", "10.  Test Vectors"), "INPUT", "OUTPUT", r"B'?\[\d\] =")
-    ro = pair(section("10.  Test Vectors for scryptROMix", "11.  Test Vectors"), "INPUT:", "OUTPUT:", "B =")
-    if [len(x) for x in salsa + mix + ro] != [128, 128, 256, 256, 256, 256]:
-        fail("rfc7914.txt: sections 8 to 10 don't parse")
-    out = [f"salsa20-8 in={salsa[0]} out={salsa[1]}", f"blockmix r=1 in={mix[0]} out={mix[1]}",
-           f"romix r=1 n=16 in={ro[0]} out={ro[1]}"]
-    pbkdf2 = re.finditer(r'PBKDF2-HMAC-SHA-256 \(P="([^"]*)", S="([^"]*)",\s*c=(\d+), dkLen=(\d+)\) =\s*((?:[0-9a-f]{2}\s+)+)',
-                         section("11.  Test Vectors for PBKDF2", "12.  Test Vectors"))
-    for m in pbkdf2:
-        p, s, c, n, dk = m.groups()
-        out.append(f"pbkdf2 hash=sha256 password={h(p.encode())} salt={h(s.encode())} c={c} len={n} dk={hexrun(dk)}")
-    scrypt = re.finditer(r'scrypt \(P="([^"]*)", S="([^"]*)",\s*N=(\d+), r=(\d+), p=(\d+), dk[lL]en=(\d+)\) =\s*((?:[0-9a-f]{2}\s+)+)',
-                         section("12.  Test Vectors for scrypt", "13.  Test Vectors"))
-    for m in scrypt:
-        p, s, n, r, par, dk_len, dk = m.groups()
-        if int(n) < 1 << 20:
-            out.append(f"scrypt password={h(p.encode())} salt={h(s.encode())} n={n} r={r} p={par} len={dk_len} dk={hexrun(dk)}")
-    if len(out) != 8:
-        fail("rfc7914.txt: sections 11 and 12 don't parse")
     return out
 
 
@@ -946,15 +899,9 @@ def main():
         "MGF1 by OpenSSL PKCS1_MGF1 and Nettle pss_mgf1.",
     ], mac_lines)
     write("refusals.txt", [
-        "Refusals the texts require past their bounds: RFC 5869 section 2.3 (L <= 255*HashLen),",
-        "RFC 8017 appendix B.2.1 step 1 (maskLen <= 2^32*hLen) and RFC 8018 section 5.2 step 1",
-        "(dkLen <= (2^32 - 1)*hLen).",
+        "Refusals the texts require past their bounds: RFC 5869 section 2.3 (L <= 255*HashLen)",
+        "and RFC 8017 appendix B.2.1 step 1 (maskLen <= 2^32*hLen).",
     ], refusal_vectors())
-    write("rfc7914.txt", [
-        "RFC 7914 sections 8 to 12, transcribed from the RFC text: Salsa20/8 Core, scryptBlockMix (r = 1),",
-        "scryptROMix (r = 1, N = 16), PBKDF2-HMAC-SHA-256 and scrypt. Passwords and salts are ASCII.",
-        "Section 12's fourth vector (N = 2^20, 1 GiB) is left out.",
-    ], rfc7914_vectors())
 
 
 if __name__ == "__main__":

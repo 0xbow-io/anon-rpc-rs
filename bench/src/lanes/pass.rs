@@ -1,12 +1,11 @@
 use super::{
-    app_drop, compare, e2e, explore, feed, load, load_deadline, locked, native, taken, transport,
-    two_tab,
+    app_drop, compare, e2e, explore, feed, load, load_deadline, native, transport, two_tab,
 };
 use crate::browser::Engine;
-use crate::env::Env;
+use crate::env::{Env, owned};
 use crate::relay::DropMode;
 use crate::verdict::{Outcome, Verdict};
-use std::sync::Mutex;
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 use transport::{Cell, Shape};
 
@@ -293,11 +292,13 @@ fn has(live: &[String], provider: &str) -> bool {
     live.iter().any(|name| name == provider)
 }
 
-fn add(outcomes: &Mutex<Vec<Outcome>>, more: Vec<Outcome>) {
-    locked(outcomes).extend(more);
+type Outcomes = SyncSender<Vec<Outcome>>;
+
+fn add(outcomes: &Outcomes, more: Vec<Outcome>) {
+    let _ = outcomes.send(more);
 }
 
-fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
+fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes) {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let lane = e2e::Plan {
@@ -343,7 +344,7 @@ fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outc
     });
 }
 
-fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
+fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes) {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let lane = e2e::Plan {
@@ -390,7 +391,7 @@ fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
     });
 }
 
-fn release_devices(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
+fn release_devices(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes) {
     let lane = e2e::Plan {
         engines: DEVICES.to_vec(),
         providers: live.to_vec(),
@@ -414,7 +415,7 @@ fn release_devices(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
     }
 }
 
-fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
+fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes) {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut cells = Vec::new();
@@ -474,15 +475,15 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     if live.is_empty() {
         return setup;
     }
-    let outcomes = Mutex::new(setup);
-    if plan.release {
-        release_desktop(env, plan, &live, &outcomes);
-        if !plan.skip_devices {
-            release_devices(env, plan, &live, &outcomes);
+    owned(setup, Vec::extend, |outcomes| {
+        if plan.release {
+            release_desktop(env, plan, &live, outcomes);
+            if !plan.skip_devices {
+                release_devices(env, plan, &live, outcomes);
+            }
+            release_windows(env, plan, &live, outcomes);
+        } else {
+            per_change(env, plan, &live, outcomes);
         }
-        release_windows(env, plan, &live, &outcomes);
-    } else {
-        per_change(env, plan, &live, &outcomes);
-    }
-    taken(outcomes)
+    })
 }

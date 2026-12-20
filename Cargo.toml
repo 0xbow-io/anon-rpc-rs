@@ -18,14 +18,15 @@ members = [
     "libs/ct/crates/base64",
     "libs/http-url/crates/http-url",
     "libs/http1/crates/http1",
+    "libs/host-glue/crates/node-api",
     "libs/inflate",
+    "libs/os-entropy/crates/os-entropy",
     "libs/platform-dirs/crates/platform-dirs",
     "libs/poll-loop/crates/poll-loop",
     "libs/tls-stream/crates/tls-stream",
     "bench",
     "xtask",
 ]
-exclude = ["third_party/arti-client"]
 
 [workspace.package]
 version = "0.4.0-beta.4"
@@ -36,9 +37,6 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
 [workspace.metadata.kani.unstable]
 stubbing = true
-
-[patch.crates-io]
-arti-client = { path = "third_party/arti-client" }
 
 # The Tor client parses and verifies the directory in Rust, which an
 # unoptimized build slows.
@@ -90,3 +88,11 @@ tls-client-floor = { opt-level = 3 }
 tls-stream = { opt-level = 3 }
 x509-verify = { opt-level = 3 }
 zstd-decoder = { opt-level = 3 }
+# The hash, MAC and cipher kernels size their stack wipes from the frames
+# they take when inlined. At `z` they stay out of line and spill state the
+# wipes don't reach, so the ct-wipe residue example fails; these rows and
+# the sha2-hmac, keccak-kmac, AES-GCM and ChaCha20-Poly1305 rows keep them
+# inlined.
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
+provisional-hkdf = { opt-level = 3 }

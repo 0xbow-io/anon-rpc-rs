@@ -22,7 +22,7 @@
 #[cfg(all(
     target_arch = "aarch64",
     target_feature = "neon",
-    not(target_feature = "sha2"),
+    not(all(target_feature = "sha2", target_feature = "aes")),
     feature = "std"
 ))]
 extern crate std;
@@ -47,16 +47,18 @@ const IV: [u32; 5] = [
     0xc3d2_e1f0,
 ];
 const K: [u32; 4] = [0x5a82_7999, 0x6ed9_eba1, 0x8f1b_bcdc, 0xca62_c1d6];
+const ROUNDS: usize = 80;
+const ROUNDS_PER_PART: usize = 20;
 
 const _: () = assert!(DIGEST_LEN == IV.len() * 4);
 const _: () = assert!(LENGTH_LEN < BLOCK_LEN);
+const _: () = assert!(ROUNDS == K.len() * ROUNDS_PER_PART);
 
 #[derive(Clone, Debug)]
 pub struct Sha1 {
     state: [u32; 5],
     block: [u8; BLOCK_LEN],
-    used: usize,
-    bytes: u64,
+    bytes: [u32; 2],
     #[cfg(feature = "fuzz")]
     portable_only: bool,
 }
@@ -72,8 +74,7 @@ impl Sha1 {
         Self {
             state: IV,
             block: [0; BLOCK_LEN],
-            used: 0,
-            bytes: 0,
+            bytes: [0; 2],
             #[cfg(feature = "fuzz")]
             portable_only: false,
         }
@@ -86,7 +87,16 @@ impl Sha1 {
         hash
     }
 
-    fn compress(&mut self, blocks: Option<&[[u8; BLOCK_LEN]]>) {
+    #[expect(clippy::cast_possible_truncation, reason = "the remainder is below 64")]
+    const fn used(&self) -> usize {
+        (self.bytes[0] % BLOCK_LEN as u32) as usize
+    }
+
+    const fn length(&self) -> u64 {
+        (self.bytes[0] as u64) | ((self.bytes[1] as u64) << 32)
+    }
+
+    fn compress_blocks(&mut self, blocks: Option<&[[u8; BLOCK_LEN]]>) {
         #[cfg(feature = "fuzz")]
         let kernel = !self.portable_only;
         #[cfg(not(feature = "fuzz"))]
@@ -95,52 +105,57 @@ impl Sha1 {
         compress(&mut self.state, blocks, kernel);
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`Sha1.update_spec` proves every range in bounds"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the length is kept as its low and high 32 bits"
+    )]
     pub fn update(&mut self, mut data: &[u8]) {
-        assert!(self.used < BLOCK_LEN);
-        self.bytes = self.bytes.wrapping_add(data.len() as u64);
-        if self.used > 0 {
-            let taken = data.len().min(BLOCK_LEN - self.used);
+        let used = self.used();
+        let length = self.length().wrapping_add(data.len() as u64);
+        self.bytes = [length as u32, (length >> 32) as u32];
+        if used > 0 {
+            let taken = data.len().min(BLOCK_LEN - used);
             let (head, tail) = data.split_at(taken);
-            if let Some(slot) = self.block.get_mut(self.used..self.used + taken) {
-                slot.copy_from_slice(head);
-            }
-            self.used += taken;
+            self.block[used..used + taken].copy_from_slice(head);
             data = tail;
-            if self.used < BLOCK_LEN {
+            if used + taken < BLOCK_LEN {
                 return;
             }
-            self.compress(None);
-            self.used = 0;
+            self.compress_blocks(None);
         }
         let (whole, rest) = data.as_chunks::<BLOCK_LEN>();
-        self.compress(Some(whole));
-        if let Some(slot) = self.block.get_mut(..rest.len()) {
-            slot.copy_from_slice(rest);
-        }
-        self.used = rest.len();
-        assert!(self.used < BLOCK_LEN);
+        self.compress_blocks(Some(whole));
+        let mut block = [0; BLOCK_LEN];
+        block[..rest.len()].copy_from_slice(rest);
+        self.block = block;
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`Sha1.finalize_spec` proves every index and range in bounds"
+    )]
     pub fn finalize(mut self) -> [u8; DIGEST_LEN] {
-        let bits = self.bytes.wrapping_mul(8).to_be_bytes();
-        let mut padding = [0u8; BLOCK_LEN + LENGTH_LEN];
-        let pad_len = if self.used < BLOCK_LEN - LENGTH_LEN {
-            BLOCK_LEN - LENGTH_LEN - self.used
+        let used = self.used();
+        let bits = self.length().wrapping_mul(8).to_be_bytes();
+        self.block[used] = 0x80;
+        if used < BLOCK_LEN - LENGTH_LEN {
+            self.block[BLOCK_LEN - LENGTH_LEN..].copy_from_slice(&bits);
+            self.compress_blocks(None);
         } else {
-            2 * BLOCK_LEN - LENGTH_LEN - self.used
-        };
-        if let Some(first) = padding.first_mut() {
-            *first = 0x80;
+            let mut last = [self.block, [0; BLOCK_LEN]];
+            last[1][BLOCK_LEN - LENGTH_LEN..].copy_from_slice(&bits);
+            self.compress_blocks(Some(&last));
         }
-        let total = pad_len + LENGTH_LEN;
-        if let Some(length) = padding.get_mut(pad_len..total) {
-            length.copy_from_slice(&bits);
-        }
-        self.update(padding.get(..total).unwrap_or(&[]));
-        assert_eq!(self.used, 0);
         let mut out = [0; DIGEST_LEN];
-        for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
-            *chunk = word.to_be_bytes();
+        let mut i = 0;
+        // Bound: one iteration for each of the five words of the hash value.
+        while i < IV.len() {
+            out[4 * i..4 * i + 4].copy_from_slice(&self.state[i].to_be_bytes());
+            i += 1;
         }
         out
     }
@@ -165,33 +180,38 @@ fn compress(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]], kernel: bool) {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Sha1.portable_spec` proves every index in bounds"
+)]
 fn portable(state: &mut [u32; 5], block: &[u8; BLOCK_LEN]) {
-    let mut w = [0u32; 80];
-    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
-        *word = u32::from_be_bytes(*bytes);
+    let mut w = [0u32; ROUNDS];
+    let mut t = 0;
+    // Bound: one iteration for each of the 16 words of the block.
+    while t < 16 {
+        w[t] = u32::from_be_bytes([
+            block[4 * t],
+            block[4 * t + 1],
+            block[4 * t + 2],
+            block[4 * t + 3],
+        ]);
+        t += 1;
     }
-    let mut t = 16;
     // Bound: the 64 expanded schedule words of FIPS 180-4 section 6.1.2.
-    while t < 80 {
-        let next = w.get(t - 3).copied().unwrap_or(0)
-            ^ w.get(t - 8).copied().unwrap_or(0)
-            ^ w.get(t - 14).copied().unwrap_or(0)
-            ^ w.get(t - 16).copied().unwrap_or(0);
-        if let Some(word) = w.get_mut(t) {
-            *word = next.rotate_left(1);
-        }
+    while t < ROUNDS {
+        w[t] = (w[t - 16] ^ w[t - 14] ^ w[t - 8] ^ w[t - 3]).rotate_left(1);
         t += 1;
     }
     let mut working = *state;
-    let [first, second, third, fourth] = w.as_chunks::<20>().0 else {
-        return;
-    };
-    rounds::<0>(&mut working, first);
-    rounds::<1>(&mut working, second);
-    rounds::<2>(&mut working, third);
-    rounds::<3>(&mut working, fourth);
-    for (word, add) in state.iter_mut().zip(working) {
-        *word = word.wrapping_add(add);
+    rounds::<0>(&mut working, &w);
+    rounds::<1>(&mut working, &w);
+    rounds::<2>(&mut working, &w);
+    rounds::<3>(&mut working, &w);
+    let mut i = 0;
+    // Bound: one iteration for each of the five words of the hash value.
+    while i < IV.len() {
+        state[i] = state[i].wrapping_add(working[i]);
+        i += 1;
     }
 }
 
@@ -199,10 +219,16 @@ fn portable(state: &mut [u32; 5], block: &[u8; BLOCK_LEN]) {
     clippy::many_single_char_names,
     reason = "FIPS 180-4 names the working variables a to e"
 )]
-fn rounds<const PART: usize>(working: &mut [u32; 5], w: &[u32; 20]) {
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Sha1.rounds_spec` proves every index in bounds"
+)]
+fn rounds<const PART: usize>(working: &mut [u32; 5], w: &[u32; ROUNDS]) {
     let [mut a, mut b, mut c, mut d, mut e] = *working;
     let [k0, k1, k2, k3] = K;
-    for w in w {
+    let mut t = PART * ROUNDS_PER_PART;
+    // Bound: one iteration for each of the 20 rounds of this part.
+    while t < (PART + 1) * ROUNDS_PER_PART {
         let (f, k) = match PART {
             0 => ((b & c) | (!b & d), k0),
             1 => (b ^ c ^ d, k1),
@@ -214,8 +240,9 @@ fn rounds<const PART: usize>(working: &mut [u32; 5], w: &[u32; 20]) {
             .wrapping_add(f)
             .wrapping_add(e)
             .wrapping_add(k)
-            .wrapping_add(*w);
+            .wrapping_add(w[t]);
         (e, d, c, b, a) = (d, c, b.rotate_left(30), a, temp);
+        t += 1;
     }
     *working = [a, b, c, d, e];
 }

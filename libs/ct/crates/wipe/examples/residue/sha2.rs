@@ -3,7 +3,6 @@ use core::mem::ManuallyDrop;
 
 use ct_wipe::Wipe;
 use hkdf::Hkdf;
-use scrypt::{ScryptBlock, ScryptCost};
 use sha2_hmac::{
     HashFunction, Hmac, SHA256_IV, SHA512_IV, Sha256, Sha512, hmac, sha256_compress,
     sha512_compress,
@@ -17,15 +16,8 @@ const IPAD: u8 = 0x36;
 const OPAD: u8 = 0x5c;
 const DERIVED_OCTETS: usize = 40;
 const TAIL_KEPT_OCTETS: usize = 8;
-const WIDE_ITERATIONS: u32 = 3;
-const ITERATIONS: u32 = 2;
-const COST: ScryptCost = ScryptCost {
-    log_n: 1,
-    r: 1,
-    p: 1,
-};
 
-pub(crate) const LIBRARIES: [Library; 12] = [
+pub(crate) const LIBRARIES: [Library; 9] = [
     Library {
         name: "sha256_frames",
         place: Place::Frames,
@@ -95,30 +87,6 @@ pub(crate) const LIBRARIES: [Library; 12] = [
         place: Place::Stack,
         pieces: tail_pieces,
         wiped: tail_tag,
-        kept: None,
-        unreached: 0,
-    },
-    Library {
-        name: "pbkdf2_sha512",
-        place: Place::Stack,
-        pieces: pbkdf2_wide_pieces,
-        wiped: pbkdf2_wide,
-        kept: None,
-        unreached: 0,
-    },
-    Library {
-        name: "pbkdf2_sha256",
-        place: Place::Stack,
-        pieces: pbkdf2_pieces,
-        wiped: pbkdf2,
-        kept: None,
-        unreached: 0,
-    },
-    Library {
-        name: "scrypt",
-        place: Place::Stack,
-        pieces: scrypt_pieces,
-        wiped: scrypt,
         kept: None,
         unreached: 0,
     },
@@ -225,67 +193,6 @@ fn tail_tag(key: &[u64; 8]) -> u64 {
     let mut tag = mac.finalize();
     let sum = mix_octets(&tag[..TAIL_KEPT_OCTETS]);
     tag.wipe();
-    sum
-}
-
-fn pbkdf2_wide_pieces() -> Vec<u64> {
-    let key = secret_key();
-    let mut longer = [0; 128];
-    pbkdf2::pbkdf2::<Sha512>(&key[..32], SALT, WIDE_ITERATIONS, &mut longer).unwrap_or_default();
-    pieces_of(&longer[DERIVED_OCTETS..]).collect()
-}
-
-#[inline(never)]
-fn pbkdf2_wide(key: &[u64; 8]) -> u64 {
-    let mut password = key_octets::<32>(key);
-    let mut derived = [0; DERIVED_OCTETS];
-    pbkdf2::pbkdf2::<Sha512>(&password, SALT, WIDE_ITERATIONS, &mut derived).unwrap_or_default();
-    password.wipe();
-    let sum = mix_octets(&derived);
-    derived.wipe();
-    sum
-}
-
-fn pbkdf2_pieces() -> Vec<u64> {
-    let key = secret_key();
-    let mut longer = [0; 64];
-    pbkdf2::pbkdf2::<Sha256>(&key[..32], SALT, ITERATIONS, &mut longer).unwrap_or_default();
-    let mut salted = SALT.to_vec();
-    salted.extend(2_u32.to_be_bytes());
-    let first = hmac::<Sha256>(&key[..32], &salted);
-    let mut pieces: Vec<u64> = pieces_of(&longer[DERIVED_OCTETS..]).collect();
-    pieces.extend(pieces_of(&hmac::<Sha256>(&key[..32], &first)));
-    pieces
-}
-
-#[inline(never)]
-fn pbkdf2(key: &[u64; 8]) -> u64 {
-    let mut password = key_octets::<32>(key);
-    let mut derived = [0; DERIVED_OCTETS];
-    pbkdf2::pbkdf2::<Sha256>(&password, SALT, ITERATIONS, &mut derived).unwrap_or_default();
-    password.wipe();
-    let sum = mix_octets(&derived);
-    derived.wipe();
-    sum
-}
-
-fn scrypt_pieces() -> Vec<u64> {
-    let key = secret_key();
-    let mut expanded = [0; 128];
-    pbkdf2::pbkdf2::<Sha256>(&key[..32], SALT, 1, &mut expanded).unwrap_or_default();
-    pieces_of(&expanded[64..]).collect()
-}
-
-#[inline(never)]
-fn scrypt(key: &[u64; 8]) -> u64 {
-    let mut password = key_octets::<32>(key);
-    let blocks = COST.scratch_blocks().unwrap_or_default();
-    let mut scratch = vec![ScryptBlock::default(); blocks];
-    let mut derived = [0; 32];
-    scrypt::scrypt(&password, SALT, COST, &mut scratch, &mut derived).unwrap_or_default();
-    password.wipe();
-    let sum = mix_octets(&derived);
-    derived.wipe();
     sum
 }
 

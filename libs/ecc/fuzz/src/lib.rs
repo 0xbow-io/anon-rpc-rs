@@ -1,4 +1,3 @@
-pub mod bn254;
 pub mod c25519;
 mod canaries;
 mod checks;

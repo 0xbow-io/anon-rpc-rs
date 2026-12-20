@@ -12,7 +12,7 @@ struct Curve {
     check: fn(&[u8], &mut Counts),
 }
 
-const CURVES: [Curve; 6] = [
+const CURVES: [Curve; 5] = [
     Curve {
         name: "k256",
         names: &ecc_p384_fuzz::k256::NAMES,
@@ -31,12 +31,6 @@ const CURVES: [Curve; 6] = [
         max_input_bytes: (ecc_p384_fuzz::p384_ecdsa::HEADER + ecc_p384_fuzz::p384_ecdsa::RAW_MAX)
             as u64,
         check: ecc_p384_fuzz::p384_ecdsa::check,
-    },
-    Curve {
-        name: "bn254",
-        names: &ecc_p384_fuzz::bn254::NAMES,
-        max_input_bytes: ecc_p384_fuzz::bn254::HEADER as u64,
-        check: ecc_p384_fuzz::bn254::check,
     },
     Curve {
         name: "c25519",

@@ -95,7 +95,8 @@ cargo xtask libs rsa replay --oracle
 `bench/` counts the instructions retired, cycles and heap allocations of a verification against `aws-lc-rs` 1.19.0 and RustCrypto's `rsa` 0.10.0, under `/usr/bin/time -l` on macOS. Each verification builds its key from the modulus and exponent octets and checks one SHA-256 signature over a 130-octet message, as a TLS 1.3 client checks `CertificateVerify`, with `e = 65537`. The benchmark is a workspace of its own, so `aws-lc-rs` and `rsa` stay out of the repository's lockfile:
 
 ```sh
-cargo run --release --manifest-path libs/rsa/bench/Cargo.toml --bin measure
+cargo build --release --manifest-path libs/rsa/bench/Cargo.toml
+libs/rsa/bench/target/release/measure
 ```
 
 On an Apple M5 Max, an RSASSA-PSS verification takes these instructions and cycles, the least of three runs on a loaded machine:
@@ -143,6 +144,8 @@ The 16 copies of the exponentiation in `rsa-verify` stay out of line, so each ve
 The Lean specification is under `lean/`. `crates/rsa-verify/lean/check.sh` extracts the whole crate to Lean with Charon and Aeneas, checks that the committed extraction matches the source, and compiles it with the proofs in `crates/rsa-verify/lean/RsaVerify/Proofs`. Each theorem rests on Lean's three standard axioms.
 
 `verify_pss_correct` and `verify_pkcs1v15_correct` are the main theorems. They cover every modulus, exponent, message and signature, of any length, and every hash and PSS parameter. Building the `PublicKey` from its octets and verifying with `Sha2` finishes without a panic and returns the verdict of the specification's RSASSA-PSS-VERIFY or RSASSA-PKCS1-V1_5-VERIFY. A refusal is the specification's refusal, at the same step. The crate refuses two inputs that RFC 8017 allows, and the theorems state both exactly: SHA-1, which `Sha2` doesn't compute, and a modulus above 8,192 bits whose signature has the right length.
+
+`verify_pkcs1v15_unprefixed_correct` proves the same for `verify_pkcs1v15_unprefixed` against `Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed`, which pads the data as section 9.2 pads a DigestInfo. It covers every modulus, exponent and signature, and any data shorter than `usize::MAX - 10` octets, which every slice is, since Rust caps a slice at `isize::MAX` octets. Its one refusal beyond the specification is the modulus above 8,192 bits.
 
 `certificate_verify_correct` proves that the `x509` module reads a certificate's key and signature identifiers, checks one against the other and verifies as the specification's `Rsa.Spec.X509` does. `pss_schemes_spec`, `pkcs1_schemes_spec` and `key_allowed_spec` prove that the `tls` module's schemes carry the code points, hashes and key rules of `Rsa.Spec.Tls`.
 

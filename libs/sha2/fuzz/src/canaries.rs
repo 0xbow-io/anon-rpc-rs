@@ -16,7 +16,6 @@ const HMAC_LONG_KEY_UNHASHED: usize = 4;
 const HKDF_COUNTER_FROM_ZERO: usize = 5;
 const MGF1_COUNTER_LITTLE_ENDIAN: usize = 6;
 const TAG_FROM_THE_RIGHT: usize = 7;
-const PBKDF2_LAST_U_ONLY: usize = 8;
 const MIN_COMPARED: usize = 8;
 
 fn canary(counts: &mut Counts, index: usize, armed: bool, planted: &[u8], oracle: &[u8]) {
@@ -72,7 +71,6 @@ pub(crate) fn run(input: &Input<'_>, counts: &mut Counts) {
     hmac_canaries(input, counts);
     hkdf_counter_from_zero(input, counts);
     mgf1_counter_little_endian(input, counts);
-    pbkdf2_last_u_only(input, counts);
 }
 
 #[cfg(feature = "oracle")]
@@ -170,25 +168,5 @@ fn mgf1_counter_little_endian(input: &Input<'_>, counts: &mut Counts) {
         len >= ours::SHA256_LEN + MIN_COMPARED,
         &planted,
         &S256::mgf1(input.key, len),
-    );
-}
-
-fn pbkdf2_last_u_only(input: &Input<'_>, counts: &mut Counts) {
-    let (password, salt) = (input.key, input.salt.unwrap_or(input.info));
-    let iterations = input.iterations();
-    let mut u = ours::Hmac::<ours::Sha256>::new(password);
-    u.update(salt);
-    u.update(&1_u32.to_be_bytes());
-    let mut u = u.finalize();
-    for _ in 1..iterations {
-        u = ours::hmac::<ours::Sha256>(password, &u);
-    }
-    let len = input.out_len.min(ours::SHA256_LEN);
-    canary(
-        counts,
-        PBKDF2_LAST_U_ONLY,
-        iterations >= 2 && len >= MIN_COMPARED,
-        &u[..len],
-        &S256::pbkdf2(password, salt, iterations, len),
     );
 }

@@ -307,73 +307,40 @@ theorem words_eq (s : Slice Std.U8) (hs : s.length = 64) (i : Std.Usize) (hi : i
     hw.wasm32.sha256.load_words s i = ok (W4 (blockOf s.val) (4 * i.val)) :=
   eq_ok (load_words_spec s hs i hi)
 
-/-- `compress_vectors` compresses the block whose schedule's first sixteen words it is given. -/
-theorem compress_vectors_spec (state : Array Std.U32 8#usize) (M : Block32) :
-    hw.wasm32.sha256.compress_vectors state (X M 0) ⦃ r =>
-      hv r = Sha256.compress (hv state) M ⦄ := by
-  unfold hw.wasm32.sha256.compress_vectors
-  simp only [core.hint.black_box, bind_ok]
-  rw [sha256.Vars.new.host_eq]
-  step with C256.vars_new_spec state as ⟨v0, hv0, hb0⟩
-  have h0 : At (hv state) M 0 v0 := ⟨by rw [C256.rounds_zero, hv0], hb0⟩
-  step with sixteen_rounds_spec (hv state) M v0 0 16 0#usize rfl rfl (by decide) h0 as ⟨v1, x1, h1, hx1⟩
-  subst hx1
-  step with sixteen_rounds_spec (hv state) M v1 16 32 16#usize rfl rfl (by decide) h1 as ⟨v2, x2, h2, hx2⟩
-  subst hx2
-  step with sixteen_rounds_spec (hv state) M v2 32 48 32#usize rfl rfl (by decide) h2 as ⟨v3, x3, h3, hx3⟩
-  subst hx3
-  simp only [X0, X1, X2, X3, bind_ok]
-  step with four_rounds_spec (hv state) M v3 48 52 48#usize rfl rfl (by decide) h3 as ⟨v4, h4⟩
-  step with four_rounds_spec (hv state) M v4 52 56 52#usize rfl rfl (by decide) h4 as ⟨v5, h5⟩
-  step with four_rounds_spec (hv state) M v5 56 60 56#usize rfl rfl (by decide) h5 as ⟨v6, h6⟩
-  step with four_rounds_spec (hv state) M v6 60 64 60#usize rfl rfl (by decide) h6 as ⟨v7, h7⟩
-  rw [sha256.Vars.add_to.host_eq]
-  exact C256.vars_add_to_spec v7 state M h7.1 h7.2
-
 theorem compress_block_spec (state : Array Std.U32 8#usize) (block : Array Std.U8 64#usize) :
     hw.wasm32.sha256.compress_block state block ⦃ r =>
       hv r = Sha256.compress (hv state) (blockOf block.val) ⦄ := by
   have hl : (Array.to_slice block).length = 64 := by simp [Slice.length, Array.val_to_slice]
   unfold hw.wasm32.sha256.compress_block
   simp only [lift_eq, bind_ok, words_eq _ hl 0#usize (by decide), words_eq _ hl 1#usize (by decide),
-    words_eq _ hl 2#usize (by decide), words_eq _ hl 3#usize (by decide), Array.val_to_slice]
-  exact compress_vectors_spec state (blockOf block.val)
-
-/-- `compress_words` compresses the block of its sixteen words. -/
-theorem compress_words_spec (state : Array Std.U32 8#usize) (w : Array Std.U32 16#usize) :
-    hw.wasm32.sha256.compress_words state w ⦃ r =>
-      hv r = Sha256.compress (hv state) (C256.wb w) ⦄ := by
-  have hlen : w.val.length = 16 := by scalar_tac
-  unfold hw.wasm32.sha256.compress_words
-  simp only [index_ok w _ (by decide : (0#usize).val < 16),
-    index_ok w _ (by decide : (1#usize).val < 16), index_ok w _ (by decide : (2#usize).val < 16),
-    index_ok w _ (by decide : (3#usize).val < 16), index_ok w _ (by decide : (4#usize).val < 16),
-    index_ok w _ (by decide : (5#usize).val < 16), index_ok w _ (by decide : (6#usize).val < 16),
-    index_ok w _ (by decide : (7#usize).val < 16), index_ok w _ (by decide : (8#usize).val < 16),
-    index_ok w _ (by decide : (9#usize).val < 16), index_ok w _ (by decide : (10#usize).val < 16),
-    index_ok w _ (by decide : (11#usize).val < 16), index_ok w _ (by decide : (12#usize).val < 16),
-    index_ok w _ (by decide : (13#usize).val < 16), index_ok w _ (by decide : (14#usize).val < 16),
-    index_ok w _ (by decide : (15#usize).val < 16), u32x4_Q, bind_ok]
-  have hX : ∀ t, t < 16 → w32 (w.val[t]!) = sch (C256.wb w) t := by
-    intro t ht
-    rw [C256.sch_lt _ _ ht]
-    simp only [C256.wb, Vector.getElem_ofFn, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (show t < w.val.length by omega), Option.getD_some,
-      getElem!_pos w.val t (by omega)]
-  have e : Array.make 4#usize [Q (w32 w.val[0]!) (w32 w.val[1]!) (w32 w.val[2]!) (w32 w.val[3]!),
-      Q (w32 w.val[4]!) (w32 w.val[5]!) (w32 w.val[6]!) (w32 w.val[7]!),
-      Q (w32 w.val[8]!) (w32 w.val[9]!) (w32 w.val[10]!) (w32 w.val[11]!),
-      Q (w32 w.val[12]!) (w32 w.val[13]!) (w32 w.val[14]!) (w32 w.val[15]!)] (by simp) =
-      X (C256.wb w) 0 := by
-    simp only [X, W4, hX _ (by decide : 0 < 16), hX _ (by decide : 1 < 16),
-      hX _ (by decide : 2 < 16), hX _ (by decide : 3 < 16), hX _ (by decide : 4 < 16),
-      hX _ (by decide : 5 < 16), hX _ (by decide : 6 < 16), hX _ (by decide : 7 < 16),
-      hX _ (by decide : 8 < 16), hX _ (by decide : 9 < 16), hX _ (by decide : 10 < 16),
-      hX _ (by decide : 11 < 16), hX _ (by decide : 12 < 16), hX _ (by decide : 13 < 16),
-      hX _ (by decide : 14 < 16), hX _ (by decide : 15 < 16), Nat.zero_add, Nat.reduceAdd]
-  simp only [usize_val] at e ⊢
-  rw [e]
-  exact compress_vectors_spec state (C256.wb w)
+    words_eq _ hl 2#usize (by decide), words_eq _ hl 3#usize (by decide), Array.val_to_slice,
+    core.hint.black_box]
+  have hx : ∀ p, Array.make 4#usize [W4 (blockOf block.val) (4 * (0#usize).val),
+      W4 (blockOf block.val) (4 * (1#usize).val), W4 (blockOf block.val) (4 * (2#usize).val),
+      W4 (blockOf block.val) (4 * (3#usize).val)] p = X (blockOf block.val) 0 := fun _ => rfl
+  rw [hx, sha256.Vars.new.host_eq]
+  step with C256.vars_new_spec state as ⟨v0, hv0, hb0⟩
+  have h0 : At (hv state) (blockOf block.val) 0 v0 := ⟨by rw [C256.rounds_zero, hv0], hb0⟩
+  step with sixteen_rounds_spec (hv state) (blockOf block.val) v0 0 16 0#usize rfl rfl (by decide)
+    h0 as ⟨v1, x1, h1, hx1⟩
+  subst hx1
+  step with sixteen_rounds_spec (hv state) (blockOf block.val) v1 16 32 16#usize rfl rfl
+    (by decide) h1 as ⟨v2, x2, h2, hx2⟩
+  subst hx2
+  step with sixteen_rounds_spec (hv state) (blockOf block.val) v2 32 48 32#usize rfl rfl
+    (by decide) h2 as ⟨v3, x3, h3, hx3⟩
+  subst hx3
+  simp only [X0, X1, X2, X3, bind_ok]
+  step with four_rounds_spec (hv state) (blockOf block.val) v3 48 52 48#usize rfl rfl (by decide)
+    h3 as ⟨v4, h4⟩
+  step with four_rounds_spec (hv state) (blockOf block.val) v4 52 56 52#usize rfl rfl (by decide)
+    h4 as ⟨v5, h5⟩
+  step with four_rounds_spec (hv state) (blockOf block.val) v5 56 60 56#usize rfl rfl (by decide)
+    h5 as ⟨v6, h6⟩
+  step with four_rounds_spec (hv state) (blockOf block.val) v6 60 64 60#usize rfl rfl (by decide)
+    h6 as ⟨v7, h7⟩
+  rw [sha256.Vars.add_to.host_eq]
+  exact C256.vars_add_to_spec v7 state (blockOf block.val) h7.1 h7.2
 
 /-- The loop over the blocks folds the compression over them. -/
 theorem loop_spec (state : Array Std.U32 8#usize) (data : Slice Std.U8)

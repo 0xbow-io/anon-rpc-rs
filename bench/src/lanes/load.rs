@@ -1,5 +1,5 @@
 use super::insert;
-use crate::browser::{Browser, Direct, Engine, Page};
+use crate::browser::{Browser, Direct, Engine, Ice, Page};
 use crate::config::Frontend;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -37,7 +37,7 @@ pub struct Load {
 
 pub fn run(spec: &Spec<'_>) -> Result<Load, String> {
     let began = Instant::now();
-    let browser = Browser::launch_binary(spec.engine, spec.binary)?;
+    let browser = Browser::launch_binary(spec.engine, spec.binary, Ice::Host)?;
     let result = (|| {
         let preload = spec.config.preload_counting_wasm(spec.provider);
         let page = browser.new_page(&preload, spec.capture)?;

@@ -1,11 +1,10 @@
-use super::{insert, load, locked, taken};
+use super::{insert, load};
 use crate::browser::Engine;
-use crate::env::{Env, at_once};
+use crate::env::{Env, at_once, owned};
 use crate::plan::samples_for;
 use crate::verdict::{Outcome, Verdict};
 use serde_json::{Value, json};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -93,8 +92,41 @@ fn count_load(state: &mut Tally, result: &Result<load::Load, String>, line: &mut
     }
 }
 
-fn one_load(env: &Env, plan: &Plan, sample: u64, tally: &Mutex<Tally>, stop: &AtomicBool) {
-    if stop.load(Ordering::SeqCst) {
+enum Note {
+    Go(SyncSender<bool>),
+    Loaded(Box<(Result<load::Load, String>, Value)>),
+}
+
+#[derive(Default)]
+struct Progress {
+    tally: Tally,
+    stop: bool,
+}
+
+impl Progress {
+    fn note(&mut self, env: &Env, plan: &Plan, note: Note) {
+        match note {
+            Note::Go(reply) => {
+                let _ = reply.send(!self.stop);
+            }
+            Note::Loaded(loaded) => {
+                let (result, mut line) = *loaded;
+                count_load(&mut self.tally, &result, &mut line);
+                if self.tally.gateway >= GATEWAY_DOWN_LOADS_STOP
+                    || plan.loads.is_none() && self.tally.failed > plan.failures
+                {
+                    self.stop = true;
+                }
+                env.record("target", &line);
+            }
+        }
+    }
+}
+
+fn one_load(env: &Env, plan: &Plan, sample: u64, progress: &SyncSender<Note>) {
+    let (reply, answer) = sync_channel(1);
+    let go = progress.send(Note::Go(reply)).is_ok() && answer.recv().unwrap_or(false);
+    if !go {
         return;
     }
     let spec = load::Spec {
@@ -109,20 +141,12 @@ fn one_load(env: &Env, plan: &Plan, sample: u64, tally: &Mutex<Tally>, stop: &At
     };
     let started = Instant::now();
     let result = load::run(&spec);
-    let mut line = load::line(
+    let line = load::line(
         &result,
         json!({ "build": plan.build, "provider": plan.provider, "engine": plan.engine.name(), "sample": sample, "deadline": plan.deadline.as_secs(), "at_once": plan.at_once }),
         env.busy.since(started),
     );
-    let mut state = locked(tally);
-    count_load(&mut state, &result, &mut line);
-    if state.gateway >= GATEWAY_DOWN_LOADS_STOP
-        || plan.loads.is_none() && state.failed > plan.failures
-    {
-        stop.store(true, Ordering::SeqCst);
-    }
-    drop(state);
-    env.record("target", &line);
+    let _ = progress.send(Note::Loaded(Box::new((result, line))));
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Outcome {
@@ -139,17 +163,16 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
         plan.failures,
         plan.at_once
     );
-    let tally = Mutex::new(Tally::default());
-    let stop = AtomicBool::new(false);
-    let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..planned)
-        .map(|sample| {
-            let (tally, stop) = (&tally, &stop);
-            Box::new(move || one_load(env, plan, sample, tally, stop))
-                as Box<dyn FnOnce() + Send + '_>
-        })
-        .collect();
-    at_once(plan.at_once, tasks);
-    let tally = taken(tally);
+    let apply = |progress: &mut Progress, note| progress.note(env, plan, note);
+    let Progress { tally, .. } = owned(Progress::default(), apply, |progress| {
+        let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..planned)
+            .map(|sample| {
+                Box::new(move || one_load(env, plan, sample, progress))
+                    as Box<dyn FnOnce() + Send + '_>
+            })
+            .collect();
+        at_once(plan.at_once, tasks);
+    });
     let (verdict, reason) = if plan.loads.is_some() {
         fixed_count(&tally, planned)
     } else {

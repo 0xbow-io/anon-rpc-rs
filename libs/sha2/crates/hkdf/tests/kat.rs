@@ -24,8 +24,9 @@ fn evaluate(function: &str, fields: &Fields<'_>) -> Verdict {
         "hkdf" => sized(fields, by_hash!(fields, H => hkdf::<H>(fields)), "okm"),
         "constant" | "finish" | "hmac" | "hmac-trunc" | "mgf1" | "pad1024" | "pad512"
         | "sha224" | "sha256" | "sha256-compress" | "sha256-rounds" | "sha384" | "sha512"
-        | "sha512-224" | "sha512-256" | "sha512-compress" | "sha512-iv" | "sha512-rounds"
-        | "pbkdf2" | "scrypt" | "salsa20-8" | "blockmix" | "romix" => Verdict::Elsewhere,
+        | "sha512-224" | "sha512-256" | "sha512-compress" | "sha512-iv" | "sha512-rounds" => {
+            Verdict::Elsewhere
+        }
         _ => panic!("unknown function {function}"),
     }
 }

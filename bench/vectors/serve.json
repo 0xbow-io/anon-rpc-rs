@@ -43,5 +43,37 @@
       "path": "x.wasm",
       "type": "application/wasm"
     }
+  ],
+  "request_cap": [
+    {
+      "name": "a head of exactly the cap is answered",
+      "request": "GET / HTTP/1.1\r\nx-fill: {fill}\r\n\r\n",
+      "fill_len": 65508,
+      "answer": "HTTP/1.1 200 OK"
+    },
+    {
+      "name": "a head one byte past the cap is refused",
+      "request": "GET / HTTP/1.1\r\nx-fill: {fill}\r\n\r\n",
+      "fill_len": 65509,
+      "error": "request head longer than 65536 bytes"
+    },
+    {
+      "name": "a request line past the cap is refused",
+      "request": "GET /{fill} HTTP/1.1\r\n\r\n",
+      "fill_len": 65536,
+      "error": "request head longer than 65536 bytes"
+    },
+    {
+      "name": "a body of exactly the cap is read",
+      "request": "POST / HTTP/1.1\r\ncontent-length: 16777216\r\n\r\n{fill}",
+      "fill_len": 16777216,
+      "answer": "HTTP/1.1 200 OK"
+    },
+    {
+      "name": "a stated body past the cap is refused before it's read",
+      "request": "POST / HTTP/1.1\r\ncontent-length: 16777217\r\n\r\n{fill}",
+      "fill_len": 0,
+      "error": "request body of 16777217 bytes is longer than 16777216"
+    }
   ]
 }

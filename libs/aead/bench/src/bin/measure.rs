@@ -34,6 +34,14 @@ const DEFAULT_CASES: &[&str] = &[
     "rustcrypto:aes128ctr-509",
     "ours:aes128ctr-16384",
     "rustcrypto:aes128ctr-16384",
+    "ours:aes128ctr-stream-16",
+    "rustcrypto:aes128ctr-stream-16",
+    "ours:aes128ctr-stream-20",
+    "rustcrypto:aes128ctr-stream-20",
+    "ours:aes128ctr-stream-100",
+    "rustcrypto:aes128ctr-stream-100",
+    "ours:aes128ctr-stream-509",
+    "rustcrypto:aes128ctr-stream-509",
 ];
 const WORK_OCTETS: u64 = 400_000_000;
 const MIN_ITERS: u64 = 2_000;
