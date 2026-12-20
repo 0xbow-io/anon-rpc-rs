@@ -207,6 +207,43 @@ A second target, `provider`, compares the two providers primitive by primitive. 
 
 Both results must be equal, and an unchanged signature or ciphertext must verify or open. The replay runs 50,000 inputs from each of two seeds; seeds 2 to 5 with 200,000 inputs each found no difference. Before that, the target found one: aws-lc-rs takes a P-256 or P-384 share in SEC 1's hybrid form, whose first octet is 0x06 or 0x07. RFC 9846 section 4.3.8.2 allows the uncompressed form only, so `tls-client-aws-lc` refuses any other.
 
+### The link client target
+
+A third target, `link12`, runs `LinkClient` on both providers beside the rustls 0.23.46 client that `link_bench` sets up as Arti does. Each client talks to a rustls server of its own. The input picks the server's versions (TLS 1.2, TLS 1.3 or both), its suite, group and signature scheme, and whether it staples an OCSP response. It also picks one change, which every client's copy of the same server flight gets:
+
+- A handshake message flipped, dropped, repeated, truncated, extended or swapped with the next.
+- The ServerHello's suite, `legacy_version`, or one extension removed or added.
+- The ServerKeyExchange's curve, signature scheme or signature.
+- A record inserted, dropped or repeated, the first record's version, or the flight cut short.
+
+The input also picks how the flight's plaintext messages are split into records: all in one, one per message, or fragments of 1 to 64 octets. A change lands at the same message and offset in every copy. Each server signs afresh and an ECDSA signature's length varies, so the target runs an input again, up to `MAX_ATTEMPTS` times, until every copy of the changed flight has the same message lengths.
+
+Each client must connect with the same version, suite, group and end-entity hash, and echo data both ways. Otherwise it must stop in the same round as the others, and in the same way. It's refused with the same alert sent or received, stalled, or rejected by the server because the change reached the transcript. The server reads each client's protected alert, and the alert that the typed error of `LinkClient` names must be the one it sent. On a flipped ServerKeyExchange signature that rustls refuses, a `LinkClient` whose provider accepts every signature must diverge from rustls, which shows the target catches a client that skips the check.
+
+Eleven classes of disagreement are expected:
+
+| Class | `LinkClient` | rustls | Why |
+|---|---|---|---|
+| `AlertChoice` | refuses | refuses in the same round, with another alert or none | Each client reports the first check its order of checks fails. rustls also sends no alert for some faults, such as a record between the fragments of a handshake message. |
+| `CcsBeforeHello` | drops the record | `unexpected_message` | A `change_cipher_spec` record before the ServerHello. RFC 8446 section 5 drops one that arrives after the ClientHello and before the peer's Finished, and the hello reader runs before the version is known. |
+| `CloseNotifyMidHandshake` | stops | connects | A `close_notify` warning during the handshake. RFC 8446 section 6.1 ignores any data after it; rustls reads on. |
+| `InterleavedUserCanceled` | `unexpected_message` | connects | A `user_canceled` warning between the fragments of a handshake message, which RFC 8446 section 5.1 forbids. rustls ignores warnings. |
+| `EmptyHandshake` | connects | `decode_error` | A zero-length plaintext handshake record. RFC 8446 section 5.1 forbids sending one and sets no alert for receiving one. `LinkClient` drops up to `MAX_EMPTY_RECORDS` of them, as `Client` does, and rustls refuses one. |
+| `RetrySuite` | `illegal_parameter` at the HelloRetryRequest | `illegal_parameter` at the next ServerHello | A HelloRetryRequest with a TLS 1.2 suite. RFC 8446 section 4.1.4 checks the HelloRetryRequest's suite on receipt; rustls checks it against the ServerHello. |
+| `LeafDecode` | `bad_certificate` | sends its Finished | An end entity that `x509-verify` can't decode, such as a validity time in the wrong format. rustls decodes only what it needs for the key, and the server then refuses the client's Finished. |
+| `PlaintextRecordVersion` | connects | `decode_error` | A plaintext record whose version isn't 0x0303. RFC 8446 section 5.1 ignores `legacy_record_version`. rustls refuses a major version other than 3, and parses a message by the version of its first record. |
+| `CiphertextVersion` | `bad_record_mac` | connects | A TLS 1.3 protected record with version 0x0301, 0x0302, 0x0304 or 0x0300. RFC 8446 section 5.2 puts the received `legacy_record_version` in the additional data; rustls builds it with 0x0303. |
+| `RetryInterleavedCcs` | connects | refuses with no alert | A `change_cipher_spec` record between the fragments of the ServerHello after a HelloRetryRequest. The TLS 1.3 states of `Client` drop it, though RFC 8446 section 5.1 forbids it. |
+| `CcsDropped` | `unexpected_message` | stalls | The relay's TLS 1.2 `ChangeCipherSpec` dropped. rustls reads the sealed Finished as a plaintext message header and waits when the length it reads is short enough. |
+
+To replay the corpus and 2,000 inputs from a seed, run:
+
+```sh
+cd libs/tls/fuzz && cargo run --release --example replay_link12
+```
+
+The replay runs twice, and the runs must agree on how many inputs connect and on the canary. Every change must apply, the canary must fire on every arming, and every class but `CcsDropped`, which depends on the ciphertext, must be reached. `--survey` lists each disagreement with the input that shows it, and `--input HEX` runs one input.
+
 ## Benchmarks
 
 The bench in `bench/` measures `tls-client` on each provider and the rustls 0.23.46 client on aws-lc-rs 1.19.0, against the same in-process rustls server with an ECDSA P-256 chain. A handshake case counts one full handshake on both sides, so the server's work is in every row. A record case sends or receives one 16 KiB record on an open connection, and a receive case includes the server's one allocation for the record it writes. The table gives the least of three repetitions on an Apple M5 Max, with `measure --reps 3`:
