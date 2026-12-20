@@ -10,26 +10,77 @@ use crate::group::{KeyShare, MAX_CLIENT_SHARE, MAX_SHARED_SECRET, NamedGroup};
 use crate::handshake::Env;
 use crate::messages::{self, Chain, Spans, TLS12, handshake_type as ht};
 use crate::prf::{self, MASTER_SECRET_LEN, PrfProvider, RANDOM_LEN, VERIFY_DATA_LEN};
+use crate::provider::Provider;
 use crate::schedule::ct_equal;
 use crate::transcript::{self, Transcript};
 use crate::verify::Authenticator;
 
-pub(crate) struct Offer12<'o> {
+pub(crate) const MAX_SUITES_12: usize = CipherSuite12::ALL.len();
+pub(crate) const MAX_GROUPS_12: usize = 3;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Offer12 {
     pub client_random: [u8; RANDOM_LEN],
-    pub suites: &'o [u16],
-    pub groups: &'o [u16],
-    pub schemes: &'o [u16],
+    suites: [u16; MAX_SUITES_12],
+    n_suites: usize,
+    groups: [u16; MAX_GROUPS_12],
+    n_groups: usize,
+    pub schemes: &'static [u16],
+    pub server_name: bool,
+    pub status_request: bool,
 }
 
-pub(crate) struct Base<P: PrfProvider> {
+impl Offer12 {
+    pub(crate) fn new(
+        client_random: [u8; RANDOM_LEN],
+        suites: &[u16],
+        groups: &[u16],
+        schemes: &'static [u16],
+    ) -> Self {
+        assert!(suites.len() <= MAX_SUITES_12, "the suites fit the offer");
+        assert!(groups.len() <= MAX_GROUPS_12, "the groups fit the offer");
+        let mut offer = Self {
+            client_random,
+            suites: [0; MAX_SUITES_12],
+            n_suites: suites.len(),
+            groups: [0; MAX_GROUPS_12],
+            n_groups: groups.len(),
+            schemes,
+            server_name: false,
+            status_request: false,
+        };
+        offer
+            .suites
+            .iter_mut()
+            .zip(suites)
+            .for_each(|(o, s)| *o = *s);
+        offer
+            .groups
+            .iter_mut()
+            .zip(groups)
+            .for_each(|(o, g)| *o = *g);
+        offer
+    }
+
+    pub(crate) fn suites(&self) -> &[u16] {
+        self.suites.get(..self.n_suites).unwrap_or_default()
+    }
+
+    fn groups(&self) -> &[u16] {
+        self.groups.get(..self.n_groups).unwrap_or_default()
+    }
+}
+
+pub(crate) struct Base<P: Provider> {
     pub suite: CipherSuite12,
     transcript: Transcript<P::Hash>,
     client_random: [u8; RANDOM_LEN],
     server_random: [u8; RANDOM_LEN],
     status_acked: bool,
+    alpn: Option<usize>,
 }
 
-pub(crate) struct WaitKeyExchange<P: PrfProvider> {
+pub(crate) struct WaitKeyExchange<P: Provider> {
     base: Base<P>,
     certificate: Vec<u8>,
     spans: Spans,
@@ -53,16 +104,18 @@ impl<const N: usize> Wiped<N> {
     }
 }
 
-pub(crate) struct WaitDone<P: PrfProvider> {
+pub(crate) const MAX_ECDHE_SHARE: usize = 97;
+
+pub(crate) struct WaitDone<P: Provider> {
     base: Base<P>,
     group: NamedGroup,
-    public: [u8; MAX_CLIENT_SHARE],
+    public: [u8; MAX_ECDHE_SHARE],
     public_len: usize,
     pre_master: Wiped<MAX_SHARED_SECRET>,
     certificate_requested: bool,
 }
 
-pub(crate) struct WaitFinished<P: PrfProvider> {
+pub(crate) struct WaitFinished<P: Provider> {
     base: Base<P>,
     group: NamedGroup,
     master: Wiped<MASTER_SECRET_LEN>,
@@ -72,9 +125,10 @@ pub(crate) struct WaitFinished<P: PrfProvider> {
 pub(crate) struct Connected12 {
     pub suite: CipherSuite12,
     pub group: NamedGroup,
+    pub alpn: Option<usize>,
 }
 
-pub(crate) enum State12<P: PrfProvider> {
+pub(crate) enum State12<P: Provider> {
     WaitServerHello(Vec<u8>),
     WaitCertificate(Base<P>),
     WaitKeyExchange(WaitKeyExchange<P>),
@@ -147,7 +201,8 @@ fn illegal(r: Reason) -> Error {
 
 pub(crate) fn server_hello<P: PrfProvider>(
     p: &P,
-    offer: &Offer12<'_>,
+    offer: &Offer12,
+    alpn: &[&[u8]],
     client_hello: &[u8],
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
@@ -166,13 +221,13 @@ pub(crate) fn server_hello<P: PrfProvider>(
     let Some(suite) = CipherSuite12::from_code(sh.cipher_suite) else {
         return Err(illegal(Reason::CipherSuite));
     };
-    if !offer.suites.contains(&sh.cipher_suite) {
+    if !offer.suites().contains(&sh.cipher_suite) {
         return Err(illegal(Reason::CipherSuite));
     }
     if sh.compression != 0 {
         return Err(illegal(Reason::Compression));
     }
-    check_extensions(&sh.extensions)?;
+    let alpn = check_extensions(&sh.extensions, offer, alpn)?;
     let mut server_random = [0u8; RANDOM_LEN];
     server_random.copy_from_slice(sh.random);
     let mut running = transcript::start(p, suite.hash(), client_hello);
@@ -183,10 +238,18 @@ pub(crate) fn server_hello<P: PrfProvider>(
         client_random: offer.client_random,
         server_random,
         status_acked: sh.extensions.status_request,
+        alpn,
     }))
 }
 
-fn check_extensions(e: &m12::ServerHelloExtensions<'_>) -> Result<(), Error> {
+fn check_extensions(
+    e: &m12::ServerHelloExtensions<'_>,
+    offer: &Offer12,
+    alpn: &[&[u8]],
+) -> Result<Option<usize>, Error> {
+    if (e.server_name && !offer.server_name) || (e.status_request && !offer.status_request) {
+        return Err(m12::unsupported());
+    }
     if !e.extended_master_secret {
         return Err(Error::Local(
             AlertDescription::HandshakeFailure,
@@ -209,7 +272,27 @@ fn check_extensions(e: &m12::ServerHelloExtensions<'_>) -> Result<(), Error> {
             return Err(illegal(Reason::PointFormat));
         }
     }
-    Ok(())
+    match e.alpn {
+        Some(data) => chosen_protocol(data, alpn).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn chosen_protocol(data: &[u8], offered: &[&[u8]]) -> Result<usize, Error> {
+    if offered.is_empty() {
+        return Err(m12::unsupported());
+    }
+    let mut r = crate::codec::Reader::new(data);
+    let mut list = crate::codec::Reader::new(r.vector(2, 2, 0xffff)?);
+    r.finish()?;
+    let name = list.vector(1, 1, 255)?;
+    if !list.is_empty() {
+        return Err(illegal(Reason::ApplicationProtocol));
+    }
+    offered
+        .iter()
+        .position(|p| *p == name)
+        .ok_or_else(|| illegal(Reason::ApplicationProtocol))
 }
 
 pub(crate) fn certificate<P: PrfProvider>(mut b: Base<P>, msg: &[u8]) -> Result<State12<P>, Error> {
@@ -246,7 +329,7 @@ pub(crate) fn certificate_status<P: PrfProvider>(
     Ok(State12::WaitKeyExchange(s))
 }
 
-fn signed_content(b: &Base<impl PrfProvider>, params: &[u8]) -> Vec<u8> {
+fn signed_content(b: &Base<impl Provider>, params: &[u8]) -> Vec<u8> {
     let mut content = Vec::new();
     content.extend_from_slice(&b.client_random);
     content.extend_from_slice(&b.server_random);
@@ -257,7 +340,7 @@ fn signed_content(b: &Base<impl PrfProvider>, params: &[u8]) -> Vec<u8> {
 pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
     s: WaitKeyExchange<P>,
     env: &Env<'_, '_, P, V>,
-    offer: &Offer12<'_>,
+    offer: &Offer12,
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
     let mut b = s.base;
@@ -265,7 +348,7 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
     let Some(group) = NamedGroup::from_code(ske.group) else {
         return Err(illegal(Reason::KeyShareGroup));
     };
-    if !offer.groups.contains(&ske.group) || group.parts().mlkem.is_some() {
+    if !offer.groups().contains(&ske.group) || group.parts().mlkem.is_some() {
         return Err(illegal(Reason::KeyShareGroup));
     }
     let chain = Chain::new(&s.certificate, &s.spans);
@@ -296,8 +379,17 @@ fn agree<P: PrfProvider>(
     group: NamedGroup,
     point: &[u8],
 ) -> Result<State12<P>, Error> {
-    let mut public = [0u8; MAX_CLIENT_SHARE];
-    let (share, public_len) = KeyShare::generate(p, group, &mut public)?;
+    let mut drawn = [0u8; MAX_CLIENT_SHARE];
+    let (share, public_len) = KeyShare::generate(p, group, &mut drawn)?;
+    assert!(
+        public_len <= MAX_ECDHE_SHARE,
+        "an ECDHE share fits its field"
+    );
+    let mut public = [0u8; MAX_ECDHE_SHARE];
+    public
+        .iter_mut()
+        .zip(&drawn)
+        .for_each(|(to, from)| *to = *from);
     let mut pre_master = Wiped {
         bytes: [0u8; MAX_SHARED_SECRET],
         len: 0,
@@ -436,6 +528,7 @@ pub(crate) fn finished<P: PrfProvider>(
     Ok(State12::Connected(Connected12 {
         suite: s.base.suite,
         group: s.group,
+        alpn: s.base.alpn,
     }))
 }
 

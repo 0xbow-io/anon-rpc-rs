@@ -6,6 +6,7 @@ A TLS 1.3 client (RFC 9846) in the `no_std` crate `tls-client`, which needs `all
 - TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 by default, and TLS_AES_256_GCM_SHA384.
 - Certificates through `x509-verify`: Ed25519, ECDSA on P-256 and P-384, RSA-PSS, ML-DSA and Merkle Tree Certificates, with ML-DSA in CertificateVerify (draft-ietf-tls-mldsa-06).
 - ALPN (RFC 7301), KeyUpdate in both directions, and the exporter (RFC 9846 section 7.5).
+- A TLS 1.2 fallback for servers without TLS 1.3, through `Client::with_tls12`, described in [The TLS 1.2 fallback](#the-tls-12-fallback).
 
 Each handshake state of RFC 9846 appendix A.1 is its own type, and a state's method consumes it and returns the next, so a message out of order has no method to call. The `machine` module gives appendix A.1's transitions as one function, `machine::next`, and the handshake asserts each transition it takes against it. The primitives sit behind the `Provider` trait: hashing, HMAC, the AEAD, ECDH, ML-KEM, randomness and signature verification. The `tls-client-aws-lc` crate fills it with aws-lc-rs, the primitives of rustls's default crypto provider. The `tls-client-floor` crate fills it with the first-party libraries: SHA-2 and HMAC from sha2-hmac, AES-GCM from aes-gcm, ChaCha20-Poly1305 from chacha20-poly1305, X25519 from x25519, ML-KEM from xwing-mlkem, P-256 and P-384 from ecc-p256 and ecc-p384, and signature verification from ed25519, ecc-p256, ecc-p384, rsa-verify and ml-dsa-verify. It is `no_std` and draws its randomness from a function the caller passes to `Floor::new`. HKDF and the key schedule are the crate's own, over the provider's HMAC, and follow the Lean specification under `lean/` (`Tls.Spec`).
 
@@ -45,7 +46,7 @@ A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` i
 
 A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key and extensions `x509-verify` decodes, and refuses one with a critical extension it doesn't recognize, as rustls does when Arti runs it. It keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key. Over TLS 1.3, as in rustls, CertificateVerify must use one of the nine schemes the link hello offers, so an ML-DSA signature is `illegal_parameter`. A Certificate entry can carry a stapled OCSP response in the `status_request` extension the hello offered, and the client ignores it.
 
-The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client` and its default hello stay as they are.
+The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on. `Client::new` and its hello stay as they are.
 
 `LinkClient` takes a provider that implements `prf::PrfProvider`, the TLS 1.2 PRF of RFC 5246 section 5. The trait's default method computes it with the provider's hash, keying HMAC once for each call. `AwsLc` overrides it with aws-lc's own PRF, the one rustls calls, and `Floor` keeps the default. Another provider needs one line: `impl PrfProvider for MyProvider {}`.
 
@@ -64,7 +65,22 @@ fn link(name: &[u8], now: DateTime) -> Result<(), tls_client::Error> {
 }
 ```
 
-`TlsClientFloor.shipped` covers `Client`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+`TlsClientFloor.shipped` covers a `Client` from `Client::new`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+
+## The TLS 1.2 fallback
+
+`Client::with_tls12` takes the same arguments as `Client::new` and returns a `Client` that offers TLS 1.3 and TLS 1.2 in one ClientHello, for servers that don't speak TLS 1.3. Its provider implements `prf::PrfProvider`. The TLS 1.3 part of the hello is the one `Client::new` sends for the same `Config`, and a server that picks TLS 1.3 gets the same handshake states. The TLS 1.2 part offers a subset of what rustls's client supports:
+
+- ECDHE over the groups of `Config::groups` among X25519 and P-256. A `Config` with neither is `Error::Config`.
+- The six ECDHE suites with ECDSA or RSA signatures whose AEAD is one of the configured TLS 1.3 suites': AES-128-GCM, AES-256-GCM or ChaCha20-Poly1305.
+- Server signatures in ECDSA, Ed25519, RSASSA-PKCS1-v1_5 and RSASSA-PSS.
+- The extended master secret, which it requires (RFC 7627), and the `renegotiation_info` signaling suite (RFC 5746). It has no renegotiation, resumption, CBC suites or static RSA key exchange.
+
+Over TLS 1.2 the client runs the `tls12` states that `LinkClient` runs, with the verifier of its `Config`. As over TLS 1.3, the chain must reach one of its roots and name the server. A TLS 1.2 ServerHello can echo `server_name` and select one ALPN protocol the hello offered. A ServerHello random that ends in RFC 8446 section 4.1.3's downgrade sentinel is `illegal_parameter`. After a HelloRetryRequest the second ClientHello offers both versions again.
+
+`Client::version` gives 0x0304 or 0x0303 after the client connects, and `Client::suite_code` gives the suite's code over either version. `Client::cipher_suite` names TLS 1.3 suites only, so it gives `None` over TLS 1.2. `Client::export` is `Error::Config` over TLS 1.2, which has no RFC 9846 exporter. A `Client` from `Client::new` runs the code it ran before: the two-version client is a second variant of `Client`, so the TLS 1.3 client keeps its allocations.
+
+`TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. The two-version hello, the choice of version and the TLS 1.2 states are outside the extraction. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The TLS 1.2 known answers and the TLS 1.2 tests of `LinkClient` cover the `tls12` states.
 
 ## Specifications
 
@@ -87,6 +103,7 @@ Each module of `tls-client` names the parts of the specifications it implements.
 | `roots` | RFC 5280 section 6.1's name chaining. |
 | `prf` | RFC 5246 section 5's PRF, section 6.3's key block and section 7.4.9's verify_data; RFC 7627 section 4's extended master secret. |
 | `tls12` | RFC 5246 sections 6.2.3.3, 7.4 and 8.1, RFC 8422 section 5, RFC 7627, the suites of RFC 5289 and RFC 7905, and RFC 5746 section 3.4's empty `renegotiation_info`. |
+| `versions` | RFC 8446 section 4.2.1's `supported_versions` with TLS 1.3 and TLS 1.2 in one ClientHello, and section 4.1.3's downgrade check; the TLS 1.2 offer of RFC 8422 sections 5.1.1 and 5.1.2, RFC 7627 and RFC 5746. |
 | `link` | tor-spec's TLS handshake, and the `SIGNING_V_TLS_CERT` whose subject is the SHA-256 of the relay's TLS certificate; the ClientHello is Arti's, captured under `lean/vectors/arti`. |
 | `tls-client-floor` | X25519 (RFC 7748), ML-KEM (FIPS 203), P-256 and P-384 ECDH (SP 800-56A), ECDSA (FIPS 186-5), Ed25519 (RFC 8032), RSA (RFC 8017) and ML-DSA (FIPS 204). |
 
