@@ -82,6 +82,11 @@ RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createTor:(double)workerId initJ
   return [_bridge createTor:(NSInteger)workerId initJson:initJson];
 }
 
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createDirect:(double)workerId)
+{
+  return [_bridge createDirect:(NSInteger)workerId];
+}
+
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, createFromAddress:(double)workerId initJson:(NSString *)initJson)
 {
   return [_bridge createFromAddress:(NSInteger)workerId initJson:initJson];

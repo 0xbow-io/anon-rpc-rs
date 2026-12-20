@@ -224,6 +224,17 @@ export class AnonRpcWorker {
     return adopt((id) => native.createTor(id, json));
   }
 
+  /**
+   * A worker that sends every request straight from this device, without
+   * Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. It is
+   * for tests: run your code against local servers without bootstrapping
+   * Tor. Its requests reach loopback and private networks, and it
+   * anonymizes nothing.
+   */
+  static direct(): AnonRpcWorker {
+    return adopt((id) => native.createDirect(id));
+  }
+
   /** A worker from bundle bytes already in hand. */
   static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
     const [start, bytes] = nativeStart({ bundle, init });

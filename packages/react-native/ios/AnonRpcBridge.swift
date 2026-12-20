@@ -109,6 +109,10 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         create(id, logged: true) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
     }
 
+    @objc public func createDirect(_ id: Int) -> String? {
+        create(id, logged: true) { try .direct() }
+    }
+
     @objc public func createFromAddress(_ id: Int, initJson: String) -> String? {
         create(id, logged: true) {
             try AnonRpcWorker(
