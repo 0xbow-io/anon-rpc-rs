@@ -2,8 +2,8 @@ use std::hint::black_box;
 
 use anon_rpc_tor::crypt::TOR1_MATERIAL_LEN;
 use anon_rpc_tor::handshake::{
-    ED_ID_LEN, FAST_KEY_LEN, FastClient, KEY_LEN, NTOR_REPLY_LEN, NTOR3_CIRCUIT_VERIFICATION,
-    NTOR3_MAC_LEN, Ntor3Client, Ntor3Key, NtorClient, NtorKey, RSA_ID_LEN, kdf_tor,
+    FAST_KEY_LEN, FastClient, NTOR_REPLY_LEN, NTOR3_CIRCUIT_VERIFICATION, Ntor3Client, Ntor3Key,
+    NtorClient, NtorKey, kdf_tor,
 };
 use keccak_kmac::Sha3_256;
 use sha2_hmac::{Hmac, Sha256};
@@ -11,6 +11,10 @@ use x25519::{x25519, x25519_base};
 
 use crate::harness::{Budget, POOL, SplitMix, Tally, classes, pair, planted_eq};
 
+const KEY_LEN: usize = 32;
+const RSA_ID_LEN: usize = 20;
+const ED_ID_LEN: usize = 32;
+const NTOR3_MAC_LEN: usize = 32;
 const NTOR_PROTOID: &[u8] = b"ntor-curve25519-sha256-1";
 const NTOR_T_MAC: &[u8] = b"ntor-curve25519-sha256-1:mac";
 const NTOR_T_VERIFY: &[u8] = b"ntor-curve25519-sha256-1:verify";

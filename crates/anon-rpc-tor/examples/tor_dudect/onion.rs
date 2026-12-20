@@ -65,10 +65,11 @@ impl Service {
 }
 
 fn finish(service: ServiceKeys, entropy: [u8; KEY_LEN], reply: &[u8]) -> ([u8; KEYS_LEN], bool) {
-    let client = HsNtorClient::start(service, entropy);
-    black_box(client.public_key());
+    let mut cell = Vec::new();
+    let sent = HsNtorClient::start(service, entropy).encrypt(HEADER, &[], &mut cell);
+    black_box(cell);
     let mut keys = [0u8; KEYS_LEN];
-    let finished = client.finish(black_box(reply));
+    let finished = sent.finish(black_box(reply));
     let accepted = finished.is_ok();
     if let Ok(mut reader) = finished {
         reader.squeeze(&mut keys);

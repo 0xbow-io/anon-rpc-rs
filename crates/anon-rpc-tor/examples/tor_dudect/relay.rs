@@ -8,6 +8,7 @@ use anon_rpc_tor::onion::crypt::{DIGEST_LEN, HsLayer, KEY_LEN, MATERIAL_LEN};
 use crate::harness::{Budget, POOL, SplitMix, Tally, classes, pair, planted_eq};
 
 const HOPS: usize = 3;
+const CELL_BODY_LEN: usize = 509;
 const DIGEST_START: usize = 5;
 const DIGEST_END: usize = 9;
 
@@ -113,7 +114,7 @@ pub enum Vary {
 
 fn inputs<S: Stack>(rng: &mut SplitMix, vary: Vary) -> [Vec<(S::Keys, Body)>; 2] {
     let keys = S::keys(rng);
-    let plain = rng.array::<{ anon_rpc_tor::cell::CELL_BODY_LEN }>();
+    let plain = rng.array::<CELL_BODY_LEN>();
     match vary {
         Vary::Keys => classes(keys, || S::keys(rng))
             .map(|class| class.into_iter().map(|keys| (keys, plain)).collect()),
@@ -208,7 +209,7 @@ pub fn digest_pair<S: Stack>(tally: &mut Tally, rng: &mut SplitMix, budget: Budg
     let planted = format!("{} receive, planted: digest wrong in octet 0 vs 3", S::NAME);
     let real = format!("{} receive: digest wrong in octet 0 vs 3", S::NAME);
     let keys = S::keys(rng);
-    let mut cell = rng.array::<{ anon_rpc_tor::cell::CELL_BODY_LEN }>();
+    let mut cell = rng.array::<CELL_BODY_LEN>();
     S::reply(&keys, &mut cell);
     let (valid, tag) = receive::<S>(&(keys, cell));
     assert!(tag.is_some(), "the relay's cell is recognized");

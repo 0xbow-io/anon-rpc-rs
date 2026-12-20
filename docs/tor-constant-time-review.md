@@ -53,8 +53,8 @@ The onion-service client adds these items:
 | Item | Decided by | Secret? |
 | --- | --- | --- |
 | `HsNtorClient::encrypt`: the copies and the encryption | the plaintext and header lengths | no |
-| `HsNtorClient::finish`: reading the reply | the reply's length | no |
-| `HsNtorClient::finish`: `ct_eq` of the computed MAC with the service's, ANDed with `is_contributory` of both shared secrets and tested once | the verdict | no (the result) |
+| `HsNtorSent::finish`: reading the reply | the reply's length | no |
+| `HsNtorSent::finish`: `ct_eq` of the computed MAC with the service's, ANDed with `is_contributory` of both shared secrets and tested once | the verdict | no (the result) |
 | `hs_mac`, `mac_over` | the lengths of the parts | no |
 | `blind`: `EdwardsPoint::decompress` refusing the identity | the onion address's key | no |
 | `blind`: the clamp, the reduction and `EdwardsPoint::mul` | the address's key and the time period | no |
@@ -89,7 +89,7 @@ The checks and their classes are:
 | `tor1-receive-keys`, `tor1-receive-plaintext` | three key setups and `ClientCrypt::decrypt` of a cell from the third hop | fixed keys or plaintext against random ones |
 | `tor1-receive-digest` | the same, refused | digest wrong in octet 0 against octet 3 |
 | `hs-introduce` | `HsNtorClient::start` and `encrypt` of an INTRODUCE1 body | a fixed secret against random ones |
-| `hs-ntor-secret` | `HsNtorClient::start` and `finish` on a valid reply, and the key squeeze | a fixed secret against random ones |
+| `hs-ntor-secret` | `HsNtorClient::start`, `encrypt` of an empty INTRODUCE1 body, and `HsNtorSent::finish` on a valid reply, and the key squeeze | a fixed secret against random ones |
 | `hs-ntor-auth` | the same, refused | the MAC wrong in octet 0 against octet 31 |
 | `hs-blind` | `blind` | a fixed identity against random ones |
 | `hs-hop-send-keys` | `HsLayer::new` and `originate` | fixed keys against random ones |
@@ -137,6 +137,15 @@ The example ran on 2026-12-19 on an Apple M5 Max (aarch64-apple-darwin) with rus
 | `hs-hop-receive-keys` | 185.15 / 222.37 / 197.58 | 1.25 / 2.61 / 1.58 | pass |
 | `hs-hop-receive-plaintext` | 471.97 / 499.74 / 416.42 | 0.47 / 0.85 / 2.51 | pass |
 | `hs-hop-receive-digest` | 36.13 / 64.16 / 43.95 | 1.54 / 0.74 / 0.68 | pass |
+
+These runs predate the change that moved `finish` from `HsNtorClient` to `HsNtorSent`, which only `encrypt` returns. After that change the two `hs-ntor` checks also time `encrypt`. A rerun of those two checks with the default seed and 1,000,000 samples, at a one-minute load average near 7, gave these results:
+
+| Check | Planted \|t\| | Real \|t\| | Verdict |
+| --- | --- | --- | --- |
+| `hs-ntor-secret` | 3.25 | 2.45 | inconclusive |
+| `hs-ntor-auth` | 4.90 | 0.87 | pass |
+
+The real code showed no leak, but the planted leak of `hs-ntor-secret` stayed under the threshold, so that check doesn't vouch for the current code.
 
 Every planted variant showed a leak, and no real operation did. The weakest planted signal, 5.41, came from `hs-blind` with the default seed, so a run with fewer samples can leave that check without a vouched result.
 
