@@ -176,3 +176,194 @@ mod aarch64 {
         assert!(tag.is_some());
     }
 }
+
+#[cfg(target_arch = "x86_64")]
+mod x86 {
+    use core::arch::x86_64::__m128i;
+
+    use crate::{aes, gcm, ghash};
+
+    fn any_vector() -> __m128i {
+        let octets: [u8; 16] = kani::any();
+        #[expect(
+            unsafe_code,
+            reason = "an `__m128i` and a `[u8; 16]` have the same size and bits"
+        )]
+        // SAFETY: both types are 16 bytes and every bit pattern is valid for each.
+        unsafe {
+            core::mem::transmute::<[u8; 16], __m128i>(octets)
+        }
+    }
+
+    fn aesenc(_: __m128i, _: __m128i) -> __m128i {
+        any_vector()
+    }
+
+    fn pclmul<const IMM8: i32>(_: __m128i, _: __m128i) -> __m128i {
+        any_vector()
+    }
+
+    fn any_word(_: [u8; 4]) -> [u8; 4] {
+        kani::any()
+    }
+
+    fn any_schedule(_: &[u8]) -> [[u8; 4]; 4 * aes::MAX_ROUND_KEYS] {
+        let words: [u128; aes::MAX_ROUND_KEYS] = kani::any();
+        #[expect(
+            unsafe_code,
+            reason = "the schedule's words and one `u128` per round key have the same size"
+        )]
+        // SAFETY: both types are 240 bytes and every bit pattern is valid for each.
+        unsafe {
+            core::mem::transmute::<[u128; aes::MAX_ROUND_KEYS], [[u8; 4]; 4 * aes::MAX_ROUND_KEYS]>(
+                words,
+            )
+        }
+    }
+
+    fn present() -> bool {
+        true
+    }
+
+    fn any_prefix(octets: &[u8]) -> &[u8] {
+        let len = kani::any();
+        kani::assume(len <= octets.len());
+        &octets[..len]
+    }
+
+    fn expand_and_encrypt4<const KEY: usize>() {
+        let cipher = aes::Aes::new(&[7; KEY], aes::Backend::AesNi);
+        let mut blocks = [[1; 16], [2; 16], [3; 16], [4; 16]];
+        cipher.encrypt4(&mut blocks);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(62)]
+    #[kani::stub(crate::aes::sub_word, any_word)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    fn aes_ni_128_expand_and_encrypt4_stay_in_bounds() {
+        expand_and_encrypt4::<16>();
+    }
+
+    #[kani::proof]
+    #[kani::unwind(62)]
+    #[kani::stub(crate::aes::sub_word, any_word)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    fn aes_ni_256_expand_and_encrypt4_stay_in_bounds() {
+        expand_and_encrypt4::<32>();
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    fn aes_ni_encrypt4_stays_in_bounds() {
+        let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
+        let rounds = if kani::any() { 10 } else { 14 };
+        let mut blocks: [[u8; 16]; 4] = kani::any();
+        aes::x86::encrypt4(&keys, rounds, &mut blocks);
+    }
+
+    const GCTR_MAX: usize = 16 * 8 + 16 + 15;
+
+    fn gcm_ctr<const KEY: usize>() {
+        let cipher = gcm::Gcm::new(&[7; KEY], aes::Backend::AesNi, ghash::Backend::Clmul);
+        let mut text = [3; GCTR_MAX];
+        let len = kani::any();
+        kani::assume(len <= GCTR_MAX);
+        cipher.ctr(&[5; 16], &mut text[..len]);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(18)]
+    #[kani::stub(crate::aes::key_expansion, any_schedule)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn aes_ni_128_ctr_stays_in_bounds() {
+        gcm_ctr::<16>();
+    }
+
+    #[kani::proof]
+    #[kani::unwind(18)]
+    #[kani::stub(crate::aes::key_expansion, any_schedule)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn aes_ni_256_ctr_stays_in_bounds() {
+        gcm_ctr::<32>();
+    }
+
+    const HASH_MAX: usize = 16 * 8 + 16 + 15;
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn clmul_hash_stays_in_bounds() {
+        let key = ghash::Key::new(&[7; 16], ghash::Backend::Clmul);
+        let (aad, text) = ([1; HASH_MAX], [2; HASH_MAX]);
+        let _ = key.hash(any_prefix(&aad), any_prefix(&text), &[3; 16]);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn clmul_ghash_stays_in_bounds() {
+        let key = ghash::Key::new(&[7; 16], ghash::Backend::Clmul);
+        let mut hash = ghash::Ghash::new(&key);
+        hash.padded(any_prefix(&[1; HASH_MAX]));
+        hash.block(&[3; 16]);
+        let _ = hash.finish();
+    }
+
+    const GCM_MAX: usize = 16 * 8 + 16 + 15;
+    // Bound: five blocks and a partial one of additional data, which reach every loop of GHASH
+    // and its partial block. With the 159 octets of the other harnesses, AES-256's four extra
+    // rounds ran CBMC out of memory under emulation.
+    const AAD_256_MAX: usize = 16 * 4 + 16 + 15;
+
+    fn seal<const KEY: usize, const AAD: usize>() {
+        let cipher = gcm::Gcm::new(&[7; KEY], aes::Backend::AesNi, ghash::Backend::Clmul);
+        let mut text = [3; GCM_MAX];
+        let len = kani::any();
+        kani::assume(len <= GCM_MAX);
+        let aad = [1; AAD];
+        let tag = cipher.seal(&[5; 16], any_prefix(&aad), &mut text[..len]);
+        assert!(tag.is_ok());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(crate::aes::key_expansion, any_schedule)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn aes_ni_128_clmul_gcm_stays_in_bounds() {
+        seal::<16, HASH_MAX>();
+    }
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(crate::aes::key_expansion, any_schedule)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(crate::ghash::clmul::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenc_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesenclast_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_clmulepi64_si128, pclmul)]
+    fn aes_ni_256_clmul_gcm_stays_in_bounds() {
+        seal::<32, AAD_256_MAX>();
+    }
+}

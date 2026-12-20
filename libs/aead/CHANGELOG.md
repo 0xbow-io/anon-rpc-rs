@@ -10,7 +10,7 @@ The aead library has no release, and its API might change before 0.1.0.
 - `aead-ciphers`: ChaCha20's keystream on NEON on aarch64 and on WebAssembly's 128-bit SIMD in builds with `+simd128`, and Poly1305's accumulator in two 64-bit limbs on 64-bit targets.
 - `aead-ciphers`: on ARMv8, GCM encrypts eight counter blocks per pass under one load of the round keys, and GHASH reduces once per eight blocks. An AES key holds only the round-key form its backend reads.
 - `aead-ciphers`: Lean proofs, against the spec package `lean/`, of the Poly1305 MAC, the ChaCha20 block function, the portable, NEON and WebAssembly SIMD ChaCha20 keystreams, `apply_keystream`, HChaCha20, ChaCha20-Poly1305 and XChaCha20-Poly1305 seal and open, the tag compare, the bound on Poly1305's top limb that `Limbs64::block` asserts, and the five-limb Poly1305 accumulator of 32-bit targets. Every AEAD's theorems hold on aarch64, x86_64 and wasm32.
-- `aead-ciphers`: Lean proofs that AES-128-GCM and AES-256-GCM seal and open as SP 800-38D specifies, in place and returning a vector, on the portable, Armv8 and x86-64 backends, and Kani bounds proofs of the Armv8 kernels.
+- `aead-ciphers`: Lean proofs that AES-128-GCM and AES-256-GCM seal and open as SP 800-38D specifies, in place and returning a vector, on the portable, Armv8 and x86-64 backends, and Kani bounds proofs of the Armv8 kernels and, on an x86_64 host, of the AES-NI and PCLMULQDQ kernels.
 - `dudect` example: each class copies its input from a pool of its own before the clock starts. Building the all-zero input inside the timed span, or just before it, made sealing and Poly1305 separate at up to |t| 32 on Apple silicon, with and without `PSTATE.DIT`.
 
 ### Changed
