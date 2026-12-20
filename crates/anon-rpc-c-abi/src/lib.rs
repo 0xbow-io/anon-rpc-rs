@@ -38,22 +38,16 @@ mod executor;
 
 pub(crate) use executor::{block_on, spawn};
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", kani))]
 #[expect(
     unsafe_code,
     reason = "Core Foundation marks the directory excluded from backup"
 )]
+mod backup;
+
+#[cfg(target_os = "ios")]
 fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
     use std::os::unix::fs::DirBuilderExt as _;
-
-    use core_foundation_sys::{
-        base::{CFIndex, CFRelease, kCFAllocatorDefault},
-        number::kCFBooleanTrue,
-        url::{
-            CFURLCreateFromFileSystemRepresentation, CFURLSetResourcePropertyForKey,
-            kCFURLIsExcludedFromBackupKey,
-        },
-    };
 
     if dir.as_os_str().is_empty() {
         return Ok(());
@@ -69,26 +63,7 @@ fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
         .mode(0o700)
         .create(dir)
         .map_err(|_| failed())?;
-    let path = dir.as_os_str().as_encoded_bytes();
-    let len = CFIndex::try_from(path.len()).map_err(|_| failed())?;
-    // SAFETY: `path` is valid for `len` bytes, and the URL it makes is
-    // released once its property is set.
-    let excluded = unsafe {
-        let url =
-            CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path.as_ptr(), len, 1);
-        if url.is_null() {
-            return Err(failed());
-        }
-        let excluded = CFURLSetResourcePropertyForKey(
-            url,
-            kCFURLIsExcludedFromBackupKey,
-            kCFBooleanTrue.cast(),
-            std::ptr::null_mut(),
-        );
-        CFRelease(url.cast());
-        excluded
-    };
-    if excluded == 0 {
+    if !backup::exclude(dir.as_os_str().as_encoded_bytes()) {
         return Err(failed());
     }
     Ok(())
