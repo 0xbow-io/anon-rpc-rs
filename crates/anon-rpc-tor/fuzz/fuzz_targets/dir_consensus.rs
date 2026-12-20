@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 use std::time::{Duration, UNIX_EPOCH};
 
 use anon_rpc_tor::dir::{
-    Consensus, ConsensusAuthority, DigestAlgorithm, RouterStatus, VerifiedAuthCert, Weight,
-    authcerts,
+    Consensus, ConsensusAuthority, DigestAlgorithm, Lifetime, RouterStatus, VerifiedAuthCert,
+    Weight, authcerts,
 };
 use dir_common::{
     POST_TOLERANCE, PRE_TOLERANCE, VALID_AFTER_S, real_certs, real_consensus, ruled_divergence,
@@ -34,10 +34,17 @@ fuzz_target!(|data: &[u8]| {
 
 fn parse_both(text: &str) -> Option<(Consensus<'_>, NetworkStatusUnverified)> {
     let ours = Consensus::parse(text);
+    let lifetime = Lifetime::parse(text);
     let arti = parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(text, ""));
     match (ours, arti) {
         (Ok(ours), Ok(arti)) => {
             compare(&ours, &arti);
+            let full = Lifetime {
+                valid_after_s: ours.valid_after_s,
+                fresh_until_s: ours.fresh_until_s,
+                valid_until_s: ours.valid_until_s,
+            };
+            assert_eq!(lifetime, Ok(full), "the header-only lifetime differs");
             Some((ours, arti))
         }
         (Err(error), Ok(_)) if ruled_divergence(&error) => None,
