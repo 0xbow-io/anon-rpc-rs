@@ -73,3 +73,14 @@ libsqlite3-sys = { opt-level = 3 }
 rquickjs = { opt-level = 3 }
 rquickjs-core = { opt-level = 3 }
 rquickjs-sys = { opt-level = 3 }
+# The first-party hash, MAC and cipher kernels keep their state in
+# registers and size their stack wipes from the frames they take when
+# inlined. At `z` they stay out of line, spill state the wipes don't
+# reach, and run slower; the ct-wipe residue example fails there.
+sha2-hmac = { opt-level = 3 }
+provisional-hkdf = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
