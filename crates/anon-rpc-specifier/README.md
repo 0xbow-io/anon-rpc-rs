@@ -73,6 +73,16 @@ With `--json`, a failure prints `{"error": {"kind", "message"}}`, plus `result` 
 | 6 | `git` | a `git` command failed |
 | 1 | `io` | anything else, such as an unreadable bundle |
 
+## How it works
+
+The binary depends only on crates in this repository. The library target, `anon_rpc_specifier`, holds the pure codecs that the binary, the fuzz targets and the benchmarks share. It covers the ABI of the `WorkerSpecifier` calls, EIP-55 addresses, 256-bit quantities, RLP, transaction signing, JSON-RPC bodies and replies, and Etherscan's form encoding. The binary adds the command line, the HTTP client, and the command flows.
+
+The HTTP client runs on `poll-loop`, with `tls-stream` for HTTPS and `http1` for the protocol, under a thread-parking `block_on`. Each exchange gets 60 seconds and a 16 MiB body, a resolver fetch gets 64 MiB, and a GET follows up to 20 redirects with the fetch standard's method rules. The client keeps one idle connection and reuses it for the next request to the same origin, so the receipt polls of a transaction share a connection.
+
+JSON-RPC requests match the bytes `alloy` 2 sent before this tool stopped using it: the same methods in the same order, the same parameters and key order, and lowercase addresses. A transaction estimates its gas at the `pending` block and its fees from `eth_feeHistory` over 10 blocks at reward percentile 20. The fee cap is twice the newest base fee plus the median priority fee, which is at least 1 wei. When the node cannot estimate EIP-1559 fees, the transaction falls back to a legacy one at `eth_gasPrice`. Signing uses RFC 6979 nonces with a low `s`, and checks each signature before it leaves the process. The receipt poll runs every 250 milliseconds against a local node and every 7 seconds otherwise, until the 5-minute timeout.
+
+Some inputs that `alloy` accepted fail here. An `eth_call` result needs its `0x` prefix, and a reply must fit in 16 MiB and arrive within 60 seconds. A fee whose arithmetic overflows 128 bits sends a legacy transaction at `eth_gasPrice` instead. Receipts, transactions and blocks are read only for the fields the tool uses, so a node that omits other fields still works.
+
 ## The contract
 
 [`contract/`](contract/) is a Foundry project: `forge test --root crates/anon-rpc-specifier/contract`. `contract/artifacts/WorkerSpecifier.json` holds the solc version, the ABI, the creation bytecode, and the standard-JSON input this tool deploys and verifies; `cargo xtask generate` renders it with `forge build`.

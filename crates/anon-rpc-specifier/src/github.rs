@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use serde_json::{Value, json};
+use json::{Value, json};
 
 use crate::{
     error::{Error, Kind, Result},
@@ -53,7 +53,7 @@ fn try_git(args: &[&str]) -> Option<String> {
     git(args, None).ok()
 }
 
-pub fn parse_github_remote(url: &str) -> Option<(String, String)> {
+pub(crate) fn parse_github_remote(url: &str) -> Option<(String, String)> {
     let rest = if let Some(rest) = url.strip_prefix("git@github.com:") {
         rest
     } else {
@@ -68,7 +68,7 @@ pub fn parse_github_remote(url: &str) -> Option<(String, String)> {
     (!owner.is_empty() && !repo.is_empty()).then(|| (owner.to_owned(), repo.to_owned()))
 }
 
-pub fn raw_url(owner: &str, repo: &str, branch: &str, hash_hex: &str) -> String {
+pub(crate) fn raw_url(owner: &str, repo: &str, branch: &str, hash_hex: &str) -> String {
     format!(
         "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{}/{}",
         &hash_hex[..2],
@@ -118,7 +118,7 @@ fn mktree(mut entries: Vec<(String, String)>, name: &str, meta: String) -> Resul
     git(&["mktree"], Some(listing.as_bytes()))
 }
 
-pub fn upload(
+pub(crate) fn upload(
     bytes: &[u8],
     hash: [u8; 32],
     remote: &str,
