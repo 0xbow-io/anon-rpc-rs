@@ -288,6 +288,7 @@ wire_struct!(WorkerStart {
     0 => tor: opt "tor",
     1 => specifier: opt "specifier",
     2 => bundle: opt "bundle",
+    3 => direct: opt "direct",
 });
 
 wire_struct!(ReplacingInit {

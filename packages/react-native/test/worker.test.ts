@@ -26,6 +26,7 @@ jest.mock("../src/NativeAnonRpc", () => ({
   __esModule: true,
   default: {
     createTor: (...args: unknown[]) => mockNative.record("createTor", ...args),
+    createDirect: (...args: unknown[]) => mockNative.record("createDirect", ...args),
     createFromAddress: (...args: unknown[]) => mockNative.record("createFromAddress", ...args),
     createFromBundle: (...args: unknown[]) => mockNative.record("createFromBundle", ...args),
     createReplacing: (...args: unknown[]) => mockNative.record("createReplacing", ...args),
@@ -281,6 +282,7 @@ test("each plain create passes its wire document to the native module", async ()
   const expectedWorkerHash = `0x${"ab".repeat(32)}`;
   const workers = [
     AnonRpcWorker.tor({ stateDir: "/state" }),
+    AnonRpcWorker.direct(),
     AnonRpcWorker.bundle(new Uint8Array([1]), { storageDir: "/storage" }),
     new AnonRpcWorker({ address, specifierChainId: 11155111, expectedWorkerHash, preExisting: { rpcProvider } }),
     new AnonRpcWorker({ address, preExisting: { rpcProvider } }),
@@ -288,6 +290,7 @@ test("each plain create passes its wire document to the native module", async ()
   await Promise.all(workers.map((worker) => worker.ready));
   const documents = (name: string) => mockNative.callsOf(name).map((args) => args.slice(1));
   expect(documents("createTor")).toEqual([['{"state_dir":"/state"}']]);
+  expect(documents("createDirect")).toEqual([[]]);
   expect(documents("createFromBundle")).toEqual([["AQ==", '{"storage_dir":"/storage"}']]);
   expect(documents("createFromAddress").map(([init]) => JSON.parse(init as string))).toEqual([
     { address, specifier_chain_id: 11155111, expected_worker_hash: expectedWorkerHash },

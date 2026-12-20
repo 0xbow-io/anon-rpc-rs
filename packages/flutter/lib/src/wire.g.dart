@@ -284,9 +284,9 @@ class SpecifierInit {
 }
 
 /// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes
-/// it.
+/// it. A `direct` of false names no start.
 class WorkerStart {
-  const WorkerStart({this.tor, this.specifier, this.bundle});
+  const WorkerStart({this.tor, this.specifier, this.bundle, this.direct});
 
   /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
   final TorInit? tor;
@@ -297,12 +297,17 @@ class WorkerStart {
   /// Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.
   final WorkerSettings? bundle;
 
+  /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight
+  /// from this device.
+  final bool? direct;
+
   factory WorkerStart.fromJson(Object? json) {
-    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle'});
+    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle', 'direct'});
     return WorkerStart(
       tor: o['tor'] == null ? null : TorInit.fromJson(o['tor']),
       specifier: o['specifier'] == null ? null : SpecifierInit.fromJson(o['specifier']),
       bundle: o['bundle'] == null ? null : WorkerSettings.fromJson(o['bundle']),
+      direct: o['direct'] == null ? null : _bool(o['direct'], 'WorkerStart'),
     );
   }
 
@@ -310,6 +315,7 @@ class WorkerStart {
     if (tor case final tor?) 'tor': tor.toJson(),
     if (specifier case final specifier?) 'specifier': specifier.toJson(),
     if (bundle case final bundle?) 'bundle': bundle.toJson(),
+    'direct': ?direct,
   };
 }
 

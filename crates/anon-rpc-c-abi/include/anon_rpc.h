@@ -112,6 +112,11 @@ AnonRpcStatus anon_rpc_worker_tor(const uint8_t *config,
 
 // # Safety
 //
+// `out_worker` is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_direct(uint64_t *out_worker, struct AnonRpcBuffer *out_error);
+
+// # Safety
+//
 // `init` is null or valid for reads of `init_len` bytes; `out_worker` and
 // `out_provider` are valid for writes; `out_error` is null or valid for
 // writes.

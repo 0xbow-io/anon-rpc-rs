@@ -72,9 +72,14 @@ export type TorConfig = {
 
 /**
  * How a replacing worker or a pool starts each worker: the options of one of
- * `AnonRpcWorker`'s constructors.
+ * `AnonRpcWorker`'s constructors. `{ direct: true }` starts each as
+ * `AnonRpcWorker.direct()` does, for tests.
  */
-export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+export type WorkerStart =
+  | { tor: TorConfig }
+  | { direct: true }
+  | { specifier: WorkerInit }
+  | { bundle: Uint8Array; init?: BundleInit };
 
 export type ReplacingWorkerOptions = {
   /** How each worker starts. */
@@ -120,6 +125,7 @@ export function startParts(start: WorkerStart): [WireWorkerStart, Uint8Array | u
   let bundle: Uint8Array | undefined;
   let provider: RpcProvider | undefined;
   if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
+  if ("direct" in start) wire.direct = start.direct;
   if ("bundle" in start) {
     const init = start.init ?? {};
     wire.bundle = { config: copyPlainValue(init.config, "config"), storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };

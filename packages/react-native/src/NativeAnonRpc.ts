@@ -21,6 +21,8 @@ export type ProviderRequest = {
 export interface Spec extends TurboModule {
   /** A Tor worker from `TorInit` JSON. */
   createTor(workerId: number, initJson: string): string | null;
+  /** A worker without Tor, as the Swift and Kotlin `AnonRpcWorker.direct()`: for tests only. */
+  createDirect(workerId: number): string | null;
   /** A worker from `SpecifierInit` JSON, which reads through the worker's provider requests. */
   createFromAddress(workerId: number, initJson: string): string | null;
   /** A worker from bundle bytes as base64 and `WorkerSettings` JSON. */

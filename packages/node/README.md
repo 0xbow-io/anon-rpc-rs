@@ -154,6 +154,10 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 `AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories the Tor client uses. By default, state lives in `anon-rpc/tor-state` in the platform's local data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
+## Testing without Tor
+
+`AnonRpcWorker.direct()` is a worker that sends every call straight from your machine, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its `fetch` reaches loopback and private networks, and it anonymizes nothing, so keep it out of production code. A replacing worker or pool takes `{ direct: true }` as its `start`.
+
 ## Replacing workers and pools
 
 `ReplacingWorker` is a `fetch` that starts a worker on first use and starts another when the worker in use stops answering. It replaces the worker because a route can stop carrying calls without the worker failing. `ready()` starts a worker without a call.
@@ -164,7 +168,7 @@ Both constructors take the following options:
 
 | Option | Taken by | Description |
 | --- | --- | --- |
-| `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
+| `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ direct: true }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
 | `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. |
 | `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
@@ -189,7 +193,7 @@ npm --prefix packages/node run build
 
 The package then loads that build in place of a platform package.
 
-To build for another target that `napi.targets` in the `package.json` file lists, pass its target triple to the build script:
+To build for another target that `addon.targets` in the `package.json` file lists, pass its target triple to the build script:
 
 ```sh
 npm --prefix packages/node run build -- --target TARGET_TRIPLE

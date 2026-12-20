@@ -7,6 +7,8 @@ extension AnonRpcWorker {
     public enum Start: Sendable {
         /// As `tor(config:)`.
         case tor(TorConfig = .default)
+        /// As `direct()`: for tests only.
+        case direct
         /// As `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`.
         /// Every worker reads its specifier through `rpcProvider`.
         case specifier(
@@ -25,6 +27,8 @@ extension AnonRpcWorker {
             case .tor(let config):
                 let tor = TorInit(stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path)
                 return (WorkerStart(tor: tor), Data(), nil)
+            case .direct:
+                return (WorkerStart(direct: true), Data(), nil)
             case .specifier(
                 let address, let config, let rpcProvider, let specifierChainId,
                 let expectedWorkerHash, let storageDirectory, let allowPrivateNetworks):

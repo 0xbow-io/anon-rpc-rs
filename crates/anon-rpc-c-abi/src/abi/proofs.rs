@@ -2,8 +2,8 @@ use std::panic::{UnwindSafe, catch_unwind};
 use std::{mem, ptr, thread};
 
 use super::{
-    ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_OK, AnonRpcBuffer, anon_rpc_buffer_free,
-    export, input, output, put,
+    ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, AnonRpcBuffer,
+    anon_rpc_buffer_free, anon_rpc_worker_direct, export, input, output, put,
 };
 use crate::error::Failure;
 
@@ -127,4 +127,18 @@ fn an_export_that_succeeds_empties_its_output() {
 #[kani::stub(catch_unwind, catch_unwind_model)]
 fn an_export_with_an_invalid_handle_empties_its_output() {
     export_and_check(true);
+}
+
+fn direct_model() -> anon_rpc::AnonRpcWorker {
+    panic!("the direct constructor started a worker")
+}
+
+#[kani::proof]
+#[kani::unwind(64)]
+#[kani::stub(catch_unwind, catch_unwind_model)]
+#[kani::stub(anon_rpc::AnonRpcWorker::direct_for_tests, direct_model)]
+fn the_direct_constructor_refuses_a_null_worker_pointer_and_starts_nothing() {
+    // SAFETY: `require` refuses the null `out_worker` before any write, and `out_error` may be null.
+    let status = unsafe { anon_rpc_worker_direct(ptr::null_mut(), ptr::null_mut()) };
+    assert!(status == ANON_RPC_STATUS_UNSUPPORTED);
 }

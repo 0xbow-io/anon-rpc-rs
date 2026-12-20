@@ -99,7 +99,7 @@ The returned `AnonRpcWorker.HTTPResponse`, an `HTTPURLResponse`, has the final U
 
 A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
-- `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` describes (`.tor`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
+- `AnonRpcWorker.replacing(_:callTimeout:readyTimeout:)` starts a worker as an `AnonRpcWorker.Start` describes (`.tor`, `.direct`, `.specifier`, or `.bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start:maxWorkers:spare:idleClose:callTimeout:readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
 Deadlines are in seconds. Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
@@ -121,6 +121,10 @@ Failures are `AnonRpcError` values whose `code` is one of the specification's er
 `TorConfig` holds the directories the Tor client uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, each Tor state and worker storage directory a worker uses, a directory you pass included, is excluded from iCloud and device backups, so Tor guards and worker storage stay on the device, as on Android; a directory that can't be created or excluded fails the worker with `permission-denied`. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block Swift's cooperative thread pool.
+
+## Testing without Tor
+
+`AnonRpcWorker.direct()` is a worker that sends every request straight from the device, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its requests reach loopback and private networks, and it anonymizes nothing, so keep it out of production code. `AnonRpcWorker.Start.direct` starts each worker of a replacing worker or a pool the same way.
 
 ## Tests
 

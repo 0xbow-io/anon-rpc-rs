@@ -349,7 +349,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "WorkerStart",
-        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it.",
+        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it. A `direct` of false names no start.",
         visibility: Visibility::Binding,
         fields: &[
             Field {
@@ -368,6 +368,12 @@ pub const CATALOG: &[Def] = &[
                 name: "bundle",
                 doc: "Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.",
                 ty: Ty::Named("WorkerSettings"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "direct",
+                doc: "When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight from this device.",
+                ty: Ty::Bool,
                 presence: Presence::Optional,
             },
         ],

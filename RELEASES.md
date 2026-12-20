@@ -37,6 +37,19 @@ keep their own changelogs, and specification changes are in the
 - **Removed: TLS session resumption.** Every connection makes a full
   handshake, so a server cannot link two connections through a resumed
   session.
+- **Changed: `AnonRpcWorker::direct_for_tests` needs no feature.** The
+  `test-route` feature no longer gates it, so the packages can start it.
+
+### Every native package
+
+- **Added: a direct worker for tests.** Each package starts a worker that
+  sends every call straight from the device, without Tor, as
+  `AnonRpcWorker::direct_for_tests` does. The C ABI starts it with
+  `anon_rpc_worker_direct`, and the Node, Swift, Kotlin, Flutter and React
+  Native packages with `AnonRpcWorker.direct()`. A replacing worker or a pool takes the start
+  `{"direct": true}`, or the package's `direct` start. Its calls reach
+  loopback and private networks and it anonymizes nothing, so use it only
+  in tests. The React Native web entry has no direct worker.
 
 ## 0.4.0-beta.3 (2026-12-01)
 

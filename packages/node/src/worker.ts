@@ -1,10 +1,7 @@
 // `AnonRpcWorker` over the `anon-rpc` crate's embedded worker host and native
 // Tor client, and what the pools in pool.ts share with it.
 
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import type * as Binding from "../native/binding.js";
+import * as Binding from "./native.js";
 
 import {
   NULL_BODY_STATUSES,
@@ -23,32 +20,7 @@ import { copyForwardedEntries, type AnonFetch } from "./plain-values.js";
 import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start.js";
 
 
-/** The platforms with a native add-on, as napi-rs names them. */
-const PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc"];
-
-/** This process's platform, as napi-rs names it. */
-function platform(): string {
-  if (process.platform === "linux") {
-    const report = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
-    return `linux-${process.arch}-${report.header?.glibcVersionRuntime ? "gnu" : "musl"}`;
-  }
-  return process.platform === "win32" ? `win32-${process.arch}-msvc` : `${process.platform}-${process.arch}`;
-}
-
-/** The add-on: the in-repo build when present, else the platform package. */
-function loadBinding(): typeof Binding {
-  const name = platform();
-  if (!PLATFORMS.includes(name)) {
-    throw new Error(
-      `@0xbow/anon-rpc-rs-node has no native add-on for ${name}; supported platforms: ${PLATFORMS.join(", ")}`,
-    );
-  }
-  const require = createRequire(import.meta.url);
-  const local = fileURLToPath(new URL(`../native/anon-rpc-node.${name}.node`, import.meta.url));
-  return require(existsSync(local) ? local : `@0xbow/anon-rpc-rs-node-${name}`);
-}
-
-export const binding = loadBinding();
+export const binding = Binding;
 
 /** The `RpcError` a native failure carries, or `error` itself. */
 export function rpcError(error: unknown): unknown {
@@ -198,6 +170,16 @@ export class AnonRpcWorker {
     const [start] = nativeStart({ tor: config });
     const json = JSON.stringify(encodeTorInit(start.tor!));
     return adopt(native(() => binding.NativeWorker.tor(json)));
+  }
+
+  /**
+   * A worker that sends every call straight from this device, without Tor,
+   * as the Rust crate's `direct_for_tests` does. It is for tests: point your
+   * code at local servers without bootstrapping Tor. Its `fetch` reaches
+   * loopback and private networks, and it anonymizes nothing.
+   */
+  static direct(): AnonRpcWorker {
+    return adopt(native(() => binding.NativeWorker.direct()));
   }
 
   /** A worker from bundle bytes already in hand. */

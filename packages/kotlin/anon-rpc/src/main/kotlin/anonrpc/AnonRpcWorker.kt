@@ -45,6 +45,9 @@ class AnonRpcWorker internal constructor(
         /** As [tor]. */
         class Tor(val config: TorConfig) : Start()
 
+        /** As [direct]: for tests only. */
+        object Direct : Start()
+
         /** As the address constructors; every worker reads its specifier through [rpcProvider]. */
         class Specifier private constructor(internal val init: SpecifierInit, internal val rpcProvider: RpcProvider) : Start() {
             @JvmOverloads
@@ -114,6 +117,7 @@ class AnonRpcWorker internal constructor(
         /** The start document, the bundle bytes, and the provider a specifier start reads through. */
         internal fun wire(): Triple<WorkerStart, ByteArray?, RpcProvider?> = when (this) {
             is Tor -> Triple(WorkerStart(tor = config.init), null, null)
+            is Direct -> Triple(WorkerStart(direct = true), null, null)
             is Specifier -> Triple(WorkerStart(specifier = init), null, rpcProvider)
             is Bundle -> Triple(WorkerStart(bundle = init), bundle, null)
         }
@@ -195,6 +199,21 @@ class AnonRpcWorker internal constructor(
             val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
             checkStatus(Native.workerTor(init.toWire(), out, error), error)
+            return AnonRpcWorker(out[0])
+        }
+
+        /**
+         * Start a worker that sends every request straight from this device,
+         * without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
+         * does. It is for tests: run your code against local servers without
+         * bootstrapping Tor. Its requests reach loopback and private networks,
+         * and it anonymizes nothing.
+         */
+        @JvmStatic
+        fun direct(): AnonRpcWorker {
+            val out = LongArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerDirect(out, error), error)
             return AnonRpcWorker(out[0])
         }
 

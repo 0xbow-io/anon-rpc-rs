@@ -125,7 +125,7 @@ The address constructor reads the specifier's `workerHash()` and `workerResolver
 
 A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
-- `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` describes (`Tor`, `Specifier`, or `Bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
+- `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` describes (`Tor`, `Direct`, `Specifier`, or `Bundle`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers, spare, idleCloseMillis, callTimeoutMillis, readyTimeoutMillis)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
 Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
@@ -147,6 +147,10 @@ Failures are `AnonRpcException` errors. `AnonRpcException` extends `IOException`
 `TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Each worker runs its own Tor client; the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block a coroutine dispatcher, and canceling a coroutine takes effect at once.
+
+## Testing without Tor
+
+`AnonRpcWorker.direct()` is a worker that sends every request straight from the device, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its requests reach loopback and private networks, and it anonymizes nothing, so keep it out of production code. `AnonRpcWorker.Start.Direct` starts each worker of a replacing worker or a pool the same way.
 
 ## Tests
 

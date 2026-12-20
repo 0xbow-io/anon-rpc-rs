@@ -148,6 +148,10 @@ The passthrough worker fulfills calls with an ordinary fetch: it exercises the s
 - `specifierChainId` is the ID of the chain that the specifier contract is published on. When it is set, the worker asks the provider for `eth_chainId` before the specifier read, and `ready` fails with `protocol-error` on any other chain. It does not limit the chains the worker's fetches reach.
 - `expectedWorkerHash` is the bundle hash the host requires, as `0x` and 64 hex digits. When it is set, the worker compares it with the specifier's `workerHash()` before fetching any bundle, and `ready` fails with `protocol-error` when they differ; a malformed value fails with `unsupported`.
 
+## Testing without Tor
+
+On iOS and Android, `AnonRpcWorker.direct()` is a worker that sends every request straight from the device, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its `fetch` reaches loopback and private networks, and it anonymizes nothing, so keep it out of production code. A replacing worker or pool takes `{ direct: true }` as its `start`.
+
 ## Replacing workers and pools
 
 `ReplacingWorker` is a `fetch` that starts a worker on first use and starts another when the worker in use stops answering. It replaces the worker because a route can stop carrying calls without the worker failing. `ready()` starts a worker without a call.
@@ -158,7 +162,7 @@ Both constructors take the following options:
 
 | Option | Taken by | Description |
 | --- | --- | --- |
-| `start` | Both | How every worker starts: `{ tor: torConfig }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
+| `start` | Both | How every worker starts: `{ tor: torConfig }`, `{ direct: true }`, `{ specifier: workerInit }`, or `{ bundle, init }`. A specifier start reads the specifier through `workerInit.preExisting.rpcProvider`. |
 | `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. |
 | `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
@@ -185,7 +189,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. The entry's `ReplacingWorker` and `WorkerPool` run the harness's workers and start each one as `start` says. On web, the package differs from iOS and Android in the following ways:
 
 - `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, and a `tor` start takes the same object.
-- A `bundle` start fails with `unsupported`.
+- The harness's `AnonRpcWorker` has no `direct()`, and a `bundle` or `direct` start fails with `unsupported`.
 - `iframeUrl` is honored.
 - Response bodies stream.
 

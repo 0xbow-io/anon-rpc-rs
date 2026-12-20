@@ -163,6 +163,9 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
             AnonRpcWorker.tor(WorkerStart(tor = init).withAppRoots(context).tor!!)
         }
 
+    override fun createDirect(workerId: Double): String? =
+        create(workerId, logs = true) { AnonRpcWorker.direct() }
+
     override fun createFromAddress(workerId: Double, initJson: String): String? =
         create(workerId, logs = true) {
             val init = SpecifierInit.fromWire(initJson.toByteArray())

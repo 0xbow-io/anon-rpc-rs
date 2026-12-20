@@ -9,15 +9,6 @@ func fixture(_ name: String) throws -> Data {
             .appendingPathComponent("../../../../crates/anon-rpc/src/tests/fixtures/\(name)"))
 }
 
-/// The keccak256 of a worker fixture, from the fixtures' manifest.
-func workerHash(_ name: String) throws -> String {
-    let manifest = try JSONSerialization.jsonObject(with: fixture("manifest.json")) as? [String: Any]
-    guard let hash = (manifest?["workers"] as? [String: String])?[name] else {
-        throw AnonRpcError(code: .internalError, message: "no hash for \(name) in the fixtures' manifest")
-    }
-    return hash
-}
-
 /// One accepted connection of a `LocalServer`, with blocking reads and
 /// writes.
 final class Connection: @unchecked Sendable {
@@ -128,34 +119,6 @@ final class Signal: @unchecked Sendable {
 /// A fresh storage directory, never the user's own.
 func temporaryStorage() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("anon-rpc-\(UUID().uuidString)")
-}
-
-/// A worker from `source`, with private networks allowed.
-func bundleWorker(_ source: String, config: AnonRpcValue? = nil) throws -> AnonRpcWorker {
-    try AnonRpcWorker(
-        bundle: Data(source.utf8), config: config, storageDirectory: temporaryStorage(),
-        allowPrivateNetworks: true)
-}
-
-/// The ABI encoding of a `string[]` return.
-func abiStrings(_ strings: [String]) -> Data {
-    func word(_ n: Int) -> Data {
-        var word = Data(count: 24)
-        withUnsafeBytes(of: UInt64(n).bigEndian) { word.append(contentsOf: $0) }
-        return word
-    }
-    var out = word(32) + word(strings.count)
-    var bodies = Data()
-    for string in strings {
-        out += word(strings.count * 32 + bodies.count)
-        bodies += word(string.utf8.count) + Data(string.utf8)
-        bodies += Data(count: (32 - bodies.count % 32) % 32)
-    }
-    return out + bodies
-}
-
-func hex(_ data: Data) -> String {
-    "0x" + data.map { String(format: "%02x", $0) }.joined()
 }
 
 extension Array where Element == UInt8 {

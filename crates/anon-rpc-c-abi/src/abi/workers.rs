@@ -27,6 +27,24 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
 
 /// # Safety
 ///
+/// `out_worker` is valid for writes; `out_error` is null or valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_worker_direct(
+    out_worker: *mut u64,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            require(out_worker)?;
+            let worker = AnonRpcWorker::direct_for_tests();
+            output(out_worker, handles::insert(Object::Worker(worker)))
+        })
+    }
+}
+
+/// # Safety
+///
 /// `init` is null or valid for reads of `init_len` bytes; `out_worker` and
 /// `out_provider` are valid for writes; `out_error` is null or valid for
 /// writes.

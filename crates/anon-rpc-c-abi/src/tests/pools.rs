@@ -4,6 +4,7 @@ use super::{
     anon_rpc_pool_new, anon_rpc_worker_free, anon_rpc_worker_replacing, direct_worker, fetch_text,
     pool_group, respond_with, start_create, tor_start, url, wait,
 };
+use serde_json::Value;
 
 #[test]
 fn a_replacing_worker_starts_nothing_until_its_first_call() {
@@ -22,6 +23,9 @@ fn a_start_names_exactly_one_tor_form_and_takes_no_bundle_bytes() {
     for (bundle, start) in [
         ("", r"{}"),
         ("", r#"{"tor":{},"bundle":{}}"#),
+        ("", r#"{"tor":{},"direct":true}"#),
+        ("", r#"{"direct":false}"#),
+        (BUNDLE, r#"{"direct":true}"#),
         (BUNDLE, r#"{"tor":{}}"#),
         (BUNDLE, r#"{"bundle":{}}"#),
         ("", &specifier),
@@ -32,6 +36,17 @@ fn a_start_names_exactly_one_tor_form_and_takes_no_bundle_bytes() {
         assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{start}: {error}");
         assert_eq!((worker, provider), (0, 0));
     }
+}
+
+#[test]
+fn a_direct_start_answers_from_this_device() {
+    let init = r#"{"start":{"direct":true},"call_timeout_ms":5000}"#;
+    let (status, worker, provider, error) = start_create(anon_rpc_worker_replacing, "", init);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{error}");
+    assert_eq!(provider, 0);
+    let (status, body) = fetch_text(worker, &url(respond_with(b"ok")));
+    assert_eq!((status, body), (ANON_RPC_STATUS_OK, Value::from("ok")));
+    assert_eq!(anon_rpc_worker_free(worker), ANON_RPC_STATUS_OK);
 }
 
 #[test]
