@@ -6,11 +6,24 @@
 // This file and `driver.rs` stand in for the parts of tor-proto those files
 // import.
 
-#![allow(dead_code, clippy::all, clippy::pedantic)]
+#![expect(dead_code, reason = "the copies keep Arti's items the fuzz targets don't call")]
 
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::new_without_default,
+    reason = "the benchmark clock stands in for Arti's real-time types"
+)]
 pub mod bench;
 pub mod circmgr;
+#[expect(clippy::disallowed_types, reason = "Arti's RTT estimator, kept as copied")]
 pub(crate) mod congestion;
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::new_without_default,
+    reason = "the driver clock stands in for Arti's real-time types"
+)]
 pub mod driver;
 pub(crate) mod extender;
 
@@ -18,6 +31,7 @@ pub(crate) mod util {
     pub(crate) mod notify;
 }
 
+#[expect(clippy::collapsible_if, reason = "Arti's XON/XOFF state, kept as copied")]
 pub(crate) mod stream {
     pub(crate) const RECV_WINDOW_INIT: u16 = 500;
     pub(crate) const STREAM_READER_BUFFER: usize = (2 * RECV_WINDOW_INIT) as usize;

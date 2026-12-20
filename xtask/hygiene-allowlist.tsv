@@ -1,6 +1,4 @@
 banned-text	crates/anon-rpc/src/pool/group.rs	075aba8f477f221c
-comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	90442e53f8c72912
-comment	crates/anon-rpc-tor/fuzz/fuzz_targets/congestion_negotiate.rs	b5acdb68364fdcee
 comment	crates/anon-rpc/examples/eth_block_number.rs	286a926bad36f8fe
 comment	crates/anon-rpc/examples/eth_block_number.rs	51eba1ccde342fbb
 comment	crates/anon-rpc/examples/eth_block_number.rs	7f226c188c49910d
@@ -1081,7 +1079,6 @@ fn-length	libs/ecc/crates/curve25519/src/field/radix25.rs	7b3120fb90b00480
 fn-length	libs/host-glue/crates/node-api/src/lib.rs	cd05887fd11d5915
 fn-length	libs/json/crates/json/src/de.rs	71b587602b58ed8d
 fn-length	libs/zstd-decoder/src/lib.rs	24ea13b86fee1993
-lint-broad	crates/anon-rpc-tor/fuzz/oracle/src/lib.rs	3e72b43f7628a22e
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
 lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
