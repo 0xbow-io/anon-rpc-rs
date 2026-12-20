@@ -49,3 +49,6 @@ header = """
 
 [parse]
 parse_deps = false
+
+[export]
+exclude = ["CFURLCreateFromFileSystemRepresentation", "CFURLSetResourcePropertyForKey", "CFRelease"]
