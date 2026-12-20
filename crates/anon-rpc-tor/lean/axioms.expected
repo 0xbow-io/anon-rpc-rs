@@ -1,4 +1,4 @@
-axiom-audit: 5270 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5348 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -27,6 +27,7 @@ axiom-audit: 5270 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.sendme_v1_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_sendme_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.sendme_round_trip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.begin_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_extended2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_resolved_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.link_write_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

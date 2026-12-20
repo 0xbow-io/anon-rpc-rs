@@ -21,8 +21,9 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::relay::RelayCell::decode crate::relay::RelayCell::command crate::relay::encode
   crate::relay::Connected::parse crate::relay::end_reason crate::relay::sendme_v1
   crate::relay::parse_sendme crate::relay::parse_extended2 crate::relay::parse_resolved
-  crate::relay::extend2 crate::crypt::Direction::new crate::crypt::Direction::set_digest
-  crate::crypt::Direction::recognize crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
+  crate::relay::extend2 crate::relay::begin crate::crypt::Direction::new
+  crate::crypt::Direction::set_digest crate::crypt::Direction::recognize
+  crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
   crate::crypt::ClientCrypt::hops crate::crypt::ClientCrypt::push
   crate::crypt::ClientCrypt::push_virtual
   crate::path::weights::KindWeights::scaled crate::path::weights::KindWeights::max

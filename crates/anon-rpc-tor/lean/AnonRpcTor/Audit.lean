@@ -70,6 +70,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.sendme_v1_spec
 #print axioms AnonRpcTor.Proofs.parse_sendme_spec
 #print axioms AnonRpcTor.Proofs.sendme_round_trip
+#print axioms AnonRpcTor.Proofs.begin_spec
 #print axioms AnonRpcTor.Proofs.parse_extended2_spec
 #print axioms AnonRpcTor.Proofs.parse_resolved_spec
 #print axioms AnonRpcTor.Proofs.link_write_spec

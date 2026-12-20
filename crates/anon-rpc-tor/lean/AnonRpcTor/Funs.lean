@@ -2873,6 +2873,62 @@ def relay.encode
     let body1 := to_slice_mut_back s2
     ok (body1, drbg1)
 
+/-- [anon_rpc_tor::relay::decimal_digit]:
+    Source: 'src/relay.rs', lines 148:0-151:1 -/
+def relay.decimal_digit
+  (value : Std.U16) (place : Std.U16) : Result Std.U8 := do
+  let i ← value / place
+  let i1 ← i % 10#u16
+  let a ← lift (core.num.U16.to_le_bytes i1)
+  let digit ← Array.index_usize a 0#usize
+  48#u8 + digit
+
+/-- [anon_rpc_tor::relay::port_digits]:
+    Source: 'src/relay.rs', lines 153:0-173:1 -/
+def relay.port_digits
+  (port : Std.U16) : Result ((Array Std.U8 5#usize) × Std.Usize) := do
+  let i ← relay.decimal_digit port 10000#u16
+  let i1 ← relay.decimal_digit port 1000#u16
+  let i2 ← relay.decimal_digit port 100#u16
+  let i3 ← relay.decimal_digit port 10#u16
+  let i4 ← relay.decimal_digit port 1#u16
+  if port >= 10000#u16
+  then ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 0#usize)
+  else
+    if port >= 1000#u16
+    then ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 1#usize)
+    else
+      if port >= 100#u16
+      then ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 2#usize)
+      else
+        if port >= 10#u16
+        then ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 3#usize)
+        else ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 4#usize)
+
+/-- [anon_rpc_tor::relay::begin]:
+    Source: 'src/relay.rs', lines 175:0-187:1
+    Visibility: public -/
+def relay.begin
+  (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let data ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+      Std.U8) host
+  let data1 ← alloc.vec.Vec.push data 58#u8
+  let (digits, start) ← relay.port_digits port
+  let s ← lift (Array.to_slice digits)
+  let (_, significant) ← core.slice.Slice.split_at s start
+  let data2 ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data1 significant
+  let data3 ← alloc.vec.Vec.push data2 0#u8
+  if flags != 0#u32
+  then
+    let a ← lift (core.num.U32.to_be_bytes flags)
+    let s1 ← lift (Array.to_slice a)
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data3 s1
+  else ok data3
+
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::Connected}::parse]:
     Source: 'src/relay.rs', lines 201:4-219:5
     Visibility: public -/
