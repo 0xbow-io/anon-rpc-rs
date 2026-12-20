@@ -84,6 +84,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A microdescriptor is taken for a relay whatever its digest.",
     },
     Canary {
+        name: "client-stale-directory-cache",
+        sentence: "The cached directory index outlives the microdescriptors added after it.",
+    },
+    Canary {
         name: "client-onion-skip-desc-signature",
         sentence: "An onion service descriptor is accepted whatever its signature says.",
     },
