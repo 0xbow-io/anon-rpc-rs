@@ -21,6 +21,15 @@ set_option maxRecDepth 2048
 
 namespace anon_rpc_tor
 
+/-- Trait declaration: [ct_choice::traits::CtEq]
+    Source: 'libs/ct/crates/choice/src/traits.rs', lines 3:0-3:14
+    Name pattern: [ct_choice::traits::CtEq]
+    Visibility: public -/
+@[rust_trait "ct_choice::traits::CtEq"]
+structure ct_choice.traits.CtEq (Self : Type _) where
+  ct_difference : Self → Self → Result Std.U64
+  ct_eq : Self → Self → Result ct_choice.choice.Choice
+
 /-- [anon_rpc_tor::cell::Command]
     Source: 'src/cell.rs', lines 17:0-36:1
     Visibility: public -/
@@ -73,6 +82,33 @@ def wire.Truncated := Unit
     Visibility: public -/
 structure wire.Reader where
   rest : Slice Std.U8
+
+/-- [anon_rpc_tor::crypt::CryptError]
+    Source: 'src/crypt.rs', lines 24:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive crypt.CryptError where
+| TooManyHops : crypt.CryptError
+| NoSuchHop : crypt.CryptError
+
+/-- [anon_rpc_tor::crypt::Direction]
+    Source: 'src/crypt.rs', lines 29:0-32:1 -/
+structure crypt.Direction where
+  cipher : aes_gcm.ctr.Ctr
+  digest : sha1.Sha1
+
+/-- [anon_rpc_tor::crypt::Tor1Layer]
+    Source: 'src/crypt.rs', lines 83:0-86:1
+    Visibility: public -/
+structure crypt.Tor1Layer where
+  forward : crypt.Direction
+  backward : crypt.Direction
+
+/-- [anon_rpc_tor::crypt::ClientCrypt]
+    Source: 'src/crypt.rs', lines 104:0-106:1
+    Visibility: public -/
+structure crypt.ClientCrypt where
+  layers : alloc.vec.Vec crypt.Tor1Layer
 
 /-- [anon_rpc_tor::path::cbt::Action]
     Source: 'src/path/cbt.rs', lines 18:0-23:1

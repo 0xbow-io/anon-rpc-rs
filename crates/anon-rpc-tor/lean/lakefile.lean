@@ -9,6 +9,9 @@ def aeneasDir : String := run_io do
 
 require aeneas from s!"{aeneasDir}/backends/lean"
 
+/-- ct-choice's extraction and proofs: the relay digest check runs its `ct_eq`. -/
+require ct_lean from ".." / ".." / ".." / "libs" / "ct" / "lean"
+
 package «anon_rpc_tor_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 

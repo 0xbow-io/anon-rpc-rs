@@ -21,10 +21,20 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - `?` on an `Option` continues with the value of `Some` and returns `None` from `None`
   (`Try::branch` and `FromResidual::from_residual` for `Option`).
 - `Option::map_or` is the default for `None` and the function of the value for `Some`.
+- `&[T] != [U; N]` is true unless the lengths match and every pair of items is equal.
+- ct-choice's `ct_eq` and the `CtEq` implementations for `u8` and slices are ct-choice's own
+  extraction (`Ct.Funs`), called through this extraction's copy of the trait record, and
+  `Choice::to_bool` is ct-choice's.
+- `sha1::Sha1` and `aes_gcm::ctr::Ctr` follow the models of `TypesExternal.lean`: `new` starts
+  an empty message under `sha1.digest`, `update` appends, `clone` copies and `finalize` hashes the
+  message; `Ctr::new` panics unless the key has 16 or 32 octets and starts the keystream
+  `aes_gcm.ctr.keystream` of the key and IV at position 0. `sha1.digest` and
+  `aes_gcm.ctr.keystream` are Lean `opaque` constants, so no proof can use their values.
 -/
 module
 public import Aeneas
 public import AnonRpcTor.Types
+public import Ct.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -106,8 +116,9 @@ def core.num.Usize.ilog2 (x : Std.Usize) : Result Std.U32 :=
 def core.num.Usize.wrapping_neg (x : Std.Usize) : Result Std.Usize := ok ⟨-x.bv⟩
 
 @[rust_fun "core::option::{core::ops::try_trait::Try<core::option::Option<@T>>}::branch"]
-def core.option.Option.Insts.CoreOpsTry_traitTry.branch {T : Type _} :
-    Option T → Result (core.ops.control_flow.ControlFlow (Option Never) T)
+def core.option.Option.Insts.CoreOpsTry_traitTry.branch {T : Type _} (o : Option T) :
+    Result (core.ops.control_flow.ControlFlow (Option Never) T) :=
+  match o with
   | some v => ok (.Continue v)
   | none => ok (.Break none)
 
@@ -139,4 +150,75 @@ def rng.Drbg.fill_padding (self : rng.Drbg) (out : Slice Std.U8) :
   let (p, g) := rng.Drbg.paddingStream self out.length
   ok (g, Slice.from p.val (by rw [p.property]; exact out.property))
 
+/-- Item-by-item equality of two lists under `PartialEq`; lists of different lengths differ. -/
+def listEq {T U : Type _} (inst : core.cmp.PartialEq T U) : List T → List U → Result Bool
+  | [], [] => ok true
+  | a :: l, b :: m => do
+    let e ← inst.eq a b
+    if e then listEq inst l m else ok false
+  | _, _ => ok false
+
+@[rust_fun
+  "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::ne"]
+def Shared0Slice.Insts.CoreCmpPartialEqArray.ne {T : Type _} {U : Type _} {N : Std.Usize}
+    (inst : core.cmp.PartialEq T U) (s : Slice T) (a : Array U N) : Result Bool := do
+  let e ← listEq inst s.val a.val
+  ok (!e)
+
+/-- ct-choice's own trait record for this extraction's: the same `ct_difference` and `ct_eq`, and
+`ct_ne` as ct-choice's default method makes it. -/
+def ctEqOf {T : Type _} (inst : ct_choice.traits.CtEq T) : _root_.ct_choice.traits.CtEq T where
+  ct_difference := inst.ct_difference
+  ct_eq := inst.ct_eq
+  ct_ne := fun a b => do
+    let d ← inst.ct_difference a b
+    _root_.ct_choice.choice.Choice.from_nonzero d
+
+@[trait_default, rust_fun "ct_choice::traits::CtEq::ct_eq"]
+def ct_choice.traits.CtEq.ct_eq.default {Self : Type _} (inst : ct_choice.traits.CtEq Self)
+    (a b : Self) : Result _root_.ct_choice.choice.Choice := do
+  let d ← inst.ct_difference a b
+  _root_.ct_choice.choice.Choice.from_zero d
+
+@[rust_fun "ct_choice::traits::{ct_choice::traits::CtEq<u8>}::ct_difference"]
+def U8.Insts.Ct_choiceTraitsCtEq.ct_difference (a b : Std.U8) : Result Std.U64 :=
+  _root_.ct_choice.U8.Insts.Ct_choiceTraitsCtEq.ct_difference a b
+
+@[rust_fun "ct_choice::traits::{ct_choice::traits::CtEq<[@T]>}::ct_difference"]
+def Slice.Insts.Ct_choiceTraitsCtEq.ct_difference {T : Type _} (inst : ct_choice.traits.CtEq T)
+    (a b : Slice T) : Result Std.U64 :=
+  _root_.ct_choice.Slice.Insts.Ct_choiceTraitsCtEq.ct_difference (ctEqOf inst) a b
+
 end anon_rpc_tor
+
+/-- The hash function of `sha1::Sha1::new`: the value of no theorem depends on it. -/
+opaque sha1.digest : List Nat → Std.Array Std.U8 20#usize :=
+  fun _ => Std.Array.repeat 20#usize 0#u8
+
+/-- The keystream of `aes_gcm::ctr::Ctr::new` for a key and an IV: the value of no theorem
+depends on it. -/
+opaque aes_gcm.ctr.keystream : List Nat → List Nat → Nat → Std.U8 := fun _ _ _ => 0#u8
+
+@[rust_const "sha1::DIGEST_LEN"]
+def sha1.DIGEST_LEN : Result Std.Usize := ok 20#usize
+
+@[rust_fun "sha1::{sha1::Sha1}::new"]
+def sha1.Sha1.new : Result sha1.Sha1 := ok { hash := sha1.digest, absorbed := [] }
+
+@[rust_fun "sha1::{sha1::Sha1}::update"]
+def sha1.Sha1.update (s : sha1.Sha1) (data : Slice Std.U8) : Result sha1.Sha1 :=
+  ok { s with absorbed := s.absorbed ++ data.val }
+
+@[rust_fun "sha1::{core::clone::Clone<sha1::Sha1>}::clone"]
+def sha1.Sha1.Insts.CoreCloneClone.clone (s : sha1.Sha1) : Result sha1.Sha1 := ok s
+
+@[rust_fun "sha1::{sha1::Sha1}::finalize"]
+def sha1.Sha1.finalize (s : sha1.Sha1) : Result (Std.Array Std.U8 20#usize) :=
+  ok (s.hash (s.absorbed.map (·.val)))
+
+@[rust_fun "aes_gcm::ctr::{aes_gcm::ctr::Ctr}::new"]
+def aes_gcm.ctr.Ctr.new (key : Slice Std.U8) (iv : Std.Array Std.U8 16#usize) :
+    Result aes_gcm.ctr.Ctr :=
+  if key.length = 16 ∨ key.length = 32 then
+    ok { keystream := aes_gcm.ctr.keystream (key.val.map (·.val)) (iv.val.map (·.val)), used := 0 }
+  else fail .panic

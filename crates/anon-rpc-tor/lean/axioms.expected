@@ -1,4 +1,4 @@
-axiom-audit: 3197 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 3591 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -59,3 +59,11 @@ axiom-audit: 3197 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.quantile_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.quantile_log2_form' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.invAlpha_log2_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.set_digest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.recognize_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.recognize_set_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.tor1_layer_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.push_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Tor1.recognize_sealBody' depends on axioms: [propext, Quot.sound]
+'AnonRpcTor.Spec.Tor1.sealBody_keeps' depends on axioms: [propext, Quot.sound]
+'AnonRpcTor.Spec.Tor1.peel_wrap' depends on axioms: [propext, Quot.sound]

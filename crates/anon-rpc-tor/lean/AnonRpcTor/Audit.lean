@@ -10,6 +10,7 @@ import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.Weights
+import AnonRpcTor.Proofs.Crypt
 
 open Lean Elab Command
 
@@ -98,3 +99,11 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.quantile_spec
 #print axioms AnonRpcTor.Spec.quantile_log2_form
 #print axioms AnonRpcTor.Spec.invAlpha_log2_form
+#print axioms AnonRpcTor.Proofs.set_digest_spec
+#print axioms AnonRpcTor.Proofs.recognize_spec
+#print axioms AnonRpcTor.Proofs.recognize_set_digest
+#print axioms AnonRpcTor.Proofs.tor1_layer_new_spec
+#print axioms AnonRpcTor.Proofs.push_spec
+#print axioms AnonRpcTor.Spec.Tor1.recognize_sealBody
+#print axioms AnonRpcTor.Spec.Tor1.sealBody_keeps
+#print axioms AnonRpcTor.Spec.Tor1.peel_wrap

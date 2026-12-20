@@ -26,10 +26,12 @@ namespace anon_rpc_tor
     Source: '/rustc/library/core/src/slice/cmp.rs', lines 14:0-16:28
     Name pattern: [core::cmp::PartialEq<[@T], [@U]>] -/
 @[reducible, rust_trait_impl "core::cmp::PartialEq<[@T], [@U]>"]
-def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
+impl_def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
   (cmpPartialEqInst : core.cmp.PartialEq T U) : core.cmp.PartialEq (Slice T)
   (Slice U) := {
   eq := core.slice.cmp.PartialEqSlice.eq cmpPartialEqInst
+  ne := core.cmp.PartialEq.ne.trait_default (Slice.Insts.CoreCmpPartialEqSlice
+    cmpPartialEqInst)
 }
 
 /-- Trait implementation: [core::slice::{impl core::default::Default for &'_0 [T]}]
@@ -39,6 +41,26 @@ def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
 def Shared0Slice.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
   (Slice T) := {
   default := Shared0Slice.Insts.CoreDefaultDefault.default T
+}
+
+/-- Trait implementation: [ct_choice::traits::{impl ct_choice::traits::CtEq for u8}]
+    Source: 'libs/ct/crates/choice/src/traits.rs', lines 54:8-54:27; this code is generated from a macro invocation at: 'libs/ct/crates/choice/src/traits.rs', lines 75:0-75:30
+    Name pattern: [ct_choice::traits::CtEq<u8>] -/
+@[reducible, rust_trait_impl "ct_choice::traits::CtEq<u8>"]
+impl_def U8.Insts.Ct_choiceTraitsCtEq : ct_choice.traits.CtEq Std.U8 := {
+  ct_difference := U8.Insts.Ct_choiceTraitsCtEq.ct_difference
+  ct_eq := ct_choice.traits.CtEq.ct_eq.default U8.Insts.Ct_choiceTraitsCtEq
+}
+
+/-- Trait implementation: [ct_choice::traits::{impl ct_choice::traits::CtEq for [T]}]
+    Source: 'libs/ct/crates/choice/src/traits.rs', lines 166:0-166:26
+    Name pattern: [ct_choice::traits::CtEq<[@T]>] -/
+@[reducible, rust_trait_impl "ct_choice::traits::CtEq<[@T]>"]
+impl_def Slice.Insts.Ct_choiceTraitsCtEq {T : Type _} (CtEqInst :
+  ct_choice.traits.CtEq T) : ct_choice.traits.CtEq (Slice T) := {
+  ct_difference := Slice.Insts.Ct_choiceTraitsCtEq.ct_difference CtEqInst
+  ct_eq := ct_choice.traits.CtEq.ct_eq.default (Slice.Insts.Ct_choiceTraitsCtEq
+    CtEqInst)
 }
 
 /-- [anon_rpc_tor::cell::CELL_BODY_LEN]
@@ -135,9 +157,11 @@ def cell.Command.Insts.CoreCmpPartialEqCommand.eq
 /-- Trait implementation: [anon_rpc_tor::cell::{impl core::cmp::PartialEq<anon_rpc_tor::cell::Command> for anon_rpc_tor::cell::Command}]
     Source: 'src/cell.rs', lines 15:29-15:38 -/
 @[reducible]
-def cell.Command.Insts.CoreCmpPartialEqCommand : core.cmp.PartialEq
+impl_def cell.Command.Insts.CoreCmpPartialEqCommand : core.cmp.PartialEq
   cell.Command cell.Command := {
   eq := cell.Command.Insts.CoreCmpPartialEqCommand.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    cell.Command.Insts.CoreCmpPartialEqCommand
 }
 
 /-- Trait implementation: [anon_rpc_tor::cell::{impl core::cmp::Eq for anon_rpc_tor::cell::Command}]
@@ -307,9 +331,11 @@ def cell.CellError.Insts.CoreCmpPartialEqCellError.eq
 /-- Trait implementation: [anon_rpc_tor::cell::{impl core::cmp::PartialEq<anon_rpc_tor::cell::CellError> for anon_rpc_tor::cell::CellError}]
     Source: 'src/cell.rs', lines 84:29-84:38 -/
 @[reducible]
-def cell.CellError.Insts.CoreCmpPartialEqCellError : core.cmp.PartialEq
+impl_def cell.CellError.Insts.CoreCmpPartialEqCellError : core.cmp.PartialEq
   cell.CellError cell.CellError := {
   eq := cell.CellError.Insts.CoreCmpPartialEqCellError.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    cell.CellError.Insts.CoreCmpPartialEqCellError
 }
 
 /-- [anon_rpc_tor::cell::{impl core::cmp::Eq for anon_rpc_tor::cell::CellError}::assert_fields_are_eq]:
@@ -374,9 +400,11 @@ def cell.RawCell.Insts.CoreCmpPartialEqRawCell.eq
 /-- Trait implementation: [anon_rpc_tor::cell::{impl core::cmp::PartialEq<anon_rpc_tor::cell::RawCell<'a>> for anon_rpc_tor::cell::RawCell<'a>}]
     Source: 'src/cell.rs', lines 91:29-91:38 -/
 @[reducible]
-def cell.RawCell.Insts.CoreCmpPartialEqRawCell : core.cmp.PartialEq
+impl_def cell.RawCell.Insts.CoreCmpPartialEqRawCell : core.cmp.PartialEq
   cell.RawCell cell.RawCell := {
   eq := cell.RawCell.Insts.CoreCmpPartialEqRawCell.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    cell.RawCell.Insts.CoreCmpPartialEqRawCell
 }
 
 /-- [anon_rpc_tor::cell::{impl core::cmp::Eq for anon_rpc_tor::cell::RawCell<'a>}::assert_fields_are_eq]:
@@ -803,6 +831,246 @@ def cell.encode_var
     let right_val1 ← i6 + i7
     massert (left_val1 = right_val1)
     ok out4
+
+/-- [anon_rpc_tor::crypt::TOR1_KEY_LEN]
+    Source: 'src/crypt.rs', lines 6:0-6:35
+    Visibility: public -/
+@[global_simps, irreducible] def crypt.TOR1_KEY_LEN : Std.Usize := 16#usize
+
+/-- [anon_rpc_tor::crypt::HOPS_MAX]
+    Source: 'src/crypt.rs', lines 10:0-10:30
+    Visibility: public -/
+@[global_simps, irreducible] def crypt.HOPS_MAX : Std.Usize := 8#usize
+
+/-- [anon_rpc_tor::crypt::RECOGNIZED_START]
+    Source: 'src/crypt.rs', lines 12:0-12:34 -/
+@[global_simps, irreducible] def crypt.RECOGNIZED_START : Std.Usize := 1#usize
+
+/-- [anon_rpc_tor::crypt::RECOGNIZED_END]
+    Source: 'src/crypt.rs', lines 13:0-13:32 -/
+@[global_simps, irreducible] def crypt.RECOGNIZED_END : Std.Usize := 3#usize
+
+/-- [anon_rpc_tor::crypt::DIGEST_START]
+    Source: 'src/crypt.rs', lines 14:0-14:30 -/
+@[global_simps, irreducible] def crypt.DIGEST_START : Std.Usize := 5#usize
+
+/-- [anon_rpc_tor::crypt::DIGEST_END]
+    Source: 'src/crypt.rs', lines 15:0-15:28 -/
+@[global_simps, irreducible] def crypt.DIGEST_END : Std.Usize := 9#usize
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::new]:
+    Source: 'src/crypt.rs', lines 35:4-42:5 -/
+def crypt.Direction.new
+  (seed : Slice Std.U8) (key : Slice Std.U8) : Result crypt.Direction := do
+  let digest ← sha1.Sha1.new
+  let digest1 ← sha1.Sha1.update digest seed
+  let a := Array.repeat 16#usize 0#u8
+  let c ← aes_gcm.ctr.Ctr.new key a
+  ok { cipher := c, digest := digest1 }
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::set_digest]:
+    Source: 'src/crypt.rs', lines 44:4-60:5 -/
+def crypt.Direction.set_digest
+  (self : crypt.Direction) (body : Array Std.U8 509#usize) :
+  Result ((Array Std.U8 20#usize) × crypt.Direction × (Array Std.U8
+    509#usize))
+  := do
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut body)
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U8) s
+      { start := crypt.RECOGNIZED_START, «end» := crypt.RECOGNIZED_END }
+  let body1 ←
+    match o with
+    | none => let s1 := get_mut_back none
+              ok (to_slice_mut_back s1)
+    | some field =>
+      do
+      let field1 ← core.slice.Slice.fill core.clone.CloneU8 field 0#u8
+      let s1 := get_mut_back (some field1)
+      ok (to_slice_mut_back s1)
+  let (s1, to_slice_mut_back1) ← lift (Array.to_slice_mut body1)
+  let (o1, get_mut_back1) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U8) s1 { start := crypt.DIGEST_START, «end» := crypt.DIGEST_END }
+  let body2 ←
+    match o1 with
+    | none => let s2 := get_mut_back1 none
+              ok (to_slice_mut_back1 s2)
+    | some field =>
+      do
+      let field1 ← core.slice.Slice.fill core.clone.CloneU8 field 0#u8
+      let s2 := get_mut_back1 (some field1)
+      ok (to_slice_mut_back1 s2)
+  let s2 ← lift (Array.to_slice body2)
+  let s3 ← sha1.Sha1.update self.digest s2
+  let s4 ← sha1.Sha1.Insts.CoreCloneClone.clone s3
+  let tag ← sha1.Sha1.finalize s4
+  let (s5, to_slice_mut_back2) ← lift (Array.to_slice_mut body2)
+  let (o2, get_mut_back2) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U8) s5 { start := crypt.DIGEST_START, «end» := crypt.DIGEST_END }
+  let s6 ← lift (Array.to_slice tag)
+  let i ← crypt.DIGEST_END - crypt.DIGEST_START
+  let o3 ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      s6 { «end» := i }
+  match o2 with
+  | none =>
+    let s7 := get_mut_back2 none
+    let body3 := to_slice_mut_back2 s7
+    ok (tag, { self with digest := s3 }, body3)
+  | some field =>
+    match o3 with
+    | none =>
+      let s7 := get_mut_back2 o2
+      let body3 := to_slice_mut_back2 s7
+      ok (tag, { self with digest := s3 }, body3)
+    | some head =>
+      let field1 ←
+        core.slice.Slice.copy_from_slice core.marker.CopyU8 field head
+      let s7 := get_mut_back2 (some field1)
+      let body3 := to_slice_mut_back2 s7
+      ok (tag, { self with digest := s3 }, body3)
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::recognize]:
+    Source: 'src/crypt.rs', lines 62:4-80:5 -/
+def crypt.Direction.recognize
+  (self : crypt.Direction) (body : Array Std.U8 509#usize) :
+  Result ((Option (Array Std.U8 20#usize)) × crypt.Direction)
+  := do
+  let s ← lift (Array.to_slice body)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s
+      { start := crypt.RECOGNIZED_START, «end» := crypt.RECOGNIZED_END }
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let a := Array.repeat 2#usize 0#u8
+    let b ←
+      Shared0Slice.Insts.CoreCmpPartialEqArray.ne core.cmp.PartialEqU8 val a
+    if b
+    then ok (none, self)
+    else
+      let trial ← sha1.Sha1.Insts.CoreCloneClone.clone self.digest
+      let s1 ← lift (Array.to_slice body)
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+          Std.U8) s1 { «end» := crypt.DIGEST_START }
+      let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let trial1 ← sha1.Sha1.update trial val1
+        let a1 := Array.repeat 4#usize 0#u8
+        let s2 ← lift (Array.to_slice a1)
+        let trial2 ← sha1.Sha1.update trial1 s2
+        let s3 ← lift (Array.to_slice body)
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+            Std.U8) s3 { start := crypt.DIGEST_END }
+        let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let trial3 ← sha1.Sha1.update trial2 val2
+          let s4 ← sha1.Sha1.Insts.CoreCloneClone.clone trial3
+          let tag ← sha1.Sha1.finalize s4
+          let s5 ← lift (Array.to_slice body)
+          let o3 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice
+              Std.U8) s5
+              { start := crypt.DIGEST_START, «end» := crypt.DIGEST_END }
+          let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val3 =>
+            let s6 ← lift (Array.to_slice tag)
+            let i ← crypt.DIGEST_END - crypt.DIGEST_START
+            let o4 ←
+              core.slice.Slice.get
+                (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) s6
+                { «end» := i }
+            let cf4 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o4
+            match cf4 with
+            | core.ops.control_flow.ControlFlow.Continue val4 =>
+              let c ←
+                ct_choice.traits.CtEq.ct_eq.default
+                  (Slice.Insts.Ct_choiceTraitsCtEq
+                  U8.Insts.Ct_choiceTraitsCtEq) val3 val4
+              let b1 ← ct_choice.choice.Choice.to_bool c
+              if b1
+              then ok (some tag, { self with digest := trial3 })
+              else ok (none, self)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let o5 ←
+                core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+                  (Array Std.U8 20#usize) residual
+              ok (o5, self)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let o4 ←
+              core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+                (Array Std.U8 20#usize) residual
+            ok (o4, self)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let o3 ←
+            core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+              (Array Std.U8 20#usize) residual
+          ok (o3, self)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let o2 ←
+          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+            (Array Std.U8 20#usize) residual
+        ok (o2, self)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let o1 ←
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        (Array Std.U8 20#usize) residual
+    ok (o1, self)
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Tor1Layer}::new]:
+    Source: 'src/crypt.rs', lines 89:4-101:5
+    Visibility: public -/
+def crypt.Tor1Layer.new
+  (material : Array Std.U8 92#usize) :
+  Result (crypt.Tor1Layer × (Array Std.U8 20#usize))
+  := do
+  let s ← lift (Array.to_slice material)
+  let i ← sha1.DIGEST_LEN
+  let (df, rest) ← core.slice.Slice.split_at s i
+  let (db, rest1) ← core.slice.Slice.split_at rest i
+  let (kf, rest2) ← core.slice.Slice.split_at rest1 crypt.TOR1_KEY_LEN
+  let (kb, binding) ← core.slice.Slice.split_at rest2 crypt.TOR1_KEY_LEN
+  let binding_out := Array.repeat 20#usize 0#u8
+  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut binding_out)
+  let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 binding
+  let d ← crypt.Direction.new df kf
+  let d1 ← crypt.Direction.new db kb
+  let binding_out1 := to_slice_mut_back s2
+  ok ({ forward := d, backward := d1 }, binding_out1)
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::new]:
+    Source: 'src/crypt.rs', lines 115:4-119:5
+    Visibility: public -/
+def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
+  ok { layers := (alloc.vec.Vec.new crypt.Tor1Layer) }
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::hops]:
+    Source: 'src/crypt.rs', lines 121:4-123:5
+    Visibility: public -/
+def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.layers)
+
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
+    Source: 'src/crypt.rs', lines 125:4-131:5
+    Visibility: public -/
+def crypt.ClientCrypt.push
+  (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
+  Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
+  := do
+  let i := alloc.vec.Vec.len self.layers
+  if i >= crypt.HOPS_MAX
+  then ok (core.result.Result.Err crypt.CryptError.TooManyHops, self)
+  else
+    let v ← alloc.vec.Vec.push self.layers layer
+    ok (core.result.Result.Ok (), { layers := v })
 
 /-- [anon_rpc_tor::path::cbt::BUCKET_WIDTH_MS]
     Source: 'src/path/cbt.rs', lines 7:0-7:36
@@ -2155,9 +2423,11 @@ def wire.Truncated.Insts.CoreCmpPartialEqTruncated.eq
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::cmp::PartialEq<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::wire::Truncated}]
     Source: 'src/wire.rs', lines 1:29-1:38 -/
 @[reducible]
-def wire.Truncated.Insts.CoreCmpPartialEqTruncated : core.cmp.PartialEq
+impl_def wire.Truncated.Insts.CoreCmpPartialEqTruncated : core.cmp.PartialEq
   wire.Truncated wire.Truncated := {
   eq := wire.Truncated.Insts.CoreCmpPartialEqTruncated.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    wire.Truncated.Insts.CoreCmpPartialEqTruncated
 }
 
 /-- [anon_rpc_tor::wire::{impl core::cmp::Eq for anon_rpc_tor::wire::Truncated}::assert_fields_are_eq]:
