@@ -1471,6 +1471,77 @@ def pkcs1.emsa_pkcs1v15_matches
         else ok (core.result.Result.Ok false)
       else ok (core.result.Result.Ok false)
 
+/-- [rsa_verify::pkcs1::emsa_pkcs1v15_unprefixed_matches]: loop body 0:
+    Source: 'src/pkcs1.rs', lines 63:4-66:5 -/
+@[rust_loop_body]
+def pkcs1.emsa_pkcs1v15_unprefixed_matches_loop.body
+  (em : Slice Std.U8) (ps_len : Std.Usize) (padding : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if i < ps_len
+  then
+    let i1 ← 2#usize + i
+    let i2 ← Slice.index_usize em i1
+    let i3 ← i + 1#usize
+    ok (cont (padding && (i2 = 255#u8), i3))
+  else ok (done padding)
+
+/-- [rsa_verify::pkcs1::emsa_pkcs1v15_unprefixed_matches]: loop 0:
+    Source: 'src/pkcs1.rs', lines 63:4-66:5 -/
+@[rust_loop]
+def pkcs1.emsa_pkcs1v15_unprefixed_matches_loop
+  (em : Slice Std.U8) (ps_len : Std.Usize) (padding : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (padding1, i1) => pkcs1.emsa_pkcs1v15_unprefixed_matches_loop.body em
+      ps_len padding1 i1)
+    (padding, i)
+
+/-- [rsa_verify::pkcs1::emsa_pkcs1v15_unprefixed_matches]:
+    Source: 'src/pkcs1.rs', lines 50:0-68:1 -/
+def pkcs1.emsa_pkcs1v15_unprefixed_matches
+  (data : Slice Std.U8) (em : Slice Std.U8) :
+  Result (core.result.Result Bool pkcs1.EncodeError)
+  := do
+  let em_len := Slice.len em
+  let i := Slice.len data
+  let i1 ← i + pkcs1.MIN_OVERHEAD
+  if em_len < i1
+  then ok (core.result.Result.Err pkcs1.EncodeError.EmLenTooShort)
+  else
+    let i2 := Slice.len data
+    let i3 ← em_len - i2
+    let ps_len ← i3 - 3#usize
+    let i4 ← Slice.index_usize em 0#usize
+    let head ←
+      if i4 = 0#u8
+      then
+        do
+        let i5 ← Slice.index_usize em 1#usize
+        if i5 = 1#u8
+        then
+          let i6 ← 2#usize + ps_len
+          let i7 ← Slice.index_usize em i6
+          ok (i7 = 0#u8)
+        else ok false
+      else ok false
+    let padding ←
+      pkcs1.emsa_pkcs1v15_unprefixed_matches_loop em ps_len true 0#usize
+    if head
+    then
+      if padding
+      then
+        let i5 ← 3#usize + ps_len
+        let s ←
+          core.slice.index.Slice.index
+            (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) em
+            { start := i5 }
+        let b ← core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s data
+        ok (core.result.Result.Ok b)
+      else ok (core.result.Result.Ok false)
+    else ok (core.result.Result.Ok false)
+
 /-- [rsa_verify::primitive::BUCKET_LIMBS]
     Source: 'src/primitive.rs', lines 6:0-6:30 -/
 @[global_simps, irreducible] def primitive.BUCKET_LIMBS : Std.Usize := 8#usize
@@ -2318,7 +2389,7 @@ def tls.PssScheme.params_id
   ok { hash := self.hash, mgf_hash := self.hash, salt_length := s }
 
 /-- [rsa_verify::verify::representative::{impl core::ops::function::FnOnce<(rsa_verify::primitive::OutOfRange,), rsa_verify::verify::Refusal> for rsa_verify::verify::representative::{closure}}::call_once]:
-    Source: 'src/verify.rs', lines 123:38-123:75 -/
+    Source: 'src/verify.rs', lines 138:38-138:75 -/
 def
   verify.representative.closure.Insts.CoreOpsFunctionFnOnceTupleOutOfRangeRefusal.call_once
   (c : verify.representative.closure) (tupled_args : primitive.OutOfRange) :
@@ -2327,7 +2398,7 @@ def
   ok verify.Refusal.RepresentativeOutOfRange
 
 /-- Trait implementation: [rsa_verify::verify::representative::{impl core::ops::function::FnOnce<(rsa_verify::primitive::OutOfRange,), rsa_verify::verify::Refusal> for rsa_verify::verify::representative::{closure}}]
-    Source: 'src/verify.rs', lines 123:38-123:75 -/
+    Source: 'src/verify.rs', lines 138:38-138:75 -/
 @[reducible]
 def
   verify.representative.closure.Insts.CoreOpsFunctionFnOnceTupleOutOfRangeRefusal
@@ -2338,7 +2409,7 @@ def
 }
 
 /-- [rsa_verify::verify::representative]:
-    Source: 'src/verify.rs', lines 110:0-125:1 -/
+    Source: 'src/verify.rs', lines 125:0-140:1 -/
 def verify.representative
   (key : public_key.PublicKey) (signature : Slice Std.U8)
   (buffer : Array Std.U8 1024#usize) :
@@ -2880,6 +2951,35 @@ def verify.Refusal.output (self : verify.Refusal) : Result verify.Output := do
   | verify.Refusal.MessageTooLong => ok verify.Output.MessageTooLong
   | verify.Refusal.ModulusTooShort => ok verify.Output.ModulusTooShort
   | verify.Refusal.EncodingMismatch => ok verify.Output.InvalidSignature
+
+/-- [rsa_verify::verify::verify_pkcs1v15_unprefixed]:
+    Source: 'src/verify.rs', lines 106:0-119:1
+    Visibility: public -/
+def verify.verify_pkcs1v15_unprefixed
+  (key : public_key.PublicKey) (data : Slice Std.U8) (signature : Slice Std.U8)
+  :
+  Result (core.result.Result Unit verify.Refusal)
+  := do
+  let buffer := Array.repeat 1024#usize 0#u8
+  let (r, _) ← verify.representative key signature buffer
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let r1 ← pkcs1.emsa_pkcs1v15_unprefixed_matches data val
+    match r1 with
+    | core.result.Result.Ok b =>
+      if b
+      then ok (core.result.Result.Ok ())
+      else ok (core.result.Result.Err verify.Refusal.EncodingMismatch)
+    | core.result.Result.Err ee =>
+      match ee with
+      | pkcs1.EncodeError.MessageTooLong =>
+        ok (core.result.Result.Err verify.Refusal.MessageTooLong)
+      | pkcs1.EncodeError.EmLenTooShort =>
+        ok (core.result.Result.Err verify.Refusal.ModulusTooShort)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Unit (core.convert.FromSame verify.Refusal) residual
 
 /-- [rsa_verify::x509::hash_id_of]:
     Source: 'src/x509.rs', lines 12:0-30:1
