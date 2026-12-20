@@ -55,8 +55,11 @@ fuzz_target!(|data: &[u8]| {
     }
     let mut material = [0u8; MATERIAL_LEN];
     stream.squeeze(&mut material);
-    let (mut virtual_hop, binding) = HsLayer::new(&material);
+    let (virtual_hop, binding) = HsLayer::new(&material);
     assert_eq!(binding[..], material[MATERIAL_LEN - 20..]);
+    ours.push_virtual(virtual_hop)
+        .expect("a virtual hop joins three hops");
+    assert!(ours.has_virtual());
     let (service_outbound, service_inbound, _) =
         CryptStatePair::<Aes256Ctr, Sha3_256>::initialize(&material)
             .expect("148 bytes")
@@ -69,35 +72,18 @@ fuzz_target!(|data: &[u8]| {
         let mut body = [0u8; 509];
         stream.squeeze(&mut body);
         if op & 1 == 0 {
-            outbound(
-                &mut ours,
-                &mut virtual_hop,
-                &mut relays,
-                &mut service,
-                &body,
-            );
+            outbound(&mut ours, &mut relays, &mut service, &body);
         } else {
-            inbound(
-                &mut ours,
-                &mut virtual_hop,
-                &mut relays,
-                &mut service,
-                &body,
-            );
+            inbound(&mut ours, &mut relays, &mut service, &body);
         }
     }
 });
 
-fn outbound(
-    ours: &mut ClientCrypt,
-    virtual_hop: &mut HsLayer,
-    relays: &mut [Relay],
-    service: &mut Service,
-    plain: &Body,
-) {
+fn outbound(ours: &mut ClientCrypt, relays: &mut [Relay], service: &mut Service, plain: &Body) {
     let mut body = *plain;
-    let tag = virtual_hop.originate(&mut body);
-    ours.encrypt_through(&mut body);
+    let tag = ours
+        .encrypt(HOPS, &mut body)
+        .expect("the virtual hop sits after the relays");
     let mut cell = cell_of(&body);
     for relay in relays.iter_mut() {
         assert!(
@@ -117,23 +103,17 @@ fn outbound(
     assert_eq!(delivered[0], plain[0]);
 }
 
-fn inbound(
-    ours: &mut ClientCrypt,
-    virtual_hop: &mut HsLayer,
-    relays: &mut [Relay],
-    service: &mut Service,
-    plain: &Body,
-) {
+fn inbound(ours: &mut ClientCrypt, relays: &mut [Relay], service: &mut Service, plain: &Body) {
     let mut cell = cell_of(plain);
     let tag = service.inbound.originate(ChanCmd::RELAY, &mut cell);
     for relay in relays.iter_mut().rev() {
         relay.inbound.encrypt_inbound(ChanCmd::RELAY, &mut cell);
     }
     let mut body = body_of(&cell);
-    assert!(ours.decrypt(&mut body).is_none());
-    let seen = virtual_hop
+    let (hop, seen) = ours
         .decrypt(&mut body)
         .expect("the client recognizes the cell");
+    assert_eq!(hop, HOPS);
     assert_eq!(&seen[..], tag.as_ref());
     assert_eq!(body[11..], plain[11..]);
 }

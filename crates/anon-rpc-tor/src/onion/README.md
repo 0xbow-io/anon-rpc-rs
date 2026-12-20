@@ -3,7 +3,7 @@
 This module holds the client side of version 3 onion services, sans I/O.
 It is transcribed from torspec's `rend-spec` (v3), with Arti 0.49 as the
 reference. Arti is also the differential oracle in the fuzz targets. The
-circuit state machine that drives these pieces lives elsewhere.
+client's `onion` module drives these pieces.
 
 ## Modules
 
@@ -55,7 +55,11 @@ circuit state machine that drives these pieces lives elsewhere.
   absorbs the received digest field as zeros without copying the cell,
   and puts the state back only when the digest differs. Each cell costs
   the same Keccak permutations in both clients, so the permutation
-  bounds both. On an Apple M5 Max on 2026-12-19, at a load average of
+  bounds both. `ClientCrypt::push_virtual` adds the virtual hop as the
+  circuit's last layer, after which the circuit can't be extended. The
+  `onion_crypt` fuzz target runs a three-hop circuit with the virtual hop
+  through `ClientCrypt` against tor-proto's relay layers. On an Apple M5
+  Max on 2026-12-19, at a load average of
   18 to 21, `cargo +nightly bench --bench onion` measured 1,000 cells
   at 0.96 to 1.04 of Arti's time outbound and 0.96 to 0.98 inbound.
 - Key blinding multiplies through `ecc-25519` with non-strict point
