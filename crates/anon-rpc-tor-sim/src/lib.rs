@@ -5,6 +5,8 @@ pub mod compress;
 pub mod dirauth;
 pub mod identity;
 pub mod keys;
+#[cfg(feature = "arti-bench")]
+pub mod levers;
 pub mod onion;
 pub mod relay;
 pub mod relay_crypt;
