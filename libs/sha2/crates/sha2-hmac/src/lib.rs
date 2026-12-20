@@ -43,12 +43,7 @@ mod hmac;
 ))]
 mod hw;
 mod mgf1;
-#[cfg(all(
-    kani,
-    target_arch = "aarch64",
-    target_feature = "sha2",
-    target_feature = "sha3"
-))]
+#[cfg(kani)]
 mod proofs;
 mod sha256;
 mod sha512;
