@@ -384,7 +384,11 @@ impl<T: Transport> Client<T> {
                 "the onion service is unreachable",
             );
         }
-        if self.boot.md.remaining() && !sim_canary!("client-onion-before-every-microdesc") {
+        let ring_by_ms = pending
+            .requested_ms
+            .saturating_add(super::stream::OPEN_TIMEOUT_MS);
+        let partial = self.boot.md.remaining() && self.now.mono_ms < ring_by_ms;
+        if partial && !sim_canary!("client-onion-before-every-microdesc") {
             return self.hold_pending(pending);
         }
         pending.attempts += 1;

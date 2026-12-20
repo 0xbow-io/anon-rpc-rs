@@ -32,7 +32,7 @@ pub(crate) struct PendingOpen {
     pub(crate) worst: Option<Kind>,
     circ: Option<CircId>,
     pub(crate) deadline_ms: Option<u64>,
-    requested_ms: u64,
+    pub(crate) requested_ms: u64,
 }
 
 pub(crate) struct Connecting {
