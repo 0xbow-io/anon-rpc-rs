@@ -635,7 +635,8 @@ impl Network {
             self.send_back(link, at, RelayCommand::End, stream_id, &[END_REASON_MISC]);
             return;
         }
-        let response = self.dir_response(relay, &path);
+        let accepted = accept_encoding(&request).unwrap_or_default().to_owned();
+        let response = self.dir_response(relay, &path, &accepted);
         let response = if behavior == Behavior::TruncatingCache {
             response[..response.len() / 2].to_vec()
         } else {
@@ -677,7 +678,7 @@ impl Network {
         Some(body)
     }
 
-    fn dir_response(&self, relay: usize, path: &str) -> Vec<u8> {
+    fn dir_response(&self, relay: usize, path: &str, accepted: &str) -> Vec<u8> {
         let Some(body) = self.dir_body(relay, path) else {
             return b"HTTP/1.0 404 Not found\r\n\r\n".to_vec();
         };
@@ -687,6 +688,12 @@ impl Network {
             .get(relay)
             .copied()
             .unwrap_or(crate::compress::Encoding::Identity);
+        let encoding = match encoding.header() {
+            Some(name) if !accepted.split(',').any(|offer| offer.trim() == name) => {
+                crate::compress::Encoding::Deflate
+            }
+            _ => encoding,
+        };
         let mut out = b"HTTP/1.0 200 OK\r\n".to_vec();
         if let Some(name) = encoding.header() {
             out.extend_from_slice(format!("Content-Encoding: {name}\r\n").as_bytes());
