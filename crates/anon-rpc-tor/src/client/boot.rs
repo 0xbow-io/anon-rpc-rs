@@ -611,7 +611,10 @@ impl<T: Transport> Client<T> {
     }
 
     fn install(&mut self, mut net: NetDir) {
-        let found = parse_mds(&self.boot.mds_text, None);
+        let mut found = parse_mds(&self.boot.mds_text, None);
+        if sim_canary!("client-skip-md-digest") {
+            found = take_strays(found, &net.missing_digests());
+        }
         net.add_microdescs(&found);
         let missing = net.missing_digests();
         let want = u32::try_from(net.relays.len()).unwrap_or(u32::MAX);
@@ -806,6 +809,23 @@ fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
             })
         })
         .map_or("", |document| document.text)
+}
+
+fn take_strays(
+    found: BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+    listed: &[[u8; MD_DIGEST_LEN]],
+) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
+    let (kept, strays): (BTreeMap<_, _>, BTreeMap<_, _>) = found
+        .into_iter()
+        .partition(|(digest, _)| listed.contains(digest));
+    let unanswered: Vec<[u8; MD_DIGEST_LEN]> = listed
+        .iter()
+        .filter(|digest| !kept.contains_key(*digest))
+        .copied()
+        .collect();
+    let mut taken = kept;
+    taken.extend(unanswered.into_iter().zip(strays.into_values()));
+    taken
 }
 
 fn parse_mds(

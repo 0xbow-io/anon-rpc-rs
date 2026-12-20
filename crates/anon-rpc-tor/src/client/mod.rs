@@ -22,7 +22,7 @@ use crate::rng::{Drbg, SEED_LEN};
 pub use boot::process_directory;
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
-pub use transport::{LinkTransport, Transport};
+pub use transport::{LinkTransport, Transport, date_time};
 
 pub const OUTPUTS_MAX: usize = 65_536;
 pub const WORK_MAX: usize = 4_096;

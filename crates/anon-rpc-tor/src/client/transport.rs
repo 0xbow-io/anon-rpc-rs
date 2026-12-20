@@ -85,7 +85,7 @@ pub(crate) fn civil(unix_s: u64) -> Civil {
     }
 }
 
-fn date_time(wall_s: u64) -> DateTime {
+pub fn date_time(wall_s: u64) -> DateTime {
     let civil = civil(wall_s);
     DateTime {
         year: civil.year,
