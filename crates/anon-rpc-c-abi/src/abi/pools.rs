@@ -1,6 +1,6 @@
 use super::{
-    AbiError, AnonRpcBuffer, AnonRpcStatus, Object, RUNTIME, WorkerPool, export, handles, input,
-    json, output, pool_init, ptr, require,
+    AbiError, AnonRpcBuffer, AnonRpcStatus, Object, WorkerPool, export, handles, input, json,
+    output, pool_init, ptr, require,
 };
 
 /// # Safety
@@ -25,10 +25,7 @@ pub unsafe extern "C" fn anon_rpc_pool_new(
                 pool_init(input(init, init_len)?, input(bundle, bundle_len)?)?;
             require(out_pool)?;
             require(out_provider)?;
-            let pool = {
-                let _runtime = RUNTIME.enter();
-                WorkerPool::new(move || start(), options).map_err(AbiError::from)?
-            };
+            let pool = WorkerPool::new(move || start(), options).map_err(AbiError::from)?;
             out_provider.write(provider.map_or(0, |p| handles::insert(Object::Provider(p))));
             output(out_pool, handles::insert(Object::Pool(pool)))
         })

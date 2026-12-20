@@ -7,7 +7,7 @@ use std::{
 use anon_rpc::{Body, LogEntry};
 use anon_rpc_wire::host;
 
-use crate::{RUNTIME, error::AbiError, error::lock, json};
+use crate::{block_on, error::AbiError, error::lock, json, spawn};
 
 pub(crate) enum Done {
     Ready,
@@ -32,12 +32,7 @@ impl Operation {
     where
         F: Future<Output = Result<Done, AbiError>> + Send + 'static,
     {
-        let operation = host::Operation::start(
-            |task| {
-                RUNTIME.spawn(task);
-            },
-            work,
-        );
+        let operation = host::Operation::start(spawn, work);
         Arc::new(Self {
             operation,
             delivered: Mutex::new(None),
@@ -45,7 +40,7 @@ impl Operation {
     }
 
     pub(crate) fn wait(&self) -> Result<Vec<u8>, AbiError> {
-        RUNTIME.block_on(self.operation.finished())?;
+        block_on(self.operation.finished())?;
         let mut delivered = lock(&self.delivered);
         if let Some(outcome) = self.operation.take() {
             *delivered = Some(outcome.map(json::render));
@@ -94,7 +89,7 @@ impl ResponseBody {
     pub(crate) unsafe fn read(&self, buffer: *mut u8, capacity: usize) -> Result<usize, AbiError> {
         let mut pending = lock(&self.pending);
         if pending.held().is_empty() {
-            match RUNTIME.block_on(self.body.next())? {
+            match block_on(self.body.next())? {
                 Some(chunk) => {
                     *pending = Pending {
                         bytes: chunk,
@@ -123,7 +118,7 @@ pub(crate) struct RequestBody(pub(crate) host::RequestBody);
 
 impl RequestBody {
     pub(crate) fn write(&self, data: &[u8]) -> Result<(), AbiError> {
-        Ok(RUNTIME.block_on(self.0.write(data.to_vec()))?)
+        Ok(block_on(self.0.write(data.to_vec()))?)
     }
 
     pub(crate) fn finish(&self) {
