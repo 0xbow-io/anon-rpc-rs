@@ -108,49 +108,9 @@ impl Tor1Layer {
     }
 }
 
-#[cfg_attr(
-    target_arch = "wasm32",
-    expect(
-        clippy::large_enum_variant,
-        reason = "a circuit holds a layer per hop inline; boxing the onion layer adds an allocation per hop"
-    )
-)]
-enum Layer {
-    Tor1(Tor1Layer),
-    Virtual(HsLayer),
-}
-
-impl Layer {
-    fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
-        match self {
-            Self::Tor1(layer) => layer.forward.set_digest(body),
-            Self::Virtual(layer) => layer.set_digest(body),
-        }
-    }
-
-    fn apply_forward(&mut self, body: &mut Body) {
-        match self {
-            Self::Tor1(layer) => layer.forward.cipher.apply(body),
-            Self::Virtual(layer) => layer.apply_forward(body),
-        }
-    }
-
-    fn decrypt(&mut self, body: &mut Body) -> Option<SendmeTag> {
-        match self {
-            Self::Tor1(layer) => {
-                layer.backward.cipher.apply(body);
-                layer.backward.recognize(body)
-            }
-            Self::Virtual(layer) => {
-                layer.apply_backward(body);
-                layer.recognize(body)
-            }
-        }
-    }
-}
-
 pub struct ClientCrypt {
-    layers: alloc::vec::Vec<Layer>,
+    layers: alloc::vec::Vec<Tor1Layer>,
+    virtual_hop: Option<HsLayer>,
 }
 
 impl Default for ClientCrypt {
@@ -163,32 +123,16 @@ impl ClientCrypt {
     pub fn new() -> Self {
         Self {
             layers: alloc::vec::Vec::new(),
+            virtual_hop: None,
         }
     }
 
     pub fn hops(&self) -> usize {
-        self.layers.len()
+        self.layers.len() + usize::from(self.virtual_hop.is_some())
     }
 
     pub fn push(&mut self, layer: Tor1Layer) -> Result<(), CryptError> {
-        self.push_layer(Layer::Tor1(layer))
-    }
-
-    pub fn push_virtual(&mut self, layer: HsLayer) -> Result<(), CryptError> {
-        if self.has_virtual() {
-            return Err(CryptError::VirtualHopPresent);
-        }
-        self.push_layer(Layer::Virtual(layer))
-    }
-
-    pub fn has_virtual(&self) -> bool {
-        self.layers
-            .last()
-            .is_some_and(|layer| matches!(layer, Layer::Virtual(_)))
-    }
-
-    fn push_layer(&mut self, layer: Layer) -> Result<(), CryptError> {
-        if self.layers.len() >= HOPS_MAX {
+        if self.hops() >= HOPS_MAX {
             return Err(CryptError::TooManyHops);
         }
         if self.has_virtual() {
@@ -199,29 +143,62 @@ impl ClientCrypt {
         Ok(())
     }
 
+    pub fn push_virtual(&mut self, layer: HsLayer) -> Result<(), CryptError> {
+        if self.has_virtual() {
+            return Err(CryptError::VirtualHopPresent);
+        }
+        if self.hops() >= HOPS_MAX {
+            return Err(CryptError::TooManyHops);
+        }
+        self.virtual_hop = Some(layer);
+        Ok(())
+    }
+
+    pub fn has_virtual(&self) -> bool {
+        self.virtual_hop.is_some()
+    }
+
     pub fn encrypt(&mut self, hop: usize, body: &mut Body) -> Result<SendmeTag, CryptError> {
-        let target = self.layers.get_mut(hop).ok_or(CryptError::NoSuchHop)?;
-        let tag = target.set_digest(body);
+        let tor1_hops = self.layers.len();
+        let tag = match (self.layers.get_mut(hop), self.virtual_hop.as_mut()) {
+            (Some(target), _) => target.forward.set_digest(body),
+            (None, Some(virtual_hop)) if hop == tor1_hops => {
+                let tag = virtual_hop.set_digest(body);
+                virtual_hop.apply_forward(body);
+                tag
+            }
+            _ => return Err(CryptError::NoSuchHop),
+        };
         for layer in self.layers.iter_mut().take(hop + 1).rev() {
-            layer.apply_forward(body);
+            layer.forward.cipher.apply(body);
         }
         Ok(tag)
     }
 
     pub fn encrypt_through(&mut self, body: &mut Body) {
+        if let Some(virtual_hop) = self.virtual_hop.as_mut() {
+            virtual_hop.apply_forward(body);
+        }
         for layer in self.layers.iter_mut().rev() {
-            layer.apply_forward(body);
+            layer.forward.cipher.apply(body);
         }
     }
 
     pub fn decrypt(&mut self, body: &mut Body) -> Option<(usize, SendmeTag)> {
         for (hop, layer) in self.layers.iter_mut().enumerate() {
-            if let Some(tag) = layer.decrypt(body) {
+            layer.backward.cipher.apply(body);
+            if let Some(tag) = layer.backward.recognize(body) {
                 return Some((hop, tag));
             }
         }
+        if let Some(virtual_hop) = self.virtual_hop.as_mut() {
+            virtual_hop.apply_backward(body);
+            if let Some(tag) = virtual_hop.recognize(body) {
+                return Some((self.layers.len(), tag));
+            }
+        }
         sim_canary!("crypt-last-hop-wins", {
-            return Some((self.layers.len().saturating_sub(1), [0; SENDME_TAG_LEN]));
+            return Some((self.hops().saturating_sub(1), [0; SENDME_TAG_LEN]));
         });
         None
     }
