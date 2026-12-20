@@ -120,7 +120,7 @@ pub enum Step {
 
 type Tls = TlsClient<'static, Provider, Arc<Roots>>;
 
-enum Wire {
+pub(crate) enum Wire {
     Plain,
     Tls(Box<Tls>),
 }
@@ -139,6 +139,8 @@ pub(crate) struct Exchange {
     reader: AwaitingHead,
     phase: Phase,
     plain_in: Vec<u8>,
+    resumed: bool,
+    reusable: bool,
 }
 
 fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
@@ -166,7 +168,6 @@ fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
     let mut headers: Vec<(&str, &[u8])> = Vec::new();
     headers.push(("Host", request.authority.as_bytes()));
     headers.extend(kept);
-    headers.push(("Connection", b"close"));
     let method = request.method.as_str();
     if !request.body.is_empty() || METHODS_WITH_BODY.contains(&method) {
         headers.push(("Content-Length", length.as_bytes()));
@@ -235,7 +236,26 @@ impl Exchange {
             reader: AwaitingHead::for_method(&request.method),
             phase: Phase::Opening,
             plain_in: Vec::new(),
+            resumed: false,
+            reusable: false,
         })
+    }
+
+    pub(crate) fn resume(wire: Wire, request: &Request) -> Result<Self, FetchError> {
+        Ok(Self {
+            wire,
+            request: request_bytes(request)?,
+            reader: AwaitingHead::for_method(&request.method),
+            phase: Phase::Opening,
+            plain_in: Vec::new(),
+            resumed: true,
+            reusable: false,
+        })
+    }
+
+    pub(crate) fn into_idle(self) -> Option<Wire> {
+        let idle = matches!(self.phase, Phase::Done) && self.reusable && self.plain_in.is_empty();
+        (idle || sim_canary!("http-reuse-unended")).then_some(self.wire)
     }
 
     pub(crate) fn start(&mut self, out: &mut Vec<Step>) {
@@ -245,6 +265,19 @@ impl Exchange {
         match &mut self.wire {
             Wire::Plain => {
                 out.push(Step::Write(core::mem::take(&mut self.request)));
+                self.phase = Phase::Head {
+                    reader: self.reader,
+                    interims: 0,
+                };
+            }
+            Wire::Tls(tls) if self.resumed => {
+                assert!(tls.is_connected(), "a resumed session is secured");
+                out.push(Step::Secured);
+                let request = core::mem::take(&mut self.request);
+                if let Err(error) = tls_write(tls, &request, out) {
+                    self.phase = Phase::Done;
+                    return out.push(Step::Failed(error));
+                }
                 self.phase = Phase::Head {
                     reader: self.reader,
                     interims: 0,
@@ -369,7 +402,7 @@ impl Exchange {
                     headers,
                 });
                 match body {
-                    Body::Done(_) => out.push(Step::Done),
+                    Body::Done(end) => self.done(end.keep_alive, out),
                     Body::More(reader) => self.phase = Phase::Body(reader),
                 }
                 Ok(true)
@@ -387,10 +420,15 @@ impl Exchange {
             out.push(Step::Body(data));
         }
         match body {
-            Body::Done(_) => out.push(Step::Done),
+            Body::Done(end) => self.done(end.keep_alive, out),
             Body::More(reader) => self.phase = Phase::Body(reader),
         }
         Ok(())
+    }
+
+    fn done(&mut self, keep_alive: bool, out: &mut Vec<Step>) {
+        self.reusable = keep_alive;
+        out.push(Step::Done);
     }
 }
 
