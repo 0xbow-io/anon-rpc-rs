@@ -4,7 +4,7 @@ use anon_rpc::{
     Address, BoxFuture, Error, ErrorCode, RpcProvider,
     specifier::{self, Specifier, keccak256},
 };
-use serde_json::{Value as Json, json};
+use json::{Value as Json, json};
 
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 const SPECIFIER_CHECKS: &str = include_str!("../src/tests/fixtures/specifier-checks.json");
@@ -253,7 +253,7 @@ fn refused(result: Result<(), Error>, case: &Json) {
 
 #[tokio::test]
 async fn specifier_checks_match_the_shared_cases() {
-    let fixture: Json = serde_json::from_str(SPECIFIER_CHECKS).unwrap();
+    let fixture: Json = json::from_str(SPECIFIER_CHECKS).unwrap();
     for case in cases(&fixture, "addresses") {
         refused(
             case["value"].as_str().unwrap().parse::<Address>().map(drop),
@@ -284,4 +284,51 @@ async fn specifier_checks_match_the_shared_cases() {
             Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
         }
     }
+}
+
+fn post_once(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut length = 0;
+        // Bound: a request head of at most 64 lines.
+        for _ in 0..64 {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            if line == "\r\n" {
+                break;
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        reader.get_mut().write_all(answer.as_bytes()).unwrap();
+        String::from_utf8(body).unwrap()
+    });
+    (url, server)
+}
+
+#[tokio::test]
+async fn the_http_provider_posts_the_json_rpc_body_serde_json_wrote() {
+    let (url, server) = post_once(r#"{"jsonrpc":"2.0","id":1,"result":"0x01"}"#);
+    let provider = anon_rpc::HttpRpcProvider::new(url);
+    let params = json!([{"to": ADDRESS, "data": "0x3898587d"}, "latest"]);
+    let result = provider.request("eth_call", params).await.unwrap();
+    assert_eq!(result, json!("0x01"));
+    assert_eq!(
+        server.join().unwrap(),
+        concat!(
+            r#"{"id":1,"jsonrpc":"2.0","method":"eth_call","params":"#,
+            r#"[{"data":"0x3898587d","to":"0x4fd77be300f31c5fe6ab266d35d27750a3478d27"},"latest"]}"#
+        )
+    );
 }

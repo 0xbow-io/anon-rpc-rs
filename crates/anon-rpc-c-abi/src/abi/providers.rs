@@ -107,9 +107,8 @@ pub unsafe extern "C" fn anon_rpc_http_provider_request(
             let call = json::rpc_call(input(call, call_len)?)?;
             require(out_operation)?;
             let operation = Operation::start(async move {
-                let params = json::to_rpc(&call.params);
-                let result = provider.request(&call.method, params).await?;
-                Ok(Done::RpcResult(json::from_rpc(&result)))
+                let result = provider.request(&call.method, call.params).await?;
+                Ok(Done::RpcResult(result))
             });
             start(operation, out_operation);
             Ok(())

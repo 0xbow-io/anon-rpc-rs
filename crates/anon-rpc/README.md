@@ -77,7 +77,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 This crate no longer runs worker bundles: the native worker-bundle host, its QuickJS sandbox, KPS over QUIC, and SQLite storage are gone, and `AnonRpcWorker::new` and `AnonRpcWorker::from_bundle` with them. The browser lanes still run bundles by address. The host can return if a network ships a bundle that needs no WebAssembly.
 
-`anon_rpc::specifier` keeps the specifier read (`workerHash()` and `workerResolvers()`), the chain and hash checks, and the keccak256 hash, for tools that publish or check a specifier. The read is not anonymized: `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way.
+`anon_rpc::specifier` keeps the specifier read (`workerHash()` and `workerResolvers()`), the chain and hash checks, and the keccak256 hash, for tools that publish or check a specifier. The read is not anonymized: `HttpRpcProvider` posts to its URL over the plain network; implement `RpcProvider` to read the contract another way. A provider takes its parameters and returns its result as `provisional-json` values (`json::Value`). `HttpRpcProvider` writes the JSON-RPC request with sorted keys, as `serde_json` wrote it, and refuses a reply that repeats a key, which `serde_json` read as its last value.
 
 `Error::details()` carries a failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 

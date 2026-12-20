@@ -40,19 +40,8 @@ pub(crate) fn pool_group(bytes: &[u8]) -> Result<PoolGroup, AbiError> {
     Ok(parse(bytes, "pool group")?)
 }
 
-pub(crate) fn provider_response(
-    bytes: &[u8],
-) -> Result<Result<serde_json::Value, Error>, AbiError> {
-    let response = parse::<ProviderResponse>(bytes, "provider response")?.into_result();
-    Ok(response.map(|result| to_rpc(&result)))
-}
-
-pub(crate) fn to_rpc(value: &Value) -> serde_json::Value {
-    serde_json::from_slice(&anon_rpc_wire::render(value)).unwrap_or(serde_json::Value::Null)
-}
-
-pub(crate) fn from_rpc(value: &serde_json::Value) -> Value {
-    parse(value.to_string().as_bytes(), "RPC value").unwrap_or(Value::Null)
+pub(crate) fn provider_response(bytes: &[u8]) -> Result<Result<Value, Error>, AbiError> {
+    Ok(parse::<ProviderResponse>(bytes, "provider response")?.into_result())
 }
 
 pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
