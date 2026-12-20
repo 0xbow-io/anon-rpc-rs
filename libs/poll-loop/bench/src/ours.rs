@@ -1,5 +1,6 @@
 use std::future::{Future, poll_fn};
-use std::pin::pin;
+use std::net::SocketAddr;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
@@ -7,7 +8,10 @@ use std::time::Instant;
 
 use poll_loop::{BoxFuture, ByteStream, Net, Runtime, RuntimeConfig};
 
-use crate::{CHUNK_BYTES, IDLE, MESSAGE_BYTES, Scenario, TIMER_ROUNDS, TIMER_TASKS};
+use crate::{
+    CHUNK_BYTES, IDLE, MESSAGE_BYTES, SPAWN_ROUNDS, SPAWN_TASKS, Scenario, TIMER_ROUNDS,
+    TIMER_TASKS,
+};
 
 struct Parker(Thread);
 
@@ -21,7 +25,7 @@ impl Wake for Parker {
     }
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(Parker(thread::current())));
     let mut context = Context::from_waker(&waker);
@@ -170,14 +174,13 @@ fn drive(net: &Runtime, mut echoers: Vec<Echoer>, caller: bool) {
     });
 }
 
-fn connect(net: &Runtime, connections: u32) -> Vec<Box<dyn ByteStream>> {
-    let address = crate::echo_server();
+fn connect(net: &Runtime, connections: u32, address: SocketAddr) -> Vec<Box<dyn ByteStream>> {
     (0..connections)
         .map(|_| block_on(net.connect(address)).expect("connects"))
         .collect()
 }
 
-pub(crate) fn run(scenario: Scenario, caller: bool) -> String {
+pub(crate) fn run(scenario: Scenario, caller: bool, address: SocketAddr) -> String {
     let net = Runtime::start(RuntimeConfig {
         name: String::from("bench"),
         storage_dir: None,
@@ -188,7 +191,7 @@ pub(crate) fn run(scenario: Scenario, caller: bool) -> String {
             connections,
             round_trips,
         } => {
-            let echoers = connect(&net, connections)
+            let echoers = connect(&net, connections, address)
                 .into_iter()
                 .map(|stream| Echoer::round_trips(stream, round_trips))
                 .collect();
@@ -199,7 +202,7 @@ pub(crate) fn run(scenario: Scenario, caller: bool) -> String {
             format!("{elapsed:.6} wall s, {each_us:.2} us per round trip")
         }
         Scenario::Throughput { connections, bytes } => {
-            let echoers = connect(&net, connections)
+            let echoers = connect(&net, connections, address)
                 .into_iter()
                 .map(|stream| Echoer::bulk(stream, bytes))
                 .collect();
@@ -210,8 +213,11 @@ pub(crate) fn run(scenario: Scenario, caller: bool) -> String {
                 f64::from(u32::try_from(bytes >> 20).expect("small")) * f64::from(connections);
             format!("{elapsed:.6} wall s, {:.0} MiB/s each way", mib / elapsed)
         }
+        Scenario::Hop { round_trips } => hop(&net, round_trips),
+        Scenario::Spawn => spawn(&net),
+        Scenario::Connect { count } => connects(&net, count, caller, address),
         Scenario::Timers => timers(&net, caller),
-        Scenario::Idle => idle(&net),
+        Scenario::Idle => idle(&net, address),
     }
 }
 
@@ -268,8 +274,8 @@ fn timers(net: &Runtime, caller: bool) -> String {
     format!("{elapsed:.6} wall s for {TIMER_ROUNDS} rounds of {TIMER_TASKS} timers")
 }
 
-fn idle(net: &Runtime) -> String {
-    let mut streams = connect(net, 1);
+fn idle(net: &Runtime, address: SocketAddr) -> String {
+    let mut streams = connect(net, 1, address);
     let mut stream = streams.pop().expect("a stream");
     let reader = net.clone();
     net.spawn(Box::pin(async move {
@@ -290,4 +296,93 @@ fn idle(net: &Runtime) -> String {
         IDLE.as_secs_f64(),
         crate::thread_count()
     )
+}
+
+pub(crate) struct YieldOnce(pub(crate) bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+        if self.0 {
+            return Poll::Ready(());
+        }
+        self.0 = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+fn hop(net: &Runtime, round_trips: u32) -> String {
+    let (ask, mut asked) = channel::mpsc::channel::<u32>(1);
+    let (answer, mut answered) = channel::mpsc::channel::<u32>(1);
+    net.spawn(Box::pin(async move {
+        while let Some(value) = asked.recv().await {
+            if answer.send(value + 1).await.is_err() {
+                return;
+            }
+        }
+    }))
+    .expect("spawns");
+    let start = Instant::now();
+    block_on(async {
+        for value in 0..round_trips {
+            ask.send(value).await.expect("the loop task lives");
+            assert_eq!(answered.recv().await, Some(value + 1));
+        }
+    });
+    let elapsed = start.elapsed().as_secs_f64();
+    let each_us = elapsed * 1e6 / f64::from(round_trips);
+    format!("{elapsed:.6} wall s, {each_us:.2} us per hop")
+}
+
+fn spawn(net: &Runtime) -> String {
+    let start = Instant::now();
+    let (answer, answered) = channel::oneshot::channel();
+    let driver = net.clone();
+    net.spawn(Box::pin(async move {
+        for _ in 0..SPAWN_ROUNDS {
+            let (done, mut finished) = channel::mpsc::channel(SPAWN_TASKS);
+            for _ in 0..SPAWN_TASKS {
+                let done = done.clone();
+                driver
+                    .spawn(Box::pin(async move {
+                        YieldOnce(false).await;
+                        done.send(()).await.expect("the round waits");
+                    }))
+                    .expect("spawns");
+            }
+            for _ in 0..SPAWN_TASKS {
+                finished.recv().await.expect("a task reports");
+            }
+        }
+        answer.send(()).expect("the bench waits");
+    }))
+    .expect("spawns");
+    block_on(answered).expect("the rounds finish");
+    let elapsed = start.elapsed().as_secs_f64();
+    format!("{elapsed:.6} wall s for {SPAWN_ROUNDS} rounds of {SPAWN_TASKS} tasks")
+}
+
+fn connects(net: &Runtime, count: u32, caller: bool, address: SocketAddr) -> String {
+    let start = Instant::now();
+    if caller {
+        for _ in 0..count {
+            drop(block_on(net.connect(address)).expect("connects"));
+        }
+    } else {
+        let (answer, answered) = channel::oneshot::channel();
+        let driver = net.clone();
+        net.spawn(Box::pin(async move {
+            for _ in 0..count {
+                drop(driver.connect(address).await.expect("connects"));
+            }
+            answer.send(()).expect("the bench waits");
+        }))
+        .expect("spawns");
+        block_on(answered).expect("the connects finish");
+    }
+    let elapsed = start.elapsed().as_secs_f64();
+    let each_us = elapsed * 1e6 / f64::from(count);
+    format!("{elapsed:.6} wall s, {each_us:.2} us per connect")
 }
