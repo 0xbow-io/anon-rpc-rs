@@ -50,7 +50,8 @@ use tor_rtmock::MockRuntime;
 static GLOBAL: counting::Counting = counting::Counting;
 
 const USAGE: &str = "usage: path_bench <consensus> <microdescs> <ours|arti> <case> <iterations>";
-const CASES: [&str; 9] = [
+const CASES: [&str; 10] = [
+    "enough_paths",
     "select_exit",
     "select_middle_family",
     "exit_path",
@@ -258,12 +259,16 @@ fn parse_microdescs(text: &str) -> Vec<MicrodescAndHash> {
         .collect()
 }
 
-fn arti_netdir(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> NetDir {
+fn arti_partial(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> PartialNetDir {
     let mut partial = PartialNetDir::new(consensus, None);
     for md in microdescs {
         partial.add_microdesc(md);
     }
     partial
+}
+
+fn arti_netdir(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> NetDir {
+    arti_partial(consensus, microdescs)
         .unwrap_if_sufficient()
         .expect("the fixture holds enough microdescriptors")
 }
@@ -275,6 +280,7 @@ fn arti_netdir(consensus: NetworkStatus, microdescs: Vec<MicrodescAndHash>) -> N
 type PortSet = std::collections::HashSet<u16>;
 
 struct Ctx<'a> {
+    partial: PartialNetDir,
     netdir: NetDir,
     dir: Directory<'a>,
     ports: PortSet,
@@ -332,6 +338,18 @@ fn timed(iterations: u64, mut step: impl FnMut()) -> Measured {
         }
         start.elapsed()
     })
+}
+
+fn enough_paths(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
+    if ours {
+        timed(n, || {
+            black_box(ctx.dir.has_enough_paths());
+        })
+    } else {
+        timed(n, || {
+            black_box(ctx.partial.have_enough_paths());
+        })
+    }
 }
 
 fn select_exit(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
@@ -746,6 +764,7 @@ fn state_decode(ctx: &Ctx<'_>, ours: bool, n: u64) -> Measured {
 
 fn case_fn(case: &str) -> Option<fn(&Ctx<'_>, bool, u64) -> Measured> {
     let run: fn(&Ctx<'_>, bool, u64) -> Measured = match case {
+        "enough_paths" => enough_paths,
         "select_exit" => select_exit,
         "select_middle_family" => select_middle_family,
         "exit_path" => exit_path,
@@ -783,6 +802,7 @@ fn main() -> ExitCode {
     let parsed = parse_consensus(&consensus);
     let mds = parse_microdescs(&microdescs);
     let owned = owned(&parsed, &mds);
+    let partial = arti_partial(parsed.clone(), mds.clone());
     let netdir = arti_netdir(parsed, mds);
     let valid_after_s = netdir
         .lifetime()
@@ -797,6 +817,7 @@ fn main() -> ExitCode {
     let dir = Directory::new(&relays, &weights, &params, valid_after_s)
         .expect("the fixture builds a directory");
     let ctx = Ctx {
+        partial,
         netdir,
         dir,
         ports: anon_rpc_tor::path::select::LONG_LIVED_PORTS

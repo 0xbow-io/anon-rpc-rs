@@ -201,7 +201,8 @@ impl Tor {
 
     pub(crate) fn take_archive(&mut self) -> Option<Vec<u8>> {
         let directory = self.directory.take()?;
-        (!self.fetched_documents).then(|| directory.into_archive())
+        let whole = !self.fetched_documents && self.client.has_every_microdesc();
+        whole.then(|| directory.into_archive())
     }
 
     pub(crate) fn close_all(&mut self, out: &mut Vec<Action>) {
@@ -314,15 +315,10 @@ impl Tor {
 
     fn answer_one(&mut self, reply: Reply, out: &mut Vec<Action>) {
         match reply {
-            Reply::Loaded(key, result) => {
-                let result = result.as_deref().map_err(|error| *error);
-                self.feed(Input::Loaded { key, result }, out);
-            }
+            Reply::Loaded(key, result) => self.feed(Input::Loaded { key, result }, out),
             Reply::Document(key) => {
-                let directory = self.directory.take();
-                let result = document(directory.as_ref(), key);
+                let result = document(self.directory.as_ref(), key).map(<[u8]>::to_vec);
                 self.feed(Input::Loaded { key, result }, out);
-                self.directory = directory;
             }
             Reply::Stored(key) => self.feed(
                 Input::Stored {

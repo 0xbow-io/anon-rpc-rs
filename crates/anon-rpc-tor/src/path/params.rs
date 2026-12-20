@@ -45,6 +45,7 @@ pub struct VanguardParams {
 pub struct NetParams {
     pub(crate) bw_weight_scale: u32,
     pub use_family_ids: bool,
+    pub(crate) min_paths_pct: u32,
     pub cbt: CbtParams,
     pub guard: GuardParams,
     pub vanguard: VanguardParams,
@@ -54,6 +55,7 @@ pub struct NetParams {
 enum Key {
     BwWeightScale,
     UseFamilyIds,
+    MinPathsPct,
     CbtDisabled,
     CbtModes,
     CbtRecentCount,
@@ -82,9 +84,10 @@ enum Key {
 
 const I32_MAX: i32 = i32::MAX;
 
-const KEYS: [(&str, Key, i32, i32); 26] = [
+const KEYS: [(&str, Key, i32, i32); 27] = [
     ("bwweightscale", Key::BwWeightScale, 1, I32_MAX),
     ("use-family-ids", Key::UseFamilyIds, 0, 1),
+    ("min_paths_for_circs_pct", Key::MinPathsPct, 25, 95),
     ("cbtdisabled", Key::CbtDisabled, 0, 1),
     ("cbtnummodes", Key::CbtModes, 1, 20),
     ("cbtrecentcount", Key::CbtRecentCount, 3, 1_000),
@@ -163,6 +166,7 @@ impl Default for NetParams {
         Self {
             bw_weight_scale: 10_000,
             use_family_ids: true,
+            min_paths_pct: 60,
             cbt: CbtParams {
                 learning_disabled: false,
                 xm_modes: 10,
@@ -232,6 +236,7 @@ impl NetParams {
         match key {
             Key::BwWeightScale => self.bw_weight_scale = value,
             Key::UseFamilyIds => self.use_family_ids = value != 0,
+            Key::MinPathsPct => self.min_paths_pct = value,
             Key::CbtDisabled => cbt.learning_disabled = value != 0,
             Key::CbtModes => cbt.xm_modes = value,
             Key::CbtRecentCount => cbt.success_count = value,
