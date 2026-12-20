@@ -27,7 +27,6 @@ mod bounds;
 mod config;
 mod error;
 mod name;
-mod pool;
 mod seam;
 mod session;
 #[cfg(feature = "sim")]
