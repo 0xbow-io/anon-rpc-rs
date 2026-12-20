@@ -11,6 +11,7 @@ use crate::bounds::{SOCKETS_MAX, TIMERS_MAX};
 use crate::sys;
 
 const WAIT_FOREVER: i32 = -1;
+pub(crate) const BUSY_TURNS_MAX: u32 = 16;
 
 struct SocketEntry {
     socket: Arc<Socket>,
@@ -29,6 +30,7 @@ pub(super) struct Reactor {
     due: Vec<Waker>,
     entries: Vec<sys::PollEntry>,
     keys: Vec<sys::Raw>,
+    busy_turns: u32,
 }
 
 fn bound(count: u32) -> usize {
@@ -53,11 +55,12 @@ impl Reactor {
             due: Vec::new(),
             entries: Vec::new(),
             keys: Vec::new(),
+            busy_turns: 0,
         }
     }
 
     pub(super) fn run(mut self) {
-        // Bound: one poll a turn; ends on shutdown or once no handle, stream, timer or task is left.
+        // Bound: ends on shutdown or once no handle, stream, timer or task is left; a busy loop polls every BUSY_TURNS_MAX turns.
         loop {
             if self.shared.closed.is_set() {
                 self.close();
@@ -67,8 +70,13 @@ impl Reactor {
             if !self.commands_open && self.executor.is_empty() {
                 return;
             }
-            let timeout_ms = if more { 0 } else { self.idle_timeout_ms() };
-            self.wait(timeout_ms);
+            if more && self.busy_turns < BUSY_TURNS_MAX {
+                self.busy_turns += 1;
+            } else {
+                let timeout_ms = if more { 0 } else { self.idle_timeout_ms() };
+                self.wait(timeout_ms);
+                self.busy_turns = 0;
+            }
             self.fire_timers();
             self.executor.run();
         }

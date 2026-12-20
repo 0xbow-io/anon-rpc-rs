@@ -65,7 +65,7 @@ A slot comes back when its owner is dropped: a stream, a sleep, a finished task 
 
 ## How the loop works
 
-One thread owns the loop. A turn takes the tasks queued by `spawn`, the sleeps armed since the last turn and the streams that asked to be watched. It polls the wake socket and every watched stream, fires the sleeps that are due and polls each ready task once. Then the next turn starts.
+One thread owns the loop. A turn takes the tasks queued by `spawn`, the sleeps armed since the last turn and the streams that asked to be watched. It polls the wake socket and every watched stream, fires the sleeps that are due and polls each ready task once. Then the next turn starts. While tasks stay ready, a turn skips the `poll` call, up to `BUSY_TURNS_MAX` turns in a row: a task that wakes another task on the loop then costs no system call, and a ready stream waits at most that many turns.
 
 - **Waking the loop.** The loop owns one end of a socket pair: a Unix socket pair, or a loopback TCP pair on Windows. Before it blocks in `poll`, the loop sets an armed flag and checks its queues once more. A handle that queues work takes the flag and writes one byte, so the loop gets at most one byte each time it blocks, and none while it runs. A sequentially consistent fence on both sides keeps the check and the write from passing each other.
 - **Tasks.** Each task has a slot and one waker for the slot's lifetime. A wake sets the slot's bit in a ready set of `TASKS_MAX` bits and wakes the loop when the bit was clear. The loop takes the whole set in one swap a word. A stale waker of a finished task can poll the slot's next task once more than needed, which a future allows.
