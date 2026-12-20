@@ -48,14 +48,17 @@ elab "#audit_axioms" : command => do
 #print axioms RsaVerify.sha2_lawful
 #print axioms RsaVerify.mgf1_xor_spec
 #print axioms RsaVerify.emsa_pkcs1v15_matches_spec
+#print axioms RsaVerify.emsa_pkcs1v15_unprefixed_matches_spec
 #print axioms RsaVerify.check_encoding_spec
 #print axioms RsaVerify.unmask_spec
 #print axioms RsaVerify.emsa_pss_verify_spec
 #print axioms RsaVerify.representative_spec
 #print axioms RsaVerify.output_spec
 #print axioms RsaVerify.verify_pkcs1v15_spec
+#print axioms RsaVerify.verify_pkcs1v15_unprefixed_spec
 #print axioms RsaVerify.verify_pss_spec
 #print axioms RsaVerify.verify_pkcs1v15_correct
+#print axioms RsaVerify.verify_pkcs1v15_unprefixed_correct
 #print axioms RsaVerify.verify_pss_correct
 #print axioms RsaVerify.oidOf_eq
 #print axioms RsaVerify.is_negative_spec

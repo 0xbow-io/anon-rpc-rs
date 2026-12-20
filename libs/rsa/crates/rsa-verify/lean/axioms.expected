@@ -1,4 +1,4 @@
-axiom-audit: 2855 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 2921 declarations, none beyond propext, Classical.choice, Quot.sound
 'RsaVerify.strip_leading_zeros_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.less_than_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.os2ip_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -15,14 +15,17 @@ axiom-audit: 2855 declarations, none beyond propext, Classical.choice, Quot.soun
 'RsaVerify.sha2_lawful' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.mgf1_xor_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.emsa_pkcs1v15_matches_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RsaVerify.emsa_pkcs1v15_unprefixed_matches_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.check_encoding_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.unmask_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.emsa_pss_verify_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.representative_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.output_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.verify_pkcs1v15_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RsaVerify.verify_pkcs1v15_unprefixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.verify_pss_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.verify_pkcs1v15_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RsaVerify.verify_pkcs1v15_unprefixed_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.verify_pss_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.oidOf_eq' depends on axioms: [propext, Quot.sound]
 'RsaVerify.is_negative_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
