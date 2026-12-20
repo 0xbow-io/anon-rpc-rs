@@ -10,19 +10,178 @@
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anon_rpc_tor::dir::{AUTHORITIES, FALLBACK_DIRS, ParseError, ProtoKind, Protocols};
+use anon_rpc_tor::client::VerifiedDirectory;
+use anon_rpc_tor::dir::{
+    AUTHORITIES, FALLBACK_DIRS, ParseError, ProtoKind, Protocols, microdesc_digest,
+};
+use tor_checkable::Timebound;
 use tor_linkspec::{HasAddrs, HasRelayIdsLegacy};
 use tor_llcrypto::pk::rsa::RsaIdentity;
+use tor_netdir::{MdReceiver, NetDir, PartialNetDir};
+use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
+use tor_netdoc::doc::microdesc::{Microdesc, MicrodescAndHash};
+use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified;
+use tor_netdoc::parse2::{self, ParseInput};
 
-const CONSENSUS_ZST: &[u8] =
-    include_bytes!("../../fixtures/dir-2026-12-19/consensus-microdesc.zst");
-const CERTS_ZST: &[u8] = include_bytes!("../../fixtures/dir-2026-12-19/authority-certs.zst");
-const CONSENSUS_LEN: usize = 3_594_933;
-const CERTS_LEN: usize = 28_525;
 const WINDOW_MAX: u64 = 1 << 23;
-pub const VALID_AFTER_S: u64 = 1_797_710_400;
 pub const PRE_TOLERANCE: Duration = Duration::from_hours(24);
 pub const POST_TOLERANCE: Duration = Duration::from_hours(72);
+pub const FIXTURES_LEN: usize = 4;
+
+macro_rules! fixture {
+    ($index:expr, $name:literal, $consensus_len:expr, $certs_len:expr, $microdescs_len:expr, $valid_after_s:expr) => {
+        Fixture {
+            index: $index,
+            name: $name,
+            consensus_zst: include_bytes!(concat!(
+                "../../fixtures/",
+                $name,
+                "/consensus-microdesc.zst"
+            )),
+            certs_zst: include_bytes!(concat!("../../fixtures/", $name, "/authority-certs.zst")),
+            microdescs_zst: include_bytes!(concat!("../../fixtures/", $name, "/microdescs.zst")),
+            lens: [$consensus_len, $certs_len, $microdescs_len],
+            valid_after_s: $valid_after_s,
+        }
+    };
+}
+
+pub struct Fixture {
+    index: usize,
+    pub name: &'static str,
+    consensus_zst: &'static [u8],
+    certs_zst: &'static [u8],
+    microdescs_zst: &'static [u8],
+    lens: [usize; 3],
+    pub valid_after_s: u64,
+}
+
+pub static FIXTURES: [Fixture; FIXTURES_LEN] = [
+    fixture!(
+        0,
+        "dir-2026-12-19",
+        3_594_933,
+        28_525,
+        4_795_243,
+        1_797_710_400
+    ),
+    fixture!(
+        1,
+        "dir-2026-09-15",
+        3_357_862,
+        17_864,
+        36_916_248,
+        1_789_473_600
+    ),
+    fixture!(
+        2,
+        "dir-2026-03-15",
+        3_422_498,
+        17_864,
+        38_709_767,
+        1_773_576_000
+    ),
+    fixture!(
+        3,
+        "dir-2025-09-15",
+        3_286_793,
+        20_442,
+        37_466_473,
+        1_757_937_600
+    ),
+];
+
+static TEXTS: [[OnceLock<&'static str>; 3]; FIXTURES_LEN] =
+    [const { [const { OnceLock::new() }; 3] }; FIXTURES_LEN];
+
+impl Fixture {
+    fn text(&self, part: usize) -> &'static str {
+        let frame = [self.consensus_zst, self.certs_zst, self.microdescs_zst][part];
+        TEXTS[self.index][part].get_or_init(|| inflate(frame, self.lens[part]))
+    }
+
+    #[must_use]
+    pub fn consensus(&self) -> &'static str {
+        self.text(0)
+    }
+
+    #[must_use]
+    pub fn certs(&self) -> &'static str {
+        self.text(1)
+    }
+
+    #[must_use]
+    pub fn microdescs(&self) -> &'static str {
+        self.text(2)
+    }
+
+    #[must_use]
+    pub fn verified(&self) -> VerifiedDirectory {
+        let authorities: Vec<[u8; 20]> = AUTHORITIES
+            .iter()
+            .map(|authority| authority.v3ident)
+            .collect();
+        VerifiedDirectory::verify(
+            &authorities,
+            self.consensus(),
+            self.certs(),
+            self.microdescs(),
+            self.valid_after_s,
+        )
+        .unwrap_or_else(|error| {
+            panic!("{}: the client refuses the directory: {error:?}", self.name)
+        })
+    }
+
+    #[must_use]
+    pub fn netdir(&self) -> NetDir {
+        let now = UNIX_EPOCH + Duration::from_secs(self.valid_after_s);
+        let consensus =
+            parse2::parse_netdoc::<NetworkStatusUnverified>(&ParseInput::new(self.consensus(), ""))
+                .expect("consensus parses")
+                .verify(v3idents(), &arti_certs(self.certs(), now))
+                .expect("consensus verifies")
+                .extend_end_bound(POST_TOLERANCE)
+                .extend_start_bound(PRE_TOLERANCE)
+                .if_valid_at(&now)
+                .expect("consensus is timely");
+        let mut partial = PartialNetDir::new(consensus, None);
+        let text = self.microdescs();
+        for (parsed, start, end) in
+            parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&ParseInput::new(text, ""))
+                .expect("microdescriptors lex")
+        {
+            let sha256 = microdesc_digest(&text[start..end]);
+            let md = parsed.expect("microdescriptor parses");
+            partial.add_microdesc(MicrodescAndHash { md, sha256 });
+        }
+        let Ok(netdir) = partial.unwrap_if_sufficient() else {
+            panic!("{}: the fixtures make a usable directory", self.name);
+        };
+        netdir
+    }
+}
+
+#[must_use]
+pub fn newest() -> &'static Fixture {
+    &FIXTURES[0]
+}
+
+fn arti_certs(text: &str, now: SystemTime) -> Vec<AuthCert> {
+    parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(&ParseInput::new(text, ""))
+        .expect("certificates lex")
+        .into_iter()
+        .filter_map(|(cert, _, _)| {
+            cert.ok()?
+                .verify(v3idents())
+                .ok()?
+                .extend_end_bound(POST_TOLERANCE)
+                .extend_start_bound(PRE_TOLERANCE)
+                .if_valid_at(&now)
+                .ok()
+        })
+        .collect()
+}
 
 const KINDS: [ProtoKind; 13] = [
     ProtoKind::Link,
@@ -43,18 +202,6 @@ const KINDS: [ProtoKind; 13] = [
 fn inflate(frame: &[u8], len: usize) -> &'static str {
     let (text, _) = zstd_decoder::decode(frame, len, WINDOW_MAX).expect("fixture decodes");
     String::from_utf8(text).expect("fixture is UTF-8").leak()
-}
-
-#[must_use]
-pub fn real_consensus() -> &'static str {
-    static TEXT: OnceLock<&'static str> = OnceLock::new();
-    TEXT.get_or_init(|| inflate(CONSENSUS_ZST, CONSENSUS_LEN))
-}
-
-#[must_use]
-pub fn real_certs() -> &'static str {
-    static TEXT: OnceLock<&'static str> = OnceLock::new();
-    TEXT.get_or_init(|| inflate(CERTS_ZST, CERTS_LEN))
 }
 
 #[must_use]

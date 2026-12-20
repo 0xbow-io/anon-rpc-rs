@@ -356,7 +356,7 @@ fn verified_certs<'a>(
         .collect()
 }
 
-fn judge(
+pub(super) fn judge(
     text: &str,
     certs_text: &str,
     authorities: &[[u8; 20]],
@@ -407,14 +407,11 @@ fn judge(
     Verdict::Accepted(NetDir::new(&consensus))
 }
 
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::large_enum_variant,
-        reason = "a verdict is matched as soon as it is returned and never stored"
-    )
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a verdict is matched as soon as it is returned and never stored"
 )]
-enum Verdict {
+pub(super) enum Verdict {
     Accepted(NetDir),
     NeedCerts(Vec<([u8; 20], [u8; 20])>),
     Rejected(Kind),
@@ -967,25 +964,6 @@ impl<T: Transport> Client<T> {
     }
 }
 
-pub fn process_directory(
-    authorities: &[[u8; 20]],
-    consensus: &str,
-    certs: &str,
-    microdescs: &str,
-    now_s: u64,
-) -> Result<usize, Kind> {
-    let mut net = match judge(consensus, certs, authorities, now_s, Skew::None) {
-        Verdict::Accepted(net) => net,
-        Verdict::NeedCerts(_) => return Err(Kind::TorDirectoryError),
-        Verdict::Rejected(kind) => return Err(kind),
-    };
-    net.add_microdescs(&parse_mds(microdescs, None));
-    let usable = net.md_count();
-    net.with_directory(|_| ())
-        .map_err(|_| Kind::TorDirectoryError)?;
-    Ok(usable)
-}
-
 fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
     dir::authcerts(text)
         .find(|document| {
@@ -1014,7 +992,7 @@ fn take_strays(
     taken
 }
 
-fn parse_mds(
+pub(super) fn parse_mds(
     text: &str,
     wanted: Option<&[[u8; MD_DIGEST_LEN]]>,
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {

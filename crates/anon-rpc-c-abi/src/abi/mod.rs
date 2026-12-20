@@ -194,6 +194,9 @@ mod calls;
 
 mod io;
 
+#[cfg(kani)]
+mod proofs;
+
 pub use calls::*;
 pub use checks::*;
 pub use io::*;

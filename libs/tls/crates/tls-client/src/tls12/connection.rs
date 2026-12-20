@@ -9,6 +9,7 @@ use crate::error::{AlertDescription, Bound, Error, Reason};
 use crate::handshake::Env;
 use crate::messages::{MAX_HANDSHAKE_MESSAGE, TLS12, handshake_type as ht};
 use crate::prf::PrfProvider;
+use crate::provider::Provider;
 use crate::record::{ContentType, HEADER_LEN, Header, MAX_CIPHERTEXT, MAX_PLAINTEXT, MAX_RECORD};
 use crate::verify::Authenticator;
 
@@ -21,15 +22,15 @@ const FATAL: u8 = 2;
     clippy::large_enum_variant,
     reason = "one per connection, held in place; boxing the state would allocate at every transition"
 )]
-enum Phase12<P: PrfProvider> {
+enum Phase12<P: Provider> {
     Live(State12<P>),
     Closed,
     Failed(Error),
 }
 
-pub(crate) struct Connection12<P: PrfProvider> {
+pub(crate) struct Connection12<P: Provider> {
     phase: Phase12<P>,
-    offer: Offer12<'static>,
+    offer: Offer12,
     out: Vec<u8>,
     read: Option<Protection12<P::RecordKey>>,
     write: Option<Protection12<P::RecordKey>>,
@@ -75,8 +76,8 @@ pub(crate) fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
     })
 }
 
-impl<P: PrfProvider> Connection12<P> {
-    pub(crate) fn new(out: Vec<u8>, client_hello: Vec<u8>, offer: Offer12<'static>) -> Self {
+impl<P: Provider> Connection12<P> {
+    pub(crate) fn new(out: Vec<u8>, client_hello: Vec<u8>, offer: Offer12) -> Self {
         assert!(out.len() <= OUT_CAPACITY, "the hello fits the output");
         Self {
             phase: Phase12::Live(State12::WaitServerHello(client_hello)),
@@ -206,6 +207,60 @@ impl<P: PrfProvider> Connection12<P> {
         }
     }
 
+    pub(crate) fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        if self.plain_at == self.plain_end {
+            return match &self.phase {
+                Phase12::Failed(e) => Err(*e),
+                _ => Ok(0),
+            };
+        }
+        let n = out.len().min(self.plain_end - self.plain_at);
+        let src = self
+            .rx
+            .get(self.plain_at..self.plain_at + n)
+            .unwrap_or_default();
+        out.get_mut(..n).unwrap_or_default().copy_from_slice(src);
+        self.plain_at += n;
+        if self.plain_at == self.plain_end {
+            self.rx.clear();
+            self.plain_at = 0;
+            self.plain_end = 0;
+        }
+        Ok(n)
+    }
+
+    pub(crate) fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
+        self.live()?;
+        let Some(w) = &self.write else {
+            return Err(Error::Closed);
+        };
+        if self.connected().is_none() {
+            return Err(Error::Closed);
+        }
+        let room = self.room().saturating_sub(HEADER_LEN + w.overhead());
+        let n = data.len().min(MAX_PLAINTEXT).min(room);
+        if n == 0 && !data.is_empty() {
+            return Err(Error::BufferFull);
+        }
+        match self.seal(
+            ContentType::ApplicationData,
+            data.get(..n).unwrap_or_default(),
+        ) {
+            Ok(()) => Ok(n),
+            Err(Error::BufferFull) => Err(Error::BufferFull),
+            Err(e) => Err(self.fail(e)),
+        }
+    }
+
+    pub(crate) fn close(&mut self) {
+        if matches!(self.phase, Phase12::Live(_)) {
+            self.send_alert(WARNING, AlertDescription::CloseNotify);
+            self.phase = Phase12::Closed;
+        }
+    }
+}
+
+impl<P: PrfProvider> Connection12<P> {
     pub(crate) fn input<V: Authenticator<P>>(
         &mut self,
         env: &Env<'_, '_, P, V>,
@@ -433,7 +488,7 @@ impl<P: PrfProvider> Connection12<P> {
         let p = env.p;
         match (state, t) {
             (State12::WaitServerHello(ch), ht::SERVER_HELLO) => {
-                hs12::server_hello(p, &self.offer, &ch, msg)
+                hs12::server_hello(p, &self.offer, env.config.alpn, &ch, msg)
             }
             (State12::WaitCertificate(b), ht::CERTIFICATE) => hs12::certificate(b, msg),
             (State12::WaitKeyExchange(s), ht12::CERTIFICATE_STATUS) => {
@@ -479,57 +534,5 @@ impl<P: PrfProvider> Connection12<P> {
             &[],
         )?);
         Ok(())
-    }
-
-    pub(crate) fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
-        if self.plain_at == self.plain_end {
-            return match &self.phase {
-                Phase12::Failed(e) => Err(*e),
-                _ => Ok(0),
-            };
-        }
-        let n = out.len().min(self.plain_end - self.plain_at);
-        let src = self
-            .rx
-            .get(self.plain_at..self.plain_at + n)
-            .unwrap_or_default();
-        out.get_mut(..n).unwrap_or_default().copy_from_slice(src);
-        self.plain_at += n;
-        if self.plain_at == self.plain_end {
-            self.rx.clear();
-            self.plain_at = 0;
-            self.plain_end = 0;
-        }
-        Ok(n)
-    }
-
-    pub(crate) fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
-        self.live()?;
-        let Some(w) = &self.write else {
-            return Err(Error::Closed);
-        };
-        if self.connected().is_none() {
-            return Err(Error::Closed);
-        }
-        let room = self.room().saturating_sub(HEADER_LEN + w.overhead());
-        let n = data.len().min(MAX_PLAINTEXT).min(room);
-        if n == 0 && !data.is_empty() {
-            return Err(Error::BufferFull);
-        }
-        match self.seal(
-            ContentType::ApplicationData,
-            data.get(..n).unwrap_or_default(),
-        ) {
-            Ok(()) => Ok(n),
-            Err(Error::BufferFull) => Err(Error::BufferFull),
-            Err(e) => Err(self.fail(e)),
-        }
-    }
-
-    pub(crate) fn close(&mut self) {
-        if matches!(self.phase, Phase12::Live(_)) {
-            self.send_alert(WARNING, AlertDescription::CloseNotify);
-            self.phase = Phase12::Closed;
-        }
     }
 }

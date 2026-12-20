@@ -103,7 +103,7 @@ pub struct OrAddrs {
 }
 
 impl OrAddrs {
-    pub(crate) fn of(relay: &Relay<'_>) -> Self {
+    pub(crate) fn of(relay: &Relay) -> Self {
         Self {
             ipv4: (relay.ipv4, relay.or_port),
             ipv6: relay.ipv6,
@@ -278,6 +278,7 @@ impl Guard {
             return;
         }
         match dir.ids_listed(&self.ids) {
+            Some(_) if sim_canary!("client-keeps-unlisted-guard") => {}
             Some(_) => self.mark_unlisted(dir.valid_after_s()),
             None => self.dir_info_missing = true,
         }

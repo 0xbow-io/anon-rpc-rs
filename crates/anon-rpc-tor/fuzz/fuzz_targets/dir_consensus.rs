@@ -8,8 +8,8 @@ use anon_rpc_tor::dir::{
     Weight, authcerts,
 };
 use dir_common::{
-    POST_TOLERANCE, PRE_TOLERANCE, VALID_AFTER_S, real_certs, real_consensus, ruled_divergence,
-    same_protocols, secs, v3idents,
+    FIXTURES, FIXTURES_LEN, POST_TOLERANCE, PRE_TOLERANCE, ruled_divergence, same_protocols, secs,
+    v3idents,
 };
 use libfuzzer_sys::fuzz_target;
 use tor_checkable::Timebound;
@@ -57,8 +57,11 @@ fn mutated_real(data: &[u8]) {
     let Some((delta, edits)) = data.split_first_chunk::<4>() else {
         return;
     };
-    let now_s = VALID_AFTER_S.saturating_add_signed(i64::from(i32::from_le_bytes(*delta)));
-    let mut text = real_consensus().as_bytes().to_vec();
+    let fixture = &FIXTURES[data.len() % FIXTURES_LEN];
+    let now_s = fixture
+        .valid_after_s
+        .saturating_add_signed(i64::from(i32::from_le_bytes(*delta)));
+    let mut text = fixture.consensus().as_bytes().to_vec();
     for &[a, b, c, d, byte] in edits.as_chunks::<EDIT_LEN>().0.iter().take(EDITS_MAX) {
         let at = usize::try_from(u32::from_le_bytes([a, b, c, d])).unwrap() % text.len();
         text[at] = byte & 0x7f;
@@ -69,10 +72,12 @@ fn mutated_real(data: &[u8]) {
     let Some((ours, arti)) = parse_both(&text) else {
         return;
     };
-    let ours_ok = ours.verify(&our_certs(now_s), now_s).is_ok();
+    let ours_ok = ours
+        .verify(&our_certs(fixture.certs(), now_s), now_s)
+        .is_ok();
     let now = UNIX_EPOCH + Duration::from_secs(now_s);
     let arti_ok = arti
-        .verify(v3idents(), &arti_certs(now_s))
+        .verify(v3idents(), &arti_certs(fixture.certs(), now_s))
         .is_ok_and(|bound| {
             bound
                 .extend_end_bound(POST_TOLERANCE)
@@ -83,30 +88,27 @@ fn mutated_real(data: &[u8]) {
     assert_eq!(ours_ok, arti_ok, "verification verdicts differ at {now_s}");
 }
 
-fn our_certs(now_s: u64) -> Vec<VerifiedAuthCert<'static>> {
-    authcerts(real_certs())
+fn our_certs(certs: &'static str, now_s: u64) -> Vec<VerifiedAuthCert<'static>> {
+    authcerts(certs)
         .filter_map(|document| document.parsed.ok()?.verify(now_s).ok())
         .collect()
 }
 
-fn arti_certs(now_s: u64) -> Vec<AuthCert> {
+fn arti_certs(certs: &str, now_s: u64) -> Vec<AuthCert> {
     let now = UNIX_EPOCH + Duration::from_secs(now_s);
-    parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(&ParseInput::new(
-        real_certs(),
-        "",
-    ))
-    .expect("no bug")
-    .into_iter()
-    .filter_map(|(cert, _, _)| {
-        cert.ok()?
-            .verify(v3idents())
-            .ok()?
-            .extend_end_bound(POST_TOLERANCE)
-            .extend_start_bound(PRE_TOLERANCE)
-            .if_valid_at(&now)
-            .ok()
-    })
-    .collect()
+    parse2::parse_netdoc_multiple_sophisticated::<AuthCertUnverified>(&ParseInput::new(certs, ""))
+        .expect("no bug")
+        .into_iter()
+        .filter_map(|(cert, _, _)| {
+            cert.ok()?
+                .verify(v3idents())
+                .ok()?
+                .extend_end_bound(POST_TOLERANCE)
+                .extend_start_bound(PRE_TOLERANCE)
+                .if_valid_at(&now)
+                .ok()
+        })
+        .collect()
 }
 
 fn compare(ours: &Consensus<'_>, arti: &NetworkStatusUnverified) {

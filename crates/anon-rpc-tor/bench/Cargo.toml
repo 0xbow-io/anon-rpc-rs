@@ -1,7 +1,7 @@
 [package]
 name = "anon-rpc-tor-bench"
 version = "0.0.0"
-description = "Times anon-rpc-tor's directory parsers and Arti's tor-netdoc on a real consensus, its certificates and its microdescriptors, and counts their peak heap."
+description = "Times anon-rpc-tor's directory parsers and path selection against Arti's tor-netdoc and tor-netdir on a real consensus, its certificates and its microdescriptors, and counts their peak heap."
 edition = "2024"
 license = "MIT"
 publish = false
@@ -22,6 +22,7 @@ tor-netdir = "=0.49.0"
 tor-checkable = "=0.49.0"
 tor-llcrypto = "=0.49.0"
 digest = "=0.11.3"
+rand_core = "=0.10.1"
 
 [workspace]
 
@@ -36,6 +37,7 @@ unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_lifetimes = "deny"
 unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

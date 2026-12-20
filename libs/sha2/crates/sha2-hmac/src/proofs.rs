@@ -116,3 +116,16 @@ fn sha512_compress_pair_stays_in_bounds() {
     let (a, b): ([u8; 128], [u8; 128]) = (kani::any(), kani::any());
     aarch64::sha512_compress_pair(&mut kani::any(), &a, &mut kani::any(), &b);
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+#[kani::stub(core::arch::aarch64::vaddq_u32, words_of_two)]
+#[kani::stub(core::arch::aarch64::vsha256hq_u32, words_of_three)]
+#[kani::stub(core::arch::aarch64::vsha256h2q_u32, words_of_three)]
+#[kani::stub(core::arch::aarch64::vsha256su0q_u32, words_of_two)]
+#[kani::stub(core::arch::aarch64::vsha256su1q_u32, words_of_three)]
+fn sha256_hmac_tail_stays_in_bounds() {
+    let used: usize = kani::any();
+    kani::assume(used < 64 - 8);
+    aarch64::sha256_hmac_tail(&kani::any(), &kani::any(), &kani::any(), used, kani::any());
+}

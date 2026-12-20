@@ -2,7 +2,8 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, SystemTime};
 
 use anon_rpc_tor::path::relay::{
-    Bandwidth, FamilyId, Flags, Microdesc, PORT_POLICY_REJECT_ALL, PortPolicy, PortRange, Relay,
+    Bandwidth, FamilyId, Flags, MicrodescInput, PORT_POLICY_REJECT_ALL, PortPolicy, PortRange,
+    RelayInput, RelayTable,
 };
 use tor_llcrypto::pk::ed25519::Ed25519Identity;
 
@@ -88,7 +89,7 @@ pub struct Spec {
     pub dir_cache: bool,
     pub bandwidth: u32,
     pub measured: bool,
-    pub family: Vec<FamilyId<'static>>,
+    pub family: Vec<FamilyId>,
     pub ipv4_policy: Policy,
     pub ipv6_policy: Option<Policy>,
     pub omit_md: bool,
@@ -147,8 +148,8 @@ impl Spec {
         }
     }
 
-    pub fn relay(&self) -> Relay<'_> {
-        Relay {
+    pub fn relay(&self) -> RelayInput<'_> {
+        RelayInput {
             rsa_id: self.rsa,
             ipv4: self.ipv4,
             or_port: OR_PORT,
@@ -159,7 +160,7 @@ impl Spec {
                 value: self.bandwidth,
                 measured: self.measured,
             },
-            microdesc: (!self.omit_md).then(|| Microdesc {
+            microdesc: (!self.omit_md).then(|| MicrodescInput {
                 ed25519_id: self.ed,
                 family_ids: &self.family,
                 ipv4_policy: self.ipv4_policy.view(),
@@ -261,8 +262,9 @@ impl Net {
         }
     }
 
-    pub fn relays(&self) -> Vec<Relay<'_>> {
-        self.specs.iter().map(Spec::relay).collect()
+    pub fn relays(&self) -> RelayTable {
+        let inputs: Vec<RelayInput<'_>> = self.specs.iter().map(Spec::relay).collect();
+        RelayTable::from_inputs(&inputs)
     }
 
     pub fn arti(&self) -> Option<NetDir> {

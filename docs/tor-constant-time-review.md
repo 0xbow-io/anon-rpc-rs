@@ -1,0 +1,178 @@
+# Constant-time review of the Tor client
+
+This review covers every operation of `anon-rpc-tor` on a secret: the ntor and ntor v3 client handshakes and CREATE_FAST in `handshake.rs`, and tor1 relay crypto in `crypt.rs`. The operations also include the onion-service code in `onion/ntor.rs`, `onion/crypt.rs`, `onion/keys.rs` and `onion/desc.rs`. For each branch, loop bound, early return and table lookup on those paths, the review gives the data that decides it and whether that data is secret. It then records three checks of the compiled code: a dudect timing test of every operation, a taint run of the handshakes, and a reading of the compiled comparisons.
+
+The first-party libraries supply the primitives, and each library's constant-time review covers them: X25519 and the Ed25519 point arithmetic (`ecc`), HMAC-SHA-256 (`sha2`), SHA3-256 and SHAKE256 (`keccak`), AES (`aead`), and `ct-choice`. The SHA-1 library has no review. Its compression combines 32-bit words with additions, rotations and bitwise operations, or runs the FEAT_SHA1 instructions, and reads no table. Its loops count the blocks of the message, so their bounds depend on its length alone. The timing tests of tor1 relay crypto run it on secret data.
+
+Secret data is:
+
+- The client's ephemeral X25519 keys, the shared secrets, and every key seed and `verify` value.
+- The MAC that the client computes before it compares it, and every key that a handshake derives.
+- The CREATE_FAST value `X` and the KDF-TOR output, including `KH` before the comparison.
+- The tor1 and onion-service hop keys, digest seeds and running digests, the AES keystream, the plaintext of every relay cell, and the SENDME tags.
+- The INTRODUCE1 encryption and MAC keys and the INTRODUCE1 plaintext.
+
+Public data is every relay identity and onion key, and the onion address with every key derived from it and the time period. Those keys are the blinded key, the subcredential and the descriptor keys. The onionskins and replies on the wire, every length, and the hop count are public too. So is the hop that a cell came from, and whether a handshake or a cell check succeeded.
+
+The code follows one rule: control flow and memory addresses depend only on public data. Secrets flow only through the libraries, through copies of fixed or public length, and through `ct-choice` equality, whose result is the verdict.
+
+## Handshakes (`handshake.rs`)
+
+The handshake code has these branches and loops:
+
+| Item | Decided by | Secret? |
+| --- | --- | --- |
+| `NtorClient::finish`, `Ntor3Client::finish`, `FastClient::finish`: reading the reply with `Reader::array` | the reply's length | no |
+| `NtorClient::finish`, `Ntor3Client::finish`: `ct_eq` of the computed MAC with the relay's `AUTH`, ANDed with `is_contributory` of both shared secrets and tested once | the verdict, on which the client refuses the handshake | no (the result) |
+| `FastClient::finish`: `ct_eq` of the computed `KH` with the relay's | the verdict; the keys are copied out before the test, so both paths do the same work up to the return | no (the result) |
+| `hkdf_expand_sha256`, `kdf_tor`: the output bound, the block loop and the length of the last block | the output length | no |
+| `Ntor3Client::start`, `Ntor3Client::finish`: the message bound, and the copy and decryption of the message | the message's length | no |
+| `message_kdf`, `sha3_tweaked`, `sha3_tweaked_with`, `encap_len` | the lengths of the parts | no |
+| The `Drop` wipes of the client secrets | none | n/a |
+
+## Relay crypto (`crypt.rs`, `onion/crypt.rs`)
+
+The tor1 layers and the onion-service hop share one structure. Tor1 uses AES-128 and SHA-1, and the hop uses AES-256 and SHA3-256:
+
+| Item | Decided by | Secret? |
+| --- | --- | --- |
+| `Direction::set_digest`: the zeroed fields and the copied digest | fixed offsets | no |
+| `Direction::recognize`: the early return when the `recognized` field isn't zero | the decrypted `recognized` field | no (see the next paragraph) |
+| `Direction::recognize`: `ct_eq` of the four digest octets, tested once | the verdict | no (the result) |
+| `ClientCrypt::encrypt`: the layer loop | the hop index | no |
+| `ClientCrypt::decrypt`: the layer loop and the return at the first hop that recognizes the cell | the hop that sent the cell | no (the result) |
+| `Ctr::apply`: the cached keystream, the whole batches and the tail | the data length | no |
+| `Sha1::update`, `Sha1::finalize`: the block buffer and the padding | the message length | no |
+
+The `recognized` field is zero in the plaintext of the hop that sent the cell. The client acts on that hop next, so the early return reveals nothing that the client's next action doesn't. At a layer that didn't send the cell, the field holds two octets of the later layers' keystream, because the plaintext field is zero. The early return then reveals whether those two keystream octets are zero, which says nothing about the keys or the plaintext. Arti makes the same early test.
+
+## Onion service (`onion/ntor.rs`, `onion/keys.rs`, `onion/desc.rs`)
+
+The onion-service client adds these items:
+
+| Item | Decided by | Secret? |
+| --- | --- | --- |
+| `HsNtorClient::encrypt`: the copies and the encryption | the plaintext and header lengths | no |
+| `HsNtorSent::finish`: reading the reply | the reply's length | no |
+| `HsNtorSent::finish`: `ct_eq` of the computed MAC with the service's, ANDed with `is_contributory` of both shared secrets and tested once | the verdict | no (the result) |
+| `hs_mac`, `mac_over` | the lengths of the parts | no |
+| `blind`: `EdwardsPoint::decompress` refusing the identity | the onion address's key | no |
+| `blind`: the clamp, the reduction and `EdwardsPoint::mul` | the address's key and the time period | no |
+| `Layer::decrypt` in `desc.rs`: `ct_eq` of the descriptor MAC | the verdict, over keys derived from the address and the descriptor | no |
+
+Anyone who knows the onion address can compute every input of key blinding and descriptor decryption, so neither operation reads a secret. The timing test still runs key blinding.
+
+The authenticated SENDME check in `congestion/sendme.rs` tests the lengths of the expected tag and the received one. It then compares them with `ct_eq` and tests the result once. The other `==` and `!=` tests in the crate compare public keys, key types and keywords.
+
+## Timing test
+
+The `tor_dudect` example in `crates/anon-rpc-tor/examples` runs the dudect method of Reparaz, Balasch and Verbauwhede (2017), as the libraries' timing tests do. Each check times one operation on inputs of two classes. Each sample draws its class and an input at random from a pool of 64 inputs per class, and copies the input to one place before the clock starts, so the timed span holds the operation and nothing else. The example runs Welch's t-test on the two timing distributions, raw and cropped at the fiftieth, seventy-fifth, ninetieth and ninety-ninth percentiles, and takes the largest |t|. A |t| over 4.5 is evidence that the classes take different times. A tor1 or onion-service hop sample runs its operation 16 times, and 64 times in the digest checks, so that one sample spans many ticks of the timer.
+
+Each check runs twice. The first run times a planted variant: the real operation followed by an early-exit comparison of up to 32 octets that the real code must not make.
+
+- When the classes differ in a secret, the planted variant compares the secret result with the fixed class's result. The result is the derived keys, the ciphertext, the plaintext or the SENDME tag.
+- When the classes differ in where a MAC or digest is wrong, the planted variant compares the expected value with the received one, as code that used `==` does.
+
+The planted run must show a leak, or the check can't vouch for the real code and the example exits with status 2. The second run times the real operation, and the example exits with status 1 if it shows a leak.
+
+The checks and their classes are:
+
+| Check | Operation timed | Classes |
+| --- | --- | --- |
+| `ntor-secret` | `NtorClient::start` and `finish` on a valid reply | a fixed secret against random ones |
+| `ntor-auth` | the same, refused | `AUTH` wrong in octet 0 against octet 31 |
+| `ntor3-secret` | `Ntor3Client::start` and `finish` on a valid reply, and the key squeeze | a fixed secret against random ones |
+| `ntor3-auth` | the same, refused | `AUTH` wrong in octet 0 against octet 31 |
+| `fast-secret` | `FastClient::start` and `finish` on a valid reply | a fixed `X` against random ones |
+| `fast-auth` | the same, refused | `KH` wrong in octet 0 against octet 19 |
+| `tor1-send-keys`, `tor1-send-plaintext` | three `Tor1Layer` key setups and `ClientCrypt::encrypt` to the third hop | fixed keys or plaintext against random ones |
+| `tor1-receive-keys`, `tor1-receive-plaintext` | three key setups and `ClientCrypt::decrypt` of a cell from the third hop | fixed keys or plaintext against random ones |
+| `tor1-receive-digest` | the same, refused | digest wrong in octet 0 against octet 3 |
+| `hs-introduce` | `HsNtorClient::start` and `encrypt` of an INTRODUCE1 body | a fixed secret against random ones |
+| `hs-ntor-secret` | `HsNtorClient::start`, `encrypt` of an empty INTRODUCE1 body, and `HsNtorSent::finish` on a valid reply, and the key squeeze | a fixed secret against random ones |
+| `hs-ntor-auth` | the same, refused | the MAC wrong in octet 0 against octet 31 |
+| `hs-blind` | `blind` | a fixed identity against random ones |
+| `hs-hop-send-keys` | `HsLayer::new` and `originate` | fixed keys against random ones |
+| `hs-hop-receive-keys`, `hs-hop-receive-plaintext` | `HsLayer::new` and `decrypt` of a valid cell | fixed keys or plaintext against random ones |
+| `hs-hop-receive-digest` | the same, refused | digest wrong in octet 0 against octet 3 |
+
+The example computes each valid reply with a relay or service half of its own. It makes each valid cell by running the relay's side of the layers. Before it times anything, it checks that the client accepts every valid input and refuses every changed one. It builds with the workspace's release profile, the profile that the `anon-rpc` release builds use.
+
+To run every check with the default 1,000,000 samples per run, run the following command:
+
+```sh
+cargo run --release -p anon-rpc-tor --example tor_dudect
+```
+
+To run only the checks whose names contain `FILTER`, with `SAMPLES` samples per run and seed `SEED`, run the following command:
+
+```sh
+cargo run --release -p anon-rpc-tor --example tor_dudect -- SAMPLES FILTER SEED
+```
+
+Each check draws its inputs from the seed and its own name, so a filtered run repeats the inputs of a full run with the same seed.
+
+### Results
+
+The example ran on 2026-12-19 on an Apple M5 Max (aarch64-apple-darwin) with rustc 1.99.1, 1,000,000 samples per run. It ran once with each of the seeds 8390050187278902373 (the default), 1 and 2, the three runs side by side. Other builds shared the machine, and the one-minute load average stayed between 9.6 and 28.9 across the runs. Each cell gives the three seeds in that order.
+
+| Check | Planted \|t\| | Real \|t\| | Verdict |
+| --- | --- | --- | --- |
+| `ntor-secret` | 11.52 / 26.53 / 23.89 | 1.00 / 1.01 / 1.34 | pass |
+| `ntor-auth` | 16.78 / 16.75 / 18.49 | 1.41 / 1.62 / 1.90 | pass |
+| `ntor3-secret` | 19.70 / 22.80 / 19.91 | 1.39 / 0.80 / 1.40 | pass |
+| `ntor3-auth` | 21.60 / 23.01 / 21.91 | 1.34 / 2.27 / 2.22 | pass |
+| `fast-secret` | 156.95 / 156.69 / 159.78 | 1.63 / 0.56 / 1.92 | pass |
+| `fast-auth` | 97.72 / 100.90 / 95.19 | 0.74 / 1.26 / 1.48 | pass |
+| `tor1-send-keys` | 68.24 / 162.46 / 179.25 | 0.77 / 1.33 / 2.66 | pass |
+| `tor1-send-plaintext` | 64.84 / 78.66 / 89.30 | 1.16 / 0.58 / 0.59 | pass |
+| `tor1-receive-keys` | 61.23 / 91.08 / 57.50 | 1.04 / 0.99 / 1.82 | pass |
+| `tor1-receive-plaintext` | 145.04 / 143.41 / 147.19 | 2.09 / 2.03 / 1.80 | pass |
+| `tor1-receive-digest` | 12.74 / 12.30 / 12.28 | 2.98 / 1.76 / 2.01 | pass |
+| `hs-introduce` | 29.80 / 27.63 / 25.86 | 2.01 / 1.23 / 1.83 | pass |
+| `hs-ntor-secret` | 20.60 / 23.30 / 21.91 | 1.78 / 2.75 / 1.47 | pass |
+| `hs-ntor-auth` | 36.41 / 39.38 / 35.72 | 0.92 / 1.89 / 2.02 | pass |
+| `hs-blind` | 5.41 / 16.96 / 17.85 | 0.45 / 1.84 / 1.67 | pass |
+| `hs-hop-send-keys` | 361.27 / 415.10 / 432.55 | 2.00 / 1.49 / 2.23 | pass |
+| `hs-hop-receive-keys` | 185.15 / 222.37 / 197.58 | 1.25 / 2.61 / 1.58 | pass |
+| `hs-hop-receive-plaintext` | 471.97 / 499.74 / 416.42 | 0.47 / 0.85 / 2.51 | pass |
+| `hs-hop-receive-digest` | 36.13 / 64.16 / 43.95 | 1.54 / 0.74 / 0.68 | pass |
+
+These runs predate the change that moved `finish` from `HsNtorClient` to `HsNtorSent`, which only `encrypt` returns. After that change the two `hs-ntor` checks also time `encrypt`. A rerun of those two checks with the default seed and 1,000,000 samples, at a one-minute load average near 7, gave these results:
+
+| Check | Planted \|t\| | Real \|t\| | Verdict |
+| --- | --- | --- | --- |
+| `hs-ntor-secret` | 3.25 | 2.45 | inconclusive |
+| `hs-ntor-auth` | 4.90 | 0.87 | pass |
+
+The real code showed no leak, but the planted leak of `hs-ntor-secret` stayed under the threshold, so that check doesn't vouch for the current code.
+
+Every planted variant showed a leak, and no real operation did. The weakest planted signal, 5.41, came from `hs-blind` with the default seed, so a run with fewer samples can leave that check without a vouched result.
+
+An earlier version of the example read each input from its class's pool inside the timed span. With that version, `ntor-auth` showed |t| 7.30 for the real code with seed 1, and the first full run showed `tor1-receive-plaintext` at 7.32 and `hs-introduce` at 6.40. Copying the input to one place before the clock starts removed those signals. Reruns of `tor1-receive-plaintext` and `hs-introduce` with the earlier version and seeds 1 and 2 passed as well. The evidence points to the harness and the machine's load, not to the client.
+
+## Taint run
+
+The SDK's `tools/ct-taint` runs aarch64 code in an emulator that tracks secret data byte by byte. It reports every branch, memory address, division and non-DIT instruction that a secret reaches. It also reports every DIT-listed instruction that a secret reaches while `PSTATE.DIT` is 0. This repository doesn't include ct-taint. The run for this review used the tool at SDK commit `7e56bd5752`, with entries for these operations added to its driver. A library outside this repository calls the crate from those entries and builds with the workspace's release profile. In each entry the client's ephemeral secret is the secret, or for the onion-service hop its 148 octets of key material. A prepare function computes the reply of the relay or the service, and the emulator runs it with nothing secret before the entry.
+
+With seeds `0xc77a17` and `1`, ct-taint reported these findings:
+
+| Entry | Operation | Findings with DIT on | Findings with DIT off |
+| --- | --- | --- | --- |
+| `tor_ntor` | `NtorClient::start` and `finish` on a valid reply | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of HMAC-SHA-256 |
+| `tor_ntor3` | `Ntor3Client::start` and `finish` on a valid reply, and the key squeeze | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of SHA-3 and AES |
+| `tor_hs_ntor` | `HsNtorClient::start` and `finish` on a valid reply, and the key squeeze | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of SHA-3 |
+| `tor_hs_introduce` | `HsNtorClient::start` and `encrypt` | none | secret data through DIT-listed instructions of SHA-3 and AES |
+| `tor_hs_hop` | `HsLayer::new`, `decrypt` of a valid cell, and `originate` | two branches, the tests of `recognized` and of the digest verdict | the same branches, and secret data through DIT-listed instructions of SHA-3 and AES |
+
+Every emulated run gave the outputs of a native call on the same inputs, and no run executed an instruction form outside the tool's differential test. Each branch decides on a result that the review tables mark as public. A planted copy of `tor_ntor`, `tor_ntor3`, `tor_hs_ntor` and `tor_hs_hop` adds an early-exit comparison of 32 secret octets. In each copy, ct-taint reported the branch of that comparison as well as the real code's.
+
+The emulator doesn't decode the FEAT_SHA1 instructions, so the timing test alone covers tor1 relay crypto and CREATE_FAST.
+
+## Compiled comparisons
+
+In the release build of the `tor_dudect` example, every `ct_eq` on a MAC, `KH` or digest compiles to a call of the slice comparison in `ct-choice`. That function branches only to test the two lengths, which are public, and to count its loop. It turns the ORed differences into a mask with `CSETM`. Each handshake then ANDs that mask with the masks from `is_contributory`, and the relay crypto takes the digest mask alone. In both, the code tests the result once.
+
+## Data-independent timing
+
+In the code this review covers, only X25519 and the Ed25519 point arithmetic set `PSTATE.DIT`, through the guard in `ecc-field`. The client never sets it, so HMAC-SHA-256, SHA-3, AES, SHA-1 and the comparisons run on secret data with DIT off. Arm guarantees data-independent timing for the instructions it lists only while DIT is on. The timing tests run in the mode the client runs in.

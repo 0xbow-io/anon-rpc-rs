@@ -19,7 +19,7 @@ pub enum ServerName<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct OwnedName {
+pub(crate) struct OwnedName {
     octets: [u8; crate::cache::MAX_NAME_LEN],
     len: usize,
     ip: bool,
@@ -30,7 +30,7 @@ impl OwnedName {
         clippy::indexing_slicing,
         reason = "Lean: `owned_name_spec` proves every index in range"
     )]
-    fn new(server: ServerName<'_>) -> Self {
+    pub(crate) fn new(server: ServerName<'_>) -> Self {
         let src = server.octets();
         let mut octets = [0u8; crate::cache::MAX_NAME_LEN];
         octets[..src.len()].copy_from_slice(src);
@@ -45,7 +45,7 @@ impl OwnedName {
         clippy::indexing_slicing,
         reason = "Lean: `owned_name_spec` proves every index in range"
     )]
-    fn get(&self) -> ServerName<'_> {
+    pub(crate) fn get(&self) -> ServerName<'_> {
         let n = &self.octets[..self.len];
         if self.ip {
             ServerName::Ip(n)
@@ -70,7 +70,7 @@ impl<'a> ServerName<'a> {
         }
     }
 
-    fn is_valid(self) -> bool {
+    pub(crate) fn is_valid(self) -> bool {
         match self {
             Self::Dns(n) => !n.is_empty() && n.len() <= crate::cache::MAX_NAME_LEN,
             Self::Ip(a) => a.len() == 4 || a.len() == 16,
@@ -114,7 +114,7 @@ pub struct Client<'c, P: Provider, V> {
     clippy::indexing_slicing,
     reason = "Lean: `protocols_spec` proves every index in range"
 )]
-fn protocols_are_valid<T: AsRef<[u8]>>(alpn: &[T]) -> bool {
+pub(crate) fn protocols_are_valid<T: AsRef<[u8]>>(alpn: &[T]) -> bool {
     if alpn.len() > MAX_ALPN_PROTOCOLS {
         return false;
     }

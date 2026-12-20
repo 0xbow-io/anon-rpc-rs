@@ -14,10 +14,10 @@ use crate::harness::AcceptAll;
 use crate::input::Input;
 use flight::{Flight, Framed, change_messages, change_records, message_shape, record_shape};
 use peers::{
-    Fault, Ours, Side, Theirs, client_config, from_server, plaintext_alert, server_config,
-    to_server,
+    Fault, Side, Theirs, client_config, foreign_root, from_server, link, plaintext_alert, root,
+    server_config, to_server, web, web_client_config,
 };
-pub use scenario::{Change, Layout, Scenario, Versions};
+pub use scenario::{Change, Layout, Scenario, Target, Versions};
 
 const MAX_ROUNDS: usize = 6;
 const MAX_ATTEMPTS: usize = 256;
@@ -40,6 +40,7 @@ pub enum Verdict {
         suite: u16,
         group: u16,
         leaf: Option<[u8; 32]>,
+        alpn: Option<Vec<u8>>,
         echoed: bool,
     },
     Refused {
@@ -116,6 +117,7 @@ impl<S: Side> Run<S> {
             suite: n.suite,
             group: n.group,
             leaf: n.leaf,
+            alpn: n.alpn,
             echoed: ping && sent && delivered && got == PONG,
         }
     }
@@ -236,6 +238,7 @@ fn verdict(run: &dyn Runner) -> Verdict {
 }
 
 pub struct Outcome {
+    pub target: Target,
     pub scenario: Scenario,
     pub ours: Verdict,
     pub theirs: Verdict,
@@ -243,45 +246,86 @@ pub struct Outcome {
     pub even: bool,
 }
 
-fn attempt(sc: &Scenario) -> Outcome {
-    let config = server_config(sc);
-    let floor = tls_testkit::FLOOR;
-    let mut a = Run::new(Ours::new(&AwsLc), &config);
-    let mut f = Run::new(Ours::new(&floor), &config);
-    let mut t = Run::new(Theirs::new(client_config()), &config);
-    let driven = drive(sc, &mut [&mut a, &mut f, &mut t]);
-    let ours = verdict(&a);
+fn settle(
+    target: Target,
+    sc: &Scenario,
+    a: &mut dyn Runner,
+    f: &mut dyn Runner,
+    t: &mut dyn Runner,
+) -> Outcome {
+    let driven = drive(sc, &mut [a, f, t]);
+    let ours = verdict(a);
     if driven.even {
-        assert_eq!(ours, verdict(&f), "the providers disagree on {sc:?}");
+        assert_eq!(ours, verdict(f), "the providers disagree on {sc:?}");
     }
     Outcome {
+        target,
         scenario: *sc,
         ours,
-        theirs: verdict(&t),
+        theirs: verdict(t),
         applied: driven.applied,
         even: driven.even,
     }
 }
 
-pub fn compare(data: &[u8]) -> Outcome {
+fn attempt(target: Target, sc: &Scenario) -> Outcome {
+    let config = server_config(sc, target);
+    let floor = tls_testkit::FLOOR;
+    let mut t = Run::new(Theirs::new(target, oracle(target, sc)), &config);
+    match target {
+        Target::Link => {
+            let mut a = Run::new(link(&AwsLc), &config);
+            let mut f = Run::new(link(&floor), &config);
+            settle(target, sc, &mut a, &mut f, &mut t)
+        }
+        Target::Web => {
+            let mut a = Run::new(web(&AwsLc, root(sc)), &config);
+            let mut f = Run::new(web(&floor, root(sc)), &config);
+            settle(target, sc, &mut a, &mut f, &mut t)
+        }
+    }
+}
+
+fn oracle(target: Target, sc: &Scenario) -> Arc<rustls::ClientConfig> {
+    match target {
+        Target::Link => client_config(),
+        Target::Web => web_client_config(root(sc)),
+    }
+}
+
+pub fn compare(target: Target, data: &[u8]) -> Outcome {
     let sc = Scenario::read(&mut Input::new(data));
-    let mut o = attempt(&sc);
+    let mut o = attempt(target, &sc);
     for _ in 1..MAX_ATTEMPTS {
         if o.even {
             break;
         }
-        o = attempt(&sc);
+        o = attempt(target, &sc);
     }
     o
 }
 
-fn planted<P: PrfProvider>(sc: &Scenario, provider: &P) -> (Verdict, Verdict) {
-    let config = server_config(sc);
+fn planted<P: PrfProvider>(
+    target: Target,
+    sc: &Scenario,
+    provider: &P,
+    trusted: &[u8],
+) -> (Verdict, Verdict) {
+    let config = server_config(sc, target);
     for _ in 0..MAX_ATTEMPTS {
-        let mut p = Run::new(Ours::new(provider), &config);
-        let mut t = Run::new(Theirs::new(client_config()), &config);
-        if drive(sc, &mut [&mut p, &mut t]).even {
-            return (verdict(&p), verdict(&t));
+        let mut t = Run::new(Theirs::new(target, oracle(target, sc)), &config);
+        let (even, p) = match target {
+            Target::Link => {
+                let mut p = Run::new(link(provider), &config);
+                (drive(sc, &mut [&mut p, &mut t]).even, verdict(&p))
+            }
+            Target::Web => {
+                let mut p = Run::new(web(provider, trusted), &config);
+                (drive(sc, &mut [&mut p, &mut t]).even, verdict(&p))
+            }
+        };
+        if even {
+            return (p, verdict(&t));
         }
     }
     panic!("{sc:?}: no even flights in {MAX_ATTEMPTS} attempts")
@@ -300,9 +344,10 @@ pub enum Excuse {
     CiphertextVersion,
     CcsDropped,
     ServerHelloExtension,
+    Tls12Group,
 }
 
-pub const EXCUSES: [Excuse; 11] = [
+pub const EXCUSES: [Excuse; 12] = [
     Excuse::AlertChoice,
     Excuse::CcsBeforeHello,
     Excuse::CloseNotifyMidHandshake,
@@ -314,11 +359,13 @@ pub const EXCUSES: [Excuse; 11] = [
     Excuse::CiphertextVersion,
     Excuse::CcsDropped,
     Excuse::ServerHelloExtension,
+    Excuse::Tls12Group,
 ];
 
 const UNEXPECTED_MESSAGE: u8 = 10;
 const BAD_RECORD_MAC: u8 = 20;
 const BAD_CERTIFICATE: u8 = 42;
+const UNKNOWN_CA: u8 = 48;
 const ILLEGAL_PARAMETER: u8 = 47;
 const DECODE_ERROR: u8 = 50;
 const UNSUPPORTED_EXTENSION: u8 = 110;
@@ -327,6 +374,9 @@ const CCS_RECORD: &[u8] = &[20, 3, 3, 0, 1, 1];
 const USER_CANCELED_RECORD: &[u8] = &[21, 3, 3, 0, 2, 1, 90];
 const EMPTY_HANDSHAKE_RECORD: &[u8] = &[22, 3, 3, 0, 0];
 const TLS12_RECORD: u16 = 0x0303;
+const TLS12: u16 = 0x0303;
+const SECP384R1: u16 = 0x0018;
+const P384_SERVER: usize = 2;
 const RECORD_MAJOR: u16 = 0xff00;
 const RECORD_MAJOR_3: u16 = 0x0300;
 
@@ -385,8 +435,24 @@ fn excuse_version(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Exc
     }
 }
 
-pub fn excuse(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse> {
+fn tls12_group(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> bool {
+    let reached = matches!(
+        theirs,
+        Verdict::Connected {
+            version: TLS12,
+            group: SECP384R1,
+            ..
+        }
+    );
+    let offered = sc.versions == Versions::Tls12 && sc.group == P384_SERVER;
+    (reached || offered) && *ours == refused(0, ILLEGAL_PARAMETER)
+}
+
+pub fn excuse(target: Target, sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse> {
     let r = sc.round;
+    if target == Target::Web && tls12_group(sc, ours, theirs) {
+        return Some(Excuse::Tls12Group);
+    }
     match (sc.change, ours, theirs) {
         (
             _,
@@ -426,7 +492,7 @@ pub fn excuse(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse>
         {
             Some(Excuse::LeafDecode)
         }
-        (Change::Flip, _, Verdict::Rejected { round: 1 })
+        (Change::Flip | Change::ShAddExtension, _, Verdict::Rejected { round: 1 })
             if r == 0 && *ours == refused(0, UNSUPPORTED_EXTENSION) =>
         {
             Some(Excuse::ServerHelloExtension)
@@ -448,6 +514,8 @@ pub struct Counts {
     pub excused: BTreeMap<Excuse, u64>,
     pub canary_armed: u64,
     pub canary_fired: u64,
+    pub root_canary_armed: u64,
+    pub root_canary_fired: u64,
     pub uneven: u64,
 }
 
@@ -467,6 +535,7 @@ fn tally(counts: &mut Counts, o: &Outcome) {
 fn canary(counts: &mut Counts, o: &Outcome) {
     let armed = o.scenario.change == Change::SigFlip
         && o.applied
+        && connects(o.target, &o.scenario)
         && o.theirs
             == (Verdict::Refused {
                 round: 0,
@@ -476,23 +545,51 @@ fn canary(counts: &mut Counts, o: &Outcome) {
         return;
     }
     counts.canary_armed += 1;
-    let (p, t) = planted(&o.scenario, &AcceptAll);
+    let (p, t) = planted(o.target, &o.scenario, &AcceptAll, root(&o.scenario));
     assert!(
-        p != t && excuse(&o.scenario, &p, &t).is_none(),
+        p != t && excuse(o.target, &o.scenario, &p, &t).is_none(),
         "the accept-all canary didn't fire on {:?}: {p:?} against {t:?}",
         o.scenario
     );
     counts.canary_fired += 1;
 }
 
-pub fn check(data: &[u8], counts: &mut Counts) {
-    let o = compare(data);
+fn root_canary(counts: &mut Counts, o: &Outcome) {
+    let armed = o.target == Target::Web
+        && o.scenario.change == Change::None
+        && connects(o.target, &o.scenario)
+        && matches!(o.theirs, Verdict::Connected { .. });
+    if !armed {
+        return;
+    }
+    counts.root_canary_armed += 1;
+    let (p, t) = planted(o.target, &o.scenario, &AwsLc, foreign_root(&o.scenario));
+    assert!(
+        matches!(
+            p,
+            Verdict::Refused {
+                class: Class::Sent(UNKNOWN_CA),
+                ..
+            }
+        ) && excuse(o.target, &o.scenario, &p, &t).is_none(),
+        "the foreign-root canary didn't fire on {:?}: {p:?} against {t:?}",
+        o.scenario
+    );
+    counts.root_canary_fired += 1;
+}
+
+fn connects(target: Target, sc: &Scenario) -> bool {
+    target == Target::Link || sc.versions != Versions::Tls12 || sc.group != P384_SERVER
+}
+
+pub fn check(target: Target, data: &[u8], counts: &mut Counts) {
+    let o = compare(target, data);
     if !o.even {
         counts.uneven += 1;
         return;
     }
     tally(counts, &o);
-    if o.scenario.change == Change::None {
+    if o.scenario.change == Change::None && connects(o.target, &o.scenario) {
         assert!(
             matches!(o.ours, Verdict::Connected { echoed: true, .. }),
             "an unchanged relay didn't connect {:?}: {:?}",
@@ -506,7 +603,7 @@ pub fn check(data: &[u8], counts: &mut Counts) {
             Verdict::Refused { .. } => counts.both_refuse += 1,
             Verdict::Stalled { .. } | Verdict::Rejected { .. } => counts.both_stall += 1,
         }
-    } else if let Some(e) = excuse(&o.scenario, &o.ours, &o.theirs) {
+    } else if let Some(e) = excuse(o.target, &o.scenario, &o.ours, &o.theirs) {
         *counts.excused.entry(e).or_default() += 1;
     } else {
         panic!(
@@ -515,4 +612,5 @@ pub fn check(data: &[u8], counts: &mut Counts) {
         );
     }
     canary(counts, &o);
+    root_canary(counts, &o);
 }

@@ -229,7 +229,10 @@ fn fetch_failure(error: FetchError) -> FetchFailure {
     }
 }
 
-fn hsdir_ring(net: &NetDir, blinded: &[u8; KEY_LEN]) -> Result<Vec<[u8; KEY_LEN]>, Kind> {
+pub(super) fn hsdir_ring(
+    net: &NetDir,
+    blinded: &[u8; KEY_LEN],
+) -> Result<Vec<[u8; KEY_LEN]>, Kind> {
     let times = ConsensusTimes {
         valid_after_s: net.valid_after_s(),
         fresh_until_s: net.fresh_until_s,

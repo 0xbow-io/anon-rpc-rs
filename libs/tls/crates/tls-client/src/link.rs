@@ -10,24 +10,24 @@ pub use verify::{LEAF_DIGEST_LEN, LinkVerifier};
 use crate::cache::MAX_NAME_LEN;
 use crate::checks;
 use crate::client::{Config, ServerName, Status};
-use crate::codec::Reader;
+use crate::connection::Connection;
 use crate::connection::resume::{self as conn_resume, Sent};
-use crate::connection::{Connection, MAX_CHANGE_CIPHER_SPEC};
-use crate::error::{AlertDescription, Bound, Error, Reason};
+use crate::error::{AlertDescription, Error, Reason};
 use crate::group::{KeyShare, MAX_CLIENT_SHARE, NamedGroup};
 use crate::handshake::resume::{self as hs_resume, Offered, Retry};
 use crate::handshake::{Env, State};
-use crate::messages::{self, MAX_HANDSHAKE_MESSAGE, TLS12, TLS13, extension_type as E};
+use crate::inbox::{
+    FATAL, Inbox, Taken, Version, WARNING, alert_record, first_message, push_record,
+};
+use crate::messages::{self, TLS12, TLS13, extension_type as E};
 use crate::prf::PrfProvider;
-use crate::record::{ContentType, HEADER_LEN, Header, MAX_PLAINTEXT, MAX_RECORD};
+use crate::record::ContentType;
 use crate::suite::CipherSuite;
-use crate::tls12::connection::{Connection12, message_len};
+use crate::tls12::connection::Connection12;
 use crate::tls12::handshake::Offer12;
-use crate::transcript::{self, HELLO_RETRY_REQUEST_RANDOM};
+use crate::transcript;
 use crate::verify::Authenticator;
 use hello::{GROUPS, LinkHello, SCHEMES, SUITES_12, SUITES_13, encode_link_hello};
-
-pub(crate) const MAX_HELLO_INPUT: usize = 4 * MAX_RECORD;
 
 const CONFIG_SUITES: [CipherSuite; 3] = [
     CipherSuite::Aes256GcmSha384,
@@ -66,9 +66,7 @@ struct Hello<P: PrfProvider> {
     random: [u8; 32],
     session_id: [u8; 32],
     order_seed: u16,
-    rx: Vec<u8>,
-    hs: Vec<u8>,
-    ccs: usize,
+    inbox: Inbox,
 }
 
 #[expect(
@@ -89,57 +87,6 @@ pub struct LinkClient<'c, P: PrfProvider, V> {
     name: [u8; MAX_NAME_LEN],
     name_len: usize,
     link: Link<P>,
-}
-
-#[derive(Clone, Copy)]
-enum Version {
-    Retry,
-    Tls13,
-    Tls12,
-}
-
-fn peek_version(body: &[u8]) -> Version {
-    let mut r = Reader::new(body);
-    let Ok(_) = r.u16() else {
-        return Version::Tls13;
-    };
-    let Ok(random) = r.take(32) else {
-        return Version::Tls13;
-    };
-    if random == HELLO_RETRY_REQUEST_RANDOM {
-        return Version::Retry;
-    }
-    let fixed = r
-        .vector(1, 0, 32)
-        .and_then(|_| r.u16())
-        .and_then(|_| r.u8());
-    if fixed.is_err() {
-        return Version::Tls13;
-    }
-    if r.is_empty() {
-        return Version::Tls12;
-    }
-    let Ok(block) = r.vector(2, 0, 0xffff) else {
-        return Version::Tls13;
-    };
-    let mut br = Reader::new(block);
-    // Bound: each pass consumes at least four octets of a block of at most 65535.
-    while !br.is_empty() {
-        let Ok(t) = br.u16() else {
-            return Version::Tls13;
-        };
-        if br.vector(2, 0, 0xffff).is_err() {
-            return Version::Tls13;
-        }
-        if t == E::SUPPORTED_VERSIONS {
-            return Version::Tls13;
-        }
-    }
-    Version::Tls12
-}
-
-fn first_message(hs: &[u8]) -> Result<Option<&[u8]>, Error> {
-    Ok(message_len(hs)?.and_then(|n| hs.get(..n)))
 }
 
 impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
@@ -352,38 +299,8 @@ fn start<P: PrfProvider>(p: &P, server_name: &[u8]) -> Result<Hello<P>, Error> {
         random,
         session_id,
         order_seed,
-        rx: Vec::new(),
-        hs: Vec::new(),
-        ccs: 0,
+        inbox: Inbox::new(),
     })
-}
-
-fn push_record(out: &mut Vec<u8>, t: ContentType, version: u16, msg: &[u8]) -> Result<(), Error> {
-    if msg.len() > MAX_PLAINTEXT {
-        return Err(Error::Config);
-    }
-    let len = u16::try_from(msg.len()).map_err(|_| Error::Config)?;
-    let h = Header {
-        content_type: t.code(),
-        version,
-        len,
-    };
-    out.extend_from_slice(&h.bytes());
-    out.extend_from_slice(msg);
-    Ok(())
-}
-
-enum Seen {
-    More,
-    Decide(Version),
-}
-
-fn record_wanted(rx: &[u8]) -> usize {
-    if rx.len() < HEADER_LEN {
-        HEADER_LEN - rx.len()
-    } else {
-        HEADER_LEN + usize::from(Header::read(rx).len) - rx.len()
-    }
 }
 
 fn hello_input<P: PrfProvider, V: Authenticator<P>>(
@@ -391,119 +308,13 @@ fn hello_input<P: PrfProvider, V: Authenticator<P>>(
     mut h: Hello<P>,
     data: &[u8],
 ) -> (Link<P>, usize) {
-    let mut used = 0;
-    let mut at = record_start(&h.rx);
-    // Bound: each pass takes at least one octet of `data`; `rx` stays within MAX_HELLO_INPUT.
-    while used < data.len() {
-        let want = record_wanted(h.rx.get(at..).unwrap_or_default());
-        let n = want.min(data.len() - used);
-        h.rx.extend_from_slice(data.get(used..used + n).unwrap_or_default());
-        used += n;
-        if h.rx.len() > MAX_HELLO_INPUT {
-            let e = Error::Bound(AlertDescription::UnexpectedMessage, Bound::HandshakeMessage);
-            return (fail_hello(h.out, e), used);
-        }
-        match seen(&mut h, at) {
-            Ok(Seen::More) => {}
-            Ok(Seen::Decide(v)) => return (decide(env, h, v), used),
-            Err(e) => return (fail_hello(h.out, e), used),
-        }
-        if record_wanted(h.rx.get(at..).unwrap_or_default()) == 0 {
-            at = h.rx.len();
-        }
-    }
-    (Link::Hello(h), used)
-}
-
-fn record_start(rx: &[u8]) -> usize {
-    let mut at = 0;
-    // Bound: each pass moves past one whole record of at least HEADER_LEN octets.
-    while rx.len() - at >= HEADER_LEN {
-        let len = usize::from(Header::read(rx.get(at..).unwrap_or_default()).len);
-        if at + HEADER_LEN + len > rx.len() {
-            break;
-        }
-        at += HEADER_LEN + len;
-    }
-    at
-}
-
-fn alert_before_hello(interleaved: bool, fragment: &[u8]) -> Result<Seen, Error> {
-    if interleaved {
-        return Err(Error::Local(
-            AlertDescription::UnexpectedMessage,
-            Reason::UnexpectedRecord,
-        ));
-    }
-    let [_, code] = *fragment else {
-        return Err(Error::decode());
+    let (taken, used) = h.inbox.take(data);
+    let link = match taken {
+        Taken::More => Link::Hello(h),
+        Taken::Decide(v) => decide(env, h, v),
+        Taken::Fail(e) => fail_hello(h.out, e),
     };
-    match AlertDescription::from_code(code) {
-        AlertDescription::UserCanceled => Ok(Seen::More),
-        d => Err(Error::Peer(d)),
-    }
-}
-
-fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
-    let rec = h.rx.get(at..).unwrap_or_default();
-    if rec.len() < HEADER_LEN {
-        return Ok(Seen::More);
-    }
-    let header = Header::read(rec);
-    let len = usize::from(header.len);
-    let handshake = header.content_type == ContentType::Handshake.code();
-    let ccs = header.content_type == ContentType::ChangeCipherSpec.code();
-    let alert = header.content_type == ContentType::Alert.code();
-    if !(handshake || ccs || alert) || len > MAX_PLAINTEXT {
-        return Ok(Seen::Decide(Version::Tls13));
-    }
-    if rec.len() < HEADER_LEN + len {
-        return Ok(Seen::More);
-    }
-    let fragment = rec.get(HEADER_LEN..).unwrap_or_default();
-    if alert {
-        return alert_before_hello(!h.hs.is_empty(), fragment);
-    }
-    if ccs {
-        if !h.hs.is_empty() {
-            return Err(Error::Local(
-                AlertDescription::UnexpectedMessage,
-                Reason::ChangeCipherSpec,
-            ));
-        }
-        h.ccs += 1;
-        let valid = fragment == [1] && h.ccs <= MAX_CHANGE_CIPHER_SPEC;
-        return Ok(if valid {
-            Seen::More
-        } else {
-            Seen::Decide(Version::Tls13)
-        });
-    }
-    if fragment.is_empty() || h.hs.len() + fragment.len() > MAX_HANDSHAKE_MESSAGE + 4 {
-        return Ok(Seen::Decide(Version::Tls13));
-    }
-    h.hs.extend_from_slice(fragment);
-    let Some(msg) = first_message(&h.hs)? else {
-        return Ok(Seen::More);
-    };
-    if msg.first().copied() != Some(messages::handshake_type::SERVER_HELLO) {
-        return Ok(Seen::Decide(Version::Tls13));
-    }
-    let v = peek_version(msg.get(4..).unwrap_or_default());
-    if matches!(v, Version::Retry) && msg.len() != h.hs.len() {
-        return Err(Error::Local(
-            AlertDescription::UnexpectedMessage,
-            Reason::SplitAcrossKeyChange,
-        ));
-    }
-    Ok(Seen::Decide(v))
-}
-
-const WARNING: u8 = 1;
-const FATAL: u8 = 2;
-
-fn alert_record(level: u8, a: AlertDescription) -> [u8; HEADER_LEN + 2] {
-    [ContentType::Alert.code(), 3, 3, 0, 2, level, a.code()]
+    (link, used)
 }
 
 fn fail_hello<P: PrfProvider>(mut out: Vec<u8>, e: Error) -> Link<P> {
@@ -541,18 +352,15 @@ fn decide<P: PrfProvider, V: Authenticator<P>>(
                 ccs_received: 0,
             };
             let mut c = conn_resume::connection(sent, state);
-            let _ = c.input(env, &h.rx);
+            let _ = c.input(env, &h.inbox.rx);
             Link::Tls13(c)
         }
         Version::Tls12 => {
-            let offer = Offer12 {
-                client_random: h.random,
-                suites: &SUITES_12,
-                groups: &GROUPS,
-                schemes: &SCHEMES,
-            };
+            let mut offer = Offer12::new(h.random, &SUITES_12, &GROUPS, &SCHEMES);
+            offer.server_name = true;
+            offer.status_request = true;
             let mut c = Connection12::new(h.out, h.first, offer);
-            let _ = c.input(env, &h.rx);
+            let _ = c.input(env, &h.inbox.rx);
             Link::Tls12(c)
         }
     }
@@ -560,7 +368,7 @@ fn decide<P: PrfProvider, V: Authenticator<P>>(
 
 fn retry<P: PrfProvider, V: Authenticator<P>>(env: &Env<'_, '_, P, V>, mut h: Hello<P>) -> Link<P> {
     let mut out = core::mem::take(&mut h.out);
-    let ccs_received = h.ccs;
+    let ccs_received = h.inbox.ccs;
     match retried(env, h, &mut out) {
         Ok(state) => {
             let sent = Sent {
@@ -587,10 +395,10 @@ fn retried<P: PrfProvider, V: Authenticator<P>>(
         random,
         session_id,
         order_seed,
-        hs,
+        inbox,
         ..
     } = h;
-    let msg = first_message(&hs)?.ok_or_else(Error::decode)?;
+    let msg = first_message(&inbox.hs)?.ok_or_else(Error::decode)?;
     let hrr = messages::decode_server_hello(msg.get(4..).unwrap_or_default())?;
     let shared = [NamedGroup::X25519.code()];
     let mut offer = hs_resume::offer_data(&offered(random, session_id, &shared));

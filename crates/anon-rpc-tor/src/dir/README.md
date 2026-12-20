@@ -38,7 +38,7 @@ Where the specification and Arti differ, the module does what Arti 0.49 does, be
 
 The module refuses some inputs that Arti 0.49 accepts. Each refusal has its own `ParseError` variant, and the fuzz targets excuse exactly these variants:
 
-- `TooLarge`: a consensus longer than 16 MiB, or a multi-document input longer than 32 MiB. The real consensus is a fraction of the first limit.
+- `TooLarge`: a consensus longer than 16 MiB, or a multi-document input longer than 64 MiB. The real consensus is a fraction of the first limit. The second limit matches the unpacked size the browser bundle allows, and exceeds the whole microdescriptor text of every fixture set; the largest is 39 MB.
 - `TooMany`: a list longer than its named bound in `mod.rs`. The bounds cover relays, authority entries, signatures, known flags, parameters, versions, unknown protocols, addresses per relay, family identifiers and port ranges. Every bound exceeds what the real documents carry, and none of them allocates from a length the peer sends.
 - `RelaysOutOfOrder`: the routers of a consensus must be in strictly ascending order of RSA identity, as dir-spec requires. Arti doesn't check the order. The order lets `Consensus::relay` look a relay up by binary search.
 
@@ -78,4 +78,6 @@ node ../../../libs/sha2/scripts/wasi_run.mjs target/wasm32-wasip1/release/dir.wa
 
 `fixtures/dir-2026-12-19` holds a microdescriptor consensus, the authority certificates and the microdescriptors that consensus names, fetched on 19 December 2026 from the directory port of an authority, and compressed with zstd. `SHA256SUMS` lists the digests of the decompressed files. `fixtures/fetch-microdescs.py` fetched the microdescriptors.
 
-The known-answer checks in `tests/dir_known_answers.rs` verify the real consensus with the real certificates inside its lifetime and refuse it outside, after a changed byte, and with four signatures. They also check that an RSA key with an even modulus is refused, as Arti refuses it, and that every microdescriptor's digest names a relay of the consensus.
+`fixtures/dir-2026-09-15`, `fixtures/dir-2026-03-15` and `fixtures/dir-2025-09-15` hold the same three files for the 12:00 UTC consensus of each date, taken from Tor's CollecTor archive. `fixtures/trim-collector.py` built them: it keeps the certificates that signed the consensus and only the microdescriptors the consensus lists. Each `SHA256SUMS` gives the archive URLs with their digests, then lists the digests of the decompressed files. These older sets carry the legacy `family` line and the RSA `onion-key`, and their whole microdescriptor text exceeds 32 MiB. One of their signers, bastet, has left the authority list, so its certificate is untrusted.
+
+The known-answer checks in `tests/dir_known_answers.rs` run on every fixture set. They verify each real consensus with its real certificates inside its lifetime and refuse it outside, after a changed byte, and with four signatures. They also check that an RSA key with an even modulus is refused, as Arti refuses it, and that every microdescriptor's digest names a relay of the consensus.
