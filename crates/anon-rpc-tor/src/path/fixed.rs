@@ -73,11 +73,11 @@ pub(crate) fn exp2_scaled(base: u64, exponent: u128) -> u128 {
     if shift <= drop {
         return scaled >> (drop - shift);
     }
-    let lift = shift - drop;
-    if lift > scaled.leading_zeros() {
+    let raise = shift - drop;
+    if raise > scaled.leading_zeros() {
         return u128::MAX;
     }
-    scaled << lift
+    scaled << raise
 }
 
 pub(crate) fn ln_ratio(numerator: u64, denominator: u64) -> u128 {
