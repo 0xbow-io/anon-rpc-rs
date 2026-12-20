@@ -46,6 +46,10 @@ impl Doc {
             Self::OnionDescriptor(..) => "fetch-onion-descriptor",
         }
     }
+
+    pub(crate) fn anonymized(&self) -> bool {
+        matches!(self, Self::OnionDescriptor(..))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,10 +267,10 @@ fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
 }
 
 pub fn decode_dir_response(response: &[u8]) -> Result<Vec<u8>, Kind> {
-    decode_response(response).map_err(FetchError::kind)
+    decode_response(response, false).map_err(FetchError::kind)
 }
 
-pub(crate) fn decode_response(response: &[u8]) -> Result<Vec<u8>, FetchError> {
+pub(crate) fn decode_response(response: &[u8], anonymized: bool) -> Result<Vec<u8>, FetchError> {
     let (head, used) = dirclient::read_head(response)
         .map_err(FetchError::Head)?
         .ok_or(FetchError::Head(dirclient::HeadError::NewLine))?;
@@ -274,7 +278,7 @@ pub(crate) fn decode_response(response: &[u8]) -> Result<Vec<u8>, FetchError> {
         return Err(FetchError::Status(head.status));
     }
     let body = response.get(used..).unwrap_or_default();
-    match head.encoding(false).ok_or(FetchError::Encoding)? {
+    match head.encoding(anonymized).ok_or(FetchError::Encoding)? {
         Encoding::Identity => Ok(body.to_vec()),
         Encoding::Deflate => inflate(body),
         Encoding::Zstd => unzstd(body),
@@ -426,7 +430,7 @@ impl<T: Transport> Client<T> {
         };
         fetch.phase = FetchPhase::Reading(waiting.connected());
         let hop = fetch.hop;
-        let request = dirclient::request(&request_path(&fetch.doc), false, None);
+        let request = dirclient::request(&request_path(&fetch.doc), fetch.doc.anonymized(), None);
         for chunk in request.chunks(RELAY_DATA_MAX) {
             if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk) {
                 self.fetch_failed(id, FetchError::Circuit(kind));
@@ -486,7 +490,7 @@ impl<T: Transport> Client<T> {
         }
         let fetched_ms = self.now.mono_ms.saturating_sub(reading.started_ms);
         self.span_elapsed(Component::Fetch, fetch.doc.name(), fetched_ms, "");
-        let decoded = decode_response(&fetch.body);
+        let decoded = decode_response(&fetch.body, fetch.doc.anonymized());
         self.defer(Work::FetchDone(fetch.doc, fetch.source, decoded));
         true
     }
