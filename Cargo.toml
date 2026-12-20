@@ -14,6 +14,7 @@ members = [
     "libs/http-url/crates/http-url",
     "libs/http1/crates/http1",
     "libs/inflate",
+    "libs/poll-loop/crates/poll-loop",
     "bench",
     "xtask",
 ]

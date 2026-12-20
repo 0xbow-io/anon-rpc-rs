@@ -33,6 +33,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/keccak/crates/keccak-kmac",
     "libs/ml-dsa/crates/ml-dsa-verify",
     "libs/os-entropy/crates/os-entropy",
+    "libs/poll-loop/crates/poll-loop",
     "libs/rsa/crates/rsa-verify",
     "libs/sha1/crates/sha1",
     "libs/sha2/crates/hkdf",
