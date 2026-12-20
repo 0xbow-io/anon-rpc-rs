@@ -1,0 +1,522 @@
+mod support;
+
+use std::collections::BTreeSet;
+use std::future::poll_fn;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+
+use channel::mpsc;
+use poll_loop::sim::{Faults, Injected, SimListener, World};
+use poll_loop::{ByteStream, Net, NetError};
+use rustls::{ServerConfig, ServerConnection};
+use support::{Chain, chain, exchange_for, server_config, write_all};
+use tls_stream::sim::{CANARIES, arm};
+use tls_stream::{TlsConfig, TlsError, connect};
+
+const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const ECHO_CLIENTS: u32 = 3;
+const CUT_CLIENTS: u32 = 2;
+const NAME_CLIENTS: u32 = 1;
+const ATTEMPTS: u32 = 3;
+const PAYLOAD_BYTES_MAX: u64 = 120_000;
+const HEADER_BYTES: usize = 5;
+const SETTLE_MS: u64 = 1_000;
+const HOST: &str = "rpc.sim";
+const WRONG_HOST: &str = "other.sim";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Report {
+    Echoed {
+        equal: bool,
+    },
+    Cut {
+        equal: bool,
+        eof: Result<usize, NetError>,
+    },
+    Refused(TlsError),
+    Failed(TlsError),
+    Served {
+        mode: u8,
+        complete: bool,
+        close_notify: bool,
+    },
+    ServerFailed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Verdict {
+    Pass,
+    Fail(String),
+    Inconclusive(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Outcome {
+    verdict: Verdict,
+    digest: u64,
+    injected: Injected,
+    reports: Vec<Report>,
+}
+
+fn faults(seed: u64) -> Faults {
+    match seed % 3 {
+        0 => Faults::default(),
+        1 => Faults {
+            connect_refused_per_mille: 250,
+            reset_per_mille: 30,
+            delay_ms_max: 0,
+        },
+        _ => Faults {
+            delay_ms_max: 40,
+            ..Faults::default()
+        },
+    }
+}
+
+fn draw(net: &dyn Net, bound: u64) -> u64 {
+    let mut bytes = [0_u8; 8];
+    net.fill_entropy(&mut bytes).expect("the world's entropy");
+    u64::from_le_bytes(bytes) % bound
+}
+
+async fn read_some(stream: &mut dyn ByteStream, buffer: &mut [u8]) -> Result<usize, NetError> {
+    poll_fn(|context| stream.poll_read(context, buffer)).await
+}
+
+async fn flush(connection: &mut ServerConnection, stream: &mut dyn ByteStream) -> bool {
+    let mut out = Vec::new();
+    while connection.wants_write() {
+        out.clear();
+        if connection.write_tls(&mut out).is_err() || write_all(stream, &out).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+struct Echo {
+    header: Vec<u8>,
+    expected: Option<usize>,
+    echoed: usize,
+}
+
+impl Echo {
+    fn take(&mut self, connection: &mut ServerConnection, plain: &[u8]) -> bool {
+        let mut rest = plain;
+        if self.header.len() < HEADER_BYTES {
+            let wanted = (HEADER_BYTES - self.header.len()).min(rest.len());
+            self.header.extend_from_slice(&rest[..wanted]);
+            rest = &rest[wanted..];
+            if self.header.len() == HEADER_BYTES {
+                let length = u32::from_le_bytes(self.header[1..].try_into().expect("four"));
+                self.expected = Some(length as usize);
+            }
+        }
+        self.echoed += rest.len();
+        connection.writer().write_all(rest).is_ok()
+    }
+
+    fn complete(&self) -> bool {
+        self.expected == Some(self.echoed)
+    }
+
+    fn mode(&self) -> u8 {
+        self.header.first().copied().unwrap_or(0)
+    }
+}
+
+fn feed(connection: &mut ServerConnection, mut fed: &[u8]) -> bool {
+    if fed.is_empty() {
+        return connection.read_tls(&mut fed).is_ok() && connection.process_new_packets().is_ok();
+    }
+    while !fed.is_empty() {
+        if connection.read_tls(&mut fed).is_err() || connection.process_new_packets().is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -> Report {
+    let mut connection = ServerConnection::new(config).expect("a server connection");
+    let mut echo = Echo {
+        header: Vec::new(),
+        expected: None,
+        echoed: 0,
+    };
+    let mut incoming = vec![0_u8; 32 * 1024];
+    let mut plain = vec![0_u8; 32 * 1024];
+    loop {
+        if !flush(&mut connection, &mut *stream).await {
+            return Report::ServerFailed;
+        }
+        if echo.complete() && echo.mode() == b'T' {
+            poll_fn(|context| stream.poll_close(context)).await.ok();
+            return Report::Served {
+                mode: b'T',
+                complete: true,
+                close_notify: false,
+            };
+        }
+        let Ok(read) = read_some(&mut *stream, &mut incoming).await else {
+            return Report::ServerFailed;
+        };
+        if !feed(&mut connection, &incoming[..read]) {
+            flush(&mut connection, &mut *stream).await;
+            return Report::ServerFailed;
+        }
+        loop {
+            match connection.reader().read(&mut plain) {
+                Ok(0) => {
+                    connection.send_close_notify();
+                    flush(&mut connection, &mut *stream).await;
+                    poll_fn(|context| stream.poll_close(context)).await.ok();
+                    return Report::Served {
+                        mode: echo.mode(),
+                        complete: echo.complete(),
+                        close_notify: true,
+                    };
+                }
+                Ok(count) => {
+                    if !echo.take(&mut connection, &plain[..count])
+                        || !flush(&mut connection, &mut *stream).await
+                    {
+                        return Report::ServerFailed;
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    return Report::Served {
+                        mode: echo.mode(),
+                        complete: echo.complete(),
+                        close_notify: false,
+                    };
+                }
+            }
+        }
+    }
+}
+
+async fn serve(
+    net: Arc<dyn Net>,
+    listener: SimListener,
+    config: Arc<ServerConfig>,
+    reports: mpsc::Sender<Report>,
+) {
+    for _ in 0..(ECHO_CLIENTS + CUT_CLIENTS + NAME_CLIENTS) * ATTEMPTS {
+        let Ok(stream) = listener.accept().await else {
+            return;
+        };
+        let config = Arc::clone(&config);
+        let reports = reports.clone();
+        net.spawn(Box::pin(async move {
+            let report = serve_one(config, stream).await;
+            reports.send(report).await.ok();
+        }))
+        .expect("a server task");
+    }
+}
+
+async fn dial(net: &Arc<dyn Net>) -> Result<Box<dyn ByteStream>, TlsError> {
+    let addresses = net.resolve(HOST, 443).await.map_err(TlsError::Net)?;
+    let address = *addresses.first().ok_or(TlsError::Net(NetError::Resolve))?;
+    let mut last = NetError::Refused;
+    for _ in 0..ATTEMPTS {
+        match net.connect(address).await {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = error,
+        }
+    }
+    Err(TlsError::Net(last))
+}
+
+async fn client(net: Arc<dyn Net>, config: Arc<TlsConfig>, mode: u8) -> Result<Report, TlsError> {
+    let length = 1 + draw(&*net, PAYLOAD_BYTES_MAX);
+    let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
+    net.fill_entropy(&mut payload).map_err(TlsError::Net)?;
+    let stream = dial(&net).await?;
+    let mut tls = connect(&config, HOST, stream, &net).await?;
+    let mut header = vec![mode];
+    header.extend_from_slice(&u32::try_from(length).expect("small").to_le_bytes());
+    header.extend_from_slice(&payload);
+    let echoed = exchange_for(&mut tls, &header, payload.len())
+        .await
+        .map_err(TlsError::Net)?;
+    let equal = echoed == payload;
+    if mode == b'T' {
+        let mut after = [0_u8; 16];
+        let eof = read_some(&mut tls, &mut after).await;
+        return Ok(Report::Cut { equal, eof });
+    }
+    poll_fn(|context| tls.poll_close(context))
+        .await
+        .map_err(TlsError::Net)?;
+    Ok(Report::Echoed { equal })
+}
+
+async fn wrong_name(net: Arc<dyn Net>, config: Arc<TlsConfig>) -> Report {
+    let refused = async {
+        let stream = dial(&net).await?;
+        connect(&config, WRONG_HOST, stream, &net).await.map(drop)
+    };
+    match refused.await {
+        Ok(()) => Report::Failed(TlsError::ServerName),
+        Err(error) => Report::Refused(error),
+    }
+}
+
+fn spawn_clients(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, reports: &mpsc::Sender<Report>) {
+    let roles = [(ECHO_CLIENTS, b'E'), (CUT_CLIENTS, b'T')];
+    for (count, mode) in roles {
+        for _ in 0..count {
+            let (net_task, config, reports) =
+                (Arc::clone(net), Arc::clone(config), reports.clone());
+            net.spawn(Box::pin(async move {
+                let report = client(net_task, config, mode)
+                    .await
+                    .unwrap_or_else(Report::Failed);
+                reports.send(report).await.ok();
+            }))
+            .expect("a client");
+        }
+    }
+    for _ in 0..NAME_CLIENTS {
+        let (net_task, config, reports) = (Arc::clone(net), Arc::clone(config), reports.clone());
+        net.spawn(Box::pin(async move {
+            let report = wrong_name(net_task, config).await;
+            reports.send(report).await.ok();
+        }))
+        .expect("a name client");
+    }
+}
+
+fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
+    let world = World::new(seed);
+    world.set_faults(faults(seed));
+    let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
+    world.name(HOST, &[server.ip()]).expect("a name");
+    let listener = world.listen(server).expect("a listener");
+    let net = world.net();
+    let trusted = TlsConfig::from_der_roots(&chain.root).expect("the test root");
+    let config = arm(&trusted, canary).expect("a known canary");
+    let server_config = server_config(chain, &[&rustls::version::TLS13]);
+    let (server_reports, mut from_server) = mpsc::channel(64);
+    net.spawn(Box::pin(serve(
+        Arc::clone(&net),
+        listener,
+        server_config,
+        server_reports,
+    )))
+    .expect("the server");
+    let (sender, mut receiver) = mpsc::channel(64);
+    spawn_clients(&net, &config, &sender);
+    drop(sender);
+    let settle = Arc::clone(&net);
+    let finished = world.block_on(async move {
+        let mut reports = Vec::new();
+        while let Some(report) = receiver.recv().await {
+            reports.push(report);
+        }
+        settle
+            .sleep_until_ms(settle.now_ms() + SETTLE_MS)
+            .await
+            .expect("a settling sleep");
+        let mut context = Context::from_waker(Waker::noop());
+        while let Poll::Ready(Some(report)) = from_server.poll_recv(&mut context) {
+            reports.push(report);
+        }
+        reports
+    });
+    let injected = world.injected();
+    let (verdict, reports) = match finished {
+        Ok(reports) => (judge(seed, &reports, injected), reports),
+        Err(error) => (Verdict::Fail(error.to_string()), Vec::new()),
+    };
+    Outcome {
+        verdict,
+        digest: world.digest(),
+        injected,
+        reports,
+    }
+}
+
+fn judge_report(report: &Report, faulty: bool) -> Result<bool, String> {
+    let succeeded = matches!(
+        report,
+        Report::Echoed { equal: true }
+            | Report::Cut {
+                equal: true,
+                eof: Err(NetError::Io(ErrorKind::UnexpectedEof)),
+            }
+    );
+    let expected = matches!(
+        report,
+        Report::Refused(TlsError::Certificate(x509_verify::Error::HostnameMismatch))
+            | Report::ServerFailed
+    ) || matches!(report, Report::Served { mode, complete, close_notify }
+        if *close_notify || !complete || *mode != b'E');
+    let faulted = faulty
+        && matches!(
+            report,
+            Report::Refused(TlsError::Net(NetError::Refused | NetError::Reset))
+                | Report::Failed(TlsError::Net(NetError::Refused | NetError::Reset))
+        );
+    if succeeded {
+        return Ok(true);
+    }
+    if expected || faulted {
+        return Ok(false);
+    }
+    Err(format!("an unexpected report: {report:?}"))
+}
+
+fn judge(seed: u64, reports: &[Report], injected: Injected) -> Verdict {
+    let faulty = faults(seed) != Faults::default();
+    let mut succeeded = 0;
+    for report in reports {
+        match judge_report(report, faulty) {
+            Ok(true) => succeeded += 1,
+            Ok(false) => {}
+            Err(reason) => return Verdict::Fail(reason),
+        }
+    }
+    let clients = ECHO_CLIENTS + CUT_CLIENTS + NAME_CLIENTS;
+    let client_reports = reports
+        .iter()
+        .filter(|report| !matches!(report, Report::Served { .. } | Report::ServerFailed))
+        .count();
+    if client_reports != clients as usize {
+        return Verdict::Fail("a client never reported".to_owned());
+    }
+    if !faulty && injected != Injected::default() {
+        return Verdict::Fail("a fault came up that nobody asked for".to_owned());
+    }
+    if !faulty && succeeded != ECHO_CLIENTS + CUT_CLIENTS {
+        return Verdict::Fail("a client failed without a fault".to_owned());
+    }
+    if succeeded == 0 {
+        return Verdict::Inconclusive("faults refused or reset every client".to_owned());
+    }
+    Verdict::Pass
+}
+
+fn run_set(canary: Option<&str>, chain: &Chain) -> Vec<(u64, Outcome)> {
+    SEEDS
+        .iter()
+        .map(|&seed| (seed, run(seed, canary, chain)))
+        .collect()
+}
+
+fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
+    let mut total = Injected::default();
+    for (seed, outcome) in outcomes {
+        if let Verdict::Fail(reason) = &outcome.verdict {
+            return Err(format!("seed {seed}: {reason}"));
+        }
+        total.refused += outcome.injected.refused;
+        total.resets += outcome.injected.resets;
+        total.delayed += outcome.injected.delayed;
+    }
+    if total.refused == 0 || total.resets == 0 || total.delayed == 0 {
+        return Err(format!(
+            "the seeds asked for faults that never came up: {total:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn sim_chain() -> Chain {
+    chain(&rcgen::PKCS_ED25519, &[HOST])
+}
+
+#[test]
+fn committed_seeds_pass_and_replay() {
+    let chain = sim_chain();
+    let first = run_set(None, &chain);
+    let again = run_set(None, &chain);
+    assert_eq!(first, again, "a seed replayed differently");
+    judge_set(&first).unwrap_or_else(|reason| panic!("{reason}"));
+    let digests: BTreeSet<u64> = first.iter().map(|(_, outcome)| outcome.digest).collect();
+    assert_eq!(
+        digests.len(),
+        SEEDS.len(),
+        "the digest tells every seed apart"
+    );
+    let passed = first
+        .iter()
+        .filter(|(_, outcome)| outcome.verdict == Verdict::Pass)
+        .count();
+    let resets: u32 = first
+        .iter()
+        .map(|(_, outcome)| outcome.injected.resets)
+        .sum();
+    let refused: u32 = first
+        .iter()
+        .map(|(_, outcome)| outcome.injected.refused)
+        .sum();
+    let delayed: u32 = first
+        .iter()
+        .map(|(_, outcome)| outcome.injected.delayed)
+        .sum();
+    println!(
+        "{} seeds: {passed} passed; faults: {refused} refused, {resets} resets, {delayed} delayed",
+        SEEDS.len()
+    );
+}
+
+#[test]
+fn committed_seeds_catch_every_canary() {
+    let chain = sim_chain();
+    let mut uncaught = Vec::new();
+    for canary in CANARIES {
+        match judge_set(&run_set(Some(canary.name), &chain)) {
+            Err(reason) => println!("canary {}: caught, {reason}", canary.name),
+            Ok(()) => uncaught.push(canary.name),
+        }
+    }
+    assert!(
+        uncaught.is_empty(),
+        "no committed seed catches {uncaught:?}"
+    );
+    assert!(
+        arm(
+            &TlsConfig::mozilla().expect("roots"),
+            Some("no-such-canary")
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn the_comparator_sees_a_changed_run() {
+    let chain = sim_chain();
+    let first = run(1, None, &chain);
+    let mut changed = first.clone();
+    changed.digest ^= 1;
+    assert_ne!(first, changed);
+    assert_ne!(run(1, None, &chain).digest, run(2, None, &chain).digest);
+}
+
+#[test]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_TRACE prints each event"]
+fn hunt() {
+    let chain = sim_chain();
+    let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
+    let count: u64 =
+        std::env::var("SIM_COUNT").map_or(256, |value| value.parse().expect("SIM_COUNT"));
+    let (mut passed, mut inconclusive, mut failed) = (0, 0, Vec::new());
+    for seed in from..from + count {
+        match run(seed, None, &chain).verdict {
+            Verdict::Pass => passed += 1,
+            Verdict::Inconclusive(_) => inconclusive += 1,
+            Verdict::Fail(reason) => failed.push(format!("seed {seed}: {reason}")),
+        }
+    }
+    println!(
+        "{count} seeds: {passed} passed, {} failed, {inconclusive} inconclusive",
+        failed.len()
+    );
+    assert!(failed.is_empty(), "{failed:#?}");
+}

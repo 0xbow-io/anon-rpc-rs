@@ -6334,6 +6334,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-stream"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "channel",
+ "poll-loop",
+ "rcgen",
+ "rustls",
+ "tls-client",
+ "tls-client-floor",
+ "webpki-roots",
+ "x509-verify",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

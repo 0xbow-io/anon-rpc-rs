@@ -1,0 +1,364 @@
+use std::future::poll_fn;
+use std::io::ErrorKind;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender};
+use std::task::{Context, Poll};
+
+use poll_loop::{ByteStream, Net, NetError};
+use tls_client::roots::Roots;
+use tls_client::{Client, Config};
+use tls_client_floor::Floor;
+
+use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES, REQUESTS_MAX, STEPS_PER_POLL_MAX};
+use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
+use crate::error::TlsError;
+use crate::name::Name;
+use crate::seam::{SeamEntropy, date_time};
+
+const OUTPUT_WRITES_MAX: u32 = 1 << 15;
+const UNIX_S_YEAR_10000: u64 = 253_402_300_800;
+
+pub(crate) enum Request {
+    Read(Box<[u8]>),
+    Write(Vec<u8>),
+    Close,
+}
+
+pub(crate) enum Answer {
+    Connected,
+    Read(Box<[u8]>, usize),
+    ReadEnd,
+    Wrote(Vec<u8>),
+    Closed,
+    Failed(TlsError),
+}
+
+pub(crate) struct Mailbox {
+    pub(crate) requests: Receiver<Request>,
+    pub(crate) answers: SyncSender<Answer>,
+}
+
+impl Mailbox {
+    fn answer(&self, answer: Answer) {
+        let sent = self.answers.try_send(answer);
+        assert!(
+            sent.is_ok(),
+            "the answer queue holds an answer to each request and the outcome"
+        );
+    }
+}
+
+type TlsClient<'c> = Client<'c, Floor<SeamEntropy>, Arc<Roots>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Handshaking,
+    Connected,
+    Closing,
+    Over,
+}
+
+enum Step {
+    Progress,
+    Wait,
+}
+
+struct Session<'c, S> {
+    client: TlsClient<'c>,
+    stream: S,
+    mailbox: Mailbox,
+    #[cfg(feature = "sim")]
+    config: Arc<TlsConfig>,
+    incoming: Box<[u8]>,
+    filled: usize,
+    handshake_bytes: u32,
+    phase: Phase,
+    announced: bool,
+    read: Option<Box<[u8]>>,
+    write: Option<(Vec<u8>, usize)>,
+    sealed: Option<Vec<u8>>,
+    close: bool,
+}
+
+pub(crate) async fn run<S: ByteStream>(
+    config: Arc<TlsConfig>,
+    name: Name,
+    stream: S,
+    net: Arc<dyn Net>,
+    mailbox: Mailbox,
+) {
+    let unix_time_s = net.unix_time_s();
+    let time = date_time(unix_time_s);
+    if unix_time_s < UNIX_S_YEAR_10000 {
+        assert_eq!(
+            time.seconds() - date_time(0).seconds(),
+            unix_time_s,
+            "the certificate time names the seam's second"
+        );
+    }
+    let provider = Floor::new(SeamEntropy(net));
+    let client_config = Config {
+        cipher_suites: &SUITES,
+        groups: &GROUPS,
+        key_shares: &KEY_SHARES,
+        alpn: &ALPN,
+        verifier: Arc::clone(&config.roots),
+        time,
+    };
+    match Client::new(&provider, client_config, name.server_name(), None) {
+        Ok(client) => {
+            let mut session = Session::new(client, stream, mailbox, config);
+            poll_fn(|cx| session.poll(cx)).await;
+        }
+        Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
+    }
+}
+
+impl<'c, S: ByteStream> Session<'c, S> {
+    fn new(client: TlsClient<'c>, stream: S, mailbox: Mailbox, config: Arc<TlsConfig>) -> Self {
+        #[cfg(not(feature = "sim"))]
+        drop(config);
+        Self {
+            client,
+            stream,
+            mailbox,
+            #[cfg(feature = "sim")]
+            config,
+            incoming: vec![0; INCOMING_BYTES].into_boxed_slice(),
+            filled: 0,
+            handshake_bytes: 0,
+            phase: Phase::Handshaking,
+            announced: false,
+            read: None,
+            write: None,
+            sealed: None,
+            close: false,
+        }
+    }
+
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        for _ in 0..STEPS_PER_POLL_MAX {
+            if self.phase == Phase::Over {
+                return Poll::Ready(());
+            }
+            self.take_requests();
+            match self.step(cx) {
+                Ok(Step::Progress) => {}
+                Ok(Step::Wait) => return Poll::Pending,
+                Err(error) => {
+                    self.fail(cx, error);
+                    return Poll::Ready(());
+                }
+            }
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+
+    fn take_requests(&mut self) {
+        for _ in 0..REQUESTS_MAX {
+            let Ok(request) = self.mailbox.requests.try_recv() else {
+                return;
+            };
+            match request {
+                Request::Read(buffer) => {
+                    assert!(self.read.is_none(), "one read waits at a time");
+                    self.read = Some(buffer);
+                }
+                Request::Write(data) => {
+                    assert!(self.write.is_none(), "one write waits at a time");
+                    assert!(
+                        self.sealed.is_none(),
+                        "a write waits for the last one's answer"
+                    );
+                    assert!(!self.close, "no write follows the close");
+                    self.write = Some((data, 0));
+                }
+                Request::Close => self.close = true,
+            }
+        }
+    }
+
+    fn step(&mut self, cx: &mut Context<'_>) -> Result<Step, TlsError> {
+        if self.phase == Phase::Handshaking && self.client.is_connected() {
+            self.phase = Phase::Connected;
+        }
+        if self.poll_send(cx)?
+            && let Some(step) = self.after_flush(cx)?
+        {
+            return Ok(step);
+        }
+        let wants_input = match self.phase {
+            Phase::Handshaking => true,
+            Phase::Connected => self.read.is_some(),
+            Phase::Closing | Phase::Over => false,
+        };
+        if wants_input {
+            return self.receive(cx);
+        }
+        Ok(Step::Wait)
+    }
+
+    fn poll_send(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {
+        for _ in 0..OUTPUT_WRITES_MAX {
+            let pending = self.client.output();
+            if pending.is_empty() {
+                return Ok(true);
+            }
+            match self.stream.poll_write(cx, pending) {
+                Poll::Pending => return Ok(false),
+                Poll::Ready(Err(error)) => return Err(TlsError::Net(error)),
+                Poll::Ready(Ok(0)) => {
+                    return Err(TlsError::Net(NetError::Io(ErrorKind::WriteZero)));
+                }
+                Poll::Ready(Ok(written)) => {
+                    assert!(written <= pending.len(), "a write takes at most its input");
+                    self.client.consume_output(written);
+                }
+            }
+        }
+        cx.waker().wake_by_ref();
+        Ok(false)
+    }
+
+    fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
+        if self.phase == Phase::Connected && !self.announced {
+            self.announced = true;
+            self.mailbox.answer(Answer::Connected);
+            return Ok(Some(Step::Progress));
+        }
+        if let Some(data) = self.sealed.take() {
+            self.mailbox.answer(Answer::Wrote(data));
+            return Ok(Some(Step::Progress));
+        }
+        match self.phase {
+            Phase::Connected => Ok(self.seal()?.or_else(|| self.start_close())),
+            Phase::Closing => self.poll_close(cx).map(Some),
+            Phase::Handshaking | Phase::Over => Ok(None),
+        }
+    }
+
+    fn seal(&mut self) -> Result<Option<Step>, TlsError> {
+        let Some((data, at)) = self.write.take() else {
+            return Ok(None);
+        };
+        let rest = data.get(at..).unwrap_or_default();
+        let written = self.client.write(rest).map_err(TlsError::from_client)?;
+        assert!(
+            written > 0 && written <= rest.len(),
+            "a write seals some of its input"
+        );
+        if at + written == data.len() {
+            self.sealed = Some(data);
+        } else {
+            self.write = Some((data, at + written));
+        }
+        Ok(Some(Step::Progress))
+    }
+
+    fn start_close(&mut self) -> Option<Step> {
+        if !self.close {
+            return None;
+        }
+        if !sim_canary!(self.config, "close-skips-close-notify") {
+            self.client.close();
+        }
+        self.phase = Phase::Closing;
+        Some(Step::Progress)
+    }
+
+    fn poll_close(&mut self, cx: &mut Context<'_>) -> Result<Step, TlsError> {
+        match self.stream.poll_close(cx) {
+            Poll::Pending => Ok(Step::Wait),
+            Poll::Ready(closed) => {
+                closed.map_err(TlsError::Net)?;
+                self.mailbox.answer(Answer::Closed);
+                if self.read.take().is_some() {
+                    self.mailbox.answer(Answer::ReadEnd);
+                }
+                self.phase = Phase::Over;
+                Ok(Step::Progress)
+            }
+        }
+    }
+
+    fn receive(&mut self, cx: &mut Context<'_>) -> Result<Step, TlsError> {
+        if self.deliver()? {
+            return Ok(Step::Progress);
+        }
+        if self.filled > 0 {
+            let held = self.incoming.get(..self.filled).unwrap_or_default();
+            let used = self.client.input(held).map_err(TlsError::from_client)?;
+            assert!(
+                used > 0 || self.client.has_plaintext(),
+                "input takes an octet unless plaintext waits"
+            );
+            self.incoming.copy_within(used..self.filled, 0);
+            self.filled -= used;
+            return Ok(Step::Progress);
+        }
+        match self.stream.poll_read(cx, &mut self.incoming) {
+            Poll::Pending => Ok(Step::Wait),
+            Poll::Ready(Err(error)) => Err(TlsError::Net(error)),
+            Poll::Ready(Ok(0)) => self.end_of_stream(),
+            Poll::Ready(Ok(read)) => {
+                assert!(
+                    read <= self.incoming.len(),
+                    "a read fills at most its buffer"
+                );
+                self.filled = read;
+                self.count_handshake(read)?;
+                Ok(Step::Progress)
+            }
+        }
+    }
+
+    fn deliver(&mut self) -> Result<bool, TlsError> {
+        let Some(mut buffer) = self.read.take() else {
+            return Ok(false);
+        };
+        let count = self
+            .client
+            .read(&mut buffer)
+            .map_err(TlsError::from_client)?;
+        if count > 0 {
+            self.mailbox.answer(Answer::Read(buffer, count));
+            return Ok(true);
+        }
+        if self.client.peer_closed() {
+            self.mailbox.answer(Answer::ReadEnd);
+            return Ok(true);
+        }
+        self.read = Some(buffer);
+        Ok(false)
+    }
+
+    fn end_of_stream(&mut self) -> Result<Step, TlsError> {
+        if self.phase == Phase::Connected
+            && sim_canary!(self.config, "eof-reads-as-end")
+            && self.read.take().is_some()
+        {
+            self.mailbox.answer(Answer::ReadEnd);
+            return Ok(Step::Wait);
+        }
+        Err(TlsError::truncated())
+    }
+
+    fn count_handshake(&mut self, read: usize) -> Result<(), TlsError> {
+        if self.phase != Phase::Handshaking {
+            return Ok(());
+        }
+        let read = u32::try_from(read).map_err(|_| TlsError::HandshakeBytes)?;
+        self.handshake_bytes = self.handshake_bytes.saturating_add(read);
+        if self.handshake_bytes > HANDSHAKE_BYTES_MAX {
+            return Err(TlsError::HandshakeBytes);
+        }
+        Ok(())
+    }
+
+    fn fail(&mut self, cx: &mut Context<'_>, error: TlsError) {
+        self.poll_send(cx).ok();
+        self.mailbox.answer(Answer::Failed(error));
+        self.phase = Phase::Over;
+    }
+}
