@@ -8,7 +8,7 @@ use tls_stream::{TlsConfig, TlsError};
 use crate::{
     Body, Error, ErrorCode, Headers, LogEntry, Method, Redirect, Request, RequestFields, Response,
     Value,
-    client::{self, Answer, Conn, Halt, Head, Pumped, guarded},
+    client::{self, Answer, Conn, Halt, Head, Pumped, Transport, guarded},
     message::Parts,
     tor::{SharedClient, Tor, offer},
 };
@@ -344,14 +344,14 @@ async fn connect(
     };
     context.span("stream", started_ms);
     if !origin.https {
-        return Ok(Conn::new(stream, started_ms, origin));
+        return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
     }
     let started_ms = context.net.now_ms();
     let tls = tls_stream::connect(&context.tls, &host, stream, &context.net)
         .await
         .map_err(|error| tls_error(&error))?;
     context.span("tls", started_ms);
-    Ok(Conn::new(Box::new(tls), started_ms, origin))
+    Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }
 
 fn tls_error(error: &TlsError) -> Error {

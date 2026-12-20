@@ -8,6 +8,7 @@ use std::{
 
 use channel::{mpsc, oneshot};
 use poll_loop::{ByteStream, NetError};
+use tls_stream::TlsStream;
 
 use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin};
 
@@ -15,14 +16,47 @@ pub(crate) const READ_BYTES: usize = 16 * 1024;
 pub(crate) const INBOX_BYTES_MAX: usize = http1::HEAD_BYTES_MAX + READ_BYTES;
 pub(crate) const INTERIM_MAX: u32 = 16;
 pub(crate) const CHUNKS_MAX: u32 = 8;
+pub(crate) const CHUNK_BYTES: usize = 64 * 1024;
 const WRITE_BYTES_MAX: usize = 64 * 1024;
 const HEAD_FIELDS_MAX: usize = http1::REQUEST_HEADERS_MAX + 1;
 const LENGTH_DIGITS_MAX: usize = 20;
 
 const _: () = assert!(READ_BYTES <= http1::HEAD_BYTES_MAX && CHUNKS_MAX > 0);
 
+pub(crate) enum Transport {
+    Plain(Box<dyn ByteStream>),
+    Tls(Box<TlsStream<Box<dyn ByteStream>>>),
+}
+
+impl Transport {
+    fn poll_read(&mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<Result<usize, NetError>> {
+        match self {
+            Transport::Plain(stream) => stream.poll_read(cx, buf),
+            Transport::Tls(stream) => stream.poll_read(cx, buf),
+        }
+    }
+
+    fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
+        match self {
+            Transport::Plain(stream) => stream.poll_write(cx, buf),
+            Transport::Tls(stream) => stream.poll_write(cx, buf),
+        }
+    }
+
+    fn poll_read_into(
+        &mut self,
+        cx: &mut Context<'_>,
+        chunk: &mut Vec<u8>,
+    ) -> Poll<Result<usize, NetError>> {
+        match self {
+            Transport::Plain(stream) => stream.poll_read(cx, chunk),
+            Transport::Tls(stream) => stream.poll_read_into(cx, chunk),
+        }
+    }
+}
+
 pub(crate) struct Conn {
-    pub(crate) stream: Box<dyn ByteStream>,
+    pub(crate) transport: Transport,
     pub(crate) since_ms: u64,
     pub(crate) inbox: Inbox,
     pub(crate) origin: Origin,
@@ -91,9 +125,9 @@ impl Inbox {
 }
 
 impl Conn {
-    pub(crate) fn new(stream: Box<dyn ByteStream>, since_ms: u64, origin: Origin) -> Conn {
+    pub(crate) fn new(transport: Transport, since_ms: u64, origin: Origin) -> Conn {
         Conn {
-            stream,
+            transport,
             since_ms,
             inbox: Inbox::new(),
             origin,
@@ -104,7 +138,7 @@ impl Conn {
     pub(crate) fn is_open(&mut self) -> bool {
         let mut cx = Context::from_waker(Waker::noop());
         let mut probe = [0_u8; 1];
-        matches!(self.stream.poll_read(&mut cx, &mut probe), Poll::Pending)
+        matches!(self.transport.poll_read(&mut cx, &mut probe), Poll::Pending)
     }
 }
 
@@ -211,7 +245,7 @@ async fn send_chunked(conn: &mut Conn, body: &mut Body) -> Result<(), Error> {
 async fn write_all(conn: &mut Conn, mut bytes: &[u8]) -> Result<(), Error> {
     // Bound: each turn writes at least one byte of `bytes`.
     while !bytes.is_empty() {
-        let written = poll_fn(|cx| conn.stream.poll_write(cx, bytes))
+        let written = poll_fn(|cx| conn.transport.poll_write(cx, bytes))
             .await
             .map_err(net_error)?;
         if written == 0 {
@@ -274,7 +308,7 @@ pub(crate) async fn receive(conn: &mut Conn, method: &str) -> Result<Answer, Err
 }
 
 async fn read_more(conn: &mut Conn) -> Result<usize, Error> {
-    let read = poll_fn(|cx| conn.stream.poll_read(cx, conn.inbox.room()))
+    let read = poll_fn(|cx| conn.transport.poll_read(cx, conn.inbox.room()))
         .await
         .map_err(net_error)?;
     conn.inbox.fill(read);
@@ -383,58 +417,124 @@ pub(crate) async fn pump(
     // Bound: each turn takes the bytes of one read, and the body or the peer ends the stream.
     loop {
         let reader = match body {
-            http1::Body::Done(end) => {
-                return if end.keep_alive && conn.inbox.is_empty() {
-                    Pumped::Reusable(conn)
-                } else {
-                    Pumped::Spent
-                };
+            http1::Body::Done(end) if end.keep_alive && conn.inbox.is_empty() => {
+                return Pumped::Reusable(conn);
             }
+            http1::Body::Done(_) => return Pumped::Spent,
             http1::Body::More(reader) => reader,
         };
-        let mut data = Vec::new();
-        let read = reader.read(conn.inbox.held(), &mut data);
-        let (next, used) = match read {
-            Ok(read) => read,
-            Err(error) => {
-                deliver(&mut pump, Err(body_error(error)), term).await;
-                return Pumped::Spent;
-            }
+        let next = if !conn.inbox.is_empty() {
+            decode(&mut conn, reader, &mut pump, term).await
+        } else if let Some(left_bytes) = reader.unframed_bytes() {
+            direct(&mut conn, reader, left_bytes, &mut pump, term).await
+        } else {
+            framed(&mut conn, reader, &mut pump, term).await
         };
-        conn.inbox.consume(used);
-        body = next;
-        if !data.is_empty() && !deliver(&mut pump, Ok(data), term).await {
+        let Some(next) = next else {
             return Pumped::Spent;
+        };
+        body = next;
+    }
+}
+
+async fn decode(
+    conn: &mut Conn,
+    reader: http1::BodyReader,
+    pump: &mut Pump,
+    term: &mut oneshot::Receiver<Error>,
+) -> Option<http1::Body> {
+    let mut data = Vec::new();
+    let (next, used) = match reader.read(conn.inbox.held(), &mut data) {
+        Ok(read) => read,
+        Err(error) => {
+            deliver(pump, Err(body_error(error)), term).await;
+            return None;
         }
-        if matches!(body, http1::Body::More(_)) && conn.inbox.is_empty() {
-            let ended = &mut pump.ended;
-            let read = guarded(read_more(&mut conn), term, |cx| {
-                ended.poll_canceled(cx).is_ready()
-            })
-            .await;
-            body = match read {
-                Ok(Ok(0)) => close(body, &mut pump, term).await,
-                Ok(Ok(_)) => body,
-                Ok(Err(error)) => {
-                    deliver(&mut pump, Err(error), term).await;
-                    return Pumped::Spent;
-                }
-                Err(halt) => {
-                    halted(pump, halt);
-                    return Pumped::Spent;
-                }
-            };
-            if matches!(body, http1::Body::Done(_)) {
-                return Pumped::Spent;
+    };
+    conn.inbox.consume(used);
+    if !data.is_empty() && !deliver(pump, Ok(data), term).await {
+        return None;
+    }
+    Some(next)
+}
+
+async fn direct(
+    conn: &mut Conn,
+    reader: http1::BodyReader,
+    left_bytes: u64,
+    pump: &mut Pump,
+    term: &mut oneshot::Receiver<Error>,
+) -> Option<http1::Body> {
+    let limit = usize::try_from(left_bytes)
+        .unwrap_or(usize::MAX)
+        .min(CHUNK_BYTES);
+    assert!(limit > 0, "a body that goes on has bytes left");
+    let mut chunk = vec![0; limit];
+    let transport = &mut conn.transport;
+    let ended = &mut pump.ended;
+    let read = guarded(
+        poll_fn(|cx| transport.poll_read_into(cx, &mut chunk)),
+        term,
+        |cx| ended.poll_canceled(cx).is_ready(),
+    )
+    .await;
+    match read {
+        Ok(Ok(0)) => Some(close(http1::Body::More(reader), pump, term).await),
+        Ok(Ok(count)) => {
+            assert!(count <= chunk.len(), "a read fills at most its chunk");
+            chunk.truncate(count);
+            if count < limit / 4 {
+                chunk.shrink_to_fit();
             }
+            let next = reader.took(count);
+            deliver(pump, Ok(chunk), term).await.then_some(next)
+        }
+        Ok(Err(error)) => {
+            deliver(pump, Err(net_error(error)), term).await;
+            None
+        }
+        Err(halt) => {
+            halted(pump, halt);
+            None
         }
     }
 }
 
-fn halted(pump: Pump, halt: Halt) {
-    if let Halt::Terminated(error) = halt {
-        let _ = pump.ended.send(error);
+async fn framed(
+    conn: &mut Conn,
+    reader: http1::BodyReader,
+    pump: &mut Pump,
+    term: &mut oneshot::Receiver<Error>,
+) -> Option<http1::Body> {
+    let ended = &mut pump.ended;
+    let read = guarded(read_more(conn), term, |cx| {
+        ended.poll_canceled(cx).is_ready()
+    })
+    .await;
+    match read {
+        Ok(Ok(0)) => Some(close(http1::Body::More(reader), pump, term).await),
+        Ok(Ok(_)) => Some(http1::Body::More(reader)),
+        Ok(Err(error)) => {
+            deliver(pump, Err(error), term).await;
+            None
+        }
+        Err(halt) => {
+            halted(pump, halt);
+            None
+        }
     }
+}
+
+fn halted(pump: &mut Pump, halt: Halt) {
+    if let Halt::Terminated(error) = halt {
+        end_with(pump, error);
+    }
+}
+
+fn end_with(pump: &mut Pump, error: Error) {
+    let (ended, _) = oneshot::channel();
+    let ended = std::mem::replace(&mut pump.ended, ended);
+    let _ = ended.send(error);
 }
 
 async fn close(
@@ -475,9 +575,7 @@ async fn deliver(
     match sent {
         Ok(sent) => sent,
         Err(error) => {
-            let (ended, _) = oneshot::channel();
-            let ended = std::mem::replace(&mut pump.ended, ended);
-            let _ = ended.send(error);
+            end_with(pump, error);
             false
         }
     }
