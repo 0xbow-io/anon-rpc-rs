@@ -275,11 +275,9 @@ name = "anon-rpc"
 version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-catalog",
- "arti-client",
+ "anon-rpc-tor",
+ "anon-rpc-tor-native",
  "channel",
- "fslock-guard",
- "futures-core",
- "futures-io",
  "http-body-util",
  "http-url",
  "http1",
@@ -295,7 +293,6 @@ dependencies = [
  "tls-stream",
  "tokio",
  "tokio-rustls",
- "tor-rtcompat",
  "tower-service",
 ]
 
@@ -327,15 +324,15 @@ version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
+ "anon-rpc-tor",
+ "anon-rpc-tor-native",
  "anon-rpc-wire",
+ "channel",
  "core-foundation-sys",
- "futures-util",
- "liblzma",
  "object 0.41.0",
+ "poll-loop",
  "serde_json",
  "sha3 0.12.0",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -394,6 +391,36 @@ dependencies = [
  "tor-error",
  "x509-verify",
  "zstd-decoder",
+]
+
+[[package]]
+name = "anon-rpc-tor-native"
+version = "0.4.0-beta.4"
+dependencies = [
+ "anon-rpc-tor",
+ "anon-rpc-tor-sim",
+ "channel",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "sha2-hmac",
+ "tls-client-floor",
+ "tls-stream",
+]
+
+[[package]]
+name = "anon-rpc-tor-native-compare"
+version = "0.4.0-beta.4"
+dependencies = [
+ "anon-rpc-tor-native",
+ "arti-client",
+ "poll-loop",
+ "rustls",
+ "tls-stream",
+ "tokio",
+ "tokio-rustls",
+ "tor-rtcompat",
+ "webpki-roots",
 ]
 
 [[package]]

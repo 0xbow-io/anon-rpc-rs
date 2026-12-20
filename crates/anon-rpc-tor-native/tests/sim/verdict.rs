@@ -1,0 +1,312 @@
+use std::collections::BTreeMap;
+
+use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor::path::state;
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
+use anon_rpc_tor_sim::relay::Event as RelayEvent;
+use anon_rpc_tor_sim::verdict::onion_expect;
+
+use crate::plan::Fault;
+use crate::run::{ONION_OPEN, Opened, Outcome};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Pass([u8; 32]),
+    Fail(String),
+    Inconclusive(String),
+}
+
+fn boot_kind(fault: Fault) -> Option<Kind> {
+    match fault {
+        Fault::ClockSkew => Some(Kind::ClockSkew),
+        Fault::PermissionDenied => Some(Kind::FsPermissions),
+        Fault::CorruptState => Some(Kind::PersistentStateCorrupted),
+        _ => None,
+    }
+}
+
+fn check_failed_boot(outcome: &Outcome, kind: Kind) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let Some(Err(failure)) = &observed.boot else {
+        return Err(format!("bootstrap ended {:?}, not {kind:?}", observed.boot));
+    };
+    if failure.kind() != Some(kind) {
+        return Err(format!("bootstrap failed {failure}, not {kind:?}"));
+    }
+    if kind == Kind::FsPermissions && !failure.is_storage() {
+        return Err(String::from(
+            "a permission failure is not a storage failure",
+        ));
+    }
+    if !observed.blocked.iter().any(|blocked| blocked == failure) {
+        return Err(String::from(
+            "the blocked bootstrap never reached the event sink",
+        ));
+    }
+    if outcome.plan.fault != Fault::CorruptState {
+        return (observed.ready == 0)
+            .then_some(())
+            .ok_or_else(|| String::from("ready although the bootstrap failed"));
+    }
+    if !observed.moves.iter().any(|line| line.contains("guards")) {
+        return Err(format!("recovery moved {:?}", observed.moves));
+    }
+    match &observed.reboot {
+        Some(Ok(())) => Ok(()),
+        other => Err(format!("the bootstrap after recovery ended {other:?}")),
+    }
+}
+
+fn check_boot(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if let Some(kind) = boot_kind(outcome.plan.fault) {
+        return check_failed_boot(outcome, kind);
+    }
+    match &observed.boot {
+        Some(Ok(())) => {}
+        Some(Err(failure)) if outcome.plan.fault == Fault::LoopFaults && !failure.is_storage() => {
+            return Ok(());
+        }
+        other => return Err(format!("bootstrap ended {other:?}")),
+    }
+    if observed.ready == 0 {
+        return Err(String::from("bootstrapped without a ready event"));
+    }
+    if !observed
+        .progress
+        .last()
+        .is_some_and(|text| text.starts_with("100%"))
+    {
+        return Err(format!("progress ended at {:?}", observed.progress.last()));
+    }
+    Ok(())
+}
+
+fn booted(outcome: &Outcome) -> bool {
+    let observed = &outcome.observed;
+    matches!(observed.boot, Some(Ok(()))) || matches!(observed.reboot, Some(Ok(())))
+}
+
+fn failure_allowed(outcome: &Outcome, opened: &Opened) -> bool {
+    match outcome.plan.fault {
+        Fault::LoopFaults => true,
+        Fault::SilentRelay { .. } | Fault::BlackHole { .. } | Fault::MuteRelay { .. } => matches!(
+            opened,
+            Opened::Refused(failure) if failure.kind() == Some(Kind::TorNetworkTimeout)
+        ),
+        _ => false,
+    }
+}
+
+fn check_open(outcome: &Outcome, request: u64, opened: &Opened) -> Result<(), String> {
+    if let Opened::Echoed { matches, len } = opened {
+        return matches
+            .then_some(())
+            .ok_or_else(|| format!("request {request} echoed {len} other bytes"));
+    }
+    if request == ONION_OPEN
+        && let Some(wanted) = outcome.plan.onion.and_then(onion_expect)
+        && let Opened::Refused(failure) = opened
+        && failure.kind() == Some(wanted)
+    {
+        return Ok(());
+    }
+    if failure_allowed(outcome, opened) {
+        return Ok(());
+    }
+    Err(format!("request {request} ended {opened:?}"))
+}
+
+fn check_opens(outcome: &Outcome) -> Result<(), String> {
+    if !booted(outcome) {
+        return Ok(());
+    }
+    let observed = &outcome.observed;
+    let planned = outcome.plan.opens.len() + usize::from(outcome.plan.onion.is_some());
+    if observed.opens.len() != planned {
+        return Err(format!(
+            "{} of {planned} opens answered",
+            observed.opens.len()
+        ));
+    }
+    for (request, opened) in &observed.opens {
+        check_open(outcome, *request, opened)?;
+    }
+    if let Some(wanted) = outcome.plan.onion.and_then(onion_expect)
+        && let Some(Opened::Echoed { .. }) = observed.opens.get(&ONION_OPEN)
+    {
+        return Err(format!("an onion service that fails {wanted:?} answered"));
+    }
+    Ok(())
+}
+
+fn check_isolation(outcome: &Outcome) -> Result<(), String> {
+    let mut keys: BTreeMap<(usize, u32), &str> = BTreeMap::new();
+    for event in &outcome.observed.relay_events {
+        let RelayEvent::Begin { circuit, host, .. } = event else {
+            continue;
+        };
+        let key = host.split('-').next().unwrap_or_default();
+        if let Some(other) = keys.insert(*circuit, key)
+            && other != key
+        {
+            return Err(format!("{other} and {key} shared circuit {circuit:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn check_spans(outcome: &Outcome) -> Result<(), String> {
+    if !booted(outcome) {
+        return Ok(());
+    }
+    for component in ["boot", "channel", "circuit", "net", "storage"] {
+        if !outcome
+            .observed
+            .spans
+            .iter()
+            .any(|span| span.component == component)
+        {
+            return Err(format!("no {component} span reached the event sink"));
+        }
+    }
+    Ok(())
+}
+
+fn check_files(outcome: &Outcome) -> Result<(), String> {
+    let files = &outcome.observed.files;
+    if !files.torn && files.map.keys().any(|(_, name)| name.starts_with('.')) {
+        return Err(String::from("a staging file outlived its store"));
+    }
+    let healthy = matches!(
+        outcome.plan.fault,
+        Fault::None
+            | Fault::RefusedConnect { .. }
+            | Fault::SilentRelay { .. }
+            | Fault::BlackHole { .. }
+            | Fault::MuteRelay { .. }
+            | Fault::CorruptState
+    );
+    if !booted(outcome) || !healthy {
+        return Ok(());
+    }
+    let guards = files.map.get(&(Area::State, String::from("guards")));
+    if guards.is_none_or(|bytes| state::decode_guards(bytes).is_err()) {
+        return Err(String::from("the stored guard state does not decode"));
+    }
+    if !files
+        .map
+        .contains_key(&(Area::Cache, String::from("consensus-microdesc")))
+    {
+        return Err(String::from("the consensus was not cached"));
+    }
+    Ok(())
+}
+
+fn check_full_disk(outcome: &Outcome) -> Result<(), String> {
+    if outcome.plan.fault != Fault::FullDisk || !booted(outcome) {
+        return Ok(());
+    }
+    let reported = outcome
+        .observed
+        .spans
+        .iter()
+        .any(|span| span.component == "storage" && span.event == "store-failed");
+    reported
+        .then_some(())
+        .ok_or_else(|| String::from("a refused write never reached the event sink"))
+}
+
+fn check_warm(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if !outcome.plan.warm || observed.stalled.is_some() {
+        return Ok(());
+    }
+    if let Some(stall) = &observed.warm_stalled {
+        return Err(format!("the restart stalled: {stall}"));
+    }
+    match &observed.warm {
+        Some(Ok(())) => Ok(()),
+        Some(Err(failure)) if outcome.plan.fault == Fault::LoopFaults && !failure.is_storage() => {
+            Ok(())
+        }
+        other => Err(format!("the restart ended {other:?}")),
+    }
+}
+
+fn check_idle(outcome: &Outcome) -> Result<(), String> {
+    if !outcome.plan.idle || !booted(outcome) {
+        return Ok(());
+    }
+    let fetches = outcome
+        .observed
+        .relay_events
+        .iter()
+        .filter(|event| matches!(event, RelayEvent::DirRequest { path, .. } if path.contains("consensus")))
+        .count();
+    (fetches > 1)
+        .then_some(())
+        .ok_or_else(|| String::from("the client never woke to refresh its consensus while idle"))
+}
+
+fn check_deadlines(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    for span in &observed.spans {
+        let bounded =
+            span.component == "net" && matches!(span.event, "connect-failed" | "handshake-timeout");
+        if bounded && span.elapsed_ms > CONNECT_MS_MAX {
+            return Err(format!("a {} took {} ms", span.event, span.elapsed_ms));
+        }
+    }
+    for link in &observed.muted_links {
+        let closed_ms = link.closed_ms.unwrap_or(observed.end_ms);
+        if closed_ms - link.accepted_ms > CONNECT_MS_MAX {
+            return Err(format!(
+                "a link to the muted relay stayed open {} ms",
+                closed_ms - link.accepted_ms
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn unexercised(outcome: &Outcome) -> Option<String> {
+    let observed = &outcome.observed;
+    let fired = match outcome.plan.fault {
+        Fault::RefusedConnect { .. } => observed
+            .spans
+            .iter()
+            .any(|span| span.component == "net" && span.event == "connect-failed"),
+        Fault::LoopFaults => observed
+            .injected
+            .is_some_and(|injected| injected.refused + injected.resets > 0),
+        Fault::TearGuards => observed.files.torn,
+        Fault::FullDisk => observed.files.refused_writes > 0,
+        Fault::BlackHole { .. } => observed.spans.iter().any(|span| {
+            span.component == "net" && span.event == "connect-failed" && span.detail == "timed out"
+        }),
+        Fault::MuteRelay { .. } => !observed.muted_links.is_empty(),
+        _ => true,
+    };
+    (!fired).then(|| format!("{:?} never came into play", outcome.plan.fault))
+}
+
+pub fn verdict(outcome: &Outcome) -> Verdict {
+    if let Some(stall) = &outcome.observed.stalled {
+        return Verdict::Fail(format!("the world stalled: {stall}"));
+    }
+    let checked = check_boot(outcome)
+        .and_then(|()| check_opens(outcome))
+        .and_then(|()| check_isolation(outcome))
+        .and_then(|()| check_spans(outcome))
+        .and_then(|()| check_files(outcome))
+        .and_then(|()| check_full_disk(outcome))
+        .and_then(|()| check_idle(outcome))
+        .and_then(|()| check_deadlines(outcome))
+        .and_then(|()| check_warm(outcome));
+    match (checked, unexercised(outcome)) {
+        (Err(reason), _) => Verdict::Fail(reason),
+        (Ok(()), Some(reason)) => Verdict::Inconclusive(reason),
+        (Ok(()), None) => Verdict::Pass(outcome.digest),
+    }
+}

@@ -26,12 +26,12 @@ Each run writes `manifest.jsonl`, which records its commits, tarball hashes, and
 
 `frontend.json` contains the values specific to the app under test: its settings key, its gateway, the page text that means APYs show, and the traffic it's allowed to send directly. To test another app, pass `--config FILE`. The bench builds `frontend.json` in, so a run works from any directory. A GET to a port in `direct_ports` is a mixnet entry: Nym's gateways take the client's WebSocket on that port.
 
-## Arti in process
+## Tor in process
 
-The `arti` lane runs an Arti client inside the bench process. It's behind a Cargo feature because it's the only lane that compiles Arti:
+The `tor` lane runs anon-rpc's native Tor client inside the bench process:
 
 ```bash
-cargo run -p anon-rpc-bench --release --features arti -- arti --samples 8 --at-once 4 --out RESULTS
+cargo run -p anon-rpc-bench --release -- tor --samples 8 --at-once 4 --out RESULTS
 ```
 
 ## Known-answer vectors
@@ -170,9 +170,9 @@ A cell with a relay runs on Chrome only, because a relay needs loopback WebRTC, 
 
 On Android, Explore taps through the landing screen, which leads with one of `LANDING_LINKS` until it's dismissed, and then reads the screen until it shows an APY. Reading the screen's text proves more than a screenshot does. The drop check uses airplane mode, which cuts the whole device, so other users of a shared emulator would feel it. `DROP_AFTER_S` leaves room past the slowest recovery seen after a drop, so the window can tell a slow recovery from a stuck one.
 
-### arti
+### tor
 
-`arti` runs native Arti in this process, with no device. It starts a cold client, bootstraps it, and sends a page's shape of calls through a replacing worker, the way the app's native path sends them. It answers how often that works. The binding and the app's path are questions for the device lanes.
+`tor` runs anon-rpc's native Tor client in this process, with no device. It starts a cold client, bootstraps it, and sends a page's shape of calls through a replacing worker, the way the app's native path sends them. It answers how often that works. The binding and the app's path are questions for the device lanes.
 
 ### pass
 

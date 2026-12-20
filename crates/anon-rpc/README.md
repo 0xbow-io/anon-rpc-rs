@@ -1,18 +1,15 @@
 # anon-rpc
 
-Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client running in your process.
+Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over a Tor client running in your process, [`anon-rpc-tor-native`](../anon-rpc-tor-native/README.md), which is written in this repository.
 
 ## Install
 
-The crate installs from the git tag of a release of this repository. Cargo ignores a dependency's `[patch]` section, so add this repository's patched `arti-client`, from the same tag, to the `[patch.crates-io]` section of your `Cargo.toml` file (see [Obsolete Tor software](#obsolete-tor-software)):
+The crate installs from the git tag of a release of this repository:
 
 ```toml
 # Cargo.toml
 [dependencies]
 anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.3" }
-
-[patch.crates-io]
-arti-client = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.3" }
 ```
 
 ## Quick start
@@ -71,7 +68,7 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Features
 
-`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links Arti. With `default-features = false`, the crate leaves out the Tor client and keeps everything else.
+`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links the Tor client. With `default-features = false`, the crate leaves out the Tor client and keeps everything else.
 
 ## Specifiers
 
@@ -158,26 +155,24 @@ A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the
 
 ## Directories and runtime
 
-`TorConfig` sets the directories Arti uses:
+`TorConfig` sets the directories the Tor client uses:
 
-- `state_dir` holds persistent state, including the guards Tor chose. It defaults to `<platform local data dir>/anon-rpc/tor-state`, as Arti's does.
+- `state_dir` holds persistent state: the guards Tor chose and the circuit build times. It defaults to `<platform local data dir>/anon-rpc/tor-state`.
 - `cache_dir` holds directory material that can be downloaded again. It defaults to `<platform cache dir>/anon-rpc/tor-cache`.
 
 Where the platform has no such directory, such as Android, the default is the empty path, and starting a worker on it fails with `unsupported`; pass the directories there.
 
-On Unix, Arti checks the permissions of both and refuses directories that other users can write to, which fails the worker with `permission-denied`. On Windows it checks only that each path is a directory.
+Each worker runs its own Tor client on the worker's network thread, so it needs no async runtime of yours. The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state; a client that finds the lock held reads the state but doesn't write it.
 
-Workers created with the same directories, once symlinks are resolved, share one Tor client, and with it one directory download and one set of guards. That client runs on the Tokio runtime that created the first of those workers, so keep that runtime alive while any of them is in use. `AnonRpcWorker::tor` panics outside a Tokio runtime.
-
-When Arti cannot load the state in `state_dir`, the worker moves each state file, `state/<name>.json`, aside to `state/<name>.json.<n>` with the first unused `n` from 0, logs a warning that names it, and starts a new Tor client once. It moves files only while your process holds Arti's state lock (`state/state.lock`); otherwise, or when the new client fails too, the worker fails with `permission-denied`.
+When the client cannot load a state file in `state_dir`, the worker moves it aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names it, and bootstraps again once. It moves files only while its client holds the state lock; otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
 
 ## Startup time
 
 The first start downloads the Tor directory into `cache_dir`. The download usually takes a few seconds, and up to half a minute when a directory cache is slow. Later starts reuse the cached directory and are ready in under a second.
 
-When Arti reports that the device's clock is skewed, `ready` fails with `network-error`, `torKind` `ClockSkew` in `Error::details()`, and Arti's description of the skew in the message. Tor cannot bootstrap until the clock is set correctly; start a new worker then.
+When the Tor client finds that the device's clock is skewed, `ready` fails with `network-error`, `torKind` `ClockSkew` in `Error::details()`, and the client's description of the skew in the message. Tor cannot bootstrap until the clock is set correctly; start a new worker then.
 
-Arti parses and verifies the directory in Rust, so an unoptimized build starts about 10 times slower. Optimize dependencies in your dev profile:
+The Tor client parses and verifies the directory in Rust, which an unoptimized build slows. Optimize dependencies in your dev profile:
 
 ```toml
 [profile.dev.package."*"]
@@ -190,17 +185,7 @@ opt-level = 1
 
 ## Obsolete Tor software
 
-When the Tor network starts requiring a protocol that the bundled Arti release lacks, every worker on the affected client fails with `unsupported` and a message asking you to update, and so does every Tor worker your process starts later, whatever its directories. Your process keeps running.
-
-That guarantee comes from a patched arti-client that this repository builds against. Without the `[patch.crates-io]` entry that [Install](#install) shows, a dependent links unpatched upstream arti-client 0.49.0, which calls `std::process::exit(1)` in this situation ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)).
-
-## iOS
-
-With the `tor` feature, a build for iOS fails on libc 0.2.190 and later, which dropped iOS declarations that sysinfo 0.38 uses. Arti's memory quota requires sysinfo 0.38. Pin libc in your lockfile:
-
-```sh
-cargo update -p libc --precise 0.2.189
-```
+When the Tor network starts requiring a protocol that this release's Tor client lacks, the worker fails with `unsupported` and a message asking you to update, and so does every later call on it. Your process keeps running.
 
 ## Benchmarks
 

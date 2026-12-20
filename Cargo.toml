@@ -8,6 +8,8 @@ members = [
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
+    "crates/anon-rpc-tor-native",
+    "crates/anon-rpc-tor-native/compare",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-tower",
@@ -38,8 +40,8 @@ stubbing = true
 [patch.crates-io]
 arti-client = { path = "third_party/arti-client" }
 
-# Arti parses and verifies the Tor directory in Rust. Unoptimized, a warm
-# bootstrap takes about ten times as long.
+# The Tor client parses and verifies the directory in Rust, which an
+# unoptimized build slows.
 [profile.dev.package."*"]
 opt-level = 1
 
@@ -52,8 +54,7 @@ codegen-units = 1
 # an HTTPS request spend their CPU time: the worker's fetch path, the Tor
 # client and its directory decoders, the relay-cell digest, JSON, the HTTP
 # and URL codecs, the TLS stream and its poll loop, the TLS handshake and
-# record crypto, Arti's directory parsing and signature checks, and
-# SQLite. Each first-party row cut its crate's instructions on that crate's
+# record crypto. Each row cut its crate's instructions on that crate's
 # benchmark for a small share of the library; docs/release-profile.md has
 # the measurements.
 opt-level = "z"
@@ -62,6 +63,7 @@ opt-level = "z"
 aead-ciphers = { opt-level = 3 }
 anon-rpc = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }
+anon-rpc-tor-native = { opt-level = 3 }
 ct-base64 = { opt-level = 3 }
 ecc-25519 = { opt-level = 3 }
 ecc-ecdsa = { opt-level = 3 }
@@ -88,25 +90,3 @@ tls-client-floor = { opt-level = 3 }
 tls-stream = { opt-level = 3 }
 x509-verify = { opt-level = 3 }
 zstd-decoder = { opt-level = 3 }
-tor-netdoc = { opt-level = 3 }
-tor-dirmgr = { opt-level = 3 }
-tor-llcrypto = { opt-level = 3 }
-tor-cert = { opt-level = 3 }
-tor-checkable = { opt-level = 3 }
-tor-consdiff = { opt-level = 3 }
-tor-bytes = { opt-level = 3 }
-curve25519-dalek = { opt-level = 3 }
-ed25519-dalek = { opt-level = 3 }
-rsa = { opt-level = 3 }
-num-bigint-dig = { opt-level = 3 }
-sha1 = { opt-level = 3 }
-sha2 = { opt-level = 3 }
-sha3 = { opt-level = 3 }
-digest = { opt-level = 3 }
-keccak = { opt-level = 3 }
-base64ct = { opt-level = 3 }
-memchr = { opt-level = 3 }
-regex-automata = { opt-level = 3 }
-regex-syntax = { opt-level = 3 }
-rusqlite = { opt-level = 3 }
-libsqlite3-sys = { opt-level = 3 }

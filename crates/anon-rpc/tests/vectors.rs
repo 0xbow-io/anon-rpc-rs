@@ -89,27 +89,62 @@ fn tor_exit_failure_kinds_are_the_catalogs() {
 
 #[cfg(feature = "tor")]
 #[test]
-fn tor_exit_failure_kinds_are_artis() {
-    use anon_rpc::vectors::arti_client::ErrorKind as K;
-    let kinds = [
-        K::RemoteNetworkTimeout,
-        K::RemoteNetworkFailed,
-        K::RemoteStreamError,
-        K::RemoteStreamClosed,
-        K::RemoteStreamReset,
-        K::ExitTimeout,
-        K::ExitPolicyRejected,
-        K::RemoteHostNotFound,
-        K::RemoteHostResolutionFailed,
-        K::CircuitCollapse,
-        K::CircuitRefused,
-        K::TorNetworkTimeout,
-        K::RelayTooBusy,
+fn tor_exit_failure_kinds_are_the_native_clients() {
+    let names: Vec<&str> = anon_rpc_tor::kind::Kind::ALL
+        .iter()
+        .map(|kind| kind.name())
+        .collect();
+    for kind in TOR_EXIT_FAILURE_KINDS {
+        assert!(
+            names.contains(&kind),
+            "{kind} is no kind of the native client"
+        );
+    }
+}
+
+#[cfg(feature = "tor")]
+#[test]
+fn every_native_failure_keeps_the_code_and_kind_the_bindings_exposed() {
+    use anon_rpc::vectors::tor_error;
+    use anon_rpc_tor::kind::Kind;
+    use anon_rpc_tor_native::Failure;
+
+    let storage = [
+        Kind::FsPermissions,
+        Kind::PersistentStateAccessFailed,
+        Kind::PersistentStateCorrupted,
+        Kind::CacheAccessFailed,
+        Kind::CacheCorrupted,
     ];
-    assert_eq!(
-        kinds.map(|kind| format!("{kind:?}")),
-        TOR_EXIT_FAILURE_KINDS
-    );
+    for &kind in Kind::ALL {
+        let error = tor_error(&Failure::Tor {
+            kind,
+            detail: "detail".into(),
+        });
+        let code = if storage.contains(&kind) {
+            ErrorCode::PermissionDenied
+        } else {
+            ErrorCode::NetworkError
+        };
+        assert_eq!(error.code, code, "{kind:?}");
+        assert_eq!(error.kind.as_deref(), Some(kind.name()));
+        assert_eq!(error.obsolete, kind == Kind::SoftwareDeprecated);
+        assert!(error.message.contains("detail"));
+    }
+    for (failure, code) in [
+        (Failure::Closed, ErrorCode::Closed),
+        (Failure::Full("STREAMS_MAX"), ErrorCode::QueueFull),
+        (Failure::NoDirectory, ErrorCode::PermissionDenied),
+        (
+            Failure::Net(poll_loop::NetError::Refused),
+            ErrorCode::NetworkError,
+        ),
+    ] {
+        let error = tor_error(&failure);
+        assert_eq!(error.code, code, "{failure:?}");
+        assert_eq!(error.kind, None);
+        assert!(!error.obsolete);
+    }
 }
 
 #[test]

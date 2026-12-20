@@ -209,7 +209,7 @@ follows:
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses the native Tor client |
 | Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
 
@@ -255,8 +255,8 @@ in the extension harness README.
 
 Native packages run bundles in a QuickJS sandbox that lacks `WebAssembly`
 and `Worker`, so these workers fail `ready` there and don't run. On
-a native platform, `AnonRpcWorker.tor()` runs Arti, a separate Tor client
-that is not the tor-js worker. No package substitutes it for a worker you
+a native platform, `AnonRpcWorker.tor()` runs the native Tor client of
+`anon-rpc-tor-native`, which is not the tor-js worker. No package substitutes it for a worker you
 selected by address.
 
 ## Native platforms

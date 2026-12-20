@@ -1,6 +1,6 @@
 use super::{
-    AnonRpcBuffer, AnonRpcStatus, AnonRpcWorker, Object, RUNTIME, export, handles, input, json,
-    output, replacing_init, require,
+    AnonRpcBuffer, AnonRpcStatus, AnonRpcWorker, Object, export, handles, input, json, output,
+    replacing_init, require,
 };
 
 /// # Safety
@@ -19,10 +19,7 @@ pub unsafe extern "C" fn anon_rpc_worker_tor(
         export(out_error, || {
             let config = json::tor_config(input(config, config_len)?)?;
             require(out_worker)?;
-            let worker = {
-                let _runtime = RUNTIME.enter();
-                AnonRpcWorker::tor(config)
-            };
+            let worker = AnonRpcWorker::tor(config);
             output(out_worker, handles::insert(Object::Worker(worker)))
         })
     }
@@ -99,10 +96,7 @@ pub unsafe extern "C" fn anon_rpc_worker_replacing(
                 replacing_init(input(init, init_len)?, input(bundle, bundle_len)?)?;
             require(out_worker)?;
             require(out_provider)?;
-            let worker = {
-                let _runtime = RUNTIME.enter();
-                AnonRpcWorker::replacing(move || start(), options)
-            };
+            let worker = AnonRpcWorker::replacing(move || start(), options);
             out_provider.write(provider.map_or(0, |p| handles::insert(Object::Provider(p))));
             output(out_worker, handles::insert(Object::Worker(worker)))
         })
