@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::ops::Bound;
 use std::task::{Context, Poll};
 
 use anon_rpc_tor::client::{ConnId, Input, Transport};
@@ -49,21 +47,58 @@ impl Dial {
 }
 
 #[derive(Default)]
+struct Live {
+    ids: Vec<ConnId>,
+    conns: Vec<Conn>,
+}
+
+impl Live {
+    fn len(&self) -> usize {
+        assert_eq!(self.ids.len(), self.conns.len());
+        self.ids.len()
+    }
+
+    fn at(&self, id: ConnId) -> Option<usize> {
+        self.ids.iter().position(|kept| *kept == id)
+    }
+
+    fn get_mut(&mut self, id: ConnId) -> Option<&mut Conn> {
+        let at = self.at(id)?;
+        self.conns.get_mut(at)
+    }
+
+    fn insert(&mut self, id: ConnId, conn: Conn) {
+        assert!(self.at(id).is_none(), "a socket id is fresh");
+        let at = self.ids.partition_point(|kept| *kept < id);
+        self.ids.insert(at, id);
+        self.conns.insert(at, conn);
+    }
+
+    fn remove(&mut self, id: ConnId) {
+        if let Some(at) = self.at(id) {
+            self.ids.remove(at);
+            drop(self.conns.remove(at));
+        }
+    }
+
+    fn first(&self) -> Option<ConnId> {
+        self.ids.first().copied()
+    }
+
+    fn next_after(&self, id: ConnId) -> Option<ConnId> {
+        self.ids.iter().copied().find(|kept| *kept > id)
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Conns {
-    live: BTreeMap<ConnId, Conn>,
+    live: Live,
     dialing: Vec<Dial>,
 }
 
 impl Conns {
     fn count(&self) -> usize {
         self.live.len() + self.dialing.len()
-    }
-
-    fn next_after(&self, id: ConnId) -> Option<ConnId> {
-        self.live
-            .range((Bound::Excluded(id), Bound::Unbounded))
-            .next()
-            .map(|(next, _)| *next)
     }
 }
 
@@ -127,11 +162,11 @@ impl<T: Transport> Driver<T> {
     }
 
     pub(super) fn send(&mut self, conn: ConnId, bytes: Vec<u8>) {
-        let Some(live) = self.conns.live.get_mut(&conn) else {
+        let Some(live) = self.conns.live.get_mut(conn) else {
             return;
         };
         if live.queued() + bytes.len() > CONN_OUT_BYTES_MAX {
-            self.conns.live.remove(&conn);
+            self.conns.live.remove(conn);
             let now_ms = self.net.now_ms();
             self.span("net", "closed", now_ms, "send queue full");
             self.defer(Deferred::ConnLost(conn));
@@ -145,13 +180,13 @@ impl<T: Transport> Driver<T> {
     }
 
     pub(super) fn linked(&mut self, conn: ConnId) {
-        if let Some(live) = self.conns.live.get_mut(&conn) {
+        if let Some(live) = self.conns.live.get_mut(conn) {
             live.deadline = None;
         }
     }
 
     pub(super) fn close(&mut self, conn: ConnId) {
-        self.conns.live.remove(&conn);
+        self.conns.live.remove(conn);
         self.conns.dialing.retain(|dial| dial.conn != conn);
     }
 
@@ -191,7 +226,7 @@ impl<T: Transport> Driver<T> {
                     deadline: deadline
                         .filter(|_| !sim_canary!(self.armed, "ignore-handshake-deadline")),
                 };
-                assert!(self.conns.live.insert(conn, live).is_none());
+                self.conns.live.insert(conn, live);
                 self.feed(Input::Connected { conn });
             }
             Err(error) => {
@@ -203,24 +238,24 @@ impl<T: Transport> Driver<T> {
 
     pub(super) fn poll_conns(&mut self, cx: &mut Context<'_>) -> bool {
         let mut progressed = false;
-        let mut cursor = self.conns.live.keys().next().copied();
+        let mut cursor = self.conns.live.first();
         for _ in 0..CONNS_MAX {
             let Some(id) = cursor else {
                 break;
             };
             progressed |= self.poll_conn(cx, id);
-            cursor = self.conns.next_after(id);
+            cursor = self.conns.live.next_after(id);
         }
         progressed
     }
 
     fn poll_conn(&mut self, cx: &mut Context<'_>, id: ConnId) -> bool {
-        let Some(live) = self.conns.live.get_mut(&id) else {
+        let Some(live) = self.conns.live.get_mut(id) else {
             return false;
         };
         if expired(&mut live.deadline, cx).is_ready() {
             let started_ms = live.started_ms;
-            self.conns.live.remove(&id);
+            self.conns.live.remove(id);
             self.span("net", "handshake-timeout", started_ms, "");
             self.feed(Input::Closed { conn: id });
             return true;
@@ -231,7 +266,7 @@ impl<T: Transport> Driver<T> {
             Flushed::Lost(why) => return self.lost(id, &why),
         };
         for _ in 0..READS_PER_CONN_MAX {
-            let Some(live) = self.conns.live.get_mut(&id) else {
+            let Some(live) = self.conns.live.get_mut(id) else {
                 return progressed;
             };
             match live.stream.poll_read(cx, &mut self.read_buf) {
@@ -251,7 +286,7 @@ impl<T: Transport> Driver<T> {
     }
 
     fn lost(&mut self, id: ConnId, why: &str) -> bool {
-        self.conns.live.remove(&id);
+        self.conns.live.remove(id);
         let now_ms = self.net.now_ms();
         self.span("net", "closed", now_ms, why);
         self.feed(Input::Closed { conn: id });
