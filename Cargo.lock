@@ -842,6 +842,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-tor-native"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor",
+ "anon-rpc-tor-sim",
+ "channel",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "sha2-hmac",
+ "tls-client-floor",
+ "tls-stream",
+]
+
+[[package]]
 name = "anon-rpc-tor-sim"
 version = "0.4.0-beta.3"
 dependencies = [

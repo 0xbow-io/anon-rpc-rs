@@ -28,6 +28,51 @@ jobs:
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
 
+  # The native driver's live gate: a cold bootstrap of the first-party
+  # client, eth_chainId over an unkeyed and a keyed circuit, and a public
+  # onion service. GNU time on Linux and BSD time on macOS print the peak
+  # resident set size after the test's own timings.
+  native-driver-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: native-driver
+
+      - run: cargo test --release -p anon-rpc-tor-native --test live --locked --no-run
+
+      # GNU time, for its peak resident set size.
+      - run: sudo apt-get install --yes time
+
+      - run: |
+          binary=$(cargo test --release -p anon-rpc-tor-native --test live --locked --no-run --message-format=json |
+            jq -r 'select(.profile.test == true and .target.name == "live") | .executable')
+          /usr/bin/time -v "$binary" --ignored --nocapture
+
+  native-driver-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: native-driver
+
+      - run: cargo test --release -p anon-rpc-tor-native --test live --locked --no-run
+
+      - run: |
+          binary=$(cargo test --release -p anon-rpc-tor-native --test live --locked --no-run --message-format=json |
+            jq -r 'select(.profile.test == true and .target.name == "live") | .executable')
+          /usr/bin/time -l "$binary" --ignored --nocapture
+
   swift:
     runs-on: macos-latest
     timeout-minutes: 60

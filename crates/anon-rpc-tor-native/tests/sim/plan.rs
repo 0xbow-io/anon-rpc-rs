@@ -1,0 +1,165 @@
+use anon_rpc_tor::rng::{Drbg, SEED_LEN};
+use anon_rpc_tor_sim::Draw as _;
+use anon_rpc_tor_sim::client::{self, FALLBACKS, FALLBACKS_FROM, RELAYS};
+use anon_rpc_tor_sim::compress::Encoding;
+use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
+
+pub const OPENS_MAX: u64 = 5;
+pub const GROUPS: u64 = 3;
+pub const PAYLOAD_LEN_MAX: usize = 60_000;
+pub const READ_DELAY_MS_MAX: u64 = 2_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    None,
+    RefusedConnect { relay: usize },
+    SilentRelay { relay: usize },
+    LoopFaults,
+    FullDisk,
+    PermissionDenied,
+    CorruptState,
+    ClockSkew,
+    TearGuards,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenPlan {
+    pub group: u64,
+    pub payload_len: usize,
+    pub read_delay_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub fault: Fault,
+    pub opens: Vec<OpenPlan>,
+    pub onion: Option<OnionBehavior>,
+    pub congestion_control: bool,
+    pub encodings: Vec<Encoding>,
+    pub warm: bool,
+    pub idle: bool,
+}
+
+pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
+    let mut bytes = [0_u8; SEED_LEN];
+    bytes[..8].copy_from_slice(&seed.to_be_bytes());
+    bytes[8..8 + label.len()].copy_from_slice(label);
+    Drbg::new(&bytes)
+}
+
+fn pick(rng: &mut Drbg, below: usize) -> usize {
+    usize::try_from(rng.draw(below as u64)).expect("small")
+}
+
+fn fault(rng: &mut Drbg) -> Fault {
+    let fallback = FALLBACKS_FROM + pick(rng, FALLBACKS);
+    let middle = FALLBACKS_FROM + FALLBACKS + pick(rng, RELAYS - FALLBACKS_FROM - FALLBACKS);
+    match rng.draw(14) {
+        0 => Fault::RefusedConnect { relay: fallback },
+        1 => Fault::SilentRelay { relay: middle },
+        2 => Fault::LoopFaults,
+        3 => Fault::FullDisk,
+        4 => Fault::PermissionDenied,
+        5 => Fault::CorruptState,
+        6 => Fault::ClockSkew,
+        7 | 8 => Fault::TearGuards,
+        _ => Fault::None,
+    }
+}
+
+pub fn plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"native-plan");
+    let encodings = (0..RELAYS)
+        .map(|_| match rng.draw(3) {
+            0 => Encoding::Identity,
+            1 => Encoding::Deflate,
+            _ => Encoding::Zstd { content_size: true },
+        })
+        .collect();
+    let opens = (0..=rng.draw(OPENS_MAX))
+        .map(|_| OpenPlan {
+            group: rng.draw(GROUPS),
+            payload_len: 1 + pick(&mut rng, PAYLOAD_LEN_MAX),
+            read_delay_ms: if rng.draw(3) == 0 {
+                rng.draw(READ_DELAY_MS_MAX)
+            } else {
+                0
+            },
+        })
+        .collect();
+    let fault = fault(&mut rng);
+    Plan {
+        fault,
+        opens,
+        onion: match rng.draw(8) {
+            0 | 1 => Some(OnionBehavior::Honest),
+            2 => Some(OnionBehavior::Missing),
+            _ => None,
+        },
+        congestion_control: rng.draw(2) == 0,
+        encodings,
+        warm: fault == Fault::TearGuards || rng.draw(4) == 0,
+        idle: rng.draw(3) == 0,
+    }
+}
+
+pub fn network_plan(plan: &Plan) -> client::Plan {
+    client::Plan {
+        congestion_control: plan.congestion_control,
+        encodings: plan.encodings.clone(),
+        fault: match plan.fault {
+            Fault::SilentRelay { relay } => client::Fault::SilentRelay { relay },
+            _ => client::Fault::None,
+        },
+        opens: Vec::new(),
+        warm: client::Warm::Cold,
+        refresh: false,
+        onion: plan.onion,
+    }
+}
+
+pub fn shrink_steps(plan: &Plan) -> Vec<Plan> {
+    let mut smaller = Vec::new();
+    for at in 0..plan.opens.len() {
+        let mut fewer = plan.clone();
+        fewer.opens.remove(at);
+        smaller.push(fewer);
+    }
+    if plan.onion.is_some() {
+        smaller.push(Plan {
+            onion: None,
+            ..plan.clone()
+        });
+    }
+    if plan.warm && plan.fault != Fault::TearGuards {
+        smaller.push(Plan {
+            warm: false,
+            ..plan.clone()
+        });
+    }
+    if plan.idle {
+        smaller.push(Plan {
+            idle: false,
+            ..plan.clone()
+        });
+    }
+    if plan.fault != Fault::None {
+        smaller.push(Plan {
+            fault: Fault::None,
+            warm: false,
+            ..plan.clone()
+        });
+    }
+    for (at, open) in plan.opens.iter().enumerate() {
+        if open.payload_len > 1 || open.read_delay_ms > 0 {
+            let mut lighter = plan.clone();
+            lighter.opens[at] = OpenPlan {
+                group: open.group,
+                payload_len: open.payload_len.div_ceil(2),
+                read_delay_ms: open.read_delay_ms / 2,
+            };
+            smaller.push(lighter);
+        }
+    }
+    smaller
+}

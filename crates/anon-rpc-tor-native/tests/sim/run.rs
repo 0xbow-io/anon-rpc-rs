@@ -1,0 +1,424 @@
+use std::collections::BTreeMap;
+use std::future::{Future, poll_fn};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::Poll;
+
+use anon_rpc_tor::client::Transport;
+use anon_rpc_tor::conn::TlsFailure;
+use anon_rpc_tor::rng::Drbg;
+use anon_rpc_tor_native::{Area, Config, Event, Failure, SpanRecord, Storage, Tor, TorStream};
+use anon_rpc_tor_sim::Draw as _;
+use anon_rpc_tor_sim::client::{self, RELAYS};
+use anon_rpc_tor_sim::dirauth::{CONSENSUS_LIFETIME_S, OR_PORT};
+use anon_rpc_tor_sim::relay::Event as RelayEvent;
+use anon_rpc_tor_sim::tls::SimTls;
+use anon_rpc_tor_sim::world::NOW_S;
+use poll_loop::sim::{Faults, Injected, SimError, World};
+use poll_loop::{BoxFuture, ByteStream, Net, NetError};
+use sha2_hmac::Sha256;
+
+use crate::disk::{DiskFault, Files, SimDisk};
+use crate::plan::{Fault, OpenPlan, Plan, network_plan, seeded};
+use crate::relays::Relays;
+
+pub const ECHO_PORT: u16 = 443;
+pub const ONION_PORT: u16 = 443;
+pub const SKEW_S: u64 = 4 * 24 * 3_600;
+pub const ONION_PAYLOAD_LEN: usize = 3_000;
+pub const ONION_OPEN: u64 = 1_000;
+pub const IDLE_MS: u64 = CONSENSUS_LIFETIME_S * 1_000;
+const CORRUPT_GUARDS: &[u8] = b"not a guard state file\n";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opened {
+    Echoed { matches: bool, len: usize },
+    Refused(Failure),
+    Broke { read: usize, kind: Option<String> },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Observed {
+    pub boot: Option<Result<(), Failure>>,
+    pub moves: Vec<String>,
+    pub reboot: Option<Result<(), Failure>>,
+    pub opens: BTreeMap<u64, Opened>,
+    pub progress: Vec<String>,
+    pub spans: Vec<SpanRecord>,
+    pub ready: u32,
+    pub blocked: Vec<Failure>,
+    pub stalled: Option<String>,
+    pub relay_events: Vec<RelayEvent>,
+    pub injected: Option<Injected>,
+    pub files: Files,
+    pub warm: Option<Result<(), Failure>>,
+    pub warm_stalled: Option<String>,
+    pub world_digest: u64,
+    pub boot_ms: u64,
+    pub done_ms: u64,
+}
+
+pub struct Outcome {
+    pub seed: u64,
+    pub plan: Plan,
+    pub digest: [u8; 32],
+    pub observed: Observed,
+}
+
+struct SimTransport {
+    digests: BTreeMap<SocketAddr, [u8; 32]>,
+}
+
+impl Transport for SimTransport {
+    type Tls = SimTls;
+
+    fn start(
+        &mut self,
+        address: SocketAddr,
+        rng: &mut Drbg,
+        _wall_s: u64,
+    ) -> Result<SimTls, TlsFailure> {
+        let digest = self.digests.get(&address).copied();
+        Ok(SimTls::new(digest.unwrap_or_else(|| rng.array())))
+    }
+}
+
+fn socket(index: usize) -> SocketAddr {
+    let [a, b, c, d] = client::address(index);
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), OR_PORT)
+}
+
+fn disk_fault(fault: Fault) -> DiskFault {
+    match fault {
+        Fault::FullDisk => DiskFault::Full,
+        Fault::PermissionDenied => DiskFault::PermissionDenied,
+        Fault::TearGuards => DiskFault::TearGuards,
+        _ => DiskFault::None,
+    }
+}
+
+fn first_files(fault: Fault) -> Files {
+    let mut files = Files::default();
+    if fault == Fault::CorruptState {
+        files
+            .map
+            .insert((Area::State, "guards".to_owned()), CORRUPT_GUARDS.to_vec());
+    }
+    files
+}
+
+struct Started {
+    world: World,
+    relays: Relays,
+    tor: Tor,
+    net: Arc<dyn Net>,
+    disk: SimDisk,
+    onion: Option<String>,
+}
+
+fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> Started {
+    let world = World::new(seed);
+    let skew = if plan.fault == Fault::ClockSkew {
+        SKEW_S
+    } else {
+        0
+    };
+    world.set_unix_time_s(NOW_S + skew);
+    if plan.fault == Fault::LoopFaults {
+        world.set_faults(Faults {
+            connect_refused_per_mille: 150,
+            reset_per_mille: 2,
+            delay_ms_max: 400,
+        });
+    }
+    let sim = client::world(seed, &network_plan(plan));
+    let refused = match plan.fault {
+        Fault::RefusedConnect { relay } => Some(relay),
+        _ => None,
+    };
+    let listeners = (0..RELAYS)
+        .filter(|index| Some(*index) != refused)
+        .map(|index| (index, world.listen(socket(index)).expect("a free address")))
+        .collect();
+    let digests = (0..RELAYS)
+        .map(|index| (socket(index), sim.net.relays[index].identity.tls_digest))
+        .collect();
+    let mut config = Config::with_network(client::config(&sim));
+    config.armed = armed;
+    let disk = SimDisk::new(files, disk_fault(plan.fault));
+    let mut storage = Storage::inline(disk.clone(), seed);
+    storage.arm(armed);
+    let net = world.net();
+    let tor = Tor::start_with(Arc::clone(&net), config, storage, SimTransport { digests })
+        .expect("the driver starts");
+    let onion = sim.net.onion.as_ref().map(|service| service.name.clone());
+    Started {
+        world,
+        relays: Relays::new(sim.net, listeners),
+        tor,
+        net,
+        disk,
+        onion,
+    }
+}
+
+pub fn payload(seed: u64, request: u64, len: usize) -> Vec<u8> {
+    let mut rng = seeded(seed ^ request.rotate_left(17), b"payload");
+    (0..len)
+        .map(|_| u8::try_from(rng.draw(256)).expect("a byte"))
+        .collect()
+}
+
+async fn write_all(stream: &mut TorStream, bytes: &[u8]) -> Result<(), NetError> {
+    let mut at = 0;
+    // Bound: each turn writes at least one byte or returns the error.
+    while at < bytes.len() {
+        at += poll_fn(|cx| stream.poll_write(cx, &bytes[at..])).await?;
+    }
+    Ok(())
+}
+
+async fn echo(
+    net: Arc<dyn Net>,
+    tor: Tor,
+    host: String,
+    port: u16,
+    sent: Vec<u8>,
+    read_delay_ms: u64,
+) -> Opened {
+    let mut stream = match tor.connect(&host, port).await {
+        Ok(stream) => stream,
+        Err(failure) => return Opened::Refused(failure),
+    };
+    let mut echoed = Vec::new();
+    if write_all(&mut stream, &sent).await.is_err() {
+        return broke(&stream, &echoed);
+    }
+    if read_delay_ms > 0 {
+        let _ = net.sleep_until_ms(net.now_ms() + read_delay_ms).await;
+    }
+    let mut buf = vec![0_u8; 4096];
+    // Bound: each turn reads at least one byte or returns.
+    while echoed.len() < sent.len() {
+        match poll_fn(|cx| stream.poll_read(cx, &mut buf)).await {
+            Ok(0) | Err(_) => return broke(&stream, &echoed),
+            Ok(read) => echoed.extend_from_slice(&buf[..read]),
+        }
+    }
+    Opened::Echoed {
+        matches: echoed == sent,
+        len: echoed.len(),
+    }
+}
+
+fn broke(stream: &TorStream, echoed: &[u8]) -> Opened {
+    Opened::Broke {
+        read: echoed.len(),
+        kind: stream.end_kind().map(|kind| kind.name().to_owned()),
+    }
+}
+
+async fn join_all<T>(mut futures: Vec<BoxFuture<T>>) -> Vec<T> {
+    let mut done: Vec<Option<T>> = futures.iter().map(|_| None).collect();
+    poll_fn(|cx| {
+        for (future, slot) in futures.iter_mut().zip(done.iter_mut()) {
+            if slot.is_none()
+                && let Poll::Ready(value) = future.as_mut().poll(cx)
+            {
+                *slot = Some(value);
+            }
+        }
+        if done.iter().all(Option::is_some) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    done.into_iter()
+        .map(|slot| slot.expect("every future finished"))
+        .collect()
+}
+
+async fn boot(tor: &Tor, plan: &Plan, observed: &mut Observed) -> bool {
+    let booted = tor.bootstrap().await;
+    let corrupted = booted
+        .as_ref()
+        .err()
+        .is_some_and(Failure::is_corrupted_state);
+    observed.boot = Some(booted.clone());
+    if corrupted && plan.fault == Fault::CorruptState {
+        observed.moves = tor.recover().await.unwrap_or_default();
+        let again = tor.bootstrap().await;
+        observed.reboot = Some(again.clone());
+        return again.is_ok();
+    }
+    booted.is_ok()
+}
+
+#[derive(Clone)]
+struct Ctx {
+    tor: Tor,
+    net: Arc<dyn Net>,
+    onion: Option<String>,
+}
+
+fn opens(seed: u64, plan: &Plan, started: &Ctx) -> Vec<(u64, BoxFuture<Opened>)> {
+    let groups: Vec<Tor> = (0..crate::plan::GROUPS)
+        .map(|_| started.tor.isolated())
+        .collect();
+    let mut futures: Vec<(u64, BoxFuture<Opened>)> = Vec::new();
+    for (index, open) in plan.opens.iter().enumerate() {
+        let OpenPlan {
+            group,
+            payload_len,
+            read_delay_ms,
+        } = *open;
+        let request = u64::try_from(index).expect("few opens");
+        let tor = groups[usize::try_from(group).expect("few groups")].clone();
+        let host = format!("iso{group}-req{request}.sim");
+        let sent = payload(seed, request, payload_len);
+        let future = echo(
+            Arc::clone(&started.net),
+            tor,
+            host,
+            ECHO_PORT,
+            sent,
+            read_delay_ms,
+        );
+        futures.push((request, Box::pin(future)));
+    }
+    if let Some(onion) = &started.onion {
+        let sent = payload(seed, ONION_OPEN, ONION_PAYLOAD_LEN);
+        let future = echo(
+            Arc::clone(&started.net),
+            groups[0].clone(),
+            onion.clone(),
+            ONION_PORT,
+            sent,
+            0,
+        );
+        futures.push((ONION_OPEN, Box::pin(future)));
+    }
+    futures
+}
+
+async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
+    let mut observed = Observed::default();
+    let started_ms = started.net.now_ms();
+    let booted = boot(&started.tor, &plan, &mut observed).await;
+    observed.boot_ms = started.net.now_ms() - started_ms;
+    if booted {
+        let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
+            opens(seed, &plan, &started).into_iter().unzip();
+        let results = join_all(futures).await;
+        observed.opens = requests.into_iter().zip(results).collect();
+        if plan.idle {
+            let net = &started.net;
+            let _ = net.sleep_until_ms(net.now_ms() + IDLE_MS).await;
+        }
+    }
+    observed.done_ms = started.net.now_ms() - started_ms;
+    started.tor.close().await;
+    observed
+}
+
+fn collect(event: Event, observed: &mut Vec<Event>) {
+    observed.push(event);
+}
+
+fn drive<F: Future<Output = Observed>>(
+    started: &mut Started,
+    scenario: F,
+) -> (Result<Observed, SimError>, Vec<Event>) {
+    let mut events = started.tor.events();
+    let mut seen = Vec::new();
+    let relays = &mut started.relays;
+    let mut scenario = Box::pin(scenario);
+    let result = started.world.block_on(poll_fn(|cx| {
+        relays.poll(cx);
+        // Bound: the event queue holds at most EVENTS_QUEUE_MAX events.
+        while let Poll::Ready(Some(event)) = events.poll_next(cx) {
+            collect(event, &mut seen);
+        }
+        Pin::as_mut(&mut scenario).poll(cx)
+    }));
+    (result, seen)
+}
+
+fn absorb(observed: &mut Observed, events: Vec<Event>) {
+    for event in events {
+        match event {
+            Event::Progress(text) => observed.progress.push(text),
+            Event::Span(span) => observed.spans.push(span),
+            Event::Ready => observed.ready += 1,
+            Event::Blocked(failure) => observed.blocked.push(failure),
+        }
+    }
+}
+
+fn warm_run(
+    seed: u64,
+    plan: &Plan,
+    files: Files,
+    armed: Option<&'static str>,
+) -> (Option<Result<(), Failure>>, Option<String>) {
+    let mut files = files;
+    files.crashed = false;
+    let warm_plan = Plan {
+        fault: Fault::None,
+        opens: Vec::new(),
+        onion: None,
+        ..plan.clone()
+    };
+    let mut started = start(seed ^ 1, &warm_plan, files, armed);
+    let tor = started.tor.clone();
+    let (result, _) = drive(&mut started, async move {
+        let booted = tor.bootstrap().await;
+        tor.close().await;
+        Observed {
+            boot: Some(booted),
+            ..Observed::default()
+        }
+    });
+    match result {
+        Ok(observed) => (observed.boot, None),
+        Err(error) => (None, Some(error.to_string())),
+    }
+}
+
+pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
+    let mut started = start(seed, &plan, first_files(plan.fault), armed);
+    let ctx = Ctx {
+        tor: started.tor.clone(),
+        net: Arc::clone(&started.net),
+        onion: started.onion.clone(),
+    };
+    let (result, events) = drive(&mut started, scenario(seed, plan.clone(), ctx));
+    let mut observed = match result {
+        Ok(observed) => observed,
+        Err(error) => Observed {
+            stalled: Some(error.to_string()),
+            ..Observed::default()
+        },
+    };
+    absorb(&mut observed, events);
+    observed.relay_events = std::mem::take(&mut started.relays.net.events);
+    observed.injected = Some(started.world.injected());
+    observed.world_digest = started.world.digest();
+    observed.files = started.disk.files();
+    if plan.warm && observed.stalled.is_none() {
+        let (warm, stalled) = warm_run(seed, &plan, observed.files.clone(), armed);
+        observed.warm = warm;
+        observed.warm_stalled = stalled;
+    }
+    let mut digest = Sha256::new();
+    digest.update(format!("{seed} {plan:?} {observed:?}").as_bytes());
+    Outcome {
+        seed,
+        plan,
+        digest: digest.finalize(),
+        observed,
+    }
+}
