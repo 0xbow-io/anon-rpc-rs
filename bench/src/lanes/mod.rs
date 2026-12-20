@@ -1,6 +1,4 @@
 pub mod app_drop;
-#[cfg(feature = "arti")]
-pub mod arti;
 pub mod compare;
 pub mod e2e;
 pub mod explore;
@@ -9,6 +7,7 @@ pub mod load;
 pub mod native;
 pub mod pass;
 pub mod target;
+pub mod tor;
 pub mod transport;
 pub mod two_tab;
 

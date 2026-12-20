@@ -73,10 +73,8 @@ async fn call(worker: &AnonRpcWorker, key: &str, url: &str, post: Option<&'stati
 }
 
 fn sample(plan: &Plan, index: usize) -> Result<Value, String> {
-    let dir = std::env::temp_dir().join(format!(
-        "anon-rpc-bench-arti-{}-{index}",
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("anon-rpc-bench-tor-{}-{index}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -158,11 +156,11 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
                         let good = count_u32(calls.iter().filter(|c| answered(c)).count());
                         let first_s = value.get("first_answer_s").and_then(Value::as_f64);
                         locked(collected).push((good, count_u32(calls.len()), first_s));
-                        env.record("arti", &json!({ "at": crate::env::unix_now(), "sample": index, "at_once": plan.at_once, "busy": env.busy.since(started), "detail": value }));
+                        env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "at_once": plan.at_once, "busy": env.busy.since(started), "detail": value }));
                     }
                     Err(error) => {
                         *locked(broken) += 1;
-                        env.record("arti", &json!({ "at": crate::env::unix_now(), "sample": index, "error": error }));
+                        env.record("tor", &json!({ "at": crate::env::unix_now(), "sample": index, "error": error }));
                     }
                 }
             }) as Box<dyn FnOnce() + Send + '_>
@@ -171,7 +169,7 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
     at_once(plan.at_once, tasks);
     let (verdict, reason) = verdict(&taken(collected), taken(broken));
     Outcome {
-        lane: "arti".into(),
+        lane: "tor".into(),
         cell: "arti in process".into(),
         verdict,
         reason,
@@ -191,9 +189,9 @@ mod tests {
 
     #[test]
     fn a_silent_client_fails() {
-        let vectors: Value = serde_json::from_str(include_str!("../../vectors/arti.json")).unwrap();
+        let vectors: Value = serde_json::from_str(include_str!("../../vectors/tor.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
-        assert!(!cases.is_empty(), "arti.json has no verdict cases");
+        assert!(!cases.is_empty(), "tor.json has no verdict cases");
         for case in cases {
             let samples: Vec<(u32, u32, Option<f64>)> = case["samples"]
                 .as_array()
