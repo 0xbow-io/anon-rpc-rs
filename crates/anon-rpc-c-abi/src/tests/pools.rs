@@ -1,5 +1,9 @@
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_STATUS_CLOSED, ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, BUNDLE, accept_log, anon_rpc_pool_close, anon_rpc_pool_free,
+    anon_rpc_pool_new, anon_rpc_worker_free, anon_rpc_worker_replacing, direct_worker, fetch_text,
+    pool_group, respond_with, start_create, tor_start, url, wait,
+};
 
 #[test]
 fn a_replacing_worker_starts_nothing_until_its_first_call() {
@@ -16,7 +20,7 @@ fn a_replacing_worker_starts_nothing_until_its_first_call() {
 fn a_start_names_exactly_one_tor_form_and_takes_no_bundle_bytes() {
     let specifier = format!(r#"{{"specifier":{{"address":"{ADDRESS}"}}}}"#);
     for (bundle, start) in [
-        ("", r#"{}"#),
+        ("", r"{}"),
         ("", r#"{"tor":{},"bundle":{}}"#),
         (BUNDLE, r#"{"tor":{}}"#),
         (BUNDLE, r#"{"bundle":{}}"#),

@@ -130,7 +130,10 @@ fn comments(text: &str) -> Result<Vec<usize>, String> {
 }
 
 fn group_end(tokens: &[Comment<'_>], start: usize) -> usize {
-    let mut line = tokens[start].line;
+    let Some(first) = tokens.get(start) else {
+        return start;
+    };
+    let mut line = first.line;
     let mut index = start + 1;
     // Bound: each pass consumes one comment.
     while let Some(next) = tokens.get(index)
@@ -146,8 +149,11 @@ fn group_end(tokens: &[Comment<'_>], start: usize) -> usize {
 }
 
 fn doc_end(tokens: &[Comment<'_>], start: usize, found: &mut Vec<usize>) -> usize {
-    let kind = tokens[start].kind;
-    let mut line = tokens[start].line - 1;
+    let Some(first) = tokens.get(start) else {
+        return start;
+    };
+    let kind = first.kind;
+    let mut line = first.line - 1;
     let mut in_safety = false;
     let mut index = start;
     // Bound: each pass consumes one comment.
@@ -262,8 +268,8 @@ fn block_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut depth = 0_usize;
     let mut at = start;
     // Bound: each pass consumes at least one byte.
-    while at < bytes.len() {
-        match (bytes[at], bytes.get(at + 1)) {
+    while let Some(&byte) = bytes.get(at) {
+        match (byte, bytes.get(at + 1)) {
             (b'/', Some(b'*')) => {
                 depth += 1;
                 at += 2;
@@ -286,8 +292,11 @@ fn is_ident(byte: u8) -> bool {
 }
 
 fn literal_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
-    let starts_token = at == 0 || !is_ident(bytes[at - 1]);
-    let rest = &bytes[at..];
+    let starts_token = at
+        .checked_sub(1)
+        .and_then(|before| bytes.get(before))
+        .is_none_or(|&byte| !is_ident(byte));
+    let rest = bytes.get(at..).unwrap_or_default();
     if starts_token {
         if let Some(end) = raw_string_end(bytes, at)? {
             return Ok(Some(end));
@@ -299,15 +308,15 @@ fn literal_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
             return Ok(char_end(bytes, at + 1));
         }
     }
-    match bytes[at] {
-        b'"' => string_end(bytes, at).map(Some),
-        b'\'' => Ok(char_end(bytes, at)),
+    match bytes.get(at) {
+        Some(b'"') => string_end(bytes, at).map(Some),
+        Some(b'\'') => Ok(char_end(bytes, at)),
         _ => Ok(None),
     }
 }
 
 fn raw_string_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
-    let rest = &bytes[at..];
+    let rest = bytes.get(at..).unwrap_or_default();
     let quote = if rest.starts_with(b"br") || rest.starts_with(b"cr") {
         at + 2
     } else if rest.starts_with(b"r") {
@@ -315,7 +324,9 @@ fn raw_string_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
     } else {
         return Ok(None);
     };
-    let hashes = bytes[quote..]
+    let hashes = bytes
+        .get(quote..)
+        .unwrap_or_default()
         .iter()
         .take_while(|&&byte| byte == b'#')
         .count();
@@ -325,7 +336,9 @@ fn raw_string_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
     let mut closing = vec![b'"'];
     closing.extend(std::iter::repeat_n(b'#', hashes));
     let body = quote + hashes + 1;
-    let end = bytes[body..]
+    let end = bytes
+        .get(body..)
+        .unwrap_or_default()
         .windows(closing.len())
         .position(|window| window == closing.as_slice())
         .ok_or_else(|| "unterminated raw string".to_owned())?;
@@ -335,13 +348,13 @@ fn raw_string_end(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
 fn string_end(bytes: &[u8], quote: usize) -> Result<usize, String> {
     let mut end = quote + 1;
     // Bound: each pass consumes at least one byte.
-    while end < bytes.len() && bytes[end] != b'"' {
-        end += if bytes[end] == b'\\' { 2 } else { 1 };
+    while let Some(&byte) = bytes.get(end) {
+        if byte == b'"' {
+            return Ok(end + 1);
+        }
+        end += if byte == b'\\' { 2 } else { 1 };
     }
-    if end >= bytes.len() {
-        return Err("unterminated string".to_owned());
-    }
-    Ok(end + 1)
+    Err("unterminated string".to_owned())
 }
 
 fn char_end(bytes: &[u8], quote: usize) -> Option<usize> {

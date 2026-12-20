@@ -1,0 +1,245 @@
+// Boots the Tor worker bundle in headless Chromium through the browser
+// harness, against a fake gateway on a real KPS peer that speaks
+// tor-js-gateway's PROTOCOL.md and serves the directory fetched on 2026-12-19
+// (crates/anon-rpc-tor/fixtures), signed by the real authorities. The bundle
+// verifies the archive itself, reports each component's time in its log, and
+// stores it, and the Tor client bootstraps from it and asks the gateway for
+// CONNECT tunnels to relays, which this gateway refuses. A second boot loads
+// the stored directory and uses it while the consensus is valid, or refuses
+// it and fetches again once it is not. The worker reads the machine's clock,
+// since Playwright's clock does not reach a Web Worker; the simulation seeds
+// cover both cases at any time. Calls fail with `unsupported` until the HTTP
+// client lands. The page also times the module's directory check alone and
+// reads its peak memory.
+//
+// Needs the bundle (./build.sh) and the harness (npm run build -w
+// browser-harness). Run: node test/bootstrap.browser.mjs. CHROMIUM_PATH
+// names a Chromium other than Playwright's own.
+
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { build as esbuild } from "esbuild";
+import { chromium } from "playwright";
+import { listen } from "@kpstreams/server";
+import { bootstrapArchive, VALID_AFTER_S, RELAYS } from "./fixture.mjs";
+
+// The consensus's valid-until: three hours after valid-after.
+const VALID_UNTIL_S = VALID_AFTER_S + 3 * 3600;
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const IMPL = fileURLToPath(new URL("../../", import.meta.url));
+const SPECIFIER = "0xabc0000000000000000000000000000000000007";
+const MEASURE_RUNS = 7;
+const BOOT_TIMEOUT_MS = 120_000;
+
+const enc = new TextEncoder();
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+const selector = (sig) => `0x${hex(keccak_256(enc.encode(sig))).slice(0, 8)}`;
+const word = (n) => {
+  const out = new Uint8Array(32);
+  for (let i = 31; n > 0; i -= 1, n = Math.floor(n / 256)) out[i] = n & 0xff;
+  return out;
+};
+const concat = (parts) => Buffer.concat(parts.map((p) => Buffer.from(p)));
+function encodeStrings(strings) {
+  const items = strings.map((s) => enc.encode(s));
+  const tails = items.map((item) => concat([word(item.length), item, new Uint8Array((32 - (item.length % 32)) % 32)]));
+  let offset = items.length * 32;
+  const heads = tails.map((tail) => {
+    const head = word(offset);
+    offset += tail.length;
+    return head;
+  });
+  return concat([word(0x20), word(items.length), ...heads, ...tails]);
+}
+
+const cleanups = [];
+const cleanup = () => cleanups.splice(0).reverse().forEach((fn) => { try { fn(); } catch {} });
+function check(condition, message) {
+  if (!condition) {
+    cleanup();
+    console.error(`FAIL ${message}`);
+    process.exit(1);
+  }
+  console.log(`ok   ${message}`);
+}
+
+async function readRequestHead(reader) {
+  const chunks = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) chunks.push(value);
+    const text = Buffer.concat(chunks).toString("latin1");
+    if (done || text.includes("\r\n\r\n")) return text;
+  }
+}
+
+async function startGateway({ packed, zipLen, requests }) {
+  const listener = await listen({
+    port: 20000 + Math.floor(Math.random() * 20000),
+    address: "127.0.0.1",
+    certPath: `${HERE}.tmp-gateway.cert`,
+    keyPath: `${HERE}.tmp-gateway.key`,
+    quic: "if-available",
+  });
+  const metadata = JSON.stringify({ protocol: "kps-http/1", software: "tor-js-gateway", version: "test", capabilities: ["metadata", "bootstrap", "connect"], addresses: [], demo: true });
+  const serve = async (stream) => {
+    const head = await readRequestHead(stream.readable.getReader());
+    const line = head.split("\r\n")[0];
+    requests.push(line);
+    const writer = stream.writable.getWriter();
+    if (line === "GET /metadata.json HTTP/1.1") {
+      await writer.write(enc.encode(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${metadata.length}\r\n\r\n${metadata}`));
+    } else if (line === "GET /bootstrap.zip.zst HTTP/1.1") {
+      await writer.write(enc.encode(`HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\nx-decompressed-content-length: ${zipLen}\r\ncontent-length: ${packed.length}\r\n\r\n`));
+      await writer.write(packed);
+    } else {
+      await writer.write(enc.encode("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"));
+    }
+    await writer.close();
+    await stream.close().catch(() => {});
+  };
+  void (async () => {
+    for (;;) {
+      const conn = await listener.accept().catch(() => null);
+      if (!conn) return;
+      void (async () => {
+        for (;;) {
+          const stream = await conn.acceptStream().catch(() => null);
+          if (!stream) return;
+          serve(stream).catch(() => {});
+        }
+      })();
+    }
+  })();
+  cleanups.push(() => listener.close());
+  return listener.address("127.0.0.1");
+}
+
+async function startHttp(files) {
+  const server = createServer((req, res) => {
+    const file = files[req.url.split("?")[0]];
+    res.writeHead(file ? 200 : 404, { "content-type": file?.type ?? "text/plain", "access-control-allow-origin": "*" });
+    res.end(file?.body ?? "not found");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => server.close());
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+async function boot(page, cfg) {
+  return page.evaluate(async (cfg) => {
+    const provider = {
+      request: async ({ method, params }) => {
+        if (method !== "eth_call") throw new Error(`unexpected ${method}`);
+        return cfg.calls[params[0].data.slice(0, 10)];
+      },
+    };
+    const started = performance.now();
+    const worker = new window.AnonRpcWorker({ address: cfg.address, config: { gateways: [cfg.gateway] }, preExisting: { rpcProvider: provider } });
+    const outcome = await Promise.race([
+      worker.ready.then(() => ({ ready: true }), (e) => ({ code: e?.code, message: e?.message })),
+      new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.timeoutMs)),
+    ]);
+    const elapsedMs = performance.now() - started;
+    const call = outcome.ready
+      ? await worker.fetch("https://rpc.invalid/", { method: "POST", body: "{}" }).then(() => ({ ok: true }), (e) => ({ code: e?.code }))
+      : undefined;
+    const logs = [];
+    for (;;) {
+      const entry = await Promise.race([worker.acceptLog().catch(() => null), new Promise((r) => setTimeout(() => r(null), 500))]);
+      if (!entry) break;
+      logs.push(`${entry.level} ${entry.args.join(" ")}`);
+    }
+    worker.close();
+    return { outcome, elapsedMs, logs, call };
+  }, cfg);
+}
+
+async function measure(page) {
+  return page.evaluate(async ({ runs, nowMs }) => {
+    const { WasmAbi } = await import("/wasm_abi.js");
+    const [module, packed, zipLen] = await Promise.all([
+      fetch("/anon_rpc_tor_wasm.wasm").then((r) => r.arrayBuffer()),
+      fetch("/bootstrap.zip.zst").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+      fetch("/zip-len").then((r) => r.text()).then(Number),
+    ]);
+    const times = [];
+    let peak = 0;
+    for (let i = 0; i < runs; i += 1) {
+      const abi = new WasmAbi({ label: "measure", initialBytes: 0, maximumBytes: 0 });
+      abi.initSync(new Uint8Array(module));
+      const start = performance.now();
+      abi.call("tor_directory_verify", (h) => [h.bytes(packed), zipLen, nowMs], abi.string);
+      times.push(performance.now() - start);
+      peak = Math.max(peak, abi.memory.buffer.byteLength);
+    }
+    times.sort((a, b) => a - b);
+    return { medianMs: times[runs >> 1], minMs: times[0], maxMs: times[runs - 1], peakBytes: peak };
+  }, { runs: MEASURE_RUNS, nowMs: (VALID_AFTER_S + 600) * 1000 });
+}
+
+const spans = (logs) =>
+  logs.filter((l) => / tor (gateway|cache|directory|boot|module):/.test(l) || l.startsWith("warn"));
+
+async function main() {
+  const bundle = await readFile(`${HERE}../dist/anon-rpc-tor-worker.js`);
+  const wasm = await readFile(`${HERE}../build/anon_rpc_tor_wasm.wasm`);
+  const wasmAbi = await readFile(`${IMPL}../libs/host-glue/crates/wasm-abi/js/wasm_abi.js`);
+  const host = (await esbuild({ entryPoints: [`${IMPL}browser-harness/dist/host.js`], bundle: true, format: "esm", platform: "browser", target: "es2022", write: false, logLevel: "warning" })).outputFiles[0].contents;
+  const { zip, packed } = bootstrapArchive();
+  const requests = [];
+  const gateway = await startGateway({ packed, zipLen: zip.length, requests });
+  const origin = await startHttp({
+    "/": { type: "text/html", body: await readFile(`${IMPL}test/page.html`) },
+    "/dist/host.js": { type: "text/javascript", body: host },
+    "/tor-worker.js": { type: "text/javascript", body: bundle },
+    "/wasm_abi.js": { type: "text/javascript", body: wasmAbi },
+    "/anon_rpc_tor_wasm.wasm": { type: "application/wasm", body: wasm },
+    "/bootstrap.zip.zst": { type: "application/octet-stream", body: packed },
+    "/zip-len": { type: "text/plain", body: String(zip.length) },
+  });
+  const calls = {
+    [selector("workerHash()")]: `0x${hex(keccak_256(bundle))}`,
+    [selector("workerResolvers()")]: `0x${hex(encodeStrings([`${origin}/tor-worker.js`]))}`,
+  };
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  cleanups.push(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${origin}/`);
+  await page.waitForFunction(() => "AnonRpcWorker" in window);
+  const cfg = { address: SPECIFIER, gateway, calls, timeoutMs: BOOT_TIMEOUT_MS };
+
+  const first = await boot(page, cfg);
+  console.log(`first boot in ${first.elapsedMs.toFixed(0)} ms:\n  ${spans(first.logs).join("\n  ")}`);
+  check(first.outcome.ready === true, `the first boot verifies the directory and the client bootstraps from it (${JSON.stringify(first.outcome)})`);
+  check(first.call?.code === "unsupported", `a call fails with unsupported until the HTTP client lands (${JSON.stringify(first.call)})`);
+  check(first.logs.some((l) => l.includes(`verified the consensus of ${RELAYS} relays`)), "the bundle verified the consensus itself");
+  check(first.logs.some((l) => /matched \d+ microdescriptors/.test(l)), "the bundle matched the microdescriptors to their digests");
+  check(first.logs.some((l) => l.includes("demonstration instance")), "the bundle surfaced the gateway's demo flag");
+  const gets = requests.filter((line) => line.startsWith("GET "));
+  check(gets.join(",") === "GET /metadata.json HTTP/1.1,GET /bootstrap.zip.zst HTTP/1.1", `the gateway saw ${gets.join(", ")}`);
+  check(requests.some((line) => /^CONNECT \d+\.\d+\.\d+\.\d+:\d+ HTTP\/1\.1$/.test(line)), "the client asked the gateway for a CONNECT tunnel to a relay");
+
+  requests.length = 0;
+  const second = await boot(page, cfg);
+  console.log(`second boot in ${second.elapsedMs.toFixed(0)} ms:\n  ${spans(second.logs).join("\n  ")}`);
+  check(second.logs.some((l) => l.includes("loaded the stored directory")), "the second boot loaded the stored directory");
+  if (Date.now() < VALID_UNTIL_S * 1000) {
+    check(!requests.some((line) => line.startsWith("GET ")), `the second boot used the stored directory (the gateway saw ${requests.join(", ")})`);
+  } else {
+    check(second.logs.some((l) => l.includes("refused: Stale")) && requests.filter((line) => line.startsWith("GET ")).length === 2, "the second boot refused the stale stored directory and fetched again");
+  }
+
+  const measured = await measure(page);
+  console.log(`chromium directory check: ${JSON.stringify(measured)}`);
+  cleanup();
+}
+
+main().catch((error) => {
+  cleanup();
+  console.error(error);
+  process.exit(1);
+});

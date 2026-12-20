@@ -31,14 +31,14 @@ fn mac() -> Error {
     Error::Local(AlertDescription::BadRecordMac, Reason::RecordMac)
 }
 
-pub fn additional_data(seq: u64, t: u8, len: usize) -> [u8; AAD_LEN] {
+pub fn additional_data(seq: u64, t: u8, version: u16, len: usize) -> [u8; AAD_LEN] {
     assert!(len <= MAX_PLAINTEXT, "one fragment");
     let mut aad = [0u8; AAD_LEN];
     let (s, rest) = aad.split_at_mut(8);
     s.copy_from_slice(&seq.to_be_bytes());
     let header = Header {
         content_type: t,
-        version: TLS12,
+        version,
         len: u16::try_from(len).unwrap_or(u16::MAX),
     };
     rest.copy_from_slice(&header.bytes());
@@ -144,7 +144,7 @@ impl<K: RecordKey> Protection12<K> {
         };
         let nonce = self.sealing_nonce(seq);
         let (_, explicit) = nonce.split_at(IV_LEN - EXPLICIT_NONCE_LEN);
-        let aad = additional_data(seq, t.code(), content_len);
+        let aad = additional_data(seq, t.code(), TLS12, content_len);
         let len = u16::try_from(total - HEADER_LEN).map_err(|_| overflow())?;
         let header = Header {
             content_type: t.code(),
@@ -199,7 +199,7 @@ impl<K: RecordKey> Protection12<K> {
         let body = rec.get_mut(HEADER_LEN..).ok_or_else(mac)?;
         let (explicit, sealed) = body.split_at_mut(ex);
         let nonce = self.opening_nonce(seq, explicit);
-        let aad = additional_data(seq, h.content_type, plain_len);
+        let aad = additional_data(seq, h.content_type, h.version, plain_len);
         self.key.open(&nonce, &aad, sealed).map_err(|_| mac())?;
         Ok((t, HEADER_LEN + ex, plain_len))
     }

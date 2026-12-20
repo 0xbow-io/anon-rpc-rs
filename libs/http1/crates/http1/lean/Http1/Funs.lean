@@ -23,29 +23,29 @@ set_option maxRecDepth 2048
 namespace http1
 
 /-- [http1::chunked::CHUNK_LINE_BYTES_MAX]
-    Source: 'src/chunked.rs', lines 2:0-2:47
+    Source: 'src/chunked.rs', lines 1:0-1:47
     Visibility: public -/
 @[global_simps, irreducible]
 def chunked.CHUNK_LINE_BYTES_MAX : Result Std.U32 := 4#u32 * 1024#u32
 
 /-- [http1::chunked::TRAILER_BYTES_MAX]
-    Source: 'src/chunked.rs', lines 5:0-5:45
+    Source: 'src/chunked.rs', lines 3:0-3:45
     Visibility: public -/
 @[global_simps, irreducible]
 def chunked.TRAILER_BYTES_MAX : Result Std.U32 := 16#u32 * 1024#u32
 
 /-- [http1::chunked::CHUNK_SIZE_DIGITS_MAX]
-    Source: 'src/chunked.rs', lines 8:0-8:48 -/
+    Source: 'src/chunked.rs', lines 5:0-5:48 -/
 @[global_simps, irreducible]
 def chunked.CHUNK_SIZE_DIGITS_MAX : Std.U8 := 16#u8
 
 /-- [http1::chunked::SIZE_START]
-    Source: 'src/chunked.rs', lines 48:0-52:2 -/
+    Source: 'src/chunked.rs', lines 43:0-47:2 -/
 @[global_simps, irreducible]
 def chunked.SIZE_START : chunked.State := chunked.State.Size 0#u64 0#u8 false
 
 /-- [http1::chunked::is_separator]:
-    Source: 'src/chunked.rs', lines 54:0-56:1 -/
+    Source: 'src/chunked.rs', lines 49:0-51:1 -/
 def chunked.is_separator (byte : Std.U8) : Result Bool := do
   if byte = 59#u8
   then ok true
@@ -54,7 +54,7 @@ def chunked.is_separator (byte : Std.U8) : Result Bool := do
        else ok (byte = 9#u8)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::new]:
-    Source: 'src/chunked.rs', lines 60:4-66:5
+    Source: 'src/chunked.rs', lines 54:4-60:5
     Visibility: public -/
 def chunked.ChunkedDecoder.new : Result chunked.ChunkedDecoder := do
   ok
@@ -62,7 +62,7 @@ def chunked.ChunkedDecoder.new : Result chunked.ChunkedDecoder := do
     }
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::is_done]:
-    Source: 'src/chunked.rs', lines 69:4-71:5
+    Source: 'src/chunked.rs', lines 62:4-64:5
     Visibility: public -/
 def chunked.ChunkedDecoder.is_done
   (self : chunked.ChunkedDecoder) : Result Bool := do
@@ -74,7 +74,7 @@ def chunked.ChunkedDecoder.is_done
   | chunked.State.Done => ok true
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::trailer_byte]:
-    Source: 'src/chunked.rs', lines 169:4-183:5 -/
+    Source: 'src/chunked.rs', lines 160:4-174:5 -/
 def chunked.ChunkedDecoder.trailer_byte
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (line_empty : Bool) :
   Result ((core.result.Result chunked.State chunked.ChunkedError) ×
@@ -104,7 +104,7 @@ def chunked.ChunkedDecoder.trailer_byte
           { self with trailer_bytes := i })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::size_byte]:
-    Source: 'src/chunked.rs', lines 122:4-167:5 -/
+    Source: 'src/chunked.rs', lines 113:4-158:5 -/
 def chunked.ChunkedDecoder.size_byte
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (size : Std.U64)
   (digits : Std.U8) (extension : Bool) :
@@ -192,7 +192,7 @@ def chunked.ChunkedDecoder.size_byte
               ok (r1, { self with line_bytes := i })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::step]:
-    Source: 'src/chunked.rs', lines 107:4-120:5 -/
+    Source: 'src/chunked.rs', lines 98:4-111:5 -/
 def chunked.ChunkedDecoder.step
   (self : chunked.ChunkedDecoder) (byte : Std.U8) :
   Result ((core.result.Result Unit chunked.ChunkedError) ×
@@ -245,7 +245,7 @@ def chunked.ChunkedDecoder.step
   | chunked.State.Done => ok (core.result.Result.Err (), self)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::advance::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), http1::chunked::ChunkedError> for http1::chunked::{http1::chunked::ChunkedDecoder}::advance::{closure}}::call_once]:
-    Source: 'src/chunked.rs', lines 98:54-98:70 -/
+    Source: 'src/chunked.rs', lines 89:54-89:70 -/
 def
   chunked.ChunkedDecoder.advance.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorChunkedError.call_once
   (c : chunked.ChunkedDecoder.advance.closure)
@@ -255,7 +255,7 @@ def
   ok ()
 
 /-- Trait implementation: [http1::chunked::{http1::chunked::ChunkedDecoder}::advance::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), http1::chunked::ChunkedError> for http1::chunked::{http1::chunked::ChunkedDecoder}::advance::{closure}}]
-    Source: 'src/chunked.rs', lines 98:54-98:70 -/
+    Source: 'src/chunked.rs', lines 89:54-89:70 -/
 @[reducible]
 def
   chunked.ChunkedDecoder.advance.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorChunkedError
@@ -266,7 +266,7 @@ def
 }
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::advance]:
-    Source: 'src/chunked.rs', lines 91:4-105:5 -/
+    Source: 'src/chunked.rs', lines 82:4-96:5 -/
 def chunked.ChunkedDecoder.advance
   (self : chunked.ChunkedDecoder) (rest : Slice Std.U8)
   (out : alloc.vec.Vec Std.U8) :
@@ -399,7 +399,7 @@ def chunked.ChunkedDecoder.advance
       ok (r1, self, out)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]: loop body 0:
-    Source: 'src/chunked.rs', lines 78:8-89:5
+    Source: 'src/chunked.rs', lines 69:8-80:5
     Visibility: public -/
 @[rust_loop_body]
 def chunked.ChunkedDecoder.decode_loop.body
@@ -447,7 +447,7 @@ def chunked.ChunkedDecoder.decode_loop.body
   else ok (done (core.result.Result.Ok index, self, out))
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]: loop 0:
-    Source: 'src/chunked.rs', lines 78:8-89:5
+    Source: 'src/chunked.rs', lines 69:8-80:5
     Visibility: public -/
 @[rust_loop]
 def chunked.ChunkedDecoder.decode_loop
@@ -462,7 +462,7 @@ def chunked.ChunkedDecoder.decode_loop
     (self, out, index)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]:
-    Source: 'src/chunked.rs', lines 75:4-89:5
+    Source: 'src/chunked.rs', lines 66:4-80:5
     Visibility: public -/
 @[reducible]
 def chunked.ChunkedDecoder.decode

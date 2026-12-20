@@ -21,13 +21,13 @@ set_option maxRecDepth 2048
 namespace http1
 
 /-- [http1::chunked::ChunkedError]
-    Source: 'src/chunked.rs', lines 15:0-15:24
+    Source: 'src/chunked.rs', lines 11:0-11:24
     Visibility: public -/
 @[reducible]
 def chunked.ChunkedError := Unit
 
 /-- [http1::chunked::State]
-    Source: 'src/chunked.rs', lines 18:0-32:1 -/
+    Source: 'src/chunked.rs', lines 14:0-28:1 -/
 @[discriminant isize]
 inductive chunked.State where
 | Size : Std.U64 → Std.U8 → Bool → chunked.State
@@ -37,7 +37,7 @@ inductive chunked.State where
 | Done : chunked.State
 
 /-- [http1::chunked::ChunkedDecoder]
-    Source: 'src/chunked.rs', lines 36:0-40:1
+    Source: 'src/chunked.rs', lines 31:0-35:1
     Visibility: public -/
 structure chunked.ChunkedDecoder where
   state : chunked.State
@@ -45,7 +45,7 @@ structure chunked.ChunkedDecoder where
   trailer_bytes : Std.U32
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::advance::{closure}]
-    Source: 'src/chunked.rs', lines 98:54-98:70 -/
+    Source: 'src/chunked.rs', lines 89:54-89:70 -/
 @[reducible]
 def chunked.ChunkedDecoder.advance.closure := Unit
 

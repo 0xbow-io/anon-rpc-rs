@@ -19,15 +19,15 @@ const KINDS: &[&str] = &[
     "body",
 ];
 
-fn stem(export: &CAbiExport) -> &'static str {
+fn stem(export: &CAbiExport) -> Result<&'static str, String> {
     export
         .symbol
         .strip_prefix("anon_rpc_")
-        .expect("every export starts with anon_rpc_")
+        .ok_or_else(|| format!("{} does not start with anon_rpc_", export.symbol))
 }
 
-fn kind(export: &CAbiExport) -> &'static str {
-    match export.shape {
+fn kind(export: &CAbiExport) -> Result<&'static str, String> {
+    Ok(match export.shape {
         CallShape::Version
         | CallShape::JsonCreate
         | CallShape::SpecifierCreate
@@ -40,106 +40,180 @@ fn kind(export: &CAbiExport) -> &'static str {
         CallShape::Wait => "operation",
         CallShape::BodyRead => "body",
         CallShape::BodyWrite => "request_body",
-        CallShape::JsonOperation | CallShape::HandleCreate | CallShape::Handle => KINDS
-            .iter()
-            .find(|kind| stem(export).starts_with(&format!("{kind}_")))
-            .unwrap_or_else(|| panic!("{} takes no known handle", export.symbol)),
-    }
+        CallShape::JsonOperation | CallShape::HandleCreate | CallShape::Handle => {
+            let stem = stem(export)?;
+            KINDS
+                .iter()
+                .find(|kind| stem.starts_with(&format!("{kind}_")))
+                .ok_or_else(|| format!("{} takes no known handle", export.symbol))?
+        }
+    })
 }
 
-fn shape(export: &CAbiExport) -> Option<(String, String)> {
-    let symbol = export.symbol;
-    let kind = kind(export);
-    let handle = camel(kind);
-    let json_in = "    jsize json_len = length(env, json);\n    \
-                   uint8_t *json_bytes = copy(env, json, 0, json_len);\n";
-    let call = |args: &str| format!("    AnonRpcStatus status = {symbol}({args});\n");
-    Some(match export.shape {
-        CallShape::Version => (String::new(), format!("    return (jint){symbol}();\n")),
-        CallShape::JsonCreate => (
+const JSON_IN: &str = "    jsize json_len = length(env, json);\n    \
+                       uint8_t *json_bytes = copy(env, json, 0, json_len);\n";
+
+struct Adapter {
+    symbol: &'static str,
+    kind: &'static str,
+    handle: String,
+}
+
+fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
+    let kind = kind(export)?;
+    let adapter = Adapter {
+        symbol: export.symbol,
+        kind,
+        handle: camel(kind),
+    };
+    Ok(Some(match export.shape {
+        CallShape::Version => adapter.version(),
+        CallShape::JsonCreate => adapter.json_create(),
+        CallShape::SpecifierCreate => adapter.specifier_create(),
+        CallShape::BundleCreate => adapter.bundle_create(),
+        CallShape::StartCreate => adapter.start_create(),
+        CallShape::HandleCreate => adapter.handle_create(),
+        CallShape::WorkerOperation | CallShape::ProviderOperation => adapter.operation(),
+        CallShape::ProviderRespond => adapter.provider_respond(),
+        CallShape::JsonOperation => adapter.json_operation(),
+        CallShape::FetchStart => adapter.fetch_start(),
+        CallShape::Wait => adapter.wait(),
+        CallShape::BodyRead => adapter.body_read(),
+        CallShape::BodyWrite => adapter.body_write(),
+        CallShape::Handle => adapter.handle(),
+        CallShape::Buffer | CallShape::Check => return Ok(None),
+    }))
+}
+
+impl Adapter {
+    fn call(&self, args: &str) -> String {
+        format!("    AnonRpcStatus status = {}({args});\n", self.symbol)
+    }
+
+    fn version(&self) -> (String, String) {
+        let symbol = self.symbol;
+        (String::new(), format!("    return (jint){symbol}();\n"))
+    }
+
+    fn json_create(&self) -> (String, String) {
+        (
             "json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
             format!(
-                "{json_in}    uint64_t handle = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                "{JSON_IN}    uint64_t handle = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(json_bytes);\n    put_handle(env, out, 0, handle);\n    store(env, error, failure);\n    \
                  return status;\n",
-                call("json_bytes, (size_t)json_len, &handle, &failure")
+                self.call("json_bytes, (size_t)json_len, &handle, &failure")
             ),
-        ),
-        CallShape::SpecifierCreate => (
+        )
+    }
+
+    fn specifier_create(&self) -> (String, String) {
+        (
             "json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
             format!(
-                "{json_in}    uint64_t worker = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                "{JSON_IN}    uint64_t worker = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(json_bytes);\n    put_handle(env, out, 0, worker);\n    put_handle(env, out, 1, provider);\n    \
                  store(env, error, failure);\n    return status;\n",
-                call("json_bytes, (size_t)json_len, &worker, &provider, &failure")
+                self.call("json_bytes, (size_t)json_len, &worker, &provider, &failure")
             ),
-        ),
-        CallShape::BundleCreate => (
+        )
+    }
+
+    fn bundle_create(&self) -> (String, String) {
+        (
             "bundle: ByteArray, json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
             format!(
                 "    jsize bundle_len = length(env, bundle);\n    \
-                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{json_in}    \
+                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{JSON_IN}    \
                  uint64_t handle = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(bundle_bytes);\n    free(json_bytes);\n    put_handle(env, out, 0, handle);\n    \
                  store(env, error, failure);\n    return status;\n",
-                call(
+                self.call(
                     "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &failure"
                 )
             ),
-        ),
-        CallShape::StartCreate => (
+        )
+    }
+
+    fn start_create(&self) -> (String, String) {
+        (
             "bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
             format!(
                 "    jsize bundle_len = length(env, bundle);\n    \
-                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{json_in}    \
+                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{JSON_IN}    \
                  uint64_t handle = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(bundle_bytes);\n    free(json_bytes);\n    put_handle(env, out, 0, handle);\n    \
                  put_handle(env, out, 1, provider);\n    store(env, error, failure);\n    return status;\n",
-                call(
+                self.call(
                     "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &provider, &failure"
                 )
             ),
-        ),
-        CallShape::HandleCreate => (
+        )
+    }
+
+    fn handle_create(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>"),
             format!(
-                "{json_in}    uint64_t created = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                "{JSON_IN}    uint64_t created = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(json_bytes);\n    put_handle(env, out, 0, created);\n    store(env, error, failure);\n    \
                  return status;\n",
-                call(&format!(
+                self.call(&format!(
                     "(uint64_t){kind}, json_bytes, (size_t)json_len, &created, &failure"
                 ))
             ),
-        ),
-        CallShape::WorkerOperation | CallShape::ProviderOperation => (
+        )
+    }
+
+    fn operation(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, out: LongArray"),
             format!(
                 "    uint64_t operation = 0;\n{}    put_handle(env, out, 0, operation);\n    return status;\n",
-                call(&format!("(uint64_t){kind}, &operation"))
+                self.call(&format!("(uint64_t){kind}, &operation"))
             ),
-        ),
-        CallShape::ProviderRespond => (
+        )
+    }
+
+    fn provider_respond(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, id: Long, json: ByteArray, error: Array<ByteArray?>"),
             format!(
-                "{json_in}    AnonRpcBuffer failure = {{0}};\n{}    free(json_bytes);\n    \
+                "{JSON_IN}    AnonRpcBuffer failure = {{0}};\n{}    free(json_bytes);\n    \
                  store(env, error, failure);\n    return status;\n",
-                call(&format!(
+                self.call(&format!(
                     "(uint64_t){kind}, (uint64_t)id, json_bytes, (size_t)json_len, &failure"
                 ))
             ),
-        ),
-        CallShape::JsonOperation => (
+        )
+    }
+
+    fn json_operation(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>"),
             format!(
-                "{json_in}    uint64_t operation = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                "{JSON_IN}    uint64_t operation = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(json_bytes);\n    put_handle(env, out, 0, operation);\n    store(env, error, failure);\n    \
                  return status;\n",
-                call(&format!(
+                self.call(&format!(
                     "(uint64_t){kind}, json_bytes, (size_t)json_len, &operation, &failure"
                 ))
             ),
-        ),
-        CallShape::FetchStart => (
+        )
+    }
+
+    fn fetch_start(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!(
                 "{handle}: Long, head: ByteArray, bodyKind: Int, body: ByteArray?, out: LongArray, \
                  error: Array<ByteArray?>"
@@ -151,20 +225,30 @@ fn shape(export: &CAbiExport) -> Option<(String, String)> {
                  uint64_t operation = 0;\n    uint64_t request_body = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(head_bytes);\n    free(body_bytes);\n    put_handle(env, out, 0, operation);\n    \
                  put_handle(env, out, 1, request_body);\n    store(env, error, failure);\n    return status;\n",
-                call(&format!(
+                self.call(&format!(
                     "(uint64_t){kind}, head_bytes, (size_t)head_len, (uint32_t)body_kind, body_bytes, \
                      (size_t)body_len, &operation, &request_body, &failure"
                 ))
             ),
-        ),
-        CallShape::Wait => (
+        )
+    }
+
+    fn wait(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, json: Array<ByteArray?>"),
             format!(
                 "    AnonRpcBuffer result = {{0}};\n{}    store(env, json, result);\n    return status;\n",
-                call(&format!("(uint64_t){kind}, &result"))
+                self.call(&format!("(uint64_t){kind}, &result"))
             ),
-        ),
-        CallShape::BodyRead => (
+        )
+    }
+
+    fn body_read(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long, buffer: ByteArray, count: IntArray, error: Array<ByteArray?>"),
             format!(
                 "    jsize capacity = length(env, buffer);\n    \
@@ -173,33 +257,45 @@ fn shape(export: &CAbiExport) -> Option<(String, String)> {
                  if (read > 0) {{\n        (*env)->SetByteArrayRegion(env, buffer, 0, (jsize)read, (const jbyte *)bytes);\n    }}\n    \
                  free(bytes);\n    jint value = (jint)read;\n    (*env)->SetIntArrayRegion(env, count, 0, 1, &value);\n    \
                  store(env, error, failure);\n    return status;\n",
-                call(&format!(
+                self.call(&format!(
                     "(uint64_t){kind}, bytes, (size_t)capacity, &read, &failure"
                 ))
             ),
-        ),
-        CallShape::BodyWrite => (
+        )
+    }
+
+    fn body_write(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!(
                 "{handle}: Long, data: ByteArray, offset: Int, count: Int, error: Array<ByteArray?>"
             ),
             format!(
                 "    uint8_t *bytes = copy(env, data, offset, count);\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(bytes);\n    store(env, error, failure);\n    return status;\n",
-                call(&format!("(uint64_t){kind}, bytes, (size_t)count, &failure"))
+                self.call(&format!("(uint64_t){kind}, bytes, (size_t)count, &failure"))
             ),
-        ),
-        CallShape::Handle => (
+        )
+    }
+
+    fn handle(&self) -> (String, String) {
+        let symbol = self.symbol;
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
             format!("{handle}: Long"),
             format!("    return {symbol}((uint64_t){kind});\n"),
-        ),
-        CallShape::Buffer | CallShape::Check => return None,
-    })
+        )
+    }
 }
 
-fn c_params(kotlin: &str) -> String {
+fn c_params(kotlin: &str) -> Result<String, String> {
     let mut params = vec!["JNIEnv *env".to_owned(), "jobject self".to_owned()];
     for param in kotlin.split(", ").filter(|param| !param.is_empty()) {
-        let (name, ty) = param.split_once(": ").expect("name: type");
+        let (name, ty) = param
+            .split_once(": ")
+            .ok_or_else(|| format!("{param} is not a name and a type"))?;
         let c_type = match ty {
             "Long" => "jlong",
             "Int" => "jint",
@@ -207,12 +303,12 @@ fn c_params(kotlin: &str) -> String {
             "LongArray" => "jlongArray",
             "IntArray" => "jintArray",
             "Array<ByteArray?>" => "jobjectArray",
-            _ => unreachable!("no JNI type for {ty}"),
+            _ => return Err(format!("no JNI type for {ty}")),
         };
         let name = snake(name);
         params.push(format!("{c_type} {name}"));
     }
-    params.join(", ")
+    Ok(params.join(", "))
 }
 
 fn snake(camel: &str) -> String {
@@ -228,7 +324,7 @@ fn snake(camel: &str) -> String {
     out
 }
 
-pub fn c_adapter() -> String {
+pub fn c_adapter() -> Result<String, String> {
     let mut out = format!(
         "/* {NOTICE} */\n\n\
          /*\n \
@@ -241,17 +337,17 @@ pub fn c_adapter() -> String {
          #include \"anon_rpc.h\"\n{HELPERS}"
     );
     for export in c_abi_exports() {
-        let Some((kotlin, body)) = shape(export) else {
+        let Some((kotlin, body)) = shape(export)? else {
             continue;
         };
         let _ = write!(
             out,
             "\nJNIEXPORT jint JNICALL Java_{CLASS}_{}({}) {{\n{body}}}\n",
-            camel(stem(export)),
-            c_params(&kotlin)
+            camel(stem(export)?),
+            c_params(&kotlin)?
         );
     }
-    out
+    Ok(out)
 }
 
 pub fn kotlin_native(header: &str) -> Result<String, String> {
@@ -288,20 +384,20 @@ pub fn kotlin_native(header: &str) -> Result<String, String> {
          }}\n\n"
     );
     for export in c_abi_exports() {
-        let Some((kotlin, _)) = shape(export) else {
+        let Some((kotlin, _)) = shape(export)? else {
             continue;
         };
         let _ = writeln!(
             out,
             "    external fun {}({kotlin}): Int",
-            camel(stem(export))
+            camel(stem(export)?)
         );
     }
     out.push_str("}\n");
     Ok(out)
 }
 
-const HELPERS: &str = r#"
+const HELPERS: &str = r"
 /* A Java copy of a buffer the library returned, which this frees; NULL for
  * an empty buffer. */
 static jbyteArray take(JNIEnv *env, AnonRpcBuffer buffer) {
@@ -345,40 +441,31 @@ static void put_handle(JNIEnv *env, jlongArray out, jsize index, uint64_t handle
     jlong value = (jlong)handle;
     (*env)->SetLongArrayRegion(env, out, index, 1, &value);
 }
-"#;
+";
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::kotlin_native;
 
-    const CONSTANTS: &str = "\
-#define ANON_RPC_ABI_VERSION 7
-#define ANON_RPC_BODY_NONE 10
-#define ANON_RPC_BODY_BYTES 11
-#define ANON_RPC_BODY_STREAM 12
-#define ANON_RPC_STATUS_OK 20
-#define ANON_RPC_STATUS_INVALID_HANDLE 21
-";
-
     #[test]
-    fn declares_the_constants_the_header_defines() {
-        let native = kotlin_native(CONSTANTS).unwrap();
-        for line in [
-            "const val ABI_VERSION = 7\n",
-            "const val STATUS_OK = 20\n",
-            "const val STATUS_INVALID_HANDLE = 21\n",
-            "const val BODY_NONE = 10\n",
-            "const val BODY_BYTES = 11\n",
-            "const val BODY_STREAM = 12\n",
-        ] {
-            assert!(native.contains(line), "{line:?} is not declared");
+    fn kotlin_natives() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/jni.json")).unwrap();
+        let cases = vectors["kotlin_native"].as_array().unwrap();
+        assert!(!cases.is_empty(), "jni.json has no cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let native = kotlin_native(case["header"].as_str().unwrap());
+            if let Some(error) = case["error"].as_str() {
+                assert_eq!(native.err().as_deref(), Some(error), "{name}");
+                continue;
+            }
+            let native = native.unwrap();
+            for line in case["declares"].as_array().unwrap() {
+                let line = line.as_str().unwrap();
+                assert!(native.contains(line), "{name}: {line:?} is not declared");
+            }
         }
-    }
-
-    #[test]
-    fn rejects_a_header_without_a_constant() {
-        let header = CONSTANTS.replace("#define ANON_RPC_BODY_STREAM 12\n", "");
-        let error = kotlin_native(&header).unwrap_err();
-        assert_eq!(error, "the C header defines no ANON_RPC_BODY_STREAM");
     }
 }

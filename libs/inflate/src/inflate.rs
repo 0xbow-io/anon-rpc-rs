@@ -4,9 +4,9 @@ use crate::adler32::adler32;
 use crate::crc32::crc32;
 use crate::huffman::{
     Alphabet, CODE_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS, Decoded,
-    END_OF_BLOCK, FAST_BITS, Huffman, LENGTH_BASE, LENGTH_EXTRA, LITERAL_ENTRY, entry_base,
-    entry_byte, entry_ends_block, entry_extra, entry_is_literal, entry_is_special, entry_used,
-    index,
+    END_OF_BLOCK, FAST_BITS, Huffman, LENGTH_BASE, LENGTH_EXTRA, LITERAL_ENTRY, PAIR_BITS, Pairs,
+    entry_base, entry_byte, entry_ends_block, entry_extra, entry_is_literal, entry_is_special,
+    entry_used, index, pair_bytes, pair_count, pair_is_miss,
 };
 use crate::output::{
     CHUNK_BYTES, CHUNKED_MATCH_MAX_BYTES, MATCH_MAX_BYTES, Output, copy_back, copy_chunks,
@@ -14,6 +14,8 @@ use crate::output::{
 use crate::{Error, Status, Wrapper};
 
 const LITERALS_PER_REFILL: u32 = 4;
+const PAIR_LOOKUPS: u32 = 4;
+const PAIR_RUN_MAX_BYTES: usize = 2 * PAIR_LOOKUPS as usize;
 const FAST_INPUT_BYTES: usize = 16;
 const LENGTH_EXTRA_BITS_MAX: u32 = 5;
 const DISTANCE_EXTRA_BITS_MAX: u32 = 13;
@@ -21,7 +23,7 @@ const DISTANCE_BITS_MAX: u32 = CODE_BITS_MAX + DISTANCE_EXTRA_BITS_MAX;
 const REFILL_BYTES: usize = 8;
 const REFILLED_BITS_MIN: u32 = u64::BITS - 8;
 const REFILL_WORDS_MAX: u32 = REFILLED_BITS_MIN / 8;
-const FAST_WRITE_MAX_BYTES: usize = CHUNKED_MATCH_MAX_BYTES + LITERALS_PER_REFILL as usize - 1;
+const FAST_WRITE_MAX_BYTES: usize = CHUNKED_MATCH_MAX_BYTES + PAIR_RUN_MAX_BYTES;
 const CODE_LENGTH_CODES: usize = 19;
 const LITERALS_MAX: u16 = 286;
 const DISTANCES_MAX: u16 = 30;
@@ -52,7 +54,13 @@ const _: () = assert!(REFILL_BYTES * 8 == u64::BITS as usize);
 const _: () = assert!(REFILL_WORDS_MAX as usize == REFILL_BYTES - 1);
 const _: () = assert!(REFILLED_BITS_MIN == REFILL_WORDS_MAX * 8);
 const _: () = assert!(FAST_INPUT_BYTES >= REFILL_BYTES + REFILL_WORDS_MAX as usize);
-const _: () = assert!(FAST_WRITE_MAX_BYTES >= LITERALS_PER_REFILL as usize);
+const _: () =
+    assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES + LITERALS_PER_REFILL as usize - 1);
+const _: () = assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES + PAIR_RUN_MAX_BYTES - 2);
+const _: () = assert!(REFILLED_BITS_MIN >= PAIR_LOOKUPS * PAIR_BITS);
+const _: () = assert!(
+    REFILLED_BITS_MIN - (PAIR_LOOKUPS - 1) * PAIR_BITS >= CODE_BITS_MAX + LENGTH_EXTRA_BITS_MAX
+);
 const _: () = assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES);
 const _: () = assert!(LENGTH_EXTRA_BITS_MAX == extra_bits_max(&LENGTH_EXTRA));
 const _: () = assert!(DISTANCE_EXTRA_BITS_MAX == extra_bits_max(&DISTANCE_EXTRA));
@@ -141,6 +149,7 @@ pub struct Inflate {
     codes: Huffman,
     literals: Huffman,
     distances: Huffman,
+    pairs: Pairs,
 }
 
 impl Inflate {
@@ -163,6 +172,7 @@ impl Inflate {
             codes: Huffman::EMPTY,
             literals: Huffman::EMPTY,
             distances: Huffman::EMPTY,
+            pairs: Pairs::EMPTY,
         }
     }
 
@@ -483,6 +493,7 @@ impl Inflate {
         lengths.get_mut(144..256).unwrap_or_default().fill(9);
         lengths.get_mut(256..280).unwrap_or_default().fill(7);
         let literals = self.literals.build(&lengths, Alphabet::Literals);
+        self.pairs.build(&self.literals);
         let distances = self
             .distances
             .build(&[5; FIXED_DISTANCES], Alphabet::Distances);
@@ -555,6 +566,7 @@ impl Inflate {
         if !self.literals.build(lengths, Alphabet::Literals) {
             return Err(Error::LiteralLengthsSet);
         }
+        self.pairs.build(&self.literals);
         let distances = rest.get(..total - literals).unwrap_or_default();
         if !self.distances.build(distances, Alphabet::Distances) {
             return Err(Error::DistancesSet);
@@ -732,7 +744,7 @@ impl Inflate {
             floor: out.at.saturating_sub(produced),
         };
         let start = out.at;
-        // Bound: each pass writes up to its stop, which the readied bytes move on by 275 or
+        // Bound: each pass writes up to its stop, which the readied bytes move on by 280 or
         // more, or takes input bytes, until fewer than 8 remain or the room runs short.
         let result = loop {
             if input.len() < run.at + FAST_INPUT_BYTES || out.end - run.to < FAST_WRITE_MAX_BYTES {
@@ -789,6 +801,9 @@ impl Inflate {
     }
 
     fn literals_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
+        if self.pairs.useful() {
+            return self.pairs_run(bytes, run);
+        }
         let slots = bytes
             .get_mut(run.to..)
             .and_then(<[u8]>::first_chunk_mut::<{ LITERALS_PER_REFILL as usize }>);
@@ -809,6 +824,31 @@ impl Inflate {
             run.drop_entry(entry);
             entry = self.literals.fast_entry(run.hold);
         }
+        LITERAL_ENTRY
+    }
+
+    fn pairs_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
+        let slots = bytes
+            .get_mut(run.to..)
+            .and_then(<[u8]>::first_chunk_mut::<PAIR_RUN_MAX_BYTES>);
+        assert!(slots.is_some(), "the run's stop leaves room for a pair run");
+        let Some(slots) = slots else {
+            return LITERAL_ENTRY;
+        };
+        let mut at = 0;
+        for _ in 0..PAIR_LOOKUPS {
+            let pair = self.pairs.entry(run.hold);
+            if pair_is_miss(pair) {
+                run.to += at;
+                return self.literals.fast_entry(run.hold);
+            }
+            if let Some(two) = slots.get_mut(at..at + 2) {
+                two.copy_from_slice(&pair_bytes(pair));
+            }
+            at += pair_count(pair);
+            run.drop_entry(pair);
+        }
+        run.to += at;
         LITERAL_ENTRY
     }
 

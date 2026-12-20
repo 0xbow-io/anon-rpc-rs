@@ -135,11 +135,10 @@ unsafe fn input<'a>(data: *const u8, len: usize) -> Result<&'a [u8], Failure> {
 /// # Safety
 ///
 /// `out_operation` is valid for writes.
-unsafe fn start(operation: Arc<Operation>, out_operation: *mut u64) -> Result<(), Failure> {
+unsafe fn start(operation: Arc<Operation>, out_operation: *mut u64) {
     let handle = handles::insert(Object::Operation(operation));
     // SAFETY: the caller's contract.
     unsafe { out_operation.write(handle) };
-    Ok(())
 }
 
 fn require<T>(out: *mut T) -> Result<(), Failure> {
@@ -175,9 +174,7 @@ fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Pro
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;
     }
-    let start = start
-        .starter(bundle.to_vec(), None)
-        .map_err(AbiError::from)?;
+    let start = start.starter(bundle).map_err(AbiError::from)?;
     Ok((start, None))
 }
 

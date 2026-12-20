@@ -8,7 +8,8 @@ pub(crate) fn status(code: ErrorCode) -> AnonRpcStatus {
     ERROR_CODES
         .iter()
         .position(|c| *c == code.as_str())
-        .map_or(ANON_RPC_STATUS_INTERNAL_ERROR, |i| i as AnonRpcStatus + 1)
+        .and_then(|i| AnonRpcStatus::try_from(i + 1).ok())
+        .unwrap_or(ANON_RPC_STATUS_INTERNAL_ERROR)
 }
 
 #[derive(Clone, Debug)]

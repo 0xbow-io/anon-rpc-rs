@@ -84,10 +84,13 @@ impl Reader {
     }
 
     fn close_function(&mut self) {
-        let Some(index) = self.open.pop() else {
+        let Some(function) = self
+            .open
+            .pop()
+            .and_then(|index| self.graph.functions.get_mut(index))
+        else {
             return;
         };
-        let function = &mut self.graph.functions[index];
         let (bindings, owner_bindings) = (&function.bindings, &function.owner_bindings);
         function.calls.retain(|call| match call {
             Call::Path(segments) => {
@@ -98,9 +101,14 @@ impl Reader {
         });
     }
 
+    fn current(&mut self) -> Option<&mut Function> {
+        let index = *self.open.last()?;
+        self.graph.functions.get_mut(index)
+    }
+
     fn record(&mut self, call: Call) {
-        if let Some(index) = self.open.last() {
-            self.graph.functions[*index].calls.push(call);
+        if let Some(function) = self.current() {
+            function.calls.push(call);
         }
     }
 
@@ -333,16 +341,14 @@ impl<'ast> Visit<'ast> for Reader {
     }
 
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
-        if let Some(index) = self.open.last() {
-            self.graph.functions[*index]
-                .bindings
-                .insert(node.ident.to_string());
+        if let Some(function) = self.current() {
+            function.bindings.insert(node.ident.to_string());
         }
         syn::visit::visit_pat_ident(self, node);
     }
 
     fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
-        if let (Some(index), syn::Pat::Ident(binding)) = (self.open.last(), node.pat.as_ref()) {
+        if let (false, syn::Pat::Ident(binding)) = (self.open.is_empty(), node.pat.as_ref()) {
             let mut finder = ParameterFinder {
                 parameters: self
                     .owner
@@ -353,10 +359,10 @@ impl<'ast> Visit<'ast> for Reader {
                 found: false,
             };
             finder.visit_type(&node.ty);
-            if finder.found {
-                self.graph.functions[*index]
-                    .owner_bindings
-                    .insert(binding.ident.to_string());
+            if finder.found
+                && let Some(function) = self.current()
+            {
+                function.owner_bindings.insert(binding.ident.to_string());
             }
         }
         syn::visit::visit_pat_type(self, node);
@@ -386,7 +392,7 @@ fn macro_calls(tokens: TokenStream) -> Vec<Call> {
             if group.delimiter() != Delimiter::Parenthesis || index == 0 {
                 continue;
             }
-            if let Some(call) = macro_call_before(&tokens[..index]) {
+            if let Some(call) = tokens.get(..index).and_then(macro_call_before) {
                 calls.push(call);
             }
         }

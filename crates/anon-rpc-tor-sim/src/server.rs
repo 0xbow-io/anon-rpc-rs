@@ -1,4 +1,4 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::Aes256Ctr;
 use anon_rpc_tor::crypt::TOR1_MATERIAL_LEN;
 use anon_rpc_tor::handshake::{NTOR3_CIRCUIT_VERIFICATION, kdf_tor};
 use anon_rpc_tor::rng::Drbg;
@@ -107,7 +107,7 @@ fn sha3(tweak: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 }
 
 fn ctr(key: &[u8; 32], data: &mut [u8]) {
-    Ctr::new(key, &[0u8; 16]).apply(data);
+    Aes256Ctr::new(key, &[0u8; 16]).apply(data);
 }
 
 pub fn ntor3(

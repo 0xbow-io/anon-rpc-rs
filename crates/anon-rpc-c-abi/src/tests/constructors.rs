@@ -1,5 +1,7 @@
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, BUNDLE, anon_rpc_worker_free,
+    direct_worker, fetch_buffered, from_bundle, json_rpc, new_worker, url,
+};
 
 #[test]
 fn the_specifier_and_bundle_constructors_refuse_and_start_nothing() {

@@ -96,7 +96,9 @@ impl Finder<'_> {
     }
 
     fn marked(&self, line: usize) -> bool {
-        self.lines[..line.saturating_sub(1)]
+        self.lines
+            .get(..line.saturating_sub(1))
+            .unwrap_or_default()
             .iter()
             .rev()
             .map(|text| text.trim())

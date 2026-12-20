@@ -88,7 +88,7 @@ fn encrypt4_aes(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Blo
     store(&mut blocks[3], veorq_u8(vaeseq_u8(s[3], last), key));
 }
 
-pub(super) fn expand(key: &[u8]) -> [Block; MAX_ROUND_KEYS] {
+pub(crate) fn expand(key: &[u8]) -> [Block; MAX_ROUND_KEYS] {
     assert!(
         available(),
         "the AES backend runs only where the CPU has the instructions"
@@ -191,7 +191,7 @@ const _: () = assert!(
     "the counter step is the lane count"
 );
 
-pub(super) fn gctr(
+pub(crate) fn gctr(
     keys: &[Block; MAX_ROUND_KEYS],
     rounds: usize,
     j0: &Block,

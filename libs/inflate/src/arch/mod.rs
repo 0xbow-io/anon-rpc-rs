@@ -11,6 +11,13 @@
 mod aarch64;
 
 #[cfg(all(
+    target_arch = "wasm32",
+    target_feature = "simd128",
+    not(inflate_portable)
+))]
+mod wasm32;
+
+#[cfg(all(
     target_arch = "aarch64",
     target_endian = "little",
     target_feature = "neon",
@@ -20,11 +27,27 @@ pub(crate) fn adler32(check: &mut u32, bytes: &[u8]) -> usize {
     aarch64::adler32(check, bytes)
 }
 
-#[cfg(not(all(
-    target_arch = "aarch64",
-    target_endian = "little",
-    target_feature = "neon",
+#[cfg(all(
+    target_arch = "wasm32",
+    target_feature = "simd128",
     not(inflate_portable)
+))]
+pub(crate) fn adler32(check: &mut u32, bytes: &[u8]) -> usize {
+    wasm32::adler32(check, bytes)
+}
+
+#[cfg(not(any(
+    all(
+        target_arch = "aarch64",
+        target_endian = "little",
+        target_feature = "neon",
+        not(inflate_portable)
+    ),
+    all(
+        target_arch = "wasm32",
+        target_feature = "simd128",
+        not(inflate_portable)
+    )
 )))]
 pub(crate) fn adler32(_: &mut u32, _: &[u8]) -> usize {
     0

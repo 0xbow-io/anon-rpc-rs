@@ -44,12 +44,17 @@ Each check finds the code that breaks one rule in `AGENTS.md`:
 | --- | --- | --- |
 | `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`cbindgen:`, `@generated`, the docs-site region markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
 | `loop-bound` | A `while` or `loop` unless its condition or body names a `*_MAX` constant or a `// Bound:` comment sits right before it | Release crate sources and `xtask` |
+| `fn-length` | A function, method or default trait method that spans more than `FN_LINES_MAX` lines, 70, from `fn` to its closing brace | Release crate sources and `xtask` |
 | `recursion` | A cycle in a crate's call graph: a function that calls itself directly, through other functions of the crate, or through a re-export | Release crate sources and `xtask` |
 | `debug-assertion` | `debug_assert!`, `debug_assert_eq!` and `debug_assert_ne!`, because an invariant check stays on in release | Release crate sources and `xtask` |
 | `banned-text` | `#[allow(` and `#![allow(`, because a lint is suppressed only with `#[expect(lint, reason = "...")]` on the narrowest item | Release files |
 | `owned-code` | A copy of code that has one home: the secp256k1, P-256 and P-384 constants of `libs/ecc`, the base64 alphabet of `ct-base64`, the `Choice` type of `ct-choice`, assembly barriers and volatile writes | Release files |
+| `lint-table` | A crate manifest whose `[lints]` table doesn't set clippy's `all`, `pedantic`, `allow_attributes` and `allow_attributes_without_reason` to `warn` or `deny`, and `unsafe_code` to `deny` or `forbid`, either itself or through `[workspace.lints]` | Release crates and `xtask` |
+| `lint-root` | A crate root, `src/lib.rs` or `src/main.rs`, that doesn't deny `clippy::expect_used`, `clippy::indexing_slicing`, `clippy::panic`, `clippy::unreachable` and `clippy::unwrap_used` outside tests | Release crates and `xtask` |
+| `lint-config` | A `rustflags`, `rustdocflags`, `linker`, `runner`, `rustc`, `rustdoc` or wrapper key, or `build.target`, in `.cargo/config.toml`, which changes how every crate compiles or lints | `.cargo/config.toml` |
+| `lint-broad` | An `allow` of `warnings`, `clippy::all`, `clippy::pedantic` or `unsafe_code`, and a `deny(warnings)`, which breaks the build on a new toolchain's lint instead of in CI | Every tracked Rust file |
 
-The release crates are the crates in the release dependency trees, listed in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`. Their sources are the files under each crate's `src/`, except test modules: files under a `tests/` directory, `src/**/tests.rs`, and every module declared under `#[cfg(test)]`. The release files are those sources outside `bench`, `examples`, `fuzz`, `tests` and `vectors` directories. Within a file, every check skips three kinds of item:
+The release crates are the crates in the release dependency trees, listed in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`. A `lint-table` or `lint-root` finding is on the manifest's `[package]` line or the root's first line. CI runs clippy with `-D warnings`, so a group at `warn` fails CI like one at `deny`. Their sources are the files under each crate's `src/`, except test modules: files under a `tests/` directory, `src/**/tests.rs`, and every module declared under `#[cfg(test)]`. The release files are those sources outside `bench`, `examples`, `fuzz`, `tests` and `vectors` directories. Within a file, every check skips three kinds of item:
 
 - An item under `#[test]`.
 - An item under a `cfg` that only tests, Kani, Miri or fuzzing set.
@@ -70,3 +75,11 @@ Before it reads the tree, every check runs on a fixed negative case and compares
 A row matches one finding, so a file with the same line twice needs two rows. The hash keys a row to the line's text and not its number, so code that moves keeps its rows, and a changed line is a new finding.
 
 The allowlist only shrinks. When you fix a finding, remove its row: the command fails on a row with no finding, and prints the row to remove. For a new finding, the command prints the row that matches it, but fix the code instead of adding the row.
+
+## Checks
+
+`cargo test -p xtask` runs the known-answer vectors in `xtask/vectors/`:
+
+- `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
+- `jni.json`: the Kotlin constants generated from the C header.
+- `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the agent prompt and the Slack message.

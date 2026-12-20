@@ -8,6 +8,7 @@ members = [
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-sim",
+    "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-wire",
     "libs/channel/crates/channel",
     "libs/ct/crates/base64",

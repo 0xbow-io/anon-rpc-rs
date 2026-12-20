@@ -1,7 +1,15 @@
 const UNVISITED: usize = usize::MAX;
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is a node below edges.len(), which sizes each table, as the assert checks"
+)]
 pub(crate) fn cycles(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let count = edges.len();
+    assert!(
+        edges.iter().flatten().all(|&target| target < count),
+        "every edge ends at a node"
+    );
     let mut order = vec![UNVISITED; count];
     let mut low = vec![0; count];
     let mut on_stack = vec![false; count];
