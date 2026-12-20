@@ -135,7 +135,7 @@ impl Transaction<'_> {
 
     pub fn sign(&self, key: &SecretKey) -> Result<Signed, ecc_k256::Error> {
         let digest = self.signing_hash();
-        let (signature, recovery) = ecdsa::sign_prehash(key, &digest)?;
+        let (signature, recovery) = ecdsa::sign_prehash_unhardened(key, &digest)?;
         let bytes = signature.to_bytes();
         let mut r = [0_u8; 32];
         let mut s = [0_u8; 32];

@@ -6,7 +6,7 @@ use anon_rpc_specifier::{
     tx::{Fees, Transaction},
 };
 use ecc_k256::SecretKey;
-use json::{Value, json};
+use json::{RawSpan, Value, json};
 use poll_loop::Net;
 
 use crate::{
@@ -125,7 +125,11 @@ impl Chain {
         self.http.net()
     }
 
-    async fn request(&self, body: String) -> std::result::Result<Value, String> {
+    async fn request<T>(
+        &self,
+        body: String,
+        decode: impl FnOnce(RawSpan<'_>) -> T,
+    ) -> std::result::Result<T, String> {
         let url = self.url.as_ref().map_err(Clone::clone)?;
         let request = http::Request {
             method: "POST",
@@ -139,21 +143,25 @@ impl Chain {
         if !(200..300).contains(&answer.status) {
             return Err(format!("RPC provider answered HTTP {}", answer.status));
         }
-        rpc::result(&answer.body).map_err(|e| e.to_string())
+        rpc::result(&answer.body)
+            .map(decode)
+            .map_err(|e| e.to_string())
     }
 
     async fn typed<T>(
         &self,
         body: String,
-        decode: impl FnOnce(&Value) -> Option<T>,
+        decode: impl FnOnce(RawSpan<'_>) -> Option<T>,
     ) -> std::result::Result<T, Failure> {
-        let value = self.request(body).await.map_err(Failure::Server)?;
-        decode(&value).ok_or(Failure::Decode("the result has an unexpected shape"))
+        self.request(body, decode)
+            .await
+            .map_err(Failure::Server)?
+            .ok_or(Failure::Decode("the result has an unexpected shape"))
     }
 
     pub(crate) async fn chain_id(&self) -> Result<u64> {
         let body = rpc::body("eth_chainId", 2, |out| out.push_str(rpc::NO_PARAMS));
-        self.typed(body, rpc::quantity_u64)
+        self.typed(body, rpc::span_quantity_u64)
             .await
             .map_err(|e| chain_error("eth_chainId", e))
     }
@@ -174,8 +182,8 @@ impl Chain {
             rpc::push_call_params(out, DataKey::Data, address, &selector, Block::Latest);
         });
         let failed = |message: String| chain_error("read the specifier", message);
-        let value = self.request(body).await.map_err(failed)?;
-        rpc::data(&value).ok_or_else(|| {
+        let data = self.request(body, rpc::data).await.map_err(failed)?;
+        data.ok_or_else(|| {
             failed("specifier ABI decode: eth_call did not return hex data".to_owned())
         })
     }
@@ -209,7 +217,7 @@ impl Chain {
                 rpc::push_estimate_params(out, from, call.to.as_ref(), &call.input);
             },
         );
-        self.typed(body, rpc::quantity_u64)
+        self.typed(body, rpc::span_quantity_u64)
             .await
             .map_err(|e| chain_error("gas estimation", e))
     }
@@ -218,7 +226,7 @@ impl Chain {
         let body = rpc::body("eth_feeHistory", rpc::FEE_HISTORY_PARAMS.len(), |out| {
             out.push_str(rpc::FEE_HISTORY_PARAMS);
         });
-        let history = rpc::fee_history(&self.request(body).await.ok()?)?;
+        let history = rpc::fee_history(&self.request(body, rpc::value).await.ok()??)?;
         let base_fee = match history.latest_base_fee() {
             Some(base_fee) if base_fee != 0 => base_fee,
             _ => {
@@ -229,7 +237,7 @@ impl Chain {
                         out.push_str(rpc::LATEST_BLOCK_PARAMS);
                     },
                 );
-                let block = self.request(body).await.ok()?;
+                let block = self.request(body, rpc::value).await.ok()??;
                 rpc::quantity_u128(block.get("baseFeePerGas")?)?
             }
         };
@@ -247,7 +255,7 @@ impl Chain {
         }
         let body = rpc::body("eth_gasPrice", 2, |out| out.push_str(rpc::NO_PARAMS));
         let price = self
-            .typed(body, rpc::quantity_u128)
+            .typed(body, rpc::span_quantity_u128)
             .await
             .map_err(|e| chain_error("eth_gasPrice", e))?;
         Ok((Fees::Legacy { gas_price: price }, price))
@@ -257,7 +265,7 @@ impl Chain {
         let body = rpc::body("eth_getBalance", 64, |out| {
             rpc::push_address_params(out, address, Block::Latest);
         });
-        self.typed(body, rpc::quantity)
+        self.typed(body, rpc::span_quantity)
             .await
             .map_err(|e| chain_error("eth_getBalance", e))
     }
@@ -294,9 +302,9 @@ impl Chain {
         let body = rpc::body("eth_getTransactionCount", 64, |out| {
             rpc::push_address_params(out, from, Block::Pending);
         });
-        let nonce = self.typed(body, rpc::quantity_u64).await?;
+        let nonce = self.typed(body, rpc::span_quantity_u64).await?;
         let body = rpc::body("eth_chainId", 2, |out| out.push_str(rpc::NO_PARAMS));
-        let chain_id = self.typed(body, rpc::quantity_u64).await?;
+        let chain_id = self.typed(body, rpc::span_quantity_u64).await?;
         Ok((nonce, chain_id))
     }
 
@@ -377,10 +385,13 @@ impl Chain {
         let body = rpc::body("eth_getTransactionReceipt", 72, |out| {
             rpc::push_data_params(out, hash);
         });
-        let value = self.request(body).await.map_err(Failure::Server)?;
+        let value = self
+            .request(body, rpc::value)
+            .await
+            .map_err(Failure::Server)?;
         match value {
-            Value::Null => Ok(None),
-            Value::Object(_) => Ok(Some(value)),
+            Some(Value::Null) => Ok(None),
+            Some(receipt @ Value::Object(_)) => Ok(Some(receipt)),
             _ => Err(Failure::Decode("the receipt is not an object")),
         }
     }
@@ -391,13 +402,17 @@ impl Chain {
             rpc::push_data_params(out, hash);
         });
         let tx = self
-            .request(body)
+            .request(body, rpc::value)
             .await
             .map_err(|e| chain_error("eth_getTransactionByHash", Failure::Server(e)))?;
-        if tx.is_null() {
+        if matches!(tx, Some(Value::Null)) {
             return Err(Error::new(Kind::Chain, format!("no transaction {shown}")));
         }
-        let input = tx.get("input").and_then(rpc::data).ok_or_else(|| {
+        let input = tx
+            .as_ref()
+            .and_then(|tx| tx.get("input"))
+            .and_then(rpc::value_data);
+        let input = input.ok_or_else(|| {
             chain_error(
                 "eth_getTransactionByHash",
                 Failure::Decode("the transaction has no input"),

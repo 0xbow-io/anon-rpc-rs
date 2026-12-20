@@ -1,6 +1,7 @@
 use core::fmt;
+use std::borrow::Cow;
 
-use json::Value;
+use json::{RawMembers, RawSpan, Value};
 
 use crate::{
     address::Address,
@@ -129,22 +130,47 @@ impl fmt::Display for ReplyError {
     }
 }
 
-pub fn result(reply: &[u8]) -> Result<Value, ReplyError> {
-    let mut reply: Value = json::from_slice(reply).map_err(|_| ReplyError::InvalidJson)?;
-    if let Some(error) = reply.get("error") {
-        return Err(ReplyError::Rpc {
-            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-            message: error
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned(),
-        });
+fn error_of(error: RawSpan<'_>) -> ReplyError {
+    let members = error.members().ok().flatten();
+    let member = |key: &str| members.as_ref().and_then(|members| members.get(key));
+    ReplyError::Rpc {
+        code: member("code")
+            .and_then(|code| code.decode::<i64>().ok())
+            .unwrap_or(0),
+        message: member("message")
+            .and_then(|message| message.get().starts_with('"').then_some(message))
+            .and_then(|message| message.decode::<String>().ok())
+            .unwrap_or_default(),
     }
-    reply
-        .get_mut("result")
-        .map(Value::take)
-        .ok_or(ReplyError::NoResult)
+}
+
+pub fn result(reply: &[u8]) -> Result<RawSpan<'_>, ReplyError> {
+    let text = core::str::from_utf8(reply).map_err(|_| ReplyError::InvalidJson)?;
+    json::check(text).map_err(|_| ReplyError::InvalidJson)?;
+    if !text
+        .trim_start_matches([' ', '\t', '\n', '\r'])
+        .starts_with('{')
+    {
+        return Err(ReplyError::NoResult);
+    }
+    let members = RawMembers::read(text).map_err(|_| ReplyError::InvalidJson)?;
+    if let Some(error) = members.get("error") {
+        return Err(error_of(error));
+    }
+    members.get("result").ok_or(ReplyError::NoResult)
+}
+
+pub fn text(span: RawSpan<'_>) -> Option<Cow<'_, str>> {
+    let json = span.get();
+    let inner = json.strip_prefix('"')?.strip_suffix('"')?;
+    if inner.contains('\\') {
+        return span.decode::<String>().ok().map(Cow::Owned);
+    }
+    Some(Cow::Borrowed(inner))
+}
+
+pub fn value(span: RawSpan<'_>) -> Option<Value> {
+    span.decode::<Value>().ok()
 }
 
 pub fn quantity(value: &Value) -> Option<U256> {
@@ -165,12 +191,39 @@ pub fn quantity_u128(value: &Value) -> Option<u128> {
     quantity(value)?.to_u128()
 }
 
-pub fn data(value: &Value) -> Option<Vec<u8>> {
+pub fn span_quantity(span: RawSpan<'_>) -> Option<U256> {
+    match text(span) {
+        Some(text) => parse_quantity(&text).ok(),
+        None => span
+            .decode::<u64>()
+            .ok()
+            .map(|number| U256::from_u128(u128::from(number))),
+    }
+}
+
+pub fn span_quantity_u64(span: RawSpan<'_>) -> Option<u64> {
+    span_quantity(span)?.to_u64()
+}
+
+pub fn span_quantity_u128(span: RawSpan<'_>) -> Option<u128> {
+    span_quantity(span)?.to_u128()
+}
+
+pub fn data(span: RawSpan<'_>) -> Option<Vec<u8>> {
+    let inner = span.get().strip_prefix('"')?.strip_suffix('"')?;
+    match crate::hex::decode_prefixed(inner) {
+        Some(data) => Some(data),
+        None if inner.contains('\\') => crate::hex::decode_prefixed(&text(span)?),
+        None => None,
+    }
+}
+
+pub fn value_data(value: &Value) -> Option<Vec<u8>> {
     crate::hex::decode_prefixed(value.as_str()?)
 }
 
-pub fn hash(value: &Value) -> Option<[u8; 32]> {
-    crate::hex::decode_array(value.as_str()?)
+pub fn hash(span: RawSpan<'_>) -> Option<[u8; 32]> {
+    crate::hex::decode_array(&text(span)?)
 }
 
 pub fn address(value: &Value) -> Option<Address> {
