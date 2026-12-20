@@ -38,6 +38,26 @@ const fn product(a: u32, b: u32) -> u64 {
 }
 
 #[expect(
+    clippy::inline_always,
+    reason = "out of line, the two rows pass through memory on every multiplication"
+)]
+#[inline(always)]
+const fn column(x: [u32; LIMBS], y: [u32; LIMBS]) -> u64 {
+    let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = x;
+    let [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9] = y;
+    product(x0, y0)
+        + product(x1, y1)
+        + product(x2, y2)
+        + product(x3, y3)
+        + product(x4, y4)
+        + product(x5, y5)
+        + product(x6, y6)
+        + product(x7, y7)
+        + product(x8, y8)
+        + product(x9, y9)
+}
+
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the low word of a column sum, which the carry masks"
 )]
@@ -260,10 +280,6 @@ impl FieldElement {
     }
 
     #[must_use]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "ten column sums of ten products each, written out as the schedule reads"
-    )]
     #[inline]
     pub const fn mul(&self, other: &Self) -> Self {
         let [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9] = self.0;
@@ -272,106 +288,50 @@ impl FieldElement {
         let (b1_19, b2_19, b3_19, b4_19, b5_19) = (19 * b1, 19 * b2, 19 * b3, 19 * b4, 19 * b5);
         let (b6_19, b7_19, b8_19, b9_19) = (19 * b6, 19 * b7, 19 * b8, 19 * b9);
         Self::carry(&[
-            product(a0, b0)
-                + product(a1_2, b9_19)
-                + product(a2, b8_19)
-                + product(a3_2, b7_19)
-                + product(a4, b6_19)
-                + product(a5_2, b5_19)
-                + product(a6, b4_19)
-                + product(a7_2, b3_19)
-                + product(a8, b2_19)
-                + product(a9_2, b1_19),
-            product(a0, b1)
-                + product(a1, b0)
-                + product(a2, b9_19)
-                + product(a3, b8_19)
-                + product(a4, b7_19)
-                + product(a5, b6_19)
-                + product(a6, b5_19)
-                + product(a7, b4_19)
-                + product(a8, b3_19)
-                + product(a9, b2_19),
-            product(a0, b2)
-                + product(a1_2, b1)
-                + product(a2, b0)
-                + product(a3_2, b9_19)
-                + product(a4, b8_19)
-                + product(a5_2, b7_19)
-                + product(a6, b6_19)
-                + product(a7_2, b5_19)
-                + product(a8, b4_19)
-                + product(a9_2, b3_19),
-            product(a0, b3)
-                + product(a1, b2)
-                + product(a2, b1)
-                + product(a3, b0)
-                + product(a4, b9_19)
-                + product(a5, b8_19)
-                + product(a6, b7_19)
-                + product(a7, b6_19)
-                + product(a8, b5_19)
-                + product(a9, b4_19),
-            product(a0, b4)
-                + product(a1_2, b3)
-                + product(a2, b2)
-                + product(a3_2, b1)
-                + product(a4, b0)
-                + product(a5_2, b9_19)
-                + product(a6, b8_19)
-                + product(a7_2, b7_19)
-                + product(a8, b6_19)
-                + product(a9_2, b5_19),
-            product(a0, b5)
-                + product(a1, b4)
-                + product(a2, b3)
-                + product(a3, b2)
-                + product(a4, b1)
-                + product(a5, b0)
-                + product(a6, b9_19)
-                + product(a7, b8_19)
-                + product(a8, b7_19)
-                + product(a9, b6_19),
-            product(a0, b6)
-                + product(a1_2, b5)
-                + product(a2, b4)
-                + product(a3_2, b3)
-                + product(a4, b2)
-                + product(a5_2, b1)
-                + product(a6, b0)
-                + product(a7_2, b9_19)
-                + product(a8, b8_19)
-                + product(a9_2, b7_19),
-            product(a0, b7)
-                + product(a1, b6)
-                + product(a2, b5)
-                + product(a3, b4)
-                + product(a4, b3)
-                + product(a5, b2)
-                + product(a6, b1)
-                + product(a7, b0)
-                + product(a8, b9_19)
-                + product(a9, b8_19),
-            product(a0, b8)
-                + product(a1_2, b7)
-                + product(a2, b6)
-                + product(a3_2, b5)
-                + product(a4, b4)
-                + product(a5_2, b3)
-                + product(a6, b2)
-                + product(a7_2, b1)
-                + product(a8, b0)
-                + product(a9_2, b9_19),
-            product(a0, b9)
-                + product(a1, b8)
-                + product(a2, b7)
-                + product(a3, b6)
-                + product(a4, b5)
-                + product(a5, b4)
-                + product(a6, b3)
-                + product(a7, b2)
-                + product(a8, b1)
-                + product(a9, b0),
+            column(
+                [a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2],
+                [
+                    b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19, b2_19, b1_19,
+                ],
+            ),
+            column(
+                [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9],
+                [
+                    b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19, b2_19,
+                ],
+            ),
+            column(
+                [a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2],
+                [b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19],
+            ),
+            column(
+                [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9],
+                [b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19],
+            ),
+            column(
+                [a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2],
+                [b4, b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19],
+            ),
+            column(
+                [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9],
+                [b5, b4, b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19],
+            ),
+            column(
+                [a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2],
+                [b6, b5, b4, b3, b2, b1, b0, b9_19, b8_19, b7_19],
+            ),
+            column(
+                [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9],
+                [b7, b6, b5, b4, b3, b2, b1, b0, b9_19, b8_19],
+            ),
+            column(
+                [a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2],
+                [b8, b7, b6, b5, b4, b3, b2, b1, b0, b9_19],
+            ),
+            column(
+                [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9],
+                [b9, b8, b7, b6, b5, b4, b3, b2, b1, b0],
+            ),
         ])
     }
 

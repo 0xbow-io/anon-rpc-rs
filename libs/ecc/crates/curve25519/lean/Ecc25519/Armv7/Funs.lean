@@ -95,7 +95,7 @@ def base_table.AffineNiels.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::ONE]
-    Source: 'src/field/radix25.rs', lines 63:4-63:63
+    Source: 'src/field/radix25.rs', lines 83:4-83:63
     Visibility: public -/
 @[global_simps, irreducible]
 def field.radix25.FieldElement.ONE : field.FieldElement :=
@@ -104,7 +104,7 @@ def field.radix25.FieldElement.ONE : field.FieldElement :=
     ]
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::ZERO]
-    Source: 'src/field/radix25.rs', lines 62:4-62:44
+    Source: 'src/field/radix25.rs', lines 82:4-82:44
     Visibility: public -/
 @[global_simps, irreducible]
 def field.radix25.FieldElement.ZERO : field.FieldElement :=
@@ -126,7 +126,7 @@ def base_table.AffineNiels.IDENTITY : base_table.AffineNiels :=
 @[global_simps, irreducible] def field.radix25.LIMBS : Std.Usize := 10#usize
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::select]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 496:8-499:9
+    Source: 'src/field/radix25.rs', lines 456:8-459:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.select_loop.body
@@ -148,7 +148,7 @@ def field.radix25.FieldElement.select_loop.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::select]: loop 0:
-    Source: 'src/field/radix25.rs', lines 496:8-499:9
+    Source: 'src/field/radix25.rs', lines 456:8-459:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.select_loop
@@ -162,7 +162,7 @@ def field.radix25.FieldElement.select_loop
     (a, b, out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::select]:
-    Source: 'src/field/radix25.rs', lines 491:4-501:5
+    Source: 'src/field/radix25.rs', lines 451:4-461:5
     Visibility: public -/
 def field.radix25.FieldElement.select
   (a : field.FieldElement) (b : field.FieldElement)
@@ -197,7 +197,7 @@ def field.radix25.WIDTHS : Array Std.U32 10#usize :=
     ]
 
 /-- [ecc_25519::field::radix25::mask]:
-    Source: 'src/field/radix25.rs', lines 57:0-59:1 -/
+    Source: 'src/field/radix25.rs', lines 77:0-79:1 -/
 def field.radix25.mask (i : Std.Usize) : Result Std.U32 := do
   let i1 ← Array.index_usize field.radix25.WIDTHS i
   let i2 ← 1#u32 <<< i1
@@ -211,7 +211,7 @@ def field.radix25.MASK26 : Result Std.U32 := do
   i - 1#u32
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::reduce]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 189:8-192:9 -/
+    Source: 'src/field/radix25.rs', lines 209:8-212:9 -/
 @[rust_loop_body]
 def field.radix25.FieldElement.reduce_loop.body
   (l : Array Std.U32 10#usize) (r : Array Std.U32 10#usize) (i : Std.Usize) :
@@ -234,7 +234,7 @@ def field.radix25.FieldElement.reduce_loop.body
   else ok (done r)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::reduce]: loop 0:
-    Source: 'src/field/radix25.rs', lines 189:8-192:9 -/
+    Source: 'src/field/radix25.rs', lines 209:8-212:9 -/
 @[rust_loop]
 def field.radix25.FieldElement.reduce_loop
   (l : Array Std.U32 10#usize) (r : Array Std.U32 10#usize) (i : Std.Usize) :
@@ -245,7 +245,7 @@ def field.radix25.FieldElement.reduce_loop
     (r, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::reduce]:
-    Source: 'src/field/radix25.rs', lines 184:4-194:5 -/
+    Source: 'src/field/radix25.rs', lines 204:4-214:5 -/
 def field.radix25.FieldElement.reduce
   (l : Array Std.U32 10#usize) : Result field.FieldElement := do
   let r := Array.repeat 10#usize 0#u32
@@ -288,7 +288,7 @@ def field.radix25.TWO_P : Result (Array Std.U32 10#usize) := do
   ok (Array.make 10#usize [ i2, i4, i5, i6, i7, i8, i9, i10, i11, i12 ])
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 255:8-258:9
+    Source: 'src/field/radix25.rs', lines 275:8-278:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.sub_loop.body
@@ -311,7 +311,7 @@ def field.radix25.FieldElement.sub_loop.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub]: loop 0:
-    Source: 'src/field/radix25.rs', lines 255:8-258:9
+    Source: 'src/field/radix25.rs', lines 275:8-278:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.sub_loop
@@ -325,7 +325,7 @@ def field.radix25.FieldElement.sub_loop
     (self, other, out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub]:
-    Source: 'src/field/radix25.rs', lines 251:4-260:5
+    Source: 'src/field/radix25.rs', lines 271:4-280:5
     Visibility: public -/
 def field.radix25.FieldElement.sub
   (self : field.FieldElement) (other : field.FieldElement) :
@@ -355,7 +355,7 @@ def base_table.AffineNiels.neg
 @[global_simps, irreducible] def field.FIELD_BYTES : Std.Usize := 32#usize
 
 /-- [ecc_25519::field::radix25::octet]:
-    Source: 'src/field/radix25.rs', lines 49:0-51:1 -/
+    Source: 'src/field/radix25.rs', lines 69:0-71:1 -/
 def field.radix25.octet
   (word : Std.U64) (index : Std.Usize) : Result Std.U8 := do
   let i ← 8#usize * index
@@ -363,7 +363,7 @@ def field.radix25.octet
   ok (UScalar.cast .U8 i1)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 90:8-99:9
+    Source: 'src/field/radix25.rs', lines 110:8-119:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.to_bytes_loop0.body
@@ -401,7 +401,7 @@ def field.radix25.FieldElement.to_bytes_loop0.body
   else ok (done h)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop 0:
-    Source: 'src/field/radix25.rs', lines 90:8-99:9
+    Source: 'src/field/radix25.rs', lines 110:8-119:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.to_bytes_loop0
@@ -413,7 +413,7 @@ def field.radix25.FieldElement.to_bytes_loop0
     (h, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop body 1:
-    Source: 'src/field/radix25.rs', lines 105:8-108:9
+    Source: 'src/field/radix25.rs', lines 125:8-128:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.to_bytes_loop1.body
@@ -431,7 +431,7 @@ def field.radix25.FieldElement.to_bytes_loop1.body
   else ok (done q)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop 1:
-    Source: 'src/field/radix25.rs', lines 105:8-108:9
+    Source: 'src/field/radix25.rs', lines 125:8-128:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.to_bytes_loop1
@@ -443,7 +443,7 @@ def field.radix25.FieldElement.to_bytes_loop1
     (q, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop body 2:
-    Source: 'src/field/radix25.rs', lines 112:8-116:9
+    Source: 'src/field/radix25.rs', lines 132:8-136:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.to_bytes_loop2.body
@@ -469,7 +469,7 @@ def field.radix25.FieldElement.to_bytes_loop2.body
   else ok (done h)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop 2:
-    Source: 'src/field/radix25.rs', lines 112:8-116:9
+    Source: 'src/field/radix25.rs', lines 132:8-136:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.to_bytes_loop2
@@ -481,7 +481,7 @@ def field.radix25.FieldElement.to_bytes_loop2
     (h, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop body 3:
-    Source: 'src/field/radix25.rs', lines 139:8-142:9
+    Source: 'src/field/radix25.rs', lines 159:8-162:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.to_bytes_loop3.body
@@ -502,7 +502,7 @@ def field.radix25.FieldElement.to_bytes_loop3.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]: loop 3:
-    Source: 'src/field/radix25.rs', lines 139:8-142:9
+    Source: 'src/field/radix25.rs', lines 159:8-162:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.to_bytes_loop3
@@ -516,7 +516,7 @@ def field.radix25.FieldElement.to_bytes_loop3
     (out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::to_bytes]:
-    Source: 'src/field/radix25.rs', lines 86:4-144:5
+    Source: 'src/field/radix25.rs', lines 106:4-164:5
     Visibility: public -/
 def field.radix25.FieldElement.to_bytes
   (self : field.FieldElement) : Result (Array Std.U8 32#usize) := do
@@ -751,7 +751,7 @@ def field.bits
   ok (out1 &&& i3)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::from_words]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 473:8-477:9 -/
+    Source: 'src/field/radix25.rs', lines 433:8-437:9 -/
 @[rust_loop_body]
 def field.radix25.FieldElement.from_words_loop.body
   (words : Array Std.U64 4#usize) (limbs : Array Std.U32 10#usize)
@@ -773,7 +773,7 @@ def field.radix25.FieldElement.from_words_loop.body
   else ok (done limbs)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::from_words]: loop 0:
-    Source: 'src/field/radix25.rs', lines 473:8-477:9 -/
+    Source: 'src/field/radix25.rs', lines 433:8-437:9 -/
 @[rust_loop]
 def field.radix25.FieldElement.from_words_loop
   (words : Array Std.U64 4#usize) (limbs : Array Std.U32 10#usize)
@@ -786,7 +786,7 @@ def field.radix25.FieldElement.from_words_loop
     (limbs, offset, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::from_words]:
-    Source: 'src/field/radix25.rs', lines 468:4-479:5 -/
+    Source: 'src/field/radix25.rs', lines 428:4-439:5 -/
 def field.radix25.FieldElement.from_words
   (words : Array Std.U64 4#usize) : Result field.FieldElement := do
   let limbs := Array.repeat 10#usize 0#u32
@@ -891,12 +891,12 @@ def field.radix25.CARRY_ORDER : Array Std.Usize 9#usize :=
     ]
 
 /-- [ecc_25519::field::radix25::low]:
-    Source: 'src/field/radix25.rs', lines 44:0-46:1 -/
+    Source: 'src/field/radix25.rs', lines 64:0-66:1 -/
 def field.radix25.low (x : Std.U64) : Result Std.U32 := do
   ok (UScalar.cast .U32 x)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::carry]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 155:8-160:9 -/
+    Source: 'src/field/radix25.rs', lines 175:8-180:9 -/
 @[rust_loop_body]
 def field.radix25.FieldElement.carry_loop.body
   (z : Array Std.U64 10#usize) (step : Std.Usize) :
@@ -925,7 +925,7 @@ def field.radix25.FieldElement.carry_loop.body
   else ok (done z)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::carry]: loop 0:
-    Source: 'src/field/radix25.rs', lines 155:8-160:9 -/
+    Source: 'src/field/radix25.rs', lines 175:8-180:9 -/
 @[rust_loop]
 def field.radix25.FieldElement.carry_loop
   (z : Array Std.U64 10#usize) (step : Std.Usize) :
@@ -936,7 +936,7 @@ def field.radix25.FieldElement.carry_loop
     (z, step)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::carry]:
-    Source: 'src/field/radix25.rs', lines 151:4-177:5 -/
+    Source: 'src/field/radix25.rs', lines 171:4-197:5 -/
 def field.radix25.FieldElement.carry
   (z : Array Std.U64 10#usize) : Result field.FieldElement := do
   let z1 ← field.radix25.FieldElement.carry_loop z 0#usize
@@ -992,7 +992,7 @@ def field.radix25.product (a : Std.U32) (b : Std.U32) : Result Std.U64 := do
   i * i1
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::square]:
-    Source: 'src/field/radix25.rs', lines 380:4-443:5
+    Source: 'src/field/radix25.rs', lines 340:4-403:5
     Visibility: public -/
 def field.radix25.FieldElement.square
   (self : field.FieldElement) : Result field.FieldElement := do
@@ -1126,8 +1126,54 @@ def field.radix25.FieldElement.square
   field.radix25.FieldElement.carry
     (Array.make 10#usize [ i10, i19, i30, i39, i50, i59, i70, i79, i90, i99 ])
 
+/-- [ecc_25519::field::radix25::column]:
+    Source: 'src/field/radix25.rs', lines 45:0-58:1 -/
+def field.radix25.column
+  (x : Array Std.U32 10#usize) (y : Array Std.U32 10#usize) :
+  Result Std.U64
+  := do
+  let x0 ← Array.index_usize x 0#usize
+  let x1 ← Array.index_usize x 1#usize
+  let x2 ← Array.index_usize x 2#usize
+  let x3 ← Array.index_usize x 3#usize
+  let x4 ← Array.index_usize x 4#usize
+  let x5 ← Array.index_usize x 5#usize
+  let x6 ← Array.index_usize x 6#usize
+  let x7 ← Array.index_usize x 7#usize
+  let x8 ← Array.index_usize x 8#usize
+  let x9 ← Array.index_usize x 9#usize
+  let y0 ← Array.index_usize y 0#usize
+  let y1 ← Array.index_usize y 1#usize
+  let y2 ← Array.index_usize y 2#usize
+  let y3 ← Array.index_usize y 3#usize
+  let y4 ← Array.index_usize y 4#usize
+  let y5 ← Array.index_usize y 5#usize
+  let y6 ← Array.index_usize y 6#usize
+  let y7 ← Array.index_usize y 7#usize
+  let y8 ← Array.index_usize y 8#usize
+  let y9 ← Array.index_usize y 9#usize
+  let i ← field.radix25.product x0 y0
+  let i1 ← field.radix25.product x1 y1
+  let i2 ← i + i1
+  let i3 ← field.radix25.product x2 y2
+  let i4 ← i2 + i3
+  let i5 ← field.radix25.product x3 y3
+  let i6 ← i4 + i5
+  let i7 ← field.radix25.product x4 y4
+  let i8 ← i6 + i7
+  let i9 ← field.radix25.product x5 y5
+  let i10 ← i8 + i9
+  let i11 ← field.radix25.product x6 y6
+  let i12 ← i10 + i11
+  let i13 ← field.radix25.product x7 y7
+  let i14 ← i12 + i13
+  let i15 ← field.radix25.product x8 y8
+  let i16 ← i14 + i15
+  let i17 ← field.radix25.product x9 y9
+  i16 + i17
+
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::mul]:
-    Source: 'src/field/radix25.rs', lines 268:4-376:5
+    Source: 'src/field/radix25.rs', lines 284:4-336:5
     Visibility: public -/
 def field.radix25.FieldElement.mul
   (self : field.FieldElement) (other : field.FieldElement) :
@@ -1167,203 +1213,72 @@ def field.radix25.FieldElement.mul
   let b7_19 ← 19#u32 * b7
   let b8_19 ← 19#u32 * b8
   let b9_19 ← 19#u32 * b9
-  let i ← field.radix25.product a0 b0
-  let i1 ← field.radix25.product a1_2 b9_19
-  let i2 ← i + i1
-  let i3 ← field.radix25.product a2 b8_19
-  let i4 ← i2 + i3
-  let i5 ← field.radix25.product a3_2 b7_19
-  let i6 ← i4 + i5
-  let i7 ← field.radix25.product a4 b6_19
-  let i8 ← i6 + i7
-  let i9 ← field.radix25.product a5_2 b5_19
-  let i10 ← i8 + i9
-  let i11 ← field.radix25.product a6 b4_19
-  let i12 ← i10 + i11
-  let i13 ← field.radix25.product a7_2 b3_19
-  let i14 ← i12 + i13
-  let i15 ← field.radix25.product a8 b2_19
-  let i16 ← i14 + i15
-  let i17 ← field.radix25.product a9_2 b1_19
-  let i18 ← i16 + i17
-  let i19 ← field.radix25.product a0 b1
-  let i20 ← field.radix25.product a1 b0
-  let i21 ← i19 + i20
-  let i22 ← field.radix25.product a2 b9_19
-  let i23 ← i21 + i22
-  let i24 ← field.radix25.product a3 b8_19
-  let i25 ← i23 + i24
-  let i26 ← field.radix25.product a4 b7_19
-  let i27 ← i25 + i26
-  let i28 ← field.radix25.product a5 b6_19
-  let i29 ← i27 + i28
-  let i30 ← field.radix25.product a6 b5_19
-  let i31 ← i29 + i30
-  let i32 ← field.radix25.product a7 b4_19
-  let i33 ← i31 + i32
-  let i34 ← field.radix25.product a8 b3_19
-  let i35 ← i33 + i34
-  let i36 ← field.radix25.product a9 b2_19
-  let i37 ← i35 + i36
-  let i38 ← field.radix25.product a0 b2
-  let i39 ← field.radix25.product a1_2 b1
-  let i40 ← i38 + i39
-  let i41 ← field.radix25.product a2 b0
-  let i42 ← i40 + i41
-  let i43 ← field.radix25.product a3_2 b9_19
-  let i44 ← i42 + i43
-  let i45 ← field.radix25.product a4 b8_19
-  let i46 ← i44 + i45
-  let i47 ← field.radix25.product a5_2 b7_19
-  let i48 ← i46 + i47
-  let i49 ← field.radix25.product a6 b6_19
-  let i50 ← i48 + i49
-  let i51 ← field.radix25.product a7_2 b5_19
-  let i52 ← i50 + i51
-  let i53 ← field.radix25.product a8 b4_19
-  let i54 ← i52 + i53
-  let i55 ← field.radix25.product a9_2 b3_19
-  let i56 ← i54 + i55
-  let i57 ← field.radix25.product a0 b3
-  let i58 ← field.radix25.product a1 b2
-  let i59 ← i57 + i58
-  let i60 ← field.radix25.product a2 b1
-  let i61 ← i59 + i60
-  let i62 ← field.radix25.product a3 b0
-  let i63 ← i61 + i62
-  let i64 ← field.radix25.product a4 b9_19
-  let i65 ← i63 + i64
-  let i66 ← field.radix25.product a5 b8_19
-  let i67 ← i65 + i66
-  let i68 ← field.radix25.product a6 b7_19
-  let i69 ← i67 + i68
-  let i70 ← field.radix25.product a7 b6_19
-  let i71 ← i69 + i70
-  let i72 ← field.radix25.product a8 b5_19
-  let i73 ← i71 + i72
-  let i74 ← field.radix25.product a9 b4_19
-  let i75 ← i73 + i74
-  let i76 ← field.radix25.product a0 b4
-  let i77 ← field.radix25.product a1_2 b3
-  let i78 ← i76 + i77
-  let i79 ← field.radix25.product a2 b2
-  let i80 ← i78 + i79
-  let i81 ← field.radix25.product a3_2 b1
-  let i82 ← i80 + i81
-  let i83 ← field.radix25.product a4 b0
-  let i84 ← i82 + i83
-  let i85 ← field.radix25.product a5_2 b9_19
-  let i86 ← i84 + i85
-  let i87 ← field.radix25.product a6 b8_19
-  let i88 ← i86 + i87
-  let i89 ← field.radix25.product a7_2 b7_19
-  let i90 ← i88 + i89
-  let i91 ← field.radix25.product a8 b6_19
-  let i92 ← i90 + i91
-  let i93 ← field.radix25.product a9_2 b5_19
-  let i94 ← i92 + i93
-  let i95 ← field.radix25.product a0 b5
-  let i96 ← field.radix25.product a1 b4
-  let i97 ← i95 + i96
-  let i98 ← field.radix25.product a2 b3
-  let i99 ← i97 + i98
-  let i100 ← field.radix25.product a3 b2
-  let i101 ← i99 + i100
-  let i102 ← field.radix25.product a4 b1
-  let i103 ← i101 + i102
-  let i104 ← field.radix25.product a5 b0
-  let i105 ← i103 + i104
-  let i106 ← field.radix25.product a6 b9_19
-  let i107 ← i105 + i106
-  let i108 ← field.radix25.product a7 b8_19
-  let i109 ← i107 + i108
-  let i110 ← field.radix25.product a8 b7_19
-  let i111 ← i109 + i110
-  let i112 ← field.radix25.product a9 b6_19
-  let i113 ← i111 + i112
-  let i114 ← field.radix25.product a0 b6
-  let i115 ← field.radix25.product a1_2 b5
-  let i116 ← i114 + i115
-  let i117 ← field.radix25.product a2 b4
-  let i118 ← i116 + i117
-  let i119 ← field.radix25.product a3_2 b3
-  let i120 ← i118 + i119
-  let i121 ← field.radix25.product a4 b2
-  let i122 ← i120 + i121
-  let i123 ← field.radix25.product a5_2 b1
-  let i124 ← i122 + i123
-  let i125 ← field.radix25.product a6 b0
-  let i126 ← i124 + i125
-  let i127 ← field.radix25.product a7_2 b9_19
-  let i128 ← i126 + i127
-  let i129 ← field.radix25.product a8 b8_19
-  let i130 ← i128 + i129
-  let i131 ← field.radix25.product a9_2 b7_19
-  let i132 ← i130 + i131
-  let i133 ← field.radix25.product a0 b7
-  let i134 ← field.radix25.product a1 b6
-  let i135 ← i133 + i134
-  let i136 ← field.radix25.product a2 b5
-  let i137 ← i135 + i136
-  let i138 ← field.radix25.product a3 b4
-  let i139 ← i137 + i138
-  let i140 ← field.radix25.product a4 b3
-  let i141 ← i139 + i140
-  let i142 ← field.radix25.product a5 b2
-  let i143 ← i141 + i142
-  let i144 ← field.radix25.product a6 b1
-  let i145 ← i143 + i144
-  let i146 ← field.radix25.product a7 b0
-  let i147 ← i145 + i146
-  let i148 ← field.radix25.product a8 b9_19
-  let i149 ← i147 + i148
-  let i150 ← field.radix25.product a9 b8_19
-  let i151 ← i149 + i150
-  let i152 ← field.radix25.product a0 b8
-  let i153 ← field.radix25.product a1_2 b7
-  let i154 ← i152 + i153
-  let i155 ← field.radix25.product a2 b6
-  let i156 ← i154 + i155
-  let i157 ← field.radix25.product a3_2 b5
-  let i158 ← i156 + i157
-  let i159 ← field.radix25.product a4 b4
-  let i160 ← i158 + i159
-  let i161 ← field.radix25.product a5_2 b3
-  let i162 ← i160 + i161
-  let i163 ← field.radix25.product a6 b2
-  let i164 ← i162 + i163
-  let i165 ← field.radix25.product a7_2 b1
-  let i166 ← i164 + i165
-  let i167 ← field.radix25.product a8 b0
-  let i168 ← i166 + i167
-  let i169 ← field.radix25.product a9_2 b9_19
-  let i170 ← i168 + i169
-  let i171 ← field.radix25.product a0 b9
-  let i172 ← field.radix25.product a1 b8
-  let i173 ← i171 + i172
-  let i174 ← field.radix25.product a2 b7
-  let i175 ← i173 + i174
-  let i176 ← field.radix25.product a3 b6
-  let i177 ← i175 + i176
-  let i178 ← field.radix25.product a4 b5
-  let i179 ← i177 + i178
-  let i180 ← field.radix25.product a5 b4
-  let i181 ← i179 + i180
-  let i182 ← field.radix25.product a6 b3
-  let i183 ← i181 + i182
-  let i184 ← field.radix25.product a7 b2
-  let i185 ← i183 + i184
-  let i186 ← field.radix25.product a8 b1
-  let i187 ← i185 + i186
-  let i188 ← field.radix25.product a9 b0
-  let i189 ← i187 + i188
+  let i ←
+    field.radix25.column
+      (Array.make 10#usize [
+        a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2
+        ])
+      (Array.make 10#usize [
+        b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19, b2_19, b1_19
+        ])
+  let i1 ←
+    field.radix25.column
+      (Array.make 10#usize [ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 ])
+      (Array.make 10#usize [
+        b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19, b2_19
+        ])
+  let i2 ←
+    field.radix25.column
+      (Array.make 10#usize [
+        a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2
+        ])
+      (Array.make 10#usize [
+        b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19, b3_19
+        ])
+  let i3 ←
+    field.radix25.column
+      (Array.make 10#usize [ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 ])
+      (Array.make 10#usize [
+        b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19, b4_19
+        ])
+  let i4 ←
+    field.radix25.column
+      (Array.make 10#usize [
+        a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2
+        ])
+      (Array.make 10#usize [
+        b4, b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19, b5_19
+        ])
+  let i5 ←
+    field.radix25.column
+      (Array.make 10#usize [ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 ])
+      (Array.make 10#usize [
+        b5, b4, b3, b2, b1, b0, b9_19, b8_19, b7_19, b6_19
+        ])
+  let i6 ←
+    field.radix25.column
+      (Array.make 10#usize [
+        a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2
+        ])
+      (Array.make 10#usize [ b6, b5, b4, b3, b2, b1, b0, b9_19, b8_19, b7_19 ])
+  let i7 ←
+    field.radix25.column
+      (Array.make 10#usize [ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 ])
+      (Array.make 10#usize [ b7, b6, b5, b4, b3, b2, b1, b0, b9_19, b8_19 ])
+  let i8 ←
+    field.radix25.column
+      (Array.make 10#usize [
+        a0, a1_2, a2, a3_2, a4, a5_2, a6, a7_2, a8, a9_2
+        ]) (Array.make 10#usize [ b8, b7, b6, b5, b4, b3, b2, b1, b0, b9_19 ])
+  let i9 ←
+    field.radix25.column
+      (Array.make 10#usize [ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 ])
+      (Array.make 10#usize [ b9, b8, b7, b6, b5, b4, b3, b2, b1, b0 ])
   field.radix25.FieldElement.carry
-    (Array.make 10#usize [
-      i18, i37, i56, i75, i94, i113, i132, i151, i170, i189
-      ])
+    (Array.make 10#usize [ i, i1, i2, i3, i4, i5, i6, i7, i8, i9 ])
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 206:8-209:9
+    Source: 'src/field/radix25.rs', lines 226:8-229:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.add_loop.body
@@ -1383,7 +1298,7 @@ def field.radix25.FieldElement.add_loop.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add]: loop 0:
-    Source: 'src/field/radix25.rs', lines 206:8-209:9
+    Source: 'src/field/radix25.rs', lines 226:8-229:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.add_loop
@@ -1397,7 +1312,7 @@ def field.radix25.FieldElement.add_loop
     (self, other, out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add]:
-    Source: 'src/field/radix25.rs', lines 202:4-211:5
+    Source: 'src/field/radix25.rs', lines 222:4-231:5
     Visibility: public -/
 def field.radix25.FieldElement.add
   (self : field.FieldElement) (other : field.FieldElement) :
@@ -1421,7 +1336,7 @@ def field.radix25.load4
   ok (core.num.U32.from_le_bytes (Array.make 4#usize [ i, i2, i4, i6 ]))
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::from_bytes]:
-    Source: 'src/field/radix25.rs', lines 66:4-79:5
+    Source: 'src/field/radix25.rs', lines 86:4-99:5
     Visibility: public -/
 def field.radix25.FieldElement.from_bytes
   (bytes : Array Std.U8 32#usize) : Result field.FieldElement := do
@@ -1846,7 +1761,7 @@ def edwards.Completed.Insts.CoreMarkerCopy : core.marker.Copy edwards.Completed
 }
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub_uncarried]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 238:8-241:9 -/
+    Source: 'src/field/radix25.rs', lines 258:8-261:9 -/
 @[rust_loop_body]
 def field.radix25.FieldElement.sub_uncarried_loop.body
   (self : field.FieldElement) (other : field.FieldElement)
@@ -1868,7 +1783,7 @@ def field.radix25.FieldElement.sub_uncarried_loop.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub_uncarried]: loop 0:
-    Source: 'src/field/radix25.rs', lines 238:8-241:9 -/
+    Source: 'src/field/radix25.rs', lines 258:8-261:9 -/
 @[rust_loop]
 def field.radix25.FieldElement.sub_uncarried_loop
   (self : field.FieldElement) (other : field.FieldElement)
@@ -1881,7 +1796,7 @@ def field.radix25.FieldElement.sub_uncarried_loop
     (self, other, out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::sub_uncarried]:
-    Source: 'src/field/radix25.rs', lines 234:4-243:5 -/
+    Source: 'src/field/radix25.rs', lines 254:4-263:5 -/
 def field.radix25.FieldElement.sub_uncarried
   (self : field.FieldElement) (other : field.FieldElement) :
   Result field.FieldElement
@@ -1902,7 +1817,7 @@ def field.FieldElement.sub_for_mul
   ok fe
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add_uncarried]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 222:8-225:9 -/
+    Source: 'src/field/radix25.rs', lines 242:8-245:9 -/
 @[rust_loop_body]
 def field.radix25.FieldElement.add_uncarried_loop.body
   (self : field.FieldElement) (other : field.FieldElement)
@@ -1921,7 +1836,7 @@ def field.radix25.FieldElement.add_uncarried_loop.body
   else ok (done out)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add_uncarried]: loop 0:
-    Source: 'src/field/radix25.rs', lines 222:8-225:9 -/
+    Source: 'src/field/radix25.rs', lines 242:8-245:9 -/
 @[rust_loop]
 def field.radix25.FieldElement.add_uncarried_loop
   (self : field.FieldElement) (other : field.FieldElement)
@@ -1934,7 +1849,7 @@ def field.radix25.FieldElement.add_uncarried_loop
     (self, other, out, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::add_uncarried]:
-    Source: 'src/field/radix25.rs', lines 218:4-227:5 -/
+    Source: 'src/field/radix25.rs', lines 238:4-247:5 -/
 def field.radix25.FieldElement.add_uncarried
   (self : field.FieldElement) (other : field.FieldElement) :
   Result field.FieldElement
@@ -3463,7 +3378,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime
 @[global_simps, irreducible] def edwards.NAF_LIMBS : Std.Usize := 5#usize
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::mul_a24]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 455:8-458:9
+    Source: 'src/field/radix25.rs', lines 415:8-418:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.mul_a24_loop.body
@@ -3481,7 +3396,7 @@ def field.radix25.FieldElement.mul_a24_loop.body
   else ok (done z)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::mul_a24]: loop 0:
-    Source: 'src/field/radix25.rs', lines 455:8-458:9
+    Source: 'src/field/radix25.rs', lines 415:8-418:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.mul_a24_loop
@@ -3494,7 +3409,7 @@ def field.radix25.FieldElement.mul_a24_loop
     (self, z, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::mul_a24]:
-    Source: 'src/field/radix25.rs', lines 451:4-460:5
+    Source: 'src/field/radix25.rs', lines 411:4-420:5
     Visibility: public -/
 def field.radix25.FieldElement.mul_a24
   (self : field.FieldElement) : Result field.FieldElement := do
@@ -3503,7 +3418,7 @@ def field.radix25.FieldElement.mul_a24
   field.radix25.FieldElement.carry z1
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::swap]: loop body 0:
-    Source: 'src/field/radix25.rs', lines 514:8-519:9
+    Source: 'src/field/radix25.rs', lines 474:8-479:9
     Visibility: public -/
 @[rust_loop_body]
 def field.radix25.FieldElement.swap_loop.body
@@ -3527,7 +3442,7 @@ def field.radix25.FieldElement.swap_loop.body
   else ok (done (a, b))
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::swap]: loop 0:
-    Source: 'src/field/radix25.rs', lines 514:8-519:9
+    Source: 'src/field/radix25.rs', lines 474:8-479:9
     Visibility: public -/
 @[rust_loop]
 def field.radix25.FieldElement.swap_loop
@@ -3541,7 +3456,7 @@ def field.radix25.FieldElement.swap_loop
     (a, b, i)
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::swap]:
-    Source: 'src/field/radix25.rs', lines 510:4-520:5
+    Source: 'src/field/radix25.rs', lines 470:4-480:5
     Visibility: public -/
 def field.radix25.FieldElement.swap
   (a : field.FieldElement) (b : field.FieldElement) (bit : Std.U64) :
