@@ -6,7 +6,7 @@ use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
 
 pub const OPENS_MAX: u64 = 5;
 pub const GROUPS: u64 = 3;
-pub const PAYLOAD_LEN_MAX: usize = 60_000;
+pub const PAYLOAD_LEN_MAX: usize = 200_000;
 pub const READ_DELAY_MS_MAX: u64 = 2_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

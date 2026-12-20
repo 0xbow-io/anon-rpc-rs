@@ -9,7 +9,7 @@ use anon_rpc_tor::kind::Kind;
 use channel::{mpsc, oneshot};
 
 use super::{Deferred, Driver};
-use crate::bounds::{STREAM_BACKLOG_BYTES_MAX, STREAM_CHUNKS_MAX, STREAMS_MAX};
+use crate::bounds::{CHUNK_BYTES_MAX, STREAM_BACKLOG_BYTES_MAX, STREAM_CHUNKS_MAX, STREAMS_MAX};
 use crate::failure::Failure;
 use crate::stream::{Chunk, TorStream};
 
@@ -42,22 +42,10 @@ fn send(inbound: &mpsc::Sender<Chunk>, chunk: Chunk, cx: &mut Context<'_>) -> Se
 }
 
 impl Entry {
-    fn deliver(&mut self, chunk: Chunk, cx: &mut Context<'_>, armed: Option<&'static str>) -> bool {
+    fn keep(&mut self, chunk: Chunk) -> bool {
         if self.overflowed {
             return true;
         }
-        if self.backlog.is_empty() {
-            match send(&self.inbound, chunk, cx) {
-                Sent::Delivered => return true,
-                Sent::Gone => return false,
-                Sent::Full(_) if sim_canary!(armed, "stream-full-drops-data") => return true,
-                Sent::Full(chunk) => return self.keep(chunk),
-            }
-        }
-        self.keep(chunk)
-    }
-
-    fn keep(&mut self, chunk: Chunk) -> bool {
         let bytes = chunk.len();
         if self.backlog_bytes + bytes > STREAM_BACKLOG_BYTES_MAX {
             self.overflowed = true;
@@ -65,11 +53,18 @@ impl Entry {
             return false;
         }
         self.backlog_bytes += bytes;
-        self.backlog.push_back(chunk);
+        match (self.backlog.back_mut(), chunk) {
+            (Some(Chunk::Data(last)), Chunk::Data(more))
+                if last.len() + more.len() <= CHUNK_BYTES_MAX =>
+            {
+                last.extend_from_slice(&more);
+            }
+            (_, chunk) => self.backlog.push_back(chunk),
+        }
         true
     }
 
-    fn flush(&mut self, cx: &mut Context<'_>) -> Option<bool> {
+    fn flush(&mut self, cx: &mut Context<'_>, armed: Option<&'static str>) -> Option<bool> {
         let mut progressed = false;
         for _ in 0..=STREAM_CHUNKS_MAX {
             let Some(chunk) = self.backlog.pop_front() else {
@@ -81,6 +76,9 @@ impl Entry {
                     assert!(self.backlog_bytes >= bytes);
                     self.backlog_bytes -= bytes;
                     progressed = true;
+                }
+                Sent::Full(_) if sim_canary!(armed, "stream-full-drops-data") => {
+                    self.backlog_bytes -= bytes;
                 }
                 Sent::Full(chunk) => {
                     self.backlog.push_front(chunk);
@@ -130,15 +128,11 @@ impl<T: Transport> Driver<T> {
         }
     }
 
-    pub(super) fn deliver(&mut self, cx: &mut Context<'_>, stream: StreamId, chunk: Chunk) {
-        let armed = self.armed;
+    pub(super) fn deliver(&mut self, stream: StreamId, chunk: Chunk) {
         let Some(entry) = self.streams.map.get_mut(&stream) else {
             return;
         };
-        if !entry.deliver(chunk, cx, armed) {
-            if !entry.overflowed {
-                self.streams.map.remove(&stream);
-            }
+        if !entry.keep(chunk) {
             self.defer(Deferred::Release(stream));
         }
     }
@@ -155,7 +149,7 @@ impl<T: Transport> Driver<T> {
                 continue;
             };
             let dropped = Pin::new(&mut entry.alive).poll(cx).is_ready();
-            match entry.flush(cx) {
+            match entry.flush(cx, self.armed) {
                 Some(flushed) if !dropped => progressed |= flushed,
                 _ => {
                     self.streams.map.remove(&id);

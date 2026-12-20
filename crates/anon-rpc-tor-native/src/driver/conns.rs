@@ -168,17 +168,12 @@ impl<T: Transport> Driver<T> {
             };
             let dial = self.conns.dialing.remove(index);
             progressed = true;
-            self.dialed(cx, dial, dialed);
+            self.dialed(dial, dialed);
         }
         progressed
     }
 
-    fn dialed(
-        &mut self,
-        cx: &mut Context<'_>,
-        dial: Dial,
-        dialed: Result<Box<dyn ByteStream>, NetError>,
-    ) {
+    fn dialed(&mut self, dial: Dial, dialed: Result<Box<dyn ByteStream>, NetError>) {
         let Dial {
             conn,
             started_ms,
@@ -197,11 +192,11 @@ impl<T: Transport> Driver<T> {
                         .filter(|_| !sim_canary!(self.armed, "ignore-handshake-deadline")),
                 };
                 assert!(self.conns.live.insert(conn, live).is_none());
-                self.feed(cx, Input::Connected { conn });
+                self.feed(Input::Connected { conn });
             }
             Err(error) => {
                 self.span("net", "connect-failed", started_ms, &error.to_string());
-                self.feed(cx, Input::ConnectFailed { conn });
+                self.feed(Input::ConnectFailed { conn });
             }
         }
     }
@@ -227,13 +222,13 @@ impl<T: Transport> Driver<T> {
             let started_ms = live.started_ms;
             self.conns.live.remove(&id);
             self.span("net", "handshake-timeout", started_ms, "");
-            self.feed(cx, Input::Closed { conn: id });
+            self.feed(Input::Closed { conn: id });
             return true;
         }
         let mut progressed = match live.flush(cx) {
             Flushed::Idle => false,
             Flushed::Wrote => true,
-            Flushed::Lost(why) => return self.lost(cx, id, &why),
+            Flushed::Lost(why) => return self.lost(id, &why),
         };
         for _ in 0..READS_PER_CONN_MAX {
             let Some(live) = self.conns.live.get_mut(&id) else {
@@ -241,12 +236,12 @@ impl<T: Transport> Driver<T> {
             };
             match live.stream.poll_read(cx, &mut self.read_buf) {
                 Poll::Pending => return progressed,
-                Poll::Ready(Ok(0)) => return self.lost(cx, id, "end of stream"),
-                Poll::Ready(Err(error)) => return self.lost(cx, id, &error.to_string()),
+                Poll::Ready(Ok(0)) => return self.lost(id, "end of stream"),
+                Poll::Ready(Err(error)) => return self.lost(id, &error.to_string()),
                 Poll::Ready(Ok(read)) => {
                     let buf = std::mem::take(&mut self.read_buf);
                     let bytes = buf.get(..read).unwrap_or_default();
-                    self.feed(cx, Input::Received { conn: id, bytes });
+                    self.feed(Input::Received { conn: id, bytes });
                     self.read_buf = buf;
                     progressed = true;
                 }
@@ -255,11 +250,11 @@ impl<T: Transport> Driver<T> {
         progressed
     }
 
-    fn lost(&mut self, cx: &mut Context<'_>, id: ConnId, why: &str) -> bool {
+    fn lost(&mut self, id: ConnId, why: &str) -> bool {
         self.conns.live.remove(&id);
         let now_ms = self.net.now_ms();
         self.span("net", "closed", now_ms, why);
-        self.feed(cx, Input::Closed { conn: id });
+        self.feed(Input::Closed { conn: id });
         true
     }
 }

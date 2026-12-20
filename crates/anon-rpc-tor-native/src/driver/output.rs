@@ -1,5 +1,3 @@
-use std::task::Context;
-
 use anon_rpc_tor::client::{Component, Output, RequestId, Transport};
 use anon_rpc_tor::kind::Kind;
 
@@ -9,7 +7,7 @@ use crate::failure::Failure;
 use crate::stream::Chunk;
 
 impl<T: Transport> Driver<T> {
-    pub(super) fn dispatch(&mut self, cx: &mut Context<'_>, output: Output) {
+    pub(super) fn dispatch(&mut self, output: Output) {
         match output {
             Output::Connect { conn, address } => self.dial(conn, address),
             Output::Send { conn, bytes } => self.send(conn, bytes),
@@ -27,12 +25,14 @@ impl<T: Transport> Driver<T> {
                 {
                     self.linked(conn);
                 }
-                self.publish(&Event::Span(span.into()));
+                if !self.subscribers.is_empty() {
+                    self.publish(&Event::Span(span.into()));
+                }
             }
             Output::Bootstrapped => self.bootstrapped(),
             Output::Opened { request, stream } => self.opened(request, stream),
-            Output::Data { stream, bytes } => self.deliver(cx, stream, Chunk::Data(bytes)),
-            Output::Ended { stream, kind } => self.deliver(cx, stream, Chunk::End(kind)),
+            Output::Data { stream, bytes } => self.deliver(stream, Chunk::Data(bytes)),
+            Output::Ended { stream, kind } => self.deliver(stream, Chunk::End(kind)),
             Output::Failed {
                 request,
                 kind,

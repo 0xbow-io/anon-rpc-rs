@@ -95,10 +95,10 @@ impl<T: Transport> Driver<T> {
         let mut progressed = false;
         for _ in 0..IN_FLIGHT_MAX {
             if let Some((key, started_ms, loaded)) = take_ready(&mut self.storage.loads, cx) {
-                self.loaded(cx, key, started_ms, loaded);
+                self.loaded(key, started_ms, loaded);
             } else if let Some((key, started_ms, stored)) = take_ready(&mut self.storage.stores, cx)
             {
-                self.stored(cx, key, started_ms, stored);
+                self.stored(key, started_ms, stored);
             } else if !self.poll_recovers(cx) {
                 break;
             }
@@ -107,18 +107,15 @@ impl<T: Transport> Driver<T> {
         progressed
     }
 
-    fn loaded(&mut self, cx: &mut Context<'_>, key: Key, started_ms: u64, loaded: Loaded) {
+    fn loaded(&mut self, key: Key, started_ms: u64, loaded: Loaded) {
         let detail = key.file_name();
         let result = match loaded {
             Ok(Some(bytes)) => {
                 self.span("storage", "load", started_ms, detail);
-                return self.feed(
-                    cx,
-                    Input::Loaded {
-                        key,
-                        result: Ok(&bytes),
-                    },
-                );
+                return self.feed(Input::Loaded {
+                    key,
+                    result: Ok(&bytes),
+                });
             }
             Ok(None) => StorageError::Missing,
             Err(error) => {
@@ -126,22 +123,13 @@ impl<T: Transport> Driver<T> {
                 storage_error(error, self.armed)
             }
         };
-        self.feed(
-            cx,
-            Input::Loaded {
-                key,
-                result: Err(result),
-            },
-        );
+        self.feed(Input::Loaded {
+            key,
+            result: Err(result),
+        });
     }
 
-    fn stored(
-        &mut self,
-        cx: &mut Context<'_>,
-        key: Key,
-        started_ms: u64,
-        stored: Result<(), DiskError>,
-    ) {
+    fn stored(&mut self, key: Key, started_ms: u64, stored: Result<(), DiskError>) {
         let result = match stored {
             Ok(()) => {
                 self.span("storage", "store", started_ms, key.file_name());
@@ -152,7 +140,7 @@ impl<T: Transport> Driver<T> {
                 Err(storage_error(error, self.armed))
             }
         };
-        self.feed(cx, Input::Stored { key, result });
+        self.feed(Input::Stored { key, result });
     }
 
     fn poll_recovers(&mut self, cx: &mut Context<'_>) -> bool {

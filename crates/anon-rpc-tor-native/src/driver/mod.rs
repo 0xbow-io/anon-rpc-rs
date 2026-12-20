@@ -153,18 +153,18 @@ impl<T: Transport> Driver<T> {
     }
 
     fn pass(&mut self, cx: &mut Context<'_>) -> bool {
-        self.tick_if_moved(cx, false);
+        self.tick_if_moved(false);
         let mut progressed = self.poll_commands(cx);
         progressed |= self.poll_dialing(cx);
         progressed |= self.poll_conns(cx);
         progressed |= self.poll_storage(cx);
         progressed |= self.poll_timer(cx);
         progressed |= self.poll_streams(cx);
-        progressed |= self.run_deferred(cx);
+        progressed |= self.run_deferred();
         progressed
     }
 
-    fn feed(&mut self, cx: &mut Context<'_>, input: Input<'_>) {
+    fn feed(&mut self, input: Input<'_>) {
         assert!(self.feeding == Feeding::Idle, "a feed never nests");
         let Ok(client) = &mut self.client else {
             return;
@@ -174,11 +174,11 @@ impl<T: Transport> Driver<T> {
             _ => Feeding::Other,
         };
         client.handle(input);
-        self.drain(cx);
+        self.drain();
         self.feeding = Feeding::Idle;
     }
 
-    fn drain(&mut self, cx: &mut Context<'_>) {
+    fn drain(&mut self) {
         for _ in 0..OUTPUTS_MAX {
             let Ok(client) = &mut self.client else {
                 return;
@@ -186,17 +186,17 @@ impl<T: Transport> Driver<T> {
             let Some(output) = client.poll_output() else {
                 return;
             };
-            self.dispatch(cx, output);
+            self.dispatch(output);
         }
     }
 
-    fn tick_if_moved(&mut self, cx: &mut Context<'_>, forced: bool) {
+    fn tick_if_moved(&mut self, forced: bool) {
         let now = now(&*self.net);
         if now.mono_ms <= self.ticked_ms && !forced {
             return;
         }
         self.ticked_ms = self.ticked_ms.max(now.mono_ms);
-        self.feed(cx, Input::Tick { now });
+        self.feed(Input::Tick { now });
     }
 
     fn poll_timer(&mut self, cx: &mut Context<'_>) -> bool {
@@ -207,7 +207,7 @@ impl<T: Transport> Driver<T> {
             Poll::Pending => false,
             Poll::Ready(Ok(())) => {
                 self.timer = None;
-                self.tick_if_moved(cx, true);
+                self.tick_if_moved(true);
                 true
             }
             Poll::Ready(Err(_)) => {
@@ -223,7 +223,7 @@ impl<T: Transport> Driver<T> {
         self.deferred.push_back(deferred);
     }
 
-    fn run_deferred(&mut self, cx: &mut Context<'_>) -> bool {
+    fn run_deferred(&mut self) -> bool {
         let mut progressed = false;
         for _ in 0..DEFERRED_MAX {
             let Some(deferred) = self.deferred.pop_front() else {
@@ -231,9 +231,9 @@ impl<T: Transport> Driver<T> {
             };
             progressed = true;
             match deferred {
-                Deferred::ConnLost(conn) => self.feed(cx, Input::Closed { conn }),
-                Deferred::ConnectFailed(conn) => self.feed(cx, Input::ConnectFailed { conn }),
-                Deferred::Release(stream) => self.feed(cx, Input::Release { stream }),
+                Deferred::ConnLost(conn) => self.feed(Input::Closed { conn }),
+                Deferred::ConnectFailed(conn) => self.feed(Input::ConnectFailed { conn }),
+                Deferred::Release(stream) => self.feed(Input::Release { stream }),
             }
         }
         progressed
@@ -251,6 +251,9 @@ impl<T: Transport> Driver<T> {
         started_ms: u64,
         detail: &str,
     ) {
+        if self.subscribers.is_empty() {
+            return;
+        }
         let at_ms = self.net.now_ms();
         self.publish(&Event::Span(SpanRecord {
             component,

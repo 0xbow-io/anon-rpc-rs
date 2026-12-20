@@ -67,6 +67,12 @@ stops reading leaves its data in a backlog of up to `STREAM_BACKLOG_BYTES_MAX`;
 past that the driver ends the stream with `Kind::Internal` rather than grow
 without bound.
 
+The client hands over a stream's bytes a cell at a time. The driver joins the
+cells a pass delivers into one chunk of up to 64 KiB, and hands the chunk to
+the stream's channel at the end of the pass. The reader then wakes once per
+pass, not once per cell, and the channel holds `STREAM_CHUNKS_MAX` chunks. The
+driver builds a span event only when something subscribes to events.
+
 ## Storage
 
 The client's guard and circuit-timeout state lives in the state directory and
@@ -99,6 +105,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `CONN_OUT_BYTES_MAX` | 8 MiB per socket | The socket closes. |
 | `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
+| `STREAM_CHUNKS_MAX` | 2 chunks per stream | Further bytes wait in the stream's backlog. |
 | `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
@@ -127,7 +134,9 @@ never nest, which makes that attribution exact.
 `tests/sim` runs the driver under the poll loop's `sim::World` against the
 relays, directory authorities and onion service of `anon-rpc-tor-sim`. Each
 seed plans a run. A run has a fault and opens on three isolation groups, some
-with slow readers. Some runs add an onion service, an idle stretch past the
+with slow readers. An open echoes up to 200,000 bytes. That stays under the
+stream window of 500 cells, because the simulated exit sends no stream-level
+`SENDME`, and it's enough for a slow reader to fill a stream's channel. Some runs add an onion service, an idle stretch past the
 consensus lifetime, or a restart on the stored state.
 
 The faults:
