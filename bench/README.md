@@ -166,7 +166,7 @@ A cell with a relay runs on Chrome only, because a relay needs loopback WebRTC, 
 
 ### native
 
-`native` runs native Arti through the app's Release build on the simulator and the emulator: calls and the settings Test, Explore, and a network drop. These checks reuse a build that carries the check screen, so they don't need a fresh build. iOS posts its reports to `IOS_REPORT_PORT`. An Android Release build blocks cleartext, so its reports come from logcat, where Hermes quotes each argument and logcat cuts long lines. When logcat cuts a drop report, the bench keeps the calls that arrived whole and reports `bench-broken`, because later failures may be missing.
+`native` runs anon-rpc's native Tor client through the app's Release build on the simulator and the emulator: calls and the settings Test, Explore, and a network drop. These checks reuse a build that carries the check screen, so they don't need a fresh build. iOS posts its reports to `IOS_REPORT_PORT`. An Android Release build blocks cleartext, so its reports come from logcat, where Hermes quotes each argument and logcat cuts long lines. When logcat cuts a drop report, the bench keeps the calls that arrived whole and reports `bench-broken`, because later failures may be missing.
 
 On Android, Explore taps through the landing screen, which leads with one of `LANDING_LINKS` until it's dismissed, and then reads the screen until it shows an APY. Reading the screen's text proves more than a screenshot does. The drop check uses airplane mode, which cuts the whole device, so other users of a shared emulator would feel it. `DROP_AFTER_S` leaves room past the slowest recovery seen after a drop, so the window can tell a slow recovery from a stuck one.
 
