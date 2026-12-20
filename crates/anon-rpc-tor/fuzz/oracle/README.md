@@ -31,6 +31,7 @@ The copies differ from Arti in these places:
 - `extender.rs`: the extract sits in an `impl NtorV3Client` block instead of the `HandshakeAuxDataHandler` trait impl, `handle_server_aux_data` becomes `pub(crate)`, and a `HopSettings` struct holds only `ccontrol`. The function body is unchanged.
 - `lib.rs` defines `DrainRateRequest`, copied from `src/stream/flow_ctrl/xon_xoff/reader.rs` in `tor-proto`, instead of copying that file, and `RECV_WINDOW_INIT` and `STREAM_READER_BUFFER` with their values from `src/stream.rs`.
 - `driver.rs` copies `rate_to_config` from `src/client/stream/data.rs` in `tor-proto`.
+- Every `#[cfg(test)]` item is gone: Arti's `test` modules, the `test_utils` module declaration in `congestion.rs`, the `defaults_for_tests` constructors in both `params.rs` files, and `expected_tags` and `msg_counts_towards_windows` in `congestion/sendme.rs`. They need `tor-rtmock` and Arti's `congestion/test_utils.rs`, which the copy doesn't carry, and the fuzz targets don't call them.
 
 The crate's `conflux` feature is on by default, which compiles the `cwnd` and `inflight` accessors that Arti gates behind it.
 

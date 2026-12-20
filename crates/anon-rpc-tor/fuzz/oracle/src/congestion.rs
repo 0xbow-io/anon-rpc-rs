@@ -21,9 +21,6 @@
 //! Furthermore, as we receive and emit SENDMEs, it also has entry point for those two events in
 //! order to update the state.
 
-#[cfg(test)]
-pub(crate) mod test_utils;
-
 mod fixed;
 pub mod params;
 pub(crate) mod rtt;
@@ -467,61 +464,5 @@ impl CongestionControl {
     #[cfg(feature = "conflux")]
     pub(crate) fn algorithm(&self) -> Algorithm {
         self.algorithm.algorithm()
-    }
-}
-
-#[cfg(test)]
-mod test {
-    // @@ begin test lint list maintained by maint/add_warning @@
-    #![allow(clippy::bool_assert_comparison)]
-    #![allow(clippy::clone_on_copy)]
-    #![allow(clippy::dbg_macro)]
-    #![allow(clippy::mixed_attributes_style)]
-    #![allow(clippy::print_stderr)]
-    #![allow(clippy::print_stdout)]
-    #![allow(clippy::single_char_pattern)]
-    #![allow(clippy::unwrap_used)]
-    #![allow(clippy::unchecked_time_subtraction)]
-    #![allow(clippy::useless_vec)]
-    #![allow(clippy::needless_pass_by_value)]
-    #![allow(clippy::string_slice)] // See arti#2571
-    //! <!-- @@ end test lint list maintained by maint/add_warning @@ -->
-
-    use crate::congestion::test_utils::new_cwnd;
-
-    use super::CongestionControl;
-    use tor_cell::relaycell::msg::SendmeTag;
-
-    impl CongestionControl {
-        /// For testing: get a copy of the current send window, and the
-        /// expected incoming tags.
-        pub(crate) fn send_window_and_expected_tags(&self) -> (u32, Vec<SendmeTag>) {
-            (
-                self.algorithm.send_window(),
-                self.sendme_validator.expected_tags(),
-            )
-        }
-    }
-
-    #[test]
-    fn test_cwnd() {
-        let mut cwnd = new_cwnd();
-
-        // Validate the getters are coherent with initialization.
-        assert_eq!(cwnd.get(), cwnd.params().cwnd_init());
-        assert_eq!(cwnd.min(), cwnd.params().cwnd_min());
-        assert_eq!(cwnd.increment(), cwnd.params().cwnd_inc());
-        assert_eq!(cwnd.increment_rate(), cwnd.params().cwnd_inc_rate());
-        assert_eq!(cwnd.sendme_inc(), u32::from(cwnd.params().sendme_inc()));
-        assert!(!cwnd.is_full());
-
-        // Validate changes.
-        cwnd.inc();
-        assert_eq!(
-            cwnd.get(),
-            cwnd.params().cwnd_init() + cwnd.params().cwnd_inc()
-        );
-        cwnd.dec();
-        assert_eq!(cwnd.get(), cwnd.params().cwnd_init());
     }
 }
