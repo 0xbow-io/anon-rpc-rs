@@ -189,7 +189,7 @@ npm --prefix packages/node run build
 
 The package then loads that build in place of a platform package.
 
-To build for another target that `napi.targets` in the `package.json` file lists, pass its target triple to the build script:
+To build for another target that `addon.targets` in the `package.json` file lists, pass its target triple to the build script:
 
 ```sh
 npm --prefix packages/node run build -- --target TARGET_TRIPLE
