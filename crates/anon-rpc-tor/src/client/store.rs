@@ -107,11 +107,14 @@ impl<T: Transport> Client<T> {
         Ok(())
     }
 
-    fn encode(&self, key: Key) -> Vec<u8> {
+    fn encode(&mut self, key: Key) -> Vec<u8> {
         match key {
             Key::Guards => state::encode_guards(self.guards.guards()).into_bytes(),
             Key::Cbt => state::encode_cbt(&self.cbt).into_bytes(),
-            Key::Consensus => self.boot.consensus_text().as_bytes().to_vec(),
+            Key::Consensus if sim_canary!("client-keeps-consensus-text") => {
+                self.boot.consensus_text().as_bytes().to_vec()
+            }
+            Key::Consensus => self.boot.take_consensus_text().into_bytes(),
             Key::AuthCerts => self.boot.certs_text().as_bytes().to_vec(),
             Key::Microdescs => self.boot.mds_text().as_bytes().to_vec(),
         }
@@ -123,6 +126,9 @@ impl<T: Transport> Client<T> {
         }
         if self.store.storing.contains(&key) {
             self.store.dirty.insert(key);
+            return;
+        }
+        if key == Key::Consensus && self.boot.consensus_text().is_empty() {
             return;
         }
         let bytes = self.encode(key);

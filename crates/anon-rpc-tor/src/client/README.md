@@ -81,6 +81,10 @@ while let Some(output) = client.poll_output() {
   again each second until a guard comes back or the open's 60 seconds
   run out, as Arti's circuit manager does. It no longer fails at once
   with `TransientFailure`.
+- The accepted consensus text moves into its `Output::Store` and the
+  client drops it, so it holds no copy after the store. The
+  microdescriptor text stays in memory, because the next refresh's
+  store needs the microdescriptors it doesn't fetch again.
 - Once bootstrap has every microdescriptor it will get, guard state and
   build-time state are written on a timer, as Arti does: a change
   schedules a write 60 seconds later, and the changes made before it

@@ -324,6 +324,11 @@ impl<T: Transport> Client<T> {
         self.streams.outbox_room(stream)
     }
 
+    #[cfg(feature = "sim")]
+    pub fn held_consensus_len(&self) -> usize {
+        self.boot.consensus_text().len()
+    }
+
     pub fn has_every_microdesc(&self) -> bool {
         self.boot
             .net

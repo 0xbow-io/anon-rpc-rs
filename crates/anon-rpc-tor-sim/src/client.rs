@@ -151,6 +151,7 @@ pub struct Observed {
     pub cpu_ns: BTreeMap<&'static str, u128>,
     pub redundant_stores: u32,
     pub guard_stores_ms: Vec<u64>,
+    pub held_consensus_len: usize,
 }
 
 pub struct Outcome {
@@ -991,6 +992,7 @@ impl Driver {
     }
 
     fn save_on_exit(&mut self) {
+        self.observed.held_consensus_len = self.client.held_consensus_len();
         if self.client.has_unsaved_state() {
             self.client.save_state();
             self.exiting = true;

@@ -288,6 +288,10 @@ impl Boot {
         &self.consensus_text
     }
 
+    pub(crate) fn take_consensus_text(&mut self) -> String {
+        core::mem::take(&mut self.consensus_text)
+    }
+
     pub(crate) fn certs_text(&self) -> &str {
         &self.certs_text
     }

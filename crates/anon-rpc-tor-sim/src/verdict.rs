@@ -418,6 +418,16 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_held_text(outcome: &Outcome) -> Result<(), String> {
+    let held_len = outcome.observed.held_consensus_len;
+    if outcome.observed.bootstrapped > 0 && held_len > 0 {
+        return Err(format!(
+            "the client still holds {held_len} bytes of consensus text after storing it"
+        ));
+    }
+    Ok(())
+}
+
 fn check_stores(outcome: &Outcome) -> Result<(), String> {
     let boot_span = |events: &[&str]| {
         outcome
@@ -587,6 +597,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_onion(outcome))
     .and_then(|()| check_md(outcome))
     .and_then(|()| check_stores(outcome))
+    .and_then(|()| check_held_text(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome));
     match checked {
