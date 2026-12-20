@@ -28,6 +28,10 @@ impl VerifiedDirectory {
         Ok(Self { net })
     }
 
+    pub fn add_microdescs(&mut self, microdescs: &str) -> usize {
+        self.net.add_microdescs(&parse_mds(microdescs, None))
+    }
+
     pub fn usable(&self) -> usize {
         self.net.md_count()
     }

@@ -4,6 +4,7 @@ use crate::wire::{Reader, Truncated};
 
 pub const LINK_VERSIONS: [u16; 2] = [4, 5];
 const VERSION_LEN: usize = 2;
+const VERSIONS_BODY_LEN: usize = LINK_VERSIONS.len() * VERSION_LEN;
 const AUTH_CHALLENGE_LEN: usize = 32;
 const AUTH_METHOD_LEN: usize = 2;
 const NETINFO_TIME_LEN: usize = 4;
@@ -37,13 +38,11 @@ impl From<Truncated> for LinkError {
     }
 }
 
-pub(crate) fn versions_body() -> Vec<u8> {
-    let mut body = Vec::new();
-    for version in LINK_VERSIONS {
-        body.extend_from_slice(&version.to_be_bytes());
-    }
-    assert_eq!(body.len(), LINK_VERSIONS.len() * VERSION_LEN);
-    body
+pub(crate) fn versions_body() -> [u8; VERSIONS_BODY_LEN] {
+    let [lower, higher] = LINK_VERSIONS;
+    let [lower_high, lower_low] = lower.to_be_bytes();
+    let [higher_high, higher_low] = higher.to_be_bytes();
+    [lower_high, lower_low, higher_high, higher_low]
 }
 
 pub fn negotiate(body: &[u8]) -> Result<u16, LinkError> {

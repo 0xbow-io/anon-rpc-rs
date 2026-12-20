@@ -324,7 +324,15 @@ impl<T: Transport> Client<T> {
             Input::Shutdown { stream } => self.shutdown(stream),
             Input::Release { stream } => self.release(stream),
         }
-        self.run_work();
+        // Bound: a round that leaves work behind removed a channel in its flush.
+        for _ in 0..=chan::CHANNELS_MAX {
+            self.run_work();
+            self.flush_all();
+            if self.work.is_empty() {
+                break;
+            }
+        }
+        assert!(self.work.is_empty());
         self.settle();
     }
 
@@ -401,7 +409,6 @@ impl<T: Transport> Client<T> {
     }
 
     fn settle(&mut self) {
-        self.flush_all();
         let wake_ms = self.next_wake_ms();
         if wake_ms != self.wake_ms {
             self.wake_ms = wake_ms;

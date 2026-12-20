@@ -106,10 +106,6 @@ def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Std.Usize) :
     Result (core.result.Result Std.U8 core.num.error.TryFromIntError) :=
   core.num.tryFromUScalar .U8 i
 
-@[rust_fun "core::slice::{[@T]}::last"]
-def core.slice.Slice.last {T : Type _} (s : Slice T) : Result (Option T) :=
-  ok s.val.getLast?
-
 @[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::reserve_exact"]
 def alloc.vec.Vec.reserve_exact {T : Type _} (A : Type _) (v : alloc.vec.Vec T)
     (additional : Std.Usize) : Result (alloc.vec.Vec T) :=

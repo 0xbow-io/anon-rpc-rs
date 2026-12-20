@@ -1,0 +1,38 @@
+use std::sync::Arc;
+
+use crate::config::TlsConfig;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Canary {
+    pub name: &'static str,
+    pub sentence: &'static str,
+}
+
+pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "read-drops-a-byte",
+        sentence: "A read hands the caller one byte fewer than the record carried.",
+    },
+    Canary {
+        name: "close-skips-close-notify",
+        sentence: "Closing shuts the transport without sending close_notify.",
+    },
+    Canary {
+        name: "an-empty-read-answers-as-end",
+        sentence: "A read that would block before any plaintext arrives reads as the end.",
+    },
+    Canary {
+        name: "eof-reads-as-end",
+        sentence: "A transport that ends without close_notify reads as a clean end.",
+    },
+];
+
+pub fn arm(config: &Arc<TlsConfig>, canary: Option<&str>) -> Option<Arc<TlsConfig>> {
+    let armed = match canary {
+        None => None,
+        Some(name) => Some(CANARIES.iter().find(|known| known.name == name)?.name),
+    };
+    let mut copy = TlsConfig::clone(config);
+    copy.armed = armed;
+    Some(Arc::new(copy))
+}

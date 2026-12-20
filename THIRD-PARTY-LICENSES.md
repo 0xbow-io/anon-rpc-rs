@@ -9,75 +9,30 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | Crate | Version | License |
 | --- | --- | --- |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| aead-ciphers | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | aes | 0.9.4 | MIT OR Apache-2.0 |
-| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
-| alloy | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-chains | 0.2.40 | MIT OR Apache-2.0 |
-| alloy-consensus | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-consensus-any | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-core | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-eip2124 | 0.2.0 | MIT OR Apache-2.0 |
-| alloy-eip2930 | 0.2.4 | MIT OR Apache-2.0 |
-| alloy-eip7702 | 0.6.4 | MIT OR Apache-2.0 |
-| alloy-eip7928 | 0.4.13 | MIT OR Apache-2.0 |
-| alloy-eip8141 | 0.2.0 | MIT OR Apache-2.0 |
-| alloy-eips | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-json-rpc | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-network | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-network-primitives | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-primitives | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-provider | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-rlp | 0.3.17 | MIT OR Apache-2.0 |
-| alloy-rlp-derive | 0.3.17 | MIT OR Apache-2.0 |
-| alloy-rpc-client | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-rpc-types | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-rpc-types-any | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-rpc-types-eth | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-serde | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-signer | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-signer-local | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-sol-macro | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-sol-macro-expander | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-sol-macro-input | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-sol-types | 1.7.3 | MIT OR Apache-2.0 |
-| alloy-transport | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-transport-http | 2.7.0 | MIT OR Apache-2.0 |
-| alloy-trie | 0.9.9 | MIT OR Apache-2.0 |
-| alloy-tx-macros | 2.7.0 | MIT OR Apache-2.0 |
 | amplify | 4.9.0 | MIT |
 | amplify_derive | 4.0.1 | Apache-2.0 |
 | amplify_num | 0.5.4 | Apache-2.0 |
 | amplify_syn | 2.0.1 | Apache-2.0 |
-| anon-rpc | 0.4.0-beta.3 | MIT |
-| anon-rpc-c-abi | 0.4.0-beta.3 | MIT |
-| anon-rpc-catalog | 0.4.0-beta.3 | MIT |
-| anon-rpc-node | 0.4.0-beta.3 | MIT |
-| anon-rpc-specifier | 0.4.0-beta.3 | MIT |
-| anon-rpc-wire | 0.4.0-beta.3 | MIT |
-| anstream | 1.0.0 | MIT OR Apache-2.0 |
-| anstyle | 1.0.14 | MIT OR Apache-2.0 |
-| anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
-| anstyle-query | 1.1.5 | MIT OR Apache-2.0 |
-| anstyle-wincon | 3.0.11 | MIT OR Apache-2.0 |
-| arrayvec | 0.7.9 | MIT OR Apache-2.0 |
+| anon-rpc | 0.4.0-beta.4 | MIT |
+| anon-rpc-c-abi | 0.4.0-beta.4 | MIT |
+| anon-rpc-catalog | 0.4.0-beta.4 | MIT |
+| anon-rpc-node | 0.4.0-beta.4 | MIT |
+| anon-rpc-specifier | 0.4.0-beta.4 | MIT |
+| anon-rpc-wire | 0.4.0-beta.4 | MIT |
 | arti-client | 0.49.0 | MIT OR Apache-2.0 |
 | ascii | 1.1.0 | Apache-2.0 OR MIT |
 | asn1-rs | 0.7.2 | MIT OR Apache-2.0 |
 | asn1-rs-derive | 0.6.0 | MIT OR Apache-2.0 |
 | asn1-rs-impl | 0.2.0 | MIT OR Apache-2.0 |
 | async-compression | 0.4.54 | MIT OR Apache-2.0 |
-| async-stream | 0.3.6 | MIT |
-| async-stream-impl | 0.3.6 | MIT |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
 | async_executors | 0.7.0 | Unlicense |
 | asynchronous-codec | 0.7.0 | MIT |
 | atomic | 0.5.3 | Apache-2.0 OR MIT |
 | atomic | 0.6.1 | Apache-2.0 OR MIT |
-| atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
-| auto_impl | 1.4.0 | MIT OR Apache-2.0 |
 | base16ct | 0.2.0 | Apache-2.0 OR MIT |
-| base64 | 0.22.1 | MIT OR Apache-2.0 |
-| base64 | 0.23.1 | MIT OR Apache-2.0 |
 | base64ct | 1.8.3 | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | bitvec | 1.1.1 | MIT |
@@ -92,18 +47,13 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | caret | 0.11.2 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| channel | 0.1.0-alpha.0 | MIT |
 | cipher | 0.4.4 | MIT OR Apache-2.0 |
 | cipher | 0.5.2 | MIT OR Apache-2.0 |
-| clap | 4.6.10 | MIT OR Apache-2.0 |
-| clap_builder | 4.6.10 | MIT OR Apache-2.0 |
-| clap_derive | 4.6.9 | MIT OR Apache-2.0 |
-| clap_lex | 1.1.2 | MIT OR Apache-2.0 |
 | cmov | 0.5.4 | Apache-2.0 OR MIT |
 | coarsetime | 0.1.38 | BSD-2-Clause |
-| colorchoice | 1.0.5 | MIT OR Apache-2.0 |
 | compression-codecs | 0.4.49 | MIT OR Apache-2.0 |
 | compression-core | 0.4.34 | MIT OR Apache-2.0 |
-| const-hex | 1.20.0 | MIT OR Apache-2.0 |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
 | const-oid | 0.9.6 | Apache-2.0 OR MIT |
 | convert_case | 0.10.0 | MIT |
@@ -113,14 +63,15 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | cpubits | 0.1.1 | MIT OR Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
-| crc | 3.4.0 | MIT OR Apache-2.0 |
-| crc-catalog | 2.5.0 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
-| crypto-bigint | 0.5.5 | Apache-2.0 OR MIT |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| ct-base64 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ct-choice | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ct-hex | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ct-wipe | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ctor | 1.0.14 | Apache-2.0 OR MIT |
 | ctr | 0.10.1 | MIT OR Apache-2.0 |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT |
@@ -135,7 +86,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | darling_macro | 0.14.4 | MIT |
 | darling_macro | 0.21.3 | MIT |
 | darling_macro | 0.24.1 | MIT |
-| dashmap | 6.2.1 | MIT |
 | data-encoding | 2.11.1 | MIT |
 | der | 0.7.10 | Apache-2.0 OR MIT |
 | der-parser | 10.0.0 | MIT OR Apache-2.0 |
@@ -155,14 +105,17 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | dirs-sys | 0.5.0 | MIT OR Apache-2.0 |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
 | downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
-| dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
-| ecdsa | 0.16.9 | Apache-2.0 OR MIT |
+| ecc-25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ecc-ecdsa | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ecc-field | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ecc-k256 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ecc-p256 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| ecc-p384 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ed25519 | 3.0.0 | Apache-2.0 OR MIT |
 | ed25519-dalek | 3.0.0 | BSD-3-Clause |
 | educe | 0.4.23 | MIT |
 | either | 1.19.0 | MIT OR Apache-2.0 |
-| elliptic-curve | 0.13.8 | Apache-2.0 OR MIT |
 | enum-ordinalize | 3.1.15 | MIT |
 | enum_dispatch | 0.3.13 | MIT OR Apache-2.0 |
 | enumset | 1.1.15 | MIT OR Apache-2.0 |
@@ -174,7 +127,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | fallible-iterator | 0.3.0 | MIT OR Apache-2.0 |
 | fallible-streaming-iterator | 0.1.9 | MIT OR Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
-| ff | 0.13.1 | MIT OR Apache-2.0 |
 | figment | 0.10.19 | MIT OR Apache-2.0 |
 | filetime | 0.2.30 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
@@ -196,14 +148,11 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
-| futures-utils-wasm | 0.1.0 | MIT OR Apache-2.0 |
 | generic-array | 0.14.7 | MIT |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | getset | 0.1.7 | MIT |
 | glob-match | 0.2.1 | MIT |
-| group | 0.13.0 | MIT OR Apache-2.0 |
-| hashbrown | 0.14.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
@@ -211,19 +160,16 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hkdf | 0.13.0 | MIT OR Apache-2.0 |
-| hmac | 0.12.1 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
 | hostname-validator | 1.1.1 | MIT |
 | http | 1.6.0 | MIT OR Apache-2.0 |
-| http-body | 1.1.0 | MIT |
-| http-body-util | 0.1.5 | MIT |
+| http-url | 0.1.0-alpha.0 | MIT |
+| http1 | 0.1.0-alpha.0 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
 | httpdate | 1.0.3 | MIT OR Apache-2.0 |
 | humantime | 2.4.0 | MIT OR Apache-2.0 |
 | humantime-serde | 1.1.1 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
-| hyper | 1.13.0 | MIT |
-| hyper-util | 0.1.21 | MIT |
 | icu_collections | 2.4.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
 | icu_normalizer | 2.4.0 | Unicode-3.0 |
@@ -243,12 +189,10 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | inventory | 0.3.25 | MIT OR Apache-2.0 |
 | ipnet | 2.12.3 | MIT OR Apache-2.0 |
 | iprange | 0.6.7 | MIT |
-| is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
-| itertools | 0.14.0 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
-| k256 | 0.13.4 | Apache-2.0 OR MIT |
 | keccak | 0.2.2 | Apache-2.0 OR MIT |
+| keccak-kmac | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | kqueue | 1.2.1 | MIT |
 | kqueue-sys | 1.1.2 | MIT |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 |
@@ -261,15 +205,13 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
-| lru | 0.18.5 | MIT |
-| lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
-| macro-string | 0.2.0 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
 | metrics | 0.24.6 | MIT |
 | minimal-lexical | 0.2.1 | MIT OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
+| ml-dsa-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | napi | 3.16.3 | MIT |
 | napi-derive | 3.7.2 | MIT |
 | napi-derive-backend | 8.0.0 | MIT |
@@ -288,11 +230,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
-| nybbles | 0.4.9 | MIT OR Apache-2.0 |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
-| once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 |
 | oneshot-fused-workaround | 0.8.2 | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | MPL-2.0 |
 | ordered-float | 2.10.1 | MIT |
@@ -312,6 +252,8 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | pin-project-lite | 0.2.18 | Apache-2.0 OR MIT |
 | pkcs1 | 0.7.5 | Apache-2.0 OR MIT |
 | pkcs8 | 0.10.2 | Apache-2.0 OR MIT |
+| platform-dirs | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| poll-loop | 0.1.0-alpha.0 | MIT |
 | polyval | 0.7.3 | Apache-2.0 OR MIT |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
 | postage | 0.5.0 | MIT |
@@ -319,13 +261,15 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
-| proc-macro-error-attr3 | 3.0.1 | MIT OR Apache-2.0 |
-| proc-macro-error3 | 3.0.1 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| provisional-aes-gcm | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-chacha20-poly1305 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-ed25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-json | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-ml-kem | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-os-entropy | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-x25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | pwd-grp | 1.0.2 | MIT |
-| quinn | 0.11.12 | MIT OR Apache-2.0 |
-| quinn-proto | 0.11.19 | MIT OR Apache-2.0 |
-| quinn-udp | 0.5.16 | MIT OR Apache-2.0 |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | radium | 0.7.0 | MIT |
 | rand | 0.10.4 | MIT OR Apache-2.0 |
@@ -335,7 +279,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_core | 0.6.4 | MIT OR Apache-2.0 |
 | rand_jitter | 0.6.1 | MIT OR Apache-2.0 |
-| rand_pcg | 0.10.3 | MIT OR Apache-2.0 |
 | rangemap | 1.9.0 | MIT OR Apache-2.0 |
 | rapidhash | 4.5.1 | MIT OR Apache-2.0 |
 | rdrand | 0.9.0 | ISC |
@@ -344,14 +287,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
 | reseeding_rng | 0.10.7 | Apache-2.0 |
 | retry-error | 0.14.2 | MIT OR Apache-2.0 |
-| rfc6979 | 0.4.0 | Apache-2.0 OR MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
-| rquickjs | 0.15.0 | MIT |
-| rquickjs-core | 0.15.0 | MIT |
-| rquickjs-sys | 0.15.0 | MIT |
 | rsa | 0.9.10 | MIT OR Apache-2.0 |
-| ruint | 1.21.1 | MIT |
-| ruint-macro | 1.2.1 | MIT |
+| rsa-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | rusqlite | 0.42.0 | MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rusticata-macros | 4.1.0 | MIT OR Apache-2.0 |
@@ -379,7 +317,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
-| sha3 | 0.11.0 | MIT OR Apache-2.0 |
+| sha2-hmac | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | sha3 | 0.12.0 | MIT OR Apache-2.0 |
 | shake | 0.1.0 | MIT OR Apache-2.0 |
 | shellexpand | 3.1.2 | MIT OR Apache-2.0 |
@@ -410,7 +348,6 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | syn | 1.0.109 | MIT OR Apache-2.0 |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
-| syn-solidity | 1.7.3 | MIT OR Apache-2.0 |
 | sync_wrapper | 1.0.2 | Apache-2.0 |
 | synstructure | 0.13.2 | MIT |
 | synstructure | 0.14.0 | MIT |
@@ -424,11 +361,11 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | tinystr | 0.8.5 | Unicode-3.0 |
-| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
+| tls-client | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| tls-client-floor | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| tls-stream | 0.1.0-alpha.0 | MIT |
 | tokio | 1.54.1 | MIT |
 | tokio-macros | 2.7.2 | MIT |
-| tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
-| tokio-stream | 0.1.19 | MIT |
 | tokio-util | 0.7.20 | MIT |
 | toml | 0.8.23 | MIT OR Apache-2.0 |
 | toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -474,13 +411,9 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | tor-rtcompat | 0.49.0 | MIT OR Apache-2.0 |
 | tor-socksproto | 0.49.0 | MIT OR Apache-2.0 |
 | tor-units | 0.49.0 | MIT OR Apache-2.0 |
-| tower | 0.5.3 | MIT |
-| tower-layer | 0.3.3 | MIT |
-| tower-service | 0.3.3 | MIT |
 | tracing | 0.1.44 | MIT |
 | tracing-attributes | 0.1.31 | MIT |
 | tracing-core | 0.1.36 | MIT |
-| try-lock | 0.2.5 | MIT |
 | typed-index-collections | 3.5.0 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | uncased | 0.9.10 | MIT OR Apache-2.0 |
@@ -491,15 +424,12 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | untrusted | 0.9.0 | ISC |
 | url | 2.5.9 | MIT OR Apache-2.0 |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
-| utf8parse | 0.2.2 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | visibility | 0.1.1 | Zlib OR MIT OR Apache-2.0 |
 | void | 1.0.2 | MIT |
 | walkdir | 2.5.1 | Unlicense OR MIT |
-| want | 0.3.2 | MIT |
 | weak-table | 0.4.0 | MIT |
 | web-time-compat | 0.3.1 | MIT OR Apache-2.0 |
-| webpki-roots | 1.0.12 | CDLA-Permissive-2.0 |
 | winapi | 0.3.9 | MIT OR Apache-2.0 |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
@@ -525,6 +455,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | writeable | 0.6.4 | Unicode-3.0 |
 | wyz | 0.5.1 | MIT |
 | x25519-dalek | 3.0.0 | BSD-3-Clause |
+| x509-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
@@ -770,7 +701,7 @@ Used by: amplify_derive 4.0.1.
 
 ### Apache License 2.0 (Apache-2.0)
 
-Used by: amplify_num 0.5.4, amplify_syn 2.0.1, dunce 1.0.5, sync_wrapper 1.0.2.
+Used by: amplify_num 0.5.4, amplify_syn 2.0.1, sync_wrapper 1.0.2.
 
 ```text
 Apache License
@@ -1861,74 +1792,6 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 ```
 
-### Community Data License Agreement Permissive 2.0 (CDLA-Permissive-2.0)
-
-Used by: webpki-roots 1.0.12.
-
-```text
-# Community Data License Agreement - Permissive - Version 2.0
-
-This is the Community Data License Agreement - Permissive, Version
-2.0 (the "agreement"). Data Provider(s) and Data Recipient(s) agree
-as follows:
-
-## 1. Provision of the Data
-
-1.1. A Data Recipient may use, modify, and share the Data made
-available by Data Provider(s) under this agreement if that Data
-Recipient follows the terms of this agreement.
-
-1.2. This agreement does not impose any restriction on a Data
-Recipient's use, modification, or sharing of any portions of the
-Data that are in the public domain or that may be used, modified,
-or shared under any other legal exception or limitation.
-
-## 2. Conditions for Sharing Data
-
-2.1. A Data Recipient may share Data, with or without modifications, so
-long as the Data Recipient makes available the text of this agreement
-with the shared Data.
-
-## 3. No Restrictions on Results
-
-3.1. This agreement does not impose any restriction or obligations
-with respect to the use, modification, or sharing of Results.
-
-## 4. No Warranty; Limitation of Liability
-
-4.1. All Data Recipients receive the Data subject to the following
-terms:
-
-THE DATA IS PROVIDED ON AN "AS IS" BASIS, WITHOUT REPRESENTATIONS,
-WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED
-INCLUDING, WITHOUT LIMITATION, ANY WARRANTIES OR CONDITIONS OF TITLE,
-NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
-
-NO DATA PROVIDER SHALL HAVE ANY LIABILITY FOR ANY DIRECT, INDIRECT,
-INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING
-WITHOUT LIMITATION LOST PROFITS), HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE DATA OR RESULTS,
-EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
-
-## 5. Definitions
-
-5.1. "Data" means the material received by a Data Recipient under
-this agreement.
-
-5.2. "Data Provider" means any person who is the source of Data
-provided under this agreement and in reliance on a Data Recipient's
-agreement to its terms.
-
-5.3. "Data Recipient" means any person who receives Data directly
-or indirectly from a Data Provider and agrees to the terms of this
-agreement.
-
-5.4. "Results" means any outcome obtained by computational analysis
-of Data, including for example machine learning models and models'
-insights.
-```
-
 ### ISC License (ISC)
 
 Used by: inotify 0.11.5, inotify-sys 0.1.8.
@@ -2055,7 +1918,7 @@ Used by: untrusted 0.9.0.
 
 ### MIT License (MIT)
 
-Used by: adler2 2.0.1, allocator-api2 0.2.22, alloy-chains 0.2.40, alloy-trie 0.9.9, async-trait 0.1.92, atomic-waker 1.1.2, const-hex 1.20.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, futures-utils-wasm 0.1.0, group 0.13.0, inventory 0.3.25, itoa 1.0.19, lazy_static 1.5.1, macro-string 0.2.0, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, nybbles 0.4.9, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.18, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.157, syn 1.0.109, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
+Used by: adler2 2.0.1, async-trait 0.1.92, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dyn-clone 1.0.20, event-listener 5.4.2, fastrand 2.5.0, inventory 0.3.25, itoa 1.0.19, lazy_static 1.5.1, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.18, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.9.10, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_ignored 0.1.14, serde_json 1.0.157, syn 1.0.109, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -2081,6 +1944,34 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+### MIT License (MIT)
+
+Used by: aead-ciphers 0.1.0-alpha.0, channel 0.1.0-alpha.0, ct-base64 0.1.0-alpha.0, ct-choice 0.1.0-alpha.0, ct-hex 0.1.0-alpha.0, ct-wipe 0.1.0-alpha.0, ecc-25519 0.1.0-alpha.0, ecc-ecdsa 0.1.0-alpha.0, ecc-field 0.1.0-alpha.0, ecc-k256 0.1.0-alpha.0, ecc-p384 0.1.0-alpha.0, http-url 0.1.0-alpha.0, http1 0.1.0-alpha.0, keccak-kmac 0.1.0-alpha.0, ml-dsa-verify 0.1.0-alpha.0, platform-dirs 0.1.0-alpha.0, poll-loop 0.1.0-alpha.0, provisional-aes-gcm 0.1.0-alpha.0, provisional-chacha20-poly1305 0.1.0-alpha.0, provisional-ed25519 0.1.0-alpha.0, provisional-json 0.1.0-alpha.0, provisional-ml-kem 0.1.0-alpha.0, provisional-os-entropy 0.1.0-alpha.0, provisional-x25519 0.1.0-alpha.0, rsa-verify 0.1.0-alpha.0, sha2-hmac 0.1.0-alpha.0, tls-client 0.1.0-alpha.0, tls-stream 0.1.0-alpha.0, x509-verify 0.1.0-alpha.0.
+
+```text
+MIT License
+
+Copyright (c) 2026 0xbow
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -2118,31 +2009,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: alloy 2.7.0, alloy-consensus 2.7.0, alloy-consensus-any 2.7.0, alloy-core 1.7.3, alloy-eip2124 0.2.0, alloy-eip2930 0.2.4, alloy-eip7702 0.6.4, alloy-eip7928 0.4.13, alloy-eip8141 0.2.0, alloy-eips 2.7.0, alloy-json-rpc 2.7.0, alloy-network 2.7.0, alloy-network-primitives 2.7.0, alloy-primitives 1.7.3, alloy-provider 2.7.0, alloy-rlp 0.3.17, alloy-rlp-derive 0.3.17, alloy-rpc-client 2.7.0, alloy-rpc-types 2.7.0, alloy-rpc-types-any 2.7.0, alloy-rpc-types-eth 2.7.0, alloy-serde 2.7.0, alloy-signer 2.7.0, alloy-signer-local 2.7.0, alloy-sol-macro 1.7.3, alloy-sol-macro-expander 1.7.3, alloy-sol-macro-input 1.7.3, alloy-sol-types 1.7.3, alloy-transport 2.7.0, alloy-transport-http 2.7.0, alloy-tx-macros 2.7.0, anon-rpc-c-abi 0.4.0-beta.3, anon-rpc-catalog 0.4.0-beta.3, anon-rpc-node 0.4.0-beta.3, anon-rpc-specifier 0.4.0-beta.3, anon-rpc-wire 0.4.0-beta.3, arti-client 0.49.0, asn1-rs-impl 0.2.0, async-stream 0.3.6, async-stream-impl 0.3.6, caret 0.11.2, cookie-factory 0.3.3, derive-deftly-macros 1.14.0, fs-mistrust 0.16.2, fslock-guard 0.9.2, libm 0.2.16, napi 3.16.3, napi-derive 3.7.2, napi-derive-backend 8.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.2, retry-error 0.14.2, rquickjs-core 0.15.0, ruint 1.21.1, ruint-macro 1.2.1, safelog 0.10.2, saturating-time 0.6.0, slotmap-careful 0.9.2, syn-solidity 1.7.3, tor-async-utils 0.49.0, tor-basic-utils 0.49.0, tor-bytes 0.49.0, tor-cell 0.49.0, tor-cert 0.49.0, tor-chanmgr 0.49.0, tor-checkable 0.49.0, tor-circmgr 0.49.0, tor-config 0.49.0, tor-config-path 0.49.0, tor-consdiff 0.49.0, tor-dirclient 0.49.0, tor-dircommon 0.49.0, tor-dirmgr 0.49.0, tor-error 0.49.0, tor-general-addr 0.49.0, tor-guardmgr 0.49.0, tor-hsclient 0.49.0, tor-hscrypto 0.49.0, tor-key-forge 0.49.0, tor-keymgr 0.49.0, tor-linkspec 0.49.0, tor-llcrypto 0.49.0, tor-log-ratelim 0.49.0, tor-memquota 0.49.0, tor-memquota-cost 0.49.0, tor-netdir 0.49.0, tor-netdoc 0.49.0, tor-persist 0.49.0, tor-proto 0.49.0, tor-protover 0.49.0, tor-relay-selection 0.49.0, tor-rtcompat 0.49.0, tor-socksproto 0.49.0, tor-units 0.49.0, void 1.0.2, web-time-compat 0.3.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
-
-```text
-MIT License
-
-Copyright (c) <year> <copyright holders>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
-LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: amplify 4.9.0.
 
 ```text
@@ -2171,7 +2037,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc 0.4.0-beta.3.
+Used by: anon-rpc 0.4.0-beta.4.
 
 ```text
 MIT License
@@ -2199,60 +2065,27 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.10, clap_builder 4.6.10, clap_derive 4.6.9, clap_lex 1.1.2, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 0.6.9, serde_spanned 1.1.3, toml 0.8.23, toml 1.2.3+spec-1.1.0, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2, toml_writer 1.2.0+spec-1.1.0.
+Used by: anon-rpc-c-abi 0.4.0-beta.4, anon-rpc-catalog 0.4.0-beta.4, anon-rpc-node 0.4.0-beta.4, anon-rpc-specifier 0.4.0-beta.4, anon-rpc-wire 0.4.0-beta.4, arti-client 0.49.0, asn1-rs-impl 0.2.0, caret 0.11.2, cookie-factory 0.3.3, derive-deftly-macros 1.14.0, ecc-p256 0.1.0-alpha.0, fs-mistrust 0.16.2, fslock-guard 0.9.2, libm 0.2.16, napi 3.16.3, napi-derive 3.7.2, napi-derive-backend 8.0.0, napi-sys 3.4.1, objc2-core-foundation 0.3.2, objc2-io-kit 0.3.2, oneshot-fused-workaround 0.8.2, retry-error 0.14.2, safelog 0.10.2, saturating-time 0.6.0, slotmap-careful 0.9.2, tls-client-floor 0.1.0-alpha.0, tor-async-utils 0.49.0, tor-basic-utils 0.49.0, tor-bytes 0.49.0, tor-cell 0.49.0, tor-cert 0.49.0, tor-chanmgr 0.49.0, tor-checkable 0.49.0, tor-circmgr 0.49.0, tor-config 0.49.0, tor-config-path 0.49.0, tor-consdiff 0.49.0, tor-dirclient 0.49.0, tor-dircommon 0.49.0, tor-dirmgr 0.49.0, tor-error 0.49.0, tor-general-addr 0.49.0, tor-guardmgr 0.49.0, tor-hsclient 0.49.0, tor-hscrypto 0.49.0, tor-key-forge 0.49.0, tor-keymgr 0.49.0, tor-linkspec 0.49.0, tor-llcrypto 0.49.0, tor-log-ratelim 0.49.0, tor-memquota 0.49.0, tor-memquota-cost 0.49.0, tor-netdir 0.49.0, tor-netdoc 0.49.0, tor-persist 0.49.0, tor-proto 0.49.0, tor-protover 0.49.0, tor-relay-selection 0.49.0, tor-rtcompat 0.49.0, tor-socksproto 0.49.0, tor-units 0.49.0, void 1.0.2, web-time-compat 0.3.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6.
 
 ```text
-Copyright (c) Individual contributors
+MIT License
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Copyright (c) <year> <copyright holders>
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
 
-### MIT License (MIT)
-
-Used by: arrayvec 0.7.9.
-
-```text
-Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -2407,90 +2240,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: atomic-waker 1.1.2.
-
-```text
-===============================================================================
-
-Copyright (c) 2016 Alex Crichton
-Copyright (c) 2017 The Tokio Authors
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-	http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-===============================================================================
-
-Copyright (c) 2016 Alex Crichton
-Copyright (c) 2017 The Tokio Authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: auto_impl 1.4.0.
-
-```text
-Copyright (c) 2018 auto_impl Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: base16ct 0.2.0.
 
 ```text
@@ -2520,62 +2269,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: base64 0.22.1.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Alice Maz
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: base64 0.23.1.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2025 Alice Maz, Marshall Pierce
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -3249,62 +2942,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: crc 3.4.0.
-
-```text
-MIT License
-
-Copyright (c) 2017 crc-rs Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: crc-catalog 2.5.0.
-
-```text
-MIT License
-
-Copyright (c) 2019 Akhil Velagapudi
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: crc32fast 1.5.6.
 
 ```text
@@ -3339,38 +2976,6 @@ Used by: crossbeam-queue 0.3.14, crossbeam-utils 0.8.23.
 The MIT License (MIT)
 
 Copyright (c) 2019 The Crossbeam Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: crypto-bigint 0.5.5, pem-rfc7468 0.7.0.
-
-```text
-Copyright (c) 2021 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3463,7 +3068,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: ctor 1.0.14, tinyvec 1.13.3.
+Used by: ctor 1.0.14.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -3546,34 +3151,6 @@ Used by: darling 0.14.4, darling 0.21.3, darling 0.24.1, darling_core 0.14.4, da
 MIT License
 
 Copyright (c) 2017 Ted Driggs
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: dashmap 6.2.1.
-
-```text
-MIT License
-
-Copyright (c) 2019 Acrimon
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -3765,7 +3342,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: digest 0.10.7, hmac 0.12.1, hmac 0.13.0.
+Used by: digest 0.10.7, hmac 0.13.0.
 
 ```text
 Copyright (c) 2017 Artyom Pavlov
@@ -3914,38 +3491,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: ecdsa 0.16.9, rfc6979 0.4.0.
-
-```text
-Copyright (c) 2018-2022 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: ed25519 3.0.0, signature 3.0.0.
 
 ```text
@@ -4006,42 +3551,10 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: either 1.19.0, itertools 0.14.0, itertools 0.15.0, serde_with 3.25.0, serde_with_macros 3.25.0.
+Used by: either 1.19.0, itertools 0.15.0, serde_with 3.25.0, serde_with_macros 3.25.0.
 
 ```text
 Copyright (c) 2015
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: elliptic-curve 0.13.8.
-
-```text
-Copyright (c) 2020-2022 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -4268,34 +3781,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: ff 0.13.1.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2017 Sean Bowe
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -4691,7 +4176,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.2.
+Used by: hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.2.
 
 ```text
 Copyright (c) 2016 Amanieu d'Antras
@@ -4908,38 +4393,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: http-body 1.1.0, http-body-util 0.1.5.
-
-```text
-Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: httparse 1.10.1.
 
 ```text
@@ -5049,58 +4502,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: hyper 1.13.0.
-
-```text
-Copyright (c) 2014-2026 Sean McArthur
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: hyper-util 0.1.21.
-
-```text
-Copyright (c) 2023-2025 Sean McArthur
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -5335,38 +4736,6 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: k256 0.13.4.
-
-```text
-Copyright (c) 2020-2024 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: keccak 0.2.2, zeroize 1.9.2.
 
 ```text
@@ -5511,48 +4880,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: lru 0.18.5.
-
-```text
-MIT License
-
-Copyright (c) 2016 Jerome Froelich
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: lru-slab 0.1.3.
-
-```text
-Copyright (c) 2024 The lru-slab Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -5867,6 +5194,38 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
+Used by: pem-rfc7468 0.7.0.
+
+```text
+Copyright (c) 2021 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### MIT License (MIT)
+
 Used by: phf 0.14.0, phf_generator 0.14.0, phf_macros 0.14.0, phf_shared 0.14.0.
 
 ```text
@@ -6012,63 +5371,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: proc-macro-error-attr3 3.0.1.
-
-```text
-MIT License
-
-Copyright (c) 2019-2020 CreepySkeleton
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: proc-macro-error3 3.0.1.
-
-```text
-MIT License
-
-Copyright (c) 2019-2020 CreepySkeleton
-Copyright (c) 2026 gamma0987 <gamma0987@posteo.de>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: pwd-grp 1.0.2.
 
 ```text
@@ -6091,20 +5393,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16.
-
-```text
-Copyright (c) 2018 The quinn Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -6202,39 +5490,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: rand_pcg 0.10.3.
-
-```text
-Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
-Copyright 2018 Developers of the Rand project
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: rangemap 1.9.0.
 
 ```text
@@ -6271,66 +5526,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: rquickjs 0.15.0.
-
-```text
-MIT License
-
-Copyright (c) 2020 Mees Delzenne
-Copyright (c) 2025 Rquickjs Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: rquickjs-sys 0.15.0.
-
-```text
-The MIT License (MIT)
- 
-Copyright (c) 2017-2026 Fabrice Bellard
-Copyright (c) 2017-2024 Charlie Gordon
-Copyright (c) 2023-2026 Ben Noordhuis
-Copyright (c) 2023-2026 Saúl Ibarra Corretgé
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -6531,6 +5726,32 @@ THE SOFTWARE.
 
 ### MIT License (MIT)
 
+Used by: serde_spanned 0.6.9, serde_spanned 1.1.3, toml 0.8.23, toml 1.2.3+spec-1.1.0, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2, toml_writer 1.2.0+spec-1.1.0.
+
+```text
+Copyright (c) Individual contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (MIT)
+
 Used by: sha1 0.11.0, sha2 0.11.3.
 
 ```text
@@ -6600,7 +5821,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: sha3 0.11.0, sha3 0.12.0.
+Used by: sha3 0.12.0.
 
 ```text
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -7207,7 +6428,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: tokio 1.54.1, tokio-stream 0.1.19, tokio-util 0.7.20.
+Used by: tokio 1.54.1, tokio-util 0.7.20.
 
 ```text
 MIT License
@@ -7264,70 +6485,6 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: tokio-rustls 0.26.6.
-
-```text
-Copyright (c) 2017 quininer kel
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3.
-
-```text
-Copyright (c) 2019 Tower Contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36.
 
 ```text
@@ -7356,33 +6513,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: try-lock 0.2.5.
-
-```text
-Copyright (c) 2018-2023 Sean McArthur
-Copyright (c) 2016 Alex Crichton
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)
@@ -7511,38 +6641,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: utf8parse 0.2.2.
-
-```text
-Copyright (c) 2016 Joe Wilm
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### MIT License (MIT)
-
 Used by: visibility 0.1.1.
 
 ```text
@@ -7567,32 +6665,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### MIT License (MIT)
-
-Used by: want 0.3.2.
-
-```text
-Copyright (c) 2018-2019 Sean McArthur
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### MIT License (MIT)

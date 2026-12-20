@@ -4,11 +4,11 @@ pub mod generate;
 mod oracle;
 mod walk;
 
-use zstd_decoder::{Decoder, Error, canary, decode};
+use zstd_decoder::{Decoder, Error, canary, decode, decode_up_to};
 
 pub use oracle::Oracle;
 
-pub const CHECKS: [(&str, u64); 26] = [
+pub const CHECKS: [(&str, u64); 27] = [
     ("accepted", 1),
     ("refused", 1),
     ("longer", 1),
@@ -35,6 +35,7 @@ pub const CHECKS: [(&str, u64); 26] = [
     ("repeated-tables", 1),
     ("direct-weights", 1),
     ("window-below-128k", 1),
+    ("up-to", 1),
 ];
 
 const ACCEPTED: usize = 0;
@@ -45,6 +46,8 @@ const WINDOW_REFUSED: usize = 4;
 const TRAILING: usize = 5;
 const HISTORY: usize = 6;
 const TOO_SMALL: usize = 7;
+const UP_TO: usize = 26;
+const UP_TO_SPARE: usize = 1 << 12;
 
 pub const CANARIES: [&str; 5] = [
     "output-byte-changed",
@@ -305,6 +308,7 @@ fn accepted(input: &Input<'_>, bytes: &[u8], frame_len: usize, counts: &mut Coun
         "a kept decoder, or another fill of the output's room, decodes otherwise"
     );
     lengths(frame, len, counts);
+    up_to(frame, (bytes, rest), &mut decoder, counts);
     let window = walk::window(frame).unwrap_or(0);
     if window > 0 {
         counts.evaluate(WINDOW_REFUSED);
@@ -373,9 +377,32 @@ fn lengths(frame: &[u8], len: usize, counts: &mut Counts) {
     }
 }
 
+fn up_to(frame: &[u8], (bytes, rest): (&[u8], &[u8]), decoder: &mut Decoder, counts: &mut Counts) {
+    counts.evaluate(UP_TO);
+    let len = bytes.len();
+    for room in [len, len + 1, len + UP_TO_SPARE] {
+        let ours = decoder.decode_up_to(frame, room, WINDOW);
+        assert!(
+            same(&ours, bytes, rest),
+            "a frame of {len} bytes decodes otherwise with room for {room}"
+        );
+    }
+    if let Some(short) = len.checked_sub(1) {
+        let ours = decoder.decode_up_to(frame, short, WINDOW);
+        assert!(
+            matches!(ours, Err(Error::Longer { .. })),
+            "a frame of {len} bytes decodes into room for one less"
+        );
+    }
+}
+
 fn refuses(frame: &[u8], counts: &mut Counts) {
     let ours = decode(frame, CAPACITY, WINDOW);
     counts.absorb_result(&ours);
+    assert!(
+        refused(&decode_up_to(frame, CAPACITY, WINDOW)),
+        "the decoder takes up to {CAPACITY} bytes from a frame libzstd refuses"
+    );
     if let Some(taken) = taken_from_refused(frame) {
         panic!("the decoder takes {taken} bytes from a frame libzstd refuses");
     }

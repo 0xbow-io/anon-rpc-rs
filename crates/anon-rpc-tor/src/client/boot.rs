@@ -816,6 +816,7 @@ impl<T: Transport> Client<T> {
         let Phase::Microdescs(mds) = &mut self.boot.phase else {
             return;
         };
+        self.boot.attempts = 0;
         mds.in_flight = mds.in_flight.saturating_sub(1);
         let unanswered: Vec<[u8; MD_DIGEST_LEN]> = digests
             .iter()

@@ -1,3 +1,5 @@
+use core::cell::Cell;
+
 use super::{DOCUMENTS_LEN_MAX, ParseError};
 
 pub(crate) const WS: [char; 2] = [' ', '\t'];
@@ -83,15 +85,36 @@ impl<'a> Args<'a> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Lexer<'a> {
     text: &'a str,
     position: usize,
+    peeked: Cell<Option<Peeked>>,
+}
+
+impl core::fmt::Debug for Lexer<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Lexer")
+            .field("text", &self.text)
+            .field("position", &self.position)
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Peeked {
+    position: usize,
+    line_len: usize,
+    consumed: usize,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(text: &'a str) -> Self {
-        Self { text, position: 0 }
+        Self {
+            text,
+            position: 0,
+            peeked: Cell::new(None),
+        }
     }
 
     pub(crate) fn position(&self) -> usize {
@@ -107,10 +130,21 @@ impl<'a> Lexer<'a> {
         if rest.is_empty() {
             return None;
         }
-        Some(match rest.find('\n') {
-            Some(end) => (rest.get(..end).unwrap_or(rest), end + 1),
-            None => (rest, rest.len()),
-        })
+        if let Some(peeked) = self.peeked.get()
+            && peeked.position == self.position
+        {
+            return Some((rest.get(..peeked.line_len).unwrap_or(rest), peeked.consumed));
+        }
+        let (line_len, consumed) = match rest.find('\n') {
+            Some(end) => (end, end + 1),
+            None => (rest.len(), rest.len()),
+        };
+        self.peeked.set(Some(Peeked {
+            position: self.position,
+            line_len,
+            consumed,
+        }));
+        Some((rest.get(..line_len).unwrap_or(rest), consumed))
     }
 
     pub(crate) fn take_line(&mut self) -> Option<&'a str> {

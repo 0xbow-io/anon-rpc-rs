@@ -24,6 +24,14 @@ The decoder refuses every frame that libzstd 1.6.0 refuses, which a seeded diffe
 
 The decoder doesn't read skippable frames, which libzstd skips.
 
+A frame need not declare its content size. For such a frame the caller can give a bound, and `decode_up_to` decodes it once into room for that bound. `decode` refuses it as `Error::Shorter` with the number of bytes it holds:
+
+```rust
+let frame = [0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x29, 0, 0, b'h', b'e', b'l', b'l', b'o'];
+let (bytes, _) = zstd_decoder::decode_up_to(&frame, 64, 8 << 20).expect("at most 64 bytes");
+assert_eq!(bytes, b"hello");
+```
+
 To decode many frames, keep a `Decoder`. It keeps the memory of its tables and literals from one frame to the next, so that each frame after the first allocates only its output. Each frame still decodes on its own, as `decode` decodes it:
 
 ```rust

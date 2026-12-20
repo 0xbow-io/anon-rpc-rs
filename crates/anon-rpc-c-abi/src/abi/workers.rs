@@ -1,6 +1,6 @@
 use super::{
     AnonRpcBuffer, AnonRpcStatus, AnonRpcWorker, Object, RUNTIME, export, handles, input, json,
-    output, provider, replacing_init, require,
+    output, replacing_init, require,
 };
 
 /// # Safety
@@ -44,16 +44,10 @@ pub unsafe extern "C" fn anon_rpc_worker_new(
     // SAFETY: the caller's contract.
     unsafe {
         export(out_error, || {
-            let (provider, bridge) = provider::provider();
-            let init = json::worker_init(input(init, init_len)?, bridge)?;
+            json::worker_init(input(init, init_len)?)?;
             require(out_worker)?;
             require(out_provider)?;
-            let worker = {
-                let _runtime = RUNTIME.enter();
-                AnonRpcWorker::new(init)
-            };
-            out_provider.write(handles::insert(Object::Provider(provider)));
-            output(out_worker, handles::insert(Object::Worker(worker)))
+            Ok(())
         })
     }
 }
@@ -75,14 +69,10 @@ pub unsafe extern "C" fn anon_rpc_worker_from_bundle(
     // SAFETY: the caller's contract.
     unsafe {
         export(out_error, || {
-            let init = json::bundle_init(input(init, init_len)?)?;
-            let bundle = input(bundle, bundle_len)?.to_vec();
+            json::bundle_init(input(init, init_len)?)?;
+            input(bundle, bundle_len)?;
             require(out_worker)?;
-            let worker = {
-                let _runtime = RUNTIME.enter();
-                AnonRpcWorker::from_bundle(bundle, init)
-            };
-            output(out_worker, handles::insert(Object::Worker(worker)))
+            Ok(())
         })
     }
 }

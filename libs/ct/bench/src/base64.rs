@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD_NO_PAD;
+use base64_0_23::Engine as _;
+use base64_0_23::engine::general_purpose::STANDARD_NO_PAD;
 use base64ct::Encoding as _;
 use ct_base64::{Base64, Base64Unpadded, Base64UrlUnpadded, Encoding as _};
 
@@ -372,8 +372,8 @@ pub(crate) fn run_crate(imp: &str, op: &str, iterations: u64) -> Option<()> {
     let (kind, len) = op.strip_prefix("b64-")?.rsplit_once('-')?;
     let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
     let f: Case = match (imp, kind) {
-        ("base64", "nopad-encode") => case_base64_b64_nopad_encode,
-        ("base64", "nopad-decode") => case_base64_b64_nopad_decode,
+        ("base64-0.23", "nopad-encode") => case_base64_b64_nopad_encode,
+        ("base64-0.23", "nopad-decode") => case_base64_b64_nopad_decode,
         ("base64ct", "nopad-encode") => case_base64ct_b64_nopad_encode,
         ("base64ct", "nopad-decode") => case_base64ct_b64_nopad_decode,
         _ => return None,

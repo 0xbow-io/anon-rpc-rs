@@ -1,15 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use alloy::{
-    primitives::{Address, B256},
-    rpc::types::TransactionRequest,
-    signers::local::PrivateKeySigner,
-};
-use anon_rpc::specifier;
-use serde_json::{Value, json};
+use std::sync::Arc;
+
+use anon_rpc_specifier::{Address, tx};
+use ecc_k256::SecretKey;
+use json::{Value, json};
+use poll_loop::Net;
 
 use crate::{
-    chain::{self, Chain},
+    chain::{self, Call, Chain},
     cli::{Command, Github, Tx, Worker},
     config::Env,
     error::{Error, Kind, Result},
@@ -17,9 +16,10 @@ use crate::{
     verify::{self, Verifier},
 };
 
-pub struct Ctx {
-    pub env: Env,
-    pub rpc_url: Option<String>,
+pub(crate) struct Ctx {
+    pub(crate) env: Env,
+    pub(crate) rpc_url: Option<String>,
+    pub(crate) net: Arc<dyn Net>,
 }
 
 impl Ctx {
@@ -28,15 +28,16 @@ impl Ctx {
             .env
             .get("RPC_URL", self.rpc_url.as_deref())
             .ok_or_else(|| Error::new(Kind::Config, "RPC_URL is not set (or pass --rpc-url)"))?;
-        Chain::new(&url)
+        Chain::new(self.net.clone(), &url)
     }
 
-    fn signer(&self) -> Result<Option<PrivateKeySigner>> {
+    fn signer(&self) -> Result<Option<SecretKey>> {
         self.env
             .get("PRIVATE_KEY", None)
             .map(|key| {
-                key.parse()
-                    .map_err(|_| Error::new(Kind::Config, "PRIVATE_KEY is not a valid private key"))
+                tx::parse_private_key(&key).ok_or_else(|| {
+                    Error::new(Kind::Config, "PRIVATE_KEY is not a valid private key")
+                })
             })
             .transpose()
     }
@@ -53,14 +54,14 @@ impl Ctx {
         };
         let chain = self.chain()?;
         let signer = self.signer()?;
-        let address = match (&signer, tx.from) {
-            (Some(signer), Some(from)) if signer.address() != from => {
+        let address = match (signer.as_ref().map(tx::address_of), tx.from) {
+            (Some(signer), Some(from)) if signer != from => {
                 return Err(Error::new(
                     Kind::Config,
                     "--from is not PRIVATE_KEY's address",
                 ));
             }
-            (Some(signer), _) => signer.address(),
+            (Some(signer), _) => signer,
             (None, Some(from)) => from,
             (None, None) if tx.dry_run => {
                 return Err(Error::new(
@@ -84,21 +85,21 @@ struct Sender {
     chain: Chain,
     chain_id: u64,
     address: Address,
-    signer: Option<PrivateKeySigner>,
+    signer: Option<SecretKey>,
 }
 
 enum Outcome {
     Planned(Value),
-    Sent(B256, Option<Address>),
+    Sent([u8; 32], Option<Address>),
 }
 
 impl Sender {
-    async fn execute(&self, tx: TransactionRequest) -> Result<Outcome> {
-        let (tx, plan) = self.chain.plan(self.address, tx).await?;
+    async fn execute(&self, call: Call) -> Result<Outcome> {
+        let (planned, plan) = self.chain.plan(self.address, call).await?;
         match &self.signer {
             None => Ok(Outcome::Planned(plan)),
             Some(signer) => {
-                let (hash, contract) = self.chain.send(signer, tx).await?;
+                let (hash, contract) = self.chain.send(signer, &planned).await?;
                 Ok(Outcome::Sent(hash, contract))
             }
         }
@@ -117,25 +118,25 @@ impl Sender {
 fn read_bundle(path: &Path) -> Result<(Vec<u8>, [u8; 32])> {
     let bytes = std::fs::read(path)
         .map_err(|e| Error::new(Kind::Io, format!("read {}: {e}", path.display())))?;
-    let hash = specifier::keccak256(&bytes);
+    let hash = anon_rpc_specifier::keccak256(&bytes);
     Ok((bytes, hash))
 }
 
-fn readback(message: String, address: Address, hash: B256) -> Error {
+fn readback(message: String, address: Address, hash: [u8; 32]) -> Error {
     Error::new(Kind::Readback, message).with_result(json!({
         "address": address.to_string(),
-        "transaction": hash.to_string(),
+        "transaction": hex(&hash),
     }))
 }
 
 async fn read_back_worker(
     chain: &Chain,
     address: Address,
-    tx: B256,
+    tx: [u8; 32],
     hash: [u8; 32],
     resolvers: &[String],
 ) -> Result<()> {
-    let pinned = chain.specifier(address).await?;
+    let pinned = chain.specifier(&address).await?;
     if pinned.hash != hash || pinned.resolvers != resolvers {
         return Err(readback(
             format!(
@@ -151,8 +152,13 @@ async fn read_back_worker(
     Ok(())
 }
 
-async fn read_back_owner(chain: &Chain, address: Address, tx: B256, owner: Address) -> Result<()> {
-    let actual = chain.owner(address).await?;
+async fn read_back_owner(
+    chain: &Chain,
+    address: Address,
+    tx: [u8; 32],
+    owner: Address,
+) -> Result<()> {
+    let actual = chain.owner(&address).await?;
     if actual != owner {
         return Err(readback(
             format!("read-back mismatch: {address} is owned by {actual}, not {owner}"),
@@ -164,6 +170,7 @@ async fn read_back_owner(chain: &Chain, address: Address, tx: B256, owner: Addre
 }
 
 async fn check_resolvers(
+    net: &Arc<dyn Net>,
     hash: [u8; 32],
     resolvers: &[String],
     skip: bool,
@@ -183,10 +190,10 @@ async fn check_resolvers(
             .iter()
             .map(|resolver| format!("resolver check: {resolver}")),
     );
-    Ok(json!(resolvers::check(hash, &ready).await?))
+    Ok(json!(resolvers::check(net, hash, &ready).await?))
 }
 
-pub async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
+pub(crate) async fn run(ctx: &Ctx, command: Command) -> Result<Value> {
     match command {
         Command::Hash { bundle } => {
             let (bytes, hash) = read_bundle(&bundle)?;
@@ -271,14 +278,14 @@ async fn check(
     let (hash, resolvers, address) = match (bundle, address) {
         (Some(bundle), _) => (read_bundle(&bundle)?.1, resolver, None),
         (None, Some(address)) => {
-            let pinned = ctx.chain()?.specifier(address).await?;
+            let pinned = ctx.chain()?.specifier(&address).await?;
             (pinned.hash, pinned.resolvers, Some(address.to_string()))
         }
         (None, None) => {
             return Err(Error::new(Kind::Usage, "pass --bundle or --address"));
         }
     };
-    let verdicts = resolvers::check(hash, &resolvers).await?;
+    let verdicts = resolvers::check(&ctx.net, hash, &resolvers).await?;
     let mut result = json!({ "hash": hex(&hash), "resolvers": verdicts });
     if let Some(address) = address {
         insert(&mut result, "address", json!(address));
@@ -288,8 +295,8 @@ async fn check(
 
 async fn read(ctx: &Ctx, address: Address) -> Result<Value> {
     let chain = ctx.chain()?;
-    let pinned = chain.specifier(address).await?;
-    let owner = chain.owner(address).await?;
+    let pinned = chain.specifier(&address).await?;
+    let owner = chain.owner(&address).await?;
     Ok(json!({
         "address": address.to_string(),
         "hash": hex(&pinned.hash),
@@ -311,7 +318,7 @@ async fn transfer_ownership(
         ));
     }
     let sender = ctx.sender(&tx).await?;
-    let call = chain::transfer_ownership(address, new_owner);
+    let call = chain::transfer_ownership(address, &new_owner);
     change_owner(&sender, address, new_owner, call).await
 }
 
@@ -336,6 +343,7 @@ async fn deploy(
 ) -> Result<Value> {
     let mut deferred = Vec::new();
     let check = check_resolvers(
+        sender.chain.net(),
         hash,
         &resolvers,
         skip_resolver_check,
@@ -349,7 +357,7 @@ async fn deploy(
         "resolverCheck": check,
     });
     match sender
-        .execute(chain::deployment(B256::from(hash), &resolvers)?)
+        .execute(chain::deployment(&hash, &resolvers)?)
         .await?
     {
         Outcome::Planned(plan) => {
@@ -358,13 +366,16 @@ async fn deploy(
         }
         Outcome::Sent(tx, contract) => {
             let address = contract.ok_or_else(|| {
-                Error::new(Kind::Transaction, format!("{tx} created no contract"))
-                    .with_result(json!({ "transaction": tx.to_string() }))
+                Error::new(
+                    Kind::Transaction,
+                    format!("{} created no contract", hex(&tx)),
+                )
+                .with_result(json!({ "transaction": hex(&tx) }))
             })?;
             read_back_worker(&sender.chain, address, tx, hash, &resolvers).await?;
             read_back_owner(&sender.chain, address, tx, sender.address).await?;
             insert(&mut result, "address", json!(address.to_string()));
-            insert(&mut result, "transaction", json!(tx.to_string()));
+            insert(&mut result, "transaction", json!(hex(&tx)));
             insert(&mut result, "chainId", json!(sender.chain_id));
             insert(&mut result, "owner", json!(sender.address.to_string()));
             Ok(result)
@@ -377,6 +388,7 @@ async fn set_worker(ctx: &Ctx, address: Address, worker: Worker, tx: Tx) -> Resu
     let (_, hash) = read_bundle(&worker.bundle)?;
     let mut deferred = Vec::new();
     let check = check_resolvers(
+        sender.chain.net(),
         hash,
         &worker.resolver,
         worker.skip_resolver_check,
@@ -391,11 +403,7 @@ async fn set_worker(ctx: &Ctx, address: Address, worker: Worker, tx: Tx) -> Resu
         "resolverCheck": check,
     });
     match sender
-        .execute(chain::set_worker(
-            address,
-            B256::from(hash),
-            &worker.resolver,
-        ))
+        .execute(chain::set_worker(address, &hash, &worker.resolver))
         .await?
     {
         Outcome::Planned(plan) => {
@@ -404,7 +412,7 @@ async fn set_worker(ctx: &Ctx, address: Address, worker: Worker, tx: Tx) -> Resu
         }
         Outcome::Sent(tx, _) => {
             read_back_worker(&sender.chain, address, tx, hash, &worker.resolver).await?;
-            insert(&mut result, "transaction", json!(tx.to_string()));
+            insert(&mut result, "transaction", json!(hex(&tx)));
             Ok(result)
         }
     }
@@ -414,7 +422,7 @@ async fn change_owner(
     sender: &Sender,
     address: Address,
     owner: Address,
-    tx: TransactionRequest,
+    tx: Call,
 ) -> Result<Value> {
     let result = json!({ "address": address.to_string(), "owner": owner.to_string() });
     match sender.execute(tx).await? {
@@ -422,7 +430,7 @@ async fn change_owner(
         Outcome::Sent(tx, _) => {
             read_back_owner(&sender.chain, address, tx, owner).await?;
             let mut result = result;
-            insert(&mut result, "transaction", json!(tx.to_string()));
+            insert(&mut result, "transaction", json!(hex(&tx)));
             Ok(result)
         }
     }
@@ -539,12 +547,10 @@ async fn verify_deployment(
             .ok_or_else(missing)
             .map(str::to_owned)
     };
-    let address = reported("address")?
-        .parse()
-        .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no address"))?;
-    let transaction = reported("transaction")?
-        .parse()
-        .map_err(|_| Error::new(Kind::Transaction, "the deployment reported no transaction"))?;
+    let address = Address::parse(&reported("address")?)
+        .ok_or_else(|| Error::new(Kind::Transaction, "the deployment reported no address"))?;
+    let transaction = anon_rpc_specifier::hex::decode_array(&reported("transaction")?)
+        .ok_or_else(|| Error::new(Kind::Transaction, "the deployment reported no transaction"))?;
     let chain = &sender.chain;
     let url = url.as_deref();
     verify::verify(chain, address, transaction, verifier, url, key.as_deref()).await

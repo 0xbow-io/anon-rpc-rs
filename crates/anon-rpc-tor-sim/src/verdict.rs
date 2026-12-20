@@ -40,7 +40,7 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|event| matches!(event, Event::DirRequest { relay, .. } if *relay == wanted))
     };
     match outcome.plan.fault {
-        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } => {
+        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } | Fault::BrokenTls { relay } => {
             observed.connects.contains(&relay)
         }
         Fault::SlowCache { relay }
@@ -224,7 +224,15 @@ fn check_refresh(outcome: &Outcome) -> Result<(), String> {
 
 fn check_guards(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
-    let listed_unlisted = observed.unlisted_guards - observed.dropped_unlisted;
+    let Some(listed_unlisted) = observed
+        .unlisted_guards
+        .checked_sub(observed.dropped_unlisted)
+    else {
+        return Err(format!(
+            "{} dropped guards are stored as unlisted, but only {} guards are unlisted",
+            observed.dropped_unlisted, observed.unlisted_guards
+        ));
+    };
     if outcome.plan.fault == Fault::None && listed_unlisted > 0 {
         return Err(format!(
             "the client stored {listed_unlisted} listed guards as unlisted"

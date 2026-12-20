@@ -1,7 +1,8 @@
 use anon_rpc_tor::dirclient::{HEADERS_MAX, parse_head};
 use anon_rpc_tor::relay::{self, RelayCell, RelayCommand};
 use anon_rpc_tor::rng::Drbg;
-use tor_cell::relaycell::msg::{self, AnyRelayMsg};
+use std::num::NonZero;
+use tor_cell::relaycell::msg::{self, AnyRelayMsg, BeginAddr, BeginHostname, Body};
 use tor_cell::relaycell::{
     AnyRelayMsgOuter, RelayCellDecoder, RelayCellFormat, RelayMsgOuter, StreamId,
 };
@@ -12,6 +13,8 @@ pub fn run(meter: &Meter) {
     encode(meter, 498);
     encode(meter, 20);
     decode(meter);
+    begin(meter, 443);
+    begin(meter, 65_535);
     head(meter);
 }
 
@@ -34,6 +37,28 @@ fn encode(meter: &Meter, len: usize) {
                 let message = msg::Data::new(keep(&data)).expect("fits");
                 let outer: AnyRelayMsgOuter = RelayMsgOuter::new(StreamId::new(5), message.into());
                 keep(outer.encode(RelayCellFormat::V0, &mut rng).expect("fits"));
+            }),
+        ],
+    );
+}
+
+fn begin(meter: &Meter, port: u16) {
+    const HOST: &str = "example.com";
+    let addr = BeginAddr::Hostname(BeginHostname::new(HOST).expect("valid")).encode();
+    let nonzero = NonZero::new(port).expect("nonzero");
+    meter.compare(
+        &format!("relay begin port {port}"),
+        1,
+        &mut [
+            ("ours", &mut || {
+                keep(relay::begin(keep(HOST.as_bytes()), keep(port), 0));
+            }),
+            ("arti", &mut || {
+                let mut out = Vec::new();
+                msg::Begin::new(keep(&addr).clone(), keep(nonzero), 0u32)
+                    .encode_onto(&mut out)
+                    .expect("fits");
+                keep(out);
             }),
         ],
     );

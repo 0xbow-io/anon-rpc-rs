@@ -267,17 +267,17 @@ impl ArtiOutcome {
 }
 
 #[derive(Default)]
-struct PipeState {
-    to_relay: Vec<u8>,
-    to_client: VecDeque<u8>,
-    reader: Option<Waker>,
+pub(crate) struct PipeState {
+    pub(crate) to_relay: Vec<u8>,
+    pub(crate) to_client: VecDeque<u8>,
+    pub(crate) reader: Option<Waker>,
 }
 
 #[derive(Clone, Default)]
-struct Pipe(Arc<Mutex<PipeState>>);
+pub(crate) struct Pipe(Arc<Mutex<PipeState>>);
 
 impl Pipe {
-    fn state(&self) -> MutexGuard<'_, PipeState> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, PipeState> {
         self.0.lock().expect("the pipe lock is never poisoned")
     }
 }
@@ -293,10 +293,7 @@ impl AsyncRead for Pipe {
             state.reader = Some(cx.waker().clone());
             return Poll::Pending;
         }
-        let len = buf.len().min(state.to_client.len());
-        for (slot, byte) in buf.iter_mut().zip(state.to_client.drain(..len)) {
-            *slot = byte;
-        }
+        let len = std::io::Read::read(&mut state.to_client, buf)?;
         Poll::Ready(Ok(len))
     }
 }
@@ -322,7 +319,7 @@ impl AsyncWrite for Pipe {
 
 impl StreamOps for Pipe {}
 
-struct Timeouts;
+pub(crate) struct Timeouts;
 
 impl TimeoutEstimator for Timeouts {
     fn circuit_build_timeout(&self, _length: usize) -> Duration {
@@ -330,18 +327,18 @@ impl TimeoutEstimator for Timeouts {
     }
 }
 
-struct Script {
-    guard: OwnedChanTarget,
-    address: SocketAddr,
-    tls_cert: Vec<u8>,
-    hops: Vec<(HopKind, OwnedCircTarget)>,
-    params: CircParameters,
+pub(crate) struct Script {
+    pub(crate) guard: OwnedChanTarget,
+    pub(crate) address: SocketAddr,
+    pub(crate) tls_cert: Vec<u8>,
+    pub(crate) hops: Vec<(HopKind, OwnedCircTarget)>,
+    pub(crate) params: CircParameters,
     streams: usize,
     data: Vec<Vec<u8>>,
-    now: SystemTime,
+    pub(crate) now: SystemTime,
 }
 
-type Reactors = Arc<Mutex<Vec<Exit>>>;
+pub(crate) type Reactors = Arc<Mutex<Vec<Exit>>>;
 
 struct Done {
     result: Result<Vec<u8>, ArtiFailure>,
@@ -356,11 +353,11 @@ impl Done {
     }
 }
 
-fn socket(address: [u8; 4]) -> SocketAddr {
+pub(crate) fn socket(address: [u8; 4]) -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::from(address)), RELAY_PORT)
 }
 
-fn arti_world(seed: u64, plan: &Plan) -> (Network, Vec<u8>) {
+pub(crate) fn arti_world(seed: u64, plan: &Plan) -> (Network, Vec<u8>) {
     let mut network = world::world(seed, plan);
     let guard_cert = network.relays[0].identity.tls_digest.to_vec();
     for relay in &mut network.relays {
@@ -386,7 +383,7 @@ fn circ_target(network: &Network, relay: usize) -> OwnedCircTarget {
         .expect("a complete circuit target")
 }
 
-fn script(
+pub(crate) fn script(
     network: &Network,
     guard_cert: Vec<u8>,
     plan: &Plan,
@@ -619,7 +616,7 @@ fn note_exit(reactors: &Reactors, reactor: &'static str, result: tor_proto::Resu
     reactors.lock().expect("never poisoned").push(exit);
 }
 
-async fn open_channel<R: Runtime>(
+pub(crate) async fn open_channel<R: Runtime>(
     rt: &R,
     pipe: Pipe,
     script: &Script,
@@ -649,7 +646,7 @@ async fn open_channel<R: Runtime>(
     Ok(channel)
 }
 
-async fn build<R: Runtime>(
+pub(crate) async fn build<R: Runtime>(
     rt: &R,
     channel: &Arc<Channel>,
     script: &Script,
@@ -680,7 +677,7 @@ async fn build<R: Runtime>(
     deprecated,
     reason = "the plan names the handshake per hop, which only the deprecated calls take"
 )]
-async fn first_hop(
+pub(crate) async fn first_hop(
     pending: PendingClientTunnel,
     kind: HopKind,
     target: &OwnedCircTarget,
@@ -697,7 +694,7 @@ async fn first_hop(
     deprecated,
     reason = "the plan names the handshake per hop, which only the deprecated calls take"
 )]
-async fn extend(
+pub(crate) async fn extend(
     tunnel: &ClientTunnel,
     kind: HopKind,
     target: &OwnedCircTarget,

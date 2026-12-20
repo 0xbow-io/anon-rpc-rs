@@ -15,10 +15,11 @@ keystream:
 - `tor1_layer_new_spec`: `Tor1Layer::new` is `Tor1.layerOf`, the KDF-RFC5869 split of the key
   material, under the hash `Sha1::new` starts and the keystream `Ctr<11>::new` starts for a key
   and an all-zero IV.
-- `client_new_spec`, `hops_spec`, `push_spec`: a client starts with no layers, counts them, and
-  takes at most `HOPS_MAX` (8).
-- `has_virtual_spec`, `push_layer_spec`, `push_virtual_spec`: an onion service's virtual hop is
-  only ever the last layer, so `push` and `push_virtual` refuse any layer after one.
+- `client_new_spec`, `hops_spec`, `push_spec`: a client starts with no hops, counts its tor1
+  layers and its virtual hop, and takes at most `HOPS_MAX` (8); each keeps `Wf`.
+- `has_virtual_spec`, `push_virtual_spec`: the client holds an onion service's virtual hop apart
+  from its tor1 layers, so the virtual hop is the last by construction: `push` refuses a tor1
+  layer once it is set, and `push_virtual` refuses a second.
 
 The hash state's model hashes the octets fed to it with the state's own function, and the cipher's
 model carries its own keystream (`TypesExternal.lean`), so each theorem about every state holds
@@ -231,88 +232,85 @@ theorem tor1_layer_new_spec (material : Std.Array Std.U8 92#usize) :
     core.slice.index.SliceIndexRangeToUsizeSlice.get, List.take_take]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- A client starts with no layers. -/
-theorem client_new_spec : crypt.ClientCrypt.new ⦃ c => c.layers.val = [] ⦄ := by
-  simp [crypt.ClientCrypt.new]
+/-- The client's hops: its tor1 layers, and the virtual hop when it has one. -/
+def hopsOf (c : crypt.ClientCrypt) : Nat :=
+  c.layers.val.length + if c.virtual_hop.isSome then 1 else 0
 
-/-- `hops` is the number of layers. -/
-theorem hops_spec (c : crypt.ClientCrypt) :
-    crypt.ClientCrypt.hops c ⦃ n => n.val = c.layers.val.length ⦄ := by
-  simp [crypt.ClientCrypt.hops]
+/-- A client holds at most `HOPS_MAX` (8) hops. -/
+def Wf (c : crypt.ClientCrypt) : Prop := hopsOf c ≤ 8
 
-/-- Whether a layer is the onion service's virtual hop. -/
-def isVirtual : crypt.Layer → Bool
-  | .Virtual _ => true
-  | .Tor1 _ => false
+/-- A client starts with no layers and no virtual hop. -/
+theorem client_new_spec :
+    crypt.ClientCrypt.new ⦃ c => c.layers.val = [] ∧ c.virtual_hop = none ∧ Wf c ⦄ := by
+  simp [crypt.ClientCrypt.new, Wf, hopsOf]
 
-/-- Whether the client's last layer is a virtual hop. -/
-def lastVirtual (c : crypt.ClientCrypt) : Bool := (c.layers.val.getLast?.map isVirtual).getD false
+/-- `hops` counts the tor1 layers and the virtual hop. -/
+theorem hops_spec (c : crypt.ClientCrypt) (hc : Wf c) :
+    crypt.ClientCrypt.hops c ⦃ n => n.val = hopsOf c ⦄ := by
+  unfold crypt.ClientCrypt.hops
+  unfold Wf hopsOf at hc
+  have hl : c.layers.val.length ≤ 8 := by split at hc <;> omega
+  unfold hopsOf
+  cases hv : c.virtual_hop <;>
+    simp only [hv, core.option.Option.is_some, core.convert.num.FromUsizeBool.from,
+      Option.isSome_none, Option.isSome_some, Bool.false_eq_true, ↓reduceIte, lift, bind_ok] <;>
+    step* <;> scalar_tac
 
-/-- `has_virtual` tells whether the last layer is a virtual hop. -/
+/-- `has_virtual` tells whether the client has its virtual hop. -/
 theorem has_virtual_spec (c : crypt.ClientCrypt) :
-    crypt.ClientCrypt.has_virtual c ⦃ b => b = lastVirtual c ⦄ := by
-  unfold crypt.ClientCrypt.has_virtual lastVirtual
-  cases h : c.layers.val.getLast? with
-  | none => simp [core.slice.Slice.last, h, core.option.Option.is_some_and, alloc.vec.Vec.deref]
-  | some l =>
-    cases l <;> simp [core.slice.Slice.last, h, core.option.Option.is_some_and, isVirtual,
-      alloc.vec.Vec.deref,
-      crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool,
-      crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool.call_once]
+    crypt.ClientCrypt.has_virtual c ⦃ b => b = c.virtual_hop.isSome ⦄ := by
+  simp [crypt.ClientCrypt.has_virtual, core.option.Option.is_some]
 
-/-- `push_layer` adds a layer after the last, up to `HOPS_MAX` (8) layers and never after a
-virtual hop, and leaves the layers as they were when it refuses. -/
-theorem push_layer_spec (c : crypt.ClientCrypt) (layer : crypt.Layer) :
-    crypt.ClientCrypt.push_layer c layer ⦃ r =>
-      if c.layers.val.length < 8 then
-        if lastVirtual c then r = (.Err .VirtualHopPresent, c)
-        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [layer]
+/-- `push` adds a tor1 layer for the next hop, up to `HOPS_MAX` (8) hops and never once the
+virtual hop is set, and leaves the client as it was when it refuses. -/
+theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) (hc : Wf c) :
+    crypt.ClientCrypt.push c layer ⦃ r =>
+      if hopsOf c < 8 then
+        if c.virtual_hop.isSome then r = (.Err .VirtualHopPresent, c)
+        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [layer] ∧
+          r.2.virtual_hop = none ∧ Wf r.2
       else r = (.Err .TooManyHops, c) ⦄ := by
-  unfold crypt.ClientCrypt.push_layer
-  by_cases h : c.layers.val.length < 8
-  · have hn : ¬ (alloc.vec.Vec.len c.layers ≥ crypt.HOPS_MAX) := by
-      simp [crypt.HOPS_MAX]; scalar_tac
-    simp only [hn, ↓reduceIte, h]
+  unfold crypt.ClientCrypt.push
+  apply WP.spec_bind (hops_spec c hc)
+  intro n hn
+  by_cases h : hopsOf c < 8
+  · have hn' : ¬ (n ≥ crypt.HOPS_MAX) := by simp [crypt.HOPS_MAX]; scalar_tac
+    simp only [hn', ↓reduceIte, h]
     apply WP.spec_bind (has_virtual_spec c)
     intro b hb
     subst hb
-    by_cases hv : lastVirtual c
-    · simp [hv]
+    cases hv : c.virtual_hop
     · have hr : alloc.vec.Vec.reserve_exact alloc.alloc.Global c.layers 1#usize = ok c.layers := by
-        simp [alloc.vec.Vec.reserve_exact]; scalar_tac
-      simp only [hv, Bool.false_eq_true, ↓reduceIte, hr, bind_ok]
-      apply WP.spec_bind (alloc.vec.Vec.push_spec _ _ (by scalar_tac))
+        simp [alloc.vec.Vec.reserve_exact]; unfold hopsOf at h; scalar_tac
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hr, bind_ok]
+      apply WP.spec_bind (alloc.vec.Vec.push_spec _ _ (by unfold hopsOf at h; scalar_tac))
       intro v hv'
-      simp [hv']
-  · have hn : alloc.vec.Vec.len c.layers ≥ crypt.HOPS_MAX := by
-      simp [crypt.HOPS_MAX]; scalar_tac
-    simp [hn, h]
+      unfold hopsOf at h
+      simp_all [Wf, hopsOf]
+    · simp
+  · have hn' : n ≥ crypt.HOPS_MAX := by simp [crypt.HOPS_MAX]; scalar_tac
+    simp [hn', h]
 
-/-- `push` adds a tor1 layer for the next hop, up to `HOPS_MAX` (8) layers and never after a
-virtual hop, and leaves the layers as they were when it refuses. -/
-theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
-    crypt.ClientCrypt.push c layer ⦃ r =>
-      if c.layers.val.length < 8 then
-        if lastVirtual c then r = (.Err .VirtualHopPresent, c)
-        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [.Tor1 layer]
-      else r = (.Err .TooManyHops, c) ⦄ :=
-  push_layer_spec c (.Tor1 layer)
-
-/-- `push_virtual` adds the onion service's virtual hop after the last layer, refuses a second
+/-- `push_virtual` sets the onion service's virtual hop after the tor1 layers, refuses a second
 one, and otherwise refuses as `push` does. -/
-theorem push_virtual_spec (c : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :
+theorem push_virtual_spec (c : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) (hc : Wf c) :
     crypt.ClientCrypt.push_virtual c layer ⦃ r =>
-      if lastVirtual c then r = (.Err .VirtualHopPresent, c)
-      else if c.layers.val.length < 8 then
-        r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [.Virtual layer]
+      if c.virtual_hop.isSome then r = (.Err .VirtualHopPresent, c)
+      else if hopsOf c < 8 then
+        r.1 = .Ok () ∧ r.2.layers = c.layers ∧ r.2.virtual_hop = some layer ∧ Wf r.2
       else r = (.Err .TooManyHops, c) ⦄ := by
   unfold crypt.ClientCrypt.push_virtual
   apply WP.spec_bind (has_virtual_spec c)
   intro b hb
   subst hb
-  by_cases hv : lastVirtual c
-  · simp [hv]
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte]
-    apply WP.spec_mono (push_layer_spec c (.Virtual layer))
-    intro r hr
-    by_cases h : c.layers.val.length < 8 <;> simp_all
+  cases hv : c.virtual_hop
+  · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    apply WP.spec_bind (hops_spec c hc)
+    intro n hn
+    by_cases h : hopsOf c < 8
+    · have hn' : ¬ (n ≥ crypt.HOPS_MAX) := by simp [crypt.HOPS_MAX]; scalar_tac
+      simp only [hn', ↓reduceIte, h]
+      simp_all [Wf, hopsOf]
+    · have hn' : n ≥ crypt.HOPS_MAX := by simp [crypt.HOPS_MAX]; scalar_tac
+      simp [hn', h]
+  · simp

@@ -9,6 +9,8 @@ use flate2::write::{GzEncoder, ZlibEncoder};
 use flate2::{Compression, Decompress, FlushDecompress, Status as TheirStatus};
 use inflate_decoder::{Inflate, Status, Wrapper, decompress};
 
+const USAGE: &str =
+    "usage: consensus <path to a consensus> [<ours|theirs> <zlib1|zlib6|zlib9|gzip6> <iterations>]";
 const CAP_BYTES: usize = 64 << 20;
 const ROUNDS: usize = 41;
 const LEVELS: [u32; 3] = [1, 6, 9];
@@ -119,11 +121,43 @@ fn measure(name: &str, runs: &[Run], stream: &[u8], consensus: &[u8]) {
     }
 }
 
+fn count(consensus: &[u8], args: &[String]) {
+    let [decoder, stream, iterations] = args else {
+        panic!("{USAGE}");
+    };
+    let (wrapper, level) = match stream.as_str() {
+        "zlib1" => (Wrapper::Zlib, 1),
+        "zlib6" => (Wrapper::Zlib, 6),
+        "zlib9" => (Wrapper::Zlib, 9),
+        "gzip6" => (Wrapper::Gzip, 6),
+        _ => panic!("{USAGE}"),
+    };
+    let iterations: u32 = iterations.parse().expect("an iteration count");
+    let input = compressed(wrapper, level, consensus);
+    let run: fn(Wrapper, &[u8]) -> Vec<u8> = match decoder.as_str() {
+        "ours" => ours,
+        "theirs" => theirs_one_shot,
+        _ => panic!("{USAGE}"),
+    };
+    for _ in 0..iterations {
+        let out = run(wrapper, black_box(&input));
+        assert_eq!(
+            out.len(),
+            consensus.len(),
+            "the decoder restores the consensus"
+        );
+        black_box(out);
+    }
+}
+
 fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: consensus <path to a consensus>");
-    let consensus = std::fs::read(&path).expect("the consensus fixture");
+    let args: Vec<String> = std::env::args().collect();
+    let path = args.get(1).expect(USAGE);
+    let consensus = std::fs::read(path).expect("the consensus fixture");
+    if let Some(rest) = args.get(2..).filter(|rest| !rest.is_empty()) {
+        count(&consensus, rest);
+        return;
+    }
     println!("consensus {} bytes from {path}", consensus.len());
     let zlib: [Run; 4] = [
         ("inflate-decoder decompress", |s| ours(Wrapper::Zlib, s)),

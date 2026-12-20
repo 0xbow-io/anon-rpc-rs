@@ -25,7 +25,7 @@ Two files are extracts:
 The copies differ from Arti in these places:
 
 - Every copied file and extract starts with a two-line header naming its origin and license.
-- `congestion.rs`: the `send_window` method of `CongestionControlAlgorithm` drops its `#[cfg(test)]`, `CongestionControl` gains three accessors, `state`, `is_next_cell_sendme`, and `send_window`, that the driver reads, and the `rtt` module becomes `pub(crate)` so `bench.rs` can reach the round-trip estimator.
+- `congestion.rs`: the `send_window` method of `CongestionControlAlgorithm` drops its `#[cfg(test)]`, `CongestionControl` gains three accessors, `state`, `is_next_cell_sendme`, and `send_window`, that the driver reads, and the `rtt` module becomes `pub(crate)` so `bench.rs` can reach the round-trip estimator. It also drops its declaration of the test-only `test_utils` module, whose file isn't copied.
 - `congestion/fixed.rs` and `congestion/vegas.rs`: each `send_window` implementation drops its `#[cfg(test)]`.
 - `circmgr.rs`: the extract is preceded by imports, a `Result` alias for `tor_error::Bug`, and a `CircParameters` struct that keeps only the congestion and flow-control parameters, in place of the one in `tor-proto`.
 - `extender.rs`: the extract sits in an `impl NtorV3Client` block instead of the `HandshakeAuxDataHandler` trait impl, `handle_server_aux_data` becomes `pub(crate)`, and a `HopSettings` struct holds only `ccontrol`. The function body is unchanged.
