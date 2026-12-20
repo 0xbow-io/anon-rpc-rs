@@ -107,7 +107,7 @@ structure crypt.Direction where
   digest : sha1.Sha1
 
 /-- [anon_rpc_tor::crypt::Tor1Layer]
-    Source: 'src/crypt.rs', lines 89:0-92:1
+    Source: 'src/crypt.rs', lines 84:0-87:1
     Visibility: public -/
 structure crypt.Tor1Layer where
   forward : crypt.Direction
@@ -133,20 +133,20 @@ structure onion.crypt.HsLayer where
   backward : onion.crypt.Direction
 
 /-- [anon_rpc_tor::crypt::Layer]
-    Source: 'src/crypt.rs', lines 117:0-120:1 -/
+    Source: 'src/crypt.rs', lines 118:0-121:1 -/
 @[discriminant isize]
 inductive crypt.Layer where
 | Tor1 : crypt.Tor1Layer → crypt.Layer
 | Virtual : onion.crypt.HsLayer → crypt.Layer
 
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 151:0-153:1
+    Source: 'src/crypt.rs', lines 152:0-154:1
     Visibility: public -/
 structure crypt.ClientCrypt where
   layers : alloc.vec.Vec crypt.Layer
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}]
-    Source: 'src/crypt.rs', lines 186:25-186:67 -/
+    Source: 'src/crypt.rs', lines 187:25-187:67 -/
 @[reducible]
 def crypt.ClientCrypt.has_virtual.closure := Unit
 

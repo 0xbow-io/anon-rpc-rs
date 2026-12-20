@@ -35,15 +35,10 @@ struct Direction {
 }
 
 impl Direction {
-    fn new(seed: &[u8], key: &[u8]) -> Self {
+    fn new(seed: &[u8], key: &[u8; TOR1_KEY_LEN]) -> Self {
         let mut digest = sha1::Sha1::new();
         digest.update(seed);
-        let mut key_array = [0u8; TOR1_KEY_LEN];
-        if let Some(key) = key.get(..TOR1_KEY_LEN) {
-            key_array.copy_from_slice(key);
-        }
-        let cipher = Aes128Ctr::new(&key_array, &[0u8; 16]);
-        key_array.fill(0);
+        let cipher = Aes128Ctr::new(key, &[0u8; 16]);
         Self { cipher, digest }
     }
 
@@ -97,12 +92,18 @@ impl Tor1Layer {
         let (db, rest) = rest.split_at(sha1::DIGEST_LEN);
         let (kf, rest) = rest.split_at(TOR1_KEY_LEN);
         let (kb, binding) = rest.split_at(TOR1_KEY_LEN);
+        let mut forward_key = [0u8; TOR1_KEY_LEN];
+        forward_key.copy_from_slice(kf);
+        let mut backward_key = [0u8; TOR1_KEY_LEN];
+        backward_key.copy_from_slice(kb);
         let mut binding_out = [0u8; BINDING_LEN];
         binding_out.copy_from_slice(binding);
         let layer = Self {
-            forward: Direction::new(df, kf),
-            backward: Direction::new(db, kb),
+            forward: Direction::new(df, &forward_key),
+            backward: Direction::new(db, &backward_key),
         };
+        forward_key.fill(0);
+        backward_key.fill(0);
         (layer, binding_out)
     }
 }

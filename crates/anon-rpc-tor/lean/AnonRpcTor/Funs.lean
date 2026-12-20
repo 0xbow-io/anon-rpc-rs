@@ -963,31 +963,19 @@ def cell.encode_var
 @[global_simps, irreducible] def crypt.DIGEST_END : Std.Usize := 9#usize
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::new]:
-    Source: 'src/crypt.rs', lines 38:4-48:5 -/
+    Source: 'src/crypt.rs', lines 38:4-43:5 -/
 def crypt.Direction.new
-  (seed : Slice Std.U8) (key : Slice Std.U8) : Result crypt.Direction := do
+  (seed : Slice Std.U8) (key : Array Std.U8 16#usize) :
+  Result crypt.Direction
+  := do
   let digest ← sha1.Sha1.new
   let digest1 ← sha1.Sha1.update digest seed
-  let key_array := Array.repeat 16#usize 0#u8
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
-      key { «end» := crypt.TOR1_KEY_LEN }
-  let key_array1 ←
-    match o with
-    | none => ok key_array
-    | some key1 =>
-      do
-      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut key_array)
-      let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s key1
-      ok (to_slice_mut_back s1)
   let a := Array.repeat 16#usize 0#u8
-  let cipher ← aes_gcm.ctr.Ctr11.new key_array1 a
-  let (s, _) ← lift (Array.to_slice_mut key_array1)
-  let _ ← core.slice.Slice.fill core.clone.CloneU8 s 0#u8
+  let cipher ← aes_gcm.ctr.Ctr11.new key a
   ok { cipher, digest := digest1 }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::set_digest]:
-    Source: 'src/crypt.rs', lines 50:4-66:5 -/
+    Source: 'src/crypt.rs', lines 45:4-61:5 -/
 def crypt.Direction.set_digest
   (self : crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Array Std.U8 20#usize) × crypt.Direction × (Array Std.U8
@@ -1052,7 +1040,7 @@ def crypt.Direction.set_digest
       ok (tag, { self with digest := s3 }, body3)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::recognize]:
-    Source: 'src/crypt.rs', lines 68:4-86:5 -/
+    Source: 'src/crypt.rs', lines 63:4-81:5 -/
 def crypt.Direction.recognize
   (self : crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Option (Array Std.U8 20#usize)) × crypt.Direction)
@@ -1144,7 +1132,7 @@ def crypt.Direction.recognize
     ok (o1, self)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Tor1Layer}::new]:
-    Source: 'src/crypt.rs', lines 95:4-107:5
+    Source: 'src/crypt.rs', lines 90:4-108:5
     Visibility: public -/
 def crypt.Tor1Layer.new
   (material : Array Std.U8 92#usize) :
@@ -1156,28 +1144,40 @@ def crypt.Tor1Layer.new
   let (db, rest1) ← core.slice.Slice.split_at rest i
   let (kf, rest2) ← core.slice.Slice.split_at rest1 crypt.TOR1_KEY_LEN
   let (kb, binding) ← core.slice.Slice.split_at rest2 crypt.TOR1_KEY_LEN
+  let forward_key := Array.repeat 16#usize 0#u8
+  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut forward_key)
+  let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 kf
+  let backward_key := Array.repeat 16#usize 0#u8
+  let (s3, to_slice_mut_back1) ← lift (Array.to_slice_mut backward_key)
+  let s4 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s3 kb
   let binding_out := Array.repeat 20#usize 0#u8
-  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut binding_out)
-  let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 binding
-  let d ← crypt.Direction.new df kf
-  let d1 ← crypt.Direction.new db kb
-  let binding_out1 := to_slice_mut_back s2
+  let (s5, to_slice_mut_back2) ← lift (Array.to_slice_mut binding_out)
+  let s6 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s5 binding
+  let forward_key1 := to_slice_mut_back s2
+  let d ← crypt.Direction.new df forward_key1
+  let backward_key1 := to_slice_mut_back1 s4
+  let d1 ← crypt.Direction.new db backward_key1
+  let (s7, _) ← lift (Array.to_slice_mut forward_key1)
+  let _ ← core.slice.Slice.fill core.clone.CloneU8 s7 0#u8
+  let (s8, _) ← lift (Array.to_slice_mut backward_key1)
+  let _ ← core.slice.Slice.fill core.clone.CloneU8 s8 0#u8
+  let binding_out1 := to_slice_mut_back2 s6
   ok ({ forward := d, backward := d1 }, binding_out1)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::new]:
-    Source: 'src/crypt.rs', lines 162:4-166:5
+    Source: 'src/crypt.rs', lines 163:4-167:5
     Visibility: public -/
 def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
   ok { layers := (alloc.vec.Vec.new crypt.Layer) }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::hops]:
-    Source: 'src/crypt.rs', lines 168:4-170:5
+    Source: 'src/crypt.rs', lines 169:4-171:5
     Visibility: public -/
 def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.layers)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{impl core::ops::function::FnOnce<(&'_0 anon_rpc_tor::crypt::Layer,), bool> for anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}<'_0>}::call_once]:
-    Source: 'src/crypt.rs', lines 186:25-186:67 -/
+    Source: 'src/crypt.rs', lines 187:25-187:67 -/
 def
   crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool.call_once
   (c : crypt.ClientCrypt.has_virtual.closure) (tupled_args : crypt.Layer) :
@@ -1188,7 +1188,7 @@ def
   | crypt.Layer.Virtual _ => ok true
 
 /-- Trait implementation: [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{impl core::ops::function::FnOnce<(&'_0 anon_rpc_tor::crypt::Layer,), bool> for anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}<'_0>}]
-    Source: 'src/crypt.rs', lines 186:25-186:67 -/
+    Source: 'src/crypt.rs', lines 187:25-187:67 -/
 @[reducible]
 def
   crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool
@@ -1199,7 +1199,7 @@ def
 }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual]:
-    Source: 'src/crypt.rs', lines 183:4-187:5
+    Source: 'src/crypt.rs', lines 184:4-188:5
     Visibility: public -/
 def crypt.ClientCrypt.has_virtual
   (self : crypt.ClientCrypt) : Result Bool := do
@@ -1210,7 +1210,7 @@ def crypt.ClientCrypt.has_virtual
     o ()
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_layer]:
-    Source: 'src/crypt.rs', lines 189:4-199:5 -/
+    Source: 'src/crypt.rs', lines 190:4-200:5 -/
 def crypt.ClientCrypt.push_layer
   (self : crypt.ClientCrypt) (layer : crypt.Layer) :
   Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
@@ -1229,7 +1229,7 @@ def crypt.ClientCrypt.push_layer
       ok (core.result.Result.Ok (), { layers := v1 })
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
-    Source: 'src/crypt.rs', lines 172:4-174:5
+    Source: 'src/crypt.rs', lines 173:4-175:5
     Visibility: public -/
 def crypt.ClientCrypt.push
   (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
@@ -1238,7 +1238,7 @@ def crypt.ClientCrypt.push
   crypt.ClientCrypt.push_layer self (crypt.Layer.Tor1 layer)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_virtual]:
-    Source: 'src/crypt.rs', lines 176:4-181:5
+    Source: 'src/crypt.rs', lines 177:4-182:5
     Visibility: public -/
 def crypt.ClientCrypt.push_virtual
   (self : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :
