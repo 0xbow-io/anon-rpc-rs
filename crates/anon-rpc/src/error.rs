@@ -87,7 +87,7 @@ impl Error {
     }
 }
 
-pub(crate) const TOR_EXIT_FAILURE_KINDS: [&str; 13] = [
+pub const TOR_EXIT_FAILURE_KINDS: [&str; 13] = [
     "RemoteNetworkTimeout",
     "RemoteNetworkFailed",
     "RemoteStreamError",

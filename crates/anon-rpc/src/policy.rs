@@ -23,7 +23,7 @@ const V6: [(u128, u8); 6] = [
     (0xffff << 32, 96),
 ];
 
-pub(crate) fn is_global(ip: IpAddr) -> bool {
+pub fn is_global(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => !V4.iter().any(|&(net, bits)| in_v4(ip, net, bits)),
         IpAddr::V6(ip) => !V6.iter().any(|&(net, bits)| in_v6(ip, net, bits)),

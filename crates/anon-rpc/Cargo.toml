@@ -54,11 +54,29 @@ tor-rtcompat = { version = "0.49.0", optional = true }
 name = "eth_block_number"
 required-features = ["tor"]
 
+[[test]]
+name = "worker"
+path = "tests/worker/main.rs"
+required-features = ["test-route"]
+
+[[test]]
+name = "vectors"
+required-features = ["test-route"]
+
+[[test]]
+name = "specifier"
+
+[[test]]
+name = "tor_client"
+required-features = ["test-route", "tor"]
+
 [dev-dependencies]
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
-alloy-rpc-client = "2"
-hyper = { version = "1", features = ["server"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", features = ["sim"] }
 rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "net", "process", "rt-multi-thread", "test-util", "time"] }
-tracing-subscriber = "0.3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

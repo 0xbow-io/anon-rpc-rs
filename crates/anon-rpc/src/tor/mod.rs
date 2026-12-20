@@ -16,6 +16,10 @@ use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 pub use arti::TorConfig;
 #[cfg(feature = "tor")]
 pub(crate) use arti::for_config;
+#[cfg(all(feature = "tor", feature = "test-route"))]
+pub use arti::{SharedTorClient, blocked, tor_config_key};
+#[cfg(all(feature = "tor", feature = "test-route"))]
+pub use arti_client;
 
 pub use seam::{Events, NoEvents, Tor, TorError};
 
@@ -198,6 +202,11 @@ impl SharedClient {
         weak: &std::sync::Weak<mpsc::Sender<ClientCommand>>,
     ) -> Option<SharedClient> {
         weak.upgrade().map(|mailbox| SharedClient { mailbox })
+    }
+
+    #[cfg(all(feature = "tor", feature = "test-route"))]
+    pub(crate) fn same(&self, other: &SharedClient) -> bool {
+        Arc::ptr_eq(&self.mailbox, &other.mailbox)
     }
 
     pub(crate) async fn register(&self, closer: mpsc::Sender<Error>) {

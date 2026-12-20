@@ -50,6 +50,10 @@ pub use worker::AnonRpcWorker;
 #[cfg(feature = "test-route")]
 #[doc(hidden)]
 pub mod vectors {
+    pub use crate::error::TOR_EXIT_FAILURE_KINDS;
+    pub use crate::policy::is_global;
     pub use crate::replacing::{Outcome, RouteHealth, host_of};
     pub use crate::tor::{Events, NoEvents, Tor, TorError};
+    #[cfg(feature = "tor")]
+    pub use crate::tor::{SharedTorClient, arti_client, blocked, tor_config_key};
 }

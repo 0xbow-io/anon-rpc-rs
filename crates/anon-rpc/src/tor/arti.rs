@@ -167,6 +167,27 @@ fn client_for(
     Ok((client, state_moves))
 }
 
+#[cfg(feature = "test-route")]
+pub fn tor_config_key(config: &TorConfig) -> TorConfig {
+    config.key()
+}
+
+#[cfg(feature = "test-route")]
+pub struct SharedTorClient(SharedClient);
+
+#[cfg(feature = "test-route")]
+impl SharedTorClient {
+    pub async fn for_tests(config: TorConfig) -> Result<SharedTorClient, Error> {
+        for_config(config)
+            .await
+            .map(|(client, _)| SharedTorClient(client))
+    }
+
+    pub fn same(&self, other: &SharedTorClient) -> bool {
+        self.0.same(&other.0)
+    }
+}
+
 pub(crate) async fn for_config(config: TorConfig) -> Result<(SharedClient, Vec<String>), Error> {
     crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
     let host = host()?;
@@ -298,7 +319,7 @@ impl Stream for StatusEvents {
     }
 }
 
-pub(crate) fn blocked(kind: &BlockageKind, blockage: &impl std::fmt::Display) -> Option<TorError> {
+pub fn blocked(kind: &BlockageKind, blockage: &impl std::fmt::Display) -> Option<TorError> {
     matches!(*kind, BlockageKind::ClockSkewed).then(|| TorError {
         kind: Some("ClockSkew".into()),
         ..TorError::new(
