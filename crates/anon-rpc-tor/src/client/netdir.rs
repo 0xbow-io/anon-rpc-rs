@@ -331,7 +331,7 @@ impl NetDir {
             .collect();
         let relays = self.table.relays();
         Weights::new(relays, &weights, params.bw_weight_scale)
-            .is_ok_and(|weights| has_enough_paths(relays, &weights, params.min_paths_pct))
+            .is_ok_and(|weights| has_enough_paths(relays, &weights, params.paths_pct_min))
     }
 
     fn matched<'f>(

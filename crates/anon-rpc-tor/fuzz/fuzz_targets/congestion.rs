@@ -122,7 +122,7 @@ fn ours_view(cc: &CongestionControl) -> CcView {
             cwnd_full: Some(vegas.cwnd().is_full()),
             inflight_cells: Some(vegas.inflight_cells()),
             send_window_cells: vegas.cwnd().get(),
-            ewma_us: rtt.ewma_us(),
+            ewma_us: rtt.us_ewma(),
             us_min: rtt.us_min(),
             us_max: rtt.us_max(),
             clock_stalled: rtt.clock_stalled(),

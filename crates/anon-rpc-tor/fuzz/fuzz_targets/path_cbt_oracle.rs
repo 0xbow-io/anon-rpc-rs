@@ -9,7 +9,7 @@ const MAX_FALLBACK_TIMEOUT: Duration = Duration::from_secs(7200);
 
 pub struct Params {
     use_estimates: bool,
-    min_observations: u16,
+    observations_min: u16,
     significant_hop: u8,
     timeout_quantile: f64,
     abandon_quantile: f64,
@@ -22,15 +22,15 @@ pub struct Params {
 
 impl Params {
     pub fn from_ours(p: &CbtParams) -> Self {
-        let timeout = Duration::from_millis(u64::from(p.initial_timeout_ms));
+        let timeout = Duration::from_millis(u64::from(p.timeout_ms_initial));
         #[expect(
             clippy::cast_possible_truncation,
             reason = "Arti truncates cbtmincircs to u16 the same way"
         )]
-        let min_observations = p.circs_min as u16;
+        let observations_min = p.circs_min as u16;
         Params {
             use_estimates: !p.learning_disabled,
-            min_observations,
+            observations_min,
             significant_hop: 2,
             timeout_quantile: f64::from(p.timeout_quantile_pct) / 100.0,
             abandon_quantile: f64::from(p.abandon_quantile_pct) / 100.0,
@@ -212,7 +212,7 @@ impl Oracle {
         if let Some(x) = self.timeouts {
             return Base::Ok(x);
         }
-        if self.times.inner.len() < usize::from(self.p.min_observations) {
+        if self.times.inner.len() < usize::from(self.p.observations_min) {
             return Base::Ok(self.fallback);
         }
         let Some((close, abandon)) = self.quantiles_ms() else {
@@ -244,7 +244,7 @@ impl Oracle {
     }
 
     pub fn learning(&self) -> bool {
-        self.p.use_estimates && self.times.inner.len() < usize::from(self.p.min_observations)
+        self.p.use_estimates && self.times.inner.len() < usize::from(self.p.observations_min)
     }
 }
 

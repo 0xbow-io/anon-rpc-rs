@@ -86,8 +86,8 @@ pub fn of_end_reason(reason: u8) -> Kind {
     }
 }
 
-pub(crate) fn of_destroy(built_hops: u8) -> Kind {
-    if built_hops == 0 {
+pub(crate) fn of_destroy(hops_built: u8) -> Kind {
+    if hops_built == 0 {
         Kind::CircuitRefused
     } else {
         Kind::CircuitCollapse
