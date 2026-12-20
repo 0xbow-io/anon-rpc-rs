@@ -2,6 +2,11 @@
 
 Changes to [SPEC.md](SPEC.md) by specification version.
 
+## 0.4.0 (2026-12-19)
+
+- §5.1: a worker started in place of a retired one reads the specifier again. A harness can share a read among workers that start while it is in flight, but not hand a later worker a read that had already settled. The browser harness kept each provider's read until the page reloaded. After `setWorker`, a replacing worker restarted on the bundle the specifier had pinned before.
+- Not breaking. A host that starts workers one after another through one provider makes the two §4 reads for each.
+
 ## 0.4.0 (2026-11-02)
 
 Bounds a replacing worker's calls to the end of the response body, stops starts after a refused bundle hash, leaves a live worker that takes keys in place, and gives every call one empty User-Agent.
