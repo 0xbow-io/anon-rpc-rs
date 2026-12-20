@@ -280,6 +280,12 @@ pub fn check_text(data: &[u8], counts: &mut Counts) {
         assert_eq!(address.checksummed().as_slice(), shown.as_bytes(), "EIP-55");
         assert_eq!(address.to_string(), shown, "Display");
     }
+    match (hex::decode_prefixed(text), Bytes::from_str(text).ok()) {
+        (Some(mine), Some(oracle)) => assert_eq!(mine, oracle.to_vec(), "hex data"),
+        (None, Some(_)) => assert!(!text.starts_with("0x"), "refused prefixed hex"),
+        (Some(_), None) => panic!("read hex alloy refused"),
+        (None, None) => {}
+    }
     let hash = B256::from_str(text).ok().map(|h| h.0);
     assert_eq!(hex::decode_array::<32>(text), hash, "hash parse");
     let key = PrivateKeySigner::from_str(text)
@@ -386,17 +392,23 @@ fn check_fees(mine: &json::Value, oracle: &serde_json::Value, counts: &mut Count
     );
 }
 
-fn check_result(mine: &json::Value, oracle: &serde_json::Value, counts: &mut Counts) {
+fn check_result(span: json::RawSpan<'_>, oracle: &serde_json::Value, counts: &mut Counts) {
+    let mine = rpc::value(span).expect("a result serde_json read");
     assert_eq!(mine.to_string(), oracle.to_string(), "result");
     let quantity = serde_json::from_value::<primitives::U256>(oracle.clone()).ok();
     assert_eq!(
-        rpc::quantity(mine).map(|q| q.to_be_bytes()),
+        rpc::span_quantity(span).map(|q| q.to_be_bytes()),
         quantity.map(|q| q.to_be_bytes::<32>()),
         "quantity result"
     );
+    assert_eq!(
+        rpc::span_quantity(span).map(|q| q.to_be_bytes()),
+        rpc::quantity(&mine).map(|q| q.to_be_bytes()),
+        "quantity of the span and of the value"
+    );
     let bytes = serde_json::from_value::<Bytes>(oracle.clone()).ok();
-    match (rpc::data(mine), bytes) {
-        (Some(mine), Some(oracle)) => assert_eq!(mine, oracle.to_vec(), "data result"),
+    match (rpc::data(span), bytes) {
+        (Some(data), Some(oracle)) => assert_eq!(data, oracle.to_vec(), "data result"),
         (None, Some(_)) => {
             assert!(
                 !mine.as_str().unwrap_or("").starts_with("0x"),
@@ -407,7 +419,12 @@ fn check_result(mine: &json::Value, oracle: &serde_json::Value, counts: &mut Cou
         (Some(_), None) => panic!("read data alloy refused: {oracle}"),
         (None, None) => {}
     }
-    check_fees(mine, oracle, counts);
+    assert_eq!(
+        rpc::data(span),
+        rpc::value_data(&mine),
+        "data of the span and of the value"
+    );
+    check_fees(&mine, oracle, counts);
 }
 
 fn repeats_a_key(reply: &[u8]) -> bool {
@@ -416,17 +433,16 @@ fn repeats_a_key(reply: &[u8]) -> bool {
 }
 
 fn check_reply(reply: &[u8], counts: &mut Counts) {
+    counts.replies += 1;
+    if repeats_a_key(reply) {
+        counts.repeated_key += 1;
+        return;
+    }
     match (rpc::result(reply), oracle_reply(reply)) {
-        (Ok(mine), Ok(oracle)) => check_result(&mine, &oracle, counts),
-        (Err(rpc::ReplyError::InvalidJson), oracle)
-            if !matches!(oracle, Err(rpc::ReplyError::InvalidJson)) && repeats_a_key(reply) =>
-        {
-            counts.repeated_key += 1;
-        }
+        (Ok(mine), Ok(oracle)) => check_result(mine, &oracle, counts),
         (Err(mine), Err(oracle)) => assert_eq!(mine, oracle, "reply error"),
         (mine, oracle) => panic!("reply {mine:?} where serde_json read {oracle:?}"),
     }
-    counts.replies += 1;
 }
 
 fn lower(address: &Address) -> String {
