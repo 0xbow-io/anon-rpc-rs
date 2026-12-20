@@ -2408,19 +2408,19 @@ def path.relay.Flags.has
   ok (i = flag)
 
 /-- [anon_rpc_tor::path::select::lowest_bit]:
-    Source: 'src/path/select.rs', lines 671:0-673:1 -/
+    Source: 'src/path/select.rs', lines 717:0-719:1 -/
 def path.select.lowest_bit (i : Std.Usize) : Result Std.Usize := do
   let i1 ← core.num.Usize.wrapping_neg i
   ok (i &&& i1)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::total]:
-    Source: 'src/path/select.rs', lines 694:4-696:5 -/
+    Source: 'src/path/select.rs', lines 740:4-742:5 -/
 def path.select.Fenwick.impl.total
   (self : path.select.Fenwick) : Result Std.U64 := do
   ok self.total
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop body 0:
-    Source: 'src/path/select.rs', lines 703:8-714:9 -/
+    Source: 'src/path/select.rs', lines 749:8-760:9 -/
 @[rust_loop_body]
 def path.select.Fenwick.find_loop.body
   (v : alloc.vec.Vec Std.U64) (iter : core.ops.range.Range Std.U32)
@@ -2457,7 +2457,7 @@ def path.select.Fenwick.find_loop.body
       ok (cont (iter2, position1, remaining1, step1))
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop 0:
-    Source: 'src/path/select.rs', lines 703:8-714:9 -/
+    Source: 'src/path/select.rs', lines 749:8-760:9 -/
 @[rust_loop]
 def path.select.Fenwick.find_loop
   (iter : core.ops.range.Range Std.U32) (v : alloc.vec.Vec Std.U64)
@@ -2470,7 +2470,7 @@ def path.select.Fenwick.find_loop
     (iter, position, remaining, step)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]:
-    Source: 'src/path/select.rs', lines 698:4-716:5 -/
+    Source: 'src/path/select.rs', lines 744:4-762:5 -/
 def path.select.Fenwick.find
   (self : path.select.Fenwick) (target : Std.U64) : Result Std.Usize := do
   let i := alloc.vec.Vec.len self.tree
@@ -2486,7 +2486,7 @@ def path.select.Fenwick.find
     step
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop body 0:
-    Source: 'src/path/select.rs', lines 720:8-726:9 -/
+    Source: 'src/path/select.rs', lines 766:8-772:9 -/
 @[rust_loop_body]
 def path.select.Fenwick.remove_loop.body
   (weight : Std.U64) (iter : core.ops.range.Range Std.U32)
@@ -2517,7 +2517,7 @@ def path.select.Fenwick.remove_loop.body
       ok (cont (iter1, { self with tree := v }, i2))
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop 0:
-    Source: 'src/path/select.rs', lines 720:8-726:9 -/
+    Source: 'src/path/select.rs', lines 766:8-772:9 -/
 @[rust_loop]
 def path.select.Fenwick.remove_loop
   (iter : core.ops.range.Range Std.U32) (self : path.select.Fenwick)
@@ -2530,7 +2530,7 @@ def path.select.Fenwick.remove_loop
     (iter, self, i)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]:
-    Source: 'src/path/select.rs', lines 718:4-728:5 -/
+    Source: 'src/path/select.rs', lines 764:4-774:5 -/
 def path.select.Fenwick.remove
   (self : path.select.Fenwick) (position : Std.Usize) (weight : Std.U64) :
   Result path.select.Fenwick

@@ -324,7 +324,7 @@ structure path.relay.Relay where
   microdesc : Option path.relay.Microdesc
 
 /-- [anon_rpc_tor::path::select::Fenwick]
-    Source: 'src/path/select.rs', lines 666:0-669:1 -/
+    Source: 'src/path/select.rs', lines 712:0-715:1 -/
 structure path.select.Fenwick where
   tree : alloc.vec.Vec Std.U64
   total : Std.U64
