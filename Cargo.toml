@@ -33,19 +33,46 @@ arti-client = { path = "third_party/arti-client" }
 [profile.dev.package."*"]
 opt-level = 1
 
-# Whole-program optimization: a bootstrap spends less CPU time on the
-# directory, and the native library is about a fifth smaller.
+# Whole-program optimization: one LTO pass over every crate. The
+# package rows below still set how each crate's own code is optimized.
 [profile.release]
 lto = true
 codegen-units = 1
-# Optimize for size, except where a bootstrap and a worker spend their
-# CPU time: Tor directory parsing and validation, its signature checks,
-# SQLite, and the QuickJS guest interpreter. At `z` throughout, a warm
-# bootstrap and a CPU-bound guest entry take twice as long; at the default
-# throughout, the library is a quarter larger.
+# Optimize for size, except the crates where a bootstrap, a Tor circuit and
+# an HTTPS request spend their CPU time: the first-party Tor client and its
+# directory decoders, the relay-cell digest, JSON, the HTTP codec, the TLS
+# handshake and record crypto, Arti's directory parsing and signature
+# checks, SQLite, and the QuickJS guest interpreter. Each first-party row
+# cut its crate's instructions on that crate's benchmark for a small share
+# of the library; docs/release-profile.md has the measurements.
 opt-level = "z"
 
 [profile.release.package]
+aead-ciphers = { opt-level = 3 }
+anon-rpc-tor = { opt-level = 3 }
+ct-base64 = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
+ecc-ecdsa = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+http1 = { opt-level = 3 }
+inflate-decoder = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-json = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+sha1-digest = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
+zstd-decoder = { opt-level = 3 }
 tor-netdoc = { opt-level = 3 }
 tor-dirmgr = { opt-level = 3 }
 tor-llcrypto = { opt-level = 3 }
