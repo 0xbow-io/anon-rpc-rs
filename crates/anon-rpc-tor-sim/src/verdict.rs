@@ -221,6 +221,16 @@ fn check_refresh(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_guards(outcome: &Outcome) -> Result<(), String> {
+    let unlisted = outcome.observed.unlisted_guards;
+    if outcome.plan.fault == Fault::None && unlisted > 0 {
+        return Err(format!(
+            "the client stored {unlisted} listed guards as unlisted"
+        ));
+    }
+    Ok(())
+}
+
 pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
     match behavior {
         OnionBehavior::Honest => None,
@@ -296,6 +306,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_congestion(outcome))
     .and_then(|()| check_warm(outcome))
     .and_then(|()| check_refresh(outcome))
+    .and_then(|()| check_guards(outcome))
     .and_then(|()| check_onion(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),

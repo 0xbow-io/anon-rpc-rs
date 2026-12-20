@@ -172,9 +172,11 @@ fn check_intro_points(seed: u64, world: &client::World, desc: &HsDesc) {
         let rsa = target.rsa_identity().expect("an RSA identity");
         assert_eq!(ed.as_bytes(), &relay.identity.ed_id(), "seed {seed}");
         assert_eq!(rsa.as_bytes(), &relay.identity.rsa_id(), "seed {seed}");
-        assert_eq!(
-            point.ipt_ntor_key().as_bytes(),
-            &relay.identity.ntor_public,
+        assert!(
+            relay
+                .identity
+                .ntor_secret_for(point.ipt_ntor_key().as_bytes())
+                .is_some(),
             "seed {seed}"
         );
         assert_eq!(

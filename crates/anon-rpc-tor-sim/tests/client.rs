@@ -69,6 +69,11 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     mutated("bootstrapped-twice", &|copy| {
         copy.observed.bootstrapped += 1;
     });
+    if outcome.plan.fault == client::Fault::None {
+        mutated("unlisted-guards", &|copy| {
+            copy.observed.unlisted_guards = 1;
+        });
+    }
     let strict = matches!(
         outcome.plan.fault,
         client::Fault::None | client::Fault::FullDisk

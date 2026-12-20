@@ -22,6 +22,7 @@ pub struct Identity {
     pub rsa: RsaKey,
     pub ntor_secret: [u8; 32],
     pub ntor_public: [u8; 32],
+    pub previous_ntor: Option<([u8; 32], [u8; 32])>,
     pub tls_digest: [u8; 32],
     pub certs_expire_s: u64,
 }
@@ -35,6 +36,7 @@ impl Identity {
             rsa,
             ntor_public: x25519_base(&ntor_secret),
             ntor_secret,
+            previous_ntor: None,
             tls_digest: rng.array(),
             certs_expire_s,
         }
@@ -46,6 +48,22 @@ impl Identity {
 
     pub fn rsa_id(&self) -> [u8; 20] {
         self.rsa.rsa_id()
+    }
+
+    pub fn rotate_ntor(&mut self, rng: &mut Drbg) {
+        self.previous_ntor = Some((self.ntor_secret, self.ntor_public));
+        self.ntor_secret = rng.array();
+        self.ntor_public = x25519_base(&self.ntor_secret);
+    }
+
+    pub fn ntor_secret_for(&self, public: &[u8; 32]) -> Option<&[u8; 32]> {
+        if *public == self.ntor_public {
+            return Some(&self.ntor_secret);
+        }
+        self.previous_ntor
+            .as_ref()
+            .filter(|(_, previous)| previous == public)
+            .map(|(secret, _)| secret)
     }
 
     pub fn ntor_key(&self) -> NtorKey {

@@ -67,13 +67,14 @@ pub fn ntor(identity: &Identity, onionskin: &[u8], rng: &mut Drbg) -> Option<Cre
     let id = onionskin.get(..20)?;
     let b: [u8; 32] = onionskin.get(20..52)?.try_into().ok()?;
     let x: [u8; 32] = onionskin.get(52..84)?.try_into().ok()?;
-    if id != identity.rsa_id() || b != identity.ntor_public {
+    if id != identity.rsa_id() {
         return None;
     }
+    let secret = identity.ntor_secret_for(&b)?;
     let y_secret = rng.array::<32>();
     let y = x25519_base(&y_secret);
     let xy = x25519(&y_secret, &x);
-    let xb = x25519(&identity.ntor_secret, &x);
+    let xb = x25519(secret, &x);
     let parts: [&[u8]; 7] = [&xy, &xb, id, &b, &x, &y, NTOR_PROTOID];
     let key_seed = hmac(NTOR_T_KEY, &parts);
     let verify = hmac(NTOR_T_VERIFY, &parts);
@@ -122,11 +123,12 @@ pub fn ntor3(
     let mac_start = onionskin.len().checked_sub(32)?;
     let encrypted = onionskin.get(96..mac_start)?;
     let mac: [u8; 32] = onionskin.get(mac_start..)?.try_into().ok()?;
-    if id != identity.ed_id() || b != identity.ntor_public {
+    if id != identity.ed_id() {
         return None;
     }
+    let secret = identity.ntor_secret_for(&b)?;
     let verification = NTOR3_CIRCUIT_VERIFICATION;
-    let xb = x25519(&identity.ntor_secret, &x);
+    let xb = x25519(secret, &x);
     let mut xof = Shake256::new();
     for part in [
         &encap(NTOR3_T_MSGKDF)[..],
