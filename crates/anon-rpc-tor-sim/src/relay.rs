@@ -54,6 +54,20 @@ pub enum Event {
     OnionBegin {
         relay: usize,
     },
+    Create {
+        relay: usize,
+    },
+    Stalled {
+        circuit: (usize, u32),
+    },
+    Destroyed {
+        circuit: (usize, u32),
+    },
+    OnionCell {
+        relay: usize,
+        command: u8,
+        data: Vec<u8>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -214,6 +228,9 @@ impl Network {
             Command::Destroy => {
                 if let Some(hop) = link.circuits.remove(&raw.circ_id) {
                     self.drop_chain(hop);
+                    self.events.push(Event::Destroyed {
+                        circuit: (link.relay, raw.circ_id),
+                    });
                 }
             }
             _ => {}
@@ -309,6 +326,7 @@ impl Network {
         };
         let hop = self.push_hop(link.relay, &created, None, raw.circ_id);
         link.circuits.insert(raw.circ_id, hop);
+        self.events.push(Event::Create { relay: link.relay });
         if htype.is_none() {
             cell::encode_fixed(
                 raw.circ_id,
@@ -437,8 +455,14 @@ impl Network {
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }
-            Some(RelayCommand::EstablishRendezvous) => self.establish_rendezvous(link, at, &data),
-            Some(RelayCommand::Introduce1) => self.introduce(link, at, &data),
+            Some(RelayCommand::EstablishRendezvous) => {
+                self.log_onion(at, command, &data);
+                self.establish_rendezvous(link, at, &data);
+            }
+            Some(RelayCommand::Introduce1) => {
+                self.log_onion(at, command, &data);
+                self.introduce(link, at, &data);
+            }
             _ => {}
         }
     }
@@ -460,6 +484,11 @@ impl Network {
         let len = usize::from(u16::from_be_bytes([data[pos + 2], data[pos + 3]]));
         let onionskin = data[pos + 4..pos + 4 + len].to_vec();
         if target.is_some_and(|relay| self.relays[relay].behavior == Behavior::Silent) {
+            let first = self.first_hop(at);
+            let circ_id = self.hop(first).circ_id;
+            self.events.push(Event::Stalled {
+                circuit: (link.relay, circ_id),
+            });
             return;
         }
         let created =
@@ -679,6 +708,15 @@ impl Network {
                 self.pending_back.push((hop, command, stream_id, data));
             }
         }
+    }
+
+    fn log_onion(&mut self, at: usize, command: u8, data: &[u8]) {
+        let relay = self.hop(at).relay;
+        self.events.push(Event::OnionCell {
+            relay,
+            command,
+            data: data.to_vec(),
+        });
     }
 
     fn establish_rendezvous(&mut self, link: &mut Link, at: usize, data: &[u8]) {

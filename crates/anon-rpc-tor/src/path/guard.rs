@@ -278,6 +278,7 @@ impl Guard {
             return;
         }
         match dir.ids_listed(&self.ids) {
+            Some(_) if sim_canary!("client-keeps-unlisted-guard") => {}
             Some(_) => self.mark_unlisted(dir.valid_after_s()),
             None => self.dir_info_missing = true,
         }
