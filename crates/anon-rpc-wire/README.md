@@ -17,6 +17,7 @@ Until `provisional-json` replaced it, the crate read and wrote its documents wit
 ## Checks
 
 - `tests/conformance.rs` holds the types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
+- `tests/documents.rs` reads and renders the documents in `vectors/documents.json` and compares each answer with the one the `serde_json` codec gave: the rendered text, or the refusal's line and column. `fuzz/examples/vectors.rs` writes the file from the oracle.
 - The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
 - `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
