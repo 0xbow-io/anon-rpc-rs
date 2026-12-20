@@ -1,7 +1,5 @@
-//! The harness alone, with no app: what its layers do on the live networks and
-//! under a fault that one sample owns.
-
-use crate::browser::{Browser, Engine};
+use super::{insert, locked, share, taken};
+use crate::browser::{Browser, Engine, Page};
 use crate::env::{Env, Keyed};
 use crate::js;
 use crate::relay::{DropMode, Relay};
@@ -13,6 +11,17 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+const WINDOW_CAP_NOX: usize = 4;
+const WINDOW_CAP_OTHER: usize = 8;
+const IDLE_CLOSE_NYM_MS: u64 = 90_000;
+const IDLE_CLOSE_OTHER_MS: u64 = 120_000;
+const CALL_MS: u64 = 85_000;
+const READY_MS: u64 = 180_000;
+const HARNESS_LOAD_LIMIT: Duration = Duration::from_secs(30);
+const HARNESS_POLL: Duration = Duration::from_millis(100);
+const DRIVE_POLL: Duration = Duration::from_millis(250);
+const RESULT_GRACE_S: u64 = 300;
 
 #[derive(Clone, Debug)]
 pub struct Shape {
@@ -28,20 +37,17 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// A page load's shape: two feeds, two chain reads, and prices, every 15 s.
-    pub fn page() -> Self {
-        Self {
-            seconds: 60,
-            gap: 15,
-            rpc_calls: 2,
-            max_workers: 6,
-            spare: 1,
-            extra_groups: 0,
-            open_ms: None,
-            outage: None,
-            gateway: None,
-        }
-    }
+    pub const PAGE: Self = Self {
+        seconds: 60,
+        gap: 15,
+        rpc_calls: 2,
+        max_workers: 6,
+        spare: 1,
+        extra_groups: 0,
+        open_ms: None,
+        outage: None,
+        gateway: None,
+    };
 }
 
 #[derive(Clone, Debug)]
@@ -51,14 +57,10 @@ pub struct Cell {
     pub setup: String,
     pub engine: Engine,
     pub shape: Shape,
-    /// The share of calls that must answer. For a gateway fault, of those sent
-    /// after it ends.
     pub min_answered: f64,
     pub samples: usize,
 }
 
-/// The harness as one module the page can import. The bundler takes the
-/// frontend's installed copy, so the run tests the tarball the frontend pins.
 pub fn harness_site(host_js: &Path) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("anon-rpc-bench-host-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -99,33 +101,26 @@ pub fn harness_site(host_js: &Path) -> Result<String, String> {
     Ok(origin)
 }
 
-/// The samples of a provider to run at once here. These hold a window open and
-/// mostly wait, so only worker starts compete, and a slow start doesn't change what
-/// a window measures.
 fn window_cap(provider: &str) -> usize {
     match provider {
-        "nox" => 4,
-        _ => 8,
+        "nox" => WINDOW_CAP_NOX,
+        _ => WINDOW_CAP_OTHER,
     }
 }
 
-/// What a sample came to.
 #[derive(Debug, Default, PartialEq, Clone)]
 pub struct Summary {
-    pub calls: u64,
-    pub answered: u64,
-    pub workers: u64,
-    pub dead_workers: u64,
-    pub replaced: u64,
+    pub calls: u32,
+    pub answered: u32,
+    pub workers: u32,
+    pub dead_workers: u32,
+    pub replaced: u32,
     pub skipped_exits: u64,
-    /// Calls sent after a gateway fault ended, and those that answered.
-    pub after: (u64, u64),
-    /// Seconds from the fault's end to the first answer.
+    pub after: (u32, u32),
     pub first_after: Option<f64>,
     pub errors: BTreeMap<String, u64>,
 }
 
-/// Reads a sample's result. `up_ms` is when its gateway came back.
 pub fn summarize(result: &Value, up_ms: Option<f64>) -> Summary {
     let mut summary = Summary::default();
     for call in result["calls"].as_array().map_or(&[][..], Vec::as_slice) {
@@ -135,9 +130,10 @@ pub fn summarize(result: &Value, up_ms: Option<f64>) -> Summary {
         if answered {
             summary.answered += 1;
         } else if !call["error"].is_null() {
-            let key = call["error"]["torKind"]
-                .as_str()
-                .or(call["error"]["code"].as_str())
+            let key = call
+                .pointer("/error/torKind")
+                .and_then(Value::as_str)
+                .or_else(|| call.pointer("/error/code").and_then(Value::as_str))
                 .unwrap_or("other")
                 .to_owned();
             *summary.errors.entry(key).or_default() += 1;
@@ -165,12 +161,13 @@ pub fn summarize(result: &Value, up_ms: Option<f64>) -> Summary {
             summary.replaced += 1;
         }
     }
-    summary.skipped_exits = result["log"]["tls.exit.skipped"].as_u64().unwrap_or(0);
+    summary.skipped_exits = result
+        .pointer("/log/tls.exit.skipped")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     summary
 }
 
-/// A cell's verdict. Most samples missing is the bench's problem. A gateway fault's
-/// run fails when any sample didn't recover.
 pub fn verdict(cell: &Cell, summaries: &[Summary], broken: usize) -> (Verdict, String) {
     if summaries.is_empty() || broken > summaries.len() {
         return (
@@ -178,39 +175,97 @@ pub fn verdict(cell: &Cell, summaries: &[Summary], broken: usize) -> (Verdict, S
             format!("{broken} samples could not run"),
         );
     }
-    let calls: u64 = summaries.iter().map(|s| s.calls).sum();
-    let answered: u64 = summaries.iter().map(|s| s.answered).sum();
-    let dead: u64 = summaries.iter().map(|s| s.dead_workers).sum();
-    let workers: u64 = summaries.iter().map(|s| s.workers).sum();
-    let replaced: u64 = summaries.iter().map(|s| s.replaced).sum();
+    let calls: u32 = summaries.iter().map(|s| s.calls).sum();
+    let answered: u32 = summaries.iter().map(|s| s.answered).sum();
+    let dead: u32 = summaries.iter().map(|s| s.dead_workers).sum();
+    let workers: u32 = summaries.iter().map(|s| s.workers).sum();
+    let replaced: u32 = summaries.iter().map(|s| s.replaced).sum();
     let skipped: u64 = summaries.iter().map(|s| s.skipped_exits).sum();
-    let mut reason = format!(
+    let reason = format!(
         "{answered}/{calls} answered, {workers} workers, {dead} silent, {replaced} replaced, {skipped} exits skipped, broken {broken}"
     );
     if calls == 0 {
         return (Verdict::BenchBroken, reason);
     }
     if cell.shape.gateway.is_some() {
-        let after: u64 = summaries.iter().map(|s| s.after.0).sum();
-        let good: u64 = summaries.iter().map(|s| s.after.1).sum();
+        let after: u32 = summaries.iter().map(|s| s.after.0).sum();
+        let good: u32 = summaries.iter().map(|s| s.after.1).sum();
         let mut firsts: Vec<f64> = summaries.iter().filter_map(|s| s.first_after).collect();
         firsts.sort_by(f64::total_cmp);
         let unrecovered = summaries.iter().filter(|s| s.first_after.is_none()).count();
-        reason.push_str(&format!(
-            "; after the fault {good}/{after}, first answer worst {:.1} s, {unrecovered} of {} never answered",
+        let reason = format!(
+            "{reason}; after the fault {good}/{after}, first answer worst {:.1} s, {unrecovered} of {} never answered",
             firsts.last().copied().unwrap_or(f64::NAN),
             summaries.len(),
-        ));
-        let share = if after == 0 {
-            0.0
-        } else {
-            good as f64 / after as f64
-        };
-        let passed = unrecovered == 0 && share >= cell.min_answered && after > 0;
+        );
+        let passed = unrecovered == 0 && after > 0 && share(good, after) >= cell.min_answered;
         return (if passed { Verdict::Pass } else { Verdict::Fail }, reason);
     }
-    let passed = answered as f64 / calls as f64 >= cell.min_answered;
+    let passed = share(answered, calls) >= cell.min_answered;
     (if passed { Verdict::Pass } else { Verdict::Fail }, reason)
+}
+
+fn sample_args(env: &Env, cell: &Cell, gateway: &str) -> Value {
+    let shape = &cell.shape;
+    let idle_close_ms = match cell.provider.as_str() {
+        "nym" => IDLE_CLOSE_NYM_MS,
+        _ => IDLE_CLOSE_OTHER_MS,
+    };
+    json!({
+        "id": cell.provider, "gateway": gateway, "asp": env.config.asp, "seconds": shape.seconds, "setup": cell.setup,
+        "rpcCalls": shape.rpc_calls, "gap": shape.gap, "maxWorkers": shape.max_workers, "spare": shape.spare,
+        "extraGroups": shape.extra_groups,
+        "outageAt": shape.outage.map(|o| o.0), "outageFor": shape.outage.map(|o| o.1),
+        "idleClose": idle_close_ms, "openMs": shape.open_ms,
+        "callMs": CALL_MS, "readyMs": READY_MS,
+    })
+}
+
+fn wait_harness(page: &Page) -> Result<(), String> {
+    let began = Instant::now();
+    // Bound: ends once the harness loads, or with an error after HARNESS_LOAD_LIMIT.
+    while page.eval("typeof window.harness?.knownWorkerInit === 'function' && typeof window.__run === 'function'").ok() != Some(json!(true)) {
+        if began.elapsed() > HARNESS_LOAD_LIMIT {
+            return Err("the harness page didn't load".to_owned());
+        }
+        std::thread::sleep(HARNESS_POLL);
+    }
+    Ok(())
+}
+
+fn drive(
+    page: &Page,
+    relay: Option<&Relay>,
+    shape: &Shape,
+) -> Result<(Value, Option<f64>), String> {
+    let t0 = Instant::now();
+    let limit = Duration::from_secs(shape.seconds + RESULT_GRACE_S);
+    let mut fault_down = false;
+    let mut fault_up = false;
+    let mut up_ms = None;
+    // Bound: returns once the sample is done, or with an error once `limit` passes.
+    loop {
+        let state = page.eval("window.__state?.done ? window.__state : null");
+        if matches!(&state, Ok(value) if !value.is_null()) {
+            return state.map(|state| (state, up_ms));
+        }
+        if t0.elapsed() > limit {
+            return Err(format!("no result in {} s", limit.as_secs()));
+        }
+        if let (Some(relay), Some((at, down, mode))) = (relay, shape.gateway) {
+            let now = t0.elapsed().as_secs();
+            if !fault_down && now >= at {
+                relay.drop_now(mode);
+                fault_down = true;
+            }
+            if !fault_up && now >= at + down {
+                relay.restore();
+                fault_up = true;
+                up_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        std::thread::sleep(DRIVE_POLL);
+    }
 }
 
 fn one_sample(env: &Env, cell: &Cell, origin: &str) -> Result<Value, String> {
@@ -226,63 +281,19 @@ fn one_sample(env: &Env, cell: &Cell, origin: &str) -> Result<Value, String> {
     let result = (|| {
         let page = browser.new_page("() => {}", false)?;
         page.navigate(&format!("{origin}/"))?;
-        let began = Instant::now();
-        while page.eval("typeof window.harness?.knownWorkerInit === 'function' && typeof window.__run === 'function'").ok() != Some(json!(true)) {
-            if began.elapsed() > Duration::from_secs(30) {
-                return Err("the harness page didn't load".to_owned());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let idle_close = match cell.provider.as_str() {
-            "nym" => json!(90_000),
-            _ => json!(120_000),
-        };
-        let args = json!({
-            "id": cell.provider, "gateway": gateway, "asp": env.config.asp, "seconds": shape.seconds, "setup": cell.setup,
-            "rpcCalls": shape.rpc_calls, "gap": shape.gap, "maxWorkers": shape.max_workers, "spare": shape.spare,
-            "extraGroups": shape.extra_groups,
-            "outageAt": shape.outage.map(|o| o.0), "outageFor": shape.outage.map(|o| o.1),
-            "idleClose": idle_close, "openMs": shape.open_ms,
-            "callMs": 85_000, "readyMs": 180_000,
-        });
+        wait_harness(&page)?;
+        let args = sample_args(env, cell, gateway);
         page.eval(&format!("window.__run({args})"))?;
-        let t0 = Instant::now();
-        let limit = Duration::from_secs(shape.seconds + 300);
-        let mut fault_down = false;
-        let mut fault_up = false;
-        let mut up_ms = None;
-        let mut state;
-        loop {
-            state = page.eval("window.__state?.done ? window.__state : null");
-            if matches!(&state, Ok(value) if !value.is_null()) {
-                break;
-            }
-            if t0.elapsed() > limit {
-                return Err(format!("no result in {} s", limit.as_secs()));
-            }
-            if let (Some(relay), Some((at, down, mode))) = (&relay, shape.gateway) {
-                let now = t0.elapsed().as_secs();
-                if !fault_down && now >= at {
-                    relay.drop_now(mode);
-                    fault_down = true;
-                }
-                if !fault_up && now >= at + down {
-                    relay.restore();
-                    fault_up = true;
-                    up_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
-                }
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        let state = state?;
-        if let Some(thrown) = state["thrown"].as_str() {
+        let (state, up_ms) = drive(&page, relay.as_ref(), shape)?;
+        if let Some(thrown) = state.get("thrown").and_then(Value::as_str) {
             return Err(format!("sample threw: {thrown}"));
         }
         let counts = relay.as_ref().map(Relay::counts);
         if shape.gateway.is_some() && counts.is_some_and(|c| c.1 == 0) {
             return Err("the gateway fault dropped no packets".to_owned());
         }
-        Ok(json!({ "result": state["result"], "up_ms": up_ms, "relay": counts }))
+        let result = state.get("result").unwrap_or(&Value::Null);
+        Ok(json!({ "result": result, "up_ms": up_ms, "relay": counts }))
     })();
     browser.close();
     result
@@ -294,7 +305,6 @@ pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
     let began = Instant::now();
     let mut tasks: Vec<Keyed<'_>> = Vec::new();
     let most = cells.iter().map(|c| c.samples).max().unwrap_or(0);
-    // Interleaved, so paired setups run together.
     for sample in 0..most {
         for (index, cell) in cells.iter().enumerate() {
             if sample >= cell.samples {
@@ -309,20 +319,23 @@ pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
                     "engine": cell.engine.name(), "sample": sample, "busy": env.busy.since(started),
                     "wall_s": started.elapsed().as_secs_f64(),
                 });
-                let mut map = collected.lock().unwrap();
+                let mut map = locked(collected);
                 let entry = map.entry(index).or_default();
                 match result {
                     Ok(detail) => {
-                        let summary = summarize(&detail["result"], detail["up_ms"].as_f64());
+                        let summary = summarize(
+                            detail.get("result").unwrap_or(&Value::Null),
+                            detail.get("up_ms").and_then(Value::as_f64),
+                        );
                         let mut line = base;
-                        line["detail"] = detail;
-                        line["summary"] = json!({ "calls": summary.calls, "answered": summary.answered, "after": summary.after, "first_after": summary.first_after, "workers": summary.workers, "dead": summary.dead_workers, "replaced": summary.replaced, "errors": summary.errors });
+                        insert(&mut line, "detail", detail);
+                        insert(&mut line, "summary", json!({ "calls": summary.calls, "answered": summary.answered, "after": summary.after, "first_after": summary.first_after, "workers": summary.workers, "dead": summary.dead_workers, "replaced": summary.replaced, "errors": summary.errors }));
                         env.record("transport", &line);
                         entry.0.push(summary);
                     }
                     Err(error) => {
                         let mut line = base;
-                        line["error"] = json!(error);
+                        insert(&mut line, "error", json!(error));
                         env.record("transport", &line);
                         entry.1 += 1;
                     }
@@ -331,7 +344,7 @@ pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
         }
     }
     env.slots.run(&window_cap, tasks);
-    let collected = collected.into_inner().unwrap();
+    let collected = taken(collected);
     cells
         .iter()
         .enumerate()
@@ -355,7 +368,7 @@ mod tests {
     use super::*;
 
     fn cell(gateway: bool) -> Cell {
-        let mut shape = Shape::page();
+        let mut shape = Shape::PAGE;
         if gateway {
             shape.gateway = Some((30, 150, DropMode::Restart));
         }
@@ -370,14 +383,13 @@ mod tests {
         }
     }
 
-    // Fields as a real sample's line has them, from the 2026-11-05 gateway lane.
     fn result() -> Value {
         json!({
             "calls": [
                 {"id":"c0","group":"public:asp","label":"assets-stats","sentAt":3,"worker":0,"headAt":2410,"doneAt":2412,"status":200,"error":null},
-                {"id":"c1","group":"public:rpc","label":"block","sentAt":30010,"worker":0,"headAt":null,"doneAt":115011,"status":null,"error":{"name":"AnonRpcError","code":"timeout","torKind":null,"exit":false,"message":"the call timed out"}},
-                {"id":"c2","group":"public:rpc","label":"block","sentAt":185000,"worker":0,"headAt":188000,"doneAt":188100,"status":200,"error":null},
-                {"id":"c3","group":"public:asp","label":"statistics","sentAt":200000,"worker":0,"headAt":null,"doneAt":205000,"status":null,"error":{"code":"tor","torKind":"RemoteStreamError","exit":true,"message":"x"}}
+                {"id":"c1","group":"public:rpc","label":"block","sentAt":30010,"worker":0,"headAt":null,"doneAt":115_011,"status":null,"error":{"name":"AnonRpcError","code":"timeout","torKind":null,"exit":false,"message":"the call timed out"}},
+                {"id":"c2","group":"public:rpc","label":"block","sentAt":185_000,"worker":0,"headAt":188_000,"doneAt":188_100,"status":200,"error":null},
+                {"id":"c3","group":"public:asp","label":"statistics","sentAt":200_000,"worker":0,"headAt":null,"doneAt":205_000,"status":null,"error":{"code":"tor","torKind":"RemoteStreamError","exit":true,"message":"x"}}
             ],
             "workers": [
                 {"n":0,"sent":4,"answered":2,"closedBy":null},

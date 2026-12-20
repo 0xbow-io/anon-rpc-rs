@@ -1,7 +1,4 @@
-//! Does `/explore` show APYs, and does the page send only what it may send
-//! directly?
-
-use super::{load, load_deadline, median, provider_cap};
+use super::{load, load_deadline, locked, median, provider_cap, taken};
 use crate::browser::Engine;
 use crate::env::{Env, Keyed};
 use crate::verdict::{Outcome, Verdict};
@@ -23,16 +20,19 @@ struct Cell {
     loads: Vec<Result<load::Load, String>>,
 }
 
-/// The least loads of `samples` that must fill for a cell to pass. A per-change
-/// pass catches large regressions, and Nym draws a dead worker about one time in
-/// eight.
+const MIN_FULL_PERCENT_NYM: usize = 60;
+const MIN_FULL_PERCENT_OTHER: usize = 85;
+const DIRECT_URL_CHARS_MAX: usize = 80;
+
 pub fn min_full(provider: &str, samples: usize) -> usize {
-    let share = if provider == "nym" { 0.6 } else { 0.85 };
-    (((samples as f64) * share).floor() as usize).max(1)
+    let percent = if provider == "nym" {
+        MIN_FULL_PERCENT_NYM
+    } else {
+        MIN_FULL_PERCENT_OTHER
+    };
+    (samples * percent / 100).max(1)
 }
 
-/// A cell's verdict from its loads and the direct requests the config doesn't
-/// allow.
 pub fn verdict(
     provider: &str,
     loads: &[Result<load::Load, String>],
@@ -85,14 +85,13 @@ pub fn verdict(
     (Verdict::Pass, summary)
 }
 
-pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
-    let began = Instant::now();
-    let cells: Mutex<HashMap<(String, &'static str), Cell>> = Mutex::new(HashMap::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
+type Cells = Mutex<HashMap<(String, &'static str), Cell>>;
+
+fn tasks<'a>(env: &'a Env, plan: &'a Plan, cells: &'a Cells) -> Vec<Keyed<'a>> {
+    let mut tasks: Vec<Keyed<'a>> = Vec::new();
     for sample in 0..plan.samples {
         for provider in &plan.providers {
             for &engine in &plan.engines {
-                let cells = &cells;
                 tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
                     let spec = load::Spec {
                         engine,
@@ -113,44 +112,55 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                         env.busy.since(started),
                     );
                     env.record("explore", &line);
-                    cells.lock().unwrap().entry((provider.clone(), engine.name())).or_default().loads.push(result);
+                    locked(cells).entry((provider.clone(), engine.name())).or_default().loads.push(result);
                 }) });
             }
         }
     }
-    env.slots.run(&provider_cap, tasks);
-    let cells = cells.into_inner().unwrap();
+    tasks
+}
+
+fn not_allowed(env: &Env, plan: &Plan, cell: &Cell) -> Vec<String> {
+    let mut not_allowed: Vec<String> = cell
+        .loads
+        .iter()
+        .filter_map(|l| l.as_ref().ok())
+        .flat_map(|l| l.direct.iter())
+        .filter(|d| {
+            !d.url.starts_with(&plan.origin)
+                && !d.url.starts_with("data:")
+                && !d.url.starts_with("blob:")
+                && !d.url.starts_with("about:")
+        })
+        .filter(|d| {
+            !env.config
+                .direct_allowed(&d.method, &d.url, d.body.as_deref())
+        })
+        .map(|d| {
+            format!(
+                "{} {}",
+                d.method,
+                d.url.chars().take(DIRECT_URL_CHARS_MAX).collect::<String>()
+            )
+        })
+        .collect();
+    not_allowed.sort();
+    not_allowed.dedup();
+    not_allowed
+}
+
+pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
+    let began = Instant::now();
+    let cells: Cells = Mutex::new(HashMap::new());
+    env.slots.run(&provider_cap, tasks(env, plan, &cells));
+    let cells = taken(cells);
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {
             let Some(cell) = cells.get(&(provider.clone(), engine.name())) else {
                 continue;
             };
-            let mut not_allowed: Vec<String> = cell
-                .loads
-                .iter()
-                .filter_map(|l| l.as_ref().ok())
-                .flat_map(|l| l.direct.iter())
-                .filter(|d| {
-                    !d.url.starts_with(&plan.origin)
-                        && !d.url.starts_with("data:")
-                        && !d.url.starts_with("blob:")
-                        && !d.url.starts_with("about:")
-                })
-                .filter(|d| {
-                    !env.config
-                        .direct_allowed(&d.method, &d.url, d.body.as_deref())
-                })
-                .map(|d| {
-                    format!(
-                        "{} {}",
-                        d.method,
-                        d.url.chars().take(80).collect::<String>()
-                    )
-                })
-                .collect();
-            not_allowed.sort();
-            not_allowed.dedup();
+            let not_allowed = not_allowed(env, plan, cell);
             let (verdict, mut reason) = verdict(provider, &cell.loads, &not_allowed);
             if engine == Engine::IosSafari {
                 reason.push_str(
@@ -173,21 +183,19 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 mod tests {
     use super::*;
 
-    fn full(seconds: f64) -> Result<load::Load, String> {
-        Ok(load::Load {
+    fn full(seconds: f64) -> load::Load {
+        load::Load {
             fill_s: Some(seconds),
             full_s: Some(seconds),
             ..load::Load::default()
-        })
+        }
     }
 
     #[test]
     fn one_load_must_fill() {
-        assert_eq!(verdict("nox", &[empty()], &[]).0, Verdict::Fail);
+        assert_eq!(verdict("nox", &[Ok(empty())], &[]).0, Verdict::Fail);
     }
 
-    // A real line from the 2026-11-05 per-change pass, when the gateway stopped
-    // answering.
     #[test]
     fn a_dead_gateway_is_not_the_apps_failure() {
         let down = Ok(load::Load {
@@ -197,8 +205,8 @@ mod tests {
         assert_eq!(verdict("tor-js", &[down], &[]).0, Verdict::BenchBroken);
     }
 
-    fn empty() -> Result<load::Load, String> {
-        Ok(load::Load::default())
+    fn empty() -> load::Load {
+        load::Load::default()
     }
 
     #[test]
@@ -207,14 +215,14 @@ mod tests {
         let broken = vec![
             Err("no browser".to_owned()),
             Err("no browser".to_owned()),
-            full(1.0),
+            Ok(full(1.0)),
         ];
         assert_eq!(verdict("nox", &broken, &[]).0, Verdict::BenchBroken);
     }
 
     #[test]
     fn direct_traffic_fails_even_when_full() {
-        let loads = vec![full(1.0), full(2.0)];
+        let loads = vec![Ok(full(1.0)), Ok(full(2.0))];
         let (verdict, reason) = verdict("nox", &loads, &["POST https://x/".to_owned()]);
         assert_eq!(verdict, Verdict::Fail);
         assert!(reason.contains("POST https://x/"));
@@ -222,8 +230,8 @@ mod tests {
 
     #[test]
     fn nym_is_allowed_its_dead_workers_and_others_are_not() {
-        let mut loads: Vec<_> = (0..5).map(|_| full(1.0)).collect();
-        loads.extend((0..3).map(|_| empty()));
+        let mut loads: Vec<_> = (0..5).map(|_| Ok(full(1.0))).collect();
+        loads.extend((0..3).map(|_| Ok(empty())));
         assert_eq!(verdict("nym", &loads, &[]).0, Verdict::Pass);
         assert_eq!(verdict("nox", &loads, &[]).0, Verdict::Fail);
     }

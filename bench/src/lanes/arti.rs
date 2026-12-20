@@ -1,8 +1,4 @@
-//! Native Arti in this process, with no device: a cold client, its bootstrap, and a
-//! page's shape of calls through a replacing worker, as the app's native path sends
-//! them. This answers how often it works. The binding and the app's path are the
-//! device lanes' question.
-
+use super::{locked, taken};
 use crate::env::{Env, at_once};
 use crate::verdict::{Outcome, Verdict};
 use anon_rpc::{
@@ -22,6 +18,18 @@ pub struct Plan {
 
 const CALL: Duration = Duration::from_secs(85);
 const READY: Duration = Duration::from_secs(180);
+const ROUND_GAP: Duration = Duration::from_secs(2);
+const ANSWERED_SHARE_MIN: f64 = 0.9;
+const RPC_URL: &str = "https://ethereum-rpc.publicnode.com";
+const RPC_CHAIN_ID_BODY: &str = r#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#;
+
+fn answered(call: &Value) -> bool {
+    call.get("ok").and_then(Value::as_bool) == Some(true)
+}
+
+fn count_u32(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
 
 async fn call(worker: &AnonRpcWorker, key: &str, url: &str, post: Option<&'static str>) -> Value {
     let began = Instant::now();
@@ -53,12 +61,14 @@ async fn call(worker: &AnonRpcWorker, key: &str, url: &str, post: Option<&'stati
             .map_err(|e| (e.code(), e.to_string()))?;
         Ok::<_, (anon_rpc::ErrorCode, String)>(status)
     };
-    match answered.await {
+    let result = answered.await;
+    let elapsed_ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match result {
         Ok(status) => {
-            json!({ "key": key, "ok": true, "status": status, "ms": began.elapsed().as_millis() as u64 })
+            json!({ "key": key, "ok": true, "status": status, "ms": elapsed_ms })
         }
         Err((code, error)) => {
-            json!({ "key": key, "ok": false, "code": format!("{code:?}"), "error": error, "ms": began.elapsed().as_millis() as u64 })
+            json!({ "key": key, "ok": false, "code": format!("{code:?}"), "error": error, "ms": elapsed_ms })
         }
     }
 }
@@ -85,22 +95,20 @@ fn sample(plan: &Plan, index: usize) -> Result<Value, String> {
         let began = Instant::now();
         let mut calls = Vec::new();
         let mut first = None;
-        let rpc = "https://ethereum-rpc.publicnode.com";
-        let body = r#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#;
         let stats = format!("{}/global/public/statistics", plan.asp);
         let prices = format!("{}/global/public/token-prices", plan.asp);
         for round in 0..plan.rounds {
             let (a, b, c) = tokio::join!(
-                call(&worker, "public:rpc", rpc, Some(body)),
+                call(&worker, "public:rpc", RPC_URL, Some(RPC_CHAIN_ID_BODY)),
                 call(&worker, "public:asp", &stats, None),
                 call(&worker, "public:prices", &prices, None),
             );
-            if first.is_none() && (a["ok"] == true || b["ok"] == true || c["ok"] == true) {
+            if first.is_none() && [&a, &b, &c].into_iter().any(answered) {
                 first = Some(began.elapsed().as_secs_f64());
             }
             calls.extend([a, b, c]);
             if round + 1 < plan.rounds {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(ROUND_GAP).await;
             }
         }
         worker.close();
@@ -111,16 +119,15 @@ fn sample(plan: &Plan, index: usize) -> Result<Value, String> {
     Ok(result)
 }
 
-/// Each sample as (calls answered, calls sent, first answer in seconds).
-pub fn verdict(samples: &[(u64, u64, Option<f64>)], broken: usize) -> (Verdict, String) {
+pub fn verdict(samples: &[(u32, u32, Option<f64>)], broken: usize) -> (Verdict, String) {
     if samples.is_empty() || broken > samples.len() {
         return (
             Verdict::BenchBroken,
             format!("{broken} samples could not run"),
         );
     }
-    let good: u64 = samples.iter().map(|s| s.0).sum();
-    let sent: u64 = samples.iter().map(|s| s.1).sum();
+    let good: u32 = samples.iter().map(|s| s.0).sum();
+    let sent: u32 = samples.iter().map(|s| s.1).sum();
     let silent = samples.iter().filter(|s| s.0 == 0).count();
     let mut firsts: Vec<f64> = samples.iter().filter_map(|s| s.2).collect();
     firsts.sort_by(f64::total_cmp);
@@ -130,7 +137,7 @@ pub fn verdict(samples: &[(u64, u64, Option<f64>)], broken: usize) -> (Verdict, 
         super::median(&firsts).unwrap_or(f64::NAN),
         firsts.last().copied().unwrap_or(f64::NAN),
     );
-    if silent > 0 || (good as f64) < 0.9 * sent as f64 {
+    if silent > 0 || f64::from(good) < ANSWERED_SHARE_MIN * f64::from(sent) {
         return (Verdict::Fail, reason);
     }
     (Verdict::Pass, reason)
@@ -148,13 +155,14 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
                 let result = sample(plan, index);
                 match result {
                     Ok(value) => {
-                        let calls = value["calls"].as_array().map_or(&[][..], Vec::as_slice);
-                        let good = calls.iter().filter(|c| c["ok"] == true).count() as u64;
-                        collected.lock().unwrap().push((good, calls.len() as u64, value["first_answer_s"].as_f64()));
+                        let calls = value.get("calls").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+                        let good = count_u32(calls.iter().filter(|c| answered(c)).count());
+                        let first_s = value.get("first_answer_s").and_then(Value::as_f64);
+                        locked(collected).push((good, count_u32(calls.len()), first_s));
                         env.record("arti", &json!({ "at": crate::env::unix_now(), "sample": index, "at_once": plan.at_once, "busy": env.busy.since(started), "detail": value }));
                     }
                     Err(error) => {
-                        *broken.lock().unwrap() += 1;
+                        *locked(broken) += 1;
                         env.record("arti", &json!({ "at": crate::env::unix_now(), "sample": index, "error": error }));
                     }
                 }
@@ -162,10 +170,7 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
         })
         .collect();
     at_once(plan.at_once, tasks);
-    let (verdict, reason) = verdict(
-        &collected.into_inner().unwrap(),
-        broken.into_inner().unwrap(),
-    );
+    let (verdict, reason) = verdict(&taken(collected), taken(broken));
     Outcome {
         lane: "arti".into(),
         cell: "arti in process".into(),

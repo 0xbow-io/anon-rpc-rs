@@ -1,8 +1,4 @@
-//! Does the statistics feed's retry recover from "worker closed"? The failure has
-//! to happen for this to say anything, so a run where it never showed is
-//! `BenchBroken`.
-
-use super::load;
+use super::{load, locked, taken};
 use crate::browser::Engine;
 use crate::env::{Env, Keyed};
 use crate::verdict::{Outcome, Verdict};
@@ -20,7 +16,8 @@ pub struct Plan {
     pub origin: String,
 }
 
-/// Each load as (when "worker closed" showed, when APYs showed).
+const FEED_CAP: usize = 2;
+
 pub fn verdict(loads: &[(Option<f64>, Option<f64>)], broken: usize) -> (Verdict, String) {
     let closed: Vec<&(Option<f64>, Option<f64>)> = loads.iter().filter(|l| l.0.is_some()).collect();
     let recovered = closed
@@ -70,14 +67,14 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
                 let result = load::run(&spec);
                 env.record("feed", &load::line(&result, json!({ "engine": plan.engine.name(), "binary": plan.binary, "provider": plan.provider, "sample": sample, "throttle": plan.throttle }), env.busy.since(started)));
                 match result {
-                    Ok(l) => loads.lock().unwrap().push((l.closed_s, l.full_s)),
-                    Err(_) => *broken.lock().unwrap() += 1,
+                    Ok(l) => locked(loads).push((l.closed_s, l.full_s)),
+                    Err(_) => *locked(broken) += 1,
                 }
             }) }
         })
         .collect();
-    env.slots.run(&|_| 2, tasks);
-    let (verdict, reason) = verdict(&loads.into_inner().unwrap(), broken.into_inner().unwrap());
+    env.slots.run(&|_| FEED_CAP, tasks);
+    let (verdict, reason) = verdict(&taken(loads), taken(broken));
     Outcome {
         lane: "feed".into(),
         cell: format!("{} {}", plan.provider, plan.engine.name()),

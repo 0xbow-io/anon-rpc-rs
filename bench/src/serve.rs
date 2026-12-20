@@ -1,7 +1,3 @@
-//! Serves a built site: a file, `<path>.html`, `<path>/index.html`, or else the
-//! site's `index.html`, as a single-page app's host does. Fixed routes serve
-//! what the bench itself generates, and `serve_reports` takes what a page posts.
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -10,16 +6,15 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-/// What a server answers with.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Default)]
-pub struct Site {
-    pub dir: Option<PathBuf>,
-    /// By path: a content type and a body.
-    pub routes: HashMap<String, (&'static str, Vec<u8>)>,
+pub(crate) struct Site {
+    pub(crate) dir: Option<PathBuf>,
+    pub(crate) routes: HashMap<String, (&'static str, Vec<u8>)>,
 }
 
-/// Starts the server on `port`, or a free port for 0, and returns the origin.
-pub fn serve(site: Site, port: u16) -> Result<String, String> {
+pub(crate) fn serve(site: Site, port: u16) -> Result<String, String> {
     let listener =
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("bind {port}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -40,8 +35,7 @@ pub fn serve(site: Site, port: u16) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{port}"))
 }
 
-/// Listens on `port` for pages that post a report, and yields each body.
-pub fn serve_reports(port: u16) -> Result<Receiver<String>, String> {
+pub(crate) fn serve_reports(port: u16) -> Result<Receiver<String>, String> {
     let listener =
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("bind {port}: {e}"))?;
     let (tx, rx) = channel();
@@ -61,10 +55,11 @@ fn connection(
     site: &Site,
     reports: Option<&Sender<String>>,
 ) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
     stream.set_nodelay(true)?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = stream;
+    // Bound: ends at EOF or a read error, which IDLE_TIMEOUT forces on a quiet client.
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -73,7 +68,8 @@ fn connection(
         let mut parts = line.split_whitespace();
         let method = parts.next().unwrap_or("").to_owned();
         let target = parts.next().unwrap_or("/").to_owned();
-        let mut length = 0usize;
+        let mut length: u64 = 0;
+        // Bound: ends at the blank line that closes the head, at EOF, or at a read error.
         loop {
             let mut header = String::new();
             if reader.read_line(&mut header)? == 0 {
@@ -89,7 +85,7 @@ fn connection(
             }
         }
         let mut posted = Vec::new();
-        (&mut reader).take(length as u64).read_to_end(&mut posted)?;
+        (&mut reader).take(length).read_to_end(&mut posted)?;
         if let Some(reports) = reports {
             if method == "POST" {
                 let _ = reports.send(String::from_utf8_lossy(&posted).into_owned());
@@ -120,8 +116,6 @@ fn connection(
     }
 }
 
-/// The file a request names. The site's `index.html` stands in for an unknown
-/// path.
 fn resolve(dir: &Path, target: &str) -> Option<PathBuf> {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let decoded = percent_decode(path);
@@ -144,20 +138,20 @@ fn resolve(dir: &Path, target: &str) -> Option<PathBuf> {
 }
 
 fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
-                out.push(value);
-                i += 3;
-                continue;
-            }
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    // Bound: each pass consumes one or three bytes of the finite text.
+    while let Some((&first, tail)) = rest.split_first() {
+        if first == b'%'
+            && let Some((hex, after)) = tail.split_at_checked(2)
+            && let Ok(value) = u8::from_str_radix(std::str::from_utf8(hex).unwrap_or(""), 16)
+        {
+            out.push(value);
+            rest = after;
+            continue;
         }
-        out.push(bytes[i]);
-        i += 1;
+        out.push(first);
+        rest = tail;
     }
     String::from_utf8_lossy(&out).into_owned()
 }

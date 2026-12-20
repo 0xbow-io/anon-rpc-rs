@@ -1,8 +1,4 @@
-//! Did a change help or hurt? Two builds, each pair queued together with the order
-//! alternating, so failures that cluster in time tend to land on both. The queue
-//! starts a pair's arms as slots free up, so they can start apart.
-
-use super::{load, load_deadline, median, provider_cap};
+use super::{load, load_deadline, locked, median, provider_cap, taken};
 use crate::browser::Engine;
 use crate::env::{Env, Keyed};
 use crate::plan::sign_test;
@@ -20,13 +16,11 @@ pub struct Plan {
     pub tip: String,
 }
 
-/// One pair's two times, `None` where the load didn't fill.
 pub type Pair = (Option<f64>, Option<f64>);
 
-/// `Fail` when the tip fills clearly less often than the base, or is slower with
-/// a split a sign test finds unlikely by chance. The two thresholds are fixed
-/// before the first sample. `BenchBroken` when most of the `requested` pairs
-/// couldn't run.
+const LOST_FRACTION_DIVISOR: usize = 4;
+const SLOWER_P_MAX: f64 = 0.01;
+
 pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
     if pairs.is_empty() || pairs.len() * 2 < requested {
         return (
@@ -48,7 +42,6 @@ pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
             format!("neither build filled in any of {n} pairs, so nothing was compared"),
         );
     }
-    // A load that didn't fill counts as slower than one that did.
     let (mut tip_slower, mut tip_faster) = (0u64, 0u64);
     for (b, t) in pairs {
         match (b, t) {
@@ -68,15 +61,13 @@ pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
         median(&tip).unwrap_or(f64::NAN),
     );
     let lost = base.len().saturating_sub(tip.len());
-    if lost * 4 > n || (p < 0.01 && tip_slower > tip_faster) {
+    if lost * LOST_FRACTION_DIVISOR > n || (p < SLOWER_P_MAX && tip_slower > tip_faster) {
         return (Verdict::Fail, reason);
     }
     (Verdict::Pass, reason)
 }
 
-/// Provider, engine, and pair index.
 type PairKey = (String, &'static str, usize);
-/// `None` until the load ends, then its all-rows fill time, if it filled.
 type Arm = Option<Option<f64>>;
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
@@ -86,7 +77,6 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     for pair in 0..plan.pairs {
         for provider in &plan.providers {
             for &engine in &plan.engines {
-                // The order alternates, so neither arm always starts first.
                 let arms = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
                 for arm in arms {
                     let times = &times;
@@ -110,8 +100,13 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                             env.busy.since(started),
                         );
                         env.record("compare", &line);
-                        if let Ok(load) = result {
-                            times.lock().unwrap().entry((provider.clone(), engine.name(), pair)).or_default()[arm] = Some(load.full_s);
+                        if let Ok(load) = result
+                            && let Some(slot) = locked(times)
+                                .entry((provider.clone(), engine.name(), pair))
+                                .or_default()
+                                .get_mut(arm)
+                        {
+                            *slot = Some(load.full_s);
                         }
                     }) });
                 }
@@ -119,11 +114,10 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
         }
     }
     env.slots.run(&provider_cap, tasks);
-    let times = times.into_inner().unwrap();
+    let times = taken(times);
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {
-            // A pair with an arm that could not run says nothing.
             let pairs: Vec<Pair> = (0..plan.pairs)
                 .filter_map(|pair| {
                     let arms = times.get(&(provider.clone(), engine.name(), pair))?;

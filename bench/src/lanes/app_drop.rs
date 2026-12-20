@@ -1,8 +1,5 @@
-//! The app's own path under a gateway drop, including its key move, on tor-js. The
-//! check screen sends a call every 5 s through the app's Tor fetch, and a relay
-//! that this sample owns cuts its gateway.
-
-use crate::browser::{Browser, Engine};
+use super::{locked, share, taken};
+use crate::browser::{Browser, Engine, Page};
 use crate::env::{Env, Keyed};
 use crate::js;
 use crate::relay::{DropMode, Relay};
@@ -10,6 +7,13 @@ use crate::verdict::{Outcome, Verdict};
 use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+const ANSWER_AFTER_DROP_S_MAX: f64 = 60.0;
+const ANSWERED_SHARE_MIN: f64 = 0.9;
+const ERROR_CHARS_MAX: usize = 120;
+const REPORT_CHARS_MAX: usize = 200;
+const REPORT_GRACE_S: u64 = 120;
+const REPORT_POLL: Duration = Duration::from_millis(500);
 
 pub struct Plan {
     pub engines: Vec<Engine>,
@@ -21,12 +25,11 @@ pub struct Plan {
     pub mode: DropMode,
 }
 
-/// A run read from the screen's report.
 #[derive(Debug, PartialEq, Default)]
 pub struct Phases {
-    pub before: (u64, u64),
-    pub during: (u64, u64),
-    pub after: (u64, u64),
+    pub before: (u32, u32),
+    pub during: (u32, u32),
+    pub after: (u32, u32),
     pub first_after_s: Option<f64>,
     pub errors: Vec<String>,
 }
@@ -54,19 +57,19 @@ pub fn phases(calls: &[Value], down_s: f64, up_s: f64) -> Phases {
         } else if sent >= up_s
             && let Some(error) = call["error"].as_str()
         {
-            out.errors.push(error.chars().take(120).collect());
+            out.errors
+                .push(error.chars().take(ERROR_CHARS_MAX).collect());
         }
     }
     out
 }
 
-/// Passes when the app answers again within a minute and keeps answering.
 pub fn verdict(runs: &[Phases], broken: usize) -> (Verdict, String) {
     if runs.is_empty() || broken > runs.len() {
         return (Verdict::BenchBroken, format!("{broken} runs could not run"));
     }
-    let after: u64 = runs.iter().map(|r| r.after.1).sum();
-    let good: u64 = runs.iter().map(|r| r.after.0).sum();
+    let after: u32 = runs.iter().map(|r| r.after.1).sum();
+    let good: u32 = runs.iter().map(|r| r.after.0).sum();
     let mut firsts: Vec<f64> = runs.iter().filter_map(|r| r.first_after_s).collect();
     firsts.sort_by(f64::total_cmp);
     let stuck = runs.len() - firsts.len();
@@ -79,16 +82,13 @@ pub fn verdict(runs: &[Phases], broken: usize) -> (Verdict, String) {
         firsts.first().copied().unwrap_or(f64::NAN),
         firsts.last().copied().unwrap_or(f64::NAN),
     );
-    let share = if after == 0 {
-        0.0
-    } else {
-        good as f64 / after as f64
-    };
     if after == 0 {
         return (Verdict::BenchBroken, reason);
     }
-    let slow = firsts.last().is_none_or(|worst| *worst > 60.0);
-    if stuck > 0 || slow || share < 0.9 {
+    let slow = firsts
+        .last()
+        .is_none_or(|worst| *worst > ANSWER_AFTER_DROP_S_MAX);
+    if stuck > 0 || slow || share(good, after) < ANSWERED_SHARE_MIN {
         return (Verdict::Fail, reason);
     }
     (Verdict::Pass, reason)
@@ -104,8 +104,6 @@ fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Value, f64, f64), Stri
         )?;
         let total = plan.warm + plan.down + plan.after;
         page.navigate(&format!("{}/anon-rpc-e2e?drop={total}", plan.origin))?;
-        // The screen's calls count from its start, a little after this clock, so a
-        // first answer after the drop reads early by that much.
         let t0 = Instant::now();
         std::thread::sleep(Duration::from_secs(plan.warm));
         relay.drop_now(plan.mode);
@@ -113,30 +111,41 @@ fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Value, f64, f64), Stri
         std::thread::sleep(Duration::from_secs(plan.down));
         relay.restore();
         let up_s = t0.elapsed().as_secs_f64();
-        let limit = Duration::from_secs(total + 120);
-        loop {
-            if let Ok(Value::String(text)) = page.eval(js::E2E_RESULT) {
-                let report: Value =
-                    serde_json::from_str(&text).map_err(|e| format!("report isn't JSON: {e}"))?;
-                if report["drop"] != true {
-                    return Err(format!(
-                        "not a drop report: {}",
-                        text.chars().take(200).collect::<String>()
-                    ));
-                }
-                if relay.counts().1 == 0 {
-                    return Err("the gateway fault dropped no packets".to_owned());
-                }
-                return Ok((report, down_s, up_s));
-            }
-            if t0.elapsed() > limit {
-                return Err("no report".to_owned());
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
+        let limit = Duration::from_secs(total + REPORT_GRACE_S);
+        let report = wait_drop_report(&page, &relay, t0, limit)?;
+        Ok((report, down_s, up_s))
     })();
     browser.close();
     result
+}
+
+fn wait_drop_report(
+    page: &Page,
+    relay: &Relay,
+    t0: Instant,
+    limit: Duration,
+) -> Result<Value, String> {
+    // Bound: returns once the report arrives, or with an error once `limit` passes.
+    loop {
+        if let Ok(Value::String(text)) = page.eval(js::E2E_RESULT) {
+            let report: Value =
+                serde_json::from_str(&text).map_err(|e| format!("report isn't JSON: {e}"))?;
+            if report.get("drop").and_then(Value::as_bool) != Some(true) {
+                return Err(format!(
+                    "not a drop report: {}",
+                    text.chars().take(REPORT_CHARS_MAX).collect::<String>()
+                ));
+            }
+            if relay.counts().1 == 0 {
+                return Err("the gateway fault dropped no packets".to_owned());
+            }
+            return Ok(report);
+        }
+        if t0.elapsed() > limit {
+            return Err("no report".to_owned());
+        }
+        std::thread::sleep(REPORT_POLL);
+    }
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
@@ -161,12 +170,12 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                     _ => json!({ "at": crate::env::unix_now(), "engine": engine.name(), "sample": sample, "error": read.as_ref().err() }),
                 };
                 env.record("app-drop", &line);
-                runs.lock().unwrap().push((engine, read));
+                locked(runs).push((engine, read));
             }) });
         }
     }
     env.slots.run(&|_| plan.samples.max(1), tasks);
-    let runs = runs.into_inner().unwrap();
+    let runs = taken(runs);
     plan.engines
         .iter()
         .map(|&engine| {
@@ -203,14 +212,13 @@ mod tests {
     use super::*;
 
     fn calls() -> Vec<Value> {
-        // As the screen reports them on the 2026-11-05 native lane.
         vec![
             json!({"sent":0,"ms":6082,"ok":true}),
             json!({"sent":5017,"ms":1299,"ok":true}),
             json!({"sent":60083,"ms":60000,"ok":false,"error":"The operation was aborted"}),
-            json!({"sent":205000,"ms":8400,"ok":true}),
-            json!({"sent":215000,"ms":400,"ok":true}),
-            json!({"sent":220000,"ms":1000,"ok":false,"error":"TorAccessFailed"}),
+            json!({"sent":205_000,"ms":8400,"ok":true}),
+            json!({"sent":215_000,"ms":400,"ok":true}),
+            json!({"sent":220_000,"ms":1000,"ok":false,"error":"TorAccessFailed"}),
         ]
     }
 

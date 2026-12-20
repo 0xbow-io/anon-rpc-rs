@@ -1,20 +1,18 @@
-//! One browser's debugging connection. CDP and WebDriver BiDi both send JSON
-//! with an `id` for a reply and no `id` for an event, so one reader thread
-//! serves both, and any number of sample threads can call at once.
-
 use crate::ws;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 type Waiter = Sender<Result<Value, String>>;
+
+const CLOSED: &str = "the browser closed the connection";
 type OnEvent = Box<dyn Fn(&Conn, Value) + Send + Sync>;
 
-pub struct Conn {
+pub(crate) struct Conn {
     writer: Mutex<ws::Writer>,
     next: AtomicU64,
     pending: Mutex<HashMap<u64, Waiter>>,
@@ -23,7 +21,7 @@ pub struct Conn {
 }
 
 impl Conn {
-    pub fn connect(url: &str, on_event: OnEvent) -> io::Result<Arc<Self>> {
+    pub(crate) fn connect(url: &str, on_event: OnEvent) -> io::Result<Arc<Self>> {
         let (mut reader, writer) = ws::connect(url)?;
         let conn = Arc::new(Self {
             writer: Mutex::new(writer),
@@ -34,18 +32,29 @@ impl Conn {
         });
         let serving = conn.clone();
         std::thread::spawn(move || {
+            // Bound: ends when the browser closes the socket: a Close frame, EOF or a read error.
             while let Ok(message) = reader.next() {
                 match message {
                     ws::Message::Text(text) => serving.dispatch(&text),
                     ws::Message::Ping(payload) => {
-                        let _ = serving.writer.lock().unwrap().pong(&payload);
+                        let _ = serving
+                            .writer
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .pong(&payload);
                     }
                     ws::Message::Close => break,
                 }
             }
             serving.closed.store(true, Ordering::SeqCst);
-            for (_, waiter) in serving.pending.lock().unwrap().drain() {
-                let _ = waiter.send(Err("the browser closed the connection".into()));
+            let waiters = std::mem::take(
+                &mut *serving
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+            for waiter in waiters.into_values() {
+                let _ = waiter.send(Err(CLOSED.into()));
             }
         });
         Ok(conn)
@@ -57,17 +66,20 @@ impl Conn {
         };
         match value.get("id").and_then(Value::as_u64) {
             Some(id) => {
-                if let Some(waiter) = self.pending.lock().unwrap().remove(&id) {
-                    let _ = waiter.send(reply(value));
+                let waiter = self
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
+                if let Some(waiter) = waiter {
+                    let _ = waiter.send(reply(&value));
                 }
             }
             None => (self.on_event)(self, value),
         }
     }
 
-    /// Sends a command and waits for its reply. `session` is CDP's flat-mode
-    /// session; BiDi passes none.
-    pub fn call(
+    pub(crate) fn call(
         &self,
         method: &str,
         params: Value,
@@ -75,24 +87,26 @@ impl Conn {
         timeout: Duration,
     ) -> Result<Value, String> {
         if self.closed.load(Ordering::SeqCst) {
-            return Err("the browser closed the connection".into());
+            return Err(CLOSED.into());
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, tx);
         self.send(id, method, params, session)?;
-        match rx.recv_timeout(timeout) {
-            Ok(result) => result,
-            Err(_) => {
-                self.pending.lock().unwrap().remove(&id);
-                Err(format!("{method}: no reply in {} s", timeout.as_secs()))
-            }
+        if let Ok(result) = rx.recv_timeout(timeout) {
+            return result;
         }
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        Err(format!("{method}: no reply in {} s", timeout.as_secs()))
     }
 
-    /// Sends a command without waiting. The reader thread uses this, since it
-    /// is the thread a reply would arrive on.
-    pub fn post(&self, method: &str, params: Value, session: Option<&str>) {
+    pub(crate) fn post(&self, method: &str, params: Value, session: Option<&str>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let _ = self.send(id, method, params, session);
     }
@@ -104,31 +118,36 @@ impl Conn {
         params: Value,
         session: Option<&str>,
     ) -> Result<(), String> {
-        let mut message = json!({ "id": id, "method": method, "params": params });
+        let mut message = serde_json::Map::new();
+        message.insert("id".to_owned(), json!(id));
+        message.insert("method".to_owned(), json!(method));
+        message.insert("params".to_owned(), params);
         if let Some(session) = session {
-            message["sessionId"] = json!(session);
+            message.insert("sessionId".to_owned(), json!(session));
         }
         self.writer
             .lock()
-            .unwrap()
-            .text(&message.to_string())
+            .unwrap_or_else(PoisonError::into_inner)
+            .text(&Value::Object(message).to_string())
             .map_err(|e| format!("{method}: {e}"))
     }
 }
 
-/// A reply's result or error, in CDP's shape (`error.message`) or BiDi's
-/// (`type: "error"`, `error`, `message`).
-fn reply(value: Value) -> Result<Value, String> {
+fn reply(value: &Value) -> Result<Value, String> {
     if value.get("type").and_then(Value::as_str) == Some("error") {
         return Err(format!(
             "{}: {}",
-            value["error"].as_str().unwrap_or("error"),
-            value["message"].as_str().unwrap_or("")
+            value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("error"),
+            value.get("message").and_then(Value::as_str).unwrap_or("")
         ));
     }
     if let Some(error) = value.get("error") {
-        return Err(error["message"]
-            .as_str()
+        return Err(error
+            .get("message")
+            .and_then(Value::as_str)
             .map_or_else(|| error.to_string(), str::to_owned));
     }
     Ok(value.get("result").cloned().unwrap_or(Value::Null))
@@ -141,12 +160,12 @@ mod tests {
     #[test]
     fn reads_both_protocols_replies() {
         let cdp_ok = json!({"id":1,"result":{"a":1}});
-        assert_eq!(reply(cdp_ok).unwrap(), json!({"a":1}));
+        assert_eq!(reply(&cdp_ok).unwrap(), json!({"a":1}));
         let cdp_err = json!({"id":1,"error":{"code":-32000,"message":"No target"}});
-        assert_eq!(reply(cdp_err).unwrap_err(), "No target");
+        assert_eq!(reply(&cdp_err).unwrap_err(), "No target");
         let bidi_ok = json!({"type":"success","id":1,"result":{"b":2}});
-        assert_eq!(reply(bidi_ok).unwrap(), json!({"b":2}));
+        assert_eq!(reply(&bidi_ok).unwrap(), json!({"b":2}));
         let bidi_err = json!({"type":"error","id":1,"error":"unknown command","message":"nope"});
-        assert_eq!(reply(bidi_err).unwrap_err(), "unknown command: nope");
+        assert_eq!(reply(&bidi_err).unwrap_err(), "unknown command: nope");
     }
 }

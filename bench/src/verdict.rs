@@ -1,17 +1,15 @@
-//! Every lane ends in one of these. A missing report is `BenchBroken`, never a
-//! pass, and the process's exit code follows the worst verdict.
-
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Verdict {
+pub(crate) enum Verdict {
     Pass,
     Fail,
     BenchBroken,
 }
 
 impl Verdict {
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Pass => "pass",
             Self::Fail => "fail",
@@ -19,7 +17,7 @@ impl Verdict {
         }
     }
 
-    pub fn exit_code(self) -> i32 {
+    pub(crate) fn exit_code(self) -> i32 {
         match self {
             Self::Pass => 0,
             Self::Fail => 1,
@@ -28,18 +26,19 @@ impl Verdict {
     }
 }
 
-/// One cell of a lane: what ran, and how it came out.
+const VERDICT_WITHOUT_OUTCOMES: Verdict = Verdict::BenchBroken;
+
 #[derive(Clone, Debug)]
-pub struct Outcome {
-    pub lane: String,
-    pub cell: String,
-    pub verdict: Verdict,
-    pub reason: String,
-    pub wall_s: f64,
+pub(crate) struct Outcome {
+    pub(crate) lane: String,
+    pub(crate) cell: String,
+    pub(crate) verdict: Verdict,
+    pub(crate) reason: String,
+    pub(crate) wall_s: f64,
 }
 
 impl Outcome {
-    pub fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         json!({
             "lane": self.lane, "cell": self.cell, "verdict": self.verdict.name(),
             "reason": self.reason, "wall_s": self.wall_s,
@@ -47,29 +46,27 @@ impl Outcome {
     }
 }
 
-/// The exit code of a run. A run with no outcomes reports nothing, which isn't a
-/// pass.
-pub fn exit_code(outcomes: &[Outcome]) -> i32 {
+pub(crate) fn exit_code(outcomes: &[Outcome]) -> i32 {
     outcomes
         .iter()
         .map(|o| o.verdict)
         .max()
-        .unwrap_or(Verdict::BenchBroken)
+        .unwrap_or(VERDICT_WITHOUT_OUTCOMES)
         .exit_code()
 }
 
-/// The verdict table, one line per cell.
-pub fn table(outcomes: &[Outcome]) -> String {
+pub(crate) fn table(outcomes: &[Outcome]) -> String {
     let mut out = String::new();
     for o in outcomes {
-        out.push_str(&format!(
-            "{:<13} {:<12} {:<34} {:>7.1}s  {}\n",
+        let _ = writeln!(
+            out,
+            "{:<13} {:<12} {:<34} {:>7.1}s  {}",
             o.verdict.name(),
             o.lane,
             o.cell,
             o.wall_s,
             o.reason
-        ));
+        );
     }
     out
 }

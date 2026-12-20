@@ -1,30 +1,27 @@
-//! The values that belong to the app under test, read from a JSON file.
-
 use serde_json::{Value, json};
 use std::path::Path;
 
 #[derive(Clone, Debug)]
-pub struct Frontend {
-    pub storage_key: String,
-    pub gateway: String,
-    pub filled: String,
-    pub closed: String,
-    pub full: String,
-    pub explore_path: String,
-    pub direct_hosts: Vec<String>,
-    pub direct_rpc_hosts: Vec<String>,
-    pub direct_rpc_methods: Vec<String>,
-    pub direct_ports: Vec<String>,
-    pub asp: String,
+pub(crate) struct Frontend {
+    pub(crate) storage_key: String,
+    pub(crate) gateway: String,
+    pub(crate) filled: String,
+    pub(crate) closed: String,
+    pub(crate) full: String,
+    pub(crate) explore_path: String,
+    pub(crate) direct_hosts: Vec<String>,
+    pub(crate) direct_rpc_hosts: Vec<String>,
+    pub(crate) direct_rpc_methods: Vec<String>,
+    pub(crate) direct_ports: Vec<String>,
+    pub(crate) asp: String,
 }
 
 impl Frontend {
-    /// `bench/frontend.json`, built in so a run works from any directory.
-    pub fn built_in() -> Result<Self, String> {
+    pub(crate) fn built_in() -> Result<Self, String> {
         Self::parse(include_str!("../frontend.json"), Path::new("frontend.json"))
     }
 
-    pub fn read(path: &Path) -> Result<Self, String> {
+    pub(crate) fn read(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::parse(&text, path)
     }
@@ -32,8 +29,9 @@ impl Frontend {
     fn parse(text: &str, path: &Path) -> Result<Self, String> {
         let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let field = |name: &str| {
-            value[name]
-                .as_str()
+            value
+                .get(name)
+                .and_then(Value::as_str)
                 .map(str::to_owned)
                 .ok_or_else(|| format!("{}: no {name}", path.display()))
         };
@@ -52,8 +50,7 @@ impl Frontend {
         })
     }
 
-    /// The settings the app reads, turning the provider on.
-    pub fn settings(&self, provider: &str) -> String {
+    pub(crate) fn settings(&self, provider: &str) -> String {
         let gateway = if provider == "tor-js" {
             self.gateway.as_str()
         } else {
@@ -62,17 +59,14 @@ impl Frontend {
         json!({ "enabled": true, "gatewayUrl": gateway, "provider": provider }).to_string()
     }
 
-    /// Whether a request a page sent itself is one the app may send directly:
-    /// a specifier read, a bundle, or a host the provider has to reach to start.
-    pub fn direct_allowed(&self, method: &str, url: &str, body: Option<&str>) -> bool {
+    pub(crate) fn direct_allowed(&self, method: &str, url: &str, body: Option<&str>) -> bool {
         let host = host_of(url);
-        // A mixnet entry: Nym's gateways take the client's WebSocket on this port.
-        if method == "GET"
+        let mixnet_entry = method == "GET"
             && self
                 .direct_ports
                 .iter()
-                .any(|p| port_of(url) == Some(p.as_str()))
-        {
+                .any(|p| port_of(url) == Some(p.as_str()));
+        if mixnet_entry {
             return true;
         }
         if self.direct_hosts.iter().any(|h| h == host) {
@@ -84,7 +78,6 @@ impl Frontend {
         if method == "OPTIONS" {
             return true;
         }
-        // Firefox's BiDi events carry no body, so there only the host can be read.
         let Some(body) = body else {
             return method == "POST";
         };
@@ -95,8 +88,7 @@ impl Frontend {
                 .all(|m| self.direct_rpc_methods.iter().any(|allowed| allowed == m))
     }
 
-    /// A function, run in each new document, that saves those settings.
-    pub fn preload(&self, provider: &str) -> String {
+    pub(crate) fn preload(&self, provider: &str) -> String {
         format!(
             "() => {{ try {{ if (window === window.top) localStorage.setItem({key}, {value}); }} catch {{}} }}",
             key = json!(self.storage_key),
@@ -106,9 +98,7 @@ impl Frontend {
 }
 
 impl Frontend {
-    /// [`preload`](Self::preload), and a count of WebAssembly use in the top
-    /// document.
-    pub fn preload_counting_wasm(&self, provider: &str) -> String {
+    pub(crate) fn preload_counting_wasm(&self, provider: &str) -> String {
         format!(
             "() => {{ ({})(); {} }}",
             self.preload(provider),
@@ -116,9 +106,7 @@ impl Frontend {
         )
     }
 
-    /// [`preload`](Self::preload) with the provider's gateway replaced, for a
-    /// relay in front of it.
-    pub fn preload_with_gateway(&self, provider: &str, gateway: &str) -> String {
+    pub(crate) fn preload_with_gateway(&self, provider: &str, gateway: &str) -> String {
         let settings =
             json!({ "enabled": true, "gatewayUrl": gateway, "provider": provider }).to_string();
         format!(
@@ -130,8 +118,9 @@ impl Frontend {
 }
 
 fn strings(value: &Value, name: &str) -> Vec<String> {
-    value[name]
-        .as_array()
+    value
+        .get(name)
+        .and_then(Value::as_array)
         .map(|list| {
             list.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
@@ -140,8 +129,7 @@ fn strings(value: &Value, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The host of a URL, without a port or a path.
-pub fn host_of(url: &str) -> &str {
+pub(crate) fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     authority.split(':').next().unwrap_or("")
@@ -164,7 +152,11 @@ fn rpc_methods(body: &str) -> Vec<String> {
         other => vec![other],
     };
     list.iter()
-        .filter_map(|call| call["method"].as_str().map(str::to_owned))
+        .filter_map(|call| {
+            call.get("method")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .collect()
 }
 

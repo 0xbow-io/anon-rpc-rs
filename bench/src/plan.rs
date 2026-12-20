@@ -1,38 +1,34 @@
-//! Sampling plans, fixed before the first sample.
+use crate::stats::count_f64;
 
-/// The probability of at most `allowed` failures in `n` samples at failure rate
-/// `p`.
-pub fn at_most(allowed: u64, n: u64, p: f64) -> f64 {
-    // In logs, since the first term underflows past about 1,000 samples at 0.5.
-    let mut ln_term = n as f64 * (1.0 - p).ln();
+const CONFIDENCE_MISS_MAX: f64 = 0.05;
+
+fn binomial_at_most(allowed: u64, n: u64, p: f64) -> f64 {
+    let mut ln_term = count_f64(n) * (1.0 - p).ln();
     let mut sum = ln_term.exp();
     for k in 1..=allowed {
-        ln_term += ((n - k + 1) as f64 / k as f64).ln() + (p / (1.0 - p)).ln();
+        ln_term += (count_f64(n - k + 1) / count_f64(k)).ln() + (p / (1.0 - p)).ln();
         sum += ln_term.exp();
     }
     sum
 }
 
-/// The smallest sample count that proves `target` at 95% confidence with
-/// `allowed` failures.
-pub fn samples_for(target: f64, allowed: u64) -> u64 {
+pub(crate) fn samples_for(target: f64, allowed: u64) -> u64 {
     let p = 1.0 - target;
     let mut n = allowed + 1;
-    while at_most(allowed, n, p) > 0.05 {
+    // Bound: the chance falls toward zero as n grows when p is above zero; main takes targets below one.
+    while binomial_at_most(allowed, n, p) > CONFIDENCE_MISS_MAX {
         n += 1;
     }
     n
 }
 
-/// Two-sided sign test on paired differences: the chance of a split at least
-/// this lopsided if neither arm is better.
-pub fn sign_test(wins: u64, losses: u64) -> f64 {
+pub(crate) fn sign_test(wins: u64, losses: u64) -> f64 {
     let n = wins + losses;
     if n == 0 {
         return 1.0;
     }
     let extreme = wins.min(losses);
-    (2.0 * at_most(extreme, n, 0.5)).min(1.0)
+    (2.0 * binomial_at_most(extreme, n, 0.5)).min(1.0)
 }
 
 #[cfg(test)]
