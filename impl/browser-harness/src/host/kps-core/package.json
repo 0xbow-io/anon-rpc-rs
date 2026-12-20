@@ -1,0 +1,8 @@
+{
+  "name": "@kpstreams/core",
+  "version": "0.2.1",
+  "description": "@kpstreams/core 0.2.1's source (third_party/PATCHES.md), bundled into the harness.",
+  "license": "MIT",
+  "private": true,
+  "type": "module"
+}

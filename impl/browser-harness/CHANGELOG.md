@@ -7,6 +7,9 @@ workspace version.
 
 ## Unreleased
 
+- **Removed: the `@kpstreams/core` dependency.** The harness bundles a
+  copy of `@kpstreams/core` 0.2.1 (`src/host/kps-core/`), so installing it
+  installs no KPS package.
 - **Removed: the `@noble/hashes` dependency.** The harness never imported
   it; harness-core's specifier check hashes with its own Keccak-256.
 - **Fixed: a worker started after another one's boot reads the specifier

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ethereum Foundation (see LICENSE beside this file).
 //
 import { dial } from './connection.js'
-import type { DialOptions, Stream } from '@kpstreams/core'
+import type { DialOptions, Stream } from '../kps-core/index.js'
 
 // One-shot convenience over dial → openStream. The returned stream owns the
 // hidden connection: closing the stream closes the connection (SPEC / API doc).

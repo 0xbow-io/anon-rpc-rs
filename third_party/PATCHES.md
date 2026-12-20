@@ -4,13 +4,23 @@ This repository carries patched copies of the following third-party packages. Ea
 
 ## @kpstreams/webrtc-client 0.2.1
 
-`impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` and depends on `@kpstreams/core` directly, so its consumers run the patched client.
+`impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` with the copy of `@kpstreams/core` below, so its consumers run the patched client and install no KPS package.
 
 **Purpose.** Upstream `dial` checks its signal once on entry and registers its `abort` listener only after it sets up the offer and answer. A signal fires `abort` one time, so an `abort` event during that setup goes unseen: the dial keeps its `RTCPeerConnection` open until the handshake completes or fails (up to 15 s, or 11 s in Firefox), and a harness that closes a worker mid-download leaves that connection behind. A failure in that setup also leaves the peer connection open. The patch watches the signal from the moment the peer connection exists, races each setup step against it (a step in flight on a closed peer connection need never settle), checks it before the handshake wait, and closes the peer connection on any failure.
 
 **Files touched.** `connection.ts` (`Connection.dial` and `#waitEstablished`, marked "anon-rpc-rs patch").
 
 **Removal.** Delete the directory, this entry and its test (`impl/browser-harness/test/kps-client.test.ts`), and depend on `@kpstreams/webrtc-client` again, after a release handles an `abort` event during dial setup.
+
+## @kpstreams/core 0.2.1
+
+`impl/browser-harness/src/host/kps-core/` holds every file of `src/` from `kpstreams-core-0.2.1.tgz` on npm (integrity `sha512-cx82IpcAG2OoteTrUbHECIm2jc5rJ0+O8qB7cKAXdvkN5oje4aOIiF8nb7nEk+LSMISz8Zz7znrj+gzSXEBKuw==`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles it into `dist/host.js`; the KPS client above imports it by relative path.
+
+**Purpose.** The browser harness has no runtime dependency outside the repository. The copy is unchanged: the repository maintains it from here.
+
+**Files touched.** None; each file gains only its origin header.
+
+**Removal.** None planned. To take an upstream release, replace the directory's files with that release's `src/` and update the version here and in the directory's `package.json`.
 
 ## @kpstreams/server 0.2.1
 
