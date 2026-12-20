@@ -46,6 +46,12 @@ codegen-units = 1
 opt-level = "z"
 
 [profile.release.package]
+anon-rpc-tor = { opt-level = 3 }
+zstd-decoder = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ct-base64 = { opt-level = 3 }
 tor-netdoc = { opt-level = 3 }
 tor-dirmgr = { opt-level = 3 }
 tor-llcrypto = { opt-level = 3 }
