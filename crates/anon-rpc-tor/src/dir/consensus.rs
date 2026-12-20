@@ -16,6 +16,7 @@ use super::{
     PRE_VALID_TOLERANCE_S, ParseError, RELAYS_MAX, SIGNATURES_MAX, VERSIONS_MAX, VerifyError,
 };
 
+const VALID_PROTOCOLS_LEN_MAX: usize = 32;
 const INTRO: &str = "network-status-version";
 const SIGNATURE: &str = "directory-signature";
 const DIR_SOURCE: &str = "dir-source";
@@ -109,6 +110,10 @@ pub struct RouterStatus<'a> {
 impl<'a> RouterStatus<'a> {
     pub fn protocols(&self) -> Protocols<'a> {
         Protocols::parse(self.protocols, Strictness::TorCompatible).unwrap_or_default()
+    }
+
+    pub(crate) fn protocols_text(&self) -> &'a str {
+        self.protocols
     }
 }
 
@@ -733,12 +738,14 @@ fn valid_hostname(hostname: &str) -> bool {
 fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseError> {
     let mut relays: Vec<RouterStatus<'a>> = Vec::new();
     relays.reserve_exact(router_lines(lexer.rest()));
+    let mut valid = ValidProtocols { seen: Vec::new() };
+    valid.seen.reserve_exact(VALID_PROTOCOLS_LEN_MAX);
     // Bound: RELAYS_MAX entries, then a typed error.
     while lexer.peek_keyword()? == Some(ROUTER) {
         if relays.len() >= RELAYS_MAX {
             return Err(ParseError::TooMany(ROUTER));
         }
-        let relay = router_status(lexer)?;
+        let relay = router_status(lexer, &mut valid)?;
         if relays
             .last()
             .is_some_and(|last| last.rsa_identity >= relay.rsa_identity)
@@ -766,7 +773,27 @@ struct RouterItems<'a> {
     weight: Option<BTreeMap<&'a str, u32>>,
 }
 
-fn router_status<'a>(lexer: &mut Lexer<'a>) -> Result<RouterStatus<'a>, ParseError> {
+struct ValidProtocols<'a> {
+    seen: Vec<&'a str>,
+}
+
+impl<'a> ValidProtocols<'a> {
+    fn check(&mut self, text: &'a str) -> Result<(), ParseError> {
+        if self.seen.contains(&text) {
+            return Ok(());
+        }
+        protocols(text, Strictness::TorCompatible, "pr")?;
+        if self.seen.len() < VALID_PROTOCOLS_LEN_MAX {
+            self.seen.push(text);
+        }
+        Ok(())
+    }
+}
+
+fn router_status<'a>(
+    lexer: &mut Lexer<'a>,
+    valid: &mut ValidProtocols<'a>,
+) -> Result<RouterStatus<'a>, ParseError> {
     let intro = next_item(lexer)?;
     let mut values = intro.args();
     let nickname = next(&mut values, ROUTER)?;
@@ -787,7 +814,7 @@ fn router_status<'a>(lexer: &mut Lexer<'a>) -> Result<RouterStatus<'a>, ParseErr
         if is_section_stop(keyword) {
             break;
         }
-        items.item(&next_item(lexer)?)?;
+        items.item(&next_item(lexer)?, valid)?;
     }
     Ok(RouterStatus {
         nickname,
@@ -805,7 +832,7 @@ fn router_status<'a>(lexer: &mut Lexer<'a>) -> Result<RouterStatus<'a>, ParseErr
 }
 
 impl<'a> RouterItems<'a> {
-    fn item(&mut self, item: &Item<'a>) -> Result<(), ParseError> {
+    fn item(&mut self, item: &Item<'a>, valid: &mut ValidProtocols<'a>) -> Result<(), ParseError> {
         let mut values = item.args();
         match item.keyword {
             "m" => {
@@ -829,7 +856,7 @@ impl<'a> RouterItems<'a> {
             "v" => once(&mut self.version, values.remaining(), "v")?,
             "pr" => {
                 let text = values.remaining();
-                protocols(text, Strictness::TorCompatible, "pr")?;
+                valid.check(text)?;
                 once(&mut self.protocols, text, "pr")?;
             }
             "w" => {

@@ -94,7 +94,9 @@ impl ArtiCc {
     pub fn sendme_received(&mut self, tag: SendmeTag, blocked: bool, now_us: u64) -> bool {
         self.clock.set_us(now_us);
         let signals = CongestionSignals::new(blocked, 0);
-        self.inner.note_sendme_received(&self.time, tag, signals).is_ok()
+        self.inner
+            .note_sendme_received(&self.time, tag, signals)
+            .is_ok()
     }
 
     pub fn send_window(&self) -> u32 {

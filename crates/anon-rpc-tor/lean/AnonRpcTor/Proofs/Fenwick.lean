@@ -11,6 +11,13 @@ is `RELAYS_MAX`, under which no index sum overflows a 32-bit or 64-bit `usize` a
 
 `find_body_spec` steps one pass of the descent: it keeps `FindInv`, whose last clause says the
 answer lies in `[pos, pos + span s)`, and halves the step.
+
+`remove_spec`: for a tree that holds the invariant over `w` with a total equal to `w`'s sum, and a
+weight no more than `w`'s at `position`, `Fenwick::remove` leaves a tree that holds the invariant
+over `Spec.lowered`, the weights with that weight taken off `position`, and a total equal to their
+sum. `lowest_bit_spec` reads `i & i.wrapping_neg()` as the lowest set bit (`lowbit_nat`, through
+`Nat.testBit`). The loop's `usize::BITS` passes outlast the walk because each pass raises the
+block level by one or more and an index of level 18 is past `2 * 65536`.
 -/
 import AnonRpcTor.Funs
 import AnonRpcTor.Spec.Fenwick
@@ -297,5 +304,234 @@ theorem find_spec (f : path.select.Fenwick) (target : Std.U64) (w : List Nat)
     · simp only [Nat.sub_zero]; omega
     · simp only [span, hs0, ite_false, Nat.zero_add]
       rw [hsv, ← pow_succ']; omega
+
+/-- For `x` below `2^w` whose lowest set bit is `2^k`, `x` and its two's complement share only
+that bit. -/
+theorem lowbit_nat {w x k : Nat} (hk : k < w) (hx : x < 2 ^ w) (h : x % 2 ^ (k + 1) = 2 ^ k) :
+    x &&& ((2 ^ w - x) % 2 ^ w) = 2 ^ k := by
+  obtain ⟨a, hxa⟩ : ∃ a, x = 2 ^ (k + 1) * a + 2 ^ k :=
+    ⟨x / 2 ^ (k + 1), by have := Nat.div_add_mod x (2 ^ (k + 1)); rw [h] at this; omega⟩
+  set n := w - (k + 1)
+  have hw : 2 ^ w = 2 ^ (k + 1) * 2 ^ n := by rw [← Nat.pow_add]; congr 1; omega
+  have hpk : 2 ^ k < 2 ^ (k + 1) := Nat.pow_lt_pow_right (by norm_num) (Nat.lt_succ_self k)
+  have ha : a < 2 ^ n := by
+    apply Nat.lt_of_mul_lt_mul_left (a := 2 ^ (k + 1))
+    omega
+  set b := 2 ^ n - (a + 1)
+  have hab : a + b + 1 = 2 ^ n := by omega
+  have hsum : 2 ^ (k + 1) * b + 2 ^ k + x = 2 ^ w := by
+    rw [hw, ← hab, hxa, Nat.pow_succ]; ring
+  have hmod : (2 ^ w - x) % 2 ^ w = 2 ^ (k + 1) * b + 2 ^ k := by
+    rw [Nat.mod_eq_of_lt (by have := Nat.one_le_two_pow (n := k); omega)]; omega
+  rw [hmod, hxa]
+  apply Nat.eq_of_testBit_eq
+  intro j
+  rw [Nat.testBit_and, Nat.testBit_two_pow_mul_add a hpk, Nat.testBit_two_pow_mul_add b hpk]
+  split
+  · simp
+  · rename_i hj
+    rw [Nat.testBit_two_pow_sub_succ ha]
+    have : k ≠ j := by omega
+    cases a.testBit (j - (k + 1)) <;> simp [this]
+
+/-- `i &&& -i` is the lowest set bit of `i`. -/
+theorem lowbit_toNat {w : Nat} (i : BitVec w) (k : Nat) (hk : k < w)
+    (hi : i.toNat % 2 ^ (k + 1) = 2 ^ k) : (i &&& -i).toNat = 2 ^ k := by
+  rw [BitVec.toNat_and, BitVec.toNat_neg]
+  exact lowbit_nat hk i.isLt hi
+
+/-- `lowest_bit` returns the lowest set bit. -/
+theorem lowest_bit_spec (i : Std.Usize) (k : Nat) (hk : k < System.Platform.numBits)
+    (hi : i.val % 2 ^ (k + 1) = 2 ^ k) :
+    path.select.lowest_bit i ⦃ r => r.val = 2 ^ k ⦄ := by
+  unfold path.select.lowest_bit
+  simp only [core.num.Usize.wrapping_neg, bind_ok, WP.spec_ok]
+  have hk' : k < UScalarTy.Usize.numBits := by simpa [UScalarTy.Usize_numBits_eq] using hk
+  exact lowbit_toNat i.bv k hk' hi
+
+
+open Classical in
+/-- What holds before each pass of `remove`'s loop: `i` is the index of a block that holds weight
+`p`, at a level no lower than the passes done, at most twice the weight count; and every entry
+below `i` whose block holds `p` has had `wt` taken off. -/
+def RemoveInv (t0 : List Nat) (n p wt st i : Nat) (t : List Nat) : Prop :=
+  (∃ k q, q % 2 ^ (k + 1) = 0 ∧ i = q + 2 ^ k ∧ q ≤ p ∧ p < i ∧ st ≤ k) ∧ i ≤ 2 * n ∧
+    t.length = t0.length ∧ ∀ j, t.getD j 0 = t0.getD j 0 - (if j < i ∧ Covers p j then wt else 0)
+
+open Classical in
+/-- Where `remove`'s loop ends: every entry whose block holds `p` has had `wt` taken off. -/
+def RemoveDone (t0 : List Nat) (p wt : Nat) (t : List Nat) : Prop :=
+  t.length = t0.length ∧ ∀ j, t.getD j 0 = t0.getD j 0 - (if Covers p j then wt else 0)
+
+/-- Writing nothing back leaves a list as it was. -/
+theorem set_opt_none {α : Type _} (l : List α) (i : Nat) : l.set_opt i none = l := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons hd tl ih => simp only [List.set_opt]; split <;> simp [ih]
+
+/-- Writing a value back is `List.set`. -/
+theorem set_opt_some {α : Type _} (l : List α) (i : Nat) (x : α) :
+    l.set_opt i (some x) = l.set i x := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons hd tl ih =>
+    simp only [List.set_opt]
+    split
+    · subst_vars; rfl
+    · rename_i h
+      obtain ⟨j, rfl⟩ := Nat.exists_eq_succ_of_ne_zero h
+      simp [ih]
+
+/-- One pass of `remove`'s loop keeps `RemoveInv`, or ends with `RemoveDone` once the index passes
+the tree. -/
+theorem remove_body_spec (f0 : path.select.Fenwick) (w : List Nat)
+    (hinv : FenwickInv (vals f0.tree) w) (hn : w.length ≤ 65536) (p : Nat) (hp : p < w.length)
+    (wt : Std.U64) (hwt : wt.val ≤ w.getD p 0) (iter : core.ops.range.Range Std.U32)
+    (f : path.select.Fenwick) (i : Std.Usize) (hend : iter.end = core.num.Usize.BITS)
+    (h : RemoveInv (vals f0.tree) w.length p wt.val iter.start.val i.val (vals f.tree)) :
+    path.select.Fenwick.remove_loop.body wt iter f i ⦃ r =>
+      match r with
+      | .done y => RemoveDone (vals f0.tree) p wt.val (vals y.tree) ∧ y.total = f.total
+      | .cont (iter', f', i') =>
+          iter'.end = iter.end ∧ f'.total = f.total ∧
+          RemoveInv (vals f0.tree) w.length p wt.val iter'.start.val i'.val (vals f'.tree) ∧
+          iter'.end.val - iter'.start.val < iter.end.val - iter.start.val ⦄ := by
+  unfold path.select.Fenwick.remove_loop.body
+  have hbits := System.Platform.numBits_eq
+  obtain ⟨⟨k, q, hq, hi, hqp, hpi, hsk⟩, h2n, hlen, hget⟩ := h
+  have hlen0 : (vals f0.tree).length = w.length + 1 := hinv.1
+  have hb32 := usize_bits_ge
+  have hk17 : k ≤ 17 := by
+    by_contra hc
+    have : 2 ^ 18 ≤ 2 ^ k := Nat.pow_le_pow_right (by norm_num) (by omega)
+    omega
+  step*
+  rename_i hsome
+  rw [hsome] at o_post
+  have hlt : iter.start.val < iter.end.val := by
+    split at o_post
+    · assumption
+    · simp at o_post
+  simp only [hlt, ite_true] at o_post
+  obtain ⟨_, hst1⟩ := o_post
+  simp only [lift, bind_ok, alloc.vec.Vec.deref_mut, core.slice.Slice.get_mut,
+    core.slice.index.Usize.get_mut, Slice.getElem?_Usize_eq]
+  have hvl : f.tree.slice.val.length = w.length + 1 := by
+    have := hlen.trans hlen0; simpa [vals, alloc.vec.Vec.val] using this
+  rcases Nat.lt_or_ge i.val (w.length + 1) with hin | hin
+  · have hg : f.tree.slice.val[i.val]? = some f.tree.slice.val[i.val] :=
+      List.getElem?_eq_getElem (by omega)
+    simp [hg]
+    have hslot : (f.tree.slice.val[i.val]).val = (vals f0.tree).getD i.val 0 := by
+      have := hget i.val
+      simp only [lt_irrefl, false_and, ite_false, Nat.sub_zero] at this
+      rw [← this]
+      simp [vals, alloc.vec.Vec.val, List.getD_eq_getElem?_getD, hg]
+    have hblock := hinv.2 k q hq (by omega)
+    rw [← hi] at hblock
+    have h1 := prefixSum_succ w p hp
+    have h2 := prefixSum_mono w hqp
+    have h3 := prefixSum_mono w (show p + 1 ≤ i.val by omega)
+    have hge : wt.val ≤ (f.tree.slice.val[i.val]).val := by rw [hslot]; omega
+    have hlb := lowest_bit_spec i k (by cases hbits <;> omega) (by rw [hi]; exact block_mod hq)
+    step*
+    refine ⟨o_post1, ?_, by rw [o_post1, hst1]; omega⟩
+    have hpi' : p < q + 2 ^ k := hi ▸ hpi
+    obtain ⟨k', q', hq', he, hkk, hq'p, hpi''⟩ := block_next hq hqp hpi'
+    have hi2 : i2.val = q + 2 ^ k + 2 ^ k := by rw [i2_post, i1_post, hi]
+    have hcov : Covers p i.val := ⟨k, q, hq, hi, hqp, hpi⟩
+    have hv : vals { slice := f.tree.slice.set_opt i (some slot1) : alloc.vec.Vec Std.U64 } =
+        (vals f.tree).set i.val slot1.val := by
+      simp [vals, alloc.vec.Vec.val, Slice.set_opt_val_eq, set_opt_some, List.map_set]
+    rw [hv]
+    refine ⟨⟨k', q', hq', by rw [hi2]; exact he, hq'p, by omega, by omega⟩, by omega,
+      by rw [List.length_set]; exact hlen, fun j => ?_⟩
+    have hil : i.val < (vals f.tree).length := by rw [hlen, hlen0]; omega
+    rw [List.getD_eq_getElem?_getD, List.getElem?_set]
+    by_cases hji : i.val = j
+    · subst hji
+      simp only [ite_true, hil, Option.getD_some, slot1_post, hslot, hcov,
+        show i.val < i2.val by omega, and_self]
+    · simp only [hji, ite_false, ← List.getD_eq_getElem?_getD, hget j]
+      have hgap : i.val < j → j < i2.val → ¬ Covers p j := fun h1 h2 =>
+        block_gap hq hpi' (by omega) (by omega)
+      split_ifs with ha hb hb
+      · rfl
+      · exact absurd ⟨by omega, ha.2⟩ hb
+      · have hj : ¬ j < i.val := fun h => ha ⟨h, hb.2⟩
+        exact absurd hb.2 (hgap (by omega) hb.1)
+      · rfl
+  · have hg : f.tree.slice.val[i.val]? = none := List.getElem?_eq_none (by omega)
+    simp [hg]
+    have hv :
+        vals { slice := f.tree.slice.set_opt i none : alloc.vec.Vec Std.U64 } = vals f.tree := by
+      simp [vals, alloc.vec.Vec.val, Slice.set_opt_val_eq, set_opt_none]
+    rw [hv]
+    refine ⟨hlen, fun j => ?_⟩
+    rw [hget j]
+    by_cases hj : j < w.length + 1
+    · split_ifs with ha hb hb
+      · rfl
+      · exact absurd ha.2 hb
+      · exact absurd ⟨by omega, hb⟩ ha
+      · rfl
+    · have h0 : (vals f0.tree).getD j 0 = 0 := by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+      rw [h0]; simp
+
+/-- `remove`'s loop ends with `RemoveDone` and leaves the total alone. -/
+theorem remove_loop_spec (f0 : path.select.Fenwick) (w : List Nat)
+    (hinv : FenwickInv (vals f0.tree) w) (hn : w.length ≤ 65536) (p : Nat) (hp : p < w.length)
+    (wt : Std.U64) (hwt : wt.val ≤ w.getD p 0) (iter : core.ops.range.Range Std.U32)
+    (f : path.select.Fenwick) (i : Std.Usize) (hend : iter.end = core.num.Usize.BITS)
+    (h : RemoveInv (vals f0.tree) w.length p wt.val iter.start.val i.val (vals f.tree)) :
+    path.select.Fenwick.remove_loop iter f wt i ⦃ y =>
+      RemoveDone (vals f0.tree) p wt.val (vals y.tree) ∧ y.total = f.total ⦄ := by
+  unfold path.select.Fenwick.remove_loop
+  apply loop.spec_decr_nat
+    (fun (x : core.ops.range.Range Std.U32 × path.select.Fenwick × Std.Usize) =>
+      x.1.end.val - x.1.start.val)
+    (fun x => x.1.end = core.num.Usize.BITS ∧ x.2.1.total = f.total ∧
+      RemoveInv (vals f0.tree) w.length p wt.val x.1.start.val x.2.2.val (vals x.2.1.tree))
+  · rintro ⟨it, g, j⟩ ⟨he, ht, hi⟩
+    apply WP.spec_mono (remove_body_spec f0 w hinv hn p hp wt hwt it g j he hi)
+    intro res hr
+    cases res with
+    | done y => exact ⟨hr.1, hr.2.trans ht⟩
+    | cont x =>
+      obtain ⟨it', g', j'⟩ := x
+      exact ⟨⟨hr.1.trans he, hr.2.1.trans ht, hr.2.2.1⟩, hr.2.2.2⟩
+  · exact ⟨hend, rfl, h⟩
+
+/-- `remove` takes `weight` off weight `position`: for a tree that holds the Fenwick invariant over
+`w` and a total equal to `w`'s sum, the tree after it holds the invariant over the lowered weights
+and its total is their sum. -/
+theorem remove_spec (f : path.select.Fenwick) (position : Std.Usize) (weight : Std.U64)
+    (w : List Nat) (hinv : FenwickInv (vals f.tree) w) (hn : w.length ≤ 65536)
+    (hp : position.val < w.length) (hwt : weight.val ≤ w.getD position.val 0)
+    (htot : f.total.val = w.sum) :
+    path.select.Fenwick.remove f position weight ⦃ f' =>
+      FenwickInv (vals f'.tree) (lowered w position.val weight.val) ∧
+        f'.total.val = (lowered w position.val weight.val).sum ⦄ := by
+  unfold path.select.Fenwick.remove
+  have hlen0 : (vals f.tree).length = w.length + 1 := hinv.1
+  obtain ⟨k, q, hq, he⟩ := block_decompose (position.val + 1) (by omega)
+  have hpow : 1 ≤ 2 ^ k := Nat.one_le_two_pow
+  step*
+  have hl := remove_loop_spec f w hinv hn position.val hp weight hwt
+    { start := 0#u32, «end» := core.num.Usize.BITS } f i rfl ⟨⟨k, q, hq,
+      by rw [i_post]; exact he, by omega, by omega, by scalar_tac⟩, by omega, rfl, fun j => by
+        split_ifs with hc
+        · exfalso; obtain ⟨_, _, _, _, _, hpj⟩ := hc.2; omega
+        · rfl⟩
+  step with hl as ⟨f', hf, hft⟩
+  obtain ⟨hfl, hfg⟩ := hf
+  have hs := prefixSum_lowered w hp hwt w.length
+  rw [prefixSum_length _ (le_refl _), prefixSum_length _ (by simp [lowered])] at hs
+  have hge := prefixSum_ge_weight w hp (x := w.length) hp
+  rw [prefixSum_length _ (le_refl _)] at hge
+  step*
+  refine ⟨fenwickInv_lowered hinv hp hwt hfl hfg, ?_⟩
+  simp only [i1_post, hft, htot, hs, hp, ite_true]
 
 end AnonRpcTor.Proofs

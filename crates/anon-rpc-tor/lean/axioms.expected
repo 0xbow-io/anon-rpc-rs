@@ -1,4 +1,4 @@
-axiom-audit: 5155 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5555 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -27,6 +27,7 @@ axiom-audit: 5155 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.sendme_v1_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_sendme_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.sendme_round_trip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.begin_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_extended2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.parse_resolved_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.link_write_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -44,6 +45,7 @@ axiom-audit: 5155 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Spec.shift_keeps_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.drawProbability_smul' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.find_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.remove_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.draw_iff' depends on axioms: [propext, Quot.sound]
 'AnonRpcTor.Spec.draw_count' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.query_eq_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -84,4 +86,6 @@ axiom-audit: 5155 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Proofs.write_address_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.client_body_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.read_write_address' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.versions_body_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.Link.readCert_writeCert' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Params.fromPairs_inRange' depends on axioms: [propext, Classical.choice, Quot.sound]

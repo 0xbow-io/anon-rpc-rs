@@ -26,7 +26,11 @@ pub fn rng_pair(seed: &[u8; 64]) -> (Drbg, ArtiRng) {
 }
 
 pub fn assert_same_stream(ours: &mut Drbg, arti: &mut ArtiRng) {
-    assert_eq!(ours.array::<16>(), arti.0.array::<16>(), "the draws consumed different bytes");
+    assert_eq!(
+        ours.array::<16>(),
+        arti.0.array::<16>(),
+        "the draws consumed different bytes"
+    );
 }
 
 pub struct Bytes<'a>(pub &'a [u8]);

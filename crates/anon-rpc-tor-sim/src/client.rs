@@ -231,7 +231,7 @@ pub fn address(index: usize) -> [u8; 4] {
     [20 + u8::try_from(index).expect("few relays"), 7, 0, 1]
 }
 
-fn socket(index: usize) -> SocketAddr {
+pub(crate) fn socket(index: usize) -> SocketAddr {
     let [a, b, c, d] = address(index);
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), OR_PORT)
 }
@@ -419,7 +419,7 @@ pub fn config(world: &World) -> Config {
     }
 }
 
-fn transport(world: &World, plan: &Plan) -> SimTransport {
+pub(crate) fn transport(world: &World, plan: &Plan) -> SimTransport {
     let digests = world
         .net
         .relays

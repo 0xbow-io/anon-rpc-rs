@@ -1,0 +1,110 @@
+{
+  "phases": [
+    {
+      "name": "calls sort by when they were sent",
+      "down_s": 60.0,
+      "up_s": 210.0,
+      "calls": [
+        {
+          "sent": 0,
+          "ms": 6082,
+          "ok": true
+        },
+        {
+          "sent": 5017,
+          "ms": 1299,
+          "ok": true
+        },
+        {
+          "sent": 60083,
+          "ms": 60000,
+          "ok": false,
+          "error": "The operation was aborted"
+        },
+        {
+          "sent": 205000,
+          "ms": 8400,
+          "ok": true
+        },
+        {
+          "sent": 215000,
+          "ms": 400,
+          "ok": true
+        },
+        {
+          "sent": 220000,
+          "ms": 1000,
+          "ok": false,
+          "error": "TorAccessFailed"
+        }
+      ],
+      "phases": {
+        "before": [
+          2,
+          2
+        ],
+        "during": [
+          1,
+          2
+        ],
+        "after": [
+          1,
+          2
+        ],
+        "first_after_s": 3.4,
+        "errors": [
+          "TorAccessFailed"
+        ]
+      }
+    }
+  ],
+  "verdict": [
+    {
+      "name": "a run that answers after the drop passes",
+      "runs": [
+        {
+          "after": [
+            10,
+            10
+          ],
+          "first_after_s": 3.0
+        }
+      ],
+      "broken": 0,
+      "verdict": "pass"
+    },
+    {
+      "name": "a run that never answers fails",
+      "runs": [
+        {
+          "after": [
+            0,
+            18
+          ]
+        }
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "no runs is broken",
+      "runs": [],
+      "broken": 2,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "most runs missing is broken",
+      "runs": [
+        {
+          "after": [
+            10,
+            10
+          ],
+          "first_after_s": 3.0
+        }
+      ],
+      "broken": 2,
+      "verdict": "bench-broken"
+    }
+  ]
+}

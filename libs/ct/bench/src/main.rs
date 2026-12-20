@@ -1,6 +1,7 @@
 mod base64;
 mod counting;
 mod hex;
+mod replaced;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -10,7 +11,8 @@ use ct_wipe::Wipe as _;
 use subtle::{ConditionallySelectable as _, ConstantTimeEq, ConstantTimeLess};
 use zeroize::Zeroize as _;
 
-const USAGE: &str = "usage: ops <ours|incumbent|ecc> <op> <iterations>";
+const USAGE: &str =
+    "usage: ops <ours|incumbent|ecc|base64ct|base64-0.22|base64-0.23> <op> <iterations>";
 const MAX_LEN: usize = 1 << 21;
 const LIMBS: usize = 6;
 const ENTRIES: usize = 16;
@@ -213,8 +215,14 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
         "ours" => true,
         "incumbent" => false,
         "ecc" => return run_ecc(op, iterations),
+        "base64ct" => return replaced::run(replaced::Imp::Base64ct, op, iterations),
+        "base64-0.22" => return replaced::run(replaced::Imp::Base64_0_22, op, iterations),
+        "base64-0.23" => return replaced::run(replaced::Imp::Base64_0_23, op, iterations),
         _ => return None,
     };
+    if ours && op.starts_with("r64-") {
+        return replaced::run(replaced::Imp::Ours, op, iterations);
+    }
     if op.starts_with("hex-") {
         hex::run(ours, op, iterations)
     } else if op.starts_with("b64-") {

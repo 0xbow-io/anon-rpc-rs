@@ -1453,7 +1453,7 @@ def read.SkipKey.is_none (self : read.SkipKey) : Result Bool := do
   | read.SkipKey.Once _ => ok false
 
 /-- [json::de::unknown_field]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 907:0-909:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 938:0-940:1 -/
 def de.unknown_field
   {F : Type _} (FieldsInst : de.Fields F) (fields : F) (key : Str) :
   Result error.Error
@@ -4456,7 +4456,7 @@ def de.decode_slots
   de.decode_members FieldSlotsInst parser slots st
 
 /-- [json::de::take]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 911:0-916:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 942:0-947:1
     Visibility: public -/
 def de.take
   {T : Type _} (DecodeInst : de.Decode T) (slot : Option T) (field : Str) :
@@ -4467,14 +4467,14 @@ def de.take
   | some value => ok (core.result.Result.Ok value)
 
 /-- [json::de::fix]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 920:0-922:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 951:0-953:1
     Visibility: public -/
 def de.fix
   (parser : read.Parser) (err : error.Error) : Result error.Error := do
   read.Parser.fix parser err
 
 /-- [json::de::unit_variant_text]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 937:0-950:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 968:0-981:1
     Visibility: public -/
 def de.unit_variant_text
   (src : Str) (table : de.StructTable) : Result (Option Std.Usize) := do
@@ -4746,7 +4746,7 @@ def read.Parser.text_plain_unsigned
     ok (o1, self1)
 
 /-- [json::de::peek_in]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1578:0-1584:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1609:0-1615:1 -/
 def de.peek_in
   (TEXT : Bool) (parser : read.Parser) :
   Result ((Option Std.U8) × read.Parser)
@@ -4756,7 +4756,7 @@ def de.peek_in
   else read.Parser.peek parser
 
 /-- [json::de::unsigned_read]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1426:0-1451:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1457:0-1482:1 -/
 def de.unsigned_read
   (TEXT : Bool) (parser : read.Parser) (max : Std.U64) (expected : Str) :
   Result ((core.result.Result Std.U64 error.Error) × read.Parser)
@@ -4962,7 +4962,7 @@ def de.unsigned_read
         ok (core.result.Result.Err e, parser2)
 
 /-- [json::de::decode_unsigned]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1408:0-1419:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 1439:0-1450:1
     Visibility: public -/
 def de.decode_unsigned
   (parser : read.Parser) (max : Std.U64) (expected : Str) :
@@ -4987,7 +4987,7 @@ def de.decode_unsigned
       ok (core.result.Result.Ok value, parser1)
 
 /-- [json::de::decode_string]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1489:0-1502:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 1520:0-1533:1
     Visibility: public -/
 def de.decode_string
   (parser : read.Parser) :
@@ -5143,7 +5143,7 @@ def read.Parser.next_element
     ok (core.result.Result.Ok b, self1, first)
 
 /-- [json::de::next_element_in]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1596:0-1602:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1627:0-1633:1 -/
 def de.next_element_in
   (TEXT : Bool) (parser : read.Parser) (first : Bool) :
   Result ((core.result.Result Bool error.Error) × read.Parser × Bool)
@@ -5153,7 +5153,7 @@ def de.next_element_in
   else read.Parser.next_element parser first
 
 /-- [json::de::seq_elements]: loop body 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1636:4-1643:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1667:4-1674:1 -/
 @[rust_loop_body]
 def de.seq_elements_loop.body
   {E : Type _} (TEXT : Bool) (ElementsInst : de.Elements E) (s : Str)
@@ -5205,7 +5205,7 @@ def de.seq_elements_loop.body
     ok (done (r1, parser, elements))
 
 /-- [json::de::seq_elements]: loop 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1636:4-1643:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1667:4-1674:1 -/
 @[rust_loop]
 def de.seq_elements_loop
   {E : Type _} (TEXT : Bool) (ElementsInst : de.Elements E) (s : Str)
@@ -5221,7 +5221,7 @@ def de.seq_elements_loop
     (s, i, i1, b, sk, b1, s1, o, elements, first, index)
 
 /-- [json::de::seq_elements]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1629:0-1643:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1660:0-1674:1 -/
 @[reducible]
 def de.seq_elements
   {E : Type _} (TEXT : Bool) (ElementsInst : de.Elements E)
@@ -5285,7 +5285,7 @@ def read.Parser.end_array
     ok (core.result.Result.Ok (), self1)
 
 /-- [json::de::end_array_in]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1605:0-1611:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1636:0-1642:1 -/
 def de.end_array_in
   (TEXT : Bool) (parser : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -5310,7 +5310,7 @@ def read.Parser.enter
     ok (r, self1)
 
 /-- [json::de::enter_in]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1587:0-1593:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1618:0-1624:1 -/
 def de.enter_in
   (TEXT : Bool) (parser : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -5320,7 +5320,7 @@ def de.enter_in
   else read.Parser.enter parser
 
 /-- [json::de::seq_read]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1613:0-1627:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 1644:0-1658:1 -/
 def de.seq_read
   {E : Type _} (TEXT : Bool) (ElementsInst : de.Elements E)
   (parser : read.Parser) (expecting : Str) (elements : E) :
@@ -5357,7 +5357,7 @@ def de.seq_read
       ok (core.result.Result.Err e, parser2, elements)
 
 /-- [json::de::decode_elements_into]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 1519:0-1527:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 1550:0-1558:1
     Visibility: public -/
 def de.decode_elements_into
   {E : Type _} (ElementsInst : de.Elements E) (parser : read.Parser)
@@ -5370,7 +5370,7 @@ def de.decode_elements_into
   else de.seq_read true ElementsInst parser (toStr "a sequence") elements
 
 /-- [json::de::extra_elements]: loop body 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2116:4-2128:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2147:4-2159:1 -/
 @[rust_loop_body]
 def de.extra_elements_loop.body
   (count : Std.Usize) (parser : read.Parser) (first : Bool) (extra : Std.Usize)
@@ -5429,7 +5429,7 @@ def de.extra_elements_loop.body
     ok (done (r1, parser1))
 
 /-- [json::de::extra_elements]: loop 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2116:4-2128:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2147:4-2159:1 -/
 @[rust_loop]
 def de.extra_elements_loop
   (parser : read.Parser) (first : Bool) (count : Std.Usize) (extra : Std.Usize)
@@ -5442,7 +5442,7 @@ def de.extra_elements_loop
     (parser, first, extra)
 
 /-- [json::de::extra_elements]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2113:0-2128:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2144:0-2159:1 -/
 @[reducible]
 def de.extra_elements
   (parser : read.Parser) (first : Bool) (count : Std.Usize) :
@@ -5451,7 +5451,7 @@ def de.extra_elements
   de.extra_elements_loop parser first count 0#usize
 
 /-- [json::de::{json::de::Expecting<'_0>}::invalid_length]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2065:4-2070:5 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2096:4-2101:5 -/
 def de.Expecting.invalid_length
   (self : de.Expecting) (index : Std.Usize) (count : Std.Usize) :
   Result error.Error
@@ -5474,7 +5474,7 @@ def de.Expecting.invalid_length
     error.Error.invalid_length index s2
 
 /-- [json::de::tuple_elements]: loop body 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2098:4-2110:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2129:4-2141:1 -/
 @[rust_loop_body]
 def de.tuple_elements_loop.body
   {E : Type _} (ElementsInst : de.Elements E) (expecting : de.Expecting)
@@ -5588,7 +5588,7 @@ def de.tuple_elements_loop.body
       ok (done (r1, parser, elements))
 
 /-- [json::de::tuple_elements]: loop 0:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2098:4-2110:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2129:4-2141:1 -/
 @[rust_loop]
 def de.tuple_elements_loop
   {E : Type _} (ElementsInst : de.Elements E)
@@ -5605,7 +5605,7 @@ def de.tuple_elements_loop
     (iter, s, i, i1, b, sk, b1, s1, o, elements, first)
 
 /-- [json::de::tuple_elements]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2090:0-2110:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2121:0-2141:1 -/
 @[reducible]
 def de.tuple_elements
   {E : Type _} (ElementsInst : de.Elements E) (parser : read.Parser)
@@ -5617,7 +5617,7 @@ def de.tuple_elements
     parser.strict parser.store parser.ignored expecting count elements true
 
 /-- [json::de::{json::de::Expecting<'_0>}::invalid_type]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2057:4-2062:5 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2088:4-2093:5 -/
 def de.Expecting.invalid_type
   (self : de.Expecting) (parser : read.Parser) (count : Std.Usize) :
   Result (error.Error × read.Parser)
@@ -5639,7 +5639,7 @@ def de.Expecting.invalid_type
     read.Parser.invalid_type parser s2
 
 /-- [json::de::read_tuple]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2073:0-2088:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2104:0-2119:1 -/
 def de.read_tuple
   {E : Type _} (ElementsInst : de.Elements E) (parser : read.Parser)
   (expecting : de.Expecting) (count : Std.Usize) (elements : E) :
@@ -5676,7 +5676,7 @@ def de.read_tuple
       ok (core.result.Result.Err e, parser2, elements)
 
 /-- [json::de::decode_tuple_into]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2026:0-2039:1
+    Source: 'libs/json/crates/json/src/de.rs', lines 2057:0-2070:1
     Visibility: public -/
 def de.decode_tuple_into
   {E : Type _} (ElementsInst : de.Elements E) (parser : read.Parser)
@@ -5688,7 +5688,7 @@ def de.decode_tuple_into
     expecting_length) count elements
 
 /-- [json::de::decode_array]:
-    Source: 'libs/json/crates/json/src/de.rs', lines 2041:0-2047:1 -/
+    Source: 'libs/json/crates/json/src/de.rs', lines 2072:0-2078:1 -/
 def de.decode_array
   {E : Type _} (ElementsInst : de.Elements E) (parser : read.Parser)
   (count : Std.Usize) (elements : E) :

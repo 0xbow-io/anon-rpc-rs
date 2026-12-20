@@ -37,9 +37,10 @@ fuzz_target!(|data: &[u8]| {
     match (mine, arti) {
         (Ok(()), Ok(_)) => assert_eq!(ours.cwnd().sendme_inc_cells, theirs.sendme_inc()),
         (Err(_), Err(_)) => {}
-        // Ruled divergence: Arti applies each of several CcResponse
-        // extensions in turn; this client refuses a reply that repeats one.
-        (Err(NegotiationError::DuplicateResponse), Ok(extensions)) => assert!(extensions > 1),
+        (Err(NegotiationError::DuplicateResponse), Ok(extensions)) => assert!(
+            extensions > 1,
+            "ruled divergence: Arti applies each repeated CcResponse extension, this client refuses the repeat"
+        ),
         (mine, arti) => panic!("{message:02x?}: ours {mine:?}, Arti {arti:?}"),
     }
 });

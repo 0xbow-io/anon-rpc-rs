@@ -119,12 +119,20 @@ pub(crate) fn unpack(q: &Slices) -> [[u8; 16]; 4] {
     blocks
 }
 
+const SBOX_LINEAR: usize = 22;
+const SBOX_INVERSE_IN: usize = 4;
+const SBOX_INVERSE_OUT: usize = 9;
+const SBOX_PRODUCTS: usize = 18;
+
 #[inline]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the S-box circuit is one straight-line sequence of gates"
-)]
 pub(crate) fn sub_bytes(q: &mut Slices) {
+    let linear = sbox_linear(q);
+    let inverse = sbox_inverse(&sbox_inverse_in(&linear));
+    *q = sbox_output(&sbox_products(&linear, &inverse));
+}
+
+#[inline]
+fn sbox_linear(q: &Slices) -> [u64; SBOX_LINEAR] {
     let x0 = q[7];
     let x1 = q[6];
     let x2 = q[5];
@@ -133,7 +141,6 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let x5 = q[2];
     let x6 = q[1];
     let x7 = q[0];
-
     let y14 = x3 ^ x5;
     let y13 = x0 ^ x6;
     let y9 = x0 ^ x3;
@@ -157,7 +164,36 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let y16 = t0 ^ y11;
     let y21 = y13 ^ y16;
     let y18 = x0 ^ y16;
+    [
+        x7, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17, y18, y19,
+        y20, y21,
+    ]
+}
 
+#[inline]
+fn sbox_inverse_in(linear: &[u64; SBOX_LINEAR]) -> [u64; SBOX_INVERSE_IN] {
+    let x7 = linear[0];
+    let y1 = linear[1];
+    let y2 = linear[2];
+    let y3 = linear[3];
+    let y4 = linear[4];
+    let y5 = linear[5];
+    let y6 = linear[6];
+    let y7 = linear[7];
+    let y8 = linear[8];
+    let y9 = linear[9];
+    let y10 = linear[10];
+    let y11 = linear[11];
+    let y12 = linear[12];
+    let y13 = linear[13];
+    let y14 = linear[14];
+    let y15 = linear[15];
+    let y16 = linear[16];
+    let y17 = linear[17];
+    let y18 = linear[18];
+    let y19 = linear[19];
+    let y20 = linear[20];
+    let y21 = linear[21];
     let t2 = y12 & y15;
     let t3 = y3 & y6;
     let t4 = t3 ^ t2;
@@ -181,7 +217,15 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let t22 = t18 ^ y19;
     let t23 = t19 ^ y21;
     let t24 = t20 ^ y18;
+    [t21, t22, t23, t24]
+}
 
+#[inline]
+fn sbox_inverse(input: &[u64; SBOX_INVERSE_IN]) -> [u64; SBOX_INVERSE_OUT] {
+    let t21 = input[0];
+    let t22 = input[1];
+    let t23 = input[2];
+    let t24 = input[3];
     let t25 = t21 ^ t22;
     let t26 = t21 & t23;
     let t27 = t24 ^ t26;
@@ -198,12 +242,46 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let t38 = t27 ^ t36;
     let t39 = t29 & t38;
     let t40 = t25 ^ t39;
-
     let t41 = t40 ^ t37;
     let t42 = t29 ^ t33;
     let t43 = t29 ^ t40;
     let t44 = t33 ^ t37;
     let t45 = t42 ^ t41;
+    [t29, t33, t37, t40, t41, t42, t43, t44, t45]
+}
+
+#[inline]
+fn sbox_products(
+    linear: &[u64; SBOX_LINEAR],
+    inverse: &[u64; SBOX_INVERSE_OUT],
+) -> [u64; SBOX_PRODUCTS] {
+    let x7 = linear[0];
+    let y1 = linear[1];
+    let y2 = linear[2];
+    let y3 = linear[3];
+    let y4 = linear[4];
+    let y5 = linear[5];
+    let y6 = linear[6];
+    let y7 = linear[7];
+    let y8 = linear[8];
+    let y9 = linear[9];
+    let y10 = linear[10];
+    let y11 = linear[11];
+    let y12 = linear[12];
+    let y13 = linear[13];
+    let y14 = linear[14];
+    let y15 = linear[15];
+    let y16 = linear[16];
+    let y17 = linear[17];
+    let t29 = inverse[0];
+    let t33 = inverse[1];
+    let t37 = inverse[2];
+    let t40 = inverse[3];
+    let t41 = inverse[4];
+    let t42 = inverse[5];
+    let t43 = inverse[6];
+    let t44 = inverse[7];
+    let t45 = inverse[8];
     let z0 = t44 & y15;
     let z1 = t37 & y6;
     let z2 = t33 & x7;
@@ -222,7 +300,31 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let z15 = t42 & y9;
     let z16 = t45 & y14;
     let z17 = t41 & y8;
+    [
+        z0, z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15, z16, z17,
+    ]
+}
 
+#[inline]
+fn sbox_output(z: &[u64; SBOX_PRODUCTS]) -> Slices {
+    let z0 = z[0];
+    let z1 = z[1];
+    let z2 = z[2];
+    let z3 = z[3];
+    let z4 = z[4];
+    let z5 = z[5];
+    let z6 = z[6];
+    let z7 = z[7];
+    let z8 = z[8];
+    let z9 = z[9];
+    let z10 = z[10];
+    let z11 = z[11];
+    let z12 = z[12];
+    let z13 = z[13];
+    let z14 = z[14];
+    let z15 = z[15];
+    let z16 = z[16];
+    let z17 = z[17];
     let t46 = z15 ^ z16;
     let t47 = z10 ^ z11;
     let t48 = z5 ^ z13;
@@ -253,8 +355,7 @@ pub(crate) fn sub_bytes(q: &mut Slices) {
     let s5 = t47 ^ t65;
     let s1 = t64 ^ !s3;
     let s2 = t55 ^ !t67;
-
-    *q = [s7, s6, s5, s4, s3, s2, s1, s0];
+    [s7, s6, s5, s4, s3, s2, s1, s0]
 }
 
 #[inline]

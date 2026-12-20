@@ -446,7 +446,13 @@ impl<T: Transport> Client<T> {
         let Some(id) = self.streams.find(circ, stream_id) else {
             return;
         };
-        let mut bytes = Vec::new();
+        let tail =
+            matches!(self.outputs.back(), Some(Output::Data { stream, .. }) if *stream == id);
+        let mut bytes = match self.outputs.back_mut() {
+            Some(Output::Data { bytes, .. }) if tail => core::mem::take(bytes),
+            _ => Vec::new(),
+        };
+        let kept = bytes.len();
         self.read_stream(circ, stream_id, &mut bytes);
         let sendme = match self
             .streams
@@ -457,12 +463,27 @@ impl<T: Transport> Client<T> {
             Some(StreamPhase::Open(open)) => open.flow.data_received(),
             _ => false,
         };
-        if sendme
-            && let Err(kind) = self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[])
-        {
-            return self.close_circuit(circ, kind);
+        let failed = if sendme {
+            self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[])
+                .err()
+        } else {
+            None
+        };
+        if failed.is_some() {
+            bytes.truncate(kept);
         }
-        if !bytes.is_empty() {
+        self.put_data(id, tail, bytes);
+        if let Some(kind) = failed {
+            self.close_circuit(circ, kind);
+        }
+    }
+
+    fn put_data(&mut self, id: StreamId, tail: bool, bytes: Vec<u8>) {
+        if tail {
+            if let Some(Output::Data { bytes: slot, .. }) = self.outputs.back_mut() {
+                *slot = bytes;
+            }
+        } else if !bytes.is_empty() {
             self.emit(Output::Data { stream: id, bytes });
         }
     }
@@ -739,11 +760,20 @@ impl<T: Transport> Client<T> {
         if take == 0 {
             return Ok(false);
         }
-        let chunk: Vec<u8> = stream.outbox.drain(..take).collect();
+        let mut cell = [0u8; RELAY_DATA_MAX];
+        let chunk = cell.get_mut(..take).ok_or(Kind::Internal)?;
+        let (front, back) = stream.outbox.as_slices();
+        let from_front = front.len().min(take);
+        let (into_front, into_back) = chunk.split_at_mut(from_front);
+        into_front.copy_from_slice(front.get(..from_front).ok_or(Kind::Internal)?);
+        into_back.copy_from_slice(back.get(..take - from_front).ok_or(Kind::Internal)?);
+        stream.outbox.drain(..take);
+        crate::wire::release_deque(&mut stream.outbox);
+        let chunk = &*chunk;
         let len = u16::try_from(take).unwrap_or(0);
         open.flow.data_sent(len).map_err(|_| Kind::Internal)?;
         let (circ, hop, stream_id) = (stream.circ, stream.hop, stream.stream_id);
-        let tag = self.send_relay(circ, hop, RelayCommand::Data, stream_id, &chunk)?;
+        let tag = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk)?;
         if let Some(cc) = self.circs.get_mut(circ).and_then(|circ| circ.cc.as_mut()) {
             cc.data_sent(&tag, now_us).map_err(|_| Kind::Internal)?;
         }

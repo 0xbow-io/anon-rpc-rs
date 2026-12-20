@@ -93,6 +93,10 @@ pedantic = { level = "warn", priority = -1 }
 name = "real_consensus"
 path = "tests/real_consensus.rs"
 
+[[test]]
+name = "zstd_once"
+path = "tests/zstd_once.rs"
+
 [lib]
 name = "dir_common"
 path = "fuzz_targets/dir_common.rs"
@@ -117,6 +121,13 @@ bench = false
 [[bin]]
 name = "relay"
 path = "fuzz_targets/relay.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_begin"
+path = "fuzz_targets/relay_begin.rs"
 test = false
 doc = false
 bench = false
