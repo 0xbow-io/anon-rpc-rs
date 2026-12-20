@@ -195,3 +195,19 @@ With the `tor` feature, a build for iOS fails on libc 0.2.190 and later, which d
 ```sh
 cargo update -p libc --precise 0.2.189
 ```
+
+## Benchmarks
+
+The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time and retired instructions per request subtract a run that only sets the client up.
+
+- `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime.
+- `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.
+- `hyper-resume` is the same client with resumption on, against a server that sends tickets.
+- `hyper-mt` is the `hyper` client on a multi-thread runtime.
+
+In `small-seq`, `small-c8` and `small-c64`, 1, 8 and 64 callers at once send a 115-byte JSON-RPC request and read a 227-byte response. In `big-seq`, one caller reads 1 MiB bodies. In `cold`, the server closes each connection, so every request connects and shakes hands. To run every scenario, or one scenario for a comma-separated list of clients:
+
+```sh
+cargo bench -p anon-rpc --no-default-features --features test-route --bench direct
+cargo bench -p anon-rpc --no-default-features --features test-route --bench direct -- small-seq anon-rpc,hyper
+```

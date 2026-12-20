@@ -734,7 +734,9 @@ dependencies = [
  "tempfile",
  "tls-stream",
  "tokio",
+ "tokio-rustls",
  "tor-rtcompat",
+ "tower-service",
 ]
 
 [[package]]
