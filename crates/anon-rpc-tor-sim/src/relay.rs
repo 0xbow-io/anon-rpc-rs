@@ -9,6 +9,7 @@ use anon_rpc_tor::relay::{
 use anon_rpc_tor::rng::Drbg;
 
 use crate::identity::{Identity, certs_body};
+use crate::onion::{self as service, COOKIE_LEN, ServiceLayer};
 use crate::relay_crypt::RelayLayer;
 use crate::server::{self, Created};
 
@@ -42,6 +43,16 @@ pub enum Event {
     Negotiated {
         relay: usize,
         congestion_control: bool,
+    },
+    Introduce {
+        relay: usize,
+        accepted: bool,
+    },
+    Rendezvous {
+        relay: usize,
+    },
+    OnionBegin {
+        relay: usize,
     },
 }
 
@@ -93,6 +104,14 @@ pub(crate) struct Hop {
     dir_streams: BTreeMap<u16, Vec<u8>>,
     sendme_inc: u32,
     data_cells: u32,
+    rend_cookie: Option<[u8; COOKIE_LEN]>,
+    joined: Option<Joined>,
+}
+
+pub(crate) struct Joined {
+    layer: ServiceLayer,
+    streams: Vec<u16>,
+    data_cells: u32,
 }
 
 pub struct Link {
@@ -122,6 +141,8 @@ pub struct Network {
     pub now_s: u64,
     pub dir: DirService,
     pub events: Vec<Event>,
+    pub onion: Option<crate::onion::Service>,
+    pending_back: Vec<(usize, RelayCommand, u16, Vec<u8>)>,
     last_cc: bool,
 }
 
@@ -136,6 +157,8 @@ impl Network {
             now_s,
             dir: DirService::default(),
             events: Vec::new(),
+            onion: None,
+            pending_back: Vec::new(),
             last_cc: false,
         }
     }
@@ -161,7 +184,9 @@ impl Network {
             };
             let decoded = cell::decode(&link.from_client, circ_id_len)
                 .expect("the client sends cells the codec reads");
-            let Some((raw, used)) = decoded else { return };
+            let Some((raw, used)) = decoded else {
+                return self.flush_pending(link);
+            };
             let (circ_id, command, body) = (raw.circ_id, raw.command, raw.body.to_owned());
             link.from_client.drain(..used);
             self.on_cell(
@@ -322,6 +347,8 @@ impl Network {
                 FIXED_SENDME_INC_CELLS
             },
             data_cells: 0,
+            rend_cookie: None,
+            joined: None,
         }));
         self.hops.len() - 1
     }
@@ -343,6 +370,9 @@ impl Network {
                 return;
             }
             let Some(next) = self.hop(at).next else {
+                if self.hop(at).joined.is_some() {
+                    return self.deliver_to_service(link, first, at, body);
+                }
                 self.destroy_from_first(link, first);
                 return;
             };
@@ -407,6 +437,8 @@ impl Network {
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
             }
+            Some(RelayCommand::EstablishRendezvous) => self.establish_rendezvous(link, at, &data),
+            Some(RelayCommand::Introduce1) => self.introduce(link, at, &data),
             _ => {}
         }
     }
@@ -462,6 +494,10 @@ impl Network {
     ) {
         let mut body = relay_msg::encode(command, stream_id, data, &mut self.rng);
         self.hop(from).layer.originate(&mut body);
+        self.carry_back(link, from, body);
+    }
+
+    fn carry_back(&mut self, link: &mut Link, from: usize, mut body: Body) {
         let mut at = from;
         for _ in 0..self.hops.len() {
             let relay = self.hop(at).relay;
@@ -579,6 +615,10 @@ impl Network {
     }
 
     fn dir_body(&self, relay: usize, path: &str) -> Option<String> {
+        if path.starts_with(anon_rpc_tor::onion::desc::FETCH_PATH_PREFIX) {
+            let service = self.onion.as_ref()?;
+            return service.serves(relay, path).map(String::from);
+        }
         let docs = &self.dir.docs;
         if path == "/tor/status-vote/current/consensus-microdesc" {
             let mut consensus = docs.consensus.clone();
@@ -620,5 +660,142 @@ impl Network {
         out.extend_from_slice(b"\r\n");
         out.extend_from_slice(&crate::compress::encode(encoding, body.as_bytes()));
         out
+    }
+}
+
+const ACK_SUCCESS: u16 = 0;
+const ACK_NOT_RECOGNIZED: u16 = 1;
+const ACK_CANT_RELAY: u16 = 3;
+
+impl Network {
+    fn flush_pending(&mut self, link: &mut Link) {
+        let mine: Vec<usize> = link.circuits.values().copied().collect();
+        let pending = std::mem::take(&mut self.pending_back);
+        for (hop, command, stream_id, data) in pending {
+            let live = self.hops.get(hop).is_some_and(Option::is_some);
+            if live && mine.contains(&self.first_hop(hop)) {
+                self.send_back(link, hop, command, stream_id, &data);
+            } else if live {
+                self.pending_back.push((hop, command, stream_id, data));
+            }
+        }
+    }
+
+    fn establish_rendezvous(&mut self, link: &mut Link, at: usize, data: &[u8]) {
+        let Ok(cookie) = <[u8; COOKIE_LEN]>::try_from(data) else {
+            let first = self.first_hop(at);
+            return self.destroy_from_first(link, first);
+        };
+        self.hop(at).rend_cookie = Some(cookie);
+        self.send_back(link, at, RelayCommand::RendezvousEstablished, 0, &[]);
+    }
+
+    fn introduce(&mut self, link: &mut Link, at: usize, data: &[u8]) {
+        let relay = self.hop(at).relay;
+        let auth_key = data.get(23..55).unwrap_or_default();
+        let found = self.onion.as_ref().and_then(|onion| {
+            let intro = onion.intro_at(relay, auth_key)?;
+            Some((intro, onion.behavior))
+        });
+        let status = match found {
+            None => ACK_NOT_RECOGNIZED,
+            Some((_, service::Behavior::IntroRefused)) => ACK_CANT_RELAY,
+            Some(_) => ACK_SUCCESS,
+        };
+        self.events.push(Event::Introduce {
+            relay,
+            accepted: status == ACK_SUCCESS,
+        });
+        let mut ack = status.to_be_bytes().to_vec();
+        ack.push(0);
+        self.send_back(link, at, RelayCommand::IntroduceAck, 0, &ack);
+        if let Some((intro, service::Behavior::Honest)) = found {
+            self.rendezvous(intro, data);
+        }
+    }
+
+    fn rendezvous(&mut self, intro: usize, data: &[u8]) {
+        let Some(onion) = self.onion.as_ref() else {
+            return;
+        };
+        let Some(introduction) = onion.introduce(intro, data, &mut self.rng) else {
+            return;
+        };
+        let wanted = introduction.rend_ed;
+        let found = (0..self.hops.len()).find(|&index| {
+            self.hops[index].as_ref().is_some_and(|hop| {
+                hop.rend_cookie == Some(introduction.cookie)
+                    && wanted.is_none_or(|ed| self.relays[hop.relay].identity.ed_id() == ed)
+            })
+        });
+        let Some(at) = found else {
+            return;
+        };
+        let relay = self.hop(at).relay;
+        self.events.push(Event::Rendezvous { relay });
+        let hop = self.hop(at);
+        hop.rend_cookie = None;
+        hop.joined = Some(Joined {
+            layer: ServiceLayer::new(&introduction.material),
+            streams: Vec::new(),
+            data_cells: 0,
+        });
+        self.pending_back.push((
+            at,
+            RelayCommand::Rendezvous2,
+            0,
+            introduction.reply.to_vec(),
+        ));
+    }
+
+    fn deliver_to_service(&mut self, link: &mut Link, first: usize, at: usize, body: &mut Body) {
+        let joined = self.hop(at).joined.as_mut().expect("a joined hop");
+        let Some(tag) = joined.layer.decrypt_forward(body) else {
+            return self.destroy_from_first(link, first);
+        };
+        let cell = RelayCell::decode(body).expect("the client frames relay cells");
+        let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
+        match RelayCommand::from_u8(command) {
+            Some(RelayCommand::Begin) => {
+                let relay = self.hop(at).relay;
+                self.events.push(Event::OnionBegin { relay });
+                self.joined(at).streams.push(stream_id);
+                self.send_from_service(link, at, RelayCommand::Connected, stream_id, &[]);
+            }
+            Some(RelayCommand::Data) if self.joined(at).streams.contains(&stream_id) => {
+                self.send_from_service(link, at, RelayCommand::Data, stream_id, &data);
+                self.service_data(link, at, &tag);
+            }
+            Some(RelayCommand::End) => self.joined(at).streams.retain(|&s| s != stream_id),
+            _ => {}
+        }
+    }
+
+    fn joined(&mut self, at: usize) -> &mut Joined {
+        self.hop(at).joined.as_mut().expect("a joined hop")
+    }
+
+    fn service_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
+        let joined = self.joined(at);
+        joined.data_cells += 1;
+        if joined.data_cells.is_multiple_of(FIXED_SENDME_INC_CELLS) {
+            let tag: &[u8; 20] = tag.first_chunk().expect("a v1 tag");
+            let body = relay_msg::sendme_v1(tag);
+            self.send_from_service(link, at, RelayCommand::Sendme, 0, &body);
+        }
+    }
+
+    fn send_from_service(
+        &mut self,
+        link: &mut Link,
+        at: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+    ) {
+        let mut body = relay_msg::encode(command, stream_id, data, &mut self.rng);
+        self.joined(at).layer.originate(&mut body);
+        self.hop(at).layer.encrypt_backward(&mut body);
+        self.carry_back(link, at, body);
     }
 }

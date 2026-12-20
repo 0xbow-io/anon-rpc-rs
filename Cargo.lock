@@ -860,6 +860,7 @@ version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-tor",
  "ct-base64",
+ "ecc-25519",
  "futures",
  "keccak-kmac",
  "provisional-aes-gcm",

@@ -16,6 +16,9 @@ use crate::compress::Encoding;
 use crate::dirauth::{self, Authority, ConsensusPlan, OR_PORT, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
+use crate::onion::{
+    Behavior as OnionBehavior, Consensus as OnionConsensus, RelayKeys, Service, ServicePlan,
+};
 use crate::relay::{Behavior, DirService, Event, Link, Network, Relay};
 use crate::tls::SimTls;
 use crate::world::{NOW_S, seeded};
@@ -37,6 +40,13 @@ pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 
 const REFRESH_PAYLOAD_LEN: usize = 512;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 const ECHO_PORT: u16 = 443;
+pub const ONION_REQUEST: u64 = 1_000;
+pub const ONION_PAYLOAD_LEN_MAX: u64 = 4_000;
+pub const INTRO_POINTS: usize = 3;
+pub const SHARED_RANDOM: dirauth::SharedRandom = dirauth::SharedRandom {
+    previous: [0x5a; 32],
+    current: [0xa5; 32],
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -79,6 +89,7 @@ pub struct Plan {
     pub opens: Vec<OpenPlan>,
     pub warm: Warm,
     pub refresh: bool,
+    pub onion: Option<OnionBehavior>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +184,14 @@ pub fn plan(seed: u64) -> Plan {
             (true, true) => Warm::WithoutMicrodescs,
         },
         refresh: rng.draw(4) == 0,
+        onion: match rng.draw(12) {
+            0..=2 => Some(OnionBehavior::Honest),
+            3 => Some(OnionBehavior::Missing),
+            4 => Some(OnionBehavior::BadSignature),
+            5 => Some(OnionBehavior::IntroRefused),
+            6 => Some(OnionBehavior::RendezvousSilent),
+            _ => None,
+        },
     }
 }
 
@@ -264,6 +283,9 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         docs: docs(plan, &authorities, &descs),
         encodings: plan.encodings.clone(),
     };
+    net.onion = plan
+        .onion
+        .map(|behavior| onion_service(seed, behavior, &net));
     World {
         net,
         authorities,
@@ -285,6 +307,7 @@ fn docs_at(
         valid_after_s,
         congestion_control: plan.congestion_control,
         future_protocols: plan.fault == Fault::ObsoleteSoftware,
+        shared_random: Some(SHARED_RANDOM),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
@@ -293,6 +316,46 @@ fn docs_at(
         .map(|authority| authority.cert(NOW_S - 86_400))
         .collect();
     dirauth::docs(consensus, certs, descs)
+}
+
+fn onion_service(seed: u64, behavior: OnionBehavior, net: &Network) -> Service {
+    let mut rng = seeded(seed, b"client-onion");
+    let relays: Vec<RelayKeys> = net
+        .relays
+        .iter()
+        .map(|relay| RelayKeys {
+            ed_id: relay.identity.ed_id(),
+            rsa_id: relay.identity.rsa_id(),
+            address: relay.address,
+            port: OR_PORT,
+            ntor: relay.identity.ntor_public,
+        })
+        .collect();
+    let mut intro_relays: Vec<usize> = Vec::new();
+    for _ in 0..RELAYS {
+        let relay = GUARDS + pick(&mut rng, (RELAYS - GUARDS) as u64);
+        if intro_relays.len() < INTRO_POINTS && !intro_relays.contains(&relay) {
+            intro_relays.push(relay);
+        }
+    }
+    let hsdirs: Vec<(usize, [u8; 32])> = relays
+        .iter()
+        .enumerate()
+        .map(|(index, relay)| (index, relay.ed_id))
+        .collect();
+    let plan = ServicePlan {
+        relays: &relays,
+        intro_relays: &intro_relays,
+        hsdirs: &hsdirs,
+        consensus: OnionConsensus {
+            valid_after_s: VALID_AFTER_S,
+            srv_current: SHARED_RANDOM.current,
+            srv_previous: SHARED_RANDOM.previous,
+        },
+        now_s: NOW_S,
+        behavior,
+    };
+    Service::new(&plan, &mut rng)
 }
 
 pub fn config(world: &World) -> Config {
@@ -595,6 +658,27 @@ impl Driver {
         true
     }
 
+    fn open_onion(&mut self) {
+        let Some(onion) = self.net.onion.as_ref() else {
+            return;
+        };
+        let host = onion.name.clone();
+        let len = 1 + pick(&mut self.rng, ONION_PAYLOAD_LEN_MAX);
+        let payload: Vec<u8> = (0..len)
+            .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
+            .collect();
+        self.observed.sent.insert(ONION_REQUEST, payload);
+        let target = Target {
+            host,
+            port: ECHO_PORT,
+        };
+        self.feed(Input::Open {
+            request: RequestId(ONION_REQUEST),
+            isolation: IsolationKey(0),
+            target: &target,
+        });
+    }
+
     fn done(&self, opens: usize) -> bool {
         let resolved = self.observed.failed.len()
             + self
@@ -627,8 +711,10 @@ impl Driver {
                 target: &target,
             });
         }
+        self.open_onion();
+        let opens = plan.opens.len() + usize::from(plan.onion.is_some());
         for _ in 0..STEPS_MAX {
-            if self.done(plan.opens.len()) {
+            if self.done(opens) {
                 break;
             }
             let delivered = self.deliver_pending();
@@ -739,6 +825,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
             opens: Vec::new(),
+            onion: None,
             ..plan.clone()
         };
         let mut files = std::mem::take(&mut driver.fs.files);

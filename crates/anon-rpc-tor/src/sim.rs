@@ -79,6 +79,26 @@ pub const CANARIES: &[Canary] = &[
         name: "client-fetch-never-expires",
         sentence: "A directory request that never answers is waited on forever.",
     },
+    Canary {
+        name: "client-onion-skip-desc-signature",
+        sentence: "An onion service descriptor is accepted whatever its signature says.",
+    },
+    Canary {
+        name: "client-onion-ack-ignored",
+        sentence: "An INTRODUCE_ACK that refuses the introduction is read as a success.",
+    },
+    Canary {
+        name: "client-onion-rend-never-expires",
+        sentence: "A rendezvous that never completes is waited on forever.",
+    },
+    Canary {
+        name: "client-onion-not-found-kind",
+        sentence: "An onion service no directory holds reports a directory error instead of not found.",
+    },
+    Canary {
+        name: "client-onion-hsdir-ignores-srv",
+        sentence: "The client places onion service descriptors with the wrong shared random value.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

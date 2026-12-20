@@ -57,6 +57,7 @@ required-features = ["arti"]
 anon-rpc-tor = { path = "../anon-rpc-tor", features = ["sim"] }
 ct-base64 = { path = "../../libs/ct/crates/base64" }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm" }
+curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519" }
 ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519" }
 keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
 sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }

@@ -1,12 +1,14 @@
+use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
-use anon_rpc_tor_sim::client::{self, Outcome, Plan, Verdict, Warm};
+use anon_rpc_tor_sim::client::{self, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
 use anon_rpc_tor_sim::compress::Encoding;
+use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
 use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 18, 19, 29, 39, 42, 78, 89, 98,
+    0, 1, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 35, 37, 39, 42, 59, 78, 89, 98,
 ];
 
 fn env(name: &str, default: u64) -> u64 {
@@ -67,6 +69,22 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     mutated("bootstrapped-twice", &|copy| {
         copy.observed.bootstrapped += 1;
     });
+    let strict = matches!(
+        outcome.plan.fault,
+        client::Fault::None | client::Fault::FullDisk
+    );
+    if strict && outcome.plan.onion.is_some() {
+        mutated("onion-kind", &|copy| {
+            copy.observed.failed.insert(ONION_REQUEST, Kind::Internal);
+        });
+    }
+    if strict && outcome.plan.onion == Some(OnionBehavior::Honest) {
+        mutated("onion-span", &|copy| {
+            copy.observed
+                .spans
+                .retain(|span| span.component != Component::Onion || span.event != "intro");
+        });
+    }
     missed
 }
 
@@ -129,6 +147,12 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
         if plan.refresh {
             candidates.push(Plan {
                 refresh: false,
+                ..plan.clone()
+            });
+        }
+        if plan.onion.is_some() {
+            candidates.push(Plan {
+                onion: None,
                 ..plan.clone()
             });
         }
@@ -210,6 +234,20 @@ fn find_client_seeds() {
         let new = !faults.iter().any(|known| *known == format!("{fault:?}"));
         if new && matches!(verdict(&outcome), Verdict::Pass(_)) {
             faults.insert(format!("{fault:?}"));
+            seeds.insert(seed);
+        }
+    }
+    let mut behaviors = std::collections::BTreeSet::new();
+    for seed in 0..count {
+        let outcome = client::run(seed);
+        let Some(behavior) = outcome.plan.onion else {
+            continue;
+        };
+        let strict = matches!(outcome.plan.fault, client::Fault::None);
+        if strict
+            && behaviors.insert(format!("{behavior:?}"))
+            && matches!(verdict(&outcome), Verdict::Pass(_))
+        {
             seeds.insert(seed);
         }
     }

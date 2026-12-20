@@ -38,6 +38,7 @@ fn case(seed: u64, authorities: &[Authority], world: &client::World) -> Case {
     let plan = ConsensusPlan {
         valid_after_s: NOW_S - NOW_S % 3_600,
         congestion_control: true,
+        shared_random: None,
         future_protocols: false,
     };
     let mut consensus = dirauth::consensus(plan, authorities, &signers, &world.descs);
