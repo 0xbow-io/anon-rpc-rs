@@ -14,6 +14,8 @@ import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
 import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Spec.Params
+import AnonRpcTor.Spec.State
 
 open Lean Elab Command
 
@@ -131,3 +133,4 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.read_write_address
 #print axioms AnonRpcTor.Proofs.versions_body_spec
 #print axioms AnonRpcTor.Spec.Link.readCert_writeCert
+#print axioms AnonRpcTor.Spec.Params.fromPairs_inRange
