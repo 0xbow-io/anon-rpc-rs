@@ -124,6 +124,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Guards are judged against the directory only when it first becomes usable, not when the rest of its microdescriptors arrive.",
     },
     Canary {
+        name: "client-onion-before-every-microdesc",
+        sentence: "The client looks up an onion descriptor on a hidden-service directory ring built while microdescriptors are still arriving.",
+    },
+    Canary {
         name: "client-lane-ignores-build",
         sentence: "The client sends a directory request to a lane still connecting while a built lane sits idle.",
     },

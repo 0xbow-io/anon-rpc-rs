@@ -170,7 +170,11 @@ while let Some(output) = client.poll_output() {
   caller asks for an optimistic stream. This client sends a stream's
   first bytes behind its `BEGIN`, so an exit refusal surfaces after
   `Output::Opened` rather than as `Output::Failed`.
-
+- Arti looks up an onion descriptor on the HSDir ring of whatever
+  directory it holds. A ring built before every microdescriptor arrives
+  lacks the relays still missing one, so the lookup can ask HSDirs that
+  never got the descriptor. This client holds an onion open until the
+  microdescriptor backlog is fetched or given up.
 - Arti waits on a slow microdescriptor request until it times out.
   This client asks a second cache once the batch runs past twice the
   mean.

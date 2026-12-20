@@ -384,6 +384,9 @@ impl<T: Transport> Client<T> {
                 "the onion service is unreachable",
             );
         }
+        if self.boot.md.remaining() && !sim_canary!("client-onion-before-every-microdesc") {
+            return self.hold_pending(pending);
+        }
         pending.attempts += 1;
         if let Err(kind) = self.start_connect(identity, pending.isolation) {
             return self.fail(
