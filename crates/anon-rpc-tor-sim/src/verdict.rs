@@ -305,6 +305,7 @@ const MD_LANES: usize = 4;
 const MD_HEDGE_DEADLINE_MS: u64 = 60_000;
 const CONSENSUS_RACE_DEADLINE_MS: u64 = 10_000;
 const DEAD_FALLBACKS_READY_MS: u64 = 5_000;
+const STATE_WRITE_GAP_MIN_MS: u64 = 30_000;
 
 fn md_caches(outcome: &Outcome) -> Vec<usize> {
     outcome
@@ -417,6 +418,32 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_stores(outcome: &Outcome) -> Result<(), String> {
+    let boot_span = |events: &[&str]| {
+        outcome
+            .observed
+            .spans
+            .iter()
+            .find(|span| span.component == Component::Boot && events.contains(&span.event))
+            .map(|span| span.at_ms)
+    };
+    let settled_ms = boot_span(&["microdescs-complete", "microdescs-deferred"]).unwrap_or(u64::MAX);
+    let refresh_ms = boot_span(&["ready"]).unwrap_or(u64::MAX);
+    let ready: Vec<u64> = outcome
+        .observed
+        .guard_stores_ms
+        .iter()
+        .copied()
+        .filter(|at_ms| *at_ms > settled_ms && *at_ms < refresh_ms)
+        .collect();
+    let hurried = ready
+        .windows(2)
+        .filter(|pair| pair[1].saturating_sub(pair[0]) < STATE_WRITE_GAP_MIN_MS)
+        .count();
+    if hurried > 0 {
+        return Err(format!(
+            "the client wrote guard state {hurried} times soon after the last write"
+        ));
+    }
     let redundant = outcome.observed.redundant_stores;
     if redundant > 0 && outcome.plan.fault != Fault::FullDisk {
         return Err(format!(

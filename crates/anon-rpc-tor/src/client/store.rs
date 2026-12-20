@@ -7,10 +7,14 @@ use crate::kind::Kind;
 use crate::path::guard::GuardSet;
 use crate::path::state;
 
+pub(crate) const STATE_FLUSH_MS: u64 = 60_000;
+
 pub(crate) struct Store {
     loading: BTreeSet<Key>,
     storing: BTreeSet<Key>,
     dirty: BTreeSet<Key>,
+    deferred: BTreeSet<Key>,
+    flush_at_ms: Option<u64>,
     loaded: bool,
     settled: BTreeMap<Key, Vec<u8>>,
     writing: BTreeMap<Key, Vec<u8>>,
@@ -26,10 +30,20 @@ impl Store {
             loading: BTreeSet::new(),
             storing: BTreeSet::new(),
             dirty: BTreeSet::new(),
+            deferred: BTreeSet::new(),
+            flush_at_ms: None,
             loaded: false,
             settled: BTreeMap::new(),
             writing: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn flush_at_ms(&self) -> Option<u64> {
+        self.flush_at_ms
+    }
+
+    pub(crate) fn unsaved(&self) -> bool {
+        !self.deferred.is_empty()
     }
 }
 
@@ -130,11 +144,37 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn store_guards(&mut self) {
-        self.store_key(Key::Guards);
+        self.defer_store(Key::Guards);
     }
 
     pub(crate) fn store_cbt(&mut self) {
-        self.store_key(Key::Cbt);
+        self.defer_store(Key::Cbt);
+    }
+
+    fn defer_store(&mut self, key: Key) {
+        let booting = self.boot.md.remaining() || !self.boot.is_usable();
+        if booting || sim_canary!("client-stores-state-per-change") {
+            return self.store_key(key);
+        }
+        self.store.deferred.insert(key);
+        if self.store.flush_at_ms.is_none() {
+            self.store.flush_at_ms = Some(self.now.mono_ms.saturating_add(STATE_FLUSH_MS));
+        }
+    }
+
+    pub(crate) fn flush_state(&mut self, force: bool) {
+        let due = self
+            .store
+            .flush_at_ms
+            .is_some_and(|at_ms| at_ms <= self.now.mono_ms);
+        if !(due || force) {
+            return;
+        }
+        self.store.flush_at_ms = None;
+        let keys = core::mem::take(&mut self.store.deferred);
+        for key in keys {
+            self.store_key(key);
+        }
     }
 
     pub(crate) fn on_stored(&mut self, key: Key, result: Result<(), StorageError>) {

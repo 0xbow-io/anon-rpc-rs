@@ -77,6 +77,13 @@ while let Some(output) = client.poll_output() {
   count again. A directory guard the client couldn't reach doesn't use
   up a request, because the guard manager marks it down and picks the
   next one; up to 32 such guards are forgiven in a bootstrap.
+- Once bootstrap has every microdescriptor it will get, guard state and
+  build-time state are written on a timer, as Arti does: a change
+  schedules a write 60 seconds later, and the changes made before it
+  fires go out in that one write. During bootstrap each change is
+  written at once. `Client::has_unsaved_state`
+  says whether a write is waiting, and `Client::save_state` writes it
+  now, for a driver that is about to exit.
 - A first start asks three fallbacks for the consensus at once, as Arti
   opens three channels. The first copy whose stream connects sends the
   request, and the others end their streams before they ask. Their

@@ -311,6 +311,15 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    pub fn has_unsaved_state(&self) -> bool {
+        self.store.unsaved()
+    }
+
+    pub fn save_state(&mut self) {
+        self.flush_state(true);
+        self.settle();
+    }
+
     pub fn outbox_room(&self, stream: StreamId) -> Option<usize> {
         self.streams.outbox_room(stream)
     }
@@ -434,6 +443,7 @@ impl<T: Transport> Client<T> {
         self.expire_onions();
         self.boot_tick();
         self.serve_pending();
+        self.flush_state(false);
     }
 
     fn settle(&mut self) {
@@ -455,6 +465,7 @@ impl<T: Transport> Client<T> {
             self.boot.refresh_at_ms(),
             self.boot.preemptive_wake_ms(),
             self.boot.md.hedge_wake_ms(),
+            self.store.flush_at_ms(),
         ]
         .into_iter()
         .flatten()

@@ -150,6 +150,7 @@ pub struct Observed {
     pub spans: Vec<Span>,
     pub cpu_ns: BTreeMap<&'static str, u128>,
     pub redundant_stores: u32,
+    pub guard_stores_ms: Vec<u64>,
 }
 
 pub struct Outcome {
@@ -266,10 +267,9 @@ pub fn large_plan(seed: u64) -> Plan {
 }
 
 fn limits(plan: &Plan) -> SimLimits {
-    let (md_batch_max, md_lanes_max) = if plan.directory == DirectorySize::Large {
-        (LARGE_MD_BATCH_MAX, 1)
-    } else {
-        (SIM_MD_BATCH_MAX, 4)
+    let (md_batch_max, md_lanes_max) = match plan.directory {
+        DirectorySize::Large => (LARGE_MD_BATCH_MAX, 1),
+        DirectorySize::Small => (SIM_MD_BATCH_MAX, 4),
     };
     SimLimits {
         md_batch_max,
@@ -621,6 +621,7 @@ pub(crate) struct Driver {
     stall_ms: BTreeMap<(usize, u32), u64>,
     events_seen: usize,
     unsent: BTreeMap<StreamId, Vec<u8>>,
+    exiting: bool,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -684,6 +685,7 @@ impl Driver {
             stall_ms: BTreeMap::new(),
             events_seen: 0,
             unsent: BTreeMap::new(),
+            exiting: false,
         }
     }
 
@@ -751,6 +753,9 @@ impl Driver {
                 let small = matches!(key, Key::Guards | Key::Cbt);
                 if small && self.fs.files.get(&key) == Some(&bytes) {
                     self.observed.redundant_stores += 1;
+                }
+                if key == Key::Guards && !self.exiting {
+                    self.observed.guard_stores_ms.push(self.mono_ms);
                 }
                 let result = self.fs.store(key, bytes);
                 self.pending.push(Pending::Stored(key, result));
@@ -982,6 +987,16 @@ impl Driver {
             self.await_stalls();
         }
         self.release_all();
+        self.save_on_exit();
+    }
+
+    fn save_on_exit(&mut self) {
+        if self.client.has_unsaved_state() {
+            self.client.save_state();
+            self.exiting = true;
+            self.drain();
+            self.exiting = false;
+        }
     }
 
     fn await_stalls(&mut self) {
@@ -1064,6 +1079,7 @@ impl Driver {
             }) || driver.observed.boot_failure.is_some()
         };
         self.pump(STEPS_MAX, md_settled);
+        self.save_on_exit();
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);
         self.observed.refresh_dir_relays = self.net.events[events_from..]
