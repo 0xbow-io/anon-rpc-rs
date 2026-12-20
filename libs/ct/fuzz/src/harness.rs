@@ -1,6 +1,6 @@
 use crate::input::Input;
 
-pub const CHECKS: [&str; 17] = [
+pub const CHECKS: [&str; 18] = [
     "eq",
     "order",
     "select",
@@ -18,6 +18,7 @@ pub const CHECKS: [&str; 17] = [
     "b64-decode",
     "b64-encode",
     "b64-padding-optional",
+    "b64-vartime",
 ];
 
 pub const EQ: usize = 0;
@@ -37,13 +38,14 @@ pub const HEX_ENCODE: usize = 13;
 pub const B64_DECODE: usize = 14;
 pub const B64_ENCODE: usize = 15;
 pub const B64_PADDING_OPTIONAL: usize = 16;
+pub const B64_VARTIME: usize = 17;
 
 const _: () = assert!(
-    CHECKS.len() == B64_PADDING_OPTIONAL + 1,
+    CHECKS.len() == B64_VARTIME + 1,
     "each check has an index above"
 );
 
-pub const CANARIES: [&str; 8] = [
+pub const CANARIES: [&str; 9] = [
     "select-inverted",
     "eq-low-octet-only",
     "lt-signed",
@@ -52,6 +54,7 @@ pub const CANARIES: [&str; 8] = [
     "hex-lower-accepts-upper",
     "b64-padding-optional",
     "b64-optional-always-padded",
+    "b64-vartime-wrong-table",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

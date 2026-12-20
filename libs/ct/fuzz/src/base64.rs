@@ -1,8 +1,10 @@
 #[cfg(feature = "oracle")]
 use base64ct::Encoding as _;
-use ct_base64::{Base64, Base64Unpadded, Base64UrlUnpadded, Encoding as _, Error};
+use ct_base64::{Alphabet, Base64, Base64Unpadded, Base64UrlUnpadded, Encoding as _, Error};
 
-use crate::harness::{B64_DECODE, B64_ENCODE, B64_PADDING_OPTIONAL, Counts, agree};
+use crate::harness::{
+    B64_DECODE, B64_ENCODE, B64_PADDING_OPTIONAL, B64_VARTIME, Counts, agree, equal,
+};
 use crate::input::Input;
 
 const STANDARD: &[u8; 65] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
@@ -14,6 +16,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
         encode(bytes, counts);
     }
     counts.evaluated(B64_DECODE);
+    counts.evaluated(B64_VARTIME);
     for text in texts(input, STANDARD, Base64::encode_string(&input.first)) {
         let reference = oracle_or!(
             base64ct::Base64::decode_vec(text_str(&text)).map_err(reference_error),
@@ -26,6 +29,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
             Base64::encode_string,
             counts,
         );
+        vartime(&text, Alphabet::Standard);
     }
     for text in texts(input, URL, Base64UrlUnpadded::encode_string(&input.first)) {
         let reference = oracle_or!(
@@ -39,6 +43,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
             Base64UrlUnpadded::encode_string,
             counts,
         );
+        vartime(&text, Alphabet::UrlUnpadded);
     }
     for text in texts(input, STANDARD, Base64Unpadded::encode_string(&input.first)) {
         let reference = oracle_or!(
@@ -52,6 +57,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
             Base64Unpadded::encode_string,
             counts,
         );
+        vartime(&text, Alphabet::StandardUnpadded);
     }
     counts.evaluated(B64_PADDING_OPTIONAL);
     let padded = texts(input, STANDARD, Base64::encode_string(&input.first));
@@ -139,6 +145,15 @@ pub fn verdict(result: &Result<Vec<u8>, Error>) -> Vec<u8> {
     }
 }
 
+fn vartime(text: &[u8], alphabet: Alphabet) {
+    equal(
+        B64_VARTIME,
+        "the constant-time decode",
+        &verdict(&ct_base64::vartime_decode_in_place(text.to_vec(), alphabet)),
+        &verdict(&ct_base64::decode(text, alphabet)),
+    );
+}
+
 fn decode(
     text: &[u8],
     mine: &Result<Vec<u8>, Error>,
@@ -220,7 +235,7 @@ fn encode(bytes: &[u8], counts: &mut Counts) {
         .as_bytes(),
     );
     let mut short = vec![0u8; Base64::encoded_len(bytes.len()) + 1];
-    let refused = ct_base64::encode_to_slice(bytes, &mut short, ct_base64::Alphabet::Standard);
+    let refused = ct_base64::encode_to_slice(bytes, &mut short, Alphabet::Standard);
     agree(
         counts,
         B64_ENCODE,

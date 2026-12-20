@@ -22,8 +22,9 @@ const WIPE_SKIPS_LAST: usize = 4;
 const HEX_LOWER_ACCEPTS_UPPER: usize = 5;
 const B64_PADDING_OPTIONAL: usize = 6;
 const B64_OPTIONAL_ALWAYS_PADDED: usize = 7;
+const B64_VARTIME_WRONG_TABLE: usize = 8;
 
-const _: () = assert!(CANARIES.len() == 8, "every canary has an index above");
+const _: () = assert!(CANARIES.len() == 9, "every canary has an index above");
 
 pub fn run(input: &Input, counts: &mut Counts) {
     select_inverted(input, counts);
@@ -34,6 +35,7 @@ pub fn run(input: &Input, counts: &mut Counts) {
     hex_lower_accepts_upper(input, counts);
     b64_padding_optional(input, counts);
     b64_optional_always_padded(input, counts);
+    b64_vartime_wrong_table(input, counts);
 }
 
 fn select_inverted(input: &Input, counts: &mut Counts) {
@@ -139,6 +141,26 @@ fn b64_optional_always_padded(input: &Input, counts: &mut Counts) {
     counts.canary(
         B64_OPTIONAL_ALWAYS_PADDED,
         !unpadded.len().is_multiple_of(4),
+        &planted,
+        &right,
+    );
+}
+
+fn b64_vartime_wrong_table(input: &Input, counts: &mut Counts) {
+    let unpadded = ct_base64::Base64Unpadded::encode_string(&input.first);
+    let planted = crate::base64::verdict(&ct_base64::vartime_decode_in_place(
+        unpadded.clone().into_bytes(),
+        ct_base64::Alphabet::UrlUnpadded,
+    ));
+    let right = crate::base64::verdict(&ct_base64::decode(
+        unpadded.as_bytes(),
+        ct_base64::Alphabet::StandardUnpadded,
+    ));
+    counts.canary(
+        B64_VARTIME_WRONG_TABLE,
+        unpadded
+            .bytes()
+            .any(|symbol| symbol == b'+' || symbol == b'/'),
         &planted,
         &right,
     );
