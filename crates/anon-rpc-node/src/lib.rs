@@ -256,6 +256,10 @@ fn tor(init_json: String) -> JsResult<External<Worker>> {
     Ok(External(Worker(AnonRpcWorker::tor(init.config()))))
 }
 
+fn direct() -> External<Worker> {
+    External(Worker(AnonRpcWorker::direct_for_tests()))
+}
+
 fn from_address(init_json: String, _provider: Value) -> JsResult<()> {
     parse::<SpecifierInit>(&init_json.into_bytes(), "worker init").map_err(|error| wire(&error))?;
     Err(unsupported(NO_BUNDLE_HOST))
@@ -428,6 +432,7 @@ fn cancel_body(env: Env, body: Value) -> JsResult<()> {
 
 const METHODS: &[Method] = &[
     method!("tor" => tor(String)),
+    method!("direct" => direct()),
     method!("fromAddress" => from_address(String, Value)),
     method!("fromBundle" => from_bundle(Buffer, String)),
     method!("replacing" => replacing(String, Option<Buffer>, Value)),

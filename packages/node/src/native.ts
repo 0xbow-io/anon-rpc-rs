@@ -23,6 +23,7 @@ interface Head {
 /** The add-on's exports. */
 interface Exports {
   tor(initJson: string): Handle<"worker">;
+  direct(): Handle<"worker">;
   fromAddress(initJson: string, provider: Provider): never;
   fromBundle(bundle: Buffer, settingsJson: string): never;
   replacing(initJson: string, bundle: Buffer | undefined, provider: Provider): Handle<"worker">;
@@ -149,6 +150,10 @@ export class NativeWorker {
 
   static tor(initJson: string): NativeWorker {
     return new NativeWorker(addon.tor(initJson));
+  }
+
+  static direct(): NativeWorker {
+    return new NativeWorker(addon.direct());
   }
 
   static fromAddress(initJson: string, provider: Provider): NativeWorker {

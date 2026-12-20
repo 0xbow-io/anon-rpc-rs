@@ -1,5 +1,5 @@
 // The generated codecs against the wire catalog's conformance cases, and
-// header fields through a worker against the shared header cases.
+// header fields through a direct worker against the shared header cases.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { RpcError } from "@0xbow/anon-rpc-rs-node";
 
 import { roundTrip } from "../dist/wire.g.js";
-import { bundleWorker, fixture } from "./support.ts";
+import { directWorker, fixture, served } from "./support.ts";
 
 type Case = { name: string; json: unknown };
 type Pairs = [string, string][];
@@ -40,20 +40,47 @@ test("the codecs pass the conformance cases", () => {
   }
 });
 
-test("header fields follow the Fetch standard in both directions", async () => {
+/**
+ * The header fields of a request head, in order, without the `host` field
+ * the client adds and the `x-respond` field the case adds.
+ */
+function fields(head: string): { received: Pairs; respond: Pairs } {
+  const lines = head.split("\r\n").slice(1, -2);
+  const pairs = lines.map((line): [string, string] => {
+    const colon = line.indexOf(":");
+    return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()];
+  });
+  const respond = pairs.find(([name]) => name === "x-respond");
+  return {
+    received: pairs.filter(([name]) => name !== "host" && name !== "x-respond"),
+    respond: respond ? (JSON.parse(respond[1]) as Pairs) : [],
+  };
+}
+
+test("header fields follow the Fetch standard in both directions", async (t) => {
   const { cases } = JSON.parse(fixture("header-cases.json").toString()) as {
     cases: { name: string; request: Pairs; response: Pairs; fetchReceived: Pairs; fetchResponse: Pairs }[];
   };
-  const worker = bundleWorker(fixture("header-echo-worker.js"));
-  try {
-    for (const { name, request, response, fetchReceived, fetchResponse } of cases) {
-      const reply = await worker.fetch("https://echo.test/", {
-        headers: [...request, ["x-respond", JSON.stringify(response)]],
-      });
-      assert.deepEqual([...reply.headers], fetchResponse, name);
-      assert.deepEqual(await reply.json(), fetchReceived, name);
+  // Answers each request with the fields it received, as a JSON body, and
+  // with the response fields its `x-respond` field names.
+  const server = await served(t, async (connection) => {
+    while (await connection.received("\r\n\r\n")) {
+      const { received, respond } = fields(await connection.readHead());
+      const body = JSON.stringify(received);
+      const head = [...respond, ["content-length", String(Buffer.byteLength(body))]];
+      connection.write(`HTTP/1.1 200 OK\r\n${head.map(([name, value]) => `${name}: ${value}\r\n`).join("")}\r\n${body}`);
     }
-  } finally {
-    worker.close();
+  });
+  const worker = directWorker(t);
+  for (const { name, request, response, fetchReceived, fetchResponse } of cases) {
+    const reply = await worker.fetch(server.url(), {
+      headers: [...request, ["x-respond", JSON.stringify(response)]],
+    });
+    assert.deepEqual(
+      [...reply.headers].filter(([field]) => field !== "content-length"),
+      fetchResponse,
+      name,
+    );
+    assert.deepEqual(await reply.json(), fetchReceived, name);
   }
 });

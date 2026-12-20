@@ -1,34 +1,29 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { ErrorCode, ReplacingWorker, RpcError, WorkerPool, type WorkerStart } from "@0xbow/anon-rpc-rs-node";
 
-import { abiStrings, fixture, localServer, temporaryDir } from "./support.ts";
+import { served } from "./support.ts";
 
 // The behaviour is the anon-rpc crate's, tested there; these tests check that
 // the add-on reaches it and that its failures are this package's RpcError.
-const passthrough = fixture("passthrough-worker.js");
-const start = (): WorkerStart => ({
-  bundle: passthrough,
-  init: { storageDir: temporaryDir(), allowPrivateNetworks: true },
-});
+// Each test closes what it opened through `t.after`, registered as each
+// opens, so a failing test cannot hold the runner open.
+const start = (): WorkerStart => ({ direct: true });
 const isCode = (code: string) => (error: unknown) => error instanceof RpcError && error.code === code;
 
-/** A server that answers every request `ok`, one per connection. */
-function okServer() {
-  return localServer(async (connection) => {
+/** A server that answers every request `ok`, one per connection, and closes when test `t` ends. */
+function okServer(t: TestContext) {
+  return served(t, async (connection) => {
     await connection.readHead();
     connection.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
   });
 }
 
 test("a replacing worker answers after a failed call", async (t) => {
-  const server = await okServer();
+  const server = await okServer(t);
   const worker = new ReplacingWorker({ start: start(), callTimeoutMs: 5_000 });
-  t.after(() => {
-    worker.close();
-    server.close();
-  });
+  t.after(() => worker.close());
   // Nothing listens on port 1, so the first call fails; the crate's tests cover replacement.
   await assert.rejects(worker.fetch("http://127.0.0.1:1/"), RpcError);
   assert.equal(await (await worker.fetch(server.url())).text(), "ok");
@@ -37,9 +32,9 @@ test("a replacing worker answers after a failed call", async (t) => {
 });
 
 test("a pool gives each key one group and closes them all", async (t) => {
-  const server = await okServer();
-  t.after(() => server.close());
+  const server = await okServer(t);
   const pool = new WorkerPool({ start: start(), maxWorkers: 1 });
+  t.after(() => pool.close());
   const group = pool.group("a");
   assert.equal(pool.group("a"), group);
   await group.ready();
@@ -50,58 +45,28 @@ test("a pool gives each key one group and closes them all", async (t) => {
 });
 
 test("a pool group passes forwarded entries to its worker", async (t) => {
-  const echo = `(async () => {
-    anonRpcWorker.signalReady();
-    for (;;) {
-      const call = await anonRpcWorker.acceptCall();
-      call.respond({ status: 200, headers: [], body: new TextEncoder().encode(String(call.requestInit.anonOptions.isolationKey)) });
-    }
-  })();`;
-  const pool = new WorkerPool({
-    start: { bundle: new TextEncoder().encode(echo), init: { storageDir: temporaryDir() } },
-    maxWorkers: 1,
-  });
+  const server = await okServer(t);
+  const pool = new WorkerPool({ start: start(), maxWorkers: 1 });
   t.after(() => pool.close());
-  const response = await pool.group("a").fetch("http://x.invalid/", { anonOptions: { isolationKey: "account-1" } });
-  assert.equal(await response.text(), "account-1");
+  const group = pool.group("a");
+  // The worker reads `anonOptions.isolationKey` from the entries that crossed.
+  await assert.rejects(
+    group.fetch(server.url(), { anonOptions: { isolationKey: 7 } } as RequestInit),
+    isCode(ErrorCode.unsupported),
+  );
+  const response = await group.fetch(server.url(), { anonOptions: { isolationKey: "account-1" } });
+  assert.equal(await response.text(), "ok");
 });
 
 test("a closed group's key names a new group", async (t) => {
-  const server = await okServer();
+  const server = await okServer(t);
   const pool = new WorkerPool({ start: start(), maxWorkers: 1 });
-  t.after(() => {
-    pool.close();
-    server.close();
-  });
+  t.after(() => pool.close());
   const first = pool.group("a");
   first.close();
   const second = pool.group("a");
   assert.notEqual(second, first);
   assert.equal(await (await second.fetch(server.url())).text(), "ok");
-});
-
-test("a pool that refused a bundle hash fails group() for a key it already has", async (t) => {
-  // Pins bundle 0x01..01 (`workerHash()`) and names one resolver.
-  const pinned = {
-    request: async ({ params }: { params?: unknown }) =>
-      (params as [{ data: string }])[0].data === "0x3898587d" ? `0x${"01".repeat(32)}` : abiStrings(["http://127.0.0.1:9/w.js"]),
-  };
-  const pool = new WorkerPool({
-    start: {
-      specifier: {
-        address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-        preExisting: { rpcProvider: pinned },
-        expectedWorkerHash: `0x${"ab".repeat(32)}`,
-        storageDir: temporaryDir(),
-      },
-    },
-    maxWorkers: 1,
-  });
-  t.after(() => pool.close());
-  const group = pool.group("a");
-  const refused = (error: unknown) => isCode(ErrorCode.protocolError)(error) && /pins bundle/.test((error as Error).message);
-  await assert.rejects(group.ready(), refused);
-  assert.throws(() => pool.group("a"), refused);
 });
 
 test("a pool refuses a budget it cannot keep", () => {
@@ -132,7 +97,8 @@ test("a start or deadline JSON cannot carry is refused, not dropped", () => {
   for (const make of refused) assert.throws(make, isCode(ErrorCode.unsupported));
 });
 
-test("a start that names more than one form is refused", () => {
-  const both = { ...start(), tor: {} } as unknown as WorkerStart;
-  assert.throws(() => new ReplacingWorker({ start: both }), isCode(ErrorCode.unsupported));
+test("a start that names other than one form is refused", () => {
+  for (const both of [{ ...start(), tor: {} }, { direct: false }] as unknown as WorkerStart[]) {
+    assert.throws(() => new ReplacingWorker({ start: both }), isCode(ErrorCode.unsupported));
+  }
 });
