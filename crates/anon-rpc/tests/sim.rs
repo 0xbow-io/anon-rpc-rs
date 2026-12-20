@@ -587,6 +587,64 @@ fn plan_routes(net: &dyn Net) -> Vec<Route> {
         .collect()
 }
 
+const CLOSING_DELAY_MS: u64 = 200;
+const CLOSE_AT_MS_MAX: u64 = CLOSING_DELAY_MS / 2;
+
+fn judge_closing(seed: u64, warm: Report, slow: &[Report]) -> Result<u32, String> {
+    for report in slow {
+        match report {
+            Err(ErrorCode::Closed) => {}
+            Err(ErrorCode::NetworkError) if faulty(seed) => {}
+            Ok(_) => return Err("a call outlived the close".to_owned()),
+            Err(code) => return Err(format!("a slow call failed with {code:?}")),
+        }
+    }
+    judge_reports(seed, &[warm], &[ErrorCode::NetworkError])
+}
+
+async fn slow_calls(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    clients: u64,
+    close_at_ms: u64,
+) -> (Report, Vec<Report>) {
+    let warm = call(&worker, Request::get("http://rpc.sim/"), b"ok").await;
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for _ in 0..clients {
+        let (worker, reports) = (worker.clone(), reports.clone());
+        let task = async move {
+            let slow = Request::get(format!("http://rpc.sim/delay/{CLOSING_DELAY_MS}"));
+            reports.send(call(&worker, slow, b"ok").await).await.ok();
+        };
+        net.spawn(Box::pin(task)).expect("a slow call");
+    }
+    drop(reports);
+    sleep(&net, close_at_ms).await;
+    worker.close();
+    let mut slow = Vec::new();
+    while let Some(report) = received.recv().await {
+        slow.push(report);
+    }
+    sleep(&net, SETTLE_MS).await;
+    (warm, slow)
+}
+
+fn run_closing(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _arrivals) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = sim_worker(&net, 0, Route::Ok);
+    let clients = 2 + draw(&*net, CLIENTS_MAX - 1);
+    let close_at_ms = 1 + draw(&*net, CLOSE_AT_MS_MAX);
+    let finished = world.block_on(slow_calls(net.clone(), worker, clients, close_at_ms));
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(warm, slow)| judge_closing(seed, warm, &slow));
+    let summary = format!("{clients} slow calls, closed at {close_at_ms} ms");
+    outcome(&world, seed, judged, summary)
+}
+
 async fn replace_calls(net: Arc<dyn Net>, worker: AnonRpcWorker, calls: usize) -> Vec<Report> {
     let mut reports = Vec::new();
     for _ in 0..calls {
@@ -840,6 +898,11 @@ fn abandoning_seeds_pass_and_replay() {
 }
 
 #[test]
+fn closing_seeds_pass_and_replay() {
+    replays("closing", run_closing);
+}
+
+#[test]
 fn replacing_seeds_pass_and_replay() {
     replays("replacing", run_replacing);
 }
@@ -859,6 +922,12 @@ fn worker_seeds_catch_canaries() {
 #[test]
 fn abandoning_seeds_catch_canaries() {
     let caught = caught("abandoning", run_abandoning);
+    assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
+}
+
+#[test]
+fn closing_seeds_catch_canaries() {
+    let caught = caught("closing", run_closing);
     assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
 }
 
@@ -917,9 +986,10 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 4] = [
+    let scenarios: [(&str, Scenario); 5] = [
         ("worker", run_worker),
         ("abandoning", run_abandoning),
+        ("closing", run_closing),
         ("replacing", run_replacing),
         ("pool", run_pool),
     ];

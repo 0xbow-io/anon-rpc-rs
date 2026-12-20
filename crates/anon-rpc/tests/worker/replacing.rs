@@ -22,6 +22,9 @@ use super::{
     tor_error,
 };
 
+const CLOSE_WAIT_MS: u64 = 200;
+const CLOSE_POLL_MS: u64 = 5;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     Ok,
@@ -155,6 +158,17 @@ impl Workers {
         .await;
         matches!(outcome, Ok(Err(error)) if error.code() == ErrorCode::Closed)
     }
+
+    pub async fn closes(&self, n: usize, server: &Server) -> bool {
+        // Bound: one try per CLOSE_POLL_MS until CLOSE_WAIT_MS passes.
+        for _ in 0..CLOSE_WAIT_MS / CLOSE_POLL_MS {
+            if self.closed(n, server).await {
+                return true;
+            }
+            sleep(Duration::from_millis(CLOSE_POLL_MS)).await;
+        }
+        false
+    }
 }
 
 pub fn route(answer: impl Fn(u16) -> Answer + Send + Sync + 'static) -> Route {
@@ -221,7 +235,7 @@ async fn replaces_a_worker_whose_first_call_fails() {
     let worker = replacing(&workers, ReplacingOptions::default());
     let error = fetch(&worker, &server).await.unwrap_err();
     assert_eq!(error.code(), ErrorCode::NetworkError);
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
     assert_eq!(workers.count(), 2);
 }
@@ -380,7 +394,7 @@ async fn a_call_that_outlasts_call_timeout_fails_with_timeout_and_replaces_the_w
     let worker = replacing(&workers, timeouts(Some(50), None));
     let error = fetch(&worker, &server).await.unwrap_err();
     assert_eq!(error.code(), ErrorCode::Timeout);
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
 }
 
@@ -422,7 +436,7 @@ async fn a_worker_not_ready_within_ready_timeout_is_closed_and_the_next_call_sta
     let worker = replacing(&workers, timeouts(None, Some(50)));
     let error = fetch(&worker, &server).await.unwrap_err();
     assert_eq!(error.code(), ErrorCode::Timeout);
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     workers.start_as(Some(true));
     assert_eq!(fetch(&worker, &server).await.unwrap(), "ok");
 }
@@ -442,7 +456,7 @@ async fn close_fails_calls_waiting_for_the_worker_and_every_later_call() {
     worker.close();
     let error = timeout(PROMPTLY, call).await.unwrap().unwrap().unwrap_err();
     assert_eq!(error.code(), ErrorCode::Closed);
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     assert_eq!(worker.ready().await.unwrap_err().code(), ErrorCode::Closed);
 }
 
@@ -461,7 +475,7 @@ async fn dropping_the_last_handle_closes_the_worker_in_use() {
     let worker = replacing(&workers, ReplacingOptions::default());
     worker.ready().await.unwrap();
     drop(worker);
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
 }
 
 #[tokio::test]

@@ -15,7 +15,8 @@ use tls_stream::TlsConfig;
 use crate::TorConfig;
 use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
-    fetch::{self, Caller, Inner, Route, Span, Ticket, Trip},
+    base::Base,
+    fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
     log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
@@ -27,6 +28,7 @@ pub(crate) const MAILBOX_MAX: u32 = 64;
 pub(crate) const INNER_MAX: u32 = 64;
 pub(crate) const PENDING_MAX: usize = 512;
 pub(crate) const TASKS_MAX: usize = 896;
+pub(crate) const TERMS_HANDED_MAX: u32 = 8;
 pub(crate) const IDLE_AGE_MS: u64 = 15_000;
 pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
@@ -215,6 +217,7 @@ impl AnonRpcWorker {
         let (closer, close_queue) = mpsc::channel(1);
         let (inner, inners) = mpsc::channel(INNER_MAX);
         let (spans, spans_queue) = mpsc::channel(fetch::SPANS_MAX);
+        let (terms, lazy_terms) = mpsc::channel(TERMS_HANDED_MAX);
         let (boot_term, term) = oneshot::channel();
         let context = fetch::Context {
             net: net.clone(),
@@ -222,8 +225,10 @@ impl AnonRpcWorker {
             inner: inner.clone(),
             spans,
             shelf: Arc::new(Shelf::new()),
+            base: Arc::new(Base::new()),
+            terms,
         };
-        let mut worker = Worker::new(context.clone());
+        let mut worker = Worker::new(context.clone(), lazy_terms);
         if !logs_open {
             worker.logs.close(Error::closed());
         }
@@ -363,9 +368,13 @@ impl Own {
                 let ticket = self.ask(|reply| Command::Fetch(request, reply)).await??;
                 fetch::ticketed(&self.context, ticket).await
             }
-            Caller::Resume(trip) => {
-                let trip = Box::new(trip);
-                let ticket = self.ask(|reply| Command::Resume(trip, reply)).await??;
+            Caller::Miss(trip) | Caller::Resume(trip) => {
+                let ticket = if let Some((route, term)) = fetch::direct(&self.context, &trip) {
+                    Ticket { trip, route, term }
+                } else {
+                    let trip = Box::new(trip);
+                    self.ask(|reply| Command::Resume(trip, reply)).await??
+                };
                 fetch::ticketed(&self.context, ticket).await
             }
         }
@@ -384,6 +393,7 @@ impl Own {
     }
 
     fn close(&self) {
+        self.context.shelf.close();
         offer(&self.closer, Error::closed());
     }
 }
@@ -540,14 +550,15 @@ struct Worker {
     context: fetch::Context,
     state: State,
     waiters: Vec<oneshot::Sender<Result<(), Error>>>,
-    pending: Vec<(Box<Request>, TicketReply)>,
+    pending: Vec<(Box<Trip>, TicketReply)>,
     logs: Logs,
     keys: BTreeMap<String, Arc<dyn Tor>>,
-    terms: Vec<oneshot::Sender<Error>>,
+    terms: Vec<Term>,
+    lazy_terms: mpsc::Receiver<Term>,
 }
 
 impl Worker {
-    fn new(context: fetch::Context) -> Worker {
+    fn new(context: fetch::Context, lazy_terms: mpsc::Receiver<Term>) -> Worker {
         Worker {
             context,
             state: State::Booting,
@@ -556,6 +567,7 @@ impl Worker {
             logs: Logs::default(),
             keys: BTreeMap::new(),
             terms: Vec::new(),
+            lazy_terms,
         }
     }
 
@@ -568,6 +580,7 @@ impl Worker {
                 Event::Command(command) => self.command(command),
                 Event::Gone => break,
             }
+            self.adopt_terms();
         }
         self.terminate(Error::closed(), LogEntry::info("worker closed"));
     }
@@ -594,17 +607,42 @@ impl Worker {
         }
     }
 
+    fn adopt_terms(&mut self) {
+        let mut quiet = Context::from_waker(Waker::noop());
+        let mut pruned = false;
+        // Bound: the channel holds at most TERMS_HANDED_MAX terms.
+        for _ in 0..TERMS_HANDED_MAX {
+            let Poll::Ready(Some(term)) = self.lazy_terms.poll_recv(&mut quiet) else {
+                return;
+            };
+            if let State::Ended(error) = &self.state {
+                let _ = term.send(error.clone());
+                continue;
+            }
+            if !pruned {
+                self.terms.retain_mut(|term| !is_canceled(term));
+                pruned = true;
+            }
+            if self.terms.len() >= TASKS_MAX {
+                let _ = term.send(queue_full());
+            } else {
+                self.terms.push(term);
+            }
+        }
+    }
+
     fn booted(&mut self, route: Route) {
         if !matches!(self.state, State::Booting) {
             return;
         }
+        self.context.base.set(route.clone());
         self.state = State::Ready(route);
         for waiter in self.waiters.drain(..) {
             let _ = waiter.send(Ok(()));
         }
         self.logs.push(LogEntry::info("Tor is ready"));
-        for (request, reply) in std::mem::take(&mut self.pending) {
-            self.dispatch(*request, reply);
+        for (trip, reply) in std::mem::take(&mut self.pending) {
+            self.resume(trip, reply);
         }
     }
 
@@ -622,13 +660,8 @@ impl Worker {
                     let _ = reply.send(Err(error.clone()));
                 }
             },
-            Command::Fetch(request, reply) => self.fetch(request, reply),
-            Command::Resume(trip, reply) => match self.route(trip.key.clone()) {
-                Some(route) => self.launch(*trip, route, reply),
-                None => {
-                    let _ = reply.send(Err(self.ended()));
-                }
-            },
+            Command::Fetch(request, reply) => self.fetch(*request, reply),
+            Command::Resume(trip, reply) => self.resume(trip, reply),
             Command::Log(taker) => self.logs.take(taker),
             Command::Ended(reply) => {
                 let _ = reply.send(matches!(self.state, State::Ended(_)));
@@ -640,7 +673,18 @@ impl Worker {
         }
     }
 
-    fn fetch(&mut self, request: Box<Request>, reply: TicketReply) {
+    fn fetch(&mut self, request: Request, reply: TicketReply) {
+        let checked = fetch::isolation_key(request.fields.as_ref())
+            .and_then(|key| Ok((key, fetch::request_url(&request.url)?)));
+        match checked {
+            Ok((key, url)) => self.resume(Box::new(Trip::new(request, url, key)), reply),
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    fn resume(&mut self, trip: Box<Trip>, reply: TicketReply) {
         match &self.state {
             State::Ended(error) => {
                 let _ = reply.send(Err(error.clone()));
@@ -649,35 +693,18 @@ impl Worker {
                 self.pending
                     .retain_mut(|(_, waiting)| !is_canceled(waiting));
                 if self.pending.len() < PENDING_MAX {
-                    self.pending.push((request, reply));
+                    self.pending.push((trip, reply));
                 } else {
                     let _ = reply.send(Err(queue_full()));
                 }
             }
-            State::Ready(_) => self.dispatch(*request, reply),
+            State::Ready(_) => match self.route(trip.key.clone()) {
+                Some(route) => self.launch(*trip, route, reply),
+                None => {
+                    let _ = reply.send(Err(Error::closed()));
+                }
+            },
         }
-    }
-
-    fn dispatch(&mut self, request: Request, reply: TicketReply) {
-        let key = match fetch::isolation_key(request.fields.as_ref()) {
-            Ok(key) => key,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
-        let Some(route) = self.route(key.clone()) else {
-            let _ = reply.send(Err(Error::closed()));
-            return;
-        };
-        let url = match fetch::request_url(&request.url) {
-            Ok(url) => url,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
-        self.launch(Trip::new(request, url, key), route, reply);
     }
 
     fn launch(&mut self, trip: Trip, route: Route, reply: TicketReply) {
@@ -693,13 +720,6 @@ impl Worker {
             route,
             term: stop,
         }));
-    }
-
-    fn ended(&self) -> Error {
-        match &self.state {
-            State::Ended(error) => error.clone(),
-            State::Booting | State::Ready(_) => Error::closed(),
-        }
     }
 
     fn route(&mut self, key: Option<String>) -> Option<Route> {
@@ -736,12 +756,13 @@ impl Worker {
         for (_, reply) in self.pending.drain(..) {
             let _ = reply.send(Err(error.clone()));
         }
+        self.context.shelf.close();
         for term in self.terms.drain(..) {
             let _ = term.send(error.clone());
         }
-        self.context.shelf.close();
         self.keys.clear();
         self.state = State::Ended(error);
+        self.adopt_terms();
     }
 }
 

@@ -11,6 +11,7 @@ use tls_stream::{TlsConfig, TlsError};
 use crate::{
     Body, Error, ErrorCode, Headers, LogEntry, Method, Redirect, Request, RequestFields, Response,
     Value,
+    base::Base,
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
     log::Phase,
     message::Parts,
@@ -69,6 +70,7 @@ pub(crate) enum Inner {
 }
 
 pub(crate) type Span = (Phase, u64);
+pub(crate) type Term = oneshot::Sender<Error>;
 
 #[derive(Clone)]
 pub(crate) struct Context {
@@ -77,6 +79,8 @@ pub(crate) struct Context {
     pub(crate) inner: mpsc::Sender<Inner>,
     pub(crate) spans: mpsc::Sender<Span>,
     pub(crate) shelf: Arc<Shelf>,
+    pub(crate) base: Arc<Base>,
+    pub(crate) terms: mpsc::Sender<Term>,
 }
 
 impl Context {
@@ -184,7 +188,20 @@ pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Respon
 pub(crate) enum Caller {
     Done(Result<Response, Error>),
     Loop(Request),
+    Miss(Trip),
     Resume(Trip),
+}
+
+pub(crate) fn direct(context: &Context, trip: &Trip) -> Option<(Route, oneshot::Receiver<Error>)> {
+    if trip.key.is_some() || context.shelf.is_closed() {
+        return None;
+    }
+    let route = context.base.get()?;
+    let (term, stop) = oneshot::channel();
+    if !handed(&context.terms, term) || context.shelf.is_closed() {
+        return None;
+    }
+    Some((route.clone(), stop))
 }
 
 pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
@@ -195,13 +212,13 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
         return Caller::Loop(request);
     };
     let started_ms = context.net.now_ms();
-    let Some(mut conn) = context.checkout(&url, key.as_deref(), started_ms) else {
-        return Caller::Loop(request);
+    let mut trip = Trip::new(request, url, key);
+    let Some(mut conn) = context.checkout(&trip.url, trip.key.as_deref(), started_ms) else {
+        return Caller::Miss(trip);
     };
     let Some(mut term) = conn.term.take() else {
-        return Caller::Loop(request);
+        return Caller::Miss(trip);
     };
-    let mut trip = Trip::new(request, url, key);
     let hopped = hop(context, &mut conn, &mut trip, started_ms);
     let answer = guarded(hopped, &mut term, |_| false).await;
     let answer = match answer {

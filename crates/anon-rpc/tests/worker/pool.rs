@@ -101,7 +101,11 @@ impl Case<'_> {
         } else {
             for (field, closed) in [("closed", true), ("open", false)] {
                 for n in step[field].as_array().into_iter().flatten() {
-                    let seen = self.workers.closed(index(n), self.server).await;
+                    let seen = if closed {
+                        self.workers.closes(index(n), self.server).await
+                    } else {
+                        self.workers.closed(index(n), self.server).await
+                    };
                     assert_eq!(seen, closed, "{context}");
                 }
             }
@@ -160,7 +164,7 @@ async fn a_drained_worker_stays_open_while_a_response_body_is_still_being_read()
     drop(chunks);
     assert_eq!(read_text(response).await, "part of a");
     assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     assert_eq!(pool.waiting_for_tests().await, 0);
     pool.close();
 }
@@ -183,7 +187,7 @@ async fn a_drained_worker_closes_call_timeout_after_it_was_drained_read_or_not()
     assert_eq!(workers.count(), 1, "open until the deadline");
     assert!(!workers.closed(0, &server).await);
     assert_eq!(timeout(PROMPTLY, b).await.unwrap().unwrap().unwrap(), "ok");
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     pool.close();
 }
 
@@ -260,7 +264,7 @@ async fn a_worker_retired_from_a_dead_route_frees_its_place_for_the_groups_next_
     let pool = pool(&workers, budget(1, 0));
     let a = pool.group("a").unwrap();
     assert!(fetch(&a, &server).await.is_err());
-    assert!(workers.closed(0, &server).await);
+    assert!(workers.closes(0, &server).await);
     assert_eq!(fetch(&a, &server).await.unwrap(), "ok");
     pool.close();
 }

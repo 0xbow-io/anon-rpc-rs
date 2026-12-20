@@ -13,6 +13,7 @@
     )
 )]
 
+mod base;
 mod body;
 mod client;
 mod error;
