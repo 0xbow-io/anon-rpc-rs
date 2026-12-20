@@ -1,4 +1,4 @@
-axiom-audit: 1222 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 1568 declarations, none beyond propext, Classical.choice, Quot.sound
 'ct_base64.at_least_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.symbol_of_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.in_range_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -16,6 +16,10 @@ axiom-audit: 1222 declarations, none beyond propext, Classical.choice, Quot.soun
 'ct_base64.unpadded_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.decode_padding_optional_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ct_base64.table_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ct_base64.decode_blocks_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ct_base64.decode_rest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ct_base64.vartime_decode_in_place_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.canon_encodes' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.encodes_canon' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ct_base64.Encoding.encode_string.default_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

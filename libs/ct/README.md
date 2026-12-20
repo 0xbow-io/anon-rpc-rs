@@ -117,9 +117,10 @@ Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onio
   - An encode writes the RFC 4648 text of its input, padded or not as the alphabet says, and a text of the wrong length returns `InvalidLength` and leaves the output as it was.
   - A decode returns the bytes whose encoding the text is, and returns `InvalidEncoding` exactly when no bytes have that text, so a non-canonical last symbol, a lone symbol or misplaced padding is refused.
   - `decode_padding_optional` returns the bytes whose padded or unpadded standard encoding the text is, and returns `InvalidEncoding` exactly when neither encoding of any bytes is that text.
+  - `vartime_decode_in_place` meets the specification of `decode`, so the two return the same bytes and refuse the same texts. Its tables match the alphabet on all 256 octets, for both alphabets.
   - The symbols are ASCII, so the `String` that `encode` returns holds the text.
 
-  `encode` and the length arithmetic assume that a slice holds at most `isize::MAX` octets, as Rust guarantees. The standard library's UTF-8 conversion is defined by hand as Rust documents it, and the kernel's register barrier as the identity: on aarch64 it is `ct_choice::hide`, which `lean/` models as the identity, and elsewhere it returns its word. The `ct-base64-lean` gate runs `crates/base64/lean/check.sh`.
+  `encode` and the length arithmetic assume that a slice holds at most `isize::MAX` octets, as Rust guarantees. The standard library's UTF-8 conversion and `Vec::truncate` are defined by hand as Rust documents them, and the kernel's register barrier as the identity: on aarch64 it is `ct_choice::hide`, which `lean/` models as the identity, and elsewhere it returns its word. The `ct-base64-lean` gate runs `crates/base64/lean/check.sh`.
 
   `crates/wipe/lean/` extracts every wipe but those of vectors and strings, and `Secret`:
   - A wipe leaves the type's default value in every item of an array, a slice, a pair or a triple, zeros in a string slice, and `None` in an option. The proofs hold with the assembly barrier and without it, at any length.

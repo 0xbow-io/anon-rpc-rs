@@ -10,6 +10,7 @@ Rust documents them:
 - `String::from_utf8` returns the string of valid UTF-8 and an error for anything else.
 - `Result::unwrap_or_default` returns the value of an `Ok` and the type's default for an `Err`,
   and a `String`'s default is empty.
+- `Vec::truncate` keeps the first `len` elements, all of them when `len` is at least the length.
 -/
 module
 public import Aeneas
@@ -43,3 +44,8 @@ def core.result.Result.unwrap_or_default {T : Type _} {E : Type _}
   match r with
   | .Ok value => ok value
   | .Err _ => inst.default
+
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::truncate"]
+def alloc.vec.Vec.truncate {T : Type _} (A : Type _) (v : alloc.vec.Vec T) (len : Std.Usize) :
+    Result (alloc.vec.Vec T) :=
+  ok (.from (v.val.take len.val) (by have := v.property; simp only [List.length_take]; omega))
