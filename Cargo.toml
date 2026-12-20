@@ -49,16 +49,18 @@ opt-level = 1
 lto = true
 codegen-units = 1
 # Optimize for size, except the crates where a bootstrap, a Tor circuit and
-# an HTTPS request spend their CPU time: the Tor client and its directory
-# decoders, the relay-cell digest, JSON, the HTTP and URL codecs, the TLS
-# stream and its poll loop, the TLS handshake and record crypto, Arti's
-# directory parsing and signature checks, and SQLite. Each first-party row
-# cut its crate's instructions on that crate's benchmark for a small share
-# of the library; docs/release-profile.md has the measurements.
+# an HTTPS request spend their CPU time: the worker's fetch path, the Tor
+# client and its directory decoders, the relay-cell digest, JSON, the HTTP
+# and URL codecs, the TLS stream and its poll loop, the TLS handshake and
+# record crypto, Arti's directory parsing and signature checks, and
+# SQLite. Each first-party row cut its crate's instructions on that crate's
+# benchmark for a small share of the library; docs/release-profile.md has
+# the measurements.
 opt-level = "z"
 
 [profile.release.package]
 aead-ciphers = { opt-level = 3 }
+anon-rpc = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }
 ct-base64 = { opt-level = 3 }
 ecc-25519 = { opt-level = 3 }
