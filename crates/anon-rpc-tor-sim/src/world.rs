@@ -2,6 +2,7 @@ use anon_rpc_tor::cert::CertError;
 use anon_rpc_tor::channel::{ChannelError, Clock, Target};
 use anon_rpc_tor::circuit::{CircuitError, HopKey};
 use anon_rpc_tor::conn::{Conn, ConnError};
+use anon_rpc_tor::crypt::SendmeTag;
 use anon_rpc_tor::handshake::HandshakeError;
 use anon_rpc_tor::kind::Kind as TorKind;
 use anon_rpc_tor::link::NetAddress;
@@ -22,6 +23,11 @@ const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 pub(crate) const STEPS_MAX: u32 = 4_096;
 pub(crate) const STEP_MS: u64 = 7;
 const ECHO_CELLS_MAX: u64 = 12;
+const BULK_ONE_IN: u64 = 8;
+const BULK_CELLS: usize = 240;
+const CELL_DATA_LEN_MAX: usize = 498;
+const CIRCUIT_SENDME_EVERY: u32 = 100;
+const STREAM_SENDME_EVERY: u32 = 50;
 const NO_EXTENSIONS: [u8; 1] = [0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,9 +111,12 @@ pub fn plan(seed: u64) -> Plan {
         _ => Fault::None,
     };
     let streams = 1 + usize::try_from(rng.draw(3)).expect("small");
-    let echo_lens = (0..=rng.draw(ECHO_CELLS_MAX))
+    let mut echo_lens: Vec<usize> = (0..=rng.draw(ECHO_CELLS_MAX))
         .map(|_| 1 + usize::try_from(rng.draw(498)).expect("small"))
         .collect();
+    if rng.draw(BULK_ONE_IN) == 0 {
+        echo_lens = vec![CELL_DATA_LEN_MAX; BULK_CELLS];
+    }
     Plan {
         kinds,
         streams,
@@ -137,6 +146,8 @@ struct Driver {
     transcript: Sha256,
     step: u32,
     observer: Box<dyn Observer>,
+    circuit_cells: u32,
+    stream_cells: std::collections::BTreeMap<u16, u32>,
 }
 
 impl Driver {
@@ -237,6 +248,8 @@ pub(crate) fn run_observed(seed: u64, observer: Box<dyn Observer>) -> Outcome {
         transcript: Sha256::new(),
         step: 0,
         observer,
+        circuit_cells: 0,
+        stream_cells: std::collections::BTreeMap::new(),
     };
     let result = drive(&mut driver, &plan);
     Outcome {
@@ -400,12 +413,40 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
 
 fn deliver(driver: &mut Driver) -> Result<(), Failure> {
     match pump(driver)? {
-        Note::Connected { .. } | Note::Data { .. } | Note::Ended { .. } => Ok(()),
+        Note::Data {
+            circ_id,
+            stream_id,
+            hop,
+            tag,
+            ..
+        } => acknowledge(driver, circ_id, stream_id, hop, &tag),
+        Note::Connected { .. } | Note::Ended { .. } => Ok(()),
+        Note::Relay { command, .. } if command == RelayCommand::Sendme as u8 => Ok(()),
         Note::Extended { .. } => Err(Failure::Violated("an extension after the build")),
         Note::Resolved { .. } | Note::Relay { .. } | Note::Closed { .. } => {
             Err(Failure::Violated("a relay message the exit never sends"))
         }
     }
+}
+
+fn acknowledge(
+    driver: &mut Driver,
+    circ_id: u32,
+    stream_id: u16,
+    hop: usize,
+    tag: &SendmeTag,
+) -> Result<(), Failure> {
+    driver.circuit_cells += 1;
+    if driver.circuit_cells.is_multiple_of(CIRCUIT_SENDME_EVERY) {
+        let body = anon_rpc_tor::relay::sendme_v1(tag);
+        send(driver, circ_id, hop, RelayCommand::Sendme, 0, &body)?;
+    }
+    let cells = driver.stream_cells.entry(stream_id).or_default();
+    *cells += 1;
+    if (*cells).is_multiple_of(STREAM_SENDME_EVERY) {
+        send(driver, circ_id, hop, RelayCommand::Sendme, stream_id, &[])?;
+    }
+    Ok(())
 }
 
 fn echo(driver: &mut Driver, circ_id: u32, plan: &Plan) -> Result<Vec<u8>, Failure> {

@@ -479,7 +479,12 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    fn count_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
+    pub(crate) fn count_data(
+        &mut self,
+        link: &mut Link,
+        at: usize,
+        tag: &anon_rpc_tor::crypt::SendmeTag,
+    ) {
         let hop = self.hop(at);
         hop.data_cells += 1;
         if !hop.data_cells.is_multiple_of(hop.sendme_inc) {

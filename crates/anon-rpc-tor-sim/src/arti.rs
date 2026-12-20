@@ -10,7 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::crypt::Body;
-use anon_rpc_tor::relay::RelayCell;
+use anon_rpc_tor::relay::{RelayCell, RelayCommand};
 use anon_rpc_tor::rng::Drbg;
 use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use safelog::MaybeSensitive;
@@ -119,15 +119,12 @@ impl Tap {
         let mut body: Body = raw.body.try_into().expect("a fixed cell body");
         let mut at = first;
         for depth in 0..self.network.hops.len() {
-            if self
-                .network
-                .hop(at)
-                .layer
-                .decrypt_forward(&mut body)
-                .is_some()
-            {
+            if let Some(tag) = self.network.hop(at).layer.decrypt_forward(&mut body) {
                 let command = RelayCell::decode(&body).ok().map(|cell| cell.command);
                 self.network.handle(&mut self.link, at, &body);
+                if command == Some(RelayCommand::Data as u8) && self.network.hops[at].is_some() {
+                    self.network.count_data(&mut self.link, at, &tag);
+                }
                 return (Some(depth), command);
             }
             let Some(next) = self.network.hop(at).next else {
