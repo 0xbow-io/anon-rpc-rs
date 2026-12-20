@@ -1,5 +1,3 @@
-//! The JSON that crosses the ABI, parsed and rendered by `anon-rpc-wire`.
-
 use std::sync::Arc;
 
 use anon_rpc::{Body, BundleInit, Error, RpcProvider, TorConfig, WorkerInit};
@@ -73,7 +71,6 @@ pub(crate) fn rpc_call(bytes: &[u8]) -> Result<RpcCall, AbiError> {
     Ok(parse(bytes, "RPC call")?)
 }
 
-/// The JSON result of a finished operation.
 pub(crate) fn render(done: Done) -> Vec<u8> {
     match done {
         Done::Ready => b"null".to_vec(),

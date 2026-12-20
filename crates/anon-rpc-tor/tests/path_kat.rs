@@ -51,8 +51,16 @@ fn cbt(fields: &BTreeMap<&str, &str>) {
     for (label, action) in actions {
         let timeouts = cbt.timeouts(action);
         let name = fields["name"];
-        assert_eq!(timeouts.close_ms.to_string(), fields[format!("{label}_close").as_str()], "{name}");
-        assert_eq!(timeouts.abandon_ms.to_string(), fields[format!("{label}_abandon").as_str()], "{name}");
+        assert_eq!(
+            timeouts.close_ms.to_string(),
+            fields[format!("{label}_close").as_str()],
+            "{name}"
+        );
+        assert_eq!(
+            timeouts.abandon_ms.to_string(),
+            fields[format!("{label}_abandon").as_str()],
+            "{name}"
+        );
     }
 }
 
@@ -79,7 +87,10 @@ fn guards(expected: &[BTreeMap<&str, &str>], confirmed: &[&str]) -> GuardSet {
         assert_eq!(v6, fields["v6"]);
     }
     let order: Vec<Vec<u8>> = set.confirmed().iter().map(|ids| ids.rsa.to_vec()).collect();
-    assert_eq!(order, confirmed.iter().map(|rsa| hex(rsa)).collect::<Vec<_>>());
+    assert_eq!(
+        order,
+        confirmed.iter().map(|rsa| hex(rsa)).collect::<Vec<_>>()
+    );
     assert_eq!(encode_guards(&set), text);
     set
 }
@@ -109,7 +120,10 @@ fn path_matches_known_answers() {
     let mut counts = BTreeMap::new();
     let mut expected_guards = Vec::new();
     let mut confirmed = Vec::new();
-    for line in text.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
         let mut words = line.split(' ');
         let kind = words.next().unwrap();
         let fields: BTreeMap<&str, &str> = words.map(|w| w.split_once('=').unwrap()).collect();
@@ -135,4 +149,23 @@ fn path_matches_known_answers() {
             ("state_error", 14),
         ])
     );
+}
+
+#[test]
+fn largest_guard_state_round_trips() {
+    let widest = u64::MAX;
+    let mut text = String::from("anon-rpc-tor-guards 1\n");
+    for i in 0..256u32 {
+        let v6 = u128::MAX - u128::from(i);
+        writeln!(
+            text,
+            "g {i:064x} {i:040x} {widest} {widest} {widest} 255.255.255.255:65535 {v6:032x}:65535"
+        )
+        .unwrap();
+    }
+    for i in 0..256u32 {
+        writeln!(text, "c {i:064x} {i:040x}").unwrap();
+    }
+    let set = decode_guards(text.as_bytes()).unwrap();
+    assert_eq!(encode_guards(&set), text);
 }

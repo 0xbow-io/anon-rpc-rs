@@ -2,6 +2,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use anon_rpc_tor::dir::{Consensus, authcerts};
 use anon_rpc_tor::rng::Drbg;
+use anon_rpc_tor_sim::Draw;
 use anon_rpc_tor_sim::client::{self, AUTHORITIES};
 use anon_rpc_tor_sim::dirauth::{self, Authority, ConsensusPlan};
 use anon_rpc_tor_sim::world::NOW_S;
@@ -33,17 +34,17 @@ fn case(seed: u64, authorities: &[Authority], world: &client::World) -> Case {
     let mut bytes = [0u8; anon_rpc_tor::rng::SEED_LEN];
     bytes[..8].copy_from_slice(&seed.to_be_bytes());
     let mut rng = Drbg::new(&bytes);
-    let signers: Vec<usize> = (0..AUTHORITIES).filter(|_| rng.below(3) != 0).collect();
+    let signers: Vec<usize> = (0..AUTHORITIES).filter(|_| rng.draw(3) != 0).collect();
     let plan = ConsensusPlan {
         valid_after_s: NOW_S - NOW_S % 3_600,
         congestion_control: true,
         future_protocols: false,
     };
     let mut consensus = dirauth::consensus(plan, authorities, &signers, &world.descs);
-    if rng.below(4) == 0 {
+    if rng.draw(4) == 0 {
         consensus = consensus.replacen("Bandwidth=", "Bandwidth=9", 1);
     }
-    let published_s = if rng.below(6) == 0 {
+    let published_s = if rng.draw(6) == 0 {
         NOW_S - 2 * dirauth::CERT_LIFETIME_S
     } else {
         NOW_S - 86_400
@@ -52,7 +53,7 @@ fn case(seed: u64, authorities: &[Authority], world: &client::World) -> Case {
         .iter()
         .map(|authority| authority.cert(published_s))
         .collect();
-    let offset_s = OFFSETS_S[usize::try_from(rng.below(6)).expect("small")];
+    let offset_s = OFFSETS_S[usize::try_from(rng.draw(6)).expect("small")];
     Case {
         consensus,
         certs,

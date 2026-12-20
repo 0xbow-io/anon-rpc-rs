@@ -5,7 +5,7 @@ use keccak_kmac::x4::SpongeX4;
 use keccak_kmac::{Domain, SHA3_256_RATE, Sha3_256};
 
 use crate::onion::keys::{KEY_LEN, PeriodError, TimePeriod};
-use crate::rng::Drbg;
+use crate::rng::{Drbg, RetriesExhausted};
 
 pub const VOTING_PERIODS_IN_OFFSET: u64 = 12;
 pub const VOTING_PERIODS_IN_SRV_ROUND: u64 = 24;
@@ -326,10 +326,11 @@ impl HsDirRing {
     }
 }
 
-pub fn shuffle<T>(items: &mut [T], rng: &mut Drbg) {
+pub fn shuffle<T>(items: &mut [T], rng: &mut Drbg) -> Result<(), RetriesExhausted> {
     for upper in (1..items.len()).rev() {
         let bound = u64::try_from(upper).unwrap_or(u64::MAX).saturating_add(1);
-        let pick = usize::try_from(rng.below(bound)).unwrap_or(0);
+        let pick = usize::try_from(rng.below(bound)?).unwrap_or(0);
         items.swap(upper, pick.min(upper));
     }
+    Ok(())
 }

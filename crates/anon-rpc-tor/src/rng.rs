@@ -4,6 +4,9 @@ use keccak_kmac::{Shake256, Shake256Reader};
 pub const SEED_LEN: usize = 64;
 const PADDING_KEY_LEN: usize = 32;
 const PADDING_AES_KEY_LEN: usize = 16;
+const PADDING_IV_LEN: usize = 16;
+
+const _: () = assert!(PADDING_AES_KEY_LEN <= PADDING_KEY_LEN);
 
 pub struct Drbg {
     stream: Shake256Reader,
@@ -22,7 +25,10 @@ fn padding_stream(stream: &mut Shake256Reader) -> Padding {
     xof.update(b"anon-rpc-tor drbg padding");
     xof.update(&key);
     let padding = Padding {
-        aes: Ctr::new(key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(), &[0; 16]),
+        aes: Ctr::new(
+            key.get(..PADDING_AES_KEY_LEN).unwrap_or_default(),
+            &[0; PADDING_IV_LEN],
+        ),
         xof: xof.finalize(),
     };
     key.fill(0);
@@ -51,7 +57,7 @@ impl Drbg {
         self.padding = padding_stream(&mut self.stream);
     }
 
-    pub fn fill_padding(&mut self, out: &mut [u8]) {
+    pub(crate) fn fill_padding(&mut self, out: &mut [u8]) {
         if self.padding.aes.accelerated() {
             out.fill(0);
             self.padding.aes.apply(out);
@@ -70,19 +76,26 @@ impl Drbg {
         out
     }
 
-    pub fn below(&mut self, bound: u64) -> u64 {
+    pub fn below(&mut self, bound: u64) -> Result<u64, RetriesExhausted> {
         assert!(bound > 0);
         let zone = u64::MAX - (u64::MAX % bound);
-        let mut draws = 0u32;
-        // Bound: each draw lands in `zone` with probability above one half, and `RETRIES_MAX` caps the draws.
-        loop {
+        for _ in 0..RETRIES_MAX {
             let value = u64::from_be_bytes(self.array());
-            draws += 1;
-            if value < zone || draws >= RETRIES_MAX {
-                return value % bound;
+            if value < zone {
+                return Ok(value % bound);
             }
         }
+        Err(RetriesExhausted)
     }
 }
 
-const RETRIES_MAX: u32 = 64;
+pub const RETRIES_MAX: u32 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetriesExhausted;
+
+impl RetriesExhausted {
+    pub fn kind(self) -> crate::kind::Kind {
+        crate::kind::Kind::Internal
+    }
+}

@@ -8,10 +8,10 @@ use crate::tls12::messages::{EC_POINT_FORMATS, EXTENDED_MASTER_SECRET};
 use crate::verify::scheme as S;
 
 pub const SUITES_13: [u16; 3] = [0x1302, 0x1301, 0x1303];
-pub const SUITES_12: [u16; 6] = [0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8];
-pub const EMPTY_RENEGOTIATION_INFO_SCSV: u16 = 0x00ff;
+pub(crate) const SUITES_12: [u16; 6] = [0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8];
+pub(crate) const EMPTY_RENEGOTIATION_INFO_SCSV: u16 = 0x00ff;
 pub const GROUPS: [u16; 3] = [0x001d, 0x0017, 0x0018];
-pub const SCHEMES: [u16; 9] = [
+pub(crate) const SCHEMES: [u16; 9] = [
     S::ECDSA_SECP384R1_SHA384,
     S::ECDSA_SECP256R1_SHA256,
     S::ED25519,
@@ -22,10 +22,10 @@ pub const SCHEMES: [u16; 9] = [
     S::RSA_PKCS1_SHA384,
     S::RSA_PKCS1_SHA256,
 ];
-pub const PSK_DHE_KE: u8 = 1;
+pub(crate) const PSK_DHE_KE: u8 = 1;
 pub const OCSP: u8 = 1;
 
-pub const EXTENSIONS: [u16; 9] = [
+pub(crate) const EXTENSIONS: [u16; 9] = [
     E::SERVER_NAME,
     E::STATUS_REQUEST,
     E::SUPPORTED_GROUPS,
@@ -36,23 +36,23 @@ pub const EXTENSIONS: [u16; 9] = [
     E::PSK_KEY_EXCHANGE_MODES,
     E::KEY_SHARE,
 ];
-pub const MAX_LINK_EXTENSIONS: usize = EXTENSIONS.len() + 1;
-pub const MAX_COOKIE: usize = 0xffff;
-pub const MAX_SHARE: usize = 97;
-pub const MAX_LINK_HELLO: usize = 512 + MAX_NAME_LEN + MAX_COOKIE;
+pub(crate) const MAX_LINK_EXTENSIONS: usize = EXTENSIONS.len() + 1;
+pub(crate) const MAX_COOKIE: usize = 0xffff;
+pub(crate) const MAX_SHARE: usize = 97;
+pub(crate) const MAX_LINK_HELLO: usize = 512 + MAX_NAME_LEN + MAX_COOKIE;
 
 #[derive(Clone, Copy, Debug)]
-pub struct LinkHello<'a> {
+pub(crate) struct LinkHello<'a> {
     pub random: &'a [u8; 32],
     pub session_id: &'a [u8; 32],
-    pub order_seed: u16,
+    pub(crate) order_seed: u16,
     pub server_name: &'a [u8],
-    pub share_group: u16,
+    pub(crate) share_group: u16,
     pub share: &'a [u8],
     pub cookie: Option<&'a [u8]>,
 }
 
-pub fn order_hash(mut x: u32) -> u32 {
+pub(crate) fn order_hash(mut x: u32) -> u32 {
     x = x.wrapping_add(0x7ed5_5d16).wrapping_add(x << 12);
     x = (x ^ 0xc761_c23c) ^ (x >> 19);
     x = x.wrapping_add(0x1656_67b1).wrapping_add(x << 5);
@@ -140,7 +140,7 @@ fn write_hello(w: &mut Writer<'_>, h: &LinkHello<'_>) -> Result<(), Overflow> {
     w.end_vector(body, 3)
 }
 
-pub fn encode_link_hello(h: &LinkHello<'_>) -> Result<Vec<u8>, Overflow> {
+pub(crate) fn encode_link_hello(h: &LinkHello<'_>) -> Result<Vec<u8>, Overflow> {
     if h.server_name.len() > MAX_NAME_LEN || h.share.len() > MAX_SHARE {
         return Err(Overflow);
     }

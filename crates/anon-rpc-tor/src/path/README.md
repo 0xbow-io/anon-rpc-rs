@@ -87,7 +87,7 @@ order; this format keeps the ordered history, so a reload loses nothing.
 | `PICK_MAX` | relays one call picks |
 | `SAMPLE_MAX`, `PRIMARY_MAX` | sampled and primary guards |
 | `L2_POOL_MAX` | vanguards-lite pool |
-| `PENDING_MAX` | guard requests awaiting a report |
+| `PENDING_MAX` | guard requests awaiting a report, an answer, or the caller draining their answers |
 | `PARAMS_MAX` | consensus parameters read |
 | `STATE_BYTES_MAX` | bytes of a state file |
 | `TIME_HISTORY_LEN` | circuit times kept |

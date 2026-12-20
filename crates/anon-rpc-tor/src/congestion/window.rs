@@ -34,8 +34,8 @@ impl Cwnd {
         self.value_cells = value_cells;
     }
 
-    pub fn min_cells(&self) -> u32 {
-        self.params.min_cells
+    pub(crate) fn cells_min(&self) -> u32 {
+        self.params.cells_min
     }
 
     pub fn is_full(&self) -> bool {
@@ -58,14 +58,14 @@ impl Cwnd {
         self.value_cells = self
             .value_cells
             .saturating_add(self.params.inc_cells)
-            .min(self.params.max_cells);
+            .min(self.params.cells_max);
     }
 
     pub(crate) fn decrease(&mut self) {
         self.value_cells = self
             .value_cells
             .saturating_sub(self.params.inc_cells)
-            .max(self.params.min_cells);
+            .max(self.params.cells_min);
     }
 
     pub(crate) fn reset_full(&mut self) {
@@ -98,12 +98,12 @@ impl Cwnd {
         inc
     }
 
-    pub(crate) fn eval_fullness(&mut self, inflight_cells: u32, full_gap: u32, full_min_pct: u32) {
+    pub(crate) fn eval_fullness(&mut self, inflight_cells: u32, full_gap: u32, full_pct_min: u32) {
         let inflight = u64::from(inflight_cells);
         let cwnd = u64::from(self.value_cells);
         if inflight + u64::from(self.sendme_inc_cells()) * u64::from(full_gap) >= cwnd {
             self.full = true;
-        } else if PERCENT * inflight < u64::from(full_min_pct) * cwnd {
+        } else if PERCENT * inflight < u64::from(full_pct_min) * cwnd {
             self.full = false;
         }
     }

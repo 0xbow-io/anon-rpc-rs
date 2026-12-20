@@ -1,9 +1,9 @@
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
-use anon_rpc::{Body, RequestFields};
+use anon_rpc::{Body, HttpRpcProvider, RequestFields, RpcProvider};
 use anon_rpc_wire::{
-    BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, TorInit, WireError,
-    WorkerSettings, log_arg, value,
+    BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, SpecifierInit, TorInit,
+    WireError, WorkerSettings, log_arg, value,
 };
 use http::Request;
 use http_body_util::BodyExt as _;
@@ -188,6 +188,20 @@ fn nesting() {
                 assert_eq!(case["accepted"], false, "{}", case["name"]);
                 assert_eq!(error.code().as_str(), "unsupported", "{}", case["name"]);
             }
+        }
+    }
+}
+
+#[test]
+fn specifier_inits() {
+    let vectors = vectors();
+    let provider: Arc<dyn RpcProvider> = Arc::new(HttpRpcProvider::new("http://127.0.0.1:1"));
+    for case in cases(&vectors, "specifier_init") {
+        let init: SpecifierInit = decoded(&case["init"]);
+        match init.worker_init(provider.clone()) {
+            Ok(_) if case["error"].is_null() => {}
+            Err(error) if !case["error"].is_null() => refused(case, &error),
+            outcome => panic!("{}: {:?}", case["name"], outcome.map(|_| ())),
         }
     }
 }

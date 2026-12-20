@@ -37,7 +37,7 @@ impl<'c, P: PrfProvider> Transport for LinkTransport<'c, P> {
         rng: &mut Drbg,
         wall_s: u64,
     ) -> Result<Self::Tls, TlsFailure> {
-        let hostname = random_hostname(rng);
+        let hostname = random_hostname(rng).map_err(|_| TlsFailure)?;
         let config = LinkConfig {
             verifier: LinkVerifier::new(),
             time: date_time(wall_s),

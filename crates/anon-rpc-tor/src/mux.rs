@@ -132,7 +132,7 @@ impl Cause {
         match self {
             Self::Circuit(error) => error.kind(),
             Self::Stream(error) => error.kind(),
-            Self::Destroyed(_) => kind::of_destroy(hops),
+            Self::Destroyed(_) => kind::of_destroy(u8::try_from(hops).unwrap_or(u8::MAX)),
         }
     }
 }

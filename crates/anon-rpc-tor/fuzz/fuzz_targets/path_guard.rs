@@ -81,7 +81,7 @@ async fn run(rt: MockRuntime, netdir: tor_netdir::NetDir, dir: Directory<'_>, da
     let now = Now { wall_s: START_S, mono_ms: 0 };
     let mut rng = Drbg::new(&[7; anon_rpc_tor::rng::SEED_LEN]);
     let mut fresh = GuardMgr::new(GuardSet::default(), now);
-    fresh.update(&mut rng, Some(&dir), now);
+    fresh.update(&mut rng, Some(&dir), now).expect("draws end within RETRIES_MAX");
     let arti_sample = arti_sample(&arti, &state, &dir);
     let mut ours_set: Vec<RelayIds> = fresh.guards().sample().iter().map(|g| g.ids).collect();
     let mut theirs_set: Vec<RelayIds> = arti_sample.iter().map(|g| g.ids).collect();
@@ -90,7 +90,7 @@ async fn run(rt: MockRuntime, netdir: tor_netdir::NetDir, dir: Directory<'_>, da
     assert_eq!(ours_set, theirs_set, "the sample holds every eligible guard on both sides");
     let set = GuardSet::from_parts(arti_sample, Vec::new()).expect("a valid sample");
     let mut ours = GuardMgr::new(set, now);
-    ours.update(&mut rng, Some(&dir), now);
+    ours.update(&mut rng, Some(&dir), now).expect("draws end within RETRIES_MAX");
     let mut run = Run {
         rt,
         arti,
@@ -226,7 +226,7 @@ impl Run<'_> {
         }
         self.rt.progress_until_stalled().await;
         let now = self.now();
-        self.ours.report(&mut self.rng, request, status, now);
+        self.ours.report(&mut self.rng, request, status, now).expect("draws end within RETRIES_MAX");
         if status == GuardStatus::Failure {
             self.clock_frozen = true;
         }
@@ -245,7 +245,7 @@ impl Run<'_> {
             self.rt.advance_by(Duration::from_secs(1)).await;
             self.elapsed_s += 1;
             let now = self.now();
-            self.ours.update(&mut self.rng, Some(&self.dir), now);
+            self.ours.update(&mut self.rng, Some(&self.dir), now).expect("draws end within RETRIES_MAX");
         }
         self.rt.progress_until_stalled().await;
     }

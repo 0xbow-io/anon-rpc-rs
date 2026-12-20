@@ -1,6 +1,6 @@
 use super::params::{
-    CIRCUIT_WINDOW_INCREMENT_CELLS, CIRCUIT_WINDOW_MAX_CELLS, CircuitParams,
-    STREAM_WINDOW_INCREMENT_CELLS, STREAM_WINDOW_MAX_CELLS,
+    CIRCUIT_WINDOW_CELLS_MAX, CIRCUIT_WINDOW_INCREMENT_CELLS, CircuitParams,
+    STREAM_WINDOW_CELLS_MAX, STREAM_WINDOW_INCREMENT_CELLS,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub(crate) enum WindowError {
 pub(crate) struct SendWindow {
     cells: u16,
     increment_cells: u16,
-    max_cells: u16,
+    cells_max: u16,
 }
 
 impl SendWindow {
@@ -21,15 +21,15 @@ impl SendWindow {
         Self {
             cells: start_cells,
             increment_cells: CIRCUIT_WINDOW_INCREMENT_CELLS,
-            max_cells: CIRCUIT_WINDOW_MAX_CELLS,
+            cells_max: CIRCUIT_WINDOW_CELLS_MAX,
         }
     }
 
     pub(crate) fn stream() -> Self {
         Self {
-            cells: STREAM_WINDOW_MAX_CELLS,
+            cells: STREAM_WINDOW_CELLS_MAX,
             increment_cells: STREAM_WINDOW_INCREMENT_CELLS,
-            max_cells: STREAM_WINDOW_MAX_CELLS,
+            cells_max: STREAM_WINDOW_CELLS_MAX,
         }
     }
 
@@ -51,7 +51,7 @@ impl SendWindow {
 
     pub(crate) fn put(&mut self) -> Result<(), WindowError> {
         let cells = self.cells.saturating_add(self.increment_cells);
-        if cells > self.max_cells {
+        if cells > self.cells_max {
             return Err(WindowError::UnexpectedSendme);
         }
         self.cells = cells;
@@ -63,7 +63,7 @@ impl SendWindow {
 pub(crate) struct RecvWindow {
     cells_until_sendme: u16,
     increment_cells: u16,
-    max_cells: u16,
+    cells_max: u16,
 }
 
 impl RecvWindow {
@@ -71,7 +71,7 @@ impl RecvWindow {
         Self {
             cells_until_sendme: CIRCUIT_WINDOW_INCREMENT_CELLS,
             increment_cells: CIRCUIT_WINDOW_INCREMENT_CELLS,
-            max_cells: CIRCUIT_WINDOW_MAX_CELLS,
+            cells_max: CIRCUIT_WINDOW_CELLS_MAX,
         }
     }
 
@@ -79,12 +79,12 @@ impl RecvWindow {
         Self {
             cells_until_sendme: STREAM_WINDOW_INCREMENT_CELLS,
             increment_cells: STREAM_WINDOW_INCREMENT_CELLS,
-            max_cells: STREAM_WINDOW_MAX_CELLS,
+            cells_max: STREAM_WINDOW_CELLS_MAX,
         }
     }
 
-    pub(crate) fn cells(self) -> u16 {
-        self.max_cells - self.increment_cells + self.cells_until_sendme
+    pub fn cells(self) -> u16 {
+        self.cells_max - self.increment_cells + self.cells_until_sendme
     }
 
     pub(crate) fn data_received(&mut self) -> bool {

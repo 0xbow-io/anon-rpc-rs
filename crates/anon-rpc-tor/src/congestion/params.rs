@@ -1,10 +1,10 @@
-pub const PARAMS_LINE_MAX: usize = 1024;
+pub(crate) const PARAMS_LINE_MAX: usize = 1024;
 
-pub const CC_ALG_VEGAS: i32 = 2;
+pub(crate) const CC_ALG_VEGAS: i32 = 2;
 
-pub(crate) const CIRCUIT_WINDOW_MAX_CELLS: u16 = 1000;
+pub(crate) const CIRCUIT_WINDOW_CELLS_MAX: u16 = 1000;
 pub(crate) const CIRCUIT_WINDOW_INCREMENT_CELLS: u16 = 100;
-pub(crate) const STREAM_WINDOW_MAX_CELLS: u16 = 500;
+pub(crate) const STREAM_WINDOW_CELLS_MAX: u16 = 500;
 pub(crate) const STREAM_WINDOW_INCREMENT_CELLS: u16 = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +60,9 @@ const CIRCWINDOW: Range = range(1000, 100, 1000);
 const SENDME_ACCEPT_MIN_VERSION: Range = range(0, 0, 255);
 const SENDME_EMIT_MIN_VERSION: Range = range(0, 0, 255);
 
-const _: () = assert!(CIRCWINDOW.max == CIRCUIT_WINDOW_MAX_CELLS as i32);
+const _: () = assert!(CIRCWINDOW.max == CIRCUIT_WINDOW_CELLS_MAX as i32);
+const _: () = assert!(CIRCUIT_WINDOW_INCREMENT_CELLS <= CIRCUIT_WINDOW_CELLS_MAX);
+const _: () = assert!(STREAM_WINDOW_INCREMENT_CELLS <= STREAM_WINDOW_CELLS_MAX);
 const _: () = assert!(CC_SENDME_INC.max < u8::MAX as i32);
 const _: () = assert!(CC_SENDME_INC.min > 0);
 const _: () = assert!(CC_CWND_INC_RATE.min > 0);
@@ -225,12 +227,12 @@ pub enum PathKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CwndParams {
-    pub init_cells: u32,
-    pub inc_pct_ss: u32,
-    pub inc_cells: u32,
-    pub inc_rate: u32,
-    pub min_cells: u32,
-    pub max_cells: u32,
+    pub(crate) init_cells: u32,
+    pub(crate) inc_pct_ss: u32,
+    pub(crate) inc_cells: u32,
+    pub(crate) inc_rate: u32,
+    pub(crate) cells_min: u32,
+    pub(crate) cells_max: u32,
     pub sendme_inc_cells: u8,
 }
 
@@ -239,29 +241,29 @@ pub struct RttParams {
     pub ewma_cwnd_pct: u32,
     pub ewma_max: u32,
     pub ewma_ss_max: u32,
-    pub reset_pct: u32,
+    pub(crate) reset_pct: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VegasParams {
-    pub alpha_cells: u32,
-    pub beta_cells: u32,
-    pub delta_cells: u32,
-    pub gamma_cells: u32,
-    pub ss_cap_cells: u32,
-    pub ss_cwnd_max_cells: u32,
+    pub(crate) alpha_cells: u32,
+    pub(crate) beta_cells: u32,
+    pub(crate) delta_cells: u32,
+    pub(crate) gamma_cells: u32,
+    pub(crate) ss_cap_cells: u32,
+    pub(crate) ss_cwnd_cells_max: u32,
     pub full_gap: u32,
-    pub full_min_pct: u32,
-    pub full_per_cwnd: u32,
+    pub(crate) full_pct_min: u32,
+    pub(crate) full_per_cwnd: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlowParams {
-    pub xoff_client_cells: u32,
-    pub xoff_exit_cells: u32,
-    pub xon_rate_cells: u32,
-    pub xon_change_pct: u32,
-    pub xon_ewma_cnt: u32,
+    pub(crate) xoff_client_cells: u32,
+    pub(crate) xoff_exit_cells: u32,
+    pub(crate) xon_rate_cells: u32,
+    pub(crate) xon_change_pct: u32,
+    pub(crate) xon_ewma_cnt: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,14 +294,14 @@ impl CircuitParams {
         assert!(sendme_inc.is_ok());
         Self {
             algorithm,
-            circuit_window_start_cells: window.unwrap_or(CIRCUIT_WINDOW_MAX_CELLS),
+            circuit_window_start_cells: window.unwrap_or(CIRCUIT_WINDOW_CELLS_MAX),
             cwnd: CwndParams {
                 init_cells: cells(net.cc_cwnd_init),
                 inc_pct_ss: cells(net.cc_cwnd_inc_pct_ss),
                 inc_cells: cells(net.cc_cwnd_inc),
                 inc_rate: cells(net.cc_cwnd_inc_rate),
-                min_cells: cells(net.cc_cwnd_min),
-                max_cells: cells(net.cc_cwnd_max),
+                cells_min: cells(net.cc_cwnd_min),
+                cells_max: cells(net.cc_cwnd_max),
                 sendme_inc_cells: sendme_inc.unwrap_or(1),
             },
             rtt: RttParams {
@@ -330,7 +332,7 @@ impl CircuitParams {
         self.algorithm
     }
 
-    pub fn circuit_window_start_cells(&self) -> u16 {
+    pub(crate) fn circuit_window_start_cells(&self) -> u16 {
         self.circuit_window_start_cells
     }
 
@@ -375,9 +377,9 @@ fn vegas_params(net: &NetParams, kind: PathKind) -> VegasParams {
         delta_cells: cells(delta),
         gamma_cells: cells(gamma),
         ss_cap_cells: cells(ss_cap),
-        ss_cwnd_max_cells: cells(net.cc_ss_max),
+        ss_cwnd_cells_max: cells(net.cc_ss_max),
         full_gap: cells(net.cc_cwnd_full_gap),
-        full_min_pct: cells(net.cc_cwnd_full_minpct),
+        full_pct_min: cells(net.cc_cwnd_full_minpct),
         full_per_cwnd: cells(net.cc_cwnd_full_per_cwnd),
     }
 }

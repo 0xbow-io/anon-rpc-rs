@@ -403,8 +403,10 @@ impl<T: Transport> Client<T> {
         self.span_elapsed(Component::Circuit, "built", built_ms, "");
         if let Some(request) = self.circs.get(id).and_then(|circ| circ.guard) {
             let now = self.now;
-            self.guards
+            let reported = self
+                .guards
                 .report(&mut self.rng, request, GuardStatus::Success, now);
+            self.note_guard_report(reported);
             self.store_guards();
             self.store_cbt();
         }
@@ -420,6 +422,12 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn close_circuit(&mut self, id: CircId, kind: Kind) {
         self.drop_circuit(id, kind, true);
+    }
+
+    fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
+        if let Err(error) = reported {
+            self.span(Component::Circuit, "guard-report", error.kind().name());
+        }
     }
 
     fn drop_circuit(&mut self, id: CircId, kind: Kind, send_destroy: bool) {
@@ -445,7 +453,8 @@ impl<T: Transport> Client<T> {
                 _ => GuardStatus::Failure,
             };
             let now = self.now;
-            self.guards.report(&mut self.rng, request, status, now);
+            let reported = self.guards.report(&mut self.rng, request, status, now);
+            self.note_guard_report(reported);
             self.store_guards();
         }
         self.defer(Work::CircuitLost(id, kind));

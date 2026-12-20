@@ -1,5 +1,3 @@
-//! Replacing workers and pools.
-
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -14,7 +12,6 @@ fn a_replacing_worker_answers_after_a_failed_call() {
         "only a specifier start reads through a provider"
     );
 
-    // Nothing listens on a port just freed, so the first call fails.
     let refused = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -81,7 +78,6 @@ fn a_pool_gives_each_key_one_group_and_closes_them_all() {
     let (status, text) = fetch_text(a, &url(respond_with(b"ok")));
     assert_eq!((status, text), (ANON_RPC_STATUS_OK, Value::from("ok")));
 
-    // Freeing a group's handles leaves the group open.
     anon_rpc_worker_free(a);
     let (status, text) = fetch_text(again, &url(respond_with(b"ok")));
     assert_eq!((status, text), (ANON_RPC_STATUS_OK, Value::from("ok")));
