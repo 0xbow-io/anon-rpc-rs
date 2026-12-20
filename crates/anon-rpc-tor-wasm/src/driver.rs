@@ -6,21 +6,25 @@ use alloc::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
-use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Checked, Directory, Summary};
-use crate::client::{Clock, Docs, Tor};
+use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Directory, Summary};
+use crate::client::{Clock, Tor};
 use crate::gateway::{ExchangeError, Gateway, Reading, Response, Route};
+use crate::http::{FetchError, Request};
 use crate::metadata::{self, MetadataError};
+use crate::provider::Provider;
 
 pub const ACTIONS_MAX: usize = anon_rpc_tor::client::OUTPUTS_MAX + 64;
 pub const METADATA_TIMEOUT_MS: u64 = 30_000;
 pub const ARCHIVE_TIMEOUT_MS: u64 = 180_000;
 pub const CACHE_KEY: &str = "tor/bootstrap.zip";
 pub const MS_PER_S: u64 = 1_000;
+pub const HANDOVERS_MAX: usize = 1 + crate::gateway::GATEWAYS_MAX;
 
 const _: () = assert!(ACTIONS_MAX >= 8);
 const _: () = assert!(METADATA_TIMEOUT_MS < ARCHIVE_TIMEOUT_MS);
 
 pub type StreamId = u32;
+pub type CallId = u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -38,6 +42,7 @@ pub enum Action {
     Open {
         stream: StreamId,
         gateway: u16,
+        tunnel: bool,
     },
     Write {
         stream: StreamId,
@@ -69,6 +74,23 @@ pub enum Action {
         code: &'static str,
         text: String,
     },
+    Respond {
+        call: CallId,
+        status: u16,
+        headers: Vec<(String, Vec<u8>)>,
+    },
+    Body {
+        call: CallId,
+        bytes: Vec<u8>,
+    },
+    Finish {
+        call: CallId,
+    },
+    CallFailed {
+        call: CallId,
+        error: FetchError,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +120,14 @@ pub enum Event {
         key: String,
         result: Result<(), StorageError>,
     },
+    Fetch {
+        call: CallId,
+        request: Result<Box<Request>, FetchError>,
+        isolation: Option<String>,
+    },
+    Cancel {
+        call: CallId,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,9 +138,22 @@ pub enum Abandoned {
     Exchange(ExchangeError),
     Metadata(MetadataError),
     NoBootstrap,
+    NoConnect,
     NoArchiveLength,
     Directory(BootstrapError),
-    Stale,
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Cache { gateway: u16 },
+    Gateway { first: u16, tried: u16 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handed {
+    pub source: Source,
+    pub summary: Summary,
 }
 
 #[derive(Debug)]
@@ -149,16 +192,6 @@ impl Exchange {
     }
 }
 
-impl Opening {
-    fn opened(self) -> Open {
-        Open {
-            stream: self.stream,
-            deadline_ms: self.deadline_ms,
-            reading: Reading::new(self.route),
-        }
-    }
-}
-
 #[derive(Debug)]
 struct Probe {
     first: u16,
@@ -167,37 +200,26 @@ struct Probe {
     exchange: Exchange,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
-    Cache,
-    Gateway { first: u16, tried: u16 },
-}
-
 #[derive(Debug)]
-enum Step {
-    Unpack { packed: Response, archive_len: u32 },
-    Check { archive: Vec<u8> },
-    Match { checked: Checked },
+struct Unpack {
+    packed: Response,
+    archive_len: u32,
+    first: u16,
+    tried: u16,
 }
 
 #[derive(Debug)]
 enum Phase {
     Cache,
     Gateway(Probe),
-    Verify {
-        source: Source,
-        step: Step,
-    },
-    Hand {
-        directory: Directory,
-        source: Source,
-    },
-    Tor(Box<Tor>),
+    Unpack(Unpack),
+    Tor { tor: Box<Tor>, source: Source },
     Done,
 }
 
 pub struct Driver {
     gateways: Vec<Gateway>,
+    provider: &'static Provider,
     drbg: Drbg,
     origin_ms: u64,
     now_ms: u64,
@@ -205,12 +227,29 @@ pub struct Driver {
     measured: Option<(&'static str, String)>,
     next_stream: StreamId,
     phase: Phase,
-    handed: Option<Summary>,
+    stored: Option<Directory>,
+    handed: Option<Handed>,
+    handovers: usize,
+    ready: bool,
     actions: VecDeque<Action>,
 }
 
+impl core::fmt::Debug for Driver {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Driver")
+            .field("phase", &self.phase)
+            .field("handed", &self.handed)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Driver {
-    pub fn new(gateways: Vec<Gateway>, seed: &[u8; SEED_LEN], now_ms: u64) -> Self {
+    pub fn new(
+        gateways: Vec<Gateway>,
+        provider: &'static Provider,
+        seed: &[u8; SEED_LEN],
+        now_ms: u64,
+    ) -> Self {
         assert!(!gateways.is_empty(), "a driver has a gateway");
         assert!(
             gateways.len() <= crate::gateway::GATEWAYS_MAX,
@@ -218,6 +257,7 @@ impl Driver {
         );
         let mut driver = Self {
             gateways,
+            provider,
             drbg: Drbg::new(seed),
             origin_ms: now_ms,
             now_ms,
@@ -225,7 +265,10 @@ impl Driver {
             measured: None,
             next_stream: 1,
             phase: Phase::Cache,
+            stored: None,
             handed: None,
+            handovers: 0,
+            ready: false,
             actions: VecDeque::new(),
         };
         driver.push(Action::Load { key: CACHE_KEY });
@@ -236,8 +279,12 @@ impl Driver {
         self.now_ms
     }
 
-    pub fn handed(&self) -> Option<Summary> {
+    pub fn handed(&self) -> Option<Handed> {
         self.handed
+    }
+
+    pub fn handovers(&self) -> usize {
+        self.handovers
     }
 
     pub fn is_done(&self) -> bool {
@@ -288,13 +335,13 @@ impl Driver {
         if let Some((span, text)) = self.measured.take() {
             self.span(span, &text);
         }
-        if matches!(self.phase, Phase::Tor(_)) {
+        if matches!(self.phase, Phase::Tor { .. }) {
             if let Event::Stored { key, result } = &event
                 && key == CACHE_KEY
             {
                 return self.on_stored(key, *result);
             }
-            return self.on_tor(self.now_ms, event);
+            return self.on_tor(event);
         }
         match event {
             Event::Tick => self.on_tick(),
@@ -305,6 +352,12 @@ impl Driver {
             Event::Ended { stream } => self.on_ended(stream),
             Event::Loaded { key, result } => self.on_loaded(&key, result),
             Event::Stored { key, result } => self.on_stored(&key, result),
+            Event::Fetch { call, .. } => self.push(Action::CallFailed {
+                call,
+                error: FetchError::Unavailable,
+                text: String::from("Tor is not bootstrapped"),
+            }),
+            Event::Cancel { .. } => {}
         }
         self.check_deadline();
     }
@@ -326,9 +379,14 @@ impl Driver {
         }
     }
 
-    fn verify(&mut self, source: Source, step: Step) {
-        self.phase = Phase::Verify { source, step };
-        self.push(Action::WakeAt { at_ms: self.now_ms });
+    fn next_stream(&mut self) -> StreamId {
+        let stream = self.next_stream;
+        assert!(
+            stream < StreamId::MAX,
+            "a driver opens a bounded number of streams"
+        );
+        self.next_stream += 1;
+        stream
     }
 }
 
@@ -338,11 +396,23 @@ impl Driver {
             return;
         }
         match result {
-            Ok(Some(archive)) => {
-                self.span("cache", "loaded the stored directory");
-                self.verify(Source::Cache, Step::Check { archive });
-                return;
-            }
+            Ok(Some(archive)) => match bootstrap::open(archive) {
+                Ok(directory)
+                    if self.live(&directory.summary) || sim_canary!("accept-stale-cache") =>
+                {
+                    self.span("cache", "opened the stored directory");
+                    self.stored = Some(directory);
+                }
+                Ok(_) => self.log(
+                    Level::Info,
+                    "cache",
+                    String::from("the stored directory is stale"),
+                ),
+                Err(error) => {
+                    let text = format!("the stored directory was refused: {error:?}");
+                    self.log(Level::Warn, "cache", text);
+                }
+            },
             Ok(None) => {}
             Err(StorageError) => {
                 let text = String::from("storage refused the read");
@@ -378,12 +448,7 @@ impl Driver {
     }
 
     fn start(&mut self, first: u16, tried: u16, route: Route) {
-        let stream = self.next_stream;
-        self.next_stream = self.next_stream.checked_add(1).unwrap_or(StreamId::MAX);
-        assert!(
-            stream < StreamId::MAX,
-            "a driver opens a bounded number of streams"
-        );
+        let stream = self.next_stream();
         let timeout_ms = match route {
             Route::Metadata => METADATA_TIMEOUT_MS,
             Route::Archive => ARCHIVE_TIMEOUT_MS,
@@ -401,38 +466,42 @@ impl Driver {
                 deadline_ms,
             }),
         });
-        self.push(Action::Open { stream, gateway });
+        self.push(Action::Open {
+            stream,
+            gateway,
+            tunnel: false,
+        });
         self.push(Action::WakeAt { at_ms: deadline_ms });
     }
 
     fn on_opened(&mut self, stream: StreamId) {
-        let Phase::Gateway(probe) = &self.phase else {
+        let Phase::Gateway(probe) = &mut self.phase else {
             return;
         };
-        let Exchange::Opening(opening) = &probe.exchange else {
-            return;
-        };
-        if opening.stream != stream {
+        if probe.exchange.stream() != stream || !matches!(probe.exchange, Exchange::Opening(_)) {
             return;
         }
+        let gateway = (probe.first + probe.tried) % u16::try_from(self.gateways.len()).unwrap_or(1);
+        let placeholder = Exchange::Opening(Opening {
+            stream,
+            route: Route::Metadata,
+            deadline_ms: 0,
+        });
+        let Exchange::Opening(opening) = core::mem::replace(&mut probe.exchange, placeholder)
+        else {
+            return;
+        };
         let route = opening.route;
-        let gateway = self.gateway_index(probe.first, probe.tried);
+        probe.exchange = Exchange::Open(Open {
+            stream,
+            deadline_ms: opening.deadline_ms,
+            reading: Reading::new(route),
+        });
         let request = self
             .gateways
             .get(usize::from(gateway))
             .map(|gateway| gateway.request(route))
             .unwrap_or_default();
-        let Phase::Gateway(probe) = &mut self.phase else {
-            return;
-        };
-        let placeholder = Exchange::Opening(Opening {
-            stream,
-            route,
-            deadline_ms: 0,
-        });
-        if let Exchange::Opening(opening) = core::mem::replace(&mut probe.exchange, placeholder) {
-            probe.exchange = Exchange::Open(opening.opened());
-        }
         self.push(Action::Write {
             stream,
             bytes: request,
@@ -494,17 +563,7 @@ impl Driver {
             &format!("gateway {gateway} served {} ({len} bytes)", route.path()),
         );
         match route {
-            Route::Metadata => {
-                let metadata = metadata::parse(response.body()).map_err(Abandoned::Metadata)?;
-                if metadata.demo {
-                    let text = format!("gateway {gateway} says it is a demonstration instance");
-                    self.log(Level::Warn, "gateway", text);
-                }
-                if !metadata.bootstrap {
-                    return Err(Abandoned::NoBootstrap);
-                }
-                self.start(first, tried, Route::Archive);
-            }
+            Route::Metadata => self.on_metadata(first, tried, &response),
             Route::Archive => {
                 let archive_len = response
                     .head
@@ -512,13 +571,41 @@ impl Driver {
                     .and_then(|len| u32::try_from(len).ok())
                     .filter(|&len| len <= ARCHIVE_LEN_MAX)
                     .ok_or(Abandoned::NoArchiveLength)?;
-                let step = Step::Unpack {
+                self.phase = Phase::Unpack(Unpack {
                     packed: response,
                     archive_len,
-                };
-                self.verify(Source::Gateway { first, tried }, step);
+                    first,
+                    tried,
+                });
+                self.push(Action::WakeAt { at_ms: self.now_ms });
+                Ok(())
             }
         }
+    }
+
+    fn on_metadata(
+        &mut self,
+        first: u16,
+        tried: u16,
+        response: &Response,
+    ) -> Result<(), Abandoned> {
+        let gateway = self.gateway_index(first, tried);
+        let metadata = metadata::parse(response.body()).map_err(Abandoned::Metadata)?;
+        if metadata.demo {
+            let text = format!("gateway {gateway} says it is a demonstration instance");
+            self.log(Level::Warn, "gateway", text);
+        }
+        if !metadata.connect && !sim_canary!("tunnel-without-connect") {
+            return Err(Abandoned::NoConnect);
+        }
+        if let Some(directory) = self.stored.take() {
+            self.hand_over(directory, Source::Cache { gateway });
+            return Ok(());
+        }
+        if !metadata.bootstrap {
+            return Err(Abandoned::NoBootstrap);
+        }
+        self.start(first, tried, Route::Archive);
         Ok(())
     }
 
@@ -543,7 +630,7 @@ impl Driver {
         self.log(Level::Warn, "gateway", text);
         let next = tried + 1;
         if usize::from(next) >= self.gateways.len() {
-            let text = String::from("no gateway served a directory that verifies");
+            let text = String::from("no gateway could bootstrap Tor");
             self.fail("network-error", text);
             return;
         }
@@ -553,71 +640,28 @@ impl Driver {
 
 impl Driver {
     fn on_tick(&mut self) {
-        if !matches!(self.phase, Phase::Verify { .. } | Phase::Hand { .. }) {
+        if !matches!(self.phase, Phase::Unpack(_)) {
             return;
         }
-        match core::mem::replace(&mut self.phase, Phase::Done) {
-            Phase::Verify { source, step } => self.step(source, step),
-            Phase::Hand { directory, source } => self.hand_over(directory, source),
-            phase => self.phase = phase,
-        }
-    }
-
-    fn step(&mut self, source: Source, step: Step) {
-        self.span_ms = self.now_ms;
-        let done = match step {
-            Step::Unpack {
-                packed,
-                archive_len,
-            } => self.unpack(source, &packed, archive_len),
-            Step::Check { archive } => self.check(source, archive),
-            Step::Match { checked } => {
-                let directory = checked.match_microdescs();
-                let summary = directory.summary;
-                let text = format!("matched {} microdescriptors", summary.microdescs);
-                self.measured("directory", text);
-                self.phase = Phase::Hand { directory, source };
-                self.push(Action::WakeAt { at_ms: self.now_ms });
-                Ok(())
-            }
+        let Phase::Unpack(step) = core::mem::replace(&mut self.phase, Phase::Done) else {
+            return;
         };
-        match (done, source) {
-            (Ok(()), _) => {}
-            (Err(abandoned), Source::Cache) => {
-                let text = format!("the stored directory was refused: {abandoned:?}");
-                self.log(Level::Warn, "cache", text);
-                self.probe();
+        self.span_ms = self.now_ms;
+        let opened =
+            bootstrap::unpack(step.packed.body(), step.archive_len).and_then(bootstrap::open);
+        drop(step.packed);
+        match opened {
+            Ok(directory) => {
+                let text = format!("unpacked {} bytes", step.archive_len);
+                self.measured("directory", text);
+                let source = Source::Gateway {
+                    first: step.first,
+                    tried: step.tried,
+                };
+                self.hand_over(directory, source);
             }
-            (Err(abandoned), Source::Gateway { first, tried }) => {
-                self.next_gateway(first, tried, abandoned);
-            }
+            Err(error) => self.next_gateway(step.first, step.tried, Abandoned::Directory(error)),
         }
-    }
-
-    fn unpack(
-        &mut self,
-        source: Source,
-        packed: &Response,
-        archive_len: u32,
-    ) -> Result<(), Abandoned> {
-        let archive =
-            bootstrap::unpack(packed.body(), archive_len).map_err(Abandoned::Directory)?;
-        self.measured("directory", format!("unpacked {archive_len} bytes"));
-        self.verify(source, Step::Check { archive });
-        Ok(())
-    }
-
-    fn check(&mut self, source: Source, archive: Vec<u8>) -> Result<(), Abandoned> {
-        let checked =
-            bootstrap::check_consensus(archive, self.now_s()).map_err(Abandoned::Directory)?;
-        let summary = checked.summary();
-        if source == Source::Cache && !self.live(&summary) && !sim_canary!("accept-stale-cache") {
-            return Err(Abandoned::Stale);
-        }
-        let text = format!("verified the consensus of {} relays", summary.relays);
-        self.measured("directory", text);
-        self.verify(source, Step::Match { checked });
-        Ok(())
     }
 
     fn on_stored(&mut self, key: &str, result: Result<(), StorageError>) {
@@ -630,35 +674,42 @@ impl Driver {
 
     fn hand_over(&mut self, directory: Directory, source: Source) {
         let summary = directory.summary;
+        assert!(
+            self.handovers < HANDOVERS_MAX,
+            "each source is handed over at most once"
+        );
+        self.handovers += 1;
+        self.handed = Some(Handed { source, summary });
+        let gateway = match source {
+            Source::Cache { gateway } => gateway,
+            Source::Gateway { first, tried } => self.gateway_index(first, tried),
+        };
         let text = format!(
-            "directory: {} relays, {} microdescriptors, {} authority certificates",
-            summary.relays, summary.microdescs, summary.certs
+            "handing the client a {} byte directory valid until {} through gateway {gateway}",
+            summary.archive_len, summary.valid_until_s
         );
         self.log(Level::Info, "directory", text);
-        assert!(self.handed.is_none(), "the directory is handed over once");
-        self.handed = Some(summary);
-        let gateway = match source {
-            Source::Gateway { first, tried } => self.gateway_index(first, tried),
-            Source::Cache => self.pick_gateway(),
-        };
-        let docs = Docs::of(&directory);
-        if source != Source::Cache {
-            self.push(Action::Store {
-                key: CACHE_KEY,
-                bytes: directory.into_archive(),
-            });
-        }
-        let now_ms = self.now_ms;
         let clock = Clock {
             origin_ms: self.origin_ms,
-            now_ms,
+            now_ms: self.now_ms,
         };
-        match Tor::start(docs, gateway, &mut self.drbg, clock, self.next_stream) {
+        let next_stream = self.next_stream;
+        self.next_stream = self
+            .next_stream
+            .saturating_add(crate::client::STREAMS_PER_CLIENT_MAX);
+        match Tor::start(
+            directory,
+            gateway,
+            self.provider,
+            &mut self.drbg,
+            clock,
+            next_stream,
+        ) {
             Ok(tor) => {
                 let mut tor = Box::new(tor);
                 let mut out = Vec::new();
                 tor.bootstrap(&mut out);
-                self.phase = Phase::Tor(tor);
+                self.phase = Phase::Tor { tor, source };
                 self.push_all(out);
             }
             Err(error) => self.fail(
@@ -670,19 +721,125 @@ impl Driver {
 
     fn push_all(&mut self, actions: Vec<Action>) {
         for action in actions {
-            if matches!(action, Action::Failed { .. }) {
-                self.phase = Phase::Done;
+            match action {
+                Action::Failed { code, text } if !self.ready => return self.refused(code, &text),
+                Action::Failed { .. } => {
+                    self.phase = Phase::Done;
+                    self.push(action);
+                }
+                Action::Ready => self.on_ready(),
+                action => self.push(action),
             }
-            self.push(action);
         }
     }
 
-    fn on_tor(&mut self, now_ms: u64, event: Event) {
-        let Phase::Tor(tor) = &mut self.phase else {
+    fn on_ready(&mut self) {
+        self.ready = true;
+        self.push(Action::Ready);
+        let Phase::Tor { tor, source } = &mut self.phase else {
+            return;
+        };
+        let archive = match source {
+            Source::Gateway { .. } => tor.take_archive(),
+            Source::Cache { .. } => None,
+        };
+        if let Some(bytes) = archive {
+            self.push(Action::Store {
+                key: CACHE_KEY,
+                bytes,
+            });
+        }
+    }
+
+    fn refused(&mut self, code: &'static str, text: &str) {
+        let Phase::Tor { mut tor, source } = core::mem::replace(&mut self.phase, Phase::Done)
+        else {
+            return;
+        };
+        let mut out = Vec::new();
+        tor.close_all(&mut out);
+        for action in out {
+            self.push(action);
+        }
+        let reason = format!("the client could not bootstrap from it ({code}: {text})");
+        match source {
+            Source::Cache { .. } => {
+                self.log(
+                    Level::Warn,
+                    "cache",
+                    format!("the stored directory was set aside: {reason}"),
+                );
+                self.probe();
+            }
+            Source::Gateway { first, tried } => {
+                self.log(Level::Warn, "directory", reason);
+                self.next_gateway(first, tried, Abandoned::Rejected);
+            }
+        }
+    }
+
+    fn on_tor(&mut self, event: Event) {
+        let now_ms = self.now_ms;
+        let Phase::Tor { tor, .. } = &mut self.phase else {
             return;
         };
         let mut out = Vec::new();
         tor.handle(now_ms, event, &mut out);
         self.push_all(out);
     }
+}
+
+pub const LOAD_ROUNDS_MAX: usize = 8;
+
+pub fn load_directory(
+    packed: &[u8],
+    archive_len: u32,
+    provider: &'static Provider,
+    seed: &[u8; SEED_LEN],
+    now_ms: u64,
+) -> Result<String, String> {
+    let directory = bootstrap::unpack(packed, archive_len)
+        .and_then(bootstrap::open)
+        .map_err(|error| format!("{error:?}"))?;
+    let summary = directory.summary;
+    let mut drbg = Drbg::new(seed);
+    let clock = Clock {
+        origin_ms: now_ms,
+        now_ms,
+    };
+    let mut tor = Tor::start(directory, 0, provider, &mut drbg, clock, 1)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut out = Vec::new();
+    tor.bootstrap(&mut out);
+    // Bound: each pass answers the loads the last one asked for; LOAD_ROUNDS_MAX pass at most.
+    for _ in 0..LOAD_ROUNDS_MAX {
+        if out.iter().any(|action| matches!(action, Action::Ready)) {
+            return Ok(format!(
+                "ready {} {}",
+                summary.archive_len, summary.valid_until_s
+            ));
+        }
+        if let Some(Action::Failed { code, text }) = out
+            .iter()
+            .find(|action| matches!(action, Action::Failed { .. }))
+        {
+            return Err(format!("{code}: {text}"));
+        }
+        let keys: Vec<&'static str> = out
+            .iter()
+            .filter_map(|action| match action {
+                Action::Load { key } => Some(*key),
+                _ => None,
+            })
+            .collect();
+        out.clear();
+        for key in keys {
+            let event = Event::Loaded {
+                key: String::from(key),
+                result: Ok(None),
+            };
+            tor.handle(now_ms, event, &mut out);
+        }
+    }
+    Err(String::from("the client asked for more than it was given"))
 }

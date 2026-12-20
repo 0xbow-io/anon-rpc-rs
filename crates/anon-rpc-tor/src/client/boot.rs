@@ -25,6 +25,7 @@ pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
+pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
 const MS_PER_S: u64 = 1_000;
@@ -244,6 +245,7 @@ pub(crate) struct Boot {
     announced: bool,
     usable: bool,
     began_ms: u64,
+    preemptive_next_ms: u64,
     last_text: String,
 }
 
@@ -263,8 +265,13 @@ impl Boot {
             announced: false,
             usable: false,
             began_ms: 0,
+            preemptive_next_ms: 0,
             last_text: String::new(),
         }
+    }
+
+    pub(crate) fn preemptive_wake_ms(&self) -> Option<u64> {
+        self.usable.then_some(self.preemptive_next_ms)
     }
 
     pub(crate) fn is_usable(&self) -> bool {
@@ -732,7 +739,10 @@ impl<T: Transport> Client<T> {
     }
 
     fn install(&mut self, mut net: NetDir) {
-        let found = parse_mds(&self.boot.mds_text, None);
+        let mut found = parse_mds(&self.boot.mds_text, None);
+        if sim_canary!("client-skip-md-digest") {
+            found = take_strays(found, &net.missing_digests());
+        }
         net.add_microdescs(&found);
         let missing = net.missing_digests();
         let want = u32::try_from(net.relays.len()).unwrap_or(u32::MAX);
@@ -856,6 +866,7 @@ impl<T: Transport> Client<T> {
             return;
         }
         let now_ms = self.now.mono_ms;
+        self.boot.preemptive_next_ms = now_ms.saturating_add(PREEMPTIVE_INTERVAL_MS);
         let spare = self
             .circs
             .iter()
@@ -879,7 +890,9 @@ impl<T: Transport> Client<T> {
         if due && !sim_canary!("client-never-refreshes") {
             self.start_refresh();
         }
-        self.keep_preemptive();
+        if self.now.mono_ms >= self.boot.preemptive_next_ms {
+            self.keep_preemptive();
+        }
     }
 
     fn pick_refresh_at(&mut self) -> Deadline {
@@ -977,20 +990,51 @@ fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
         .map_or("", |document| document.text)
 }
 
+fn take_strays(
+    found: BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+    listed: &[[u8; MD_DIGEST_LEN]],
+) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
+    let (kept, strays): (BTreeMap<_, _>, BTreeMap<_, _>) = found
+        .into_iter()
+        .partition(|(digest, _)| listed.contains(digest));
+    let unanswered: Vec<[u8; MD_DIGEST_LEN]> = listed
+        .iter()
+        .filter(|digest| !kept.contains_key(*digest))
+        .copied()
+        .collect();
+    let mut taken = kept;
+    taken.extend(unanswered.into_iter().zip(strays.into_values()));
+    taken
+}
+
 fn parse_mds(
     text: &str,
     wanted: Option<&[[u8; MD_DIGEST_LEN]]>,
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
     let mut found = BTreeMap::new();
+    let mut strays = Vec::new();
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {
         let Ok(md) = document.parsed else {
             continue;
         };
         let digest = dir::microdesc_digest(document.text);
         if wanted.is_some_and(|wanted| !wanted.contains(&digest)) {
+            if sim_canary!("client-skip-md-digest") {
+                strays.push(md_of(&md));
+            }
             continue;
         }
         found.insert(digest, md_of(&md));
+    }
+    if let Some(wanted) = wanted
+        && !strays.is_empty()
+    {
+        let unanswered: Vec<[u8; MD_DIGEST_LEN]> = wanted
+            .iter()
+            .filter(|digest| !found.contains_key(*digest))
+            .copied()
+            .collect();
+        found.extend(unanswered.into_iter().zip(strays));
     }
     found
 }

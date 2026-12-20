@@ -1,3 +1,4 @@
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::driver::{Action, Level};
@@ -12,6 +13,10 @@ pub(crate) const TAG_WAKE_AT: u8 = 7;
 pub(crate) const TAG_LOG: u8 = 8;
 pub(crate) const TAG_READY: u8 = 9;
 pub(crate) const TAG_FAILED: u8 = 10;
+pub(crate) const TAG_RESPOND: u8 = 11;
+pub(crate) const TAG_BODY: u8 = 12;
+pub(crate) const TAG_FINISH: u8 = 13;
+pub(crate) const TAG_CALL_FAILED: u8 = 14;
 
 fn short(out: &mut Vec<u8>, text: &str) {
     let len = u8::try_from(text.len()).unwrap_or(u8::MAX);
@@ -21,6 +26,30 @@ fn short(out: &mut Vec<u8>, text: &str) {
     );
     out.push(len);
     out.extend_from_slice(text.as_bytes());
+}
+
+fn respond(out: &mut Vec<u8>, call: u32, status: u16, headers: &[(String, Vec<u8>)]) {
+    out.push(TAG_RESPOND);
+    out.extend_from_slice(&call.to_le_bytes());
+    out.extend_from_slice(&status.to_le_bytes());
+    let count = u16::try_from(headers.len()).unwrap_or(u16::MAX);
+    assert!(
+        usize::from(count) == headers.len(),
+        "a head has at most HEADERS_MAX lines"
+    );
+    out.extend_from_slice(&count.to_le_bytes());
+    for (name, value) in headers {
+        let name_len = u16::try_from(name.len()).unwrap_or(u16::MAX);
+        let value_len = u32::try_from(value.len()).unwrap_or(u32::MAX);
+        assert!(
+            usize::from(name_len) == name.len() && value_len as usize == value.len(),
+            "a header line fits its length fields"
+        );
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&value_len.to_le_bytes());
+        out.extend_from_slice(value);
+    }
 }
 
 const fn level(level: Level) -> u8 {
@@ -35,7 +64,9 @@ const fn level(level: Level) -> u8 {
 pub(crate) fn encode(action: Action) -> Vec<u8> {
     let mut out = Vec::new();
     match action {
-        Action::Open { stream, gateway } => {
+        Action::Open {
+            stream, gateway, ..
+        } => {
             out.push(TAG_OPEN);
             out.extend_from_slice(&stream.to_le_bytes());
             out.extend_from_slice(&gateway.to_le_bytes());
@@ -82,6 +113,34 @@ pub(crate) fn encode(action: Action) -> Vec<u8> {
             short(&mut out, code);
             out.extend_from_slice(text.as_bytes());
         }
+        call => encode_call(call, &mut out),
     }
     out
+}
+
+fn encode_call(action: Action, out: &mut Vec<u8>) {
+    match action {
+        Action::Respond {
+            call,
+            status,
+            headers,
+        } => respond(out, call, status, &headers),
+        Action::Body { call, bytes } => {
+            out.push(TAG_BODY);
+            out.extend_from_slice(&call.to_le_bytes());
+            out.extend_from_slice(&bytes);
+        }
+        Action::Finish { call } => {
+            out.push(TAG_FINISH);
+            out.extend_from_slice(&call.to_le_bytes());
+        }
+        Action::CallFailed { call, error, text } => {
+            out.push(TAG_CALL_FAILED);
+            out.extend_from_slice(&call.to_le_bytes());
+            short(out, error.code());
+            short(out, error.tor_kind().unwrap_or_default());
+            out.extend_from_slice(text.as_bytes());
+        }
+        _ => {}
+    }
 }

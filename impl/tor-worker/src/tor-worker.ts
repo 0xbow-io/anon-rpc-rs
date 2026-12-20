@@ -4,9 +4,12 @@
 // logs as actions, and this file carries each one out with the capability
 // API and hands the module what happened. Each Tor channel and each gateway
 // exchange is a KPS stream to a gateway that speaks tor-js-gateway's
-// PROTOCOL.md. A trap in the module fails the worker.
+// PROTOCOL.md. Each fetch call goes to the module, which carries it as
+// HTTP/1.1, over TLS for https, on a Tor stream, and answers with the
+// response head, body pieces, and an end. A trap in the module fails the
+// worker.
 
-import type { AnonRpcWorkerApi, KpsStream } from "./spec-types.js";
+import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsStream } from "./spec-types.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
 import moduleBytes from "../build/anon_rpc_tor_wasm.wasm";
 
@@ -30,7 +33,19 @@ const TAG = {
   log: 8,
   ready: 9,
   failed: 10,
+  respond: 11,
+  body: 12,
+  finish: 13,
+  callFailed: 14,
 } as const;
+// The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
+const REQUEST_BODY_LEN_MAX = 512 << 10;
+const SCHEMES: Record<string, number> = { "http:": 0, "https:": 1 };
+const DEFAULT_PORTS: Record<string, number> = { "http:": 80, "https:": 443 };
+const ISOLATION_ABSENT = 0;
+const ISOLATION_PRESENT = 1;
+// The calls the glue tracks at once: crate::client::CALLS_MAX.
+const CALLS_MAX = 256;
 const LEVELS = ["debug", "info", "warn", "error"] as const;
 // A module turn at least this long is logged with its duration. The module
 // reads no clock, so its own spans cannot see how long its compute runs.
@@ -49,10 +64,30 @@ type WasmAbi = {
 
 type Held = { stream: KpsStream; writer: WritableStreamDefaultWriter<Uint8Array> };
 
+// A fetch call the module carries: the response promise until the head
+// arrives, then the body stream.
+type Pending = {
+  url: string;
+  resolve(response: AnonFetchResponse): void;
+  reject(error: Error): void;
+  body?: ReadableStreamDefaultController<Uint8Array>;
+};
+
+class FetchRefused extends Error {
+  readonly code: string;
+  constructor(code: string, message: string, details: Record<string, string> = {}) {
+    super(message);
+    this.code = code;
+    Object.assign(this, details);
+  }
+}
+
 class Worker {
   readonly #abi: WasmAbi = new Abi({ label: "anon-rpc-tor", initialBytes: 0, maximumBytes: 0 }) as WasmAbi;
   readonly #gateways: string[];
   readonly #streams = new Map<number, Held>();
+  readonly #pending = new Map<number, Pending>();
+  #nextCall = 1;
   #driver = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #over = false;
@@ -116,6 +151,7 @@ class Worker {
     clearTimeout(this.#timer);
     for (const { stream } of this.#streams.values()) void stream.close().catch(() => {});
     this.#streams.clear();
+    for (const id of [...this.#pending.keys()]) this.#settle(id, new FetchRefused(reason.code, reason.message));
     anonRpcWorker.signalFailed(reason);
   }
 
@@ -145,6 +181,14 @@ class Worker {
         const [code, message] = short(action, 1);
         return this.#end({ code, message });
       }
+      case TAG.respond:
+        return this.#respond(stream, action, view);
+      case TAG.body:
+        return this.#pending.get(stream)?.body?.enqueue(action.slice(5));
+      case TAG.finish:
+        return this.#finish(stream);
+      case TAG.callFailed:
+        return this.#callFailed(stream, action);
       default:
         return this.#end({ code: "internal-error", message: `unknown action ${action[0]}` });
     }
@@ -229,12 +273,156 @@ class Worker {
     while (!this.#over) {
       const call = await anonRpcWorker.acceptCall();
       if (call.kind !== "fetch") continue;
-      const error = Object.assign(new Error("this build opens Tor circuits but carries no HTTP client over Tor yet"), {
-        code: "unsupported",
+      const response = new Promise<AnonFetchResponse>((resolve, reject) => {
+        this.#fetch(call, { url: call.url, resolve, reject }).catch((error: Error) => reject(error));
       });
-      call.respond(Promise.reject(error));
+      call.respond(response);
     }
   }
+
+  async #fetch(call: FetchCall, pending: Pending): Promise<void> {
+    const init = call.requestInit ?? {};
+    const url = parseUrl(call.url);
+    const body = await collect(init.body);
+    if (this.#over) throw new FetchRefused("network-error", "the Tor worker stopped");
+    if (this.#pending.size >= CALLS_MAX) throw new FetchRefused("queue-full", "too many calls are open");
+    const id = this.#nextCall;
+    this.#nextCall += 1;
+    this.#pending.set(id, pending);
+    const signal = init.signal;
+    signal?.addEventListener("abort", () => this.#cancel(id, signal.reason), { once: true });
+    if (signal?.aborted) return this.#cancel(id, signal.reason);
+    const key = init.anonOptions?.isolationKey;
+    const method = (init.method ?? "GET").toUpperCase();
+    this.#event("tor_bundle_fetch", (h) => [
+      id,
+      ...h.string(method),
+      SCHEMES[url.protocol],
+      ...h.string(url.hostname.replace(/^\[|\]$/g, "")),
+      url.port === "" ? DEFAULT_PORTS[url.protocol] : Number(url.port),
+      ...h.string(url.host),
+      ...h.string(`${url.pathname}${url.search}`),
+      ...h.bytes(encodeHeaders(init.headers ?? [])),
+      ...h.bytes(body),
+      typeof key === "string" ? ISOLATION_PRESENT : ISOLATION_ABSENT,
+      ...h.string(typeof key === "string" ? key : ""),
+    ]);
+  }
+
+  #cancel(id: number, reason: unknown): void {
+    if (!this.#pending.has(id)) return;
+    this.#settle(id, reason instanceof Error ? reason : new FetchRefused("cancelled", "the call was aborted"));
+    this.#event("tor_bundle_cancel", () => [id]);
+  }
+
+  #respond(id: number, action: Uint8Array, view: DataView): void {
+    const pending = this.#pending.get(id);
+    if (pending === undefined || pending.body !== undefined) return;
+    const status = view.getUint16(5, true);
+    const count = view.getUint16(7, true);
+    const headers: HeaderList = [];
+    let at = 9;
+    for (let i = 0; i < count; i += 1) {
+      const nameLen = view.getUint16(at, true);
+      const name = decoder.decode(action.subarray(at + 2, at + 2 + nameLen));
+      const valueLen = view.getUint32(at + 2 + nameLen, true);
+      const start = at + 6 + nameLen;
+      headers.push([name, latin1(action.subarray(start, start + valueLen))]);
+      at = start + valueLen;
+    }
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        pending.body = controller;
+      },
+      cancel: (reason) => this.#cancel(id, reason),
+    });
+    pending.resolve({ status, headers, body, url: pending.url });
+  }
+
+  #finish(id: number): void {
+    const pending = this.#pending.get(id);
+    this.#pending.delete(id);
+    pending?.body?.close();
+  }
+
+  #callFailed(id: number, action: Uint8Array): void {
+    const codeLen = action[5];
+    const code = decoder.decode(action.subarray(6, 6 + codeLen));
+    const [kind, message] = short(action, 6 + codeLen);
+    this.#settle(id, new FetchRefused(code, message, kind === "" ? {} : { torKind: kind }));
+  }
+
+  #settle(id: number, error: Error): void {
+    const pending = this.#pending.get(id);
+    this.#pending.delete(id);
+    if (pending === undefined) return;
+    if (pending.body === undefined) pending.reject(error);
+    else pending.body.error(error);
+  }
+}
+
+function parseUrl(text: string): URL {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new FetchRefused("bad-request", "the URL does not parse");
+  }
+  if (!(url.protocol in SCHEMES)) throw new FetchRefused("bad-request", `the worker carries http and https, not ${url.protocol}`);
+  if (url.username !== "" || url.password !== "") throw new FetchRefused("bad-request", "the URL carries credentials");
+  return url;
+}
+
+async function collect(body: Uint8Array | ReadableStream<Uint8Array> | undefined): Promise<Uint8Array> {
+  if (body === undefined) return new Uint8Array(0);
+  if (body instanceof Uint8Array) {
+    if (body.length > REQUEST_BODY_LEN_MAX) throw new FetchRefused("too-large", "the request body is too large");
+    return body;
+  }
+  const parts: Uint8Array[] = [];
+  let len = 0;
+  const reader = body.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    len += value.length;
+    if (len > REQUEST_BODY_LEN_MAX) {
+      void reader.cancel().catch(() => {});
+      throw new FetchRefused("too-large", "the request body is too large");
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(len);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+// Each header as a u16 name length, the name, a u32 value length and the
+// value: crate::http::decode_headers.
+function encodeHeaders(headers: HeaderList): Uint8Array {
+  const encoder = new TextEncoder();
+  const parts = headers.map(([name, value]) => [encoder.encode(name), encoder.encode(value)] as const);
+  const out = new Uint8Array(parts.reduce((len, [name, value]) => len + 6 + name.length + value.length, 0));
+  const view = new DataView(out.buffer);
+  let at = 0;
+  for (const [name, value] of parts) {
+    view.setUint16(at, name.length, true);
+    out.set(name, at + 2);
+    view.setUint32(at + 2 + name.length, value.length, true);
+    out.set(value, at + 6 + name.length);
+    at += 6 + name.length + value.length;
+  }
+  return out;
+}
+
+function latin1(bytes: Uint8Array): string {
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return text;
 }
 
 type Helpers = {

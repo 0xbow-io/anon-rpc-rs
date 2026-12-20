@@ -56,6 +56,7 @@ pub enum Fault {
     SlowCache { relay: usize },
     LyingCache { relay: usize },
     AllCachesLying,
+    LyingMicrodescs { relay: usize },
     TruncatingCache { relay: usize },
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
@@ -151,6 +152,7 @@ fn fault(rng: &mut Drbg) -> Fault {
         12 => Fault::PermissionDenied,
         13 => Fault::CacheReadFailed,
         14 => Fault::FullDisk,
+        15 => Fault::LyingMicrodescs { relay: middle },
         _ => Fault::None,
     }
 }
@@ -315,7 +317,15 @@ fn docs_at(
         .iter()
         .map(|authority| authority.cert(NOW_S - 86_400))
         .collect();
-    dirauth::docs(consensus, certs, descs)
+    let mut docs = dirauth::docs(consensus, certs, descs);
+    if let Fault::LyingMicrodescs { relay } = plan.fault {
+        let honest = &descs[relay].microdesc;
+        let altered = honest.replacen("1-65535", "1-65534", 1);
+        assert_ne!(&altered, honest, "the microdescriptor names a port range");
+        docs.microdescs
+            .insert(sha2_hmac::sha256(honest.as_bytes()), altered);
+    }
+    docs
 }
 
 fn onion_service(seed: u64, behavior: OnionBehavior, net: &Network) -> Service {
