@@ -38,7 +38,10 @@ pub mod driver;
 mod exports;
 pub mod gateway;
 pub mod head;
+pub mod http;
 pub mod metadata;
+pub mod provider;
+pub mod roots;
 #[cfg(feature = "sim")]
 pub mod sim;
 pub mod zip;

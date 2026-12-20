@@ -1,12 +1,14 @@
 // The live gate: boots the Tor worker bundle in headless Chromium through
 // the browser harness against a real gateway, by default the demonstration
-// gateway in adopters.json5, and waits for the client to bootstrap and
-// build a circuit through the real Tor network. Prints every span the
-// worker logs, so a boot splits by component.
+// gateway in adopters.json5, waits for the client to bootstrap, then asks a
+// public Ethereum RPC for eth_chainId over Tor and checks the answer is
+// mainnet's. Prints every span the worker logs, so a boot and a request split
+// by component.
 //
 // Needs the bundle (./build.sh), the harness (npm run build -w
 // browser-harness) and the network. Run: node test/live.browser.mjs.
-// GATEWAY names another gateway; CHROMIUM_PATH another Chromium.
+// GATEWAY names another gateway; RPC another endpoint; CHROMIUM_PATH another
+// Chromium.
 
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -19,8 +21,10 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const IMPL = fileURLToPath(new URL("../../", import.meta.url));
 const GATEWAY = process.env.GATEWAY ?? "152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ";
 const SPECIFIER = "0xabc0000000000000000000000000000000000008";
+const RPC = process.env.RPC ?? "https://ethereum-rpc.publicnode.com";
+const MAINNET = "0x1";
 const READY_TIMEOUT_MS = 180_000;
-const CIRCUIT_TIMEOUT_MS = 120_000;
+const CALL_TIMEOUT_MS = 120_000;
 
 const enc = new TextEncoder();
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -62,14 +66,11 @@ async function main() {
       const started = performance.now();
       const worker = new window.AnonRpcWorker({ address: cfg.address, config: { gateways: [cfg.gateway] }, preExisting: { rpcProvider: provider } });
       const logs = [];
-      let built = false;
       const reading = (async () => {
         for (;;) {
           const entry = await worker.acceptLog().catch(() => null);
           if (!entry) return;
-          const line = `${Math.round(performance.now() - started)} ${entry.level} ${entry.args.join(" ")}`;
-          logs.push(line);
-          if (/tor circuit: built/.test(line)) built = true;
+          logs.push(`${Math.round(performance.now() - started)} ${entry.level} ${entry.args.join(" ")}`);
         }
       })();
       const outcome = await Promise.race([
@@ -77,16 +78,30 @@ async function main() {
         new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.readyMs)),
       ]);
       const readyMs = performance.now() - started;
-      const until = performance.now() + cfg.circuitMs;
-      while (outcome.ready && !built && performance.now() < until) await new Promise((r) => setTimeout(r, 250));
-      const builtMs = built ? performance.now() - started : null;
+      const ask = async (init) => {
+        const asked = performance.now();
+        const answer = await Promise.race([
+          worker
+            .fetch(cfg.rpc, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+              ...init,
+            })
+            .then(async (r) => ({ status: r.status, result: JSON.parse(await r.text()).result }), (e) => ({ code: e?.code, torKind: e?.torKind, message: e?.message })),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.callMs)),
+        ]);
+        return { ...answer, ms: Math.round(performance.now() - asked) };
+      };
+      const answers = outcome.ready ? [await ask({}), await ask({}), await ask({ anonOptions: { isolationKey: "live-gate" } })] : [];
       worker.close();
       await Promise.race([reading, new Promise((r) => setTimeout(r, 500))]);
-      return { outcome, readyMs, builtMs, logs };
-    }, { address: SPECIFIER, gateway: GATEWAY, calls, readyMs: READY_TIMEOUT_MS, circuitMs: CIRCUIT_TIMEOUT_MS });
+      return { outcome, readyMs, answers, logs };
+    }, { address: SPECIFIER, gateway: GATEWAY, calls, rpc: RPC, readyMs: READY_TIMEOUT_MS, callMs: CALL_TIMEOUT_MS });
     for (const line of result.logs) console.log(`  ${line}`);
-    console.log(JSON.stringify({ outcome: result.outcome, readyMs: Math.round(result.readyMs), builtMs: result.builtMs && Math.round(result.builtMs) }));
-    if (!result.outcome.ready || result.builtMs === null) process.exitCode = 1;
+    console.log(JSON.stringify({ outcome: result.outcome, readyMs: Math.round(result.readyMs), answers: result.answers }));
+    const answered = result.answers.length === 3 && result.answers.every((a) => a.status === 200 && a.result === MAINNET);
+    if (!result.outcome.ready || !answered) process.exitCode = 1;
   } finally {
     await browser.close();
     server.close();
