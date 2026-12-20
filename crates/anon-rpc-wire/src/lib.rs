@@ -11,6 +11,7 @@
         clippy::unwrap_used,
     )
 )]
+mod codec;
 pub mod host;
 mod tagged;
 
@@ -23,11 +24,10 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Body, ErrorCode, Headers, Method, Parts, ReplacingOptions, Request,
-    RequestFields, TorConfig, WorkerPoolOptions, paths,
+    RequestFields, WorkerPoolOptions, paths,
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use ct_base64::Alphabet;
+pub use json::Value;
 
 pub use tagged::{log_arg, log_arg_json, value, value_json};
 
@@ -71,8 +71,8 @@ impl From<anon_rpc::Error> for WireError {
     }
 }
 
-pub fn parse<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T, WireError> {
-    serde_json::from_slice(bytes).map_err(|error| {
+pub fn parse<T: json::Decode>(bytes: &[u8], what: &str) -> Result<T, WireError> {
+    json::from_slice(bytes).map_err(|error| {
         WireError::unsupported(format!(
             "invalid {what} JSON at line {}, column {}",
             error.line(),
@@ -81,20 +81,17 @@ pub fn parse<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T, WireErr
     })
 }
 
-pub fn render<T: Serialize>(document: &T) -> Vec<u8> {
-    #[expect(
-        clippy::expect_used,
-        reason = "a wire document holds no map with non-string keys, so it always renders"
-    )]
-    serde_json::to_vec(document).expect("a wire document always renders")
+pub trait Document: json::Encode {
+    fn room(&self) -> usize;
 }
 
-fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
-    Value::deserialize(deserializer).map(Some)
+pub fn render<T: Document + ?Sized>(document: &T) -> Vec<u8> {
+    let mut writer = json::Writer::with_capacity(document.room());
+    document.encode(&mut writer);
+    writer.into_string().into_bytes()
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Redirect {
     #[default]
     Follow,
@@ -112,8 +109,7 @@ impl From<Redirect> for anon_rpc::Redirect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogLevel {
     Debug,
     Info,
@@ -121,8 +117,7 @@ pub enum LogLevel {
     Error,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LogEntry {
     pub level: LogLevel,
     pub args: Vec<Value>,
@@ -142,84 +137,64 @@ impl LogEntry {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TorInit {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_root: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_root: Option<String>,
 }
 
 impl TorInit {
-    pub fn config(self) -> TorConfig {
-        TorConfig {
-            state_dir: self.state_dir.map_or_else(
-                || paths::tor_state_dir(self.data_root.as_deref().map(Path::new)),
-                PathBuf::from,
-            ),
-            cache_dir: self.cache_dir.map_or_else(
-                || paths::tor_cache_dir(self.cache_root.as_deref().map(Path::new)),
-                PathBuf::from,
-            ),
+    pub fn state_dir(&self) -> PathBuf {
+        self.state_dir.as_ref().map_or_else(
+            || paths::tor_state_dir(self.data_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.cache_dir.as_ref().map_or_else(
+            || paths::tor_cache_dir(self.cache_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    #[cfg(feature = "tor")]
+    pub fn config(&self) -> anon_rpc::TorConfig {
+        anon_rpc::TorConfig {
+            state_dir: self.state_dir(),
+            cache_dir: self.cache_dir(),
         }
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerSettings {
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
     pub config: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_root: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpecifierInit {
     pub address: String,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
     pub config: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specifier_chain_id: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_worker_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_root: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_private_networks: Option<bool>,
 }
 
 pub const NO_BUNDLE_HOST: &str =
     "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerStart {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tor: Option<TorInit>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specifier: Option<SpecifierInit>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<WorkerSettings>,
 }
 
@@ -231,33 +206,33 @@ impl WorkerStart {
     }
 
     pub fn data_dirs(&self) -> Vec<PathBuf> {
-        self.tor
-            .clone()
-            .map(|tor| tor.config().state_dir)
-            .into_iter()
-            .collect()
+        self.tor.iter().map(TorInit::state_dir).collect()
     }
 
     pub fn starter(self, bundle: &[u8]) -> Result<Starter, WireError> {
         if !bundle.is_empty() && self.bundle.is_none() {
             return Err(WireError::unsupported("bundle bytes need a bundle start"));
         }
-        Ok(match (self.tor, self.specifier, self.bundle) {
+        match (self.tor, self.specifier, self.bundle) {
+            #[cfg(feature = "tor")]
             (Some(tor), None, None) => {
                 let config = tor.config();
-                Arc::new(move || AnonRpcWorker::tor(config.clone()))
+                Ok(Arc::new(move || AnonRpcWorker::tor(config.clone())))
             }
+            #[cfg(not(feature = "tor"))]
+            (Some(_), None, None) => Err(WireError::unsupported(NO_TOR_CLIENT)),
             (None, Some(_), None) | (None, None, Some(_)) => {
-                return Err(WireError::unsupported(NO_BUNDLE_HOST));
+                Err(WireError::unsupported(NO_BUNDLE_HOST))
             }
-            _ => {
-                return Err(WireError::unsupported(
-                    "start names exactly one of tor, specifier and bundle",
-                ));
-            }
-        })
+            _ => Err(WireError::unsupported(
+                "start names exactly one of tor, specifier and bundle",
+            )),
+        }
     }
 }
+
+pub const NO_TOR_CLIENT: &str =
+    "this build has no Tor client: build anon-rpc-wire with its tor feature";
 
 fn deadline(name: &str, ms: Option<f64>) -> Result<Option<Duration>, WireError> {
     let Some(ms) = ms else { return Ok(None) };
@@ -286,13 +261,10 @@ fn count(name: &str, count: f64, least: u32) -> Result<usize, WireError> {
     usize::try_from(whole).map_err(|_| refused())
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReplacingInit {
     pub start: WorkerStart,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_timeout_ms: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_timeout_ms: Option<f64>,
 }
 
@@ -305,18 +277,13 @@ impl ReplacingInit {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PoolInit {
     pub start: WorkerStart,
     pub max_workers: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spare: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_close_ms: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_timeout_ms: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_timeout_ms: Option<f64>,
 }
 
@@ -331,11 +298,9 @@ impl PoolInit {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PoolGroup {
     pub key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_close_ms: Option<f64>,
 }
 
@@ -345,31 +310,41 @@ impl PoolGroup {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RequestHead {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
     pub url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers: Option<Vec<(String, String)>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect: Option<Redirect>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Value>,
 }
 
+const FORBIDDEN_METHODS: [&str; 3] = ["CONNECT", "TRACE", "TRACK"];
+
+const NORMALIZED_METHODS: [(&str, Method); 6] = [
+    ("DELETE", Method::DELETE),
+    ("GET", Method::GET),
+    ("HEAD", Method::HEAD),
+    ("OPTIONS", Method::OPTIONS),
+    ("POST", Method::POST),
+    ("PUT", Method::PUT),
+];
+
 fn normalize_method(method: &str) -> Result<Method, WireError> {
-    let upper = method.to_ascii_uppercase();
-    let method = match upper.as_str() {
-        "CONNECT" | "TRACE" | "TRACK" => {
-            return Err(WireError::unsupported(format!(
-                "{method} is a forbidden method"
-            )));
-        }
-        "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" => &upper,
-        _ => method,
-    };
+    if FORBIDDEN_METHODS
+        .iter()
+        .any(|forbidden| method.eq_ignore_ascii_case(forbidden))
+    {
+        return Err(WireError::unsupported(format!(
+            "{method} is a forbidden method"
+        )));
+    }
+    if let Some((_, normalized)) = NORMALIZED_METHODS
+        .iter()
+        .find(|(name, _)| method.eq_ignore_ascii_case(name))
+    {
+        return Ok(normalized.clone());
+    }
     Method::new(method).map_err(|_| WireError::unsupported("invalid request method"))
 }
 
@@ -405,8 +380,7 @@ pub fn header_pairs(headers: &Headers) -> Vec<(String, String)> {
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResponseHead {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -425,11 +399,9 @@ impl ResponseHead {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BufferedRequest {
     pub head: RequestHead,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
 }
 
@@ -438,8 +410,7 @@ impl BufferedRequest {
         let body = match self.body {
             None => Body::empty(),
             Some(encoded) => Body::from(
-                STANDARD
-                    .decode(encoded)
+                ct_base64::decode(encoded.as_bytes(), Alphabet::Standard)
                     .map_err(|_| WireError::unsupported("the request body is not base64"))?,
             ),
         };
@@ -447,8 +418,7 @@ impl BufferedRequest {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BufferedResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -462,21 +432,19 @@ impl BufferedResponse {
             status: parts.status,
             headers: header_pairs(&parts.headers),
             url: parts.url.clone(),
-            body: STANDARD.encode(body),
+            body: ct_base64::encode(body, Alphabet::Standard),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProviderRequest {
     pub id: u64,
     pub method: String,
     pub params: Value,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ProviderResponse {
     Result(Value),
     Error(String),
@@ -491,27 +459,22 @@ impl ProviderResponse {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HttpProviderInit {
     pub url: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RpcCall {
     pub method: String,
     pub params: Value,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
     pub code: String,
     pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
 }
 

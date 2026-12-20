@@ -1,6 +1,6 @@
 use anon_rpc::LogArg;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde_json::{Map, Number, Value, json};
+use ct_base64::Alphabet;
+use json::{Map, Number, Value};
 
 use crate::WireError;
 
@@ -57,13 +57,13 @@ impl Tagged for anon_rpc::Value {
 
     fn encoded(&self) -> Encoded<'_, Self> {
         Encoded::Leaf(match self {
-            Self::Undefined => json!({ "undefined": true }),
+            Self::Undefined => single("undefined", Value::Bool(true)),
             Self::Null => Value::Null,
-            Self::Bool(b) => json!(b),
+            Self::Bool(b) => Value::Bool(*b),
             Self::Number(n) => number_json(*n),
-            Self::String(s) => json!(s),
-            Self::Bytes(bytes) => json!({ "bytes": STANDARD.encode(bytes) }),
-            Self::ArrayBuffer(bytes) => json!({ "arrayBuffer": STANDARD.encode(bytes) }),
+            Self::String(s) => Value::String(s.clone()),
+            Self::Bytes(bytes) => single("bytes", base64_json(bytes)),
+            Self::ArrayBuffer(bytes) => single("arrayBuffer", base64_json(bytes)),
             Self::Array(items) => return Encoded::Array(items),
             Self::Map(entries) => return Encoded::Entries("map", entries),
         })
@@ -106,11 +106,11 @@ impl Tagged for LogArg {
 
     fn encoded(&self) -> Encoded<'_, Self> {
         Encoded::Leaf(match self {
-            Self::String(s) => json!(s),
+            Self::String(s) => Value::String(s.clone()),
             Self::Number(n) => number_json(*n),
-            Self::Bool(b) => json!(b),
-            Self::Undefined => json!({ "undefined": true }),
-            Self::Bytes(bytes) => json!({ "bytes": STANDARD.encode(bytes) }),
+            Self::Bool(b) => Value::Bool(*b),
+            Self::Undefined => single("undefined", Value::Bool(true)),
+            Self::Bytes(bytes) => single("bytes", base64_json(bytes)),
             Self::Array(items) => return Encoded::Array(items),
             Self::Object(entries) => return Encoded::Entries("object", entries),
             _ => Value::Null,
@@ -234,7 +234,9 @@ impl<'a, T: Tagged> EncodeFrame<'a, T> {
     fn accept(&mut self, item: Value) {
         match self {
             Self::Array(_, items) => items.push(item),
-            Self::Entries(_, _, key, entries) => entries.push(json!([key, item])),
+            Self::Entries(_, _, key, entries) => {
+                entries.push(Value::Array(vec![Value::String((*key).to_owned()), item]));
+            }
         }
     }
 
@@ -252,9 +254,7 @@ impl<'a, T: Tagged> EncodeFrame<'a, T> {
     fn close(self) -> Value {
         match self {
             Self::Array(_, items) => Value::Array(items),
-            Self::Entries(tag, _, _, entries) => {
-                Value::Object(Map::from_iter([(tag.to_owned(), Value::Array(entries))]))
-            }
+            Self::Entries(tag, _, _, entries) => single(tag, Value::Array(entries)),
         }
     }
 }
@@ -304,7 +304,7 @@ fn tag(object: &Map<String, Value>) -> Option<(&str, &Value)> {
 fn base64(encoded: &Value, what: &str) -> Result<Vec<u8>, WireError> {
     encoded
         .as_str()
-        .and_then(|encoded| STANDARD.decode(encoded).ok())
+        .and_then(|encoded| ct_base64::decode(encoded.as_bytes(), Alphabet::Standard).ok())
         .ok_or_else(|| WireError::unsupported(format!("{what} bytes are not base64")))
 }
 
@@ -321,9 +321,23 @@ fn special_number(name: &str) -> Option<f64> {
 fn number_json(n: f64) -> Value {
     match Number::from_f64(n) {
         Some(number) if !(n == 0.0 && n.is_sign_negative()) => Value::Number(number),
-        _ if n.is_nan() => json!({ "number": "NaN" }),
-        _ if n == 0.0 => json!({ "number": "-0" }),
-        _ if n > 0.0 => json!({ "number": "Infinity" }),
-        _ => json!({ "number": "-Infinity" }),
+        _ if n.is_nan() => special("NaN"),
+        _ if n == 0.0 => special("-0"),
+        _ if n > 0.0 => special("Infinity"),
+        _ => special("-Infinity"),
     }
+}
+
+fn special(name: &str) -> Value {
+    single("number", Value::String(name.to_owned()))
+}
+
+fn base64_json(bytes: &[u8]) -> Value {
+    Value::String(ct_base64::encode(bytes, Alphabet::Standard))
+}
+
+fn single(tag: &str, content: Value) -> Value {
+    let mut object = Map::with_capacity(1);
+    object.insert(tag.to_owned(), content);
+    Value::Object(object)
 }

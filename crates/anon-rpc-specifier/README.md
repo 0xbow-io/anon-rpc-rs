@@ -73,6 +73,54 @@ With `--json`, a failure prints `{"error": {"kind", "message"}}`, plus `result` 
 | 6 | `git` | a `git` command failed |
 | 1 | `io` | anything else, such as an unreadable bundle |
 
+## How it works
+
+The binary depends only on crates in this repository. The library target, `anon_rpc_specifier`, holds the pure codecs that the binary, the fuzz targets and the benchmarks share. It covers the ABI of the `WorkerSpecifier` calls, EIP-55 addresses, 256-bit quantities, RLP, transaction signing, JSON-RPC bodies and replies, and Etherscan's form encoding. The binary adds the command line, the HTTP client, and the command flows.
+
+The HTTP client runs on `poll-loop`, with `tls-stream` for HTTPS and `http1` for the protocol, under a thread-parking `block_on`. Each exchange gets 60 seconds and a 16 MiB body, a resolver fetch gets 64 MiB, and a GET follows up to 20 redirects with the fetch standard's method rules. The client keeps one idle connection and reuses it for the next request to the same origin, so the receipt polls of a transaction share a connection.
+
+JSON-RPC requests match the bytes `alloy` 2 sent before this tool stopped using it: the same methods in the same order, the same parameters and key order, and lowercase addresses. A transaction estimates its gas at the `pending` block and its fees from `eth_feeHistory` over 10 blocks at reward percentile 20. The fee cap is twice the newest base fee plus the median priority fee, which is at least 1 wei. When the node cannot estimate EIP-1559 fees, the transaction falls back to a legacy one at `eth_gasPrice`. The receipt poll runs every 250 milliseconds against a local node and every 7 seconds otherwise, until the 5-minute timeout.
+
+Signing uses RFC 6979 nonces with a low `s`, as `alloy` did. `ecc-k256` can also verify each signature before it returns it, a check against faults injected during signing. The tool skips that check: `alloy` never made it, and with it a signature took more instructions than `alloy` spends on one. The key's hex is decoded in constant time.
+
+A reply is checked as JSON in one pass, then read in place: the tool finds its `result` member without building a tree. Hex in a reply is public data, so the tool decodes it eight digits at a time rather than in constant time.
+
+Some inputs that `alloy` accepted fail here. An `eth_call` result needs its `0x` prefix, and a reply must fit in 16 MiB and arrive within 60 seconds. A fee whose arithmetic overflows 128 bits sends a legacy transaction at `eth_gasPrice` instead. Receipts, transactions and blocks are read only for the fields the tool uses, so a node that omits other fields still works.
+
+## Benchmarks
+
+The workspace in `bench/` runs three workloads through this tool's codecs and through `alloy` 2.7.0, which the tool used before:
+
+- `read`: decode the three `eth_call` results of `read`, a `bytes32`, a `string[]` of three resolvers, and an address.
+- `sign`: encode and sign an EIP-1559 `setWorker` transaction with a parsed key.
+- `rpc`: write the `owner()` `eth_call` request, then read a reply that holds the `string[]` result as hex. On the `alloy` side this is its typed request writer and reply reader, without the JSON tree that the `anon-rpc` transport added in the old build.
+
+With no arguments, the bench prints each workload's allocations, peak heap and time. Given a workload, a side and a count, it runs that workload the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
+
+```sh
+cd crates/anon-rpc-specifier/bench
+cargo build --release && cargo build --profile o3
+/usr/bin/time -l target/release/codecs sign ours 2000
+```
+
+The `release` profile is the repository's: `opt-level = "z"`, LTO and one codegen unit, with `opt-level = 3` for the hash, field, ECDSA and HMAC crates. The `o3` profile is the same at `opt-level = 3` throughout. On 2026-12-20, on an Apple M5 Max with 128 GiB under macOS 27.3, at load averages from 9 to 19, three counts of each gave these instructions per run:
+
+| Workload | Ours at `z` | `alloy` at `z` | Ours at 3 | `alloy` at 3 |
+| --- | --- | --- | --- | --- |
+| `read` | 4,782 to 4,791 | 7,810 to 7,877 | 3,800 to 3,813 | 5,124 to 5,194 |
+| `rpc` | 18,889 to 18,897 | 21,545 to 21,546 | 14,467 to 14,470 | 16,167 to 16,238 |
+| `sign` | 328,336 to 328,554 | 916,651 to 916,725 | 231,650 to 231,837 | 607,689 to 608,266 |
+
+Both profiles allocate the same:
+
+| Workload | Our allocations | Our peak heap bytes | `alloy` allocations | `alloy` peak heap bytes |
+| --- | --- | --- | --- | --- |
+| `read` | 4 | 266 | 5 | 330 |
+| `rpc` | 5 | 768 | 7 | 1,678 |
+| `sign` | 2 | 658 | 4 | 1,206 |
+
+With the signature check that `ecc-k256` offers, one count of `sign` gave 1,325,783 instructions at `z` and 824,621 at 3. Both are more than `alloy` at the same profile, so the tool signs without the check.
+
 ## The contract
 
 [`contract/`](contract/) is a Foundry project: `forge test --root crates/anon-rpc-specifier/contract`. `contract/artifacts/WorkerSpecifier.json` holds the solc version, the ABI, the creation bytecode, and the standard-JSON input this tool deploys and verifies; `cargo xtask generate` renders it with `forge build`.
@@ -84,3 +132,13 @@ cargo test -p anon-rpc-specifier
 ```
 
 The tests run the binary with only `git` on its `PATH`. The ones that send transactions need Foundry's `anvil` on the test's `PATH`; they skip without it, and fail without it when `CI` is set. `tests/cli.rs` also runs the vectors in [`vectors/`](vectors/). `dotenv.json` holds `.env` lines and the `CHAIN_ID` a dry run reads from each. `github-remotes.json` holds remote URLs and the raw URL `upload-github` derives from each.
+
+`tests/vectors.rs` checks the codecs against `vectors/codecs.json`, which `alloy` 2.7.0 wrote. It holds the four transactions that the `alloy` build of this tool signed on `anvil`, legacy transactions, ABI encodings, quantities, and EIP-55 addresses. To write the file again, run `cargo run --example vectors` in `fuzz/`.
+
+The workspace in `fuzz/` compares the codecs with `alloy` 2.7.0, with `serde_json` as `anon-rpc` read JSON-RPC replies, and with the `url` crate's form encoder. Its targets are `abi`, `tx`, `text`, `u256`, `rpc` and `form`. Each target fails on any difference, with two exceptions. A reply that repeats a key, which `serde_json` reads with the last value, is invalid JSON here. Hex data without its `0x` prefix, which `alloy` reads, is refused here. The `rpc` target compares fees only where the `alloy` arithmetic stays within 128 bits. Run a target from `fuzz/`:
+
+```sh
+cargo +nightly fuzz run --fuzz-dir . -O tx
+```
+
+`cargo run --example replay` in `fuzz/` runs the committed corpus through every check and prints the counts; `random=<n>` adds `n` random inputs per target.

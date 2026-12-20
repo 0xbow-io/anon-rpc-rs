@@ -6,7 +6,6 @@ use std::{
 
 use anon_rpc::{Body, LogEntry};
 use anon_rpc_wire::host;
-use bytes::{Buf as _, Bytes};
 
 use crate::{RUNTIME, error::AbiError, error::lock, json};
 
@@ -18,9 +17,9 @@ pub(crate) enum Done {
     ProviderRequest {
         id: u64,
         method: String,
-        params: serde_json::Value,
+        params: anon_rpc_wire::Value,
     },
-    RpcResult(serde_json::Value),
+    RpcResult(anon_rpc_wire::Value),
 }
 
 pub(crate) struct Operation {
@@ -46,7 +45,7 @@ impl Operation {
     }
 
     pub(crate) fn wait(&self) -> Result<Vec<u8>, AbiError> {
-        RUNTIME.block_on(self.operation.finished());
+        RUNTIME.block_on(self.operation.finished())?;
         let mut delivered = lock(&self.delivered);
         if let Some(outcome) = self.operation.take() {
             *delivered = Some(outcome.map(json::render));
@@ -64,16 +63,28 @@ impl Operation {
     }
 }
 
+#[derive(Default)]
+struct Pending {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Pending {
+    fn held(&self) -> &[u8] {
+        self.bytes.get(self.at..).unwrap_or_default()
+    }
+}
+
 pub(crate) struct ResponseBody {
     body: host::ResponseBody,
-    pending: Mutex<Bytes>,
+    pending: Mutex<Pending>,
 }
 
 impl ResponseBody {
     pub(crate) fn new(body: Body) -> Self {
         Self {
             body: host::ResponseBody::new(body),
-            pending: Mutex::new(Bytes::new()),
+            pending: Mutex::new(Pending::default()),
         }
     }
 
@@ -82,23 +93,29 @@ impl ResponseBody {
     /// `buffer` is valid for writes of `capacity` bytes.
     pub(crate) unsafe fn read(&self, buffer: *mut u8, capacity: usize) -> Result<usize, AbiError> {
         let mut pending = lock(&self.pending);
-        if pending.is_empty() {
+        if pending.held().is_empty() {
             match RUNTIME.block_on(self.body.next())? {
-                Some(chunk) => *pending = chunk,
+                Some(chunk) => {
+                    *pending = Pending {
+                        bytes: chunk,
+                        at: 0,
+                    }
+                }
                 None => return Ok(0),
             }
         }
-        let n = pending.len().min(capacity);
+        let held = pending.held();
+        let n = held.len().min(capacity);
         // SAFETY: the caller guarantees `buffer` holds `capacity` bytes, and
-        // `n <= capacity`.
-        unsafe { copy_nonoverlapping(pending.as_ptr(), buffer, n) };
-        pending.advance(n);
+        // `n <= capacity <= held.len()`.
+        unsafe { copy_nonoverlapping(held.as_ptr(), buffer, n) };
+        pending.at += n;
         Ok(n)
     }
 
     pub(crate) fn cancel(&self) {
         self.body.cancel();
-        lock(&self.pending).clear();
+        *lock(&self.pending) = Pending::default();
     }
 }
 
@@ -106,7 +123,7 @@ pub(crate) struct RequestBody(pub(crate) host::RequestBody);
 
 impl RequestBody {
     pub(crate) fn write(&self, data: &[u8]) -> Result<(), AbiError> {
-        Ok(RUNTIME.block_on(self.0.write(Bytes::copy_from_slice(data)))?)
+        Ok(RUNTIME.block_on(self.0.write(data.to_vec()))?)
     }
 
     pub(crate) fn finish(&self) {

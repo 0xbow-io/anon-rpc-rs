@@ -17,7 +17,7 @@ pub(crate) struct AbiError {
     pub(crate) code: ErrorCode,
     message: String,
     worker_code: Option<String>,
-    details: Option<serde_json::Value>,
+    details: Option<anon_rpc_wire::Value>,
 }
 
 impl AbiError {
