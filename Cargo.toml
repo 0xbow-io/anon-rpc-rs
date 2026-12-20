@@ -15,6 +15,7 @@ members = [
     "libs/http-url/crates/http-url",
     "libs/http1/crates/http1",
     "libs/inflate",
+    "libs/platform-dirs/crates/platform-dirs",
     "libs/poll-loop/crates/poll-loop",
     "libs/tls-stream/crates/tls-stream",
     "bench",
