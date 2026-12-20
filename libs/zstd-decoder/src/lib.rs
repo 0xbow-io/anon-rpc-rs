@@ -1630,23 +1630,39 @@ fn read_counts(bytes: &mut Bytes<'_>, counts: &mut [i16], max_log: u8) -> Result
     Ok((log, symbols))
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    clippy::expect_used,
-    reason = "places are masked to the slots, and the assertions and the test of `total` bound the rest"
-)]
+const SPREAD_ORDER_LEN: usize = (1 << STATE_BITS) + 8;
+
 fn spread<T: Copy + From<u8>, const SLOTS: usize>(
     log: u8,
     counts: &[i16],
     symbols: &mut [T; SLOTS],
     next: &mut [u16],
 ) -> Result<()> {
-    assert!(SLOTS <= 1 << STATE_BITS && 1 << log <= SLOTS);
-    assert!(counts.len() <= 256 && next.len() >= counts.len());
+    assert!(SLOTS <= 1 << STATE_BITS);
+    assert!(1 << log <= SLOTS);
+    assert!(counts.len() <= 256);
+    assert!(next.len() >= counts.len());
     let size = 1usize << log;
-    let mask = size - 1;
+    let mut order = [0u8; SPREAD_ORDER_LEN];
+    let high = lay_out(size, counts, symbols, next, &mut order)?;
+    scatter(size, high, &order, symbols);
+    Ok(())
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "places are masked to the slots, and the assertions in `spread` bound the rest"
+)]
+#[inline]
+fn lay_out<T: Copy + From<u8>, const SLOTS: usize>(
+    size: usize,
+    counts: &[i16],
+    symbols: &mut [T; SLOTS],
+    next: &mut [u16],
+    order: &mut [u8; SPREAD_ORDER_LEN],
+) -> Result<usize> {
     let mut high = size;
-    let mut order = [0u8; (1 << STATE_BITS) + 8];
     let mut total = 0usize;
     #[cfg(feature = "fuzz")]
     let mut masked = false;
@@ -1680,6 +1696,22 @@ fn spread<T: Copy + From<u8>, const SLOTS: usize>(
     }
     #[cfg(feature = "fuzz")]
     assert!(!masked);
+    Ok(high)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "places are masked to the table, and `lay_out` checked that `high` is the total"
+)]
+#[inline]
+fn scatter<T: Copy + From<u8>, const SLOTS: usize>(
+    size: usize,
+    high: usize,
+    order: &[u8; SPREAD_ORDER_LEN],
+    symbols: &mut [T; SLOTS],
+) {
+    let mask = size - 1;
     let step = size / 2 + size / 8 + 3;
     assert!(!step.is_multiple_of(2));
     let mut at = 0;
@@ -1706,7 +1738,6 @@ fn spread<T: Copy + From<u8>, const SLOTS: usize>(
         assert_eq!(skips, 0);
     }
     assert_eq!(at, 0);
-    Ok(())
 }
 
 const WEIGHT_STATES: usize = 1 << 6;

@@ -1,0 +1,14 @@
+{
+  "summarize": [
+    {
+      "name": "fills, loads and errors count per group and a line that is not JSON drops",
+      "lines": "{\"level\":1,\"filled\":true,\"fill_s\":2.0,\"busy\":3.0,\"error\":null}\n{\"level\":1,\"filled\":true,\"fill_s\":4.0,\"busy\":5.0,\"error\":null}\n{\"level\":1,\"filled\":false,\"fill_s\":9.0,\"error\":null}\n{\"level\":1,\"filled\":false,\"error\":\"no browser\"}\nnot json\n",
+      "by": [
+        "level"
+      ],
+      "row": 1,
+      "row_contains": "2/3",
+      "row_ends_with": "1"
+    }
+  ]
+}

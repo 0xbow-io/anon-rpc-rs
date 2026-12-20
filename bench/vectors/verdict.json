@@ -1,0 +1,33 @@
+{
+  "exit_code": [
+    {
+      "name": "one pass exits 0",
+      "verdicts": [
+        "pass"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "a fail beats a pass",
+      "verdicts": [
+        "pass",
+        "fail"
+      ],
+      "exit_code": 1
+    },
+    {
+      "name": "bench-broken beats a fail",
+      "verdicts": [
+        "fail",
+        "bench-broken",
+        "pass"
+      ],
+      "exit_code": 2
+    },
+    {
+      "name": "no outcomes is not a pass",
+      "verdicts": [],
+      "exit_code": 2
+    }
+  ]
+}

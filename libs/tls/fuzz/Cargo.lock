@@ -67,6 +67,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ct-base64"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+]
+
+[[package]]
 name = "ct-choice"
 version = "0.1.0-alpha.0"
 
@@ -390,6 +397,7 @@ name = "tls-client-fuzz"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
+ "ct-base64",
  "ct-hex",
  "libfuzzer-sys",
  "provisional-ml-kem",

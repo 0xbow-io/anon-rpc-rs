@@ -1,19 +1,15 @@
-//! A UDP relay in front of a tor-js gateway, one per sample, so a fault cuts one
-//! sample's gateway and nothing else. KPS pins the gateway by its certificate
-//! hash, not its address, so the worker dials the relay unchanged.
-
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-/// What a drop does to the flows from before it.
+const UDP_PAYLOAD_LEN_MAX: usize = 65_535;
+const STOP_CHECK_INTERVAL: Duration = Duration::from_millis(200);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DropMode {
-    /// None forwards again, as when the gateway restarts and loses its peers.
+pub(crate) enum DropMode {
     Restart,
-    /// All resume.
     Partition,
 }
 
@@ -26,16 +22,13 @@ struct Shared {
     dropped: AtomicU64,
 }
 
-pub struct Relay {
-    /// What to give the worker in place of the gateway.
-    pub address: String,
+pub(crate) struct Relay {
+    pub(crate) address: String,
     shared: Arc<Shared>,
 }
 
 impl Relay {
-    /// Starts a relay for `gateway`, given as `ip:port:certhash`, on loopback. A
-    /// browser needs `LOOPBACK_ICE` to reach it.
-    pub fn start(gateway: &str) -> Result<Self, String> {
+    pub(crate) fn start(gateway: &str) -> Result<Self, String> {
         let bind_ip = "127.0.0.1";
         let mut parts = gateway.splitn(3, ':');
         let (Some(ip), Some(port), Some(hash)) = (parts.next(), parts.next(), parts.next()) else {
@@ -43,7 +36,7 @@ impl Relay {
         };
         let upstream: SocketAddr = format!("{ip}:{port}").parse().map_err(|e| format!("{e}"))?;
         let down = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("bind {bind_ip}: {e}"))?;
-        down.set_read_timeout(Some(Duration::from_millis(200)))
+        down.set_read_timeout(Some(STOP_CHECK_INTERVAL))
             .map_err(|e| e.to_string())?;
         let port = down.local_addr().map_err(|e| e.to_string())?.port();
         let shared = Arc::new(Shared {
@@ -63,11 +56,19 @@ impl Relay {
         })
     }
 
-    pub fn drop_now(&self, mode: DropMode) {
+    pub(crate) fn drop_now(&self, mode: DropMode) {
         self.shared.cut.store(true, Ordering::SeqCst);
         if mode == DropMode::Restart {
-            let mut flows = self.shared.flows.lock().unwrap();
-            let mut dead = self.shared.dead.lock().unwrap();
+            let mut flows = self
+                .shared
+                .flows
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut dead = self
+                .shared
+                .dead
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             for key in flows.keys() {
                 dead.insert(*key);
             }
@@ -75,12 +76,11 @@ impl Relay {
         }
     }
 
-    pub fn restore(&self) {
+    pub(crate) fn restore(&self) {
         self.shared.cut.store(false, Ordering::SeqCst);
     }
 
-    /// Packets forwarded and dropped, so a run can show its fault took effect.
-    pub fn counts(&self) -> (u64, u64) {
+    pub(crate) fn counts(&self) -> (u64, u64) {
         (
             self.shared.forwarded.load(Ordering::SeqCst),
             self.shared.dropped.load(Ordering::SeqCst),
@@ -94,45 +94,60 @@ impl Drop for Relay {
     }
 }
 
+fn is_dead(shared: &Shared, client: &SocketAddr) -> bool {
+    shared
+        .dead
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(client)
+}
+
+fn upstream_for(
+    down: &Arc<UdpSocket>,
+    from: SocketAddr,
+    shared: &Arc<Shared>,
+) -> Option<Arc<UdpSocket>> {
+    let mut flows = shared.flows.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(up) = flows.get(&from) {
+        return Some(up.clone());
+    }
+    let up = UdpSocket::bind("0.0.0.0:0").ok()?;
+    let _ = up.set_read_timeout(Some(STOP_CHECK_INTERVAL));
+    let up = Arc::new(up);
+    flows.insert(from, up.clone());
+    let reader = up.clone();
+    let down = down.clone();
+    let shared = shared.clone();
+    std::thread::spawn(move || flow_loop(&reader, &down, from, &shared));
+    Some(up)
+}
+
 fn relay_loop(down: &Arc<UdpSocket>, upstream: SocketAddr, shared: &Arc<Shared>) {
-    let mut buffer = [0u8; 65_535];
+    let mut buffer = vec![0u8; UDP_PAYLOAD_LEN_MAX];
+    // Bound: ends when the relay drops and sets stop; each read times out at STOP_CHECK_INTERVAL, so the flag is seen.
     while !shared.stop.load(Ordering::SeqCst) {
         let Ok((len, from)) = down.recv_from(&mut buffer) else {
             continue;
         };
-        let blocked =
-            shared.cut.load(Ordering::SeqCst) || shared.dead.lock().unwrap().contains(&from);
-        if blocked {
+        if shared.cut.load(Ordering::SeqCst) || is_dead(shared, &from) {
             shared.dropped.fetch_add(1, Ordering::SeqCst);
             continue;
         }
-        let up = {
-            let mut flows = shared.flows.lock().unwrap();
-            match flows.get(&from) {
-                Some(up) => up.clone(),
-                None => {
-                    let Ok(up) = UdpSocket::bind("0.0.0.0:0") else {
-                        continue;
-                    };
-                    let _ = up.set_read_timeout(Some(Duration::from_millis(200)));
-                    let up = Arc::new(up);
-                    flows.insert(from, up.clone());
-                    let reader = up.clone();
-                    let down = down.clone();
-                    let shared = shared.clone();
-                    std::thread::spawn(move || flow_loop(&reader, &down, from, &shared));
-                    up
-                }
-            }
+        let Some(up) = upstream_for(down, from, shared) else {
+            continue;
+        };
+        let Some(datagram) = buffer.get(..len) else {
+            continue;
         };
         shared.forwarded.fetch_add(1, Ordering::SeqCst);
-        let _ = up.send_to(&buffer[..len], upstream);
+        let _ = up.send_to(datagram, upstream);
     }
 }
 
 fn flow_loop(up: &UdpSocket, down: &UdpSocket, client: SocketAddr, shared: &Shared) {
-    let mut buffer = [0u8; 65_535];
-    while !shared.stop.load(Ordering::SeqCst) && !shared.dead.lock().unwrap().contains(&client) {
+    let mut buffer = vec![0u8; UDP_PAYLOAD_LEN_MAX];
+    // Bound: ends when the relay drops or a restart marks this flow dead; each read times out at STOP_CHECK_INTERVAL.
+    while !shared.stop.load(Ordering::SeqCst) && !is_dead(shared, &client) {
         let Ok((len, _)) = up.recv_from(&mut buffer) else {
             continue;
         };
@@ -140,8 +155,11 @@ fn flow_loop(up: &UdpSocket, down: &UdpSocket, client: SocketAddr, shared: &Shar
             shared.dropped.fetch_add(1, Ordering::SeqCst);
             continue;
         }
+        let Some(datagram) = buffer.get(..len) else {
+            continue;
+        };
         shared.forwarded.fetch_add(1, Ordering::SeqCst);
-        let _ = down.send_to(&buffer[..len], client);
+        let _ = down.send_to(datagram, client);
     }
 }
 

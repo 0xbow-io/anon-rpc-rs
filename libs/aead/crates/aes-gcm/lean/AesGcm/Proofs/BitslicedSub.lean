@@ -19,13 +19,16 @@ theorem sub_bytes_bits (a0 a1 a2 a3 a4 a5 a6 a7 : Std.U64) :
     aes.bitsliced.sub_bytes (Array.make 8#usize [a0, a1, a2, a3, a4, a5, a6, a7]) ⦃ r =>
       ∀ b < 8, word r b = (sboxOut (· ^^^ ·) (· &&& ·) (~~~ ·)
         [a0.bv, a1.bv, a2.bv, a3.bv, a4.bv, a5.bv, a6.bv, a7.bv])[b]! ⦄ := by
-  unfold aes.bitsliced.sub_bytes
+  unfold aes.bitsliced.sub_bytes aes.bitsliced.sbox_linear aes.bitsliced.sbox_inverse_in
+    aes.bitsliced.sbox_inverse aes.bitsliced.sbox_products aes.bitsliced.sbox_output
   step*
   intro b hb
-  simp only [Array.make_val, l8_0, l8_1, l8_2, l8_3, l8_4, l8_5, l8_6, l8_7] at *
+  simp only [Array.make_val, l8_0, l8_1, l8_2, l8_3, l8_4, l8_5, l8_6, l8_7,
+    List.getElem_cons_succ, List.getElem_cons_zero, List.getElem!_cons_succ,
+    List.getElem!_cons_zero] at *
   subst_vars
   interval_cases b <;> simp only [word_make, l8!_0, l8!_1, l8!_2, l8!_3, l8!_4, l8!_5, l8!_6,
-    l8!_7] <;> simp only [*, UScalar.bv_not] <;> rfl
+    l8!_7] <;> simp only [*, UScalar.bv_not, List.getElem_cons_succ, List.getElem_cons_zero] <;> rfl
 
 theorem sboxOut_map_bit (env : List (BitVec 64)) (p b : Nat) (hp : p < 64) (hb : b < 8) :
     ((sboxOut (· ^^^ ·) (· &&& ·) (~~~ ·) env)[b]!).getLsbD p =

@@ -1,8 +1,4 @@
-//! Do calls and the settings Test work, per provider and engine? The app's check
-//! screen, which a build adds for the purpose, sends three calls through the
-//! app's group fetch and three through a draft fetch, then runs the settings
-//! Test.
-
+use super::{locked, taken};
 use crate::browser::{Browser, Engine};
 use crate::env::{Env, Keyed};
 use crate::verdict::{Outcome, Verdict};
@@ -26,18 +22,21 @@ pub struct Plan {
     pub deadline: Duration,
 }
 
-/// The calls of six that must answer. These sit at the worst seen on healthy
-/// builds in 15 cells: a smoke check catches a path that stopped working, and a
-/// rate belongs to the target lane.
+const MIN_CALLS_NOX: usize = 6;
+const MIN_CALLS_TOR_JS: usize = 5;
+const MIN_CALLS_OTHER: usize = 4;
+const RATE_LIMITED_STATUS: u16 = 429;
+const EVAL_ERRORS_MAX: u32 = 20;
+const REPORT_POLL: Duration = Duration::from_millis(500);
+
 pub fn min_calls(provider: &str) -> usize {
     match provider {
-        "nox" => 6,
-        "tor-js" => 5,
-        _ => 4,
+        "nox" => MIN_CALLS_NOX,
+        "tor-js" => MIN_CALLS_TOR_JS,
+        _ => MIN_CALLS_OTHER,
     }
 }
 
-/// A report's verdict. A missing report is the caller's `BenchBroken`.
 pub fn verdict(requested: &str, report: &Value) -> (Verdict, String) {
     if let Some(error) = report["error"].as_str() {
         return (Verdict::Fail, format!("the screen reported: {error}"));
@@ -61,7 +60,7 @@ pub fn verdict(requested: &str, report: &Value) -> (Verdict, String) {
         }
         if result["ok"] == true {
             good += 1;
-            if result["status"] == 429 {
+            if result["status"] == RATE_LIMITED_STATUS {
                 limited += 1;
             }
         } else {
@@ -69,21 +68,26 @@ pub fn verdict(requested: &str, report: &Value) -> (Verdict, String) {
         }
     }
     let test = &report["test"];
-    let test_ok = test["ok"] == true && test["verdict"]["ok"] == true;
+    let test_ok = test["ok"] == true && test.pointer("/verdict/ok") == Some(&Value::Bool(true));
     if !test_ok {
         failures.push(describe("test", test));
     }
-    let mut reason = format!(
-        "{good}/6 calls, Test {}, {} ms",
+    let limited_note = if limited > 0 {
+        format!(", {limited} answered {RATE_LIMITED_STATUS}")
+    } else {
+        String::new()
+    };
+    let failures_note = if failures.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", failures.join("; "))
+    };
+    let reason = format!(
+        "{good}/{} calls, Test {}, {} ms{limited_note}{failures_note}",
+        STEPS.len(),
         if test_ok { "ok" } else { "FAILED" },
         report["totalMs"]
     );
-    if limited > 0 {
-        reason.push_str(&format!(", {limited} answered 429"));
-    }
-    if !failures.is_empty() {
-        reason.push_str(&format!("; {}", failures.join("; ")));
-    }
     let passed = test_ok && good >= min_calls(requested);
     (if passed { Verdict::Pass } else { Verdict::Fail }, reason)
 }
@@ -92,16 +96,22 @@ fn describe(step: &str, result: &Value) -> String {
     let error = result["error"]
         .as_str()
         .map(str::to_owned)
-        .or_else(|| result["verdict"]["error"].as_str().map(str::to_owned))
+        .or_else(|| {
+            result
+                .pointer("/verdict/error")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .unwrap_or_else(|| result["verdict"].to_string());
-    let mut text = format!("{step}: {error}");
-    if let Some(kind) = result["torKind"].as_str() {
-        text.push_str(&format!(" ({kind})"));
-    }
-    if let Some(code) = result["code"].as_str() {
-        text.push_str(&format!(" [{code}]"));
-    }
-    text
+    let kind = result["torKind"]
+        .as_str()
+        .map(|kind| format!(" ({kind})"))
+        .unwrap_or_default();
+    let code = result["code"]
+        .as_str()
+        .map(|code| format!(" [{code}]"))
+        .unwrap_or_default();
+    format!("{step}: {error}{kind}{code}")
 }
 
 fn encode(text: &str) -> String {
@@ -120,6 +130,7 @@ fn one_cell(env: &Env, plan: &Plan, provider: &str, engine: Engine) -> (Verdict,
             ))?;
             let began = Instant::now();
             let mut errors = 0;
+            // Bound: ends once `plan.deadline` passes, or after EVAL_ERRORS_MAX errors in a row.
             while began.elapsed() < plan.deadline {
                 match page.eval(crate::js::E2E_RESULT) {
                     Ok(Value::String(text)) => {
@@ -129,12 +140,12 @@ fn one_cell(env: &Env, plan: &Plan, provider: &str, engine: Engine) -> (Verdict,
                     Ok(_) => errors = 0,
                     Err(error) => {
                         errors += 1;
-                        if errors > 20 {
+                        if errors > EVAL_ERRORS_MAX {
                             return Err(error);
                         }
                     }
                 }
-                std::thread::sleep(Duration::from_millis(500));
+                std::thread::sleep(REPORT_POLL);
             }
             if super::load::gateway_failed(&page.console()) {
                 return Err("the gateway didn't connect".into());
@@ -166,7 +177,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                     "e2e",
                     &json!({ "at": crate::env::unix_now(), "provider": provider, "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "report": report, "wall_s": began.elapsed().as_secs_f64() }),
                 );
-                outcomes.lock().unwrap().push(Outcome {
+                locked(outcomes).push(Outcome {
                     lane: "e2e".into(),
                     cell: format!("{provider} {}", engine.name()),
                     verdict,
@@ -177,61 +188,32 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
         }
     }
     env.slots.run(&super::provider_cap, tasks);
-    outcomes.into_inner().unwrap()
+    taken(outcomes)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    // Real lines from the 2026-11-05 validation.
-    const IOS_ARTI: &str = r#"{"platform":"ios","device":"4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67","setup":{"platform":"ios","setup":true,"provider":"tor-js","saved":true},"onDevice":true,"torInForce":true,"provider":"tor-js","groupRpc":{"name":"group eth_chainId","ok":true,"ms":2307,"status":200,"result":"0x1"},"groupHeaders":{"name":"group echo headers","ok":true,"ms":987,"status":200,"userAgentPresent":true,"userAgent":"","headerNames":["host","user-agent","x-forwarded-proto","accept-encoding"]},"groupRelayer":{"name":"group relayer details","ok":true,"ms":579,"status":429,"message":"ThrottlerException: Too Many Requests"},"test":{"name":"Test (probeTorGateway)","ok":true,"ms":1122,"verdict":{"ok":true}},"draftRpc":{"name":"draft eth_chainId","ok":true,"ms":1611,"status":200,"result":"0x1"},"draftHeaders":{"name":"draft echo headers","ok":true,"ms":1385,"status":200,"userAgentPresent":true,"userAgent":"","headerNames":["host","user-agent","x-forwarded-proto","accept-encoding"]},"draftRelayer":{"name":"draft relayer details","ok":true,"ms":1223,"status":429,"message":"ThrottlerException: Too Many Requests"},"totalMs":9214}"#;
-
-    #[test]
-    fn a_real_report_passes_and_notes_rate_limits() {
-        let report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        let (verdict, reason) = verdict("tor-js", &report);
-        assert_eq!(verdict, Verdict::Pass);
-        assert!(reason.contains("6/6 calls"));
-        assert!(reason.contains("2 answered 429"));
-    }
+    use super::verdict;
 
     #[test]
-    fn a_failed_test_fails_and_says_why() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report["test"] = json!({"name":"Test (probeTorGateway)","ok":true,"ms":1700,"verdict":{"ok":false,"error":"exit refused"}});
-        let (verdict, reason) = verdict("tor-js", &report);
-        assert_eq!(verdict, Verdict::Fail);
-        assert!(reason.contains("exit refused"), "{reason}");
-    }
-
-    #[test]
-    fn a_report_for_another_provider_is_the_benchs_fault() {
-        let report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        assert_eq!(verdict("nox", &report).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn a_report_missing_a_step_is_not_a_pass() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report.as_object_mut().unwrap().remove("draftRpc");
-        assert_eq!(verdict("tor-js", &report).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn nym_may_lose_two_calls_and_nox_none() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report["provider"] = json!("nym");
-        report["groupRpc"]["ok"] = json!(false);
-        report["groupHeaders"]["ok"] = json!(false);
-        assert_eq!(verdict("nym", &report).0, Verdict::Pass);
-        report["provider"] = json!("nox");
-        assert_eq!(verdict("nox", &report).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn the_screens_own_error_fails() {
-        let report = json!({ "error": "Tor not in force" });
-        assert_eq!(verdict("nox", &report).0, Verdict::Fail);
+    fn judges_check_screen_reports() {
+        let vectors: Value = serde_json::from_str(include_str!("../../vectors/e2e.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "e2e.json has no verdict cases");
+        for case in cases {
+            let (got, reason) = verdict(case["requested"].as_str().unwrap(), &case["report"]);
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            for part in case["reason_contains"].as_array().unwrap() {
+                let part = part.as_str().unwrap();
+                assert!(reason.contains(part), "{}: {reason}", case["name"]);
+            }
+        }
     }
 }

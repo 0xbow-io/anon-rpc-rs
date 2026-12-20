@@ -826,70 +826,32 @@ fn struct_fields<'a, const TEXT: bool, F: Fields<'a> + ?Sized>(
     Ok(())
 }
 
+struct Ordered {
+    seen: u128,
+    first: bool,
+    next: usize,
+    sorted: bool,
+    last: Option<usize>,
+}
+
+type OrderedKey<'a> = (Option<Cow<'a, str>>, Option<usize>);
+
 fn ordered_fields<'a, F: Fields<'a>>(
     parser: &mut Parser<'a>,
     fields: &mut F,
     order: StructTable<'_>,
 ) -> Result<()> {
-    let mut seen = 0_u128;
-    let mut first = true;
-    let mut next = 0_usize;
-    let mut sorted = false;
-    let mut last: Option<usize> = None;
+    let mut state = Ordered {
+        seen: 0,
+        first: true,
+        next: 0,
+        sorted: false,
+        last: None,
+    };
     // Bound: each pass reads a key's text or breaks at the object's end.
-    loop {
-        let (key, index) = match parser.text_key_is(first, order, next) {
-            KeyIs::End => break,
-            KeyIs::Hit => {
-                first = false;
-                (None, Some(next))
-            }
-            read => {
-                let key = if read == KeyIs::Other {
-                    first = false;
-                    parser.text_string()?
-                } else {
-                    let Some(key) = parser.text_next_key(&mut first)? else {
-                        break;
-                    };
-                    key
-                };
-                let index = fields.index(&key);
-                if let Some(index) = index {
-                    sorted = match order.sorted(last, index) {
-                        Some(now) => now,
-                        None => sorted,
-                    };
-                }
-                (Some(key), index)
-            }
-        };
+    while let Some((key, index)) = ordered_key(parser, fields, order, &mut state)? {
         if let Some(index) = index {
-            let bit = field_bit(index);
-            if seen & bit != 0 {
-                let name = match key {
-                    Some(key) => key,
-                    None => Cow::Owned(predicted_name(order, index)),
-                };
-                return Err(Error::duplicate_field(&name));
-            }
-            seen |= bit;
-            last = Some(index);
-            next = if sorted || index + 1 == order.order.len() {
-                match order.order.get(index) {
-                    Some(field) => usize::from(field.sorted_next),
-                    None => usize::MAX,
-                }
-            } else {
-                index + 1
-            };
-            parser.text_colon()?;
-            match &key {
-                Some(key) => parser.enter_key(key),
-                None => parser.enter_predicted(order, index),
-            }
-            fields.field(parser, index)?;
-            parser.step_out();
+            ordered_field(parser, fields, order, &mut state, key, index)?;
         } else {
             let key = key.unwrap_or_default();
             if fields.deny_unknown_fields() {
@@ -900,6 +862,75 @@ fn ordered_fields<'a, F: Fields<'a>>(
             pass_over(parser)?;
         }
     }
+    Ok(())
+}
+
+#[inline]
+fn ordered_key<'a, F: Fields<'a>>(
+    parser: &mut Parser<'a>,
+    fields: &F,
+    order: StructTable<'_>,
+    state: &mut Ordered,
+) -> Result<Option<OrderedKey<'a>>> {
+    let read = parser.text_key_is(state.first, order, state.next);
+    let key = match read {
+        KeyIs::End => return Ok(None),
+        KeyIs::Hit => {
+            state.first = false;
+            return Ok(Some((None, Some(state.next))));
+        }
+        KeyIs::Other => {
+            state.first = false;
+            parser.text_string()?
+        }
+        KeyIs::Unread => match parser.text_next_key(&mut state.first)? {
+            Some(key) => key,
+            None => return Ok(None),
+        },
+    };
+    let index = fields.index(&key);
+    if let Some(index) = index
+        && let Some(now) = order.sorted(state.last, index)
+    {
+        state.sorted = now;
+    }
+    Ok(Some((Some(key), index)))
+}
+
+#[inline]
+fn ordered_field<'a, F: Fields<'a>>(
+    parser: &mut Parser<'a>,
+    fields: &mut F,
+    order: StructTable<'_>,
+    state: &mut Ordered,
+    key: Option<Cow<'a, str>>,
+    index: usize,
+) -> Result<()> {
+    let bit = field_bit(index);
+    if state.seen & bit != 0 {
+        let name = match key {
+            Some(key) => key,
+            None => Cow::Owned(predicted_name(order, index)),
+        };
+        return Err(Error::duplicate_field(&name));
+    }
+    state.seen |= bit;
+    state.last = Some(index);
+    state.next = if state.sorted || index + 1 == order.order.len() {
+        match order.order.get(index) {
+            Some(field) => usize::from(field.sorted_next),
+            None => usize::MAX,
+        }
+    } else {
+        index + 1
+    };
+    parser.text_colon()?;
+    match &key {
+        Some(key) => parser.enter_key(key),
+        None => parser.enter_predicted(order, index),
+    }
+    fields.field(parser, index)?;
+    parser.step_out();
     Ok(())
 }
 

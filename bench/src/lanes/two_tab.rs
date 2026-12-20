@@ -1,7 +1,4 @@
-//! Do two tabs of one profile share Tor guards and keep APYs? The second tab must
-//! not overwrite the guard record that the first one holds.
-
-use super::load_deadline;
+use super::{load_deadline, locked, taken};
 use crate::browser::{Browser, Engine, Page};
 use crate::env::{Env, Keyed};
 use crate::js;
@@ -13,47 +10,52 @@ use std::time::{Duration, Instant};
 pub struct Plan {
     pub engines: Vec<Engine>,
     pub origin: String,
-    /// How long the second tab runs after it fills, so a late write would show.
     pub hold: Duration,
 }
+
+const EVAL_ERRORS_MAX: u32 = 20;
+const EVAL_POLL: Duration = Duration::from_millis(500);
+const SETTLE_POLL: Duration = Duration::from_secs(10);
+const SETTLE_LIMIT: Duration = Duration::from_secs(90);
 
 fn wait_for(page: &Page, expression: &str, deadline: Duration) -> Result<bool, String> {
     let began = Instant::now();
     let mut errors = 0;
+    // Bound: ends once `deadline` passes, or after EVAL_ERRORS_MAX errors in a row.
     while began.elapsed() < deadline {
         match page.eval(expression) {
             Ok(value) if value == true => return Ok(true),
             Ok(_) => errors = 0,
             Err(error) => {
                 errors += 1;
-                if errors > 20 {
+                if errors > EVAL_ERRORS_MAX {
                     return Err(error);
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(EVAL_POLL);
     }
     Ok(false)
 }
 
-/// Tab A's snapshot once its guard record is there and has stopped changing. A lone
-/// tab writes the record as its first circuits settle, so an earlier snapshot would
-/// read tab A's write as tab B's.
 fn settled(page: &Page, limit: Duration) -> Result<Value, String> {
     let began = Instant::now();
     let mut last = page.eval(js::STORAGE_SNAPSHOT)?;
+    // Bound: returns once the guard record stops changing, or once `limit` passes.
     loop {
-        std::thread::sleep(Duration::from_secs(10));
+        std::thread::sleep(SETTLE_POLL);
         let now = page.eval(js::STORAGE_SNAPSHOT)?;
-        let present = now["guards"].as_object().is_some_and(|g| !g.is_empty());
-        if (present && now["guards"] == last["guards"]) || began.elapsed() > limit {
+        let guards = now.get("guards");
+        let present = guards
+            .and_then(Value::as_object)
+            .is_some_and(|g| !g.is_empty());
+        if (present && guards == last.get("guards")) || began.elapsed() > limit {
             return Ok(now);
         }
         last = now;
     }
 }
 
-/// The verdict from the snapshots after each tab filled and after the hold.
 pub fn verdict(
     a_full: bool,
     b_full: bool,
@@ -102,7 +104,7 @@ fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Verdict, String, Value
         if !a_full && super::load::gateway_failed(&a.console()) {
             return Err("the gateway didn't connect".to_owned());
         }
-        let after_a = settled(&a, Duration::from_secs(90))?;
+        let after_a = settled(&a, SETTLE_LIMIT)?;
         let b = a.sibling()?;
         b.navigate(&url)?;
         let b_full = wait_for(&b, &env.config.full, deadline)?;
@@ -134,7 +136,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                     Err(error) => (Verdict::BenchBroken, error, Value::Null),
                 };
                 env.record("two-tab", &json!({ "at": crate::env::unix_now(), "engine": engine.name(), "verdict": verdict.name(), "reason": reason, "detail": detail }));
-                outcomes.lock().unwrap().push(Outcome {
+                locked(outcomes).push(Outcome {
                     lane: "two-tab".into(),
                     cell: engine.name().into(),
                     verdict,
@@ -145,55 +147,31 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
         })
         .collect();
     env.slots.run(&super::provider_cap, tasks);
-    outcomes.into_inner().unwrap()
+    taken(outcomes)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn snapshot(hash: &str) -> Value {
-        json!({ "guards": { "0x700d|state:guards": hash }, "held": ["anon-rpc-storage:0x700d"], "pending": [] })
-    }
+    use super::verdict;
 
     #[test]
-    fn an_overwritten_guard_record_fails() {
-        let (verdict, _) = verdict(
-            true,
-            true,
-            true,
-            &snapshot("10396:5a1b"),
-            &snapshot("10396:ffff"),
-        );
-        assert_eq!(verdict, Verdict::Fail);
-    }
-
-    #[test]
-    fn unchanged_guards_pass() {
-        let (verdict, _) = verdict(
-            true,
-            true,
-            true,
-            &snapshot("10396:5a1b"),
-            &snapshot("10396:5a1b"),
-        );
-        assert_eq!(verdict, Verdict::Pass);
-    }
-
-    #[test]
-    fn no_guard_record_says_nothing() {
-        let empty = json!({ "guards": {}, "held": [] });
-        assert_eq!(
-            verdict(true, true, true, &empty, &empty).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn losing_apys_in_the_first_tab_fails() {
-        assert_eq!(
-            verdict(true, true, false, &snapshot("a"), &snapshot("a")).0,
-            Verdict::Fail
-        );
+    fn guards_survive_a_second_tab() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/two_tab.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "two_tab.json has no verdict cases");
+        for case in cases {
+            let flag = |key: &str| case[key] == true;
+            let (a_full, b_full, a_still) = (flag("a_full"), flag("b_full"), flag("a_still"));
+            let got = verdict(a_full, b_full, a_still, &case["after_a"], &case["after_b"]).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

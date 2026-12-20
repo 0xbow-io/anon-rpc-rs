@@ -1,0 +1,138 @@
+{
+  "direct_allowed": [
+    {
+      "name": "a read call to an RPC host goes direct",
+      "method": "POST",
+      "url": "https://ethereum-rpc.publicnode.com/",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[]}",
+      "allowed": true
+    },
+    {
+      "name": "a batch of read calls goes direct",
+      "method": "POST",
+      "url": "https://ethereum-sepolia-rpc.publicnode.com",
+      "body": "[{\"method\":\"eth_chainId\"},{\"method\":\"eth_call\"}]",
+      "allowed": true
+    },
+    {
+      "name": "a write to an RPC host does not",
+      "method": "POST",
+      "url": "https://ethereum-rpc.publicnode.com/",
+      "body": "{\"method\":\"eth_sendRawTransaction\"}",
+      "allowed": false
+    },
+    {
+      "name": "a body that is not JSON does not",
+      "method": "POST",
+      "url": "https://ethereum-rpc.publicnode.com/",
+      "body": "not json",
+      "allowed": false
+    },
+    {
+      "name": "a POST to an RPC host with no body the engine reports goes direct",
+      "method": "POST",
+      "url": "https://ethereum-rpc.publicnode.com/",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "the worker script from the CDN goes direct",
+      "method": "GET",
+      "url": "https://cdn.jsdelivr.net/npm/tor-js@0.4.4/dist/anon-rpc-worker.js",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "a keccak shard goes direct",
+      "method": "GET",
+      "url": "https://raw.githubusercontent.com/hisoka-io/anon-rpc/keccak/d9/fa",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "the Nym directory goes direct",
+      "method": "GET",
+      "url": "https://validator.nymtech.net/api/v2/unstable/nym-nodes/skimmed/entry-gateways",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "a GET to a mixnet entry port goes direct",
+      "method": "GET",
+      "url": "https://gateway13.petroff-staking.space:9001/",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "a WebSocket to a mixnet entry port goes direct",
+      "method": "GET",
+      "url": "wss://gw-sg-01.nym.aethergate.org:9001/",
+      "body": null,
+      "allowed": true
+    },
+    {
+      "name": "a POST to a mixnet entry port does not",
+      "method": "POST",
+      "url": "https://gateway13.petroff-staking.space:9001/",
+      "body": null,
+      "allowed": false
+    },
+    {
+      "name": "a GET to another port does not",
+      "method": "GET",
+      "url": "https://example.com:9002/",
+      "body": null,
+      "allowed": false
+    },
+    {
+      "name": "a POST to an allowed GET host does not",
+      "method": "POST",
+      "url": "https://cdn.jsdelivr.net/x",
+      "body": null,
+      "allowed": false
+    },
+    {
+      "name": "the ASP host does not",
+      "method": "GET",
+      "url": "https://api-v2.0xbow.io/all/public/assets-stats",
+      "body": null,
+      "allowed": false
+    }
+  ],
+  "host_of": [
+    {
+      "name": "the port, path and query drop",
+      "url": "https://a.example:8443/x?y",
+      "host": "a.example"
+    },
+    {
+      "name": "a bare authority stays",
+      "url": "https://a.example",
+      "host": "a.example"
+    }
+  ],
+  "frontend": {
+    "storage_key": "k",
+    "gateway": "g"
+  },
+  "settings": [
+    {
+      "name": "tor-js gets the gateway",
+      "call": "settings",
+      "provider": "tor-js",
+      "contains": "\"gatewayUrl\":\"g\""
+    },
+    {
+      "name": "another provider gets an empty gateway",
+      "call": "settings",
+      "provider": "nox",
+      "contains": "\"gatewayUrl\":\"\""
+    },
+    {
+      "name": "the preload writes the storage key",
+      "call": "preload",
+      "provider": "nox",
+      "contains": "localStorage.setItem(\"k\""
+    }
+  ]
+}

@@ -47,7 +47,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/zstd-decoder",
 ];
 
-pub(crate) const TOOL_CRATES: &[&str] = &["xtask"];
+pub(crate) const TOOL_CRATES: &[&str] = &["bench", "xtask"];
 
 pub(crate) struct Module<'a> {
     pub(crate) source: &'a Source,

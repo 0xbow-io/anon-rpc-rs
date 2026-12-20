@@ -6,8 +6,8 @@ use std::io::{Read, Write};
 use std::sync::{Arc, OnceLock};
 
 use aws_lc_rs::digest;
-use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{Resumption, WebPkiServerVerifier};
 use rustls::crypto::aws_lc_rs::{
     cipher_suite as cs, default_provider, kx_group as kx, sign::any_supported_type,
 };
@@ -17,15 +17,20 @@ use rustls::pki_types::{
     UnixTime,
 };
 use rustls::sign::{CertifiedKey, Signer, SigningKey, SingleCertAndKey};
+use rustls::time_provider::TimeProvider;
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig, ServerConnection,
-    SignatureAlgorithm, SignatureScheme, SupportedCipherSuite, SupportedProtocolVersion,
+    ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, ServerConfig,
+    ServerConnection, SignatureAlgorithm, SignatureScheme, SupportedCipherSuite,
+    SupportedProtocolVersion,
 };
 use tls_client::prf::PrfProvider;
-use tls_client::{Error, LinkClient, LinkConfig, LinkVerifier};
+use tls_client::roots::Roots;
+use tls_client::{
+    CipherSuite, Client, Config, Error, LinkClient, LinkConfig, LinkVerifier, NamedGroup,
+};
 use tls_testkit::{Chain, Key, KeyKind, NOW};
 
-use crate::link12::scenario::{Scenario, Versions};
+use crate::link12::scenario::{Scenario, Target, Versions};
 use crate::wire::ct;
 
 pub(crate) const HOSTNAME: &str = "www.q7xk2mfa0bz3e.net";
@@ -83,9 +88,20 @@ const SUITES_13: [&SupportedCipherSuite; 3] = [
 const GROUPS: [&dyn SupportedKxGroup; 3] = [kx::X25519, kx::SECP256R1, kx::SECP384R1];
 
 pub(crate) const OCSP_RESPONSE: &[u8] = b"an OCSP response";
+const ALPN: &[u8] = b"http/1.1";
+const WEB_ALPN: [&[u8]; 2] = [b"h2", ALPN];
+const WEB_GROUPS: [NamedGroup; 3] = [
+    NamedGroup::X25519,
+    NamedGroup::Secp256r1,
+    NamedGroup::Secp384r1,
+];
+const WEB_SHARES: [NamedGroup; 1] = [NamedGroup::X25519];
+const NOW_UNIX_S: u64 = 1_796_817_600;
 
 struct Identity {
     kind: KeyKind,
+    root: Vec<u8>,
+    intermediate: Vec<u8>,
     leaf: Vec<u8>,
     key: Key,
 }
@@ -103,6 +119,8 @@ fn identities() -> &'static [Identity] {
                 let chain = Chain::generate(kind, kind, HOSTNAME);
                 Identity {
                     kind,
+                    root: chain.root,
+                    intermediate: chain.intermediate,
                     leaf: chain.leaf,
                     key: chain.leaf_key,
                 }
@@ -155,20 +173,42 @@ fn server_suites(sc: &Scenario, kind: KeyKind) -> Vec<SupportedCipherSuite> {
     }
 }
 
-pub(crate) fn server_config(sc: &Scenario) -> Arc<ServerConfig> {
-    let (kind, scheme) = signing(sc);
-    let id = identities()
+fn identity(sc: &Scenario) -> &'static Identity {
+    let (kind, _) = signing(sc);
+    identities()
         .iter()
         .find(|i| i.kind == kind)
-        .expect("an identity per kind");
+        .expect("an identity per kind")
+}
+
+pub(crate) fn root(sc: &Scenario) -> &'static [u8] {
+    &identity(sc).root
+}
+
+pub(crate) fn foreign_root(sc: &Scenario) -> &'static [u8] {
+    let own = identity(sc).kind;
+    let other = identities()
+        .iter()
+        .find(|i| i.kind != own)
+        .expect("more than one identity");
+    &other.root
+}
+
+pub(crate) fn server_config(sc: &Scenario, target: Target) -> Arc<ServerConfig> {
+    let (kind, scheme) = signing(sc);
+    let id = identity(sc);
     let mut provider = default_provider();
     provider.cipher_suites = server_suites(sc, kind);
     provider.kx_groups = vec![GROUPS[sc.group]];
     let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key.pkcs8.clone()));
     let inner = any_supported_type(&der).expect("the key loads");
     let signing = Arc::new(Pinned { inner, scheme });
-    let mut certified = CertifiedKey::new(vec![CertificateDer::from(id.leaf.clone())], signing);
-    if sc.ocsp {
+    let mut chain = vec![CertificateDer::from(id.leaf.clone())];
+    if target == Target::Web {
+        chain.push(CertificateDer::from(id.intermediate.clone()));
+    }
+    let mut certified = CertifiedKey::new(chain, signing);
+    if sc.ocsp && target == Target::Link {
         certified.ocsp = Some(OCSP_RESPONSE.to_vec());
     }
     let versions = match sc.versions {
@@ -182,7 +222,21 @@ pub(crate) fn server_config(sc: &Scenario) -> Arc<ServerConfig> {
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(SingleCertAndKey::from(certified)));
     c.send_tls13_tickets = 0;
+    if target == Target::Web {
+        c.alpn_protocols = vec![ALPN.to_vec()];
+    }
     Arc::new(c)
+}
+
+#[derive(Debug)]
+struct Fixed;
+
+impl TimeProvider for Fixed {
+    fn current_time(&self) -> Option<UnixTime> {
+        Some(UnixTime::since_unix_epoch(core::time::Duration::from_secs(
+            NOW_UNIX_S,
+        )))
+    }
 }
 
 #[derive(Debug)]
@@ -223,7 +277,7 @@ impl ServerCertVerifier for AnyCertificate {
     }
 }
 
-pub(crate) fn client_config() -> Arc<ClientConfig> {
+fn oracle_provider() -> CryptoProvider {
     let mut p: CryptoProvider = default_provider();
     p.cipher_suites = SUITES_13
         .into_iter()
@@ -232,6 +286,11 @@ pub(crate) fn client_config() -> Arc<ClientConfig> {
         .copied()
         .collect();
     p.kx_groups = GROUPS.to_vec();
+    p
+}
+
+pub(crate) fn client_config() -> Arc<ClientConfig> {
+    let p = oracle_provider();
     let algorithms = p.signature_verification_algorithms;
     let mut c = ClientConfig::builder_with_provider(Arc::new(p))
         .with_protocol_versions(BOTH)
@@ -241,6 +300,26 @@ pub(crate) fn client_config() -> Arc<ClientConfig> {
         .with_no_client_auth();
     c.resumption = Resumption::disabled();
     c.require_ems = true;
+    Arc::new(c)
+}
+
+pub(crate) fn web_client_config(root: &[u8]) -> Arc<ClientConfig> {
+    let p = Arc::new(oracle_provider());
+    let mut store = RootCertStore::empty();
+    store
+        .add(CertificateDer::from(root.to_vec()))
+        .expect("the root loads");
+    let verifier = WebPkiServerVerifier::builder_with_provider(Arc::new(store), p.clone())
+        .build()
+        .expect("the verifier builds");
+    let mut c = ClientConfig::builder_with_details(p, Arc::new(Fixed))
+        .with_protocol_versions(BOTH)
+        .expect("versions")
+        .with_webpki_verifier(verifier)
+        .with_no_client_auth();
+    c.resumption = Resumption::disabled();
+    c.require_ems = true;
+    c.alpn_protocols = WEB_ALPN.iter().map(|p| p.to_vec()).collect();
     Arc::new(c)
 }
 
@@ -262,6 +341,7 @@ pub(crate) struct Negotiated {
     pub(crate) suite: u16,
     pub(crate) group: u16,
     pub(crate) leaf: Option<[u8; 32]>,
+    pub(crate) alpn: Option<Vec<u8>>,
 }
 
 pub(crate) trait Side {
@@ -273,25 +353,128 @@ pub(crate) trait Side {
     fn send(&mut self, data: &[u8]) -> bool;
 }
 
-pub(crate) struct Ours<'c, P: PrfProvider> {
-    client: LinkClient<'c, P, LinkVerifier>,
+pub(crate) trait Under {
+    fn output(&self) -> &[u8];
+    fn consume_output(&mut self, n: usize);
+    fn input(&mut self, data: &[u8]) -> Result<usize, Error>;
+    fn read(&mut self, out: &mut [u8]) -> Result<usize, Error>;
+    fn write(&mut self, data: &[u8]) -> Result<usize, Error>;
+    fn is_connected(&self) -> bool;
+    fn negotiated(&self) -> Negotiated;
+}
+
+impl<P: PrfProvider> Under for LinkClient<'_, P, LinkVerifier> {
+    fn output(&self) -> &[u8] {
+        LinkClient::output(self)
+    }
+
+    fn consume_output(&mut self, n: usize) {
+        LinkClient::consume_output(self, n);
+    }
+
+    fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        LinkClient::input(self, data)
+    }
+
+    fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        LinkClient::read(self, out)
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
+        LinkClient::write(self, data)
+    }
+
+    fn is_connected(&self) -> bool {
+        LinkClient::is_connected(self)
+    }
+
+    fn negotiated(&self) -> Negotiated {
+        Negotiated {
+            version: self.version().unwrap_or(0),
+            suite: self.cipher_suite().unwrap_or(0),
+            group: self.negotiated_group().map_or(0, NamedGroup::code),
+            leaf: self.verifier().leaf_sha256(),
+            alpn: None,
+        }
+    }
+}
+
+impl<P: PrfProvider> Under for Client<'_, P, Arc<Roots>> {
+    fn output(&self) -> &[u8] {
+        Client::output(self)
+    }
+
+    fn consume_output(&mut self, n: usize) {
+        Client::consume_output(self, n);
+    }
+
+    fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        Client::input(self, data)
+    }
+
+    fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        Client::read(self, out)
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
+        Client::write(self, data)
+    }
+
+    fn is_connected(&self) -> bool {
+        Client::is_connected(self)
+    }
+
+    fn negotiated(&self) -> Negotiated {
+        Negotiated {
+            version: self.version().unwrap_or(0),
+            suite: self.suite_code().unwrap_or(0),
+            group: self.negotiated_group().map_or(0, NamedGroup::code),
+            leaf: None,
+            alpn: self.alpn_protocol().map(<[u8]>::to_vec),
+        }
+    }
+}
+
+pub(crate) struct Ours<C: Under> {
+    client: C,
     read: Vec<u8>,
 }
 
-impl<'c, P: PrfProvider> Ours<'c, P> {
-    pub(crate) fn new(provider: &'c P) -> Self {
-        let config = LinkConfig {
-            verifier: LinkVerifier::new(),
-            time: NOW,
-        };
-        let client =
-            LinkClient::new(provider, config, HOSTNAME.as_bytes()).expect("the client starts");
-        Self {
-            client,
-            read: Vec::new(),
-        }
+pub(crate) fn link<P: PrfProvider>(provider: &P) -> Ours<LinkClient<'_, P, LinkVerifier>> {
+    let config = LinkConfig {
+        verifier: LinkVerifier::new(),
+        time: NOW,
+    };
+    let client = LinkClient::new(provider, config, HOSTNAME.as_bytes()).expect("the client starts");
+    Ours {
+        client,
+        read: Vec::new(),
     }
+}
 
+pub(crate) fn web<'c, P: PrfProvider>(
+    provider: &'c P,
+    root: &[u8],
+) -> Ours<Client<'c, P, Arc<Roots>>> {
+    let mut roots = Roots::new();
+    roots.add(root.to_vec()).expect("the root loads");
+    let config = Config {
+        cipher_suites: &CipherSuite::ALL,
+        groups: &WEB_GROUPS,
+        key_shares: &WEB_SHARES,
+        alpn: &WEB_ALPN,
+        verifier: Arc::new(roots),
+        time: NOW,
+    };
+    let name = tls_client::ServerName::Dns(HOSTNAME.as_bytes());
+    let client = Client::with_tls12(provider, config, name, None).expect("the client starts");
+    Ours {
+        client,
+        read: Vec::new(),
+    }
+}
+
+impl<C: Under> Ours<C> {
     fn drain(&mut self) -> Result<(), Error> {
         let mut chunk = [0u8; CHUNK];
         for _ in 0..MAX_PASSES {
@@ -313,7 +496,7 @@ fn fault(e: Error) -> Fault {
     }
 }
 
-impl<P: PrfProvider> Side for Ours<'_, P> {
+impl<C: Under> Side for Ours<C> {
     fn take_output(&mut self) -> Vec<u8> {
         let out = self.client.output().to_vec();
         self.client.consume_output(out.len());
@@ -341,15 +524,7 @@ impl<P: PrfProvider> Side for Ours<'_, P> {
     }
 
     fn negotiated(&self) -> Negotiated {
-        Negotiated {
-            version: self.client.version().unwrap_or(0),
-            suite: self.client.cipher_suite().unwrap_or(0),
-            group: self
-                .client
-                .negotiated_group()
-                .map_or(0, tls_client::NamedGroup::code),
-            leaf: self.client.verifier().leaf_sha256(),
-        }
+        self.client.negotiated()
     }
 
     fn received(&mut self) -> Vec<u8> {
@@ -362,12 +537,18 @@ impl<P: PrfProvider> Side for Ours<'_, P> {
     }
 }
 
-pub(crate) struct Theirs(pub(crate) ClientConnection);
+pub(crate) struct Theirs {
+    connection: ClientConnection,
+    target: Target,
+}
 
 impl Theirs {
-    pub(crate) fn new(config: Arc<ClientConfig>) -> Self {
+    pub(crate) fn new(target: Target, config: Arc<ClientConfig>) -> Self {
         let name = ServerName::try_from(HOSTNAME).expect("a DNS name");
-        Self(ClientConnection::new(config, name).expect("rustls starts"))
+        Self {
+            connection: ClientConnection::new(config, name).expect("rustls starts"),
+            target,
+        }
     }
 }
 
@@ -375,10 +556,12 @@ impl Side for Theirs {
     fn take_output(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
         for _ in 0..MAX_PASSES {
-            if !self.0.wants_write() {
+            if !self.connection.wants_write() {
                 return out;
             }
-            self.0.write_tls(&mut out).expect("writes to a vector");
+            self.connection
+                .write_tls(&mut out)
+                .expect("writes to a vector");
         }
         panic!("the write made no progress in {MAX_PASSES} passes")
     }
@@ -388,12 +571,12 @@ impl Side for Theirs {
             if data.is_empty() {
                 return Ok(());
             }
-            match self.0.read_tls(&mut data) {
+            match self.connection.read_tls(&mut data) {
                 Ok(0) => return Ok(()),
                 Ok(_) => {}
                 Err(_) => return Err(Fault::Sent(None)),
             }
-            match self.0.process_new_packets() {
+            match self.connection.process_new_packets() {
                 Ok(_) => {}
                 Err(rustls::Error::AlertReceived(a)) => return Err(Fault::Received(u8::from(a))),
                 Err(_) => return Err(Fault::Sent(None)),
@@ -403,36 +586,38 @@ impl Side for Theirs {
     }
 
     fn connected(&self) -> bool {
-        !self.0.is_handshaking()
+        !self.connection.is_handshaking()
     }
 
     fn negotiated(&self) -> Negotiated {
         Negotiated {
-            version: self.0.protocol_version().map_or(0, u16::from),
+            version: self.connection.protocol_version().map_or(0, u16::from),
             suite: self
-                .0
+                .connection
                 .negotiated_cipher_suite()
                 .map_or(0, |s| u16::from(s.suite())),
             group: self
-                .0
+                .connection
                 .negotiated_key_exchange_group()
                 .map_or(0, |g| u16::from(g.name())),
             leaf: self
-                .0
+                .connection
                 .peer_certificates()
                 .and_then(|c| c.first())
+                .filter(|_| self.target == Target::Link)
                 .map(|c| sha256(c)),
+            alpn: self.connection.alpn_protocol().map(<[u8]>::to_vec),
         }
     }
 
     fn received(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
-        let _ = self.0.reader().read_to_end(&mut out);
+        let _ = self.connection.reader().read_to_end(&mut out);
         out
     }
 
     fn send(&mut self, data: &[u8]) -> bool {
-        self.0.writer().write_all(data).is_ok()
+        self.connection.writer().write_all(data).is_ok()
     }
 }
 

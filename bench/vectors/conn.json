@@ -1,0 +1,50 @@
+{
+  "reply": [
+    {
+      "name": "a CDP result",
+      "message": {
+        "id": 1,
+        "result": {
+          "a": 1
+        }
+      },
+      "result": {
+        "a": 1
+      }
+    },
+    {
+      "name": "a CDP error",
+      "message": {
+        "id": 1,
+        "error": {
+          "code": -32000,
+          "message": "No target"
+        }
+      },
+      "error": "No target"
+    },
+    {
+      "name": "a BiDi result",
+      "message": {
+        "type": "success",
+        "id": 1,
+        "result": {
+          "b": 2
+        }
+      },
+      "result": {
+        "b": 2
+      }
+    },
+    {
+      "name": "a BiDi error",
+      "message": {
+        "type": "error",
+        "id": 1,
+        "error": "unknown command",
+        "message": "nope"
+      },
+      "error": "unknown command: nope"
+    }
+  ]
+}

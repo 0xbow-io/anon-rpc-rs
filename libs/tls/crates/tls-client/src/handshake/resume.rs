@@ -1,13 +1,16 @@
 use alloc::vec::Vec;
 
 use super::{
-    MAX_GROUPS, MAX_SUITES, OfferData, Prior, RetryParams, Shares, State, WaitServerHello,
+    Env, MAX_GROUPS, MAX_SUITES, OfferData, Prior, Publics, RetryParams, Shares, State,
+    WaitServerHello,
 };
 use crate::checks::Offer;
-use crate::group::MAX_KEY_SHARES;
-use crate::messages::MAX_OFFERED_EXTENSIONS;
+use crate::error::Error;
+use crate::group::{MAX_KEY_SHARES, NamedGroup};
+use crate::messages::{self, ClientHelloFields, KeyShareEntry, MAX_OFFERED_EXTENSIONS};
 use crate::provider::Provider;
 use crate::transcript::Transcript;
+use crate::verify::{self, Authenticator};
 
 pub(crate) struct Offered<'a> {
     pub random: [u8; 32],
@@ -92,4 +95,75 @@ pub(crate) fn retried<P: Provider>(
         shares,
         offer,
     })
+}
+
+pub(crate) struct Drawn<P: Provider> {
+    pub offer: OfferData,
+    pub shares: Shares<P>,
+    publics: Vec<u8>,
+    lens: [usize; MAX_KEY_SHARES],
+}
+
+pub(crate) fn draw<P: Provider, V: Authenticator<P>>(
+    env: &Env<'_, '_, P, V>,
+    cached: Option<NamedGroup>,
+) -> Result<Drawn<P>, Error> {
+    let (share_groups, n_shares) = super::groups_to_share(env.config, cached)?;
+    let offer = super::offer_data(env, share_groups, n_shares)?;
+    let mut drawn = Publics::NONE;
+    let shares = super::generate_shares(env.p, share_groups, n_shares, &mut drawn)?;
+    let mut publics = Vec::new();
+    drawn
+        .bytes
+        .iter()
+        .zip(drawn.lens)
+        .for_each(|(b, n)| publics.extend_from_slice(b.get(..n).unwrap_or_default()));
+    Ok(Drawn {
+        offer,
+        shares,
+        publics,
+        lens: drawn.lens,
+    })
+}
+
+impl<P: Provider> Drawn<P> {
+    pub(crate) fn entries(&self) -> ([KeyShareEntry<'_>; MAX_KEY_SHARES], usize) {
+        let mut entries = [KeyShareEntry {
+            group: 0,
+            key_exchange: &[],
+        }; MAX_KEY_SHARES];
+        let mut at = 0;
+        for (i, e) in entries.iter_mut().enumerate() {
+            let n = self.lens.get(i).copied().unwrap_or_default();
+            e.group = self.offer.share_groups.get(i).copied().unwrap_or_default();
+            e.key_exchange = self.publics.get(at..at + n).unwrap_or_default();
+            at += n;
+        }
+        (entries, self.offer.n_shares)
+    }
+}
+
+pub(crate) fn fields<'a, P: Provider, V>(
+    env: &'a Env<'_, '_, P, V>,
+    offer: &'a OfferData,
+    key_shares: &'a [KeyShareEntry<'a>],
+    cookie: Option<&'a [u8]>,
+) -> ClientHelloFields<'a> {
+    ClientHelloFields {
+        random: &offer.random,
+        session_id: &offer.session_id,
+        cipher_suites: offer.suites.get(..offer.n_suites).unwrap_or_default(),
+        server_name: env.server.dns(),
+        groups: offer.groups.get(..offer.n_groups).unwrap_or_default(),
+        key_shares,
+        signature_schemes: &verify::OFFERED_SCHEMES,
+        alpn: env.config.alpn,
+        cookie,
+    }
+}
+
+pub(crate) fn note_extensions(offer: &mut OfferData, f: &ClientHelloFields<'_>) {
+    let (extensions, n) = messages::offered_extensions(f);
+    offer.extensions = extensions;
+    offer.n_extensions = n;
 }

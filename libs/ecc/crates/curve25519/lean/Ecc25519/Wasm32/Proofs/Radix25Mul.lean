@@ -171,6 +171,40 @@ theorem col10 (x0 y0 x1 y1 x2 y2 x3 y3 x4 y4 x5 y5 x6 y6 x7 y7 x8 y8 x9 y9 : Std
   refine ⟨s9, by omega, fun f => ?_⟩
   simp only [e0, e1, g1, e2, g2, e3, g3, e4, g4, e5, g5, e6, g6, e7, g7, e8, g8, e9, g9, bind_ok]
 
+/-- `column` reads its two rows and sums their products in order, as `col10` does. -/
+theorem column_eq (x0 y0 x1 y1 x2 y2 x3 y3 x4 y4 x5 y5 x6 y6 x7 y7 x8 y8 x9 y9 : Std.U32)
+    (h : x0.val * y0.val + x1.val * y1.val + x2.val * y2.val + x3.val * y3.val + x4.val * y4.val + x5.val *
+      y5.val + x6.val * y6.val + x7.val * y7.val + x8.val * y8.val + x9.val * y9.val < 2 ^ 64) :
+    ∃ c : Std.U64, c.val = x0.val * y0.val + x1.val * y1.val + x2.val * y2.val + x3.val * y3.val + x4.val * y4.val + x5.val *
+        y5.val + x6.val * y6.val + x7.val * y7.val + x8.val * y8.val + x9.val * y9.val ∧
+      ∀ {β : Type} (f : Std.U64 → Result β), (do
+        let c ← field.radix25.column (Array.make 10#usize [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9])
+          (Array.make 10#usize [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9])
+        f c) = f c := by
+  obtain ⟨s0, e0, h0⟩ := product_eq x0 y0
+  obtain ⟨p1, e1, h1⟩ := product_eq x1 y1
+  obtain ⟨s1, g1, k1⟩ := add_eq s0 p1 (by omega)
+  obtain ⟨p2, e2, h2⟩ := product_eq x2 y2
+  obtain ⟨s2, g2, k2⟩ := add_eq s1 p2 (by omega)
+  obtain ⟨p3, e3, h3⟩ := product_eq x3 y3
+  obtain ⟨s3, g3, k3⟩ := add_eq s2 p3 (by omega)
+  obtain ⟨p4, e4, h4⟩ := product_eq x4 y4
+  obtain ⟨s4, g4, k4⟩ := add_eq s3 p4 (by omega)
+  obtain ⟨p5, e5, h5⟩ := product_eq x5 y5
+  obtain ⟨s5, g5, k5⟩ := add_eq s4 p5 (by omega)
+  obtain ⟨p6, e6, h6⟩ := product_eq x6 y6
+  obtain ⟨s6, g6, k6⟩ := add_eq s5 p6 (by omega)
+  obtain ⟨p7, e7, h7⟩ := product_eq x7 y7
+  obtain ⟨s7, g7, k7⟩ := add_eq s6 p7 (by omega)
+  obtain ⟨p8, e8, h8⟩ := product_eq x8 y8
+  obtain ⟨s8, g8, k8⟩ := add_eq s7 p8 (by omega)
+  obtain ⟨p9, e9, h9⟩ := product_eq x9 y9
+  obtain ⟨s9, g9, k9⟩ := add_eq s8 p9 (by omega)
+  refine ⟨s9, by omega, fun f => ?_⟩
+  unfold field.radix25.column
+  simp only [index_make10_0, index_make10_1, index_make10_2, index_make10_3, index_make10_4, index_make10_5, index_make10_6, index_make10_7, index_make10_8, index_make10_9,
+    e0, e1, g1, e2, g2, e3, g3, e4, g4, e5, g5, e6, g6, e7, g7, e8, g8, e9, g9, bind_ok]
+
 /-- The columns of `mul` stand for the product: `2^255 = 19` folds the high half back. -/
 theorem mul_cols25 (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 : Nat) :
     (((a0 * b0 + (2 * a1) * (19 * b9) + a2 * (19 * b8) + (2 * a3) * (19 * b7) + a4 * (19 * b6) + (2
@@ -267,7 +301,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
   obtain ⟨b9_19, g_b9_19, e_b9_19⟩ := scale_eq 19#u32 b9 (by simp; omega)
   rw [g_b9_19, bind_ok]
   have h_b9_19 : b9_19.val ≤ 1976356041 := by rw [e_b9_19]; simp; omega
-  obtain ⟨c0, hc0, f0⟩ := col10 a0 b0 a1_2 b9_19 a2 b8_19 a3_2 b7_19 a4 b6_19 a5_2 b5_19 a6 b4_19 a7_2 b3_19 a8 b2_19 a9_2 b1_19 (by
+  obtain ⟨c0, hc0, f0⟩ := column_eq a0 b0 a1_2 b9_19 a2 b8_19 a3_2 b7_19 a4 b6_19 a5_2 b5_19 a6 b4_19 a7_2 b3_19 a8 b2_19 a9_2 b1_19 (by
     have q0 := Nat.mul_le_mul ha0 hb0
     have q1 := Nat.mul_le_mul h_a1_2 h_b9_19
     have q2 := Nat.mul_le_mul ha2 h_b8_19
@@ -292,7 +326,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b2_19
     have q9 := Nat.mul_le_mul h_a9_2 h_b1_19
     clear * - hc0 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c1, hc1, f1⟩ := col10 a0 b1 a1 b0 a2 b9_19 a3 b8_19 a4 b7_19 a5 b6_19 a6 b5_19 a7 b4_19 a8 b3_19 a9 b2_19 (by
+  obtain ⟨c1, hc1, f1⟩ := column_eq a0 b1 a1 b0 a2 b9_19 a3 b8_19 a4 b7_19 a5 b6_19 a6 b5_19 a7 b4_19 a8 b3_19 a9 b2_19 (by
     have q0 := Nat.mul_le_mul ha0 hb1
     have q1 := Nat.mul_le_mul ha1 hb0
     have q2 := Nat.mul_le_mul ha2 h_b9_19
@@ -317,7 +351,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b3_19
     have q9 := Nat.mul_le_mul ha9 h_b2_19
     clear * - hc1 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c2, hc2, f2⟩ := col10 a0 b2 a1_2 b1 a2 b0 a3_2 b9_19 a4 b8_19 a5_2 b7_19 a6 b6_19 a7_2 b5_19 a8 b4_19 a9_2 b3_19 (by
+  obtain ⟨c2, hc2, f2⟩ := column_eq a0 b2 a1_2 b1 a2 b0 a3_2 b9_19 a4 b8_19 a5_2 b7_19 a6 b6_19 a7_2 b5_19 a8 b4_19 a9_2 b3_19 (by
     have q0 := Nat.mul_le_mul ha0 hb2
     have q1 := Nat.mul_le_mul h_a1_2 hb1
     have q2 := Nat.mul_le_mul ha2 hb0
@@ -342,7 +376,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b4_19
     have q9 := Nat.mul_le_mul h_a9_2 h_b3_19
     clear * - hc2 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c3, hc3, f3⟩ := col10 a0 b3 a1 b2 a2 b1 a3 b0 a4 b9_19 a5 b8_19 a6 b7_19 a7 b6_19 a8 b5_19 a9 b4_19 (by
+  obtain ⟨c3, hc3, f3⟩ := column_eq a0 b3 a1 b2 a2 b1 a3 b0 a4 b9_19 a5 b8_19 a6 b7_19 a7 b6_19 a8 b5_19 a9 b4_19 (by
     have q0 := Nat.mul_le_mul ha0 hb3
     have q1 := Nat.mul_le_mul ha1 hb2
     have q2 := Nat.mul_le_mul ha2 hb1
@@ -367,7 +401,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b5_19
     have q9 := Nat.mul_le_mul ha9 h_b4_19
     clear * - hc3 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c4, hc4, f4⟩ := col10 a0 b4 a1_2 b3 a2 b2 a3_2 b1 a4 b0 a5_2 b9_19 a6 b8_19 a7_2 b7_19 a8 b6_19 a9_2 b5_19 (by
+  obtain ⟨c4, hc4, f4⟩ := column_eq a0 b4 a1_2 b3 a2 b2 a3_2 b1 a4 b0 a5_2 b9_19 a6 b8_19 a7_2 b7_19 a8 b6_19 a9_2 b5_19 (by
     have q0 := Nat.mul_le_mul ha0 hb4
     have q1 := Nat.mul_le_mul h_a1_2 hb3
     have q2 := Nat.mul_le_mul ha2 hb2
@@ -392,7 +426,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b6_19
     have q9 := Nat.mul_le_mul h_a9_2 h_b5_19
     clear * - hc4 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c5, hc5, f5⟩ := col10 a0 b5 a1 b4 a2 b3 a3 b2 a4 b1 a5 b0 a6 b9_19 a7 b8_19 a8 b7_19 a9 b6_19 (by
+  obtain ⟨c5, hc5, f5⟩ := column_eq a0 b5 a1 b4 a2 b3 a3 b2 a4 b1 a5 b0 a6 b9_19 a7 b8_19 a8 b7_19 a9 b6_19 (by
     have q0 := Nat.mul_le_mul ha0 hb5
     have q1 := Nat.mul_le_mul ha1 hb4
     have q2 := Nat.mul_le_mul ha2 hb3
@@ -417,7 +451,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b7_19
     have q9 := Nat.mul_le_mul ha9 h_b6_19
     clear * - hc5 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c6, hc6, f6⟩ := col10 a0 b6 a1_2 b5 a2 b4 a3_2 b3 a4 b2 a5_2 b1 a6 b0 a7_2 b9_19 a8 b8_19 a9_2 b7_19 (by
+  obtain ⟨c6, hc6, f6⟩ := column_eq a0 b6 a1_2 b5 a2 b4 a3_2 b3 a4 b2 a5_2 b1 a6 b0 a7_2 b9_19 a8 b8_19 a9_2 b7_19 (by
     have q0 := Nat.mul_le_mul ha0 hb6
     have q1 := Nat.mul_le_mul h_a1_2 hb5
     have q2 := Nat.mul_le_mul ha2 hb4
@@ -442,7 +476,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b8_19
     have q9 := Nat.mul_le_mul h_a9_2 h_b7_19
     clear * - hc6 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c7, hc7, f7⟩ := col10 a0 b7 a1 b6 a2 b5 a3 b4 a4 b3 a5 b2 a6 b1 a7 b0 a8 b9_19 a9 b8_19 (by
+  obtain ⟨c7, hc7, f7⟩ := column_eq a0 b7 a1 b6 a2 b5 a3 b4 a4 b3 a5 b2 a6 b1 a7 b0 a8 b9_19 a9 b8_19 (by
     have q0 := Nat.mul_le_mul ha0 hb7
     have q1 := Nat.mul_le_mul ha1 hb6
     have q2 := Nat.mul_le_mul ha2 hb5
@@ -467,7 +501,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 h_b9_19
     have q9 := Nat.mul_le_mul ha9 h_b8_19
     clear * - hc7 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c8, hc8, f8⟩ := col10 a0 b8 a1_2 b7 a2 b6 a3_2 b5 a4 b4 a5_2 b3 a6 b2 a7_2 b1 a8 b0 a9_2 b9_19 (by
+  obtain ⟨c8, hc8, f8⟩ := column_eq a0 b8 a1_2 b7 a2 b6 a3_2 b5 a4 b4 a5_2 b3 a6 b2 a7_2 b1 a8 b0 a9_2 b9_19 (by
     have q0 := Nat.mul_le_mul ha0 hb8
     have q1 := Nat.mul_le_mul h_a1_2 hb7
     have q2 := Nat.mul_le_mul ha2 hb6
@@ -492,7 +526,7 @@ theorem fe_mul_spec (a b : field.FieldElement) (x y : F) (ha : LooseElem a x)
     have q8 := Nat.mul_le_mul ha8 hb0
     have q9 := Nat.mul_le_mul h_a9_2 h_b9_19
     clear * - hc8 q0 q1 q2 q3 q4 q5 q6 q7 q8 q9; omega
-  obtain ⟨c9, hc9, f9⟩ := col10 a0 b9 a1 b8 a2 b7 a3 b6 a4 b5 a5 b4 a6 b3 a7 b2 a8 b1 a9 b0 (by
+  obtain ⟨c9, hc9, f9⟩ := column_eq a0 b9 a1 b8 a2 b7 a3 b6 a4 b5 a5 b4 a6 b3 a7 b2 a8 b1 a9 b0 (by
     have q0 := Nat.mul_le_mul ha0 hb9
     have q1 := Nat.mul_le_mul ha1 hb8
     have q2 := Nat.mul_le_mul ha2 hb7
