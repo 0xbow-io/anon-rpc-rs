@@ -1,11 +1,10 @@
-use super::{locked, share, taken};
-use crate::browser::{Browser, Engine, Page};
-use crate::env::{Env, Keyed};
+use super::share;
+use crate::browser::{Browser, Engine, Ice, Page};
+use crate::env::{Env, Keyed, gathered};
 use crate::js;
 use crate::relay::{DropMode, Relay};
 use crate::verdict::{Outcome, Verdict};
 use serde_json::{Value, json};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const ANSWER_AFTER_DROP_S_MAX: f64 = 60.0;
@@ -96,7 +95,7 @@ pub fn verdict(runs: &[Phases], broken: usize) -> (Verdict, String) {
 
 fn one(env: &Env, plan: &Plan, engine: Engine) -> Result<(Value, f64, f64), String> {
     let relay = Relay::start(&env.config.gateway)?;
-    let browser = Browser::launch(engine)?;
+    let browser = Browser::launch(engine, Ice::Loopback)?;
     let result = (|| {
         let page = browser.new_page(
             &env.config.preload_with_gateway("tor-js", &relay.address),
@@ -149,33 +148,31 @@ fn wait_drop_report(
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
-    crate::browser::LOOPBACK_ICE.store(true, std::sync::atomic::Ordering::SeqCst);
     let began = Instant::now();
-    let runs: Mutex<Vec<(Engine, Result<Phases, String>)>> = Mutex::new(Vec::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
-    for sample in 0..plan.samples {
-        for &engine in &plan.engines {
-            let runs = &runs;
-            tasks.push(Keyed { key: "tor-js".to_owned(), run: Box::new(move || {
-                let result = one(env, plan, engine);
-                let read: Result<Phases, String> = match &result {
-                    Ok((report, down, up)) => {
-                        let calls = report["calls"].as_array().map_or(&[][..], Vec::as_slice);
-                        Ok(phases(calls, *down, *up))
-                    }
-                    Err(error) => Err(error.clone()),
-                };
-                let line = match (&result, &read) {
-                    (Ok((report, down, up)), Ok(p)) => json!({ "at": crate::env::unix_now(), "engine": engine.name(), "sample": sample, "down_s": down, "up_s": up, "before": p.before, "during": p.during, "after": p.after, "first_after_s": p.first_after_s, "errors": p.errors, "report": report }),
-                    _ => json!({ "at": crate::env::unix_now(), "engine": engine.name(), "sample": sample, "error": read.as_ref().err() }),
-                };
-                env.record("app-drop", &line);
-                locked(runs).push((engine, read));
-            }) });
+    let runs: Vec<(Engine, Result<Phases, String>)> = gathered(|runs| {
+        let mut tasks: Vec<Keyed<'_>> = Vec::new();
+        for sample in 0..plan.samples {
+            for &engine in &plan.engines {
+                tasks.push(Keyed { key: "tor-js".to_owned(), run: Box::new(move || {
+                    let result = one(env, plan, engine);
+                    let read: Result<Phases, String> = match &result {
+                        Ok((report, down, up)) => {
+                            let calls = report["calls"].as_array().map_or(&[][..], Vec::as_slice);
+                            Ok(phases(calls, *down, *up))
+                        }
+                        Err(error) => Err(error.clone()),
+                    };
+                    let line = match (&result, &read) {
+                        (Ok((report, down, up)), Ok(p)) => json!({ "at": crate::env::unix_now(), "engine": engine.name(), "sample": sample, "down_s": down, "up_s": up, "before": p.before, "during": p.during, "after": p.after, "first_after_s": p.first_after_s, "errors": p.errors, "report": report }),
+                        _ => json!({ "at": crate::env::unix_now(), "engine": engine.name(), "sample": sample, "error": read.as_ref().err() }),
+                    };
+                    env.record("app-drop", &line);
+                    let _ = runs.send((engine, read));
+                }) });
+            }
         }
-    }
-    env.slots.run(&|_| plan.samples.max(1), tasks);
-    let runs = taken(runs);
+        env.slots.run(&|_| plan.samples.max(1), tasks);
+    });
     plan.engines
         .iter()
         .map(|&engine| {

@@ -622,17 +622,6 @@ macro_rules! hasher {
             fn finish_tail(_inner: &Self, _outer: &Self::State, _out: &mut [u8]) -> bool {
                 false
             }
-
-            #[inline]
-            fn hmac_chain(
-                _inner: &Self,
-                _outer: &Self::State,
-                _u: &mut [u8],
-                _t: &mut [u8],
-                _count: u32,
-            ) -> bool {
-                false
-            }
         }
 
         impl Default for $name {

@@ -33,6 +33,14 @@ Apple M5 Max, aarch64-apple-darwin, 2026-12-20, load average 11 to 44. Instructi
 
 `channel` showed no change at any level, so it stays at `z`. The poll-loop throughput cases spend their time in the kernel, and their runs spread wider than any level's change. The http1 chunked body decoder stays slower than a loop over httparse's `parse_chunk_size` at every level (837 against 674 ns), so that gap is in the code.
 
+## Rows for the wipes
+
+Three rows, `ct-choice`, `ct-wipe` and `provisional-hkdf`, are there for the stack wipes, not for speed. The hash, MAC and cipher kernels size the wipes that follow them from the frames they take when inlined. At `z` they stay out of line and spill state that the wipes don't reach. The residue example of `ct-wipe` reads the stack and the freed heap blocks after each secret is wiped, and at `z` it found copies in 12 cases. With these rows and the `sha2-hmac`, `keccak-kmac`, `provisional-aes-gcm` and `provisional-chacha20-poly1305` rows, it finds none:
+
+```sh
+cargo run --release --locked -p ct-wipe --example residue
+```
+
 ## Whole-profile alternatives
 
 `anon-rpc-c-abi` for aarch64-apple-darwin at the direct branch tip `0e95c9e3`, stripped of local symbols:

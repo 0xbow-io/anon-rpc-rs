@@ -19,7 +19,7 @@ mod oracle;
 
 pub use input::{Input, OUT_MAX, OkmLen};
 
-pub const CHECKS: [&str; 17] = [
+pub const CHECKS: [&str; 15] = [
     "sha256-compress",
     "sha512-compress",
     "sha224",
@@ -35,11 +35,9 @@ pub const CHECKS: [&str; 17] = [
     "hkdf-expand",
     "hkdf-from-prk",
     "mgf1",
-    "pbkdf2",
-    "scrypt",
 ];
 
-pub const CANARIES: [&str; 9] = [
+pub const CANARIES: [&str; 8] = [
     "sha224-as-truncated-sha256",
     "sha384-as-truncated-sha512",
     "update-drops-a-byte",
@@ -48,7 +46,6 @@ pub const CANARIES: [&str; 9] = [
     "hkdf-counter-from-zero",
     "mgf1-counter-little-endian",
     "tag-from-the-right",
-    "pbkdf2-last-u-only",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +136,5 @@ pub fn check(input: &Input<'_>, counts: &mut Counts) {
     counts.inputs += 1;
     checks::compressions(input, counts);
     checks::all_hashes(input, counts);
-    checks::scrypts(input, counts);
     canaries::run(input, counts);
 }

@@ -60,7 +60,7 @@ fn step(b: &mut Bytes<'_>, ours: &mut Cbt, theirs: &mut Oracle) -> bool {
             let mut state = b.u32();
             for _ in 0..count {
                 let hop = b.u8() % 4;
-                let is_last = hop == 2 || b.u8() % 8 == 0;
+                let is_last = hop == 2 || b.u8().is_multiple_of(8);
                 let delay_ms = delay(b, &mut state);
                 ours.note_hop_completed(hop, u64::from(delay_ms), is_last);
                 theirs.note_hop_completed(hop, Duration::from_millis(u64::from(delay_ms)), is_last);
@@ -82,7 +82,10 @@ fn step(b: &mut Bytes<'_>, ours: &mut Cbt, theirs: &mut Oracle) -> bool {
             let mut pairs = Vec::new();
             for key in CBT_KEYS {
                 if b.bool() {
-                    pairs.push((key, i32::from(b.u16() as i16) * i32::from(b.u8() % 4)));
+                    pairs.push((
+                        key,
+                        i32::from(b.u16().cast_signed()) * i32::from(b.u8() % 4),
+                    ));
                 }
             }
             let params = NetParams::from_pairs(&pairs).expect("few pairs");

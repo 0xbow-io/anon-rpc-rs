@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace sha2_hmac
 
 /-- Trait declaration: [sha2_hmac::hash::sealed::Sealed]
-    Source: 'src/hash.rs', lines 12:4-44:5
+    Source: 'src/hash.rs', lines 12:4-36:5
     Visibility: public -/
 structure hash.sealed.Sealed (Self : Type _) (Self_State : Type _) where
   coremarkerCopyInst : core.marker.Copy Self_State
@@ -35,14 +35,12 @@ structure hash.sealed.Sealed (Self : Type _) (Self_State : Type _) where
   first_block_pair : Slice Std.U8 → Slice Std.U8 → Result (Self_State ×
     Self_State)
   counter_pairs_available : Result Bool
-  hmac_chain : Self → Self_State → Slice Std.U8 → Slice Std.U8 →
-    Std.U32 → Result (Bool × (Slice Std.U8) × (Slice Std.U8))
   finish_tail : Self → Self_State → Slice Std.U8 → Result (Bool × (Slice
     Std.U8))
   xor_counter_pairs : Self → Slice Std.U8 → Result (Slice Std.U8)
 
 /-- Trait declaration: [sha2_hmac::hash::HashFunction]
-    Source: 'src/hash.rs', lines 47:0-60:1
+    Source: 'src/hash.rs', lines 39:0-52:1
     Visibility: public -/
 structure hash.HashFunction (Self : Type _) (Self_Digest : Type _)
   (Self_Clause1_State : Type _) where
@@ -87,13 +85,13 @@ structure sha256.Engine where
   blocks : Std.U64
 
 /-- [sha2_hmac::sha256::Sha224]
-    Source: 'src/sha256.rs', lines 472:8-474:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 602:0-602:57
+    Source: 'src/sha256.rs', lines 472:8-474:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 591:0-591:57
     Visibility: public -/
 structure sha256.Sha224 where
   engine : sha256.Engine
 
 /-- [sha2_hmac::sha256::Sha256]
-    Source: 'src/sha256.rs', lines 472:8-474:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 600:0-600:57
+    Source: 'src/sha256.rs', lines 472:8-474:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha256.rs', lines 589:0-589:57
     Visibility: public -/
 structure sha256.Sha256 where
   engine : sha256.Engine
@@ -120,25 +118,25 @@ structure sha512.Engine where
   blocks : Std.U64
 
 /-- [sha2_hmac::sha512::Sha384]
-    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 659:0-659:57
+    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 648:0-648:57
     Visibility: public -/
 structure sha512.Sha384 where
   engine : sha512.Engine
 
 /-- [sha2_hmac::sha512::Sha512]
-    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 657:0-657:57
+    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 646:0-646:57
     Visibility: public -/
 structure sha512.Sha512 where
   engine : sha512.Engine
 
 /-- [sha2_hmac::sha512::Sha512_224]
-    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 669:0-675:1
+    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 658:0-664:1
     Visibility: public -/
 structure sha512.Sha512_224 where
   engine : sha512.Engine
 
 /-- [sha2_hmac::sha512::Sha512_256]
-    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 661:0-667:1
+    Source: 'src/sha512.rs', lines 517:8-519:9; this code is generated from a macro invocation at: 'libs/sha2/crates/sha2-hmac/src/sha512.rs', lines 650:0-656:1
     Visibility: public -/
 structure sha512.Sha512_256 where
   engine : sha512.Engine

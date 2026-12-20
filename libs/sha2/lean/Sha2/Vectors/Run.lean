@@ -1,5 +1,4 @@
 import Sha2
-import Sha2.Spec.Scrypt
 import Sha2.Vectors.Hex
 
 /-!
@@ -278,35 +277,6 @@ def finishVector (fs : Fields) : Except String Outcome := do
     pure (.of (Bits.toBytes (Bits.leftmost (8 * md.size) out)) md)
   | _ => throw s!"unknown hash '{name}'"
 
-/-- `pbkdf2 hash=<h> password=<P> salt=<S> c=<c> len=<dkLen> dk=<DK|error>`. -/
-def pbkdf2Vector (fs : Fields) : Except String Outcome := do
-  let dk ← fs.hexOrError "dk"
-  let L ← fs.nat "len"
-  if (dk.map (·.size)).any (· ≠ L) then throw "dk is not len bytes"
-  pure { got := Pbkdf2.pbkdf2 (← fs.hash) (← fs.hex "password") (← fs.hex "salt") (← fs.nat "c") L,
-         expected := dk }
-
-/-- `salsa20-8 in=<64 octets> out=<64 octets>` (RFC 7914 section 8). -/
-def salsaVector (fs : Fields) : Except String Outcome := do
-  pure (.of (Scrypt.salsa (← fs.hex "in")) (← fs.hex "out"))
-
-/-- `blockmix r=<r> in=<128r octets> out=<128r octets>` (RFC 7914 section 9). -/
-def blockMixVector (fs : Fields) : Except String Outcome := do
-  pure (.of (Scrypt.blockMix (← fs.nat "r") (← fs.hex "in")) (← fs.hex "out"))
-
-/-- `romix r=<r> n=<N> in=<128r octets> out=<128r octets>` (RFC 7914 section 10). -/
-def roMixVector (fs : Fields) : Except String Outcome := do
-  pure (.of (Scrypt.roMix (← fs.nat "r") (← fs.nat "n") (← fs.hex "in")) (← fs.hex "out"))
-
-/-- `scrypt password=<P> salt=<S> n=<N> r=<r> p=<p> len=<dkLen> dk=<DK|error>`. -/
-def scryptVector (fs : Fields) : Except String Outcome := do
-  let dk ← fs.hexOrError "dk"
-  let L ← fs.nat "len"
-  if (dk.map (·.size)).any (· ≠ L) then throw "dk is not len bytes"
-  pure { got := Scrypt.scrypt (← fs.hex "password") (← fs.hex "salt") (← fs.nat "n") (← fs.nat "r")
-                  (← fs.nat "p") L,
-         expected := dk }
-
 def evaluators : List (String × (Fields → Except String Outcome)) :=
   (hashes.map fun (n, H) => (n, digest n H)) ++
   [ ("sha256-compress", compressVector 32 64 Bytes.sha256Compress),
@@ -323,11 +293,6 @@ def evaluators : List (String × (Fields → Except String Outcome)) :=
     ("hkdf-expand", expandVector),
     ("hkdf", hkdfVector),
     ("mgf1", mgf1Vector),
-    ("pbkdf2", pbkdf2Vector),
-    ("salsa20-8", salsaVector),
-    ("blockmix", blockMixVector),
-    ("romix", roMixVector),
-    ("scrypt", scryptVector),
     ("stream", streamVector),
     ("finish", finishVector) ]
 

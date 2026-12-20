@@ -1,13 +1,13 @@
 /-
-Evaluates the ML-KEM and X-Wing specifications on NIST's ACVP-Server sets and Wycheproof's
+Evaluates the ML-KEM specification on NIST's ACVP-Server sets and Wycheproof's
 ML-KEM-512 files, as `vectors-official/official.py` writes them, and exits nonzero on any
 mismatch or unreadable line, or when a file holds a different number of cases than
 `expectedCounts` lists for its directory. `xwing-mlkem-vectors` runs `officialMain` when its
 first argument is `vectors-official` or `vectors-full` (which git ignores; `official.py --full`
 writes it). Each line is one case; `official.py`'s docstring gives the line kinds, each source and
-the verdict rules. The groups on the crates' `tests/data` are separate and unchanged.
+the verdict rules. The groups on the ml-kem crate's `tests/data` are separate and unchanged.
 -/
-import XwingMlkem.Spec.XWing
+import XwingMlkem.Spec.MlKem.Kem
 import XwingMlkem.Vectors.Harness
 
 open XwingMlkem.Spec XwingMlkem.Spec.MlKem XwingMlkem.Vectors
@@ -18,11 +18,11 @@ namespace XwingMlkemOfficial
 def expectedCounts : String → List (String × Nat)
   | "vectors-full" =>
     [("acvp-mlkem-encapdecap-tr1-1.txt", 132), ("acvp-mlkem-encapdecap-tr1-2.txt", 71),
-     ("acvp-mlkem-encapdecap.txt", 115), ("acvp-mlkem-keygen.txt", 53), ("acvp-xwing.txt", 12),
+     ("acvp-mlkem-encapdecap.txt", 115), ("acvp-mlkem-keygen.txt", 53),
      ("wycheproof-mlkem-512-1.txt", 241), ("wycheproof-mlkem-512-2.txt", 292)]
   | _ =>
     [("acvp-mlkem-encapdecap-tr1.txt", 58), ("acvp-mlkem-encapdecap.txt", 50),
-     ("acvp-mlkem-keygen.txt", 22), ("acvp-xwing.txt", 43), ("wycheproof-mlkem-512.txt", 37)]
+     ("acvp-mlkem-keygen.txt", 22), ("wycheproof-mlkem-512.txt", 37)]
 
 /-- A parameter set by its name. -/
 def setOf? : String → Option ParamSet
@@ -94,28 +94,11 @@ def evalMlKem (P : ParamSet) (r : Array String) : Option String :=
     | none => some s!"unknown result {r[4]!}"
   | k => some s!"unknown kind {k}"
 
-/-- An X-Wing line's check: `none` when it passes, otherwise what differs. -/
-def evalXWing (r : Array String) : Option String :=
-  match r[0]! with
-  | "xwing-keygen" => (arity r 4).orElse fun _ =>
-    let sk := hex r[2]!
-    if XWing.GenerateKeyPairDerand sk == some (sk, hex r[3]!) then none else some "keys differ"
-  | "xwing-encaps" => (arity r 7).orElse fun _ =>
-    let (sk, pk, ct, ss) := (hex r[2]!, hex r[3]!, hex r[5]!, hex r[6]!)
-    if XWing.EncapsulateDerand pk (hex r[4]!) != some (ss, ct) then some "(ss, ct) differ"
-    else if XWing.Decapsulate ct sk != some ss then some "decapsulation differs"
-    else none
-  | "xwing-decaps" => (arity r 5).orElse fun _ =>
-    if XWing.Decapsulate (hex r[3]!) (hex r[2]!) == some (hex r[4]!) then none
-    else some "shared secret differs"
-  | k => some s!"unknown kind {k}"
-
 /-- One line's check, with the case named in the message. -/
 def evalLine (r : Array String) : Option String :=
-  if r[0]!.startsWith "xwing-" then (evalXWing r).map (s!"{r[0]!} {r[1]!}: " ++ ·)
-  else match setOf? r[1]! with
-    | some P => (evalMlKem P r).map (s!"{r[0]!} ML-KEM-{r[1]!} {r[2]!}: " ++ ·)
-    | none => some s!"{r[0]!}: unknown parameter set {r[1]!}"
+  match setOf? r[1]! with
+  | some P => (evalMlKem P r).map (s!"{r[0]!} ML-KEM-{r[1]!} {r[2]!}: " ++ ·)
+  | none => some s!"{r[0]!}: unknown parameter set {r[1]!}"
 
 /-- One file: `(cases, failure messages)`. Lines run on `n` dedicated tasks, round-robin. -/
 def runFile (path : System.FilePath) (n : Nat) : IO (Nat × Array String) := do

@@ -42,8 +42,6 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/rsa/crates/rsa-verify",
     "libs/sha1/crates/sha1",
     "libs/sha2/crates/hkdf",
-    "libs/sha2/crates/pbkdf2",
-    "libs/sha2/crates/scrypt",
     "libs/sha2/crates/sha2-hmac",
     "libs/tls-stream/crates/tls-stream",
     "libs/tls/crates/tls-client",
@@ -51,7 +49,6 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/x509/crates/x509-verify",
     "libs/x509/crates/x509-verify-rustls",
     "libs/xwing-mlkem/crates/ml-kem",
-    "libs/xwing-mlkem/crates/xwing-mlkem",
     "libs/zstd-decoder",
 ];
 

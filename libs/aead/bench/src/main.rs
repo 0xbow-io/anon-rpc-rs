@@ -404,6 +404,35 @@ fn aes128_ctr(imp: &str, inputs: &Inputs, iterations: u64) -> Option<()> {
     Some(())
 }
 
+fn aes128_ctr_stream(imp: &str, inputs: &Inputs, iterations: u64) -> Option<()> {
+    use ctr::cipher::{KeyIvInit as _, StreamCipher as _};
+    let iv = |i: usize| -> [u8; 16] { inputs.nonces[i][..16].try_into().expect("16 octets") };
+    let mut buffer = inputs.message.clone();
+    match imp {
+        "ours" => {
+            let mut ciphers: Vec<_> = (0..POOL)
+                .map(|i| aes_gcm::ctr::Aes128Ctr::new(&inputs.key16(i), &iv(i)))
+                .collect();
+            for n in 0..iterations {
+                let i = usize::try_from(n).expect("iterations fit usize") % POOL;
+                ciphers[i].apply(black_box(&mut buffer));
+            }
+        }
+        "rustcrypto" => {
+            let mut ciphers: Vec<_> = (0..POOL)
+                .map(|i| ctr::Ctr128BE::<aes::Aes128>::new(&inputs.key16(i).into(), &iv(i).into()))
+                .collect();
+            for n in 0..iterations {
+                let i = usize::try_from(n).expect("iterations fit usize") % POOL;
+                ciphers[i].apply_keystream(black_box(&mut buffer));
+            }
+        }
+        _ => return None,
+    }
+    black_box(&buffer);
+    Some(())
+}
+
 fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
     let parts: Vec<&str> = op.split('-').collect();
     match parts.as_slice() {
@@ -416,6 +445,10 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
         ["aes128ctr", len] => {
             let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
             aes128_ctr(imp, &Inputs::new(len), iterations)
+        }
+        ["aes128ctr", "stream", len] => {
+            let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;
+            aes128_ctr_stream(imp, &Inputs::new(len), iterations)
         }
         ["poly1305", len] => {
             let len: usize = len.parse().ok().filter(|&len| len <= MAX_LEN)?;

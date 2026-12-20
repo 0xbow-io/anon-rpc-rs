@@ -9,7 +9,7 @@ fuzz_target!(|data: &[u8]| {
     let mut response = httparse::Response::new(&mut headers);
     let theirs = response.parse(data);
     match (ours, theirs) {
-        (Ok(None), Ok(httparse::Status::Partial)) => {}
+        (Ok(None), Ok(httparse::Status::Partial)) | (Err(_), Err(_)) => {}
         (Ok(Some((head, used))), Ok(httparse::Status::Complete(their_used))) => {
             assert_eq!(used, their_used);
             assert_eq!(Some(head.status), response.code);
@@ -26,7 +26,6 @@ fuzz_target!(|data: &[u8]| {
                 .map(|h| h.value);
             assert_eq!(head.content_encoding, encoding);
         }
-        (Err(_), Err(_)) => {}
         (ours, theirs) => panic!("ours {ours:?} theirs {theirs:?}"),
     }
 });

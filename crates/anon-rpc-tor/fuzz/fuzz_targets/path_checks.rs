@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
 use crate::bytes::{ArtiRng, Bytes, assert_same_stream, rng_pair};
@@ -35,10 +35,16 @@ pub fn run(data: &[u8]) {
 pub const CHECKS: [fn(&Ctx<'_>, &mut Bytes<'_>); 5] =
     [weights, select_one, exit_path, hs_path, select_many];
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "Arti's RelaySelectionConfig takes its long-lived ports as a HashSet"
+)]
+type PortSet = std::collections::HashSet<u16>;
+
 pub struct Ctx<'a> {
     netdir: &'a NetDir,
     ours: &'a Directory<'a>,
-    cfg_ports: HashSet<u16>,
+    cfg_ports: PortSet,
 }
 
 impl<'a> Ctx<'a> {
@@ -78,7 +84,7 @@ fn rsa(relay: &tor_netdir::Relay<'_>) -> [u8; 20] {
         .expect("20 bytes")
 }
 
-fn cfg(ports: &HashSet<u16>) -> RelaySelectionConfig<'_> {
+fn cfg(ports: &PortSet) -> RelaySelectionConfig<'_> {
     RelaySelectionConfig {
         long_lived_ports: ports,
         subnet_config: tor_netdir::SubnetConfig::new(16, 32),
@@ -210,7 +216,7 @@ fn exclusions<'d>(ctx: &'d Ctx<'_>, b: &mut Bytes<'_>) -> (Exclusion, RelayExclu
             break;
         };
         let arti = arti_relay(ctx.netdir, relay);
-        if kind % 2 == 0 {
+        if kind.is_multiple_of(2) {
             ours.extend(&Exclusion::identities(relay.ids()));
             let set: RelayIdSet = arti.identities().map(|id| id.to_owned()).collect();
             theirs.extend(&RelayExclusion::exclude_identities(set));
@@ -245,10 +251,10 @@ fn select_one(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
     }
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
     let picked = ours
-        .select_relay(&mut our_rng, &ctx.ours)
+        .select_relay(&mut our_rng, ctx.ours)
         .expect("draws end within RETRIES_MAX")
         .map(|i| ctx.ours.relays()[i].rsa_id);
-    let (arti, _) = theirs.select_relay(&mut arti_rng, &ctx.netdir);
+    let (arti, _) = theirs.select_relay(&mut arti_rng, ctx.netdir);
     assert_eq!(picked, arti.map(|r| rsa(&r)));
     assert_same_stream(&mut our_rng, &mut arti_rng);
 }
@@ -264,7 +270,7 @@ fn exit_path(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
         _ => ExitRequest::TimeoutTesting,
     };
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let ours = build::exit_path(&mut our_rng, &ctx.ours, guard, request);
+    let ours = build::exit_path(&mut our_rng, ctx.ours, guard, request);
     let c = cfg(&ctx.cfg_ports);
     let rules = FamilyRules::from(ctx.netdir.params());
     let arti_guard = arti_relay(ctx.netdir, guard_relay);
@@ -282,7 +288,7 @@ fn exit_path(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
     if request == ExitRequest::TimeoutTesting {
         selector.mark_usage_flexible();
     }
-    let arti = arti_three_hop(ctx, &mut arti_rng, &selector, guard_exclusion, rules);
+    let arti = arti_three_hop(ctx, &mut arti_rng, &selector, &guard_exclusion, rules);
     let ours = ours
         .ok()
         .map(|hops| hops.map(|i| ctx.ours.relays()[i].rsa_id)[1..].to_vec());
@@ -294,18 +300,18 @@ fn arti_three_hop(
     ctx: &Ctx<'_>,
     rng: &mut ArtiRng,
     selector: &RelaySelector<'_>,
-    guard_exclusion: RelayExclusion<'_>,
+    guard_exclusion: &RelayExclusion<'_>,
     rules: FamilyRules,
 ) -> Option<Vec<[u8; 20]>> {
     let c = cfg(&ctx.cfg_ports);
-    let (exit, _) = selector.select_relay(rng, &ctx.netdir);
+    let (exit, _) = selector.select_relay(rng, ctx.netdir);
     let exit = exit?;
     let mut exclusion =
         RelayExclusion::exclude_relays_in_same_family(&c, vec![exit.clone()], rules);
-    exclusion.extend(&guard_exclusion);
+    exclusion.extend(guard_exclusion);
     let middle_selector =
         RelaySelector::new(RelayUsage::middle_relay(Some(selector.usage())), exclusion);
-    let (middle, _) = middle_selector.select_relay(rng, &ctx.netdir);
+    let (middle, _) = middle_selector.select_relay(rng, ctx.netdir);
     Some(vec![rsa(&middle?), rsa(&exit)])
 }
 
@@ -343,7 +349,7 @@ fn hs_path(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
         .flatten()
         .and_then(|(_, r)| r.ids());
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
-    let ours = build::hs_path(&mut our_rng, &ctx.ours, guard, Some(&set), terminal, target)
+    let ours = build::hs_path(&mut our_rng, ctx.ours, guard, Some(&set), terminal, target)
         .ok()
         .map(|hops| hops.map(|i| ctx.ours.relays()[i].rsa_id).to_vec());
     let guard_ids = guard_relay.ids().expect("usable");
@@ -400,7 +406,7 @@ fn arti_hs(
     };
     let mut middle_selector = RelaySelector::new(terminal_usage, target_exclusion());
     middle_selector.push_restriction(identity_exclusion(&[ids_of(&l2), guard]).into());
-    let (middle, _) = middle_selector.select_relay(rng, &ctx.netdir);
+    let (middle, _) = middle_selector.select_relay(rng, ctx.netdir);
     Some(vec![guard.rsa, rsa(&l2), rsa(&middle?)])
 }
 
@@ -414,9 +420,9 @@ fn select_many(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
     let theirs = RelaySelector::new(arti_usage, RelayExclusion::no_relays_excluded());
     let (mut our_rng, mut arti_rng) = rng_pair(&b.seed());
     let picked = ours
-        .select_n_relays(&mut our_rng, &ctx.ours, n)
+        .select_n_relays(&mut our_rng, ctx.ours, n)
         .expect("draws end within RETRIES_MAX");
-    let (arti, _) = theirs.select_n_relays(&mut arti_rng, n, &ctx.netdir);
+    let (arti, _) = theirs.select_n_relays(&mut arti_rng, n, ctx.netdir);
     assert_eq!(
         picked.len(),
         arti.len(),
@@ -425,7 +431,7 @@ fn select_many(ctx: &Ctx<'_>, b: &mut Bytes<'_>) {
     let eligible: Vec<(usize, u64)> = ctx
         .ours
         .usable()
-        .filter(|(_, r)| ours.permits(&ctx.ours, r))
+        .filter(|(_, r)| ours.permits(ctx.ours, r))
         .map(|(i, r)| (i, ctx.ours.weights().weight(r, ours.usage().role())))
         .collect();
     let any_nonzero = eligible.iter().any(|(_, w)| *w > 0);

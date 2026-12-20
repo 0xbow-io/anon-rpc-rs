@@ -7,7 +7,7 @@ use subtle::ConstantTimeEq;
 use tor_bytes::{SecretBuf, Writer};
 use tor_llcrypto::cipher::aes::Aes256Ctr;
 use tor_llcrypto::d::{Sha1, Sha3_256, Sha256, Shake256};
-use tor_llcrypto::pk::curve25519::{PublicKey, StaticSecret};
+use tor_llcrypto::pk::curve25519::{PublicKey, SharedSecret, StaticSecret};
 
 use crate::meter::{Meter, keep};
 
@@ -134,15 +134,21 @@ fn sha3_tweaked(suffix: &str, data: &[u8]) -> [u8; 32] {
     d.finalize().into()
 }
 
-fn arti_ntor3(
+struct Ntor3Hello {
+    my_sk: StaticSecret,
+    my_public: PublicKey,
+    relay_pk: PublicKey,
+    bx: SharedSecret,
+    msg_mac: [u8; 32],
+}
+
+fn arti_ntor3_hello(
     x: [u8; 32],
-    id: [u8; 32],
+    id: &[u8; 32],
     b: [u8; 32],
     message: &[u8],
     ver: &[u8],
-    reply: &[u8],
-    keys: usize,
-) -> (Vec<u8>, SecretBuf) {
+) -> Ntor3Hello {
     let my_sk = StaticSecret::from(x);
     let my_public = PublicKey::from(&my_sk);
     let relay_pk = PublicKey::from(b);
@@ -184,6 +190,31 @@ fn arti_ntor3(
         onionskin.write_all(part);
     }
     keep(onionskin);
+    Ntor3Hello {
+        my_sk,
+        my_public,
+        relay_pk,
+        bx,
+        msg_mac,
+    }
+}
+
+fn arti_ntor3(
+    x: [u8; 32],
+    id: [u8; 32],
+    b: [u8; 32],
+    message: &[u8],
+    ver: &[u8],
+    reply: &[u8],
+    keys: usize,
+) -> (Vec<u8>, SecretBuf) {
+    let Ntor3Hello {
+        my_sk,
+        my_public,
+        relay_pk,
+        bx,
+        msg_mac,
+    } = arti_ntor3_hello(x, &id, b, message, ver);
     let y_pk = PublicKey::from(<[u8; 32]>::try_from(&reply[..32]).expect("32"));
     let auth = &reply[32..64];
     let encrypted_reply = &reply[64..];

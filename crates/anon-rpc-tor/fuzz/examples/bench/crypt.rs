@@ -139,7 +139,10 @@ fn onion_cells(materials: &[[u8; TOR1_MATERIAL_LEN]], hs: &[u8; MATERIAL_LEN]) -
         .iter()
         .map(|m| Pair::initialize(m).expect("92 bytes").split_relay_layer().1)
         .collect();
-    let mut service = HsPair::initialize(hs).expect("148 bytes").split_relay_layer().1;
+    let mut service = HsPair::initialize(hs)
+        .expect("148 bytes")
+        .split_relay_layer()
+        .1;
     (0..CELLS)
         .map(|i| {
             let mut plain = [0u8; 509];
