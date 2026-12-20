@@ -6,8 +6,6 @@
 package anonrpc
 
 import anonrpc.generated.ErrorCode
-import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -156,8 +154,8 @@ fun AnonRpcValue.toJson(): Any = when (this) {
     is AnonRpcValue.Bool -> value
     is AnonRpcValue.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is AnonRpcValue.Text -> value
-    is AnonRpcValue.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
-    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", value.toByteString().base64())
+    is AnonRpcValue.Bytes -> JSONObject().put("bytes", Base64.encode(value))
+    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", Base64.encode(value))
     is AnonRpcValue.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is AnonRpcValue.Map -> JSONObject().put("map", Wire.entries(entries) { it.toJson() })
 }
@@ -233,7 +231,7 @@ fun LogArg.toJson(): Any = when (this) {
     is LogArg.Bool -> value
     LogArg.Null -> JSONObject.NULL
     LogArg.Undefined -> JSONObject().put("undefined", true)
-    is LogArg.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
+    is LogArg.Bytes -> JSONObject().put("bytes", Base64.encode(value))
     is LogArg.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is LogArg.Object -> JSONObject().put("object", Wire.entries(entries) { it.toJson() })
 }
@@ -1072,8 +1070,7 @@ internal object Wire {
 
     fun bytes(json: Any?, what: String): ByteArray {
         val encoded = string(json, what)
-        return encoded.decodeBase64()?.toByteArray()?.takeIf { it.isNotEmpty() || encoded.isEmpty() }
-            ?: throw invalid(what)
+        return Base64.decode(encoded) ?: throw invalid(what)
     }
 
     fun nonFinite(json: Any?, what: String): Double = when (json) {

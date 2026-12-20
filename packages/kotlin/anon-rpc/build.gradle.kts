@@ -68,14 +68,15 @@ android {
     }
 
     // The worker host and wire tests run on the host JVM and on a device,
-    // with the anon-rpc crate's worker fixtures and the wire conformance
-    // cases as resources.
+    // with the anon-rpc crate's worker fixtures, the wire conformance cases
+    // and ct-base64's known answers as resources.
     sourceSets {
         for (name in listOf("test", "androidTest")) {
             getByName(name) {
                 kotlin.directories += "src/sharedTest/kotlin"
                 resources.directories += repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures").path
                 resources.directories += repositoryRoot.resolve("crates/anon-rpc-wire/conformance").path
+                resources.directories += repositoryRoot.resolve("libs/ct/vectors").path
             }
         }
     }

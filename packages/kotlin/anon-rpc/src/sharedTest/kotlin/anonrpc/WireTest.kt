@@ -3,7 +3,9 @@ package anonrpc
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -11,9 +13,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The generated codecs against the wire catalog's conformance cases, and
- * header fields through a direct worker against the shared header cases. It
- * runs on the host JVM and on a device.
+ * The generated codecs against the wire catalog's conformance cases, their
+ * base64 against `ct-base64`'s known answers, and header fields through a
+ * direct worker against the shared header cases. It runs on the host JVM and
+ * on a device.
  */
 class WireTest {
     @get:Rule
@@ -36,6 +39,24 @@ class WireTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun base64HoldsTheKnownAnswers() {
+        var checked = 0
+        for (line in fixture("base64.txt").decodeToString().lines()) {
+            val fields = line.split(' ')
+            if (fields.size != 4 || fields[1] != "S" || fields[0] !in setOf("enc", "dec")) continue
+            val (op, _, input, expected) = fields
+            if (op == "enc") {
+                assertEquals(line, octets(expected).toString(Charsets.ISO_8859_1), Base64.encode(octets(input)))
+            } else {
+                val decoded = Base64.decode(octets(input).toString(Charsets.ISO_8859_1))
+                if (expected == "bad") assertNull(line, decoded) else assertArrayEquals(line, octets(expected), decoded)
+            }
+            checked += 1
+        }
+        assertEquals(BASE64_STANDARD_VECTORS, checked)
     }
 
     /**
@@ -86,6 +107,13 @@ class WireTest {
         worker.close()
     }
 }
+
+/** The encodes and decodes in the standard alphabet among `libs/ct/vectors/base64.txt`'s known answers. */
+private const val BASE64_STANDARD_VECTORS = 3165
+
+/** The bytes a vector writes in hex, "-" for none. */
+private fun octets(hex: String): ByteArray =
+    if (hex == "-") ByteArray(0) else ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
 private fun objects(array: JSONArray) = List(array.length()) { array.getJSONObject(it) }
 
