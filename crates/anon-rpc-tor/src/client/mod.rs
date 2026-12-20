@@ -402,6 +402,7 @@ impl<T: Transport> Client<T> {
             self.circs.next_deadline_ms(),
             self.fetches.next_deadline_ms(),
             self.streams.next_deadline_ms(),
+            self.boot.preemptive_wake_ms(),
         ]
         .into_iter()
         .flatten()

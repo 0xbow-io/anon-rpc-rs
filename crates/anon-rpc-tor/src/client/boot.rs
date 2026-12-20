@@ -22,6 +22,7 @@ pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
+pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 
 const SUPPORTED: [(ProtoKind, u64); 11] = [
@@ -200,6 +201,7 @@ pub(crate) struct Boot {
     skew: Skew,
     announced: bool,
     began_ms: u64,
+    preemptive_next_ms: u64,
     last_text: String,
 }
 
@@ -218,8 +220,13 @@ impl Boot {
             skew: Skew::None,
             announced: false,
             began_ms: 0,
+            preemptive_next_ms: 0,
             last_text: String::new(),
         }
+    }
+
+    pub(crate) fn preemptive_wake_ms(&self) -> Option<u64> {
+        self.is_ready().then_some(self.preemptive_next_ms)
     }
 
     pub(crate) fn is_ready(&self) -> bool {
@@ -726,6 +733,7 @@ impl<T: Transport> Client<T> {
             return;
         }
         let now_ms = self.now.mono_ms;
+        self.boot.preemptive_next_ms = now_ms.saturating_add(PREEMPTIVE_INTERVAL_MS);
         let spare = self
             .circs
             .iter()
@@ -741,7 +749,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn boot_tick(&mut self) {
-        if self.boot.is_ready() {
+        if self.boot.is_ready() && self.now.mono_ms >= self.boot.preemptive_next_ms {
             self.keep_preemptive();
         }
     }
