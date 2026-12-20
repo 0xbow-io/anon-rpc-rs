@@ -44,8 +44,8 @@ readonly EXTERNAL_TYPES=(aes_gcm.ctr.Ctr ct_choice.choice.Choice rng.Drbg sha1.S
 # AnonRpcTor/FunsExternal.lean defines each as the Rust documents it; ct-choice's come from its
 # own extraction (libs/ct/lean), and sha1's and aes_gcm's follow the abstract hash and keystream
 # of AnonRpcTor/TypesExternal.lean.
-readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne Shared0Slice.Insts.CoreDefaultDefault.default
-  Slice.Insts.Ct_choiceTraitsCtEq.ct_difference
+readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
+  Shared0Slice.Insts.CoreDefaultDefault.default Slice.Insts.Ct_choiceTraitsCtEq.ct_difference
   U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
   U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   U32.Insts.CoreConvertTryFromU128TryFromIntError.try_from
@@ -60,8 +60,8 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne Shared0Slice
   ct_choice.traits.CtEq.ct_eq.default rng.Drbg.fill_padding sha1.Sha1.Insts.CoreCloneClone.clone
   sha1.Sha1.finalize sha1.Sha1.update)
 readonly RELATIVE_SOURCES=true
-# Parity.lean models the weight table and the timeout estimate around the extracted functions;
-# tests/lean_parity.rs runs the crate on the same vectors.
+# Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
+# tests/lean_parity runs the crate on the same vectors.
 readonly PARITY_TEST=(-p anon-rpc-tor --test lean_parity)
 
 lean_check "$@"

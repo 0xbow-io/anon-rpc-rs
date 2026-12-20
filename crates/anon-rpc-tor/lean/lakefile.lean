@@ -12,6 +12,10 @@ require aeneas from s!"{aeneasDir}/backends/lean"
 /-- ct-choice's extraction and proofs: the relay digest check runs its `ct_eq`. -/
 require ct_lean from ".." / ".." / ".." / "libs" / "ct" / "lean"
 
+/-- FIPS 197's AES and FIPS 180-4's SHA-1, which `Parity.lean` runs the tor1 specification with. -/
+require aead_lean from ".." / ".." / ".." / "libs" / "aead" / "lean"
+require rsa_lean from ".." / ".." / ".." / "libs" / "rsa" / "lean"
+
 package «anon_rpc_tor_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 

@@ -1,6 +1,7 @@
-"""Writes parity/vectors.txt to standard output: weight vectors over random consensus weight
-tables and relay lists, then cbt vectors at the edges of the parameters and in ordinary learning.
-The seed is fixed, so the file is reproducible: python3 -I parity/generate.py > parity/vectors.txt.
+"""Writes the weight and cbt lines of parity/vectors.txt to standard output: weight vectors over
+random consensus weight tables and relay lists, then cbt vectors at the edges of the parameters
+and in ordinary learning. The seed is fixed, so the lines are reproducible:
+python3 -I parity/path.py > path.txt.
 """
 import random, sys
 rnd = random.Random(20261219)
