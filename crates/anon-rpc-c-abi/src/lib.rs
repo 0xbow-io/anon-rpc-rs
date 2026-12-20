@@ -25,7 +25,6 @@ mod json;
     reason = "a response body is copied into a caller-owned buffer"
 )]
 mod operation;
-mod provider;
 
 #[cfg(test)]
 #[expect(unsafe_code, reason = "the tests call the C ABI exports")]

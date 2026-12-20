@@ -181,7 +181,7 @@ fn refused_starts() {
     let vectors = vectors();
     for case in cases(&vectors, "refused_starts") {
         let start: WorkerStart = decoded(&case["start"]);
-        match start.starter(&[]) {
+        match start.starter() {
             Err(error) => refused(case, &error),
             Ok(_) => panic!("{}: started", case["name"]),
         }

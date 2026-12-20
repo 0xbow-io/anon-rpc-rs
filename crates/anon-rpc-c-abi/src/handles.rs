@@ -3,13 +3,12 @@ use std::{
     sync::{Arc, LazyLock, MutexGuard, PoisonError},
 };
 
-use anon_rpc::{AnonRpcWorker, HttpRpcProvider, WorkerPool};
+use anon_rpc::{AnonRpcWorker, WorkerPool};
 use anon_rpc_wire::host;
 
 use crate::{
     error::Failure,
     operation::{Operation, ResponseBody},
-    provider::Provider,
 };
 
 pub(crate) enum Object {
@@ -19,8 +18,6 @@ pub(crate) enum Object {
     Operation(Operation),
     Body(ResponseBody),
     RequestBody(Arc<host::RequestBody>),
-    Provider(Provider),
-    HttpProvider(Arc<HttpRpcProvider>),
 }
 
 #[derive(Default)]
@@ -146,34 +143,6 @@ pub(crate) fn request_body(object: &Object) -> Option<Arc<host::RequestBody>> {
 pub(crate) fn owned_request_body(object: Object) -> Result<Arc<host::RequestBody>, Box<Object>> {
     match object {
         Object::RequestBody(body) => Ok(body),
-        other => Err(Box::new(other)),
-    }
-}
-
-pub(crate) fn provider(object: &mut Object) -> Option<&mut Provider> {
-    match object {
-        Object::Provider(provider) => Some(provider),
-        _ => None,
-    }
-}
-
-pub(crate) fn owned_provider(object: Object) -> Result<Provider, Box<Object>> {
-    match object {
-        Object::Provider(provider) => Ok(provider),
-        other => Err(Box::new(other)),
-    }
-}
-
-pub(crate) fn http_provider(object: &Object) -> Option<Arc<HttpRpcProvider>> {
-    match object {
-        Object::HttpProvider(provider) => Some(provider.clone()),
-        _ => None,
-    }
-}
-
-pub(crate) fn owned_http_provider(object: Object) -> Result<Arc<HttpRpcProvider>, Box<Object>> {
-    match object {
-        Object::HttpProvider(provider) => Ok(provider),
         other => Err(Box::new(other)),
     }
 }

@@ -1,21 +1,7 @@
 use super::{
-    ADDRESS, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, BUNDLE, anon_rpc_worker_direct,
-    anon_rpc_worker_free, direct_worker, empty, fetch_buffered, from_bundle, json, json_rpc,
-    new_worker, url,
+    ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, anon_rpc_worker_direct, anon_rpc_worker_free,
+    direct_worker, empty, fetch_buffered, json, json_rpc, url,
 };
-
-#[test]
-fn the_specifier_and_bundle_constructors_refuse_and_start_nothing() {
-    let (status, worker, provider, error) = new_worker(&format!(r#"{{"address":"{ADDRESS}"}}"#));
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
-    assert_eq!((worker, provider), (0, 0));
-    assert_eq!(error["message"], anon_rpc_wire::NO_BUNDLE_HOST);
-
-    let (status, worker, error) = from_bundle(BUNDLE, "{}");
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{error}");
-    assert_eq!(worker, 0);
-    assert_eq!(error["message"], anon_rpc_wire::NO_BUNDLE_HOST);
-}
 
 #[test]
 fn the_direct_constructor_needs_somewhere_to_put_its_worker() {

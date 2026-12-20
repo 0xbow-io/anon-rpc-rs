@@ -51,9 +51,9 @@ class WorkerPool private constructor(private val handle: Long) : Closeable {
         fun fromWire(init: PoolInit): WorkerPool = WorkerPool(create(init))
 
         private fun create(init: PoolInit): Long {
-            val out = LongArray(2)
+            val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.poolNew(null, init.toWire(), out, error), error)
+            checkStatus(Native.poolNew(init.toWire(), out, error), error)
             return out[0]
         }
     }

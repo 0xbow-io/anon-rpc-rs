@@ -132,16 +132,14 @@ public final class WorkerPool: Sendable {
 private func create(
     _ json: Data,
     _ export: (
-        UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt64>?,
-        UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
+        UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<AnonRpcBuffer>?
     ) -> AnonRpcStatus
 ) throws -> UInt64 {
     requireMatchingLibrary()
     var handle: UInt64 = 0
-    var provider: UInt64 = 0
     var error = AnonRpcBuffer()
     let status = withBytes(of: json) { json, jsonLength in
-        export(nil, 0, json, jsonLength, &handle, &provider, &error)
+        export(json, jsonLength, &handle, &error)
     }
     try check(status, error)
     return handle

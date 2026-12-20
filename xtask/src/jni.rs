@@ -9,15 +9,7 @@ const NOTICE: &str =
 
 const CLASS: &str = "anonrpc_generated_Native";
 
-const KINDS: &[&str] = &[
-    "request_body",
-    "http_provider",
-    "provider",
-    "operation",
-    "worker",
-    "pool",
-    "body",
-];
+const KINDS: &[&str] = &["request_body", "operation", "worker", "pool", "body"];
 
 fn stem(export: &CAbiExport) -> Result<&'static str, String> {
     export
@@ -31,13 +23,9 @@ fn kind(export: &CAbiExport) -> Result<&'static str, String> {
         CallShape::Version
         | CallShape::Create
         | CallShape::JsonCreate
-        | CallShape::SpecifierCreate
-        | CallShape::BundleCreate
-        | CallShape::StartCreate
         | CallShape::Buffer
         | CallShape::Check => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
-        CallShape::ProviderOperation | CallShape::ProviderRespond => "provider",
         CallShape::Wait => "operation",
         CallShape::BodyRead => "body",
         CallShape::BodyWrite => "request_body",
@@ -71,12 +59,8 @@ fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
         CallShape::Version => adapter.version(),
         CallShape::Create => adapter.create(),
         CallShape::JsonCreate => adapter.json_create(),
-        CallShape::SpecifierCreate => adapter.specifier_create(),
-        CallShape::BundleCreate => adapter.bundle_create(),
-        CallShape::StartCreate => adapter.start_create(),
         CallShape::HandleCreate => adapter.handle_create(),
-        CallShape::WorkerOperation | CallShape::ProviderOperation => adapter.operation(),
-        CallShape::ProviderRespond => adapter.provider_respond(),
+        CallShape::WorkerOperation => adapter.operation(),
         CallShape::JsonOperation => adapter.json_operation(),
         CallShape::FetchStart => adapter.fetch_start(),
         CallShape::Wait => adapter.wait(),
@@ -121,50 +105,6 @@ impl Adapter {
         )
     }
 
-    fn specifier_create(&self) -> (String, String) {
-        (
-            "json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
-            format!(
-                "{JSON_IN}    uint64_t worker = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
-                 free(json_bytes);\n    put_handle(env, out, 0, worker);\n    put_handle(env, out, 1, provider);\n    \
-                 store(env, error, failure);\n    return status;\n",
-                self.call("json_bytes, (size_t)json_len, &worker, &provider, &failure")
-            ),
-        )
-    }
-
-    fn bundle_create(&self) -> (String, String) {
-        (
-            "bundle: ByteArray, json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
-            format!(
-                "    jsize bundle_len = length(env, bundle);\n    \
-                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{JSON_IN}    \
-                 uint64_t handle = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
-                 free(bundle_bytes);\n    free(json_bytes);\n    put_handle(env, out, 0, handle);\n    \
-                 store(env, error, failure);\n    return status;\n",
-                self.call(
-                    "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &failure"
-                )
-            ),
-        )
-    }
-
-    fn start_create(&self) -> (String, String) {
-        (
-            "bundle: ByteArray?, json: ByteArray, out: LongArray, error: Array<ByteArray?>".into(),
-            format!(
-                "    jsize bundle_len = length(env, bundle);\n    \
-                 uint8_t *bundle_bytes = copy(env, bundle, 0, bundle_len);\n{JSON_IN}    \
-                 uint64_t handle = 0;\n    uint64_t provider = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
-                 free(bundle_bytes);\n    free(json_bytes);\n    put_handle(env, out, 0, handle);\n    \
-                 put_handle(env, out, 1, provider);\n    store(env, error, failure);\n    return status;\n",
-                self.call(
-                    "bundle_bytes, (size_t)bundle_len, json_bytes, (size_t)json_len, &handle, &provider, &failure"
-                )
-            ),
-        )
-    }
-
     fn handle_create(&self) -> (String, String) {
         let kind = self.kind;
         let handle = &self.handle;
@@ -189,21 +129,6 @@ impl Adapter {
             format!(
                 "    uint64_t operation = 0;\n{}    put_handle(env, out, 0, operation);\n    return status;\n",
                 self.call(&format!("(uint64_t){kind}, &operation"))
-            ),
-        )
-    }
-
-    fn provider_respond(&self) -> (String, String) {
-        let kind = self.kind;
-        let handle = &self.handle;
-        (
-            format!("{handle}: Long, id: Long, json: ByteArray, error: Array<ByteArray?>"),
-            format!(
-                "{JSON_IN}    AnonRpcBuffer failure = {{0}};\n{}    free(json_bytes);\n    \
-                 store(env, error, failure);\n    return status;\n",
-                self.call(&format!(
-                    "(uint64_t){kind}, (uint64_t)id, json_bytes, (size_t)json_len, &failure"
-                ))
             ),
         )
     }

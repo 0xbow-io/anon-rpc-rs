@@ -109,9 +109,9 @@ class AnonRpcWorker internal constructor(
         @AnonRpcWireApi
         @JvmStatic
         fun replacing(init: ReplacingInit): AnonRpcWorker {
-            val out = LongArray(2)
+            val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.workerReplacing(null, init.toWire(), out, error), error)
+            checkStatus(Native.workerReplacing(init.toWire(), out, error), error)
             return AnonRpcWorker(out[0])
         }
 

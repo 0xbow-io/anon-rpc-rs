@@ -201,18 +201,11 @@ pub struct WorkerStart {
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 
 impl WorkerStart {
-    pub fn reads_specifier(&self) -> bool {
-        self.specifier.is_some()
-    }
-
     pub fn data_dirs(&self) -> Vec<PathBuf> {
         self.tor.iter().map(TorInit::state_dir).collect()
     }
 
-    pub fn starter(self, bundle: &[u8]) -> Result<Starter, WireError> {
-        if !bundle.is_empty() && self.bundle.is_none() {
-            return Err(WireError::unsupported("bundle bytes need a bundle start"));
-        }
+    pub fn starter(self) -> Result<Starter, WireError> {
         let direct = self.direct == Some(true);
         match (self.tor, self.specifier, self.bundle, direct) {
             #[cfg(feature = "tor")]

@@ -54,7 +54,7 @@ fn unsupported(message: impl Into<String>) -> Thrown {
 }
 
 fn starter(start: WorkerStart) -> JsResult<Starter> {
-    start.starter(&[]).map_err(|error| wire(&error))
+    start.starter().map_err(|error| wire(&error))
 }
 
 fn lost() -> Thrown {

@@ -196,7 +196,7 @@ class TorInit {
   };
 }
 
-/// The configuration of `anon_rpc_worker_from_bundle`.
+/// The settings of a worker started from bundle bytes, which only a browser lane runs.
 class WorkerSettings {
   const WorkerSettings({this.config = absent, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
@@ -231,7 +231,7 @@ class WorkerSettings {
   };
 }
 
-/// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
+/// The configuration of a worker that reads its specifier contract, which only a browser lane runs.
 class SpecifierInit {
   const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
@@ -291,10 +291,11 @@ class WorkerStart {
   /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
   final TorInit? tor;
 
-  /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.
+  /// Start each worker from its specifier contract, every one reading through one provider. A native build refuses it
+  /// with `unsupported`.
   final SpecifierInit? specifier;
 
-  /// Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.
+  /// Start each worker from bundle bytes. A native build refuses it with `unsupported`.
   final WorkerSettings? bundle;
 
   /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight
@@ -624,7 +625,7 @@ final class ProviderResponseError extends ProviderResponse {
   Object? toJson() => {'error': value};
 }
 
-/// The configuration of `anon_rpc_http_provider_new`.
+/// The configuration of an RPC provider that posts JSON-RPC to a URL.
 class HttpProviderInit {
   const HttpProviderInit({required this.url});
 
@@ -643,8 +644,7 @@ class HttpProviderInit {
   };
 }
 
-/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript
-/// provider.
+/// One JSON-RPC request to an RPC provider.
 class RpcCall {
   const RpcCall({required this.method, required this.params});
 

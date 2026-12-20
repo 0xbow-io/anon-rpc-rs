@@ -20,13 +20,8 @@ Each `CallShape` value is one calling pattern:
 | --- | --- |
 | `Version` | No arguments; returns a version number. |
 | `JsonCreate` | JSON in; a new handle out. |
-| `SpecifierCreate` | JSON in; new worker and provider handles out. |
-| `BundleCreate` | Bundle bytes and JSON in; a new handle out. |
-| `StartCreate` | Bundle bytes and JSON in; a new handle and, for a specifier start, a provider handle out. |
 | `HandleCreate` | A handle and JSON in; a new handle out. |
 | `WorkerOperation` | A worker handle in; a new operation handle out. |
-| `ProviderOperation` | A provider handle in; a new operation handle out. |
-| `ProviderRespond` | A provider handle, a request ID and JSON in; nothing out. |
 | `JsonOperation` | A handle and JSON in; a new operation handle out. |
 | `FetchStart` | A worker handle, a JSON request head and a body in; an operation handle and, for a streamed body, a request body handle out. |
 | `Wait` | An operation handle in; blocks, then returns its JSON result. |

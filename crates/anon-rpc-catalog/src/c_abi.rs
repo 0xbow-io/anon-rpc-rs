@@ -10,13 +10,8 @@ pub enum CallShape {
     Version,
     Create,
     JsonCreate,
-    SpecifierCreate,
-    BundleCreate,
-    StartCreate,
     HandleCreate,
     WorkerOperation,
-    ProviderOperation,
-    ProviderRespond,
     JsonOperation,
     FetchStart,
     Wait,
@@ -46,18 +41,15 @@ const fn export(symbol: &'static str, shape: CallShape, ownership: Ownership) ->
 
 const EXPORTS: &[CAbiExport] = {
     use CallShape::{
-        BodyRead, BodyWrite, Buffer, BundleCreate, Check, Create, FetchStart, Handle, HandleCreate,
-        JsonCreate, JsonOperation, ProviderOperation, ProviderRespond, SpecifierCreate,
-        StartCreate, Version, Wait, WorkerOperation,
+        BodyRead, BodyWrite, Buffer, Check, Create, FetchStart, Handle, HandleCreate, JsonCreate,
+        JsonOperation, Version, Wait, WorkerOperation,
     };
     use Ownership::{Borrows, CreatesHandles, FreesBuffer, FreesHandle, ReturnsBuffer};
     &[
         export("anon_rpc_abi_version", Version, Borrows),
         export("anon_rpc_worker_tor", JsonCreate, CreatesHandles),
         export("anon_rpc_worker_direct", Create, CreatesHandles),
-        export("anon_rpc_worker_new", SpecifierCreate, CreatesHandles),
-        export("anon_rpc_worker_from_bundle", BundleCreate, CreatesHandles),
-        export("anon_rpc_worker_replacing", StartCreate, CreatesHandles),
+        export("anon_rpc_worker_replacing", JsonCreate, CreatesHandles),
         export("anon_rpc_worker_ready", WorkerOperation, CreatesHandles),
         export(
             "anon_rpc_worker_accept_log",
@@ -81,17 +73,7 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_request_body_write", BodyWrite, Borrows),
         export("anon_rpc_request_body_finish", Handle, Borrows),
         export("anon_rpc_request_body_free", Handle, FreesHandle),
-        export("anon_rpc_provider_next", ProviderOperation, CreatesHandles),
-        export("anon_rpc_provider_respond", ProviderRespond, Borrows),
-        export("anon_rpc_provider_free", Handle, FreesHandle),
-        export("anon_rpc_http_provider_new", JsonCreate, CreatesHandles),
-        export(
-            "anon_rpc_http_provider_request",
-            JsonOperation,
-            CreatesHandles,
-        ),
-        export("anon_rpc_http_provider_free", Handle, FreesHandle),
-        export("anon_rpc_pool_new", StartCreate, CreatesHandles),
+        export("anon_rpc_pool_new", JsonCreate, CreatesHandles),
         export("anon_rpc_pool_group", HandleCreate, CreatesHandles),
         export("anon_rpc_pool_close", Handle, Borrows),
         export("anon_rpc_pool_free", Handle, FreesHandle),

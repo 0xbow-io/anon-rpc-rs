@@ -349,15 +349,14 @@ void _check(int kind, Object? init) {
 /// its handle.
 int _create(
   Object? init,
-  int Function(Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint64>, Pointer<Uint64>, Pointer<AnonRpcBuffer>)
-  create,
+  int Function(Pointer<Uint8>, int, Pointer<Uint64>, Pointer<AnonRpcBuffer>) create,
 ) {
-  final out = calloc<Uint64>(2);
+  final out = calloc<Uint64>();
   try {
     withBytes(renderWire(init), (init, initLength) {
-      checked((error) => create(nullptr, 0, init, initLength, out, out + 1, error));
+      checked((error) => create(init, initLength, out, error));
     });
-    return out[0];
+    return out.value;
   } finally {
     calloc.free(out);
   }
