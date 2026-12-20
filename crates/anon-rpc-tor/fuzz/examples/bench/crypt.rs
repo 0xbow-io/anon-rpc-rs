@@ -89,7 +89,14 @@ pub fn run(meter: &Meter) {
                     keep(ours.encrypt(hop, keep(&mut body)).expect("hop"));
                 }),
                 ("arti", &mut || {
-                    keep(arti.encrypt(ChanCmd::RELAY, keep(&mut cell), u8::try_from(hop).expect("three hops").into()).expect("hop"));
+                    keep(
+                        arti.encrypt(
+                            ChanCmd::RELAY,
+                            keep(&mut cell),
+                            u8::try_from(hop).expect("three hops").into(),
+                        )
+                        .expect("hop"),
+                    );
                 }),
             ],
         );

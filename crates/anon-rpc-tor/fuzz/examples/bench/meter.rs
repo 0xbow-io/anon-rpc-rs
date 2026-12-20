@@ -72,7 +72,10 @@ pub struct Meter {
     pub filter: Option<String>,
 }
 
-#[expect(clippy::cast_precision_loss, reason = "a mean of a timing needs no more than f64")]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a mean of a timing needs no more than f64"
+)]
 fn per_call_ns(run: &mut dyn FnMut(), calls: u64) -> f64 {
     let start = Instant::now();
     for _ in 0..calls {

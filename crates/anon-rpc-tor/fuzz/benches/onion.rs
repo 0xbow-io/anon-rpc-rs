@@ -413,10 +413,7 @@ fn hs_ntor() {
         let mut out = Vec::new();
         let sent = client.encrypt(&header, &plaintext, &mut out);
         let mut material = [0u8; MATERIAL_LEN];
-        sent
-            .finish(&reply)
-            .expect("accepts")
-            .squeeze(&mut material);
+        sent.finish(&reply).expect("accepts").squeeze(&mut material);
         black_box((out, material));
     });
     let arti = measure(500, || {
