@@ -231,7 +231,7 @@ fn fetch_failure(error: FetchError) -> FetchFailure {
 
 fn hsdir_ring(net: &NetDir, blinded: &[u8; KEY_LEN]) -> Result<Vec<[u8; KEY_LEN]>, Kind> {
     let times = ConsensusTimes {
-        valid_after_s: net.valid_after_s,
+        valid_after_s: net.valid_after_s(),
         fresh_until_s: net.fresh_until_s,
     };
     let interval = hsdir::interval_minutes(param(net, PARAM_INTERVAL));
@@ -258,7 +258,7 @@ fn hsdir_ring(net: &NetDir, blinded: &[u8; KEY_LEN]) -> Result<Vec<[u8; KEY_LEN]
 
 fn period_blinded(net: &NetDir, identity: &[u8; KEY_LEN]) -> Result<Blinded, Kind> {
     let times = ConsensusTimes {
-        valid_after_s: net.valid_after_s,
+        valid_after_s: net.valid_after_s(),
         fresh_until_s: net.fresh_until_s,
     };
     let interval = hsdir::interval_minutes(param(net, PARAM_INTERVAL));
@@ -302,7 +302,7 @@ fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<Ho
         .lookup(&ids)
         .map_err(|ImpossibleIds| RendError::ImpossibleIds)?;
     let relay_mask = match listed {
-        Some(index) => net.relays.get(index).map_or(0, |relay| relay.relay_mask),
+        Some(index) => net.relays().get(index).map_or(0, |relay| relay.relay_mask),
         None => net.required_relay_mask,
     };
     let address = ipv4_of(&target.link_specifiers).ok_or(RendError::MissingIpv4)?;

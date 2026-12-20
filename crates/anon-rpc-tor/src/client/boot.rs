@@ -407,6 +407,13 @@ fn judge(
     Verdict::Accepted(NetDir::new(&consensus))
 }
 
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::large_enum_variant,
+        reason = "a verdict is matched as soon as it is returned and never stored"
+    )
+)]
 enum Verdict {
     Accepted(NetDir),
     NeedCerts(Vec<([u8; 20], [u8; 20])>),
@@ -641,7 +648,7 @@ impl<T: Transport> Client<T> {
         self.boot
             .net
             .as_ref()
-            .is_none_or(|current| net.valid_after_s > current.valid_after_s)
+            .is_none_or(|current| net.valid_after_s() > current.valid_after_s())
     }
 
     fn judge_consensus(&self, text: &str) -> Verdict {
@@ -745,7 +752,7 @@ impl<T: Transport> Client<T> {
         }
         net.add_microdescs(&found);
         let missing = net.missing_digests();
-        let want = u32::try_from(net.relays.len()).unwrap_or(u32::MAX);
+        let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
         let queued: Vec<Vec<[u8; MD_DIGEST_LEN]>> =
             missing.chunks(MD_BATCH_MAX).map(<[_]>::to_vec).collect();
         self.boot.net = Some(net);
@@ -899,11 +906,11 @@ impl<T: Transport> Client<T> {
         let Some(net) = self.boot.net.as_ref() else {
             return Deadline::after_s(self.now, REFRESH_RETRY_S);
         };
-        let voting_s = net.fresh_until_s.saturating_sub(net.valid_after_s);
-        let whole_s = net.valid_until_s.saturating_sub(net.valid_after_s);
+        let voting_s = net.fresh_until_s.saturating_sub(net.valid_after_s());
+        let whole_s = net.valid_until_s.saturating_sub(net.valid_after_s());
         let low_s = voting_s + voting_s * 3 / 4;
         let uncertainty_s = whole_s.saturating_sub(low_s) * 7 / 8;
-        let start_s = net.valid_after_s.saturating_add(low_s);
+        let start_s = net.valid_after_s().saturating_add(low_s);
         let Ok(offset_s) = self.rng.below(uncertainty_s.saturating_add(1)) else {
             return Deadline::after_s(self.now, REFRESH_RETRY_S);
         };

@@ -8,6 +8,7 @@ use anon_rpc_tor::client::{
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::guard::Now;
+use anon_rpc_tor::path::state;
 use anon_rpc_tor::rng::Drbg;
 use sha2_hmac::Sha256;
 
@@ -114,6 +115,7 @@ pub struct Observed {
     pub warm_bootstrapped: u32,
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
+    pub unlisted_guards: usize,
     pub refresh_spans: Vec<Span>,
     pub refresh_echoed: bool,
     pub sent: BTreeMap<u64, Vec<u8>>,
@@ -240,6 +242,7 @@ pub struct World {
     pub net: Network,
     pub authorities: Vec<Authority>,
     pub descs: Vec<RelayDesc>,
+    pub refreshed: Vec<RelayDesc>,
 }
 
 pub fn world(seed: u64, plan: &Plan) -> World {
@@ -288,11 +291,33 @@ pub fn world(seed: u64, plan: &Plan) -> World {
     net.onion = plan
         .onion
         .map(|behavior| onion_service(seed, behavior, &net));
+    let refreshed = rotate_ntor_keys(seed, plan, &mut net, &descs);
     World {
         net,
         authorities,
         descs,
+        refreshed,
     }
+}
+
+fn rotate_ntor_keys(
+    seed: u64,
+    plan: &Plan,
+    net: &mut Network,
+    descs: &[RelayDesc],
+) -> Vec<RelayDesc> {
+    let mut refreshed = descs.to_vec();
+    if !plan.refresh {
+        return refreshed;
+    }
+    let mut rng = seeded(seed, b"client-rotate");
+    for (relay, desc) in net.relays.iter_mut().zip(&mut refreshed) {
+        if rng.draw(2) == 0 {
+            relay.identity.rotate_ntor(&mut rng);
+            desc.microdesc = dirauth::microdesc(&relay.identity, desc.exit);
+        }
+    }
+    refreshed
 }
 
 fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
@@ -812,24 +837,53 @@ impl Driver {
     }
 }
 
+fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
+    files
+        .get(&Key::Guards)
+        .and_then(|bytes| state::decode_guards(bytes).ok())
+        .map_or(0, |set| {
+            set.sample()
+                .iter()
+                .filter(|guard| guard.unlisted_since_s.is_some())
+                .count()
+        })
+}
+
+fn refreshed_docs(plan: &Plan, cold: &World) -> dirauth::Docs {
+    let mut newer = docs_at(
+        plan,
+        &cold.authorities,
+        &cold.refreshed,
+        REFRESH_VALID_AFTER_S,
+    );
+    for (digest, text) in &cold.net.dir.docs.microdescs {
+        newer
+            .microdescs
+            .entry(*digest)
+            .or_insert_with(|| text.clone());
+    }
+    newer
+}
+
 pub fn run(seed: u64) -> Outcome {
     run_plan(seed, plan(seed))
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     let cold = world(seed, &plan);
-    let newer = plan
-        .refresh
-        .then(|| docs_at(&plan, &cold.authorities, &cold.descs, REFRESH_VALID_AFTER_S));
+    let newer = plan.refresh.then(|| refreshed_docs(&plan, &cold));
     let mut driver = Driver::new(seed, &plan, cold, BTreeMap::new());
     driver.run(&plan);
+    let mut served = None;
     if let Some(newer) = newer
         && driver.observed.bootstrapped == 1
         && driver.observed.boot_failure.is_none()
     {
+        served = Some(newer.clone());
         driver.refresh(&plan, newer);
     }
     let mut observed = std::mem::take(&mut driver.observed);
+    observed.unlisted_guards = unlisted_guards(&driver.fs.files);
     observed.events = std::mem::take(&mut driver.net.events);
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
@@ -842,7 +896,11 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         if plan.warm == Warm::WithoutMicrodescs {
             files.remove(&Key::Microdescs);
         }
-        let mut warm = Driver::new(seed ^ 1, &warm_plan, world(seed, &plan), files);
+        let mut warm_world = world(seed, &plan);
+        if let Some(docs) = served {
+            warm_world.net.dir.docs = docs;
+        }
+        let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);

@@ -8,7 +8,7 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 68, 78, 89, 98, 100,
+    0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 51, 68, 78, 89, 98, 100,
 ];
 
 fn env(name: &str, default: u64) -> u64 {
@@ -69,6 +69,11 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     mutated("bootstrapped-twice", &|copy| {
         copy.observed.bootstrapped += 1;
     });
+    if outcome.plan.fault == client::Fault::None {
+        mutated("unlisted-guards", &|copy| {
+            copy.observed.unlisted_guards = 1;
+        });
+    }
     let strict = matches!(
         outcome.plan.fault,
         client::Fault::None | client::Fault::FullDisk
