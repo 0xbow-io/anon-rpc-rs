@@ -131,6 +131,7 @@ pub(crate) async fn run<C: Client>(client: C, scenario: Scenario, timed: bool) -
     let wall_s = started.elapsed().as_secs_f64();
     let allocations = crate::counting::allocations() - allocations;
     let threads = threads();
+    let (live_bytes, peak_bytes) = crate::counting::heap_bytes();
     latencies_ns.sort_unstable();
     let count = latencies_ns.len();
     let at = |permille: usize| -> f64 {
@@ -139,11 +140,13 @@ pub(crate) async fn run<C: Client>(client: C, scenario: Scenario, timed: bool) -
     };
     let requests = f64::from(u32::try_from(count).expect("few"));
     let mut line = format!(
-        "rps {:.0} p50 {:.1}us p99 {:.1}us threads {threads} allocs/req {:.1}",
+        "rps {:.0} p50 {:.1}us p99 {:.1}us threads {threads} allocs/req {:.1} heap {}/{}KiB",
         requests / wall_s,
         at(500),
         at(990),
         f64::from(u32::try_from(allocations).unwrap_or(u32::MAX)) / requests,
+        live_bytes / 1024,
+        peak_bytes / 1024,
     );
     if scenario.kind == Kind::Big {
         let mib = requests * f64::from(BIG_MIB);
