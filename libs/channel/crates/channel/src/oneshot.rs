@@ -146,6 +146,10 @@ impl<T> Drop for Receiver<T> {
 #[cfg(test)]
 #[cfg(loom)]
 mod models {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::Poll;
+
     use loom::thread;
 
     use super::{Canceled, channel};
@@ -189,6 +193,41 @@ mod models {
             loom::future::block_on(std::future::poll_fn(|context| {
                 sender.poll_canceled(context)
             }));
+            assert!(dropping.join().is_ok());
+            assert_eq!(sender.send(1), Err(1));
+        });
+    }
+
+    #[test]
+    fn a_receiver_moved_to_another_task_still_gets_the_value() {
+        crate::sync::model(|| {
+            let (sender, mut receiver) = channel::<u32>();
+            let sending = thread::spawn(move || sender.send(5));
+            let first = loom::future::block_on(std::future::poll_fn(|context| {
+                Poll::Ready(Pin::new(&mut receiver).poll(context))
+            }));
+            let arrived = match first {
+                Poll::Ready(arrived) => arrived,
+                Poll::Pending => loom::future::block_on(receiver),
+            };
+            assert_eq!(arrived, Ok(5));
+            assert_eq!(sending.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn a_sender_moved_to_another_task_still_sees_the_cancel() {
+        crate::sync::model(|| {
+            let (mut sender, receiver) = channel::<u32>();
+            let dropping = thread::spawn(move || drop(receiver));
+            let first = loom::future::block_on(std::future::poll_fn(|context| {
+                Poll::Ready(sender.poll_canceled(context))
+            }));
+            if first.is_pending() {
+                loom::future::block_on(std::future::poll_fn(|context| {
+                    sender.poll_canceled(context)
+                }));
+            }
             assert!(dropping.join().is_ok());
             assert_eq!(sender.send(1), Err(1));
         });

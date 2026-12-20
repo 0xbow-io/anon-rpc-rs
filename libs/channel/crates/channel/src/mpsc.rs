@@ -219,6 +219,8 @@ impl<T> Drop for Receiver<T> {
 #[cfg(test)]
 #[cfg(loom)]
 mod models {
+    use std::task::Poll;
+
     use loom::thread;
 
     use super::channel;
@@ -291,11 +293,15 @@ mod models {
                 loom::future::block_on(async {
                     assert!(sender.send(1).await.is_ok());
                     assert!(sender.send(2).await.is_ok());
+                    assert!(sender.send(3).await.is_ok());
                 });
             });
-            assert_eq!(loom::future::block_on(receiver.recv()), Some(1));
-            assert_eq!(loom::future::block_on(receiver.recv()), Some(2));
-            assert_eq!(loom::future::block_on(receiver.recv()), None);
+            loom::future::block_on(async {
+                assert_eq!(receiver.recv().await, Some(1));
+                assert_eq!(receiver.recv().await, Some(2));
+                assert_eq!(receiver.recv().await, Some(3));
+                assert_eq!(receiver.recv().await, None);
+            });
             assert!(sending.join().is_ok());
         });
     }
@@ -312,6 +318,59 @@ mod models {
             });
             drop(receiver);
             assert!(sending.join().is_ok_and(|second| second.is_err()));
+        });
+    }
+
+    #[test]
+    fn a_waiting_receiver_sees_the_last_sender_drop() {
+        crate::sync::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            let second = sender.clone();
+            let dropping_one = thread::spawn(move || drop(sender));
+            let dropping_two = thread::spawn(move || drop(second));
+            assert_eq!(loom::future::block_on(receiver.recv()), None);
+            assert!(dropping_one.join().is_ok());
+            assert!(dropping_two.join().is_ok());
+        });
+    }
+
+    #[test]
+    fn a_receiver_moved_to_another_task_still_gets_the_value() {
+        crate::sync::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            let sending = thread::spawn(move || loom::future::block_on(sender.send(4)));
+            let first = loom::future::block_on(std::future::poll_fn(|context| {
+                Poll::Ready(receiver.poll_recv(context))
+            }));
+            let arrived = match first {
+                Poll::Ready(arrived) => arrived,
+                Poll::Pending => loom::future::block_on(receiver.recv()),
+            };
+            assert_eq!(arrived, Some(4));
+            assert_eq!(sending.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn a_sender_moved_to_another_task_on_a_full_queue_still_delivers() {
+        crate::sync::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            assert!(loom::future::block_on(sender.send(0)).is_ok());
+            let sending = thread::spawn(move || {
+                let mut value = Some(1);
+                let first = loom::future::block_on(std::future::poll_fn(|context| {
+                    Poll::Ready(sender.poll_send(&mut value, context))
+                }));
+                match first {
+                    Poll::Ready(sent) => sent,
+                    Poll::Pending => loom::future::block_on(std::future::poll_fn(|context| {
+                        sender.poll_send(&mut value, context)
+                    })),
+                }
+            });
+            assert_eq!(loom::future::block_on(receiver.recv()), Some(0));
+            assert_eq!(loom::future::block_on(receiver.recv()), Some(1));
+            assert_eq!(sending.join().ok(), Some(Ok(())));
         });
     }
 }

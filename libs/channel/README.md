@@ -74,7 +74,7 @@ Two commands run the seeds:
 
 ### Loom
 
-The loom models explore every interleaving of the two sides. For `mpsc` they cover deliveries in turn from two senders on a full queue, two waiting clones that both deliver, a clone that drops while another waits, order through a full queue, and a waiting sender that sees the receiver drop. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. Run them from `loom`:
+The loom models explore every interleaving of the two sides. For `mpsc` they cover deliveries in turn from two senders on a full queue, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
 
 ```sh
 RUSTFLAGS="--cfg loom" cargo test --release --lib
