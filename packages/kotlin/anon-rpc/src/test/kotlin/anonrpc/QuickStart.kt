@@ -4,21 +4,16 @@ import android.content.Context
 
 /** The README quick start, compiled here so that it keeps compiling. */
 suspend fun quickStart(context: Context) {
-    val worker = AnonRpcWorker(
-        context,
-        // The anonymizing network's specifier contract, on mainnet.
-        address = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-        // Reads the specifier contract once; any JSON-RPC endpoint works.
-        rpcProvider = RpcProvider.url("https://ethereum-rpc.publicnode.com"),
-    )
+    // Bootstraps Tor in the background, with its directories under the app's.
+    val worker = AnonRpcWorker.tor(TorConfig.default(context))
 
     // Optional: fetches made before readiness wait for it.
     // worker.ready()
 
-    // A standard request, routed through the sandboxed worker.
+    // A standard request, routed over Tor.
     val response = worker.fetch(
         AnonRpcRequest(
-            url = "https://rpc.example/",
+            url = "https://ethereum-rpc.publicnode.com",
             method = "POST",
             headers = listOf("content-type" to "application/json"),
             body = AnonRpcRequest.Body.Bytes(

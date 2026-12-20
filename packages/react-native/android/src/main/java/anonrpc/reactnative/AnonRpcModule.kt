@@ -129,13 +129,13 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
     override fun createReplacing(workerId: Double, initJson: String): String? =
         create(workerId) {
             val init = ReplacingInit.fromWire(initJson.toByteArray())
-            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)), null, null)
+            AnonRpcWorker.replacing(init.copy(start = init.start.withAppRoots(context)))
         }
 
     override fun createPool(poolId: Double, initJson: String): String? =
         try {
             val init = PoolInit.fromWire(initJson.toByteArray())
-            pools[poolId.toInt()] = WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)), null, null)
+            pools[poolId.toInt()] = WorkerPool.fromWire(init.copy(start = init.start.withAppRoots(context)))
             null
         } catch (error: Throwable) {
             failure(error)

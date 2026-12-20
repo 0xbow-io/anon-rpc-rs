@@ -18,18 +18,10 @@ import java.io.Closeable
  * closes a group's worker after [idleCloseMillis] with no call pending. Which
  * traffic shares a group is yours to decide. The pool closes once it and
  * every worker from its groups are collected. Groups and spares take the
- * pool's deadlines. When a start refuses the bundle hash of a specifier start, no worker starts again
- * in any group, and every later start and later [group] fails with that
- * error until [close]; a group whose worker is already running or starting
- * keeps it. Throws `unsupported` when [maxWorkers] is below 1, [spare] is
- * negative or exceeds it, or a deadline is negative.
+ * pool's deadlines. Throws `unsupported` when [maxWorkers] is below 1,
+ * [spare] is negative or exceeds it, or a deadline is negative.
  */
-class WorkerPool private constructor(
-    private val handle: Long,
-    /** The RPC provider of a specifier start, or 0. */
-    private val provider: Long,
-) : Closeable {
-    private constructor(created: LongArray) : this(created[0], created[1])
+class WorkerPool private constructor(private val handle: Long) : Closeable {
 
     @JvmOverloads
     constructor(
@@ -40,38 +32,29 @@ class WorkerPool private constructor(
         callTimeoutMillis: Long? = null,
         readyTimeoutMillis: Long? = null,
     ) : this(
-        start.wire().let { (wire, bundle, rpcProvider) ->
-            create(
-                PoolInit(
-                    wire,
-                    maxWorkers.toDouble(),
-                    spare.toDouble(),
-                    idleCloseMillis?.toDouble(),
-                    callTimeoutMillis?.toDouble(),
-                    readyTimeoutMillis?.toDouble(),
-                ),
-                bundle,
-                rpcProvider,
-            )
-        },
+        create(
+            PoolInit(
+                start.wire(),
+                maxWorkers.toDouble(),
+                spare.toDouble(),
+                idleCloseMillis?.toDouble(),
+                callTimeoutMillis?.toDouble(),
+                readyTimeoutMillis?.toDouble(),
+            ),
+        ),
     )
 
     companion object {
-        /**
-         * The pool from its wire document, the bytes of a bundle start, and
-         * the provider a specifier start reads through.
-         */
+        /** The pool from its wire document. A specifier or bundle start throws `unsupported`. */
         @AnonRpcWireApi
         @JvmStatic
-        fun fromWire(init: PoolInit, bundle: ByteArray?, rpcProvider: RpcProvider?): WorkerPool =
-            WorkerPool(create(init, bundle, rpcProvider))
+        fun fromWire(init: PoolInit): WorkerPool = WorkerPool(create(init))
 
-        private fun create(init: PoolInit, bundle: ByteArray?, rpcProvider: RpcProvider?): LongArray {
+        private fun create(init: PoolInit): Long {
             val out = LongArray(2)
             val error = arrayOfNulls<ByteArray>(1)
-            checkStatus(Native.poolNew(bundle, init.toWire(), out, error), error)
-            if (rpcProvider != null && out[1] != 0L) serve(rpcProvider, out[1])
-            return out
+            checkStatus(Native.poolNew(null, init.toWire(), out, error), error)
+            return out[0]
         }
     }
 
@@ -106,6 +89,5 @@ class WorkerPool private constructor(
 
     protected fun finalize() {
         Native.poolFree(handle)
-        if (provider != 0L) Native.providerFree(provider)
     }
 }
