@@ -12,6 +12,7 @@ members = [
     "crates/anon-rpc-wire",
     "libs/ct/crates/base64",
     "libs/inflate",
+    "libs/http1/crates/http1",
     "bench",
     "xtask",
 ]

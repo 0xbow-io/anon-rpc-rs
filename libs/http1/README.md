@@ -1,0 +1,118 @@
+# http1
+
+http1 is a sans-I/O HTTP/1.1 client codec. It reads response heads, decides how each response body ends, decodes chunked bodies, and writes request heads and chunked request bodies. It owns no connection, buffer or clock: the caller reads and writes the bytes and hands them in. `anon-rpc` drives it over its own non-blocking streams in place of hyper, so it reads responses the way hyper 1.13's client does, with httparse 1.10.1 as its head parser.
+
+The crate has one dependency, `ct-hex`, which reads the hex digits of a chunk size.
+
+## Use
+
+A response is read through typed states. `AwaitingHead` reads a head; once the final head is in, it gives way to a `BodyReader`, or to the body's end when the response has none. A body can't be read before its head, and no byte is read past a body's end.
+
+```rust
+let mut reader = http1::AwaitingHead::for_method("POST");
+let (head, mut body) = loop {
+    match reader.read(&buffer)? {
+        http1::HeadRead::More(same) => { reader = same; /* read more bytes into `buffer` */ }
+        http1::HeadRead::Interim { next, used_bytes } => { reader = next; buffer.drain(..used_bytes); }
+        http1::HeadRead::Final { head, body, used_bytes } => { buffer.drain(..used_bytes); break (head, body); }
+    }
+};
+let end = loop {
+    match body {
+        http1::Body::Done(end) => break end,
+        http1::Body::More(rest) => {
+            let (next, used) = rest.read(&buffer, &mut data)?;
+            buffer.drain(..used);
+            body = next;
+            /* when `next` is `More`, read more bytes into `buffer`; at the close, call `close` */
+        }
+    }
+};
+```
+
+`HeadRead::More` means more bytes can complete the head. An interim response, a 1xx status other than 101, is a whole head with no body: hyper skips it, and so does the reader, which hands back the reader for the final response and the bytes to drop. The caller bounds how many interim responses it skips.
+
+`BodyReader::read` appends the body's data to the caller's `Vec`, takes every byte of its input while the body goes on, and none past the body's last byte: those belong to the next response. When the server closes the connection, `BodyReader::close` ends a body that runs until the close, and returns `BodyError::Truncated` for a body with a length or chunks still to come. `BodyEnd::keep_alive` says whether the connection can carry another request. The caller owns the data buffer and bounds its size.
+
+The reader is built from three functions that are public too. `parse_head` returns `None` while more bytes can complete the head. `framing` gives the body's framing, `Empty`, `Length(n)`, `Chunked` or `UntilClose`, and whether the connection stays open after the body. `ChunkedDecoder::decode` reads a chunked body in pieces of any size.
+
+`write_request_head` writes `METHOD target HTTP/1.1`, each header line as `Name: value`, and the empty line. It checks every input before it writes, so on an error the output is as it was. `write_chunk` and `write_last_chunk` write a chunked request body: a chunk-size line in uppercase hex, the data and CRLF, and `0\r\n\r\n` at the end. An empty `write_chunk` writes nothing, because an empty chunk ends the body.
+
+## What it reads
+
+### Response heads
+
+`parse_head` reads what httparse's `Response::parse` reads under hyper's default configuration, with 100 header slots:
+
+- Empty lines (CRLF or a bare LF) before the status line are skipped.
+- The status line is `HTTP/1.0` or `HTTP/1.1`, one space, three digits, then either a line end or one space and a reason phrase of tabs, spaces, visible ASCII and bytes from 0x80. The reason phrase isn't kept.
+- Each header line is a name of token bytes, a colon, optional spaces and tabs, a value of tabs, spaces, visible ASCII and bytes from 0x80, and a line end. A space before the colon, a line folded onto the next (obs-fold) and a control byte in the value are errors.
+- Line ends are CRLF or a bare LF. A CR followed by any other byte is an error.
+- The head ends at the first empty line, which `used` includes.
+
+`ResponseHead` holds the minor version, the status and one copy of the head's bytes. `headers()` gives each header line in order: its name in lowercase, as hyper's `HeaderName` stores it, and its value's bytes without the spaces and tabs around them. `values(name)` gives the values of the lines with one name. Values keep bytes from 0x80, as hyper keeps them. A head costs two allocations, the copy and a list of 16-byte offsets per line, so it never allocates per header line.
+
+### Body framing
+
+`framing` follows hyper's `Client::decoder` and RFC 9112 section 6.3:
+
+1. Status 101 has no body and ends the connection's HTTP use: `(Empty, false)`.
+2. Other 1xx statuses, 204 and 304 have no body.
+3. A response to a HEAD request has no body.
+4. With a `Transfer-Encoding` header, the body is chunked when the last value's last comma-separated item is `chunked` in any case, and runs until the close otherwise. `Content-Length` is then ignored. An HTTP/1.0 response with `Transfer-Encoding` is an error.
+5. Otherwise every `Content-Length` value, split at commas, must be the same decimal number, at most `u64::MAX - 2`; a value with a byte outside tab and visible ASCII, an empty item, a sign or a different number is an error.
+6. With neither header, the body runs until the close.
+
+The connection stays open for HTTP/1.1 and closes for HTTP/1.0, unless a `Connection` header lists `close` (which no later header undoes) or, for HTTP/1.0, `keep-alive`. A body that runs until the close always closes it.
+
+### Chunked bodies
+
+`ChunkedDecoder` reads RFC 9112 section 7.1 chunked coding:
+
+- A chunk-size line is 1 to 16 hex digits of either case, then optionally a tail that starts with `;`, a space, a tab or a CR and holds no LF, then an LF. Extensions are ignored, as section 7.1.1 lets a recipient do.
+- Chunk data is followed by CRLF or a bare LF.
+- After the size-0 chunk, the trailer section is the lines up to the first that holds only CRs. Its fields are ignored.
+
+## Bounds
+
+| Bound | Value | Error |
+| --- | --- | --- |
+| `HEAD_BYTES_MAX`, a response head with its empty line | 65,536 bytes | `HeadError::TooLarge` |
+| `HEADERS_MAX`, header lines in a response head | 100 | `HeadError::TooLarge` |
+| `CONTENT_LENGTH_MAX` | `u64::MAX - 2` | `HeadError::TooLarge` |
+| `CHUNK_LINE_BYTES_MAX`, one chunk-size line with its LF | 4,096 bytes | `ChunkedError` |
+| `TRAILER_BYTES_MAX`, the trailer section | 16,384 bytes | `ChunkedError` |
+| `REQUEST_HEADERS_MAX`, header lines `write_request_head` writes | 100 | `RequestError::TooManyHeaders` |
+
+`parse_head` reads at most `HEAD_BYTES_MAX` of its input, so a caller can hand it a buffer of any length. A chunk's data length comes from the peer, so the decoder never allocates from it: it appends the bytes it was given.
+
+## Differences from httparse and hyper
+
+Each place where http1 refuses an input that httparse or hyper accepts, or accepts one they refuse:
+
+| Input | httparse or hyper | http1 | Why |
+| --- | --- | --- | --- |
+| Status code 000 to 099 | httparse reads it; hyper refuses it | refuses (`Status`) | hyper's `StatusCode` takes 100 to 999 |
+| Response head over 65,536 bytes | hyper reads heads up to its 417,792-byte buffer | refuses (`TooLarge`) | the SDK's bound; RPC responses carry their data in the body |
+| Chunk size with more than 16 hex digits, leading zeros included | hyper reads it while the value fits in 64 bits | refuses | the Lean proof's grammar caps the digits, and 16 hex digits hold every `u64` |
+| Chunk-size line over 4,096 bytes | hyper bounds the extensions of the whole body at 16 KiB instead | refuses a long line, reads many long-extension chunks | a bound per line keeps the decoder's state small |
+| Bare LF after a chunk-size line, after chunk data, or in the trailer section | hyper refuses it | reads it | RFC 9112 section 2.2 lets a recipient take a bare LF as a line end, as httparse does in heads |
+| Bytes other than spaces and tabs between the size and `;`, or a CR not followed by LF in the size line | hyper refuses them | reads them as part of an ignored extension | extensions are ignored, so their syntax isn't checked |
+| Trailer lines that aren't header fields, or a trailer section ended by a line of several CRs | hyper parses trailers with httparse and refuses them | reads and ignores them | the codec discards trailers |
+| More than 100 trailer lines within 16,384 bytes | hyper refuses them | reads them | the byte bound alone limits the trailer section |
+| Request target with `"`, `<`, `>`, `\`, `^`, a backtick, `{`, `|` or `}` | hyper's `http::Uri` refuses it | writes it | the check refuses only bytes that could break the request line: controls, spaces and bytes from 0x80 |
+| A 2xx response to CONNECT | hyper reads it as an upgrade with no body | frames it by its headers | `framing` knows only whether the request was HEAD, so a caller that sends CONNECT reads its 2xx answer as the start of the tunnel |
+
+Two differences change no outcome. httparse's `HeaderName`, `HeaderValue` and `NewLine` errors all become `HeadError::Header`, as hyper maps them. For a body that runs until the close, hyper's keep-alive flag can stay set, but hyper closes the connection at the body's end, so `framing` reports `false`.
+
+## Assurance
+
+- **Known-answer vectors.** `crates/http1/tests/vectors.rs` holds whole, partial and malformed response heads with httparse's answers, and the head bounds at `HEAD_BYTES_MAX` and `HEADERS_MAX`. It reads interim responses before a final one. Its framing and keep-alive cases come from hyper's `Client::decoder` tests: duplicate and conflicting `Content-Length`, `Transfer-Encoding` order, HTTP/1.0 and `Connection` tokens. It feeds chunked bodies in every piece size, checks the chunk-line and trailer bounds, and writes request heads, refused inputs and chunk sizes. It reads whole responses through the typed reader in every piece size: interim heads, HEAD requests, 101, 204, chunked and length bodies, bodies that run until the close, and truncated bodies. Run them with `cargo test -p http1`.
+- **Differential fuzzing.** `fuzz/` is a cargo-fuzz workspace. The `head` target compares `parse_head` with httparse 1.10.1's `Response::parse` with 100 header slots, on the whole input and on a prefix. It compares complete, partial or error, the error's kind, the status, the minor version, every header name and value, and the bytes taken. The differences in the preceding table are the only ones it allows. For each complete head it also runs the typed reader for GET and HEAD, and checks its head, its framing and the body it reads in pieces against `parse_head`, `framing` and the framing's rules. The `chunked` target compares `ChunkedDecoder` with a model of the grammar in `fuzz/src/model.rs`, on the whole input and on pieces whose sizes a seed byte picks. It also checks that bodies `write_chunk` wrote decode to their data. hyper's decoder isn't usable apart from its connection, so the chunked target has no third-party oracle. Run them from `fuzz/` with `cargo +nightly fuzz run --fuzz-dir . head` and `cargo +nightly fuzz run --fuzz-dir . chunked`. `cargo run --release --example replay -- <seed> <inputs>` replays the committed inputs and inputs generated from the seed, twice, and checks that both runs give the same digest.
+- **Kani proofs.** `crates/http1/src/head/proofs.rs` holds three proofs of the head parser, run with `cargo kani` in `crates/http1`. On inputs of up to 16 bytes, the status-line reader accepts exactly the status-line grammar and reads its version and status. On the same inputs its outcome depends on its own bytes alone: as bytes arrive, an error stays the same error and a complete line stays the same line. On inputs of up to 10 bytes, a header line has the same property; its name is token bytes, and its value holds only value bytes, with no space or tab at either end. Kani's unwinding doesn't finish on a whole head of several lines, so the loop over header lines is checked by the differential fuzzing on whole inputs and their prefixes instead. The crate has no `unsafe`.
+- **Lean proofs.** `crates/http1/lean/` holds the chunked decoder as Charon and Aeneas extract it and a proof that `decode` is the byte automaton of `Http1/Spec/Chunked.lean`, from every state the decoder reaches and for every split of the input (`decode_spec`, `new_spec`). Hex digits are ct-hex's `nibble`, proved in ct-hex's package. The axiom audit allows only Lean's three standard axioms. Build with `lake build` in that directory, or run `./check.sh`, which also compares the extraction with the committed files.
+- **Benchmark.** `cargo run --release --example bench` in `fuzz/` times http1 beside hyper 1.13. It runs whole exchanges, a request and its response, through hyper's client connection and through http1's writer and typed reader, over an in-memory wire that hands out the response in pieces. Its responses are a small JSON-RPC answer, a body in 4,096-byte chunks and a body with a length. It also times a JSON-RPC response head against hyper's head path, and a chunked body against a loop over httparse's `parse_chunk_size`.
+
+## Sources
+
+The head parser is the relayer's port of the httparse response parser, and `framing` is its port of hyper's `Client::decoder`; both are under hyper's MIT license (`LICENSE-MIT-hyper`). The chunked decoder, its Lean development and the shape of the Kani proofs come from the SDK's HTTP crate.
