@@ -126,7 +126,7 @@ structure onion.crypt.Direction where
   digest : onion.crypt.RunningSha3
 
 /-- [anon_rpc_tor::onion::crypt::HsLayer]
-    Source: 'src/onion/crypt.rs', lines 173:0-176:1
+    Source: 'src/onion/crypt.rs', lines 168:0-171:1
     Visibility: public -/
 structure onion.crypt.HsLayer where
   forward : onion.crypt.Direction
