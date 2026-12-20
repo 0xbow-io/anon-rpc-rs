@@ -11,7 +11,8 @@
 //   specifier as it is now.
 //
 // Run: npm run test:browser:anvil (after npm run build). Without anvil on
-// PATH it says so and exits 0, as the CLI's own anvil tests do.
+// PATH it says so and exits 0, or fails under CI, as the CLI's own anvil
+// tests do.
 
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -33,6 +34,10 @@ const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f
 const CHAIN_ID = 31337;
 
 if (spawnSync("anvil", ["--version"]).error) {
+  if (process.env.CI !== undefined) {
+    console.error("anvil is required in CI");
+    process.exit(1);
+  }
   console.log("skipped: anvil is not on PATH");
   process.exit(0);
 }
