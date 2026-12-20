@@ -57,7 +57,7 @@ fn header_wanted(rx: &[u8]) -> usize {
     }
 }
 
-fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
+pub(crate) fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
     let [_, a, b, c, ..] = *hs else {
         return Ok(None);
     };

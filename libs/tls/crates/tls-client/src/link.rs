@@ -21,7 +21,7 @@ use crate::messages::{self, MAX_HANDSHAKE_MESSAGE, TLS12, TLS13, extension_type 
 use crate::prf::PrfProvider;
 use crate::record::{ContentType, HEADER_LEN, Header, MAX_PLAINTEXT, MAX_RECORD};
 use crate::suite::CipherSuite;
-use crate::tls12::connection::Connection12;
+use crate::tls12::connection::{Connection12, message_len};
 use crate::tls12::handshake::Offer12;
 use crate::transcript::{self, HELLO_RETRY_REQUEST_RANDOM};
 use crate::verify::Authenticator;
@@ -138,10 +138,8 @@ fn peek_version(body: &[u8]) -> Version {
     Version::Tls12
 }
 
-fn first_message(hs: &[u8]) -> Option<&[u8]> {
-    let [_, a, b, c, ..] = *hs else { return None };
-    let len = (usize::from(a) << 16) | (usize::from(b) << 8) | usize::from(c);
-    hs.get(..crate::tls12::messages::HANDSHAKE_HEADER_LEN + len)
+fn first_message(hs: &[u8]) -> Result<Option<&[u8]>, Error> {
+    Ok(message_len(hs)?.and_then(|n| hs.get(..n)))
 }
 
 impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
@@ -465,7 +463,7 @@ fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
         return Ok(Seen::Decide(Version::Tls13));
     }
     h.hs.extend_from_slice(fragment);
-    let Some(msg) = first_message(&h.hs) else {
+    let Some(msg) = first_message(&h.hs)? else {
         return Ok(Seen::More);
     };
     if msg.first().copied() != Some(messages::handshake_type::SERVER_HELLO) {
@@ -572,7 +570,7 @@ fn retried<P: PrfProvider, V: Authenticator<P>>(
         hs,
         ..
     } = h;
-    let msg = first_message(&hs).ok_or_else(Error::decode)?;
+    let msg = first_message(&hs)?.ok_or_else(Error::decode)?;
     let hrr = messages::decode_server_hello(msg.get(4..).unwrap_or_default())?;
     let shared = [NamedGroup::X25519.code()];
     let mut offer = hs_resume::offer_data(&offered(random, session_id, &shared));
