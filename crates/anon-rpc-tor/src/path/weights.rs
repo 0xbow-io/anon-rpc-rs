@@ -95,7 +95,7 @@ fn bits_upper(value: u64) -> u32 {
 
 impl Weights {
     pub fn new(
-        relays: &[Relay<'_>],
+        relays: &[Relay],
         bandwidth_weights: &[(&str, i32)],
         bw_weight_scale: u32,
     ) -> Result<Self, WeightsError> {
@@ -133,7 +133,7 @@ impl Weights {
         Ok(weights)
     }
 
-    fn assert_total_fits(&self, relays: &[Relay<'_>]) {
+    fn assert_total_fits(&self, relays: &[Relay]) {
         for role in [
             WeightRole::Guard,
             WeightRole::Middle,
@@ -148,7 +148,7 @@ impl Weights {
         }
     }
 
-    pub fn weight(&self, relay: &Relay<'_>, role: WeightRole) -> u64 {
+    pub fn weight(&self, relay: &Relay, role: WeightRole) -> u64 {
         let index = usize::from(relay.flags.has(Flags::GUARD))
             | usize::from(relay.flags.has(Flags::EXIT)) << 1
             | usize::from(relay.flags.has(Flags::V2DIR)) << 2;
@@ -163,7 +163,7 @@ impl Weights {
     }
 }
 
-fn pick_bandwidth_fn(relays: &[Relay<'_>]) -> BandwidthFn {
+fn pick_bandwidth_fn(relays: &[Relay]) -> BandwidthFn {
     let has_measured = relays.iter().any(|r| r.bandwidth.measured);
     let has_nonzero = relays.iter().any(|r| r.bandwidth.value != 0);
     let has_nonzero_measured = relays
@@ -180,7 +180,7 @@ fn pick_bandwidth_fn(relays: &[Relay<'_>]) -> BandwidthFn {
     }
 }
 
-fn apply(bandwidth_fn: BandwidthFn, relay: &Relay<'_>) -> u32 {
+fn apply(bandwidth_fn: BandwidthFn, relay: &Relay) -> u32 {
     match bandwidth_fn {
         BandwidthFn::Uniform => 1,
         BandwidthFn::IncludeUnmeasured => relay.bandwidth.value,

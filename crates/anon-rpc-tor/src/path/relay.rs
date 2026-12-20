@@ -1,3 +1,8 @@
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
+use crate::path::select::{DirectoryError, FAMILY_IDS_MAX, PORT_RANGES_MAX, RELAYS_MAX};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Flags(pub u16);
 
@@ -60,10 +65,10 @@ impl PortPolicy<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FamilyId<'a> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FamilyId {
     Ed25519([u8; 32]),
-    Unrecognized(&'a [u8]),
+    Unrecognized(Box<[u8]>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,15 +78,15 @@ pub struct Bandwidth {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Microdesc<'a> {
+pub struct MicrodescInput<'a> {
     pub ed25519_id: [u8; 32],
-    pub family_ids: &'a [FamilyId<'a>],
+    pub family_ids: &'a [FamilyId],
     pub ipv4_policy: PortPolicy<'a>,
     pub ipv6_policy: PortPolicy<'a>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Relay<'a> {
+pub struct RelayInput<'a> {
     pub rsa_id: [u8; 20],
     pub ipv4: [u8; 4],
     pub or_port: u16,
@@ -89,7 +94,62 @@ pub struct Relay<'a> {
     pub flags: Flags,
     pub dir_cache_protocol: bool,
     pub bandwidth: Bandwidth,
-    pub microdesc: Option<Microdesc<'a>>,
+    pub microdesc: Option<MicrodescInput<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Span {
+    start: u32,
+    len: u16,
+}
+
+impl Span {
+    fn of<T>(items: &[T], start: usize) -> Self {
+        let start = u32::try_from(start);
+        let len = u16::try_from(items.len());
+        assert!(
+            start.is_ok() && len.is_ok(),
+            "RELAYS_MAX and the per-microdescriptor maxima keep spans in range"
+        );
+        Self {
+            start: start.unwrap_or(0),
+            len: len.unwrap_or(0),
+        }
+    }
+
+    fn get<T>(self, items: &[T]) -> &[T] {
+        let start = self.start as usize;
+        items
+            .get(start..start + usize::from(self.len))
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PolicySpan {
+    accept: bool,
+    ranges: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Microdesc {
+    pub ed25519_id: [u8; 32],
+    family_ids: Span,
+    ipv4_policy: PolicySpan,
+    ipv6_policy: PolicySpan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Relay {
+    pub rsa_id: [u8; 20],
+    pub ipv4: [u8; 4],
+    pub or_port: u16,
+    pub ipv6: Option<([u8; 16], u16)>,
+    pub flags: Flags,
+    pub dir_cache_protocol: bool,
+    pub bandwidth: Bandwidth,
+    pub microdesc: Option<Microdesc>,
+    exits_some_port: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,8 +164,8 @@ pub enum Address {
     V6([u8; 16]),
 }
 
-impl Relay<'_> {
-    pub fn usable(&self) -> Option<&Microdesc<'_>> {
+impl Relay {
+    pub fn usable(&self) -> Option<&Microdesc> {
         if self.flags.has(Flags::NO_ED_CONSENSUS) {
             return None;
         }
@@ -143,20 +203,138 @@ impl Relay<'_> {
         self.is_fast() && self.is_stable() && !self.flags.has(Flags::MIDDLE_ONLY)
     }
 
-    pub(crate) fn exit_policy(&self, ipv6: bool) -> PortPolicy<'_> {
-        match self.usable() {
-            Some(md) if !self.flags.has(Flags::BAD_EXIT) => {
-                if ipv6 {
-                    md.ipv6_policy
-                } else {
-                    md.ipv4_policy
-                }
-            }
-            _ => PORT_POLICY_REJECT_ALL,
+    pub(crate) fn allows_some_exit_port(&self) -> bool {
+        self.exits_some_port
+    }
+
+    fn exits(&self) -> bool {
+        self.usable().is_some() && !self.flags.has(Flags::BAD_EXIT)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RelayTable {
+    relays: Vec<Relay>,
+    family_ids: Vec<FamilyId>,
+    ranges: Vec<PortRange>,
+    rejected: Option<DirectoryError>,
+}
+
+fn policy_valid(policy: &PortPolicy<'_>) -> bool {
+    if policy.ranges.len() > PORT_RANGES_MAX {
+        return false;
+    }
+    let mut floor = 1u32;
+    for range in policy.ranges {
+        if u32::from(range.low) < floor || range.low > range.high {
+            return false;
+        }
+        floor = u32::from(range.high) + 1;
+    }
+    true
+}
+
+impl RelayTable {
+    pub fn with_capacity(relays: usize) -> Self {
+        let mut table = Self::default();
+        table.relays.reserve_exact(relays.min(RELAYS_MAX));
+        table
+    }
+
+    pub fn from_inputs(inputs: &[RelayInput<'_>]) -> Self {
+        let mut table = Self::with_capacity(inputs.len());
+        for input in inputs {
+            table.push(input);
+        }
+        table
+    }
+
+    pub fn push(&mut self, input: &RelayInput<'_>) {
+        if self.relays.len() >= RELAYS_MAX {
+            self.reject(DirectoryError::TooManyRelays);
+            return;
+        }
+        self.relays.push(Relay {
+            rsa_id: input.rsa_id,
+            ipv4: input.ipv4,
+            or_port: input.or_port,
+            ipv6: input.ipv6,
+            flags: input.flags,
+            dir_cache_protocol: input.dir_cache_protocol,
+            bandwidth: input.bandwidth,
+            microdesc: None,
+            exits_some_port: false,
+        });
+        if let Some(md) = &input.microdesc {
+            self.set_microdesc(self.relays.len() - 1, md);
         }
     }
 
-    pub(crate) fn allows_some_exit_port(&self) -> bool {
-        self.exit_policy(false).allows_some_port() || self.exit_policy(true).allows_some_port()
+    pub(crate) fn set_microdesc(&mut self, index: usize, md: &MicrodescInput<'_>) {
+        if md.family_ids.len() > FAMILY_IDS_MAX {
+            return self.reject(DirectoryError::TooManyFamilyIds);
+        }
+        if !policy_valid(&md.ipv4_policy) || !policy_valid(&md.ipv6_policy) {
+            return self.reject(DirectoryError::BadPortPolicy);
+        }
+        let stored = Microdesc {
+            ed25519_id: md.ed25519_id,
+            family_ids: self.append_families(md.family_ids),
+            ipv4_policy: self.append_policy(&md.ipv4_policy),
+            ipv6_policy: self.append_policy(&md.ipv6_policy),
+        };
+        let Some(relay) = self.relays.get_mut(index) else {
+            return;
+        };
+        relay.microdesc = Some(stored);
+        let exits = relay.exits();
+        relay.exits_some_port =
+            exits && (md.ipv4_policy.allows_some_port() || md.ipv6_policy.allows_some_port());
+    }
+
+    fn append_families(&mut self, family_ids: &[FamilyId]) -> Span {
+        let span = Span::of(family_ids, self.family_ids.len());
+        self.family_ids.extend_from_slice(family_ids);
+        span
+    }
+
+    fn append_policy(&mut self, policy: &PortPolicy<'_>) -> PolicySpan {
+        let ranges = Span::of(policy.ranges, self.ranges.len());
+        self.ranges.extend_from_slice(policy.ranges);
+        PolicySpan {
+            accept: policy.accept,
+            ranges,
+        }
+    }
+
+    fn reject(&mut self, error: DirectoryError) {
+        self.rejected.get_or_insert(error);
+    }
+
+    pub fn rejected(&self) -> Option<DirectoryError> {
+        self.rejected
+    }
+
+    pub fn relays(&self) -> &[Relay] {
+        &self.relays
+    }
+
+    pub fn family_ids(&self, md: &Microdesc) -> &[FamilyId] {
+        md.family_ids.get(&self.family_ids)
+    }
+
+    pub fn policy(&self, md: &Microdesc, ipv6: bool) -> PortPolicy<'_> {
+        let span = if ipv6 { md.ipv6_policy } else { md.ipv4_policy };
+        PortPolicy {
+            accept: span.accept,
+            ranges: span.ranges.get(&self.ranges),
+        }
+    }
+
+    pub fn exit_policy(&self, relay: &Relay, ipv6: bool) -> PortPolicy<'_> {
+        match relay.usable() {
+            Some(md) if relay.exits() => self.policy(md, ipv6),
+            _ => PORT_POLICY_REJECT_ALL,
+        }
     }
 }

@@ -407,12 +407,9 @@ pub(super) fn judge(
     Verdict::Accepted(NetDir::new(&consensus))
 }
 
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::large_enum_variant,
-        reason = "a verdict is matched as soon as it is returned and never stored"
-    )
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a verdict is matched as soon as it is returned and never stored"
 )]
 pub(super) enum Verdict {
     Accepted(NetDir),

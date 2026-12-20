@@ -103,7 +103,7 @@ pub struct OrAddrs {
 }
 
 impl OrAddrs {
-    pub(crate) fn of(relay: &Relay<'_>) -> Self {
+    pub(crate) fn of(relay: &Relay) -> Self {
         Self {
             ipv4: (relay.ipv4, relay.or_port),
             ipv6: relay.ipv6,

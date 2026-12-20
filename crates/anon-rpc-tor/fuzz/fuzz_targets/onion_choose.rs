@@ -211,7 +211,7 @@ fn intro_lookup(b: &mut Bytes<'_>) {
         })
         .map(|listed| {
             listed
-                .and_then(|index| relays.get(index))
+                .and_then(|index| relays.relays().get(index))
                 .map(|relay| relay.rsa_id)
         })
     });
