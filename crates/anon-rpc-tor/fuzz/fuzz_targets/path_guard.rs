@@ -18,7 +18,7 @@ use bytes::Bytes;
 use futures::FutureExt as _;
 use libfuzzer_sys::fuzz_target;
 use net::Net;
-use tor_guardmgr::{GuardMonitor, GuardUsable, GuardUsageBuilder, GuardUsageKind as ArtiKind, TestConfig};
+use tor_guardmgr::{ExternalActivity, GuardMonitor, GuardUsable, GuardUsageBuilder, GuardUsageKind as ArtiKind, TestConfig};
 use tor_linkspec::HasRelayIds;
 use tor_persist::{StateMgr, TestingStateMgr};
 use tor_rtcompat::ToplevelBlockOn as _;
@@ -165,11 +165,12 @@ impl Run<'_> {
     }
 
     async fn step(&mut self, b: &mut Bytes<'_>) {
-        match b.u8() % 6 {
+        match b.u8() % 7 {
             0 => self.select(GuardUsageKind::Data),
             1 => self.select(GuardUsageKind::OneHopDirectory),
             2 | 3 => self.report(b).await,
             4 => self.advance(b).await,
+            5 => self.note_dir_cache(b).await,
             _ => {
                 self.arti.mark_all_guards_retriable();
                 self.ours.mark_all_retriable();
@@ -230,6 +231,29 @@ impl Run<'_> {
         if status == GuardStatus::Failure {
             self.clock_frozen = true;
         }
+    }
+
+    async fn note_dir_cache(&mut self, b: &mut Bytes<'_>) {
+        let sample: Vec<RelayIds> = self.ours.guards().sample().iter().map(|g| g.ids).collect();
+        if sample.is_empty() {
+            return;
+        }
+        let ids = sample[usize::from(b.u8()) % sample.len()];
+        let ok = b.bool();
+        let theirs = tor_linkspec::RelayIds::builder()
+            .ed_identity(tor_llcrypto::pk::ed25519::Ed25519Identity::new(ids.ed25519))
+            .rsa_identity(tor_llcrypto::pk::rsa::RsaIdentity::from(ids.rsa))
+            .build()
+            .expect("both identities");
+        if ok {
+            self.arti.note_external_success(&theirs, ExternalActivity::DirCache);
+        } else {
+            self.arti.note_external_failure(&theirs, ExternalActivity::DirCache);
+            self.clock_frozen = true;
+        }
+        self.rt.progress_until_stalled().await;
+        let now = self.now();
+        self.ours.note_dir_cache_result(&mut self.rng, &ids, ok, now);
     }
 
     async fn advance(&mut self, b: &mut Bytes<'_>) {
