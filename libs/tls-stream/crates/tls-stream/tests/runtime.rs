@@ -143,6 +143,65 @@ fn tls13_echoes_with_alpn_and_close_notify() {
 }
 
 #[test]
+fn lent_reads_carry_a_large_transfer_with_generic_reads_between() {
+    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let (address, server) = serve(
+        server_config(&chain, &[&rustls::version::TLS13]),
+        echo_until_close,
+    );
+    let (runtime, net) = runtime();
+    let config = trusting(&chain);
+    let sent = pattern(LARGE_BYTES, 5);
+    let echoed = block_on(async {
+        let mut tls = open(&net, &config, address, HOST)
+            .await
+            .expect("a handshake");
+        let mut written = 0;
+        let mut echoed = Vec::new();
+        let mut turn = 0_u32;
+        while echoed.len() < sent.len() {
+            if written == echoed.len() {
+                let end = (written + 100_000).min(sent.len());
+                written += poll_fn(|cx| tls.poll_write(cx, &sent[written..end]))
+                    .await
+                    .expect("a write");
+            }
+            let room = (written - echoed.len()).min(70_000);
+            if turn % 3 == 2 {
+                let mut buffer = vec![0_u8; room.min(1000)];
+                let count = poll_fn(|cx| tls.poll_read(cx, &mut buffer))
+                    .await
+                    .expect("a read");
+                echoed.extend_from_slice(&buffer[..count]);
+            } else {
+                let mut chunk = vec![0_u8; room];
+                let count = poll_fn(|cx| tls.poll_read_into(cx, &mut chunk))
+                    .await
+                    .expect("a lent read");
+                assert!(
+                    count > 0 && count <= room,
+                    "a lent read fills part of its room"
+                );
+                assert_eq!(chunk.len(), room, "the chunk comes back whole");
+                echoed.extend_from_slice(&chunk[..count]);
+            }
+            turn += 1;
+        }
+        poll_fn(|cx| tls.poll_close(cx))
+            .await
+            .expect("close_notify");
+        let mut chunk = vec![0_u8; 64];
+        let end = poll_fn(|cx| tls.poll_read_into(cx, &mut chunk)).await;
+        assert_eq!(end, Ok(0), "a lent read after the close reads the end");
+        assert_eq!(chunk.len(), 64, "the end hands the chunk back");
+        echoed
+    });
+    assert!(echoed == sent, "every byte comes back in order");
+    assert!(server.join().expect("the server").close_notify);
+    runtime.shutdown();
+}
+
+#[test]
 fn large_transfers_cross_both_ways() {
     let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
     let (address, server) = serve(

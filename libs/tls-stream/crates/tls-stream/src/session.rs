@@ -21,15 +21,15 @@ const OUTPUT_WRITES_MAX: u32 = 1 << 15;
 const UNIX_S_YEAR_10000: u64 = 253_402_300_800;
 
 pub(crate) enum Request {
-    Read(Box<[u8]>),
+    Read(Vec<u8>),
     Write(Vec<u8>),
     Close,
 }
 
 pub(crate) enum Answer {
     Connected,
-    Read(Box<[u8]>, usize),
-    ReadEnd,
+    Read(Vec<u8>, usize),
+    ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
     Closed,
     Failed(TlsError),
@@ -47,6 +47,24 @@ impl Mailbox {
             sent.is_ok(),
             "the answer queue holds an answer to each request and the outcome"
         );
+    }
+}
+
+struct Reading {
+    buffer: Vec<u8>,
+    count: usize,
+}
+
+impl Reading {
+    fn answer(self) -> Answer {
+        if self.count == 0 {
+            return self.end();
+        }
+        Answer::Read(self.buffer, self.count)
+    }
+
+    fn end(self) -> Answer {
+        Answer::ReadEnd(self.buffer)
     }
 }
 
@@ -78,7 +96,7 @@ struct Session<'c, S> {
     handshake_bytes: u32,
     phase: Phase,
     announced: bool,
-    read: Option<Box<[u8]>>,
+    read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
     close: bool,
@@ -169,7 +187,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
             match request {
                 Request::Read(buffer) => {
                     assert!(self.read.is_none(), "one read waits at a time");
-                    self.read = Some(buffer);
+                    assert!(!buffer.is_empty(), "a read has room");
+                    self.read = Some(Reading { buffer, count: 0 });
                 }
                 Request::Write(data) => {
                     assert!(self.write.is_none(), "one write waits at a time");
@@ -279,8 +298,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
             Poll::Ready(closed) => {
                 closed.map_err(TlsError::Net)?;
                 self.mailbox.answer(Answer::Closed);
-                if self.read.take().is_some() {
-                    self.mailbox.answer(Answer::ReadEnd);
+                if let Some(read) = self.read.take() {
+                    self.mailbox.answer(read.end());
                 }
                 self.phase = Phase::Over;
                 Ok(Step::Progress)
@@ -314,7 +333,11 @@ impl<'c, S: ByteStream> Session<'c, S> {
             self.widen = false;
             self.incoming = vec![0; INCOMING_BYTES_MAX].into_boxed_slice();
         }
-        match self.stream.poll_read(cx, &mut self.incoming) {
+        let read = self.stream.poll_read(cx, &mut self.incoming);
+        if !matches!(read, Poll::Ready(Ok(1..))) && self.answer_partial() {
+            return Ok(Step::Progress);
+        }
+        match read {
             Poll::Pending => Ok(Step::Wait),
             Poll::Ready(Err(error)) => Err(TlsError::Net(error)),
             Poll::Ready(Ok(0)) => self.end_of_stream(),
@@ -332,31 +355,39 @@ impl<'c, S: ByteStream> Session<'c, S> {
     }
 
     fn deliver(&mut self) -> Result<bool, TlsError> {
-        let Some(mut buffer) = self.read.take() else {
+        let Some(mut read) = self.read.take() else {
             return Ok(false);
         };
-        let count = self
-            .client
-            .read(&mut buffer)
-            .map_err(TlsError::from_client)?;
-        if count > 0 {
-            self.mailbox.answer(Answer::Read(buffer, count));
+        let room = read.buffer.get_mut(read.count..).unwrap_or_default();
+        let count = self.client.read(room).map_err(TlsError::from_client)?;
+        read.count += count;
+        assert!(
+            read.count <= read.buffer.len(),
+            "a read fills at most its room"
+        );
+        if read.count == read.buffer.len() || (count == 0 && self.client.peer_closed()) {
+            self.mailbox.answer(read.answer());
             return Ok(true);
         }
-        if self.client.peer_closed() {
-            self.mailbox.answer(Answer::ReadEnd);
-            return Ok(true);
-        }
-        self.read = Some(buffer);
-        Ok(false)
+        self.read = Some(read);
+        Ok(count > 0)
+    }
+
+    fn answer_partial(&mut self) -> bool {
+        let empty_answers = sim_canary!(self.config, "an-empty-read-answers-as-end");
+        let Some(read) = self.read.take_if(|read| read.count > 0 || empty_answers) else {
+            return false;
+        };
+        self.mailbox.answer(read.answer());
+        true
     }
 
     fn end_of_stream(&mut self) -> Result<Step, TlsError> {
         if self.phase == Phase::Connected
             && sim_canary!(self.config, "eof-reads-as-end")
-            && self.read.take().is_some()
+            && let Some(read) = self.read.take()
         {
-            self.mailbox.answer(Answer::ReadEnd);
+            self.mailbox.answer(read.end());
             return Ok(Step::Wait);
         }
         Err(TlsError::truncated())

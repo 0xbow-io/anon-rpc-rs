@@ -18,6 +18,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Closing shuts the transport without sending close_notify.",
     },
     Canary {
+        name: "an-empty-read-answers-as-end",
+        sentence: "A read that would block before any plaintext arrives reads as the end.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },
