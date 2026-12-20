@@ -43,7 +43,6 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/x509/crates/x509-verify",
     "libs/x509/crates/x509-verify-rustls",
     "libs/xwing-mlkem/crates/ml-kem",
-    "libs/xwing-mlkem/crates/xwing-mlkem",
     "libs/zstd-decoder",
 ];
 

@@ -5,7 +5,7 @@ import XwingMlkem.Vectors.Harness
 # ML-KEM vectors
 
 NIST ACVP (`ML-KEM-keyGen-FIPS203` and `ML-KEM-encapDecap-FIPS203` internal projections) and
-Wycheproof (`mlkem_{768,1024}_*`), as xwing-mlkem's `tests/data/convert.py` compacted them into
+Wycheproof (`mlkem_{768,1024}_*`), as ml-kem's `tests/data/convert.py` compacted them into
 ml-kem's `tests/data`. Fields named `*_sha3` hold the SHA3-256 of the value. The ACVP key-check groups and Wycheproof's invalid cases
 exercise the §7.2 modulus check and the §7.3 hash check, including their rejections.
 -/

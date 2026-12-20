@@ -49,4 +49,3 @@ scrypt = { package = "provisional-scrypt", path = "../../../sha2/crates/scrypt" 
 sha2-hmac = { path = "../../../sha2/crates/sha2-hmac" }
 tls-client = { path = "../../../tls/crates/tls-client" }
 tls-client-floor = { path = "../../../tls/crates/tls-client-floor" }
-xwing-mlkem = { path = "../../../xwing-mlkem/crates/xwing-mlkem" }
