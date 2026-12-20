@@ -235,7 +235,7 @@ fn policy_valid(policy: &PortPolicy<'_>) -> bool {
 }
 
 impl RelayTable {
-    pub fn with_capacity(relays: usize) -> Self {
+    pub(crate) fn with_capacity(relays: usize) -> Self {
         let mut table = Self::default();
         table.relays.reserve_exact(relays.min(RELAYS_MAX));
         table
@@ -249,7 +249,7 @@ impl RelayTable {
         table
     }
 
-    pub fn push(&mut self, input: &RelayInput<'_>) {
+    pub(crate) fn push(&mut self, input: &RelayInput<'_>) {
         if self.relays.len() >= RELAYS_MAX {
             self.reject(DirectoryError::TooManyRelays);
             return;
@@ -311,7 +311,7 @@ impl RelayTable {
         self.rejected.get_or_insert(error);
     }
 
-    pub fn rejected(&self) -> Option<DirectoryError> {
+    pub(crate) fn rejected(&self) -> Option<DirectoryError> {
         self.rejected
     }
 
@@ -319,11 +319,11 @@ impl RelayTable {
         &self.relays
     }
 
-    pub fn family_ids(&self, md: &Microdesc) -> &[FamilyId] {
+    pub(crate) fn family_ids(&self, md: &Microdesc) -> &[FamilyId] {
         md.family_ids.get(&self.family_ids)
     }
 
-    pub fn policy(&self, md: &Microdesc, ipv6: bool) -> PortPolicy<'_> {
+    pub(crate) fn policy(&self, md: &Microdesc, ipv6: bool) -> PortPolicy<'_> {
         let span = if ipv6 { md.ipv6_policy } else { md.ipv4_policy };
         PortPolicy {
             accept: span.accept,
@@ -331,7 +331,7 @@ impl RelayTable {
         }
     }
 
-    pub fn exit_policy(&self, relay: &Relay, ipv6: bool) -> PortPolicy<'_> {
+    pub(crate) fn exit_policy(&self, relay: &Relay, ipv6: bool) -> PortPolicy<'_> {
         match relay.usable() {
             Some(md) if relay.exits() => self.policy(md, ipv6),
             _ => PORT_POLICY_REJECT_ALL,
