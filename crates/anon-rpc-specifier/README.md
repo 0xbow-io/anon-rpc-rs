@@ -94,3 +94,13 @@ cargo test -p anon-rpc-specifier
 ```
 
 The tests run the binary with only `git` on its `PATH`. The ones that send transactions need Foundry's `anvil` on the test's `PATH`; they skip without it, and fail without it when `CI` is set. `tests/cli.rs` also runs the vectors in [`vectors/`](vectors/). `dotenv.json` holds `.env` lines and the `CHAIN_ID` a dry run reads from each. `github-remotes.json` holds remote URLs and the raw URL `upload-github` derives from each.
+
+`tests/vectors.rs` checks the codecs against `vectors/codecs.json`, which `alloy` 2.7.0 wrote. It holds the four transactions that the `alloy` build of this tool signed on `anvil`, legacy transactions, ABI encodings, quantities, and EIP-55 addresses. To write the file again, run `cargo run --example vectors` in `fuzz/`.
+
+The workspace in `fuzz/` compares the codecs with `alloy` 2.7.0, with `serde_json` as `anon-rpc` read JSON-RPC replies, and with the `url` crate's form encoder. Its targets are `abi`, `tx`, `text`, `u256`, `rpc` and `form`. Each target fails on any difference, with two exceptions. A reply that repeats a key, which `serde_json` reads with the last value, is invalid JSON here. Hex data without its `0x` prefix, which `alloy` reads, is refused here. The `rpc` target compares fees only where the `alloy` arithmetic stays within 128 bits. Run a target from `fuzz/`:
+
+```sh
+cargo +nightly fuzz run --fuzz-dir . -O tx
+```
+
+`cargo run --example replay` in `fuzz/` runs the committed corpus through every check and prints the counts; `random=<n>` adds `n` random inputs per target.
