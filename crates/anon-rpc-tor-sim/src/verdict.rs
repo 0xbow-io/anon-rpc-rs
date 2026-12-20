@@ -47,6 +47,10 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::SilentConnect { relay } => observed.connects.contains(&relay),
+        Fault::SilentFallbacks => observed
+            .connects
+            .iter()
+            .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
@@ -289,6 +293,7 @@ pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
 const MD_LANES: usize = 4;
 const MD_HEDGE_DEADLINE_MS: u64 = 60_000;
 const CONSENSUS_RACE_DEADLINE_MS: u64 = 10_000;
+const DEAD_FALLBACKS_READY_MS: u64 = 5_000;
 
 fn md_caches(outcome: &Outcome) -> Vec<usize> {
     outcome
@@ -401,6 +406,19 @@ fn check_md(outcome: &Outcome) -> Result<(), String> {
                 Some(at_ms) if at_ms < CONSENSUS_RACE_DEADLINE_MS => Ok(()),
                 other => Err(format!(
                     "a fallback that never connects held the consensus back: {other:?}"
+                )),
+            }
+        }
+        Fault::SilentFallbacks => {
+            let ready_ms = observed
+                .spans
+                .iter()
+                .find(|span| span.component == Component::Boot && span.event == "bootstrap")
+                .map(|span| span.at_ms);
+            match ready_ms {
+                Some(at_ms) if at_ms < DEAD_FALLBACKS_READY_MS => Ok(()),
+                other => Err(format!(
+                    "fallbacks that never connect held bootstrap back: ready at {other:?}"
                 )),
             }
         }

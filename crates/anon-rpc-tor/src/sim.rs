@@ -124,6 +124,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Guards are judged against the directory only when it first becomes usable, not when the rest of its microdescriptors arrive.",
     },
     Canary {
+        name: "client-lane-ignores-build",
+        sentence: "The client sends a directory request to a lane still connecting while a built lane sits idle.",
+    },
+    Canary {
         name: "client-certs-after-consensus",
         sentence: "The client asks for authority certificates only after the consensus arrives.",
     },

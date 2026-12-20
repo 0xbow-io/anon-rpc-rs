@@ -14,6 +14,8 @@ const SEEDS: &[u64] = &[
 
 const LARGE_SEEDS: &[u64] = &[0, 1];
 
+const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
+
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
 }
@@ -32,6 +34,18 @@ fn fails(seed: u64) -> bool {
 fn large_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::large_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn dead_fallbacks_fail(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn worlds_catch() -> bool {
+    LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
+        || DEAD_FALLBACK_SEEDS
+            .iter()
+            .any(|&seed| dead_fallbacks_fail(seed))
 }
 
 fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
@@ -155,13 +169,24 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("large directory seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in DEAD_FALLBACK_SEEDS {
+        let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("dead fallbacks seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
     let mut uncaught = Vec::new();
     for name in client_canaries() {
         arm(Some(name));
         let caught = SEEDS
             .iter()
             .find(|&&seed| fails(seed))
-            .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)));
+            .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
+            .or_else(|| {
+                DEAD_FALLBACK_SEEDS
+                    .iter()
+                    .find(|&&seed| dead_fallbacks_fail(seed))
+            });
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -276,7 +301,7 @@ fn find_client_seeds() {
     let mut seeds = std::collections::BTreeSet::new();
     for name in client_canaries() {
         arm(Some(name));
-        let large = LARGE_SEEDS.iter().any(|&seed| large_fails(seed));
+        let large = worlds_catch();
         let caught = (0..count).find(|&seed| !large && fails(seed));
         arm(None);
         if large {

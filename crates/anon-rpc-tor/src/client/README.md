@@ -92,9 +92,12 @@ while let Some(output) = client.poll_output() {
 - Microdescriptors are fetched in batches of 500, most bandwidth first,
   over up to four lanes. A lane is an open one-hop directory circuit.
   A batch takes an idle lane. With fewer than four lanes it opens a new
-  one to another cache, and otherwise it shares the least-loaded lane. A batch still unanswered after twice the mean batch time,
-  between half a second and three seconds, is asked again on a second
-  cache. The first answer wins and the other copy's stream ends.
+  one to another cache, and otherwise it shares the least-loaded lane.
+  Lanes whose circuit is built come before lanes still connecting, so a
+  dead cache doesn't hold a request while a live lane sits idle. A
+  batch still unanswered after twice the mean batch time, between half
+  a second and three seconds, is asked again on the least-loaded built
+  lane. The first answer wins and the other copy's stream ends.
 - A cache that answers with none of the asked microdescriptors isn't
   counted as a failed directory guard. The batch goes back in the
   queue for another cache.

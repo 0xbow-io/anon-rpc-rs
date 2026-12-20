@@ -193,9 +193,10 @@ impl<T: Transport> Client<T> {
         false
     }
 
-    fn md_lanes(&self, avoid: &[RelayIds]) -> Vec<(RelayIds, SocketAddr)> {
+    fn md_lanes(&self, avoid: &[RelayIds]) -> (Vec<(RelayIds, SocketAddr)>, usize) {
         let tried = &self.boot.tried;
         let mut lanes: Vec<(RelayIds, SocketAddr)> = Vec::new();
+        let mut built = 0usize;
         for (_, circ) in self.circs.iter() {
             let Some(hop) = circ.hops.first() else {
                 continue;
@@ -205,11 +206,17 @@ impl<T: Transport> Client<T> {
                 && !tried.contains(&hop.ids.rsa)
                 && !avoid.contains(&hop.ids)
                 && !lanes.iter().any(|(ids, _)| *ids == hop.ids);
-            if usable && lanes.len() < MD_LANES_MAX * MD_COPIES_MAX {
+            if !usable || lanes.len() >= MD_LANES_MAX * MD_COPIES_MAX {
+                continue;
+            }
+            if circ.is_built() && !sim_canary!("client-lane-ignores-build") {
+                lanes.insert(built, (hop.ids, hop.address));
+                built += 1;
+            } else {
                 lanes.push((hop.ids, hop.address));
             }
         }
-        lanes
+        (lanes, built)
     }
 
     pub(super) fn md_source(
@@ -217,12 +224,16 @@ impl<T: Transport> Client<T> {
         avoid: &[RelayIds],
         hedge: bool,
     ) -> Result<Option<Source>, Kind> {
-        let lanes = self.md_lanes(avoid);
+        let (lanes, built) = self.md_lanes(avoid);
         let reuse = |(ids, address): &(RelayIds, SocketAddr)| Source {
             ids: *ids,
             address: *address,
             guard: None,
         };
+        let ready = lanes.get(..built).unwrap_or_default();
+        if hedge && let Some(lane) = ready.iter().min_by_key(|(ids, _)| self.boot.md.load(ids)) {
+            return Ok(Some(reuse(lane)));
+        }
         if sim_canary!("client-md-fresh-cache-per-batch") {
             return self.md_new_source(avoid, hedge);
         }

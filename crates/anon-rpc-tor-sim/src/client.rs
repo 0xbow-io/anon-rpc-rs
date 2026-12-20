@@ -62,6 +62,7 @@ pub enum Fault {
     None,
     RefuseConnect { relay: usize },
     SilentConnect { relay: usize },
+    SilentFallbacks,
     GuardsDown,
     SlowCache { relay: usize },
     LyingCache { relay: usize },
@@ -222,6 +223,22 @@ pub fn plan(seed: u64) -> Plan {
         },
         rotate_guards: rng.draw(2) == 0,
         directory: DirectorySize::Small,
+    }
+}
+
+fn silent(fault: Fault, relay: usize) -> bool {
+    match fault {
+        Fault::SilentConnect { relay: silent } => silent == relay,
+        Fault::SilentFallbacks => (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(&relay),
+        _ => false,
+    }
+}
+
+pub fn dead_fallbacks_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::SilentFallbacks,
+        warm: Warm::Cold,
+        ..plan(seed)
     }
 }
 
@@ -681,10 +698,7 @@ impl Driver {
                 if let Some(relay) = relay {
                     self.observed.connects.push(relay);
                 }
-                if let (Fault::SilentConnect { relay: silent }, Some(relay)) =
-                    (self.fs.fault, relay)
-                    && silent == relay
-                {
+                if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
                     return;
                 }
                 let ok = relay.is_some_and(|relay| !self.refused.contains(&relay));
