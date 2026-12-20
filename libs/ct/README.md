@@ -211,6 +211,31 @@ For Base64, the benchmark compares `ct-base64` with a copy of the `base64` modul
 
 The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-lane vector registers hold, in a loop with a constant trip count. It maps symbols in byte lanes, not wider ones, so a vector register maps as many symbols as it holds bytes. On aarch64, LLVM vectorizes that loop whole, and interleaved loads and stores move the bytes and symbols between memory and the vector registers. Mapped one block at a time, LLVM gathered a block's values from the general-purpose registers into a vector register through `FMOV` (general), which Arm doesn't list among the instructions with data-independent timing. The bytes or symbols after the last whole chunk go through a chunk buffer, so every input runs the same vector code. The whole-chunk functions aren't inlined, so the whole chunks and the last part share one copy of it, and a 2-octet encode or decode costs about as much as a 32-octet one. The decode moves each block's value word out of the vector registers through `ct_choice::hide`, which LLVM compiles to a `UMOV` per word, ORs the words in a general-purpose register and tests the result once.
 
+`ops` also runs `ct-base64` beside the crates it replaced in anon-rpc: `base64ct` 1.8.3, which Arti's `tor-netdoc` 0.49 decodes with, and `base64` 0.23.1 and 0.22.1, which anon-rpc and anon-rpc-wire used at `12ac10eb`. Each operation decodes to or encodes into a new buffer. The cases are `ours`, `base64ct`, `base64-0.22` or `base64-0.23` with `r64-<form>-<decode|encode>-<octets>`, where the form is `tor-arg`, `tor-object`, `std`, `std-nopad` or `url-nopad`:
+
+```sh
+cargo run --release --manifest-path libs/ct/bench/Cargo.toml --bin measure -- ours:r64-tor-arg-decode-32 base64ct:r64-tor-arg-decode-32
+```
+
+On 20 December 2026, at load averages near 17, the instructions per operation were:
+
+| Operation | `ct-base64` | Replaced crate |
+|---|---:|---:|
+| Tor argument, 20 octets, against `base64ct` | 1,188 | 1,295 |
+| Tor argument, 32 octets, against `base64ct` | 1,188 | 1,493 |
+| Tor argument, 64 octets, against `base64ct` | 1,608 | 1,570 |
+| Tor object, 140 octets, against `base64ct` | 2,205 | 2,461 |
+| Tor object, 256 octets, against `base64ct` | 3,611 | 3,035 |
+| Tor object, 1,024 octets, against `base64ct` | 11,299 | 8,685 |
+| Decode 32 octets, against `base64` 0.23.1 | 1,206 | 836 |
+| Decode 4,096 octets, against `base64` 0.23.1 | 41,998 | 32,388 |
+| Decode 65,536 octets, against `base64` 0.23.1 | 657,893 | 507,371 |
+| Encode 32 octets, against `base64` 0.23.1 | 933 | 858 |
+| Encode 4,096 octets, against `base64` 0.23.1 | 9,699 | 23,860 |
+| Encode 65,536 octets, against `base64` 0.23.1 | 140,578 | 369,909 |
+
+The unpadded and URL-safe forms are within 1% of the standard one, and `base64` 0.22.1 within 2% of 0.23.1. `base64` decodes through a table indexed by the symbol, which this crate's constant-time design rules out. The padding-optional decode adds nothing measurable to the decode it picks.
+
 ecc's own `Choice`, whose barrier is `black_box`, takes 38 instructions to select a field element in 112 octets and 481 for the lookup in 196 octets. The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
 
 ## License
