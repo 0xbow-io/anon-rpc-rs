@@ -89,6 +89,17 @@ impl ResponseHead {
         })
     }
 
+    pub fn header_count(&self) -> usize {
+        self.fields.len()
+    }
+
+    pub fn header(&self, at: usize) -> Option<(&str, &[u8])> {
+        let field = self.fields.get(at)?;
+        let name = self.bytes.get(field.name())?;
+        let value = self.bytes.get(field.value())?;
+        Some((std::str::from_utf8(name).ok()?, value))
+    }
+
     pub fn values<'h>(&'h self, name: &'h str) -> impl DoubleEndedIterator<Item = &'h [u8]> {
         self.headers()
             .filter(move |(field, _)| *field == name)

@@ -1,0 +1,210 @@
+mod executor;
+mod helpers;
+kernel_queue! {
+    #[path = "queue.rs"]
+    mod readiness;
+}
+no_kernel_queue! {
+    #[path = "scan.rs"]
+    mod readiness;
+}
+mod reactor;
+mod shared;
+mod sleep;
+mod storage;
+mod stream;
+mod timers;
+
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::task::Waker;
+
+use crate::bounds::{SOCKETS_MAX, TASKS_MAX};
+use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
+use reactor::Reactor;
+use readiness::{Mailbox, Socket, WakeSignal, Watch};
+use shared::{Clock, Counters, Flag, Locked, Pending, Permit};
+use timers::{TimerKey, Timers};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeConfig {
+    pub name: String,
+    pub storage_dir: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+pub struct Runtime(Arc<Handle>);
+
+pub(crate) struct Handle {
+    shared: Arc<Shared>,
+    mailbox: Mailbox,
+}
+
+pub(crate) struct Shared {
+    closed: Flag,
+    released: Flag,
+    pending: Pending,
+    counters: Arc<Counters>,
+    timers: Timers,
+    clock: Clock,
+    signal: Arc<WakeSignal>,
+    spawns: Locked<Spawns>,
+    helper_waiters: Locked<Vec<Waker>>,
+    storage_dir: Option<PathBuf>,
+    name: String,
+}
+
+pub(crate) struct Spawned {
+    task: BoxFuture<()>,
+    permit: Permit,
+}
+
+#[derive(Default)]
+pub(crate) struct Spawns {
+    queue: Vec<Spawned>,
+    sealed: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Direction {
+    Read,
+    Write,
+}
+
+impl Shared {
+    fn queued(&self, bits: u32) {
+        self.pending.mark(bits);
+        self.signal.signal();
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.shared.released.set();
+        self.shared.signal.signal();
+    }
+}
+
+fn wake_socket(socket: &Socket) {
+    let wakers = socket.watch.with(Watch::take_all);
+    for waker in wakers.into_iter().flatten() {
+        waker.wake();
+    }
+}
+
+pub(crate) const MAILBOX_MAX: u32 = SOCKETS_MAX;
+pub(crate) const INTERRUPTS_MAX: u32 = 64;
+
+const _: () = assert!(MAILBOX_MAX > 0 && INTERRUPTS_MAX > 0);
+
+impl Runtime {
+    pub fn start(config: RuntimeConfig) -> Result<Self, NetError> {
+        let (waiter, signal, mailbox) = readiness::open()?;
+        let shared = Arc::new(Shared {
+            closed: Flag::new(false),
+            released: Flag::new(false),
+            pending: Pending::new(),
+            counters: Arc::new(Counters::new()),
+            timers: Timers::new(),
+            clock: Clock::start(),
+            signal: Arc::new(signal),
+            spawns: Locked::new(Spawns::default()),
+            helper_waiters: Locked::new(Vec::new()),
+            storage_dir: config.storage_dir,
+            name: config.name,
+        });
+        let reactor = Reactor::new(Arc::clone(&shared), waiter);
+        shared::start_thread(shared.name.clone(), move || reactor.run())?;
+        Ok(Self(Arc::new(Handle { shared, mailbox })))
+    }
+
+    pub fn shutdown(&self) {
+        let shared = &self.0.shared;
+        if !shared.closed.set() {
+            shared.signal.signal();
+        }
+    }
+}
+
+impl fmt::Debug for Runtime {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Runtime")
+            .field("name", &self.0.shared.name)
+            .field("closed", &self.0.shared.closed.is_set())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Net for Runtime {
+    fn now_ms(&self) -> u64 {
+        self.0.shared.clock.now_ms()
+    }
+
+    fn unix_time_s(&self) -> u64 {
+        shared::unix_time_s()
+    }
+
+    fn fill_entropy(&self, out: &mut [u8]) -> Result<(), NetError> {
+        shared::fill_entropy(out)
+    }
+
+    fn sleep_until_ms(&self, deadline_ms: u64) -> BoxFuture<Result<(), NetError>> {
+        Box::pin(sleep::Sleep::new(Arc::clone(&self.0), deadline_ms))
+    }
+
+    fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        let shared = &self.0.shared;
+        if shared.closed.is_set() {
+            return Err(NetError::Shutdown);
+        }
+        let permit = Permit::take(&shared.counters, Bound::Tasks)?;
+        let refused = shared.spawns.with(|spawns| {
+            if spawns.sealed {
+                return Some(Spawned { task, permit });
+            }
+            spawns.queue.push(Spawned { task, permit });
+            assert!(
+                spawns.queue.len() <= usize::try_from(TASKS_MAX).unwrap_or(usize::MAX),
+                "every queued task holds a permit"
+            );
+            None
+        });
+        if refused.is_some() {
+            return Err(NetError::Shutdown);
+        }
+        shared.queued(Pending::SPAWNS);
+        Ok(())
+    }
+
+    fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {
+        if let Ok(literal) = host.parse::<IpAddr>() {
+            return Box::pin(core::future::ready(Ok(vec![SocketAddr::new(
+                literal, port,
+            )])));
+        }
+        let host = host.to_owned();
+        let handle = Arc::clone(&self.0);
+        Box::pin(async move {
+            helpers::run(&handle.shared, move || helpers::resolve(&host, port)).await
+        })
+    }
+
+    fn connect(&self, address: SocketAddr) -> BoxFuture<Result<Box<dyn ByteStream>, NetError>> {
+        Box::pin(stream::connect(Arc::clone(&self.0), address))
+    }
+
+    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
+        Box::pin(storage::load(Arc::clone(&self.0.shared), key.to_owned()))
+    }
+
+    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
+        Box::pin(storage::store(
+            Arc::clone(&self.0.shared),
+            key.to_owned(),
+            bytes,
+        ))
+    }
+}

@@ -1,9 +1,9 @@
 use super::{
     ADDRESS, ANON_RPC_INIT_BUNDLE, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING,
     ANON_RPC_INIT_SPECIFIER, ANON_RPC_INIT_TOR, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED,
-    AnonRpcStatus, PASSTHROUGH, Value, anon_rpc_init_check, anon_rpc_pool_new,
-    anon_rpc_worker_replacing, anon_rpc_worker_tor, bundle_start, empty, from_bundle, json,
-    new_worker, start_create,
+    AnonRpcStatus, BUNDLE, Value, anon_rpc_init_check, anon_rpc_pool_new,
+    anon_rpc_worker_replacing, anon_rpc_worker_tor, empty, from_bundle, json, new_worker,
+    start_create, tor_start,
 };
 
 fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
@@ -26,7 +26,7 @@ fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
             (status, error)
         }
         ANON_RPC_INIT_BUNDLE => {
-            let (status, _, error) = from_bundle(PASSTHROUGH, init);
+            let (status, _, error) = from_bundle(BUNDLE, init);
             (status, error)
         }
         _ => {
@@ -43,12 +43,16 @@ fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
 
 #[test]
 fn a_check_fails_as_its_constructor_does() {
-    let hash = format!(r#"{{"address":"{ADDRESS}","expected_worker_hash":"0x12"}}"#);
+    let specifier = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":1}}"#);
+    let pinned = format!(r#"{{"start":{{"specifier":{specifier}}},"max_workers":2}}"#);
+    let bundle = r#"{"start":{"bundle":{}}}"#;
     for (kind, init) in [
         (ANON_RPC_INIT_TOR, r#"{"state":"/"}"#),
         (ANON_RPC_INIT_SPECIFIER, r#"{"address":"0x12"}"#),
-        (ANON_RPC_INIT_SPECIFIER, &hash),
-        (ANON_RPC_INIT_BUNDLE, r#"{"config":{"number":"one"}}"#),
+        (ANON_RPC_INIT_SPECIFIER, &specifier),
+        (ANON_RPC_INIT_BUNDLE, r#"{"config":{"undefined":true}}"#),
+        (ANON_RPC_INIT_REPLACING, bundle),
+        (ANON_RPC_INIT_POOL, &pinned),
         (ANON_RPC_INIT_REPLACING, r#"{"start":{}}"#),
         (
             ANON_RPC_INIT_REPLACING,
@@ -79,22 +83,16 @@ fn a_check_fails_as_its_constructor_does() {
 
 #[test]
 fn a_check_passes_what_its_constructor_takes_and_starts_nothing() {
-    let specifier = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":1}}"#);
-    let bundle = bundle_start();
+    let tor = tor_start();
     for (kind, init) in [
         (ANON_RPC_INIT_TOR, "{}".to_owned()),
-        (ANON_RPC_INIT_SPECIFIER, specifier.clone()),
-        (
-            ANON_RPC_INIT_BUNDLE,
-            r#"{"config":{"undefined":true}}"#.to_owned(),
-        ),
         (
             ANON_RPC_INIT_REPLACING,
-            format!(r#"{{"start":{bundle},"call_timeout_ms":0.5}}"#),
+            format!(r#"{{"start":{tor},"call_timeout_ms":0.5}}"#),
         ),
         (
             ANON_RPC_INIT_POOL,
-            format!(r#"{{"start":{{"specifier":{specifier}}},"max_workers":2,"spare":2}}"#),
+            format!(r#"{{"start":{tor},"max_workers":2,"spare":2}}"#),
         ),
     ] {
         assert_eq!(

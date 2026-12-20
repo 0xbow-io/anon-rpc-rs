@@ -1,0 +1,51 @@
+[package]
+name = "tls-stream"
+description = "HTTPS client streams: tls-client over the poll-loop byte-stream seam, with the Mozilla roots."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+publish = false
+
+[lib]
+name = "tls_stream"
+
+[features]
+sim = ["poll-loop/sim"]
+
+[dependencies]
+poll-loop = { path = "../../../poll-loop/crates/poll-loop" }
+tls-client = { path = "../../../tls/crates/tls-client" }
+tls-client-floor = { path = "../../../tls/crates/tls-client-floor" }
+x509-verify = { path = "../../../x509/crates/x509-verify" }
+
+[dev-dependencies]
+channel = { path = "../../../channel/crates/channel" }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "=1.0.12"
+
+[[test]]
+name = "sim"
+required-features = ["sim"]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(kani)', 'cfg(fuzzing)', 'cfg(loom)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+missing_safety_doc = "deny"

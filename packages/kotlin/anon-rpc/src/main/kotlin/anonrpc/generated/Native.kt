@@ -7,7 +7,7 @@ package anonrpc.generated
  * with outputs in the arrays it is given.
  */
 internal object Native {
-    const val ABI_VERSION = 1
+    const val ABI_VERSION = 2
     const val STATUS_OK = 0
     const val STATUS_INVALID_HANDLE = 100
     const val BODY_NONE = 0

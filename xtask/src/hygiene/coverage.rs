@@ -16,6 +16,7 @@ const TOOLING: &[(&str, &str)] = &[
         "Arti's code that the fuzz targets compare against",
     ),
     ("libs/aead/lean/vectors/oracle", "a vector oracle"),
+    ("libs/channel/loom", "the loom models of the channels"),
     ("libs/keccak/crates/keccak-kmac-bench", "benchmarks"),
     ("libs/ml-dsa/lean/vectors/oracle", "a vector oracle"),
     ("libs/rsa/crates/rsa-bench-meter", "benchmarks"),

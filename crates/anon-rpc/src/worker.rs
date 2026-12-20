@@ -1,37 +1,41 @@
 use std::{
+    collections::BTreeMap,
     fmt,
-    future::Future,
+    future::{Future, poll_fn},
     pin::{Pin, pin},
-    sync::{Arc, Mutex, OnceLock},
-    task::{Context, Poll},
+    sync::Arc,
+    task::{Context, Poll, Waker},
 };
 
-use futures_util::StreamExt as _;
-use http::{HeaderMap, HeaderValue, Request, Response, header::USER_AGENT};
-use rustls::ClientConfig;
-use tokio::sync::watch;
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use channel::{mpsc, oneshot};
+use poll_loop::{BoxFuture, Net};
+use tls_stream::TlsConfig;
 
 #[cfg(feature = "tor")]
 use crate::TorConfig;
 use crate::{
-    Body, Error, ErrorCode, LogEntry, RequestFields,
-    fetch::{self, Isolation, Pool},
-    host::Guest,
-    log::LogQueue,
+    Error, ErrorCode, LogEntry, Request, Response,
+    base::Base,
+    fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
+    log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
-    tor::{Plain, SharedClient, Tor, TorError},
+    shelf::Shelf,
+    tor::{Plain, SharedClient, Tor, TorError, next_event, offer},
 };
 
-/// An anon-rpc worker's `fetch` for an existing HTTP client: Tor-anonymized
-/// from [`AnonRpcWorker::tor`], or served by a sandboxed worker bundle from
-/// [`AnonRpcWorker::new`] or [`AnonRpcWorker::from_bundle`].
-///
-/// Each Tor worker is a separate isolation group: its requests never share a
-/// Tor circuit or an HTTP connection with another worker's. Clones share one
-/// worker; dropping the last clone closes it, except for a group of a
-/// [`WorkerPool`](crate::WorkerPool), which the pool keeps until it closes.
+pub(crate) const MAILBOX_MAX: u32 = 64;
+pub(crate) const INNER_MAX: u32 = 64;
+pub(crate) const PENDING_MAX: usize = 512;
+pub(crate) const TASKS_MAX: usize = 896;
+pub(crate) const TERMS_HANDED_MAX: u32 = 8;
+pub(crate) const IDLE_AGE_MS: u64 = 15_000;
+pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
+pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
+
+const _: () = assert!(TASKS_MAX + 64 <= poll_loop::TASKS_MAX as usize);
+const _: () = assert!(PENDING_MAX <= TASKS_MAX);
+
 #[derive(Clone)]
 pub struct AnonRpcWorker {
     handle: Arc<Handle>,
@@ -43,467 +47,725 @@ impl fmt::Debug for AnonRpcWorker {
     }
 }
 
-#[cfg(test)]
-impl AnonRpcWorker {
-    /// Whether a standalone worker's state is still held, as its sandbox
-    /// thread holds it until the thread ends.
-    pub(crate) fn liveness(&self) -> impl Fn() -> bool + use<> {
-        let shared = match &*self.handle {
-            Handle::Own(shared) => Arc::downgrade(shared),
-            _ => unreachable!("a pooled worker"),
-        };
-        move || shared.strong_count() > 0
-    }
-}
-
 enum Handle {
-    /// A standalone worker.
-    Own(Arc<Shared>),
-    /// A worker replaced when its route stops carrying calls (§5.1).
+    Own(Own),
     Replacing(Replacing),
-    /// One isolation group of a pool (§5.2).
     Group(Arc<Group>),
+    Failed(Error),
 }
 
 impl Drop for Handle {
     fn drop(&mut self) {
         match self {
-            Handle::Own(shared) => shared.close(),
+            Handle::Own(own) => own.close(),
             Handle::Replacing(replacing) => replacing.close(),
-            Handle::Group(_) => {}
+            Handle::Group(_) | Handle::Failed(_) => {}
         }
     }
 }
 
-/// Worker state shared with its background tasks and response bodies.
-pub(crate) struct Shared {
-    terminated: CancellationToken,
-    terminal: OnceLock<Error>,
-    ready: watch::Sender<Option<Result<(), Error>>>,
-    route: Mutex<Option<Route>>,
-    pub(crate) logs: LogQueue,
-    pub(crate) pool: Pool,
-    pub(crate) isolation: Isolation,
-    pub(crate) tls: Arc<ClientConfig>,
-    /// The sandboxed guest that serves an embedded worker's fetches.
-    guest: Option<Guest>,
+pub(crate) struct Own {
+    mailbox: mpsc::Sender<Command>,
+    closer: mpsc::Sender<Error>,
+    context: fetch::Context,
 }
 
-/// How a ready worker reaches the network.
+pub(crate) enum Command {
+    Ready(oneshot::Sender<Result<(), Error>>),
+    Fetch(Box<Request>, TicketReply),
+    Resume(Box<Trip>, TicketReply),
+    Log(Taker),
+    Ended(oneshot::Sender<bool>),
+    #[cfg(feature = "test-route")]
+    Keys(oneshot::Sender<Vec<String>>),
+}
+
+pub(crate) type TicketReply = oneshot::Sender<Result<Ticket, Error>>;
+
+pub(crate) type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
+
+pub(crate) type ClientStart = BoxFuture<Result<(SharedClient, Vec<String>), Error>>;
+
 #[derive(Clone)]
-pub(crate) struct Route {
-    pub(crate) tor: Arc<dyn Tor>,
-    pub(crate) client: Arc<SharedClient>,
-    /// TLS with the session cache of the worker, or of the call's isolation
-    /// key.
-    pub(crate) tls: Arc<ClientConfig>,
-    /// A call's isolation key, whose client `tor` and cache `tls` are.
-    pub(crate) isolation_key: Option<String>,
+pub struct TlsRoots(Arc<TlsConfig>);
+
+impl TlsRoots {
+    pub fn mozilla() -> Result<TlsRoots, Error> {
+        TlsConfig::mozilla()
+            .map(TlsRoots)
+            .map_err(|_| roots_error())
+    }
+
+    pub fn from_der_roots(bundle: &[u8]) -> Result<TlsRoots, Error> {
+        TlsConfig::from_der_roots(bundle)
+            .map(TlsRoots)
+            .map_err(|_| roots_error())
+    }
+}
+
+impl fmt::Debug for TlsRoots {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsRoots").finish_non_exhaustive()
+    }
+}
+
+fn roots_error() -> Error {
+    Error::new(ErrorCode::InternalError, "cannot load the TLS roots")
 }
 
 impl AnonRpcWorker {
-    /// Start a worker over an Arti Tor client in this process and begin
-    /// bootstrapping in the background. Returns at once.
-    ///
-    /// # Panics
-    ///
-    /// Panics when called outside a Tokio runtime.
     #[cfg(feature = "tor")]
     pub fn tor(config: TorConfig) -> AnonRpcWorker {
-        if tokio::runtime::Handle::try_current().is_err() {
-            panic!("AnonRpcWorker::tor must be called from within a Tokio runtime");
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::tor_with_roots(config, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
         }
-        Self::start(
-            async move { SharedClient::for_config(config) },
-            fetch::worker_tls(&fetch::TLS),
-        )
     }
 
-    /// A worker that connects straight to each origin over TCP, for other
-    /// crates' hermetic tests. It is never anonymous.
+    #[cfg(feature = "tor")]
+    pub fn tor_with_roots(config: TorConfig, roots: &TlsRoots) -> AnonRpcWorker {
+        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, roots, move |_net| {
+            Box::pin(crate::tor::for_config(config))
+        })
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn for_tests(
+        tor: Arc<dyn Tor>,
+        net: Option<Arc<dyn Net>>,
+        roots: Option<&TlsRoots>,
+    ) -> AnonRpcWorker {
+        let config = poll_loop::RuntimeConfig {
+            name: "anon-rpc-test-worker".to_owned(),
+            storage_dir: None,
+        };
+        let net: Arc<dyn Net> = if let Some(net) = net {
+            net
+        } else if let Ok(runtime) = poll_loop::Runtime::start(config) {
+            Arc::new(runtime)
+        } else {
+            return AnonRpcWorker::failed(Error::new(
+                ErrorCode::InternalError,
+                "cannot start the worker's network thread",
+            ));
+        };
+        let roots = match roots.cloned().map_or_else(TlsRoots::mozilla, Ok) {
+            Ok(roots) => roots,
+            Err(error) => return AnonRpcWorker::failed(error),
+        };
+        let shared = SharedClient::fixed(tor, &*net);
+        let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
+        AnonRpcWorker::spawn(&net, client, true, &roots)
+    }
+
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn direct_for_tests() -> AnonRpcWorker {
-        Self::start(
-            async {
-                Ok(SharedClient::new(Arc::new(Plain {
-                    allow_private: true,
-                })))
-            },
-            fetch::worker_tls(&fetch::TLS),
-        )
+        AnonRpcWorker::with_mozilla("anon-rpc-test-worker", true, |net| {
+            Box::pin(async move { plain_client(&net, true) })
+        })
     }
 
-    /// A worker over the plain network, for the worker host's requests,
-    /// which keeps no log. Unless `allow_private` is set, it reaches only
-    /// globally routable addresses.
     pub(crate) fn plain(allow_private: bool) -> AnonRpcWorker {
-        let shared = Shared::new(fetch::worker_tls(&fetch::TLS), None);
-        shared.logs.close(Error::closed());
-        let client = SharedClient::new(Arc::new(Plain { allow_private }));
-        tokio::spawn(shared.clone().boot(async { Ok(client) }));
-        Self::with_shared(shared)
+        AnonRpcWorker::with_mozilla("anon-rpc-plain-worker", false, move |net| {
+            Box::pin(async move { plain_client(&net, allow_private) })
+        })
     }
 
-    #[cfg(any(feature = "tor", feature = "test-route", test))]
-    pub(crate) fn start<F>(client: F, tls: Arc<ClientConfig>) -> AnonRpcWorker
-    where
-        F: Future<Output = Result<Arc<SharedClient>, Error>> + Send + 'static,
-    {
-        let shared = Shared::new(tls, None);
-        tokio::spawn(shared.clone().boot(client));
-        Self::with_shared(shared)
-    }
-
-    pub(crate) fn with_shared(shared: Arc<Shared>) -> AnonRpcWorker {
-        AnonRpcWorker {
-            handle: Arc::new(Handle::Own(shared)),
+    fn with_mozilla(
+        name: &str,
+        logs_open: bool,
+        client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
+    ) -> AnonRpcWorker {
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::on_runtime(name, logs_open, &roots, client),
+            Err(error) => AnonRpcWorker::failed(error),
         }
     }
 
-    pub(crate) fn with_replacing(replacing: Replacing) -> AnonRpcWorker {
-        AnonRpcWorker {
-            handle: Arc::new(Handle::Replacing(replacing)),
-        }
-    }
-
-    pub(crate) fn with_group(group: Arc<Group>) -> AnonRpcWorker {
-        AnonRpcWorker {
-            handle: Arc::new(Handle::Group(group)),
-        }
-    }
-
-    /// Wait until the worker is ready for traffic: until Tor has bootstrapped,
-    /// or an embedded worker has called `signalReady()`. After a failure every
-    /// caller receives the same error.
-    ///
-    /// A replacing worker or a pool group starts a worker if none is in use,
-    /// and fails with the error a call waiting for that worker receives.
-    pub async fn ready(&self) -> Result<(), Error> {
-        match &*self.handle {
-            Handle::Own(shared) => shared.ready().await,
-            Handle::Replacing(replacing) => replacing.ready().await,
-            Handle::Group(group) => group.ready().await,
-        }
-    }
-
-    /// Send `request` and return the response once its headers arrive, with
-    /// a body that streams the rest.
-    ///
-    /// A Tor worker sends it over Tor: a call made before the worker is ready
-    /// waits for it, and redirects follow the [`Redirect`](crate::Redirect)
-    /// extension on the request. An embedded worker queues it as a call for
-    /// the worker, which can accept it before it is ready. Dropping the
-    /// returned future cancels the transfer.
-    ///
-    /// The request goes with one `user-agent` header, its value empty, after
-    /// its other headers, in place of any it has (SPEC §9.1).
-    pub async fn fetch(&self, mut request: Request<Body>) -> Result<Response<Body>, Error> {
-        let shared = match &*self.handle {
-            Handle::Own(shared) => shared,
-            Handle::Replacing(replacing) => return replacing.fetch(request).await,
-            Handle::Group(group) => return group.fetch(request).await,
+    fn on_runtime(
+        name: &str,
+        logs_open: bool,
+        roots: &TlsRoots,
+        client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
+    ) -> AnonRpcWorker {
+        let config = poll_loop::RuntimeConfig {
+            name: name.to_owned(),
+            storage_dir: None,
         };
-        empty_user_agent(request.headers_mut());
-        let response = async {
-            match &shared.guest {
-                Some(guest) => guest.fetch(shared, request).await,
-                None => fetch::fetch(shared, request).await,
+        match poll_loop::Runtime::start(config) {
+            Ok(runtime) => {
+                let net: Arc<dyn Net> = Arc::new(runtime);
+                AnonRpcWorker::spawn(&net, client(net.clone()), logs_open, roots)
             }
-        };
-        tokio::select! {
-            biased;
-            () = shared.terminated.cancelled() => Err(shared.terminal_error()),
-            response = response => response,
-        }
-    }
-
-    /// Whether this worker has failed or closed, so a call on it can only
-    /// fail.
-    pub(crate) fn has_ended(&self) -> bool {
-        match &*self.handle {
-            Handle::Own(shared) => shared.terminated.is_cancelled(),
-            Handle::Replacing(_) | Handle::Group(_) => false,
-        }
-    }
-
-    /// End this worker with `error`, as a failed worker ends.
-    #[cfg(test)]
-    pub(crate) fn fail_for_tests(&self, error: Error) {
-        if let Handle::Own(shared) = &*self.handle {
-            shared.fail(error);
-        }
-    }
-
-    /// The isolation keys this worker's calls have been made under.
-    #[cfg(test)]
-    pub(crate) fn isolation_keys(&self) -> Vec<String> {
-        match &*self.handle {
-            Handle::Own(shared) => shared.isolation.keys(),
-            Handle::Replacing(_) | Handle::Group(_) => Vec::new(),
-        }
-    }
-
-    /// Why this worker would refuse `request`'s forwarded entries (SPEC §9.1)
-    /// or `anonOptions` (§9.3) before sending anything. A replacing worker or
-    /// a pool group leaves the check to its worker.
-    pub(crate) fn check(&self, request: &Request<Body>) -> Result<(), Error> {
-        let Some(fields) = request.extensions().get::<RequestFields>() else {
-            return Ok(());
-        };
-        match &*self.handle {
-            Handle::Own(shared) if shared.guest.is_some() => fields.delivered().map(drop),
-            Handle::Own(_) => fetch::isolation_key(Some(fields)).map(drop),
-            Handle::Replacing(_) | Handle::Group(_) => Ok(()),
-        }
-    }
-
-    /// The next log entry, waiting for one if none is retained.
-    ///
-    /// Up to 1,000 undelivered entries are retained, the oldest dropped
-    /// first. Until the first call, each entry is also emitted as a
-    /// `tracing` event with target `anon_rpc`. After the worker fails or
-    /// closes, retained entries are still delivered; then the call fails with
-    /// the failure or [`ErrorCode::Closed`](crate::ErrorCode::Closed).
-    ///
-    /// A replacing worker or a pool group has no log of its own and fails
-    /// with [`ErrorCode::Unsupported`].
-    pub async fn accept_log(&self) -> Result<LogEntry, Error> {
-        match &*self.handle {
-            Handle::Own(shared) => shared.logs.take().await,
-            Handle::Replacing(_) | Handle::Group(_) => Err(Error::new(
-                ErrorCode::Unsupported,
-                "a replacing worker has no log of its own",
+            Err(_) => AnonRpcWorker::failed(Error::new(
+                ErrorCode::InternalError,
+                "cannot start the worker's network thread",
             )),
         }
     }
 
-    /// Close the worker: no new fetches are admitted, and in-flight fetches
-    /// and unread response bodies fail with
-    /// [`ErrorCode::Closed`](crate::ErrorCode::Closed). Closing twice has no
-    /// further effect.
-    ///
-    /// Closing a pool group frees its place in the pool's budget.
-    pub fn close(&self) {
-        match &*self.handle {
-            Handle::Own(shared) => shared.close(),
-            Handle::Replacing(replacing) => replacing.close(),
-            Handle::Group(group) => group.close(),
-        }
-    }
-}
-
-/// Replace every `user-agent` header in `headers` with one, its value empty,
-/// after the others, which keep their order.
-fn empty_user_agent(headers: &mut HeaderMap) {
-    if headers.contains_key(USER_AGENT) {
-        let mut name = None;
-        for (next, value) in std::mem::take(headers) {
-            if next.is_some() {
-                name = next;
-            }
-            let name = name.clone().expect("the first header has a name");
-            if name != USER_AGENT {
-                headers.append(name, value);
-            }
-        }
-    }
-    headers.append(USER_AGENT, HeaderValue::from_static(""));
-}
-
-/// [`AnonRpcWorker::fetch`] as a `tower` service, for clients that take one.
-/// The service is always ready.
-impl tower_service::Service<Request<Body>> for AnonRpcWorker {
-    type Response = Response<Body>;
-    type Error = Error;
-    type Future = Pin<Box<dyn Future<Output = Result<Response<Body>, Error>> + Send>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: Request<Body>) -> Self::Future {
-        let worker = self.clone();
-        Box::pin(async move { worker.fetch(request).await })
-    }
-}
-
-impl Shared {
-    pub(crate) fn new(tls: Arc<ClientConfig>, guest: Option<Guest>) -> Arc<Self> {
-        Arc::new(Shared {
-            terminated: CancellationToken::new(),
-            terminal: OnceLock::new(),
-            ready: watch::Sender::new(None),
-            route: Mutex::new(None),
-            logs: LogQueue::new(),
-            pool: Pool::default(),
-            isolation: Isolation::default(),
+    fn spawn(
+        net: &Arc<dyn Net>,
+        client: ClientStart,
+        logs_open: bool,
+        roots: &TlsRoots,
+    ) -> AnonRpcWorker {
+        let tls = Arc::clone(&roots.0);
+        let (mailbox, commands) = mpsc::channel(MAILBOX_MAX);
+        let (closer, close_queue) = mpsc::channel(1);
+        let (inner, inners) = mpsc::channel(INNER_MAX);
+        let (spans, spans_queue) = mpsc::channel(fetch::SPANS_MAX);
+        let (terms, lazy_terms) = mpsc::channel(TERMS_HANDED_MAX);
+        let (boot_term, term) = oneshot::channel();
+        let context = fetch::Context {
+            net: net.clone(),
             tls,
-            guest,
+            inner: inner.clone(),
+            spans,
+            shelf: Arc::new(Shelf::new()),
+            base: Arc::new(Base::new()),
+            terms,
+        };
+        let mut worker = Worker::new(context.clone(), lazy_terms);
+        if !logs_open {
+            worker.logs.close(Error::closed());
+        }
+        worker.terms.push(boot_term);
+        let boot = boot(client, inner, closer.clone(), term);
+        let channels = Channels {
+            commands,
+            closes: close_queue,
+            inners,
+            spans: spans_queue,
+        };
+        let started = net
+            .spawn(Box::pin(worker.run(channels)))
+            .and_then(|()| net.spawn(Box::pin(boot)));
+        if started.is_err() {
+            return AnonRpcWorker::failed(Error::new(
+                ErrorCode::QueueFull,
+                "the network loop is full",
+            ));
+        }
+        AnonRpcWorker::with_handle(Handle::Own(Own {
+            mailbox,
+            closer,
+            context,
+        }))
+    }
+
+    fn failed(error: Error) -> AnonRpcWorker {
+        AnonRpcWorker::with_handle(Handle::Failed(error))
+    }
+
+    fn with_handle(handle: Handle) -> AnonRpcWorker {
+        AnonRpcWorker {
+            handle: Arc::new(handle),
+        }
+    }
+
+    pub(crate) fn same(&self, other: &AnonRpcWorker) -> bool {
+        Arc::ptr_eq(&self.handle, &other.handle)
+    }
+
+    pub(crate) fn with_replacing(replacing: Replacing) -> AnonRpcWorker {
+        AnonRpcWorker::with_handle(Handle::Replacing(replacing))
+    }
+
+    pub(crate) fn with_group(group: Arc<Group>) -> AnonRpcWorker {
+        AnonRpcWorker::with_handle(Handle::Group(group))
+    }
+
+    pub async fn ready(&self) -> Result<(), Error> {
+        match &*self.handle {
+            Handle::Own(own) => own.ask(Command::Ready).await?,
+            Handle::Replacing(replacing) => replacing.ready().await,
+            Handle::Group(group) => group.ready().await,
+            Handle::Failed(error) => Err(error.clone()),
+        }
+    }
+
+    pub async fn fetch(&self, request: Request) -> Result<Response, Error> {
+        if let Handle::Own(own) = &*self.handle {
+            return own.fetch(request).await;
+        }
+        self.fetching(request).await
+    }
+
+    pub(crate) fn fetching(&self, request: Request) -> Pending<'_, Response> {
+        Box::pin(async move {
+            match &*self.handle {
+                Handle::Own(own) => own.fetch(request).await,
+                Handle::Replacing(replacing) => replacing.fetch(request).await,
+                Handle::Group(group) => group.fetch(request).await,
+                Handle::Failed(error) => Err(error.clone()),
+            }
         })
     }
 
-    async fn boot<F>(self: Arc<Self>, client: F)
-    where
-        F: Future<Output = Result<Arc<SharedClient>, Error>>,
-    {
-        let terminated = self.terminated.clone();
-        tokio::select! {
-            () = terminated.cancelled() => {}
-            result = self.bootstrap(client) => match result {
-                Ok(route) => {
-                    // `terminate` records the error before it clears the
-                    // route, so checking under the lock never leaves a route
-                    // behind on a terminated worker.
-                    let mut slot = self.route.lock().expect("route lock");
-                    if self.terminal.get().is_some() {
-                        return;
-                    }
-                    *slot = Some(route);
-                    drop(slot);
-                    self.settle(Ok(()));
-                    self.logs.push(LogEntry::info("Tor is ready"));
+    pub async fn accept_log(&self) -> Result<LogEntry, Error> {
+        match &*self.handle {
+            Handle::Own(own) => own.ask(Command::Log).await?,
+            Handle::Replacing(_) | Handle::Group(_) => Err(Error::new(
+                ErrorCode::Unsupported,
+                "a replacing worker has no log of its own",
+            )),
+            Handle::Failed(error) => Err(error.clone()),
+        }
+    }
+
+    pub fn close(&self) {
+        match &*self.handle {
+            Handle::Own(own) => own.close(),
+            Handle::Replacing(replacing) => replacing.close(),
+            Handle::Group(group) => group.close(),
+            Handle::Failed(_) => {}
+        }
+    }
+
+    pub(crate) async fn has_ended(&self) -> bool {
+        match &*self.handle {
+            Handle::Own(own) => own.ask(Command::Ended).await.unwrap_or(true),
+            Handle::Replacing(_) | Handle::Group(_) => false,
+            Handle::Failed(_) => true,
+        }
+    }
+
+    pub(crate) fn check(&self, request: &Request) -> Result<(), Error> {
+        match &*self.handle {
+            Handle::Own(_) => fetch::isolation_key(request.fields.as_ref()).map(drop),
+            Handle::Replacing(_) | Handle::Group(_) | Handle::Failed(_) => Ok(()),
+        }
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub async fn isolation_keys_for_tests(&self) -> Vec<String> {
+        match &*self.handle {
+            Handle::Own(own) => own.ask(Command::Keys).await.unwrap_or_default(),
+            Handle::Replacing(_) | Handle::Group(_) | Handle::Failed(_) => Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn fail_for_tests(&self, error: Error) {
+        if let Handle::Own(own) = &*self.handle {
+            offer(&own.closer, error);
+        }
+    }
+}
+
+impl Own {
+    async fn fetch(&self, mut request: Request) -> Result<Response, Error> {
+        empty_user_agent(&mut request.headers)?;
+        match fetch::on_caller(&self.context, request).await {
+            Caller::Done(result) => result,
+            Caller::Loop(request) => {
+                let request = Box::new(request);
+                let ticket = self.ask(|reply| Command::Fetch(request, reply)).await??;
+                fetch::ticketed(&self.context, ticket).await
+            }
+            Caller::Miss(trip) | Caller::Resume(trip) => {
+                let ticket = if let Some((route, term)) = fetch::direct(&self.context, &trip) {
+                    Ticket { trip, route, term }
+                } else {
+                    let trip = Box::new(trip);
+                    self.ask(|reply| Command::Resume(trip, reply)).await??
+                };
+                fetch::ticketed(&self.context, ticket).await
+            }
+        }
+    }
+
+    async fn ask<T>(
+        &self,
+        command: impl FnOnce(oneshot::Sender<T>) -> Command,
+    ) -> Result<T, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.mailbox
+            .send(command(reply))
+            .await
+            .map_err(|_| Error::closed())?;
+        answer.await.map_err(|_| Error::closed())
+    }
+
+    fn close(&self) {
+        self.context.shelf.close();
+        offer(&self.closer, Error::closed());
+    }
+}
+
+fn plain_client(
+    net: &Arc<dyn Net>,
+    allow_private: bool,
+) -> Result<(SharedClient, Vec<String>), Error> {
+    let plain = Arc::new(Plain {
+        net: net.clone(),
+        allow_private,
+    });
+    Ok((SharedClient::fixed(plain, &**net)?, Vec::new()))
+}
+
+fn empty_user_agent(headers: &mut crate::Headers) -> Result<(), Error> {
+    headers.remove("user-agent");
+    headers.append_bytes("user-agent", &[])
+}
+
+pub(crate) fn is_canceled<T>(sender: &mut oneshot::Sender<T>) -> bool {
+    let mut cx = Context::from_waker(Waker::noop());
+    sender.poll_canceled(&mut cx).is_ready()
+}
+
+async fn boot(
+    client: ClientStart,
+    inner: mpsc::Sender<Inner>,
+    closer: mpsc::Sender<Error>,
+    mut term: oneshot::Receiver<Error>,
+) {
+    let booted =
+        crate::client::guarded(bootstrap(client, &inner, closer), &mut term, |_| false).await;
+    if let Ok(booted) = booted {
+        let _ = inner.send(Inner::Booted(Box::new(booted))).await;
+    }
+}
+
+async fn bootstrap(
+    client: ClientStart,
+    inner: &mpsc::Sender<Inner>,
+    closer: mpsc::Sender<Error>,
+) -> Result<Route, Error> {
+    let (client, moves) = client.await?;
+    for moved in moves {
+        let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
+    }
+    client.register(closer).await;
+    let mut recovered = false;
+    // Bound: the second turn comes only after a recovery, which runs once.
+    loop {
+        let base = match client.tor().await {
+            Ok(base) => base,
+            Err(error) => return Err(client.error(error).await),
+        };
+        let tor = base.isolated();
+        match bootstrap_tor(&tor, inner).await {
+            Ok(()) => {
+                return Ok(Route { tor, client });
+            }
+            Err(error) if error.corrupted() && !recovered => {
+                drop(tor);
+                recovered = true;
+                let Some(moves) = client.recover(base).await else {
+                    return Err(client.error(error).await);
+                };
+                for moved in moves {
+                    let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
                 }
-                Err(error) => self.fail(error),
+            }
+            Err(error) => return Err(client.error(error).await),
+        }
+    }
+}
+
+async fn bootstrap_tor(tor: &Arc<dyn Tor>, inner: &mpsc::Sender<Inner>) -> Result<(), TorError> {
+    let mut events = tor.bootstrap_events();
+    let mut bootstrap = pin!(tor.bootstrap());
+    let mut last: Option<String> = None;
+    for _ in 0..BOOTSTRAP_EVENTS_MAX {
+        let mut next = pin!(next_event(&mut events));
+        let step = poll_fn(|cx| {
+            if let Poll::Ready(done) = bootstrap.as_mut().poll(cx) {
+                return Poll::Ready(Step::Done(done));
+            }
+            next.as_mut().poll(cx).map(Step::Event)
+        })
+        .await;
+        match step {
+            Step::Done(done) => return done,
+            Step::Event(Some(status)) => {
+                let status = status?;
+                if last.as_ref() != Some(&status) {
+                    let entry = LogEntry::info(format!("Tor bootstrap: {status}"));
+                    let _ = inner.send(Inner::Note(entry)).await;
+                    last = Some(status);
+                }
+            }
+            Step::Event(None) => return bootstrap.await,
+        }
+    }
+    bootstrap.await
+}
+
+enum Step {
+    Done(Result<(), TorError>),
+    Event(Option<Result<String, TorError>>),
+}
+
+struct Channels {
+    commands: mpsc::Receiver<Command>,
+    closes: mpsc::Receiver<Error>,
+    inners: mpsc::Receiver<Inner>,
+    spans: mpsc::Receiver<Span>,
+}
+
+enum Event {
+    Close(Error),
+    Inner(Inner),
+    Command(Command),
+    Gone,
+}
+
+impl Channels {
+    async fn next(&mut self) -> Event {
+        poll_fn(|cx| {
+            if let Poll::Ready(Some(error)) = self.closes.poll_recv(cx) {
+                return Poll::Ready(Event::Close(error));
+            }
+            let mut quiet = Context::from_waker(Waker::noop());
+            if let Poll::Ready(Some((phase, elapsed_ms))) = self.spans.poll_recv(&mut quiet) {
+                return Poll::Ready(Event::Inner(Inner::Span(phase, elapsed_ms)));
+            }
+            if let Poll::Ready(Some(inner)) = self.inners.poll_recv(cx) {
+                return Poll::Ready(Event::Inner(inner));
+            }
+            match self.commands.poll_recv(cx) {
+                Poll::Ready(Some(command)) => Poll::Ready(Event::Command(command)),
+                Poll::Ready(None) => Poll::Ready(Event::Gone),
+                Poll::Pending => Poll::Pending,
+            }
+        })
+        .await
+    }
+}
+
+enum State {
+    Booting,
+    Ready(Route),
+    Ended(Error),
+}
+
+struct Worker {
+    context: fetch::Context,
+    state: State,
+    waiters: Vec<oneshot::Sender<Result<(), Error>>>,
+    pending: Vec<(Box<Trip>, TicketReply)>,
+    logs: Logs,
+    keys: BTreeMap<String, Arc<dyn Tor>>,
+    terms: Vec<Term>,
+    lazy_terms: mpsc::Receiver<Term>,
+}
+
+impl Worker {
+    fn new(context: fetch::Context, lazy_terms: mpsc::Receiver<Term>) -> Worker {
+        Worker {
+            context,
+            state: State::Booting,
+            waiters: Vec::new(),
+            pending: Vec::new(),
+            logs: Logs::default(),
+            keys: BTreeMap::new(),
+            terms: Vec::new(),
+            lazy_terms,
+        }
+    }
+
+    async fn run(mut self, mut channels: Channels) {
+        // Bound: each turn handles one event, and the loop ends when every handle is gone.
+        loop {
+            match channels.next().await {
+                Event::Close(error) => self.close(error),
+                Event::Inner(inner) => self.inner(inner),
+                Event::Command(command) => self.command(command),
+                Event::Gone => break,
+            }
+            self.adopt_terms();
+        }
+        self.terminate(Error::closed(), LogEntry::info("worker closed"));
+    }
+
+    fn close(&mut self, error: Error) {
+        if error.code() == ErrorCode::Closed {
+            self.terminate(error, LogEntry::info("worker closed"));
+        } else {
+            let entry = LogEntry::error(format!("worker failed: {error}"));
+            self.terminate(error, entry);
+        }
+    }
+
+    fn inner(&mut self, inner: Inner) {
+        match inner {
+            Inner::Booted(booted) => match *booted {
+                Ok(route) => self.booted(route),
+                Err(error) => self.close(error),
+            },
+            Inner::Note(entry) => self.logs.push(entry),
+            Inner::Span(phase, elapsed_ms) => {
+                self.logs.retain(Retained::Span(phase, elapsed_ms));
+            }
+        }
+    }
+
+    fn adopt_terms(&mut self) {
+        let mut quiet = Context::from_waker(Waker::noop());
+        let mut pruned = false;
+        // Bound: the channel holds at most TERMS_HANDED_MAX terms.
+        for _ in 0..TERMS_HANDED_MAX {
+            let Poll::Ready(Some(term)) = self.lazy_terms.poll_recv(&mut quiet) else {
+                return;
+            };
+            if let State::Ended(error) = &self.state {
+                let _ = term.send(error.clone());
+                continue;
+            }
+            if !pruned {
+                self.terms.retain_mut(|term| !is_canceled(term));
+                pruned = true;
+            }
+            if self.terms.len() >= TASKS_MAX {
+                let _ = term.send(queue_full());
+            } else {
+                self.terms.push(term);
+            }
+        }
+    }
+
+    fn booted(&mut self, route: Route) {
+        if !matches!(self.state, State::Booting) {
+            return;
+        }
+        self.context.base.set(route.clone());
+        self.state = State::Ready(route);
+        for waiter in self.waiters.drain(..) {
+            let _ = waiter.send(Ok(()));
+        }
+        self.logs.push(LogEntry::info("Tor is ready"));
+        for (trip, reply) in std::mem::take(&mut self.pending) {
+            self.resume(trip, reply);
+        }
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Ready(reply) => match &self.state {
+                State::Booting if self.waiters.len() < PENDING_MAX => self.waiters.push(reply),
+                State::Booting => {
+                    let _ = reply.send(Err(queue_full()));
+                }
+                State::Ready(_) => {
+                    let _ = reply.send(Ok(()));
+                }
+                State::Ended(error) => {
+                    let _ = reply.send(Err(error.clone()));
+                }
+            },
+            Command::Fetch(request, reply) => self.fetch(*request, reply),
+            Command::Resume(trip, reply) => self.resume(trip, reply),
+            Command::Log(taker) => self.logs.take(taker),
+            Command::Ended(reply) => {
+                let _ = reply.send(matches!(self.state, State::Ended(_)));
+            }
+            #[cfg(feature = "test-route")]
+            Command::Keys(reply) => {
+                let _ = reply.send(self.keys.keys().cloned().collect());
+            }
+        }
+    }
+
+    fn fetch(&mut self, request: Request, reply: TicketReply) {
+        let checked = fetch::isolation_key(request.fields.as_ref())
+            .and_then(|key| Ok((key, fetch::request_url(&request.url)?)));
+        match checked {
+            Ok((key, url)) => self.resume(Box::new(Trip::new(request, url, key)), reply),
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    fn resume(&mut self, trip: Box<Trip>, reply: TicketReply) {
+        match &self.state {
+            State::Ended(error) => {
+                let _ = reply.send(Err(error.clone()));
+            }
+            State::Booting => {
+                self.pending
+                    .retain_mut(|(_, waiting)| !is_canceled(waiting));
+                if self.pending.len() < PENDING_MAX {
+                    self.pending.push((trip, reply));
+                } else {
+                    let _ = reply.send(Err(queue_full()));
+                }
+            }
+            State::Ready(_) => match self.route(trip.key.clone()) {
+                Some(route) => self.launch(*trip, route, reply),
+                None => {
+                    let _ = reply.send(Err(Error::closed()));
+                }
             },
         }
     }
 
-    async fn bootstrap<F>(self: &Arc<Self>, client: F) -> Result<Route, Error>
-    where
-        F: Future<Output = Result<Arc<SharedClient>, Error>>,
-    {
-        let client = client.await?;
-        client.register(self);
-        let mut recovered = false;
-        loop {
-            let base = client.tor().map_err(|error| client.error(error))?;
-            let tor = base.isolated();
-            match self.bootstrap_tor(&tor).await {
-                Ok(()) => {
-                    return Ok(Route {
-                        tor,
-                        tls: self.tls.clone(),
-                        client,
-                        isolation_key: None,
-                    });
-                }
-                // Arti could not load the client's state: move it aside and
-                // bootstrap a new client once more.
-                Err(error) if error.corrupted() && !recovered => {
-                    drop(tor);
-                    recovered = true;
-                    let Some(moves) = client.recover(base) else {
-                        return Err(client.error(error));
-                    };
-                    for moved in moves {
-                        self.logs.push(LogEntry::warn(moved));
-                    }
-                }
-                Err(error) => return Err(client.error(error)),
-            }
+    fn launch(&mut self, trip: Trip, route: Route, reply: TicketReply) {
+        self.terms.retain_mut(|term| !is_canceled(term));
+        if self.terms.len() >= TASKS_MAX {
+            let _ = reply.send(Err(queue_full()));
+            return;
         }
+        let (term, stop) = oneshot::channel();
+        self.terms.push(term);
+        let _ = reply.send(Ok(Ticket {
+            trip,
+            route,
+            term: stop,
+        }));
     }
 
-    /// Bootstrap `tor`, logging its status as it changes.
-    async fn bootstrap_tor(&self, tor: &Arc<dyn Tor>) -> Result<(), TorError> {
-        let mut events = tor.bootstrap_events();
-        let mut bootstrap = pin!(tor.bootstrap());
-        let mut last = None;
-        loop {
-            tokio::select! {
-                result = &mut bootstrap => break result,
-                Some(status) = events.next() => {
-                    let status = status?;
-                    if last.as_ref() != Some(&status) {
-                        self.logs.push(LogEntry::info(format!("Tor bootstrap: {status}")));
-                        last = Some(status);
-                    }
-                }
-            }
+    fn route(&mut self, key: Option<String>) -> Option<Route> {
+        let State::Ready(base) = &self.state else {
+            return None;
+        };
+        let Some(key) = key else {
+            return Some(base.clone());
+        };
+        if !self.keys.contains_key(&key) && self.keys.len() >= ISOLATION_KEYS_MAX {
+            self.keys.clear();
+            self.context.shelf.retain(|conn| conn.origin.key.is_none());
         }
+        let tor = self
+            .keys
+            .entry(key)
+            .or_insert_with(|| base.tor.isolated())
+            .clone();
+        Some(Route {
+            tor,
+            client: base.client.clone(),
+        })
     }
 
-    pub(crate) async fn ready(&self) -> Result<(), Error> {
-        let mut ready = self.ready.subscribe();
-        let state = ready
-            .wait_for(Option::is_some)
-            .await
-            .map_err(|_| Error::closed())?;
-        state.clone().expect("readiness settled")
-    }
-
-    /// The route to the network, once the worker is ready.
-    pub(crate) async fn route(&self) -> Result<Route, Error> {
-        self.ready().await?;
-        self.route
-            .lock()
-            .expect("route lock")
-            .clone()
-            .ok_or_else(|| self.terminal_error())
-    }
-
-    pub(crate) fn termination(self: &Arc<Self>) -> Termination {
-        Termination {
-            shared: self.clone(),
-            cancelled: Box::pin(self.terminated.clone().cancelled_owned()),
-        }
-    }
-
-    pub(crate) fn terminated(&self) -> &CancellationToken {
-        &self.terminated
-    }
-
-    pub(crate) fn terminal_error(&self) -> Error {
-        self.terminal.get().cloned().unwrap_or_else(Error::closed)
-    }
-
-    fn close(&self) {
-        self.terminate(Error::closed(), LogEntry::info("worker closed"));
-    }
-
-    /// End the worker with `error`; pending and later calls fail with it.
-    pub(crate) fn fail(&self, error: Error) {
-        let entry = LogEntry::error(format!("worker failed: {error}"));
-        self.terminate(error, entry);
-    }
-
-    fn terminate(&self, error: Error, entry: LogEntry) {
-        if self.terminal.set(error.clone()).is_err() {
+    fn terminate(&mut self, error: Error, entry: LogEntry) {
+        if matches!(self.state, State::Ended(_)) {
             return;
         }
         self.logs.push(entry);
         self.logs.close(error.clone());
-        self.settle(Err(error));
-        self.route.lock().expect("route lock").take();
-        self.pool.clear();
-        self.isolation.clear();
-        self.terminated.cancel();
-    }
-
-    /// Record the outcome of starting, unless one is already recorded.
-    pub(crate) fn settle(&self, outcome: Result<(), Error>) {
-        self.ready.send_if_modified(|ready| {
-            let pending = ready.is_none();
-            if pending {
-                *ready = Some(outcome);
-            }
-            pending
-        });
-    }
-}
-
-/// Resolves with the worker's terminal error once it fails or closes.
-pub(crate) struct Termination {
-    shared: Arc<Shared>,
-    cancelled: Pin<Box<WaitForCancellationFutureOwned>>,
-}
-
-impl Termination {
-    pub(crate) fn poll(&mut self, cx: &mut Context<'_>) -> Option<Error> {
-        match self.cancelled.as_mut().poll(cx) {
-            Poll::Ready(()) => Some(self.shared.terminal_error()),
-            Poll::Pending => None,
+        for waiter in self.waiters.drain(..) {
+            let _ = waiter.send(Err(error.clone()));
         }
+        for (_, reply) in self.pending.drain(..) {
+            let _ = reply.send(Err(error.clone()));
+        }
+        self.context.shelf.close();
+        for term in self.terms.drain(..) {
+            let _ = term.send(error.clone());
+        }
+        self.keys.clear();
+        self.state = State::Ended(error);
+        self.adopt_terms();
     }
+}
+
+fn queue_full() -> Error {
+    Error::new(ErrorCode::QueueFull, "too many calls are waiting")
 }

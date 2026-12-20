@@ -1,302 +1,247 @@
 use std::{
     fmt,
-    future::Future as _,
+    future::Future,
+    future::poll_fn,
     pin::Pin,
     task::{Context, Poll, ready},
 };
 
-use bytes::Bytes;
-use futures_util::{Stream, TryStreamExt as _};
-use http_body::{Frame, SizeHint};
-use http_body_util::{BodyExt as _, StreamBody, combinators::UnsyncBoxBody};
+use poll_loop::BoxFuture;
 
-use crate::{Error, ErrorCode, fetch::http_error, worker::Termination};
+use crate::{Error, ErrorCode};
 
-/// A request or response body.
-///
-/// A request body is either a byte buffer, which a redirect can resend, or a
-/// stream, which it cannot. A response body streams from the network as it
-/// arrives; dropping it cancels the transfer.
-///
-/// Read a body with [`http_body_util::BodyExt`], for example
-/// `body.collect().await?.to_bytes()`.
+pub trait Stream {
+    type Item;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>>;
+}
+
+impl<S: Stream + Unpin + ?Sized> Stream for Box<S> {
+    type Item = S::Item;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<S::Item>> {
+        Pin::new(&mut **self).poll_next(cx)
+    }
+}
+
+pub(crate) type Chunks = Pin<Box<dyn Stream<Item = Result<Vec<u8>, Error>> + Send>>;
+
 pub struct Body {
     kind: Kind,
 }
 
 enum Kind {
-    Full(Option<Bytes>),
-    Stream(UnsyncBoxBody<Bytes, Error>),
-    Incoming {
-        body: hyper::body::Incoming,
-        termination: Termination,
-    },
+    Static(&'static [u8]),
+    Owned(Vec<u8>),
+    Stream(Chunks),
+    Ended,
 }
 
 impl Body {
-    /// An empty body.
-    pub fn empty() -> Self {
-        Self {
-            kind: Kind::Full(None),
-        }
+    pub fn empty() -> Body {
+        Body { kind: Kind::Ended }
     }
 
-    /// A body read from `stream`. A redirect that needs to resend it fails
-    /// with [`ErrorCode::Unsupported`].
-    pub fn from_stream<S, B, E>(stream: S) -> Self
+    pub fn from_stream<S>(stream: S) -> Body
     where
-        S: Stream<Item = Result<B, E>> + Send + 'static,
-        B: Into<Bytes>,
-        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+        S: Stream<Item = Result<Vec<u8>, Error>> + Send + 'static,
     {
-        let frames = stream
-            .map_ok(|chunk| Frame::data(chunk.into()))
-            .map_err(|_| Error::new(ErrorCode::NetworkError, "request body stream failed"));
-        Self {
-            kind: Kind::Stream(StreamBody::new(frames).boxed_unsync()),
+        Body {
+            kind: Kind::Stream(Box::pin(stream)),
         }
     }
 
-    /// A body read from `stream`, whose errors keep their codes.
-    pub(crate) fn from_errors<S>(stream: S) -> Self
-    where
-        S: Stream<Item = Result<Bytes, Error>> + Send + 'static,
-    {
-        Self {
-            kind: Kind::Stream(StreamBody::new(stream.map_ok(Frame::data)).boxed_unsync()),
+    pub(crate) fn chunks(chunks: Chunks) -> Body {
+        Body {
+            kind: Kind::Stream(chunks),
         }
     }
 
-    /// The bytes of a whole-buffer body, or the body itself when it streams.
-    pub(crate) fn into_full(self) -> Result<Bytes, Self> {
-        match self.kind {
-            Kind::Full(bytes) => Ok(bytes.unwrap_or_default()),
-            kind => Err(Self { kind }),
-        }
-    }
-
-    pub(crate) fn incoming(body: hyper::body::Incoming, termination: Termination) -> Self {
-        Self {
-            kind: Kind::Incoming { body, termination },
-        }
-    }
-
-    /// This body, keeping `guard` until it has been read to its end, has
-    /// failed, or is dropped. A whole buffer, or a body already at its end,
-    /// drops it at once. Once the end is read, the body reads as ended
-    /// whatever then happens to the connection it came on.
-    pub(crate) fn holding<G: Send + Unpin + 'static>(self, guard: G) -> Self {
-        if matches!(self.kind, Kind::Full(_)) {
-            return self;
-        }
-        if http_body::Body::is_end_stream(&self) {
-            return Self::empty();
-        }
-        Self {
-            kind: Kind::Stream(
-                Holding {
-                    body: self,
-                    guard: Some(guard),
-                    ended: false,
-                }
-                .boxed_unsync(),
-            ),
-        }
-    }
-
-    /// This body, failing with [`ErrorCode::Timeout`] if it has not ended by
-    /// `deadline`. A whole buffer, or a body already at its end, is returned
-    /// as it is.
-    pub(crate) fn until(self, deadline: tokio::time::Instant) -> Self {
-        if matches!(self.kind, Kind::Full(_)) || http_body::Body::is_end_stream(&self) {
-            return self;
-        }
-        Self {
-            kind: Kind::Stream(
-                Until {
-                    body: self,
-                    deadline: Box::pin(tokio::time::sleep_until(deadline)),
-                    ended: false,
-                }
-                .boxed_unsync(),
-            ),
-        }
-    }
-
-    /// A copy of this body for a redirect to resend, or `None` for a stream.
-    pub(crate) fn try_clone(&self) -> Option<Self> {
+    pub fn is_end(&self) -> bool {
         match &self.kind {
-            Kind::Full(bytes) => Some(Self {
-                kind: Kind::Full(bytes.clone()),
-            }),
-            Kind::Stream(_) | Kind::Incoming { .. } => None,
+            Kind::Static(bytes) => bytes.is_empty(),
+            Kind::Owned(bytes) => bytes.is_empty(),
+            Kind::Stream(_) => false,
+            Kind::Ended => true,
         }
+    }
+
+    pub fn exact_len(&self) -> Option<u64> {
+        self.full()
+            .map(|bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+    }
+
+    pub(crate) fn full(&self) -> Option<&[u8]> {
+        match &self.kind {
+            Kind::Static(bytes) => Some(bytes),
+            Kind::Owned(bytes) => Some(bytes),
+            Kind::Stream(_) => None,
+            Kind::Ended => Some(&[]),
+        }
+    }
+
+    pub async fn next_chunk(&mut self) -> Option<Result<Vec<u8>, Error>> {
+        poll_fn(|cx| Pin::new(&mut *self).poll_next(cx)).await
+    }
+
+    pub async fn bytes(mut self) -> Result<Vec<u8>, Error> {
+        match &mut self.kind {
+            Kind::Owned(bytes) => return Ok(std::mem::take(bytes)),
+            Kind::Static(bytes) => return Ok(bytes.to_vec()),
+            Kind::Ended => return Ok(Vec::new()),
+            Kind::Stream(_) => {}
+        }
+        let mut all = Vec::new();
+        // Bound: each turn takes one chunk of a stream that its source ends.
+        while let Some(chunk) = self.next_chunk().await {
+            let chunk = chunk?;
+            if all.is_empty() {
+                all = chunk;
+            } else {
+                all.extend_from_slice(&chunk);
+            }
+        }
+        Ok(all)
+    }
+
+    #[must_use]
+    pub(crate) fn holding<G: Send + Unpin + 'static>(self, guard: G) -> Body {
+        match self.kind {
+            Kind::Stream(chunks) => Body::chunks(Box::pin(Holding {
+                chunks,
+                guard: Some(guard),
+            })),
+            kind => Body { kind },
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn until(self, deadline: BoxFuture<Result<(), poll_loop::NetError>>) -> Body {
+        match self.kind {
+            Kind::Stream(chunks) => Body::chunks(Box::pin(Until {
+                chunks: Some(chunks),
+                deadline,
+            })),
+            kind => Body { kind },
+        }
+    }
+}
+
+impl Stream for Body {
+    type Item = Result<Vec<u8>, Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let next = match std::mem::replace(&mut self.kind, Kind::Ended) {
+            Kind::Static(bytes) if !bytes.is_empty() => Some(Ok(bytes.to_vec())),
+            Kind::Owned(bytes) if !bytes.is_empty() => Some(Ok(bytes)),
+            Kind::Static(_) | Kind::Owned(_) | Kind::Ended => None,
+            Kind::Stream(mut chunks) => {
+                let next = chunks.as_mut().poll_next(cx);
+                match next {
+                    Poll::Pending => {
+                        self.kind = Kind::Stream(chunks);
+                        return Poll::Pending;
+                    }
+                    Poll::Ready(Some(Ok(chunk))) => {
+                        self.kind = Kind::Stream(chunks);
+                        Some(Ok(chunk))
+                    }
+                    Poll::Ready(other) => other,
+                }
+            }
+        };
+        Poll::Ready(next)
     }
 }
 
 impl Default for Body {
-    fn default() -> Self {
-        Self::empty()
+    fn default() -> Body {
+        Body::empty()
     }
 }
 
 impl fmt::Debug for Body {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self.kind {
-            Kind::Full(_) => "Body(Full)",
+            Kind::Static(_) | Kind::Owned(_) | Kind::Ended => "Body(Full)",
             Kind::Stream(_) => "Body(Stream)",
-            Kind::Incoming { .. } => "Body(Incoming)",
         })
     }
 }
 
-impl From<Bytes> for Body {
-    fn from(bytes: Bytes) -> Self {
-        Self {
-            kind: Kind::Full((!bytes.is_empty()).then_some(bytes)),
-        }
-    }
-}
-
 impl From<Vec<u8>> for Body {
-    fn from(bytes: Vec<u8>) -> Self {
-        Bytes::from(bytes).into()
+    fn from(bytes: Vec<u8>) -> Body {
+        Body {
+            kind: Kind::Owned(bytes),
+        }
     }
 }
 
 impl From<String> for Body {
-    fn from(text: String) -> Self {
-        Bytes::from(text).into()
+    fn from(text: String) -> Body {
+        Body::from(text.into_bytes())
     }
 }
 
 impl From<&'static [u8]> for Body {
-    fn from(bytes: &'static [u8]) -> Self {
-        Bytes::from_static(bytes).into()
+    fn from(bytes: &'static [u8]) -> Body {
+        Body {
+            kind: Kind::Static(bytes),
+        }
     }
 }
 
 impl From<&'static str> for Body {
-    fn from(text: &'static str) -> Self {
-        Bytes::from_static(text.as_bytes()).into()
+    fn from(text: &'static str) -> Body {
+        Body::from(text.as_bytes())
     }
 }
 
-impl http_body::Body for Body {
-    type Data = Bytes;
-    type Error = Error;
-
-    fn poll_frame(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
-        match &mut self.get_mut().kind {
-            Kind::Full(bytes) => Poll::Ready(bytes.take().map(|b| Ok(Frame::data(b)))),
-            Kind::Stream(body) => Pin::new(body).poll_frame(cx),
-            Kind::Incoming { body, termination } => {
-                if let Some(error) = termination.poll(cx) {
-                    return Poll::Ready(Some(Err(error)));
-                }
-                let frame = ready!(Pin::new(body).poll_frame(cx));
-                Poll::Ready(frame.map(|frame| frame.map_err(http_error)))
-            }
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        match &self.kind {
-            Kind::Full(bytes) => bytes.is_none(),
-            Kind::Stream(body) => body.is_end_stream(),
-            Kind::Incoming { body, .. } => body.is_end_stream(),
-        }
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        match &self.kind {
-            Kind::Full(bytes) => SizeHint::with_exact(bytes.as_ref().map_or(0, |b| b.len() as u64)),
-            Kind::Stream(body) => body.size_hint(),
-            Kind::Incoming { body, .. } => body.size_hint(),
-        }
-    }
-}
-
-/// A body that keeps a guard until it ends.
 struct Holding<G> {
-    body: Body,
+    chunks: Chunks,
     guard: Option<G>,
-    ended: bool,
 }
 
-impl<G: Unpin> http_body::Body for Holding<G> {
-    type Data = Bytes;
-    type Error = Error;
+impl<G: Unpin> Stream for Holding<G> {
+    type Item = Result<Vec<u8>, Error>;
 
-    fn poll_frame(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
-        if this.ended {
+        if this.guard.is_none() {
             return Poll::Ready(None);
         }
-        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
-        if !matches!(frame, Some(Ok(_))) || this.body.is_end_stream() {
-            this.ended = true;
+        let next = ready!(this.chunks.as_mut().poll_next(cx));
+        if !matches!(next, Some(Ok(_))) {
             this.guard = None;
         }
-        Poll::Ready(frame)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.ended || self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
+        Poll::Ready(next)
     }
 }
 
-/// A body that fails with [`ErrorCode::Timeout`] at a deadline, dropping
-/// the transfer.
 struct Until {
-    body: Body,
-    deadline: Pin<Box<tokio::time::Sleep>>,
-    ended: bool,
+    chunks: Option<Chunks>,
+    deadline: BoxFuture<Result<(), poll_loop::NetError>>,
 }
 
-impl http_body::Body for Until {
-    type Data = Bytes;
-    type Error = Error;
+impl Stream for Until {
+    type Item = Result<Vec<u8>, Error>;
 
-    fn poll_frame(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
-        if this.ended {
+        let Some(chunks) = this.chunks.as_mut() else {
             return Poll::Ready(None);
-        }
-        // The deadline first: a body that always has data ready still ends.
-        if this.deadline.as_mut().poll(cx).is_ready() {
-            this.ended = true;
-            this.body = Body::empty();
+        };
+        if Future::poll(this.deadline.as_mut(), cx).is_ready() {
+            this.chunks = None;
             return Poll::Ready(Some(Err(Error::new(
                 ErrorCode::Timeout,
                 "the response did not finish in time",
             ))));
         }
-        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
-        if !matches!(frame, Some(Ok(_))) || this.body.is_end_stream() {
-            this.ended = true;
+        let next = ready!(chunks.as_mut().poll_next(cx));
+        if !matches!(next, Some(Ok(_))) {
+            this.chunks = None;
         }
-        Poll::Ready(frame)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.ended || self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
+        Poll::Ready(next)
     }
 }

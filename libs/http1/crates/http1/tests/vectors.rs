@@ -91,6 +91,11 @@ fn heads() {
             .unwrap_or_else(|error| panic!("{shown:?}: {error:?}"))
             .unwrap_or_else(|| panic!("{shown:?} is partial"));
         let read: Vec<(&str, &[u8])> = head.headers().collect();
+        let indexed: Vec<(&str, &[u8])> = (0..head.header_count())
+            .map(|at| head.header(at).unwrap())
+            .collect();
+        assert_eq!(indexed, read, "{shown:?}");
+        assert_eq!(head.header(head.header_count()), None, "{shown:?}");
         assert_eq!(
             (head.minor_version, head.status, read.as_slice(), used),
             (minor_version, status, headers, taken),
@@ -660,4 +665,56 @@ fn response_reader_refusals() {
     let broken = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n";
     let (_, _, end, _) = read_response("GET", broken, broken.len());
     assert_eq!(end, Err(BodyError::Chunked(ChunkedError)));
+}
+
+fn body_of(head: &[u8]) -> Body {
+    match AwaitingHead::for_method("GET").read(head).expect("a head") {
+        HeadRead::Final { body, .. } => body,
+        other => panic!("{other:?} is not a final head"),
+    }
+}
+
+#[test]
+fn unframed_takes_match_reads() {
+    let Body::More(length) = body_of(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n") else {
+        panic!("a length body goes on");
+    };
+    assert_eq!(length.unframed_bytes(), Some(10));
+    let Body::More(rest) = length.clone().took(4) else {
+        panic!("six bytes are left");
+    };
+    assert_eq!(rest.unframed_bytes(), Some(6));
+    assert_eq!(rest.took(6).clone_end(), Some(BodyEnd { keep_alive: true }));
+    let mut out = Vec::new();
+    let (read, used) = length.read(b"0123456789", &mut out).expect("a body");
+    assert_eq!((used, out.len()), (10, 10));
+    assert_eq!(read.clone_end(), Some(BodyEnd { keep_alive: true }));
+
+    let Body::More(until_close) = body_of(b"HTTP/1.0 200 OK\r\n\r\n") else {
+        panic!("a body until the close goes on");
+    };
+    assert_eq!(until_close.unframed_bytes(), Some(u64::MAX));
+    let Body::More(still) = until_close.took(1 << 20) else {
+        panic!("a body until the close goes on after any take");
+    };
+    assert_eq!(still.close(), Ok(BodyEnd { keep_alive: false }));
+
+    let Body::More(chunked) = body_of(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+    else {
+        panic!("a chunked body goes on");
+    };
+    assert_eq!(chunked.unframed_bytes(), None);
+}
+
+trait CloneEnd {
+    fn clone_end(&self) -> Option<BodyEnd>;
+}
+
+impl CloneEnd for Body {
+    fn clone_end(&self) -> Option<BodyEnd> {
+        match self {
+            Body::Done(end) => Some(*end),
+            Body::More(_) => None,
+        }
+    }
 }

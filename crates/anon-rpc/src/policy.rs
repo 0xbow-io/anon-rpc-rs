@@ -1,0 +1,41 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+const V4: [([u8; 4], u8); 11] = [
+    ([0, 0, 0, 0], 8),
+    ([10, 0, 0, 0], 8),
+    ([100, 64, 0, 0], 10),
+    ([127, 0, 0, 0], 8),
+    ([169, 254, 0, 0], 16),
+    ([172, 16, 0, 0], 12),
+    ([192, 0, 0, 0], 24),
+    ([192, 168, 0, 0], 16),
+    ([198, 18, 0, 0], 15),
+    ([224, 0, 0, 0], 4),
+    ([240, 0, 0, 0], 4),
+];
+
+const V6: [(u128, u8); 6] = [
+    (1, 128),
+    (0, 128),
+    (0xfc00 << 112, 7),
+    (0xfe80 << 112, 10),
+    (0xff00 << 112, 8),
+    (0xffff << 32, 96),
+];
+
+pub fn is_global(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => !V4.iter().any(|&(net, bits)| in_v4(ip, net, bits)),
+        IpAddr::V6(ip) => !V6.iter().any(|&(net, bits)| in_v6(ip, net, bits)),
+    }
+}
+
+fn in_v4(ip: Ipv4Addr, net: [u8; 4], bits: u8) -> bool {
+    let mask = u32::MAX << (32 - u32::from(bits));
+    u32::from(ip) & mask == u32::from_be_bytes(net) & mask
+}
+
+fn in_v6(ip: Ipv6Addr, net: u128, bits: u8) -> bool {
+    let mask = u128::MAX << (128 - u32::from(bits));
+    u128::from(ip) & mask == net & mask
+}
