@@ -1,4 +1,7 @@
-use std::{fmt::Write as _, future::Future};
+#[path = "support/run.rs"]
+mod run;
+
+use std::{fmt::Write as _, future::Future, time::Duration};
 
 use anon_rpc::{
     Address, BoxFuture, Error, ErrorCode, RpcProvider,
@@ -6,6 +9,7 @@ use anon_rpc::{
 };
 use json::{Value as Json, json};
 
+const TEST_LIMIT: Duration = Duration::from_secs(60);
 const ADDRESS: &str = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
 const SPECIFIER_CHECKS: &str = include_str!("../src/tests/fixtures/specifier-checks.json");
 
@@ -97,10 +101,7 @@ fn parses_an_address_in_any_case_and_refuses_anything_else() {
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(future)
+    run::run(TEST_LIMIT, future).expect("the future finishes within TEST_LIMIT")
 }
 
 #[test]
@@ -132,16 +133,18 @@ fn decodes_a_specifier_and_refuses_malformed_returns() {
     assert!(resolvers(&huge).is_err());
 }
 
-#[tokio::test]
-async fn reads_what_a_specifier_pins_through_its_provider() {
-    let pinned = Specifier {
-        hash: [0xab; 32],
-        resolvers: vec!["https://a.example/w.js".to_owned(), "kps:x/y".to_owned()],
-    };
-    let read = read(pinned.hash.to_vec(), encode_strings(&pinned.resolvers))
-        .await
-        .unwrap();
-    assert_eq!(read, pinned);
+#[test]
+fn reads_what_a_specifier_pins_through_its_provider() {
+    block_on(async {
+        let pinned = Specifier {
+            hash: [0xab; 32],
+            resolvers: vec!["https://a.example/w.js".to_owned(), "kps:x/y".to_owned()],
+        };
+        let read = read(pinned.hash.to_vec(), encode_strings(&pinned.resolvers))
+            .await
+            .unwrap();
+        assert_eq!(read, pinned);
+    });
 }
 
 #[test]
@@ -181,33 +184,35 @@ impl RpcProvider for OnChain {
     }
 }
 
-#[tokio::test]
-async fn refuses_a_chain_id_that_is_not_a_quantity() {
-    let on_chain = |chain_id: Json| OnChain { chain_id };
-    for answer in [
-        json!("0x01"),
-        json!("0x"),
-        json!("1"),
-        json!("0x+1"),
-        json!("0xzz"),
-        json!(1),
-        json!(null),
-    ] {
-        let error = specifier::check_chain(&on_chain(answer.clone()), 1)
+#[test]
+fn refuses_a_chain_id_that_is_not_a_quantity() {
+    block_on(async {
+        let on_chain = |chain_id: Json| OnChain { chain_id };
+        for answer in [
+            json!("0x01"),
+            json!("0x"),
+            json!("1"),
+            json!("0x+1"),
+            json!("0xzz"),
+            json!(1),
+            json!(null),
+        ] {
+            let error = specifier::check_chain(&on_chain(answer.clone()), 1)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::ProtocolError, "{answer}");
+        }
+        let zero = specifier::check_chain(&on_chain(json!("0x0")), 0)
             .await
             .unwrap_err();
-        assert_eq!(error.code(), ErrorCode::ProtocolError, "{answer}");
-    }
-    let zero = specifier::check_chain(&on_chain(json!("0x0")), 0)
-        .await
-        .unwrap_err();
-    assert_eq!(zero.code(), ErrorCode::Unsupported);
-    specifier::check_chain(&on_chain(json!("0x1")), 1)
-        .await
-        .unwrap();
-    specifier::check_chain(&on_chain(json!("0xaa36a7")), 11_155_111)
-        .await
-        .unwrap();
+        assert_eq!(zero.code(), ErrorCode::Unsupported);
+        specifier::check_chain(&on_chain(json!("0x1")), 1)
+            .await
+            .unwrap();
+        specifier::check_chain(&on_chain(json!("0xaa36a7")), 11_155_111)
+            .await
+            .unwrap();
+    });
 }
 
 #[test]
@@ -251,39 +256,41 @@ fn refused(result: Result<(), Error>, case: &Json) {
     }
 }
 
-#[tokio::test]
-async fn specifier_checks_match_the_shared_cases() {
-    let fixture: Json = json::from_str(SPECIFIER_CHECKS).unwrap();
-    for case in cases(&fixture, "addresses") {
-        refused(
-            case["value"].as_str().unwrap().parse::<Address>().map(drop),
-            case,
-        );
-    }
-    for case in cases(&fixture, "workerHashes") {
-        let parsed = specifier::parse_hash(case["value"].as_str().unwrap());
-        assert_eq!(parsed.is_some(), case["ok"] == true, "{case}");
-    }
-    for case in cases(&fixture, "chainIds") {
-        let id = case["value"].as_u64().unwrap();
-        let provider = OnChain {
-            chain_id: json!(format!("0x{id:x}")),
-        };
-        refused(specifier::check_chain(&provider, id).await, case);
-    }
-    let data = |case: &Json| from_hex(case["data"].as_str().unwrap());
-    for case in cases(&fixture, "workerResolvers") {
-        match read(vec![0; 32], data(case)).await {
-            Ok(read) => assert_eq!(json!(read.resolvers), case["resolvers"], "{case}"),
-            Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+#[test]
+fn specifier_checks_match_the_shared_cases() {
+    block_on(async {
+        let fixture: Json = json::from_str(SPECIFIER_CHECKS).unwrap();
+        for case in cases(&fixture, "addresses") {
+            refused(
+                case["value"].as_str().unwrap().parse::<Address>().map(drop),
+                case,
+            );
         }
-    }
-    for case in cases(&fixture, "workerHash") {
-        match read(data(case), encode_strings(&[])).await {
-            Ok(read) => assert_eq!(format!("0x{}", to_hex(&read.hash)), case["hash"], "{case}"),
-            Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+        for case in cases(&fixture, "workerHashes") {
+            let parsed = specifier::parse_hash(case["value"].as_str().unwrap());
+            assert_eq!(parsed.is_some(), case["ok"] == true, "{case}");
         }
-    }
+        for case in cases(&fixture, "chainIds") {
+            let id = case["value"].as_u64().unwrap();
+            let provider = OnChain {
+                chain_id: json!(format!("0x{id:x}")),
+            };
+            refused(specifier::check_chain(&provider, id).await, case);
+        }
+        let data = |case: &Json| from_hex(case["data"].as_str().unwrap());
+        for case in cases(&fixture, "workerResolvers") {
+            match read(vec![0; 32], data(case)).await {
+                Ok(read) => assert_eq!(json!(read.resolvers), case["resolvers"], "{case}"),
+                Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+            }
+        }
+        for case in cases(&fixture, "workerHash") {
+            match read(data(case), encode_strings(&[])).await {
+                Ok(read) => assert_eq!(format!("0x{}", to_hex(&read.hash)), case["hash"], "{case}"),
+                Err(error) => assert_eq!(error.code().as_str(), case["code"], "{case}"),
+            }
+        }
+    });
 }
 
 fn post_once(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
@@ -317,18 +324,20 @@ fn post_once(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
     (url, server)
 }
 
-#[tokio::test]
-async fn the_http_provider_posts_the_json_rpc_body_serde_json_wrote() {
-    let (url, server) = post_once(r#"{"jsonrpc":"2.0","id":1,"result":"0x01"}"#);
-    let provider = anon_rpc::HttpRpcProvider::new(url);
-    let params = json!([{"to": ADDRESS, "data": "0x3898587d"}, "latest"]);
-    let result = provider.request("eth_call", params).await.unwrap();
-    assert_eq!(result, json!("0x01"));
-    assert_eq!(
-        server.join().unwrap(),
-        concat!(
-            r#"{"id":1,"jsonrpc":"2.0","method":"eth_call","params":"#,
-            r#"[{"data":"0x3898587d","to":"0x4fd77be300f31c5fe6ab266d35d27750a3478d27"},"latest"]}"#
-        )
-    );
+#[test]
+fn the_http_provider_posts_the_json_rpc_body_serde_json_wrote() {
+    block_on(async {
+        let (url, server) = post_once(r#"{"jsonrpc":"2.0","id":1,"result":"0x01"}"#);
+        let provider = anon_rpc::HttpRpcProvider::new(url);
+        let params = json!([{"to": ADDRESS, "data": "0x3898587d"}, "latest"]);
+        let result = provider.request("eth_call", params).await.unwrap();
+        assert_eq!(result, json!("0x01"));
+        assert_eq!(
+            server.join().unwrap(),
+            concat!(
+                r#"{"id":1,"jsonrpc":"2.0","method":"eth_call","params":"#,
+                r#"[{"data":"0x3898587d","to":"0x4fd77be300f31c5fe6ab266d35d27750a3478d27"},"latest"]}"#
+            )
+        );
+    });
 }

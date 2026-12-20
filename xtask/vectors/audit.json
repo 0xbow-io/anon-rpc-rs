@@ -264,6 +264,53 @@
       ]
     },
     {
+      "name": "a side workspace's lockfile keeps its path",
+      "report": {
+        "results": [
+          {
+            "source": {
+              "path": "/repo/libs/json/fuzz/Cargo.lock"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "a",
+                  "version": "1.0.0"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "RUSTSEC-2026-0001",
+                    "summary": "s"
+                  },
+                  {
+                    "id": "GHSA-xxxx-xxxx-xxxx",
+                    "summary": "s"
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "RUSTSEC-2026-0001",
+                      "GHSA-xxxx-xxxx-xxxx"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "hits": [
+        {
+          "id": "RUSTSEC-2026-0001",
+          "aliases": [
+            "GHSA-xxxx-xxxx-xxxx"
+          ],
+          "lockfile": "libs/json/fuzz/Cargo.lock"
+        }
+      ]
+    },
+    {
       "name": "an advisory in no group is an error",
       "report": {
         "results": [

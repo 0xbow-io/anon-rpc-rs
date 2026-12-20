@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::fmt::Write as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -73,7 +73,7 @@ pub(crate) fn table(outcomes: &[Outcome]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Outcome, Verdict, exit_code};
 
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn exit_codes() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/verdict.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/verdict.json")).unwrap();
         let cases = vectors["exit_code"].as_array().unwrap();
         assert!(!cases.is_empty(), "verdict.json has no exit_code cases");
         for case in cases {

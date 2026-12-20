@@ -4,7 +4,7 @@ use super::{
     anon_rpc_pool_new, anon_rpc_worker_free, anon_rpc_worker_replacing, direct_worker, fetch_text,
     json_create, pool_group, respond_with, tor_start, url, wait,
 };
-use serde_json::Value;
+use json::Value;
 
 #[test]
 fn a_replacing_worker_starts_nothing_until_its_first_call() {

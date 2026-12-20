@@ -348,7 +348,7 @@ pub fn address(index: usize) -> [u8; 4] {
     [20 + u8::try_from(index).expect("few relays"), 7, 0, 1]
 }
 
-pub(crate) fn socket(index: usize) -> SocketAddr {
+pub fn socket(index: usize) -> SocketAddr {
     let [a, b, c, d] = address(index);
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), OR_PORT)
 }
@@ -540,7 +540,7 @@ pub fn config(world: &World) -> Config {
     }
 }
 
-pub(crate) fn transport(world: &World, plan: &Plan) -> SimTransport {
+pub fn transport(world: &World, plan: &Plan) -> SimTransport {
     let digests = world
         .net
         .relays
@@ -561,8 +561,8 @@ pub(crate) fn transport(world: &World, plan: &Plan) -> SimTransport {
     SimTransport { digests, broken }
 }
 
-pub(crate) struct Fs {
-    pub(crate) files: BTreeMap<Key, Vec<u8>>,
+pub struct Fs {
+    pub files: BTreeMap<Key, Vec<u8>>,
     fault: Fault,
 }
 
@@ -601,25 +601,25 @@ fn input_name(input: &Input<'_>) -> &'static str {
     }
 }
 
-pub(crate) enum Pending {
+pub enum Pending {
     Connected(ConnId, bool),
     Loaded(Key),
     Stored(Key, Result<(), StorageError>),
 }
 
-pub(crate) struct Driver {
-    pub(crate) client: Client<SimTransport>,
-    pub(crate) net: Network,
+pub struct Driver {
+    pub client: Client<SimTransport>,
+    pub net: Network,
     links: BTreeMap<ConnId, Link>,
     pending: Vec<Pending>,
-    pub(crate) fs: Fs,
+    pub fs: Fs,
     rng: Drbg,
     transcript: Sha256,
     mono_ms: u64,
     wall_offset_s: u64,
     wake_ms: Option<u64>,
     refused: BTreeSet<usize>,
-    pub(crate) observed: Observed,
+    pub observed: Observed,
     requests: BTreeMap<StreamId, u64>,
     trace: bool,
     authorities: Vec<Authority>,

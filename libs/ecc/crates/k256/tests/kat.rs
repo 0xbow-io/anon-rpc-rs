@@ -216,7 +216,7 @@ fn wycheproof_p1363() {
 
 #[test]
 fn wycheproof_bitcoin() {
-    let json: serde_json::Value = serde_json::from_slice(&vectors(
+    let json: json::Value = json::from_slice(&vectors(
         "wycheproof/ecdsa_secp256k1_sha256_bitcoin_test.json",
     ))
     .expect("JSON");
@@ -289,8 +289,7 @@ fn tx_signature(raw: &[u8]) -> (u128, [u8; FIELD], [u8; FIELD]) {
 
 #[test]
 fn evm_transactions() {
-    let json: serde_json::Value =
-        serde_json::from_slice(&vectors("evm/evm-transactions.json")).expect("JSON");
+    let json: json::Value = json::from_slice(&vectors("evm/evm-transactions.json")).expect("JSON");
     let mut checks = 0;
     for t in json["vectors"].as_array().expect("vectors") {
         let field = |k: &str| t[k].as_str().expect("a string field");

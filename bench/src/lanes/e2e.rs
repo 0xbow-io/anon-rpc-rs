@@ -1,7 +1,7 @@
 use crate::browser::{Browser, Engine, Ice};
 use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::time::{Duration, Instant};
 
 pub const STEPS: [&str; 6] = [
@@ -132,7 +132,7 @@ fn one_cell(env: &Env, plan: &Plan, provider: &str, engine: Engine) -> (Verdict,
             while began.elapsed() < plan.deadline {
                 match page.eval(crate::js::E2E_RESULT) {
                     Ok(Value::String(text)) => {
-                        return serde_json::from_str(&text)
+                        return json::from_str(&text)
                             .map_err(|e| format!("report isn't JSON: {e}"));
                     }
                     Ok(_) => errors = 0,
@@ -190,13 +190,13 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::verdict;
 
     #[test]
     fn judges_check_screen_reports() {
-        let vectors: Value = serde_json::from_str(include_str!("../../vectors/e2e.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/e2e.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "e2e.json has no verdict cases");
         for case in cases {

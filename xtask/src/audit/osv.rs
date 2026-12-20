@@ -5,8 +5,9 @@ use serde_json::Value;
 
 use super::version;
 
+pub const CARGO_LOCKFILE: &str = "Cargo.lock";
+
 pub const LOCKFILES: &[&str] = &[
-    "Cargo.lock",
     "impl/bun.lock",
     "packages/node/bun.lock",
     "packages/react-native/bun.lock",
@@ -126,7 +127,8 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
         "--config",
         "/dev/null",
     ];
-    for lockfile in LOCKFILES {
+    let cargo_lockfiles = super::run_ok(root, "git", &["ls-files", "--", "*Cargo.lock"])?;
+    for lockfile in cargo_lockfiles.lines().chain(LOCKFILES.iter().copied()) {
         args.extend(["-L", lockfile]);
     }
     let run = Command::new("osv-scanner")
@@ -140,20 +142,22 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
     }
     let report: Value = serde_json::from_slice(&run.stdout)
         .map_err(|e| format!("parse osv-scanner's output ({e}):\n{stderr}"))?;
-    hits(&report)
+    hits(root, &report)
 }
 
-fn hits(report: &Value) -> Result<Vec<Hit>, String> {
+pub fn is_cargo(lockfile: &str) -> bool {
+    lockfile == CARGO_LOCKFILE || lockfile.ends_with("/Cargo.lock")
+}
+
+fn hits(root: &Path, report: &Value) -> Result<Vec<Hit>, String> {
+    let prefix = format!("{}/", root.display());
     let mut hits = Vec::new();
     for result in report["results"].as_array().into_iter().flatten() {
         let path = result
             .pointer("/source/path")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let lockfile = LOCKFILES
-            .iter()
-            .find(|lockfile| path.ends_with(*lockfile))
-            .map_or(path, |lockfile| lockfile);
+        let lockfile = path.strip_prefix(&prefix).unwrap_or(path);
         for package in result["packages"].as_array().into_iter().flatten() {
             package_hits(lockfile, package, &mut hits)?;
         }
@@ -273,7 +277,7 @@ fn text(value: &Value, key: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Version, hits, in_range, level};
+    use super::{CARGO_LOCKFILE, Path, Version, hits, in_range, level};
     use crate::audit::vectors::{cases, text, texts};
 
     #[test]
@@ -297,21 +301,28 @@ mod tests {
     fn reports() {
         for case in cases("hits") {
             let name = case["name"].as_str().unwrap();
-            let found = hits(&case["report"]);
+            let found = hits(Path::new("/repo"), &case["report"]);
             if case["error"] == true {
                 assert!(found.is_err(), "{name}");
                 continue;
             }
-            let found: Vec<(String, Vec<String>)> = found
+            let found: Vec<(String, Vec<String>, String)> = found
                 .unwrap()
                 .into_iter()
-                .map(|hit| (hit.id, hit.aliases))
+                .map(|hit| (hit.id, hit.aliases, hit.lockfile))
                 .collect();
-            let expected: Vec<(String, Vec<String>)> = case["hits"]
+            let expected: Vec<(String, Vec<String>, String)> = case["hits"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|hit| (text(&hit["id"]), texts(&hit["aliases"])))
+                .map(|hit| {
+                    let lockfile = hit["lockfile"].as_str().unwrap_or(CARGO_LOCKFILE);
+                    (
+                        text(&hit["id"]),
+                        texts(&hit["aliases"]),
+                        lockfile.to_owned(),
+                    )
+                })
                 .collect();
             assert_eq!(found, expected, "{name}");
         }

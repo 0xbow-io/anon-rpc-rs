@@ -1,7 +1,7 @@
 use super::insert;
 use crate::browser::{Browser, Direct, Engine, Ice, Page};
 use crate::config::Frontend;
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::time::{Duration, Instant};
 
 const EVAL_ERRORS_MAX: u32 = 20;
@@ -177,13 +177,13 @@ pub fn rate_limited(text: &str, console: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::rate_limited;
 
     #[test]
     fn sees_a_rate_limit() {
-        let vectors: Value = serde_json::from_str(include_str!("../../vectors/load.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/load.json")).unwrap();
         let cases = vectors["rate_limited"].as_array().unwrap();
         assert!(!cases.is_empty(), "load.json has no rate_limited cases");
         for case in cases {

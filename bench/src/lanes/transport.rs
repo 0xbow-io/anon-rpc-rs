@@ -5,7 +5,7 @@ use crate::js;
 use crate::relay::{DropMode, Relay};
 use crate::serve::{Site, serve};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -368,7 +368,7 @@ pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Cell, DropMode, Engine, Shape, Summary, summarize, verdict};
 
@@ -421,8 +421,7 @@ mod tests {
 
     #[test]
     fn reads_samples_around_their_fault() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/transport.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/transport.json")).unwrap();
         for case in cases(&vectors, "summarize") {
             let got = summarize(&case["result"], case["up_ms"].as_f64());
             assert_eq!(got, summary(&case["summary"]), "{}", case["name"]);

@@ -3,7 +3,7 @@ use crate::browser::Engine;
 use crate::env::{Env, Keyed, gathered};
 use crate::plan::sign_test;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
+use json::json;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -138,14 +138,13 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Pair, verdict};
 
     #[test]
     fn compares_pairs_of_loads() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/compare.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/compare.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "compare.json has no verdict cases");
         for case in cases {

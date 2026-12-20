@@ -4,7 +4,7 @@ use crate::env::{Env, Keyed, gathered};
 use crate::js;
 use crate::relay::{DropMode, Relay};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::time::{Duration, Instant};
 
 const ANSWER_AFTER_DROP_S_MAX: f64 = 60.0;
@@ -128,7 +128,7 @@ fn wait_drop_report(
     loop {
         if let Ok(Value::String(text)) = page.eval(js::E2E_RESULT) {
             let report: Value =
-                serde_json::from_str(&text).map_err(|e| format!("report isn't JSON: {e}"))?;
+                json::from_str(&text).map_err(|e| format!("report isn't JSON: {e}"))?;
             if report.get("drop").and_then(Value::as_bool) != Some(true) {
                 return Err(format!(
                     "not a drop report: {}",
@@ -206,7 +206,7 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Phases, phases, verdict};
 
@@ -240,8 +240,7 @@ mod tests {
 
     #[test]
     fn reads_a_drop_run() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/app_drop.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/app_drop.json")).unwrap();
         for case in cases(&vectors, "phases") {
             let (down_s, up_s) = (
                 case["down_s"].as_f64().unwrap(),

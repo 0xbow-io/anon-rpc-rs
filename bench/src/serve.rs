@@ -232,7 +232,7 @@ fn mime(path: &Path) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
     use std::path::Path;
 
     use super::{Site, exchange, mime, resolve};
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn serves_as_the_site_host_does() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/serve.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/serve.json")).unwrap();
         let dir = std::env::temp_dir().join(format!("bench-site-{}", std::process::id()));
         for file in cases(&vectors, "files") {
             let name = file.as_str().unwrap();

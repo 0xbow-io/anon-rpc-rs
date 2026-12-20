@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::path::Path;
 use std::process::Command;
 
@@ -18,7 +18,7 @@ pub(crate) fn commit(dir: &Path) -> Value {
 }
 
 pub(crate) fn tarballs(frontend: &Path) -> Value {
-    let mut out = serde_json::Map::new();
+    let mut out = json::Map::new();
     let Ok(entries) = std::fs::read_dir(frontend.join("vendor")) else {
         return Value::Object(out);
     };

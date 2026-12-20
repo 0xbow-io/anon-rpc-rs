@@ -6,8 +6,9 @@
 - `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, function length, recursion, debug assertions, lint suppressions, lint tables and crate-root lints, copies of code with one home, and locks. It also fails on a crate listed neither in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs` nor in `TOOL_CRATES` in the same file, so add a new crate to one of them. `xtask/README.md` describes each check and the allowlist, which only shrinks.
 - Each library under `libs/` keeps its own checks: `libs/<lib>/lean/check.sh` and `libs/<lib>/crates/<crate>/lean/check.sh` run its Lean specification and proofs through `lean/harness/check.sh`, and `libs/<lib>/fuzz` is a separate cargo workspace for `cargo +nightly fuzz run <target>`.
 - `crates/anon-rpc-tor/fuzz` runs the Tor client's parsers beside Arti 0.49's: `cargo +nightly fuzz run link`.
-- The simulation seeds run with their crate's `sim` feature: `cargo test -p anon-rpc-tor-native --features sim --test sim` and `cargo test -p anon-rpc --features test-route,sim --test sim`. `cargo test -p anon-rpc-tor-sim` runs the simulated Tor network's seeds, and its `arti` feature adds the Arti differentials. `SIM_TRACE`, `SIM_FROM`, `SIM_COUNT` and `SIM_SHRINK` drive a hunt, as `crates/anon-rpc-tor-native/README.md` shows.
+- The simulation seeds run with their crate's `sim` feature: `cargo test -p anon-rpc-tor-native --features sim --test sim` and `cargo test -p anon-rpc --features test-route,sim --test sim`. `cargo test -p anon-rpc-tor-sim` runs the simulated Tor network's seeds. The Arti differentials run in `crates/anon-rpc-tor-sim/arti`, whose `kind-vectors` binary also writes the Arti error-kind vectors that `crates/anon-rpc-tor/tests/kind_kat.rs` reads. `SIM_TRACE`, `SIM_FROM`, `SIM_COUNT` and `SIM_SHRINK` drive a hunt, as `crates/anon-rpc-tor-native/README.md` shows.
 - `cargo kani` in a crate's directory runs the Kani proofs in its `proofs.rs` modules, such as `crates/anon-rpc-c-abi` and `libs/poll-loop/crates/poll-loop`.
+- The root workspace resolves no third-party crate, and CI fails when its `Cargo.lock` names a registry package. A check that needs a third-party crate runs in a side workspace with its own `Cargo.lock`: `cargo test --manifest-path <dir>/Cargo.toml --locked`. The side workspaces are each library's `fuzz` and `bench`, `xtask`, the adapters `crates/anon-rpc-alloy` and `crates/anon-rpc-tower`, `crates/anon-rpc/interop` (the worker against hyper and rustls peers), `crates/anon-rpc/bench`, `crates/anon-rpc-tor-native/compare`, `crates/anon-rpc-tor-sim/arti`, `crates/anon-rpc-tor-wasm/roots/oracle`, `libs/platform-dirs/compare`, `libs/tls-stream/interop` and `libs/zstd-decoder/bench`. The `side` job of `.github/workflows/ci.yml` runs clippy and tests in each.
 - `cargo xtask generate` rewrites the generated files, and `--check` reports each one that differs. It needs `bun install` in `impl/` and the cargo-about version that `CARGO_ABOUT` in `xtask/src/notices.rs` names.
 - `libs/rsa/lean/vectors/tor.py` rewrites `tor-unprefixed.txt` from a saved consensus and authority certificates; its docstring names the inputs.
 - `lean/lakefile.lean` is the Lean workspace, one package per library or crate that has Lean. Add a package with one `require` line.
@@ -15,7 +16,7 @@
 ## Gotchas
 
 - Lake runs git in its package directories, so an inherited `GIT_DIR` points it at this repository's config. `lean/harness/check.sh` unsets git's repository variables before Lake runs; a script that runs Lake outside the harness must unset them too.
-- The library fuzz and bench directories are their own cargo workspaces, so build them from inside their directory.
+- The side workspaces build into their own `target/`, so build them from inside their directory or with `--manifest-path`.
 - The Lean extractions of the SIMD kernels (sha2-hmac, keccak-kmac, aes-gcm, chacha20-poly1305) match the committed files only on an aarch64 host.
 
 ## Testing

@@ -207,7 +207,7 @@ fn encode_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Buffers, Message, OPCODE_TEXT, encode_frame, read_message};
 
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn frames_and_messages() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/ws.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/ws.json")).unwrap();
         for case in cases(&vectors, "round_trip") {
             let length = usize::try_from(case["length"].as_u64().unwrap()).unwrap();
             let payload = "x".repeat(length);

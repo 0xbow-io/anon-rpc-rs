@@ -101,13 +101,13 @@ fn idle_percent(line: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::idle_percent;
 
     #[test]
     fn reads_iostats_real_lines() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/busy.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/busy.json")).unwrap();
         let cases = vectors["idle_percent"].as_array().unwrap();
         assert!(!cases.is_empty(), "busy.json has no idle_percent cases");
         for case in cases {

@@ -3,11 +3,11 @@ use anon_rpc_specifier::{
     tx::{self, Fees, Transaction},
     u256,
 };
-use serde_json::Value;
+use json::Value;
 
 fn vectors(key: &str) -> Vec<Value> {
     let text = include_str!("../vectors/codecs.json");
-    let all: Value = serde_json::from_str(text).unwrap();
+    let all: Value = json::from_str(text).unwrap();
     let cases = all[key].as_array().unwrap().clone();
     assert!(!cases.is_empty(), "{key} has vectors");
     cases
@@ -65,7 +65,7 @@ fn abi_encodings_match_the_vectors() {
             continue;
         }
         let hash: [u8; 32] = bytes(&case, "hash").try_into().unwrap();
-        let resolvers: Vec<String> = serde_json::from_value(case["resolvers"].clone()).unwrap();
+        let resolvers: Vec<String> = json::from_value(case["resolvers"].clone()).unwrap();
         assert_eq!(
             abi::set_worker(&hash, &resolvers),
             bytes(&case, "setWorker")

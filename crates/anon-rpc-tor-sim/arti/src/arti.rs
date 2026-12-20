@@ -31,11 +31,11 @@ use tor_rtcompat::{Runtime, StreamOps, ToplevelBlockOn};
 use tor_rtmock::MockRuntime;
 use tor_rtmock::simple_time::SimpleMockTimeProvider;
 
-use crate::Draw;
-use crate::relay::{CELLS_PER_STEP_MAX, Link, Network};
-#[cfg(feature = "arti-bench")]
-use crate::world::Timing;
-use crate::world::{
+use anon_rpc_tor_sim::Draw;
+use anon_rpc_tor_sim::relay::{CELLS_PER_STEP_MAX, Link, Network};
+#[cfg(feature = "bench")]
+use anon_rpc_tor_sim::world::Timing;
+use anon_rpc_tor_sim::world::{
     self, Failure, Fault, Kind as HopKind, NOW_S, Observer, Plan, STEP_MS, STEPS_MAX, seeded,
 };
 
@@ -455,7 +455,7 @@ pub fn run(seed: u64) -> ArtiOutcome {
     finish(plan, wire, result, exits)
 }
 
-#[cfg(feature = "arti-bench")]
+#[cfg(feature = "bench")]
 pub fn run_timed(seed: u64, plan: Plan) -> (ArtiOutcome, Timing) {
     let (plan, mut wire, mut rng, script) = setup(seed, plan);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -491,7 +491,7 @@ pub fn run_timed(seed: u64, plan: Plan) -> (ArtiOutcome, Timing) {
     (finish(plan, wire, result, exits), timing)
 }
 
-#[cfg(feature = "arti-bench")]
+#[cfg(feature = "bench")]
 const YIELDS_PER_STEP: u32 = 8;
 
 fn setup(seed: u64, plan: Plan) -> (Plan, Wire, Drbg, Script) {

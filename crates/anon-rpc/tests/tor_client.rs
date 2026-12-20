@@ -1,10 +1,18 @@
+#[path = "support/run.rs"]
+mod run;
+#[path = "support/temp.rs"]
+mod temp;
+
 use std::{fs::File, path::PathBuf, time::Duration};
 
 use anon_rpc::{AnonRpcWorker, ErrorCode, LogArg, LogEntry, LogLevel, TorConfig, Value};
-use tempfile::TempDir;
+use run::run;
+use temp::TempDir;
 
-fn corrupt_state() -> (TempDir, TorConfig, PathBuf) {
-    let dirs = tempfile::tempdir().unwrap();
+const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(30);
+
+fn corrupt_state(name: &str) -> (TempDir, TorConfig, PathBuf) {
+    let dirs = TempDir::new(name);
     let config = TorConfig {
         state_dir: dirs.path().join("state"),
         cache_dir: dirs.path().join("cache"),
@@ -31,11 +39,11 @@ fn tor_kind(error: &anon_rpc::Error) -> Option<&str> {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn moves_state_the_client_cannot_load_aside_and_bootstraps_again() {
+#[test]
+fn moves_state_the_client_cannot_load_aside_and_bootstraps_again() {
     use std::os::unix::fs::MetadataExt as _;
 
-    let (_dirs, config, state) = corrupt_state();
+    let (_dirs, config, state) = corrupt_state("moves-state");
     let lock = state.join("state.lock");
     let inode = File::create(&lock).unwrap().metadata().unwrap().ino();
     let worker = AnonRpcWorker::tor(config);
@@ -47,7 +55,8 @@ async fn moves_state_the_client_cannot_load_aside_and_bootstraps_again() {
         )],
     };
     let mut seen_move = false;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    run(BOOTSTRAP_LIMIT, async {
+        // Bound: BOOTSTRAP_LIMIT ends the wait.
         loop {
             let entry = worker.accept_log().await.unwrap();
             if entry == moved {
@@ -57,7 +66,6 @@ async fn moves_state_the_client_cannot_load_aside_and_bootstraps_again() {
             }
         }
     })
-    .await
     .expect("the client to bootstrap again after the move");
 
     assert_eq!(
@@ -68,13 +76,14 @@ async fn moves_state_the_client_cannot_load_aside_and_bootstraps_again() {
     worker.close();
 }
 
-#[tokio::test]
-async fn moves_nothing_while_another_handle_holds_the_state_lock() {
-    let (_dirs, config, state) = corrupt_state();
+#[test]
+fn moves_nothing_while_another_handle_holds_the_state_lock() {
+    let (_dirs, config, state) = corrupt_state("held-lock");
     let lock = File::create(state.join("state.lock")).unwrap();
     lock.try_lock().unwrap();
 
-    let error = AnonRpcWorker::tor(config).ready().await.unwrap_err();
+    let worker = AnonRpcWorker::tor(config);
+    let error = run(BOOTSTRAP_LIMIT, worker.ready()).unwrap().unwrap_err();
 
     assert_eq!(error.code(), ErrorCode::PermissionDenied);
     assert_eq!(tor_kind(&error), Some("PersistentStateCorrupted"));

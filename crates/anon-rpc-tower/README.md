@@ -15,3 +15,7 @@ let response = service.call(request).await?;
 ```
 
 A request body that is complete at its first frame goes out with a `content-length`; any other body goes out chunked. The `Redirect` and `RequestFields` extensions of a request carry over, and a response carries its final URL as the `ResponseUrl` extension.
+
+## Checks
+
+The crate is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate. Run its tests with `cargo test --manifest-path crates/anon-rpc-tower/Cargo.toml --locked`.

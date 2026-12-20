@@ -11,7 +11,7 @@ use super::{
     serve, text,
 };
 
-const WORKER_POOL: &str = include_str!("../../src/tests/fixtures/worker-pool.json");
+const WORKER_POOL: &str = include_str!("../../../src/tests/fixtures/worker-pool.json");
 
 fn pool(workers: &Workers, options: WorkerPoolOptions) -> WorkerPool {
     WorkerPool::new(workers.start(), options).unwrap()

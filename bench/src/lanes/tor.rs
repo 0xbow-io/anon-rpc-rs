@@ -1,9 +1,10 @@
 use crate::env::{Env, at_once, gathered};
+use crate::run::{block_on, join3};
 use crate::verdict::{Outcome, Verdict};
 use anon_rpc::{
     AnonRpcWorker, Body, ReplacingOptions, Request, RequestFields, TorConfig, Value as AnonValue,
 };
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -74,15 +75,11 @@ fn sample(plan: &Plan, index: usize) -> Result<Value, String> {
     let dir =
         std::env::temp_dir().join(format!("anon-rpc-bench-tor-{}-{index}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
     let config = TorConfig {
         state_dir: dir.join("state"),
         cache_dir: dir.join("cache"),
     };
-    let result = runtime.block_on(async {
+    let result = block_on(async {
         let mut options = ReplacingOptions::default();
         options.call_timeout = Some(CALL);
         options.ready_timeout = Some(READY);
@@ -93,23 +90,28 @@ fn sample(plan: &Plan, index: usize) -> Result<Value, String> {
         let stats = format!("{}/global/public/statistics", plan.asp);
         let prices = format!("{}/global/public/token-prices", plan.asp);
         for round in 0..plan.rounds {
-            let (a, b, c) = tokio::join!(
-                call(&worker, "public:rpc", RPC_URL, Some(RPC_CHAIN_ID_BODY)),
-                call(&worker, "public:asp", &stats, None),
-                call(&worker, "public:prices", &prices, None),
-            );
+            let (a, b, c) = join3(
+                Box::pin(call(
+                    &worker,
+                    "public:rpc",
+                    RPC_URL,
+                    Some(RPC_CHAIN_ID_BODY),
+                )),
+                Box::pin(call(&worker, "public:asp", &stats, None)),
+                Box::pin(call(&worker, "public:prices", &prices, None)),
+            )
+            .await;
             if first.is_none() && [&a, &b, &c].into_iter().any(answered) {
                 first = Some(began.elapsed().as_secs_f64());
             }
             calls.extend([a, b, c]);
             if round + 1 < plan.rounds {
-                tokio::time::sleep(ROUND_GAP).await;
+                std::thread::sleep(ROUND_GAP);
             }
         }
         worker.close();
         json!({ "first_answer_s": first, "calls": calls, "wall_s": began.elapsed().as_secs_f64() })
     });
-    drop(runtime);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(result)
 }
@@ -178,7 +180,7 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::verdict;
 
@@ -188,7 +190,7 @@ mod tests {
 
     #[test]
     fn a_silent_client_fails() {
-        let vectors: Value = serde_json::from_str(include_str!("../../vectors/tor.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/tor.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "tor.json has no verdict cases");
         for case in cases {

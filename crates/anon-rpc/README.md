@@ -19,8 +19,7 @@ anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta
 use anon_rpc::{AnonRpcWorker, Body, Request, TorConfig};
 
 # #[cfg(feature = "tor")]
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn eth_block_number() -> Result<(), Box<dyn std::error::Error>> {
     // Starts bootstrapping Tor in the background and returns at once.
     let worker = AnonRpcWorker::tor(TorConfig::default());
 
@@ -40,14 +39,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     worker.close(); // fails anything still in flight with `closed`
     Ok(())
 }
-# #[cfg(not(feature = "tor"))]
 # fn main() {}
 ```
 
-The quick start is also the `eth_block_number` example. To run it, replace `RPC_URL` with a JSON-RPC endpoint URL:
+The futures run on any executor. The `eth_block_number` example in the `interop` workspace runs the quick start on a tokio runtime. To run it, replace `RPC_URL` with a JSON-RPC endpoint URL:
 
 ```sh
-cargo run -p anon-rpc --example eth_block_number -- RPC_URL
+cargo run --manifest-path crates/anon-rpc/interop/Cargo.toml --example eth_block_number -- RPC_URL
 ```
 
 `fetch` returns when the response headers arrive, and the body streams as you read it: reading the body is what reads the connection, on your thread. Dropping the `fetch` future or the response body cancels the transfer. `https` URLs are verified against the Mozilla roots inside your process, so the Tor exit sees only ciphertext; `.onion` hosts work too.
@@ -121,8 +119,7 @@ use anon_rpc::{
 };
 
 # #[cfg(feature = "tor")]
-#[tokio::main]
-async fn main() -> Result<(), anon_rpc::Error> {
+async fn workers() -> Result<(), anon_rpc::Error> {
     let mut options = ReplacingOptions::default();
     options.call_timeout = Some(Duration::from_secs(90));
     let reads = AnonRpcWorker::replacing(|| AnonRpcWorker::tor(TorConfig::default()), options);
@@ -137,7 +134,6 @@ async fn main() -> Result<(), anon_rpc::Error> {
 #   let _ = (reads, account);
     Ok(())
 }
-# #[cfg(not(feature = "tor"))]
 # fn main() {}
 ```
 
@@ -191,9 +187,17 @@ opt-level = 1
 
 When the Tor network starts requiring a protocol that this release's Tor client lacks, the worker fails with `unsupported` and a message asking you to update, and so does every later call on it. Your process keeps running.
 
+## Tests
+
+The worker's tests against hyper and rustls servers, which stand in for gateways and RPC endpoints, run in `interop/`. It is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate:
+
+```sh
+cargo test --manifest-path crates/anon-rpc/interop/Cargo.toml --locked
+```
+
 ## Benchmarks
 
-The `direct` benchmark times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
+The `direct` benchmark in `bench/`, a workspace of its own with its own `Cargo.lock`, times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
 
 - `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime that turns a `poll_loop::Driver` from an `AsyncFd`, so responses wake the runtime's thread and not the worker's network thread. `BENCH_DRIVER=0` runs the callers without the driver.
 - `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.
@@ -203,6 +207,7 @@ The `direct` benchmark times a worker's fetches against a hyper 1 client. Both f
 In `small-seq`, `small-c8` and `small-c64`, 1, 8 and 64 callers at once send a 115-byte JSON-RPC request and read a 227-byte response. In `big-seq`, one caller reads 1 MiB bodies. In `cold`, the server closes each connection, so every request connects and shakes hands. To run every scenario, or one scenario for a comma-separated list of clients:
 
 ```sh
-cargo bench -p anon-rpc --no-default-features --features test-route --bench direct
-cargo bench -p anon-rpc --no-default-features --features test-route --bench direct -- small-seq anon-rpc,hyper
+cd crates/anon-rpc/bench
+cargo run --release --locked
+cargo run --release --locked -- small-seq anon-rpc,hyper
 ```

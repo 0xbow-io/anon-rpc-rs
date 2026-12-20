@@ -1,6 +1,6 @@
 # xtask
 
-`xtask` runs the repository's maintenance commands through `cargo xtask`:
+`xtask` runs the repository's maintenance commands through `cargo xtask`. It is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate, and the `cargo xtask` alias in `.cargo/config.toml` runs it with `--manifest-path xtask/Cargo.toml`:
 
 - `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
 - `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
@@ -19,14 +19,14 @@
 - The worker fixtures of the `anon-rpc` tests, built from the workers in `impl/` by their `build.mjs`, and a manifest of every fixture's keccak256 that each lane's tests read.
 - The `WorkerSpecifier` artifact that `anon-rpc-specifier` deploys and verifies, from a clean `forge build`: the solc version, the ABI, the creation bytecode and the standard-JSON input with only the keys solc reads, because forge's own keys carry absolute paths.
 - `THIRD-PARTY-LICENSES.md`, which cargo-about renders from `about.toml` for the crates the release packages. cargo-about reads licence files from every crate's sources alone, so the output doesn't depend on the network.
-- The workspace version in each package manifest, lockfile entry and install guide that names the release.
+- The workspace version in each package manifest, lockfile entry and install guide that names the release. That covers the adapters, which set their own version as workspaces of their own, and the release crates' entries in each side workspace's `Cargo.lock`.
 - Each package's copy of the licence, and the `linguist-generated` lines of `.gitattributes`.
 
 A copy can be the source of a bundle built in the same pass, so a pass that writes anything is followed by another, up to `GENERATE_PASSES_MAX` passes.
 
 ## Dependency audit
 
-`cargo xtask audit` checks every lockfile against the OSV database with osv-scanner, with an empty configuration so that no `osv-scanner.toml` in the tree hides an advisory. It reports each advisory with its fix: whether `cargo update -p` or `bun audit fix` reaches a fixed release. `cargo update -p` moves only the one crate, so the rest of the lockfile stays, such as the libc that the iOS build pins. RustSec advisories carry only a CVSS score, which the report maps to GitHub's severity levels so that both rank together.
+`cargo xtask audit` checks every lockfile against the OSV database, each tracked `Cargo.lock` included, with osv-scanner, with an empty configuration so that no `osv-scanner.toml` in the tree hides an advisory. It reports each advisory with its fix: whether `cargo update -p` or `bun audit fix` reaches a fixed release. `cargo update -p` moves only the one crate, so the rest of the lockfile stays, such as the libc that the iOS build pins. RustSec advisories carry only a CVSS score, which the report maps to GitHub's severity levels so that both rank together.
 
 An advisory needs action unless `dependency-audit.toml` accepts it. An acceptance records the facts it was made on (the locked versions, the lockfiles, what pulls the package in, and the requirements that hold the fix back) and a review date, and it lapses when any of them changes. A Cargo or Bun acceptance of a fixed advisory names the requirement that holds the fix back, because the audit reads requirements from crates.io and npm. An acceptance that matches no advisory needs removing.
 
@@ -59,7 +59,7 @@ The release crates are the crates in the release dependency trees, listed in `SH
 
 - An item under `#[test]`.
 - An item under a `cfg` that only tests, Kani, Miri or fuzzing set.
-- An item under the `arti`, `fuzz`, `serde-reference`, `sim` or `test-route` feature.
+- An item under the `fuzz`, `serde-reference`, `sim` or `test-route` feature.
 
 A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is neither in `SHIPPED_CRATES` nor exempt. The exempt crates are benchmarks, fuzz targets, vector generators, the simulator, test support and the oracles the fuzz targets compare against; `TOOLING` in `xtask/src/hygiene/coverage.rs` lists each one with its reason.
 
@@ -81,7 +81,7 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 
 ## Checks
 
-`cargo test -p xtask` runs the known-answer vectors in `xtask/vectors/`:
+`cargo test --manifest-path xtask/Cargo.toml --locked` runs the known-answer vectors in `xtask/vectors/`:
 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
 - `jni.json`: the Kotlin constants generated from the C header.

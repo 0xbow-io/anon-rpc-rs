@@ -23,10 +23,6 @@ json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
 http1 = { path = "../../libs/http1/crates/http1" }
 
-[dev-dependencies]
-# Oracle: the Mozilla roots that roots/webpki-root-certs.bin must hold, octet for octet.
-webpki-root-certs = "=1.0.12"
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-abi = { package = "provisional-wasm-abi", path = "../../libs/host-glue/crates/wasm-abi" }
 

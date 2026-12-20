@@ -216,8 +216,11 @@ always does, so both sides make a full TLS handshake and check the
 certificate chain on every request. Run each under `time` for the peak
 resident set size:
 
+`compare` is a workspace of its own with its own `Cargo.lock`, which holds Arti, so the root workspace resolves no third-party crate. Its release profile copies the root's:
+
 ```sh
-cargo build --release -p anon-rpc-tor-native-compare
+cd crates/anon-rpc-tor-native/compare
+cargo build --release --locked
 /usr/bin/time -l target/release/anon-rpc-tor-native-compare ours
 /usr/bin/time -l target/release/anon-rpc-tor-native-compare arti
 ```

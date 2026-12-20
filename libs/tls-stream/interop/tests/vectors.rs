@@ -10,7 +10,7 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use support::block_on;
 use tls_stream::{ROOTS_MAX, TlsConfig, TlsError, connect};
 
-const MOZILLA: &[u8] = include_bytes!("../src/roots.der");
+const MOZILLA: &[u8] = include_bytes!("../../crates/tls-stream/src/roots.der");
 const MOZILLA_ROOTS: u32 = 112;
 
 fn split(bundle: &[u8]) -> Vec<&[u8]> {
