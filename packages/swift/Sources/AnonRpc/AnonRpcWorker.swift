@@ -47,6 +47,19 @@ public final class AnonRpcWorker: Sendable {
         return AnonRpcWorker(handle: worker)
     }
 
+    /// Start a worker that sends every call straight from this device,
+    /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
+    /// does. It is for tests: run your code against local servers without
+    /// bootstrapping Tor. Its fetches reach loopback and private networks,
+    /// and it anonymizes nothing. Throws as `tor(config:)` does.
+    public static func direct() throws -> AnonRpcWorker {
+        requireMatchingLibrary()
+        var worker: UInt64 = 0
+        var error = AnonRpcBuffer()
+        try check(anon_rpc_worker_direct(&worker, &error), error)
+        return AnonRpcWorker(handle: worker)
+    }
+
     /// Start a worker from its specifier contract and return at once, as the
     /// JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })`
     /// does.

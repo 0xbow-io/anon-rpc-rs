@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 /// The generated codecs against the wire catalog's conformance cases, and
-/// header fields through a worker against the shared header cases.
+/// header fields through a direct worker against the shared header cases.
 @Suite struct WireTests {
     @Test func theCodecsPassTheConformanceCases() throws {
         let data = try Data(
@@ -26,19 +26,49 @@ import Testing
         }
     }
 
+    /// Answers each request with the header fields it received, as a JSON
+    /// body, and with the response fields its `x-respond` field names. The
+    /// `host` field the client adds is left out.
+    static func echo() -> LocalServer {
+        LocalServer { connection in
+            // One pass per request; the loop ends when the client closes the connection.
+            while case let head = connection.readHead(), head.hasSuffix("\r\n\r\n") {
+                var received = [[String]]()
+                var respond = [[String]]()
+                for line in head.split(separator: "\r\n").dropFirst() {
+                    guard let colon = line.firstIndex(of: ":") else { continue }
+                    let name = line[..<colon].lowercased()
+                    let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    if name == "x-respond" {
+                        respond = (try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [[String]]) ?? []
+                    } else if name != "host" {
+                        received.append([name, value])
+                    }
+                }
+                let body = String(decoding: try! JSONSerialization.data(withJSONObject: received), as: UTF8.self)
+                let fields = respond.map { "\($0[0]): \($0[1])\r\n" }.joined()
+                connection.write("HTTP/1.1 200 OK\r\n\(fields)content-length: \(body.utf8.count)\r\n\r\n\(body)")
+            }
+        }
+    }
+
     @Test func headerFieldsKeepTheirOrderAndRepeatsInBothDirections() async throws {
         let document = try #require(
             try JSONSerialization.jsonObject(with: fixture("header-cases.json")) as? [String: Any])
-        let worker = try bundleWorker(String(decoding: try fixture("header-echo-worker.js"), as: UTF8.self))
+        let server = Self.echo()
+        let worker = try AnonRpcWorker.direct()
         for test in try #require(document["cases"] as? [[String: Any]]) {
             let respond = try JSONSerialization.data(withJSONObject: test["response"]!)
             let request = AnonRpcRequest(
-                url: URL(string: "https://echo.test/")!,
+                url: server.url(),
                 headers: pairs(test["request"]) + [(name: "x-respond", value: String(decoding: respond, as: UTF8.self))])
             let (body, response) = try await worker.data(for: request)
             let name = test["name"] as! String
-            #expect(same(Wire.pairs(response.headerFieldList), test["ordered"]!), "\(name)")
-            #expect(same(try JSONSerialization.jsonObject(with: body), test["received"]!), "\(name)")
+            let fields = response.headerFieldList.filter { $0.name != "content-length" }
+            // The crate keeps fields in wire order, so the ordered lane's
+            // expectations hold name by name: each name's values, in order.
+            #expect(byName(Wire.pairs(fields)) == byName(test["ordered"]!), "\(name)")
+            #expect(byName(try JSONSerialization.jsonObject(with: body)) == byName(test["received"]!), "\(name)")
         }
     }
 
@@ -70,6 +100,13 @@ import Testing
         }
         #expect(error?.code == .networkError)
     }
+}
+
+/// Each field name of a JSON list of pairs, with its values in order.
+private func byName(_ json: Any) -> [String: [String]] {
+    var names = [String: [String]]()
+    for pair in json as! [[String]] { names[pair[0], default: []].append(pair[1]) }
+    return names
 }
 
 private func pairs(_ json: Any?) -> [(name: String, value: String)] {

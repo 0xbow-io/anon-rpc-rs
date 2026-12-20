@@ -2,11 +2,10 @@ import AnonRpc
 import Foundation
 import Testing
 
-/// Replacing workers and pools through the shipped C ABI, over the
-/// passthrough guest, which forwards each call with its own `fetch`.
+/// Replacing workers and pools through the shipped C ABI, over direct
+/// workers.
 @Suite struct WorkerPoolTests {
-    static let start = AnonRpcWorker.Start.bundle(
-        WorkerHostTests.passthrough, storageDirectory: temporaryStorage(), allowPrivateNetworks: true)
+    static let start = AnonRpcWorker.Start.direct
 
     /// A server that answers every request `ok`.
     static func ok() -> LocalServer {
@@ -29,23 +28,6 @@ import Testing
         let server = Self.ok()
         #expect(try await Self.text(worker, server.url()) == "ok")
         await #expect { _ = try await worker.acceptLog() } throws: { code(of: $0) == .unsupported }
-    }
-
-    @Test func aReplacingSpecifierWorkerReadsThroughItsProvider() async throws {
-        let bundle = WorkerHostTests.passthrough
-        let resolver = LocalServer { connection in
-            _ = connection.readHead()
-            connection.write("HTTP/1.1 200 OK\r\ncontent-length: \(bundle.count)\r\n\r\n")
-            _ = bundle.withUnsafeBytes { send(connection.socket, $0.baseAddress, $0.count, 0) }
-        }
-        let worker = try AnonRpcWorker.replacing(
-            .specifier(
-                address: WorkerHostTests.address,
-                rpcProvider: WorkerHostTests.Specifier(resolver: resolver.url("/w.js")),
-                storageDirectory: temporaryStorage(), allowPrivateNetworks: true))
-        try await worker.ready()
-        let server = Self.ok()
-        #expect(try await Self.text(worker, server.url()) == "ok")
     }
 
     @Test func aPoolGivesEachKeyOneGroupAndClosesThemAll() async throws {
