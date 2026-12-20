@@ -6,7 +6,7 @@ use clap::ValueEnum;
 use serde_json::{Value, json};
 
 use crate::{
-    chain::{ARTIFACT, Chain},
+    chain::{Chain, artifact},
     error::{Error, Kind, Result},
     http,
 };
@@ -40,10 +40,6 @@ fn failed(message: impl Into<String>) -> Error {
     Error::new(Kind::Verification, message)
 }
 
-fn artifact(key: &str) -> &'static str {
-    ARTIFACT[key].as_str().expect("the artifact holds strings")
-}
-
 async fn exchange(
     method: Method,
     url: &str,
@@ -72,13 +68,13 @@ pub async fn verify(
     if deployed != address {
         return Err(failed(format!("{tx} deployed {deployed}, not {address}")));
     }
-    let bytecode =
-        alloy::hex::decode(artifact("bytecode")).expect("the artifact holds hex bytecode");
-    let arguments = input.strip_prefix(bytecode.as_slice()).ok_or_else(|| {
-        failed(format!(
-            "{tx} did not deploy this tool's WorkerSpecifier build"
-        ))
-    })?;
+    let arguments = input
+        .strip_prefix(artifact()?.bytecode.as_slice())
+        .ok_or_else(|| {
+            failed(format!(
+                "{tx} did not deploy this tool's WorkerSpecifier build"
+            ))
+        })?;
     let status = match verifier {
         Verifier::Sourcify => sourcify(base, chain_id, address, tx).await?,
         Verifier::Etherscan => {
@@ -97,10 +93,11 @@ pub async fn verify(
 }
 
 async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Result<&'static str> {
+    let artifact = artifact()?;
     let request = json!({
-        "stdJsonInput": ARTIFACT["standardJsonInput"],
-        "compilerVersion": artifact("solcVersion"),
-        "contractIdentifier": artifact("contract"),
+        "stdJsonInput": artifact.standard_json_input,
+        "compilerVersion": artifact.solc_version,
+        "contractIdentifier": artifact.contract,
         "creationTransactionHash": tx.to_string(),
     });
     let (status, body) = exchange(
@@ -113,8 +110,9 @@ async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Resu
     if status == 409 {
         return Ok("already-verified");
     }
-    let id = body["verificationId"]
-        .as_str()
+    let id = body
+        .get("verificationId")
+        .and_then(Value::as_str)
         .filter(|_| status == 202)
         .ok_or_else(|| {
             failed(format!(
@@ -132,13 +130,13 @@ async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Resu
             Vec::new(),
         )
         .await?;
-        if job["isJobCompleted"] != json!(true) {
+        if job.get("isJobCompleted") != Some(&Value::Bool(true)) {
             continue;
         }
-        if !job["error"].is_null() {
-            return Err(failed(format!("Sourcify: {}", message(&job["error"]))));
+        if let Some(error) = job.get("error").filter(|error| !error.is_null()) {
+            return Err(failed(format!("Sourcify: {}", message(error))));
         }
-        if job["contract"]["match"].is_string() {
+        if job.pointer("/contract/match").is_some_and(Value::is_string) {
             return Ok("verified");
         }
         return Err(failed("Sourcify completed without a match"));
@@ -154,56 +152,56 @@ async fn etherscan(
     key: &str,
 ) -> Result<&'static str> {
     let url = format!("{base}?chainid={chain_id}");
-    let form = |pairs: &[(&str, &str)]| {
-        url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(pairs)
-            .finish()
-            .into_bytes()
-    };
-    let source = ARTIFACT["standardJsonInput"].to_string();
-    let compiler = format!("v{}", artifact("solcVersion"));
+    let artifact = artifact()?;
+    let source = artifact.standard_json_input.to_string();
+    let compiler = format!("v{}", artifact.solc_version);
     let arguments = alloy::hex::encode(arguments);
     let address = address.to_string();
-    let (_, body) = exchange(
-        Method::POST,
+    let body = etherscan_post(
         &url,
-        "application/x-www-form-urlencoded",
-        form(&[
+        &[
             ("apikey", key),
             ("module", "contract"),
             ("action", "verifysourcecode"),
             ("contractaddress", &address),
             ("sourceCode", &source),
             ("codeformat", "solidity-standard-json-input"),
-            ("contractname", artifact("contract")),
+            ("contractname", &artifact.contract),
             ("compilerversion", &compiler),
             ("constructorArguements", &arguments),
-        ]),
+        ],
     )
     .await?;
-    let result = body["result"].as_str().unwrap_or_default();
-    if body["status"] != json!("1") {
+    let result = body
+        .get("result")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if body.get("status").and_then(Value::as_str) != Some("1") {
         if result.to_ascii_lowercase().contains("already verified") {
             return Ok("already-verified");
         }
         return Err(failed(format!("Etherscan: {}", message(&body))));
     }
-    let guid = result.to_owned();
+    etherscan_poll(&url, key, result).await
+}
+
+async fn etherscan_poll(url: &str, key: &str, guid: &str) -> Result<&'static str> {
     for _ in 0..POLLS {
         tokio::time::sleep(POLL_INTERVAL).await;
-        let (_, body) = exchange(
-            Method::POST,
-            &url,
-            "application/x-www-form-urlencoded",
-            form(&[
+        let body = etherscan_post(
+            url,
+            &[
                 ("apikey", key),
                 ("module", "contract"),
                 ("action", "checkverifystatus"),
-                ("guid", &guid),
-            ]),
+                ("guid", guid),
+            ],
         )
         .await?;
-        let result = body["result"].as_str().unwrap_or_default();
+        let result = body
+            .get("result")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if result.starts_with("Pending") {
             continue;
         }
@@ -220,10 +218,19 @@ async fn etherscan(
     )))
 }
 
+async fn etherscan_post(url: &str, pairs: &[(&str, &str)]) -> Result<Value> {
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs)
+        .finish()
+        .into_bytes();
+    let (_, body) = exchange(Method::POST, url, "application/x-www-form-urlencoded", form).await?;
+    Ok(body)
+}
+
 fn message(body: &Value) -> String {
     ["result", "message", "error"]
         .iter()
-        .find_map(|key| body[key].as_str())
+        .find_map(|key| body.get(key).and_then(Value::as_str))
         .unwrap_or("no explanation")
         .to_owned()
 }

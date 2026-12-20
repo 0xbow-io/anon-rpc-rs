@@ -34,10 +34,33 @@ sol! {
     }
 }
 
-pub static ARTIFACT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../contract/artifacts/WorkerSpecifier.json"))
-        .expect("the committed artifact is JSON")
+pub struct Artifact {
+    pub bytecode: Vec<u8>,
+    pub solc_version: String,
+    pub contract: String,
+    pub standard_json_input: Value,
+}
+
+static ARTIFACT: LazyLock<Option<Artifact>> = LazyLock::new(|| {
+    let artifact: Value =
+        serde_json::from_str(include_str!("../contract/artifacts/WorkerSpecifier.json")).ok()?;
+    let text = |key: &str| artifact.get(key)?.as_str().map(str::to_owned);
+    Some(Artifact {
+        bytecode: alloy::hex::decode(text("bytecode")?).ok()?,
+        solc_version: text("solcVersion")?,
+        contract: text("contract")?,
+        standard_json_input: artifact.get("standardJsonInput")?.clone(),
+    })
 });
+
+pub fn artifact() -> Result<&'static Artifact> {
+    ARTIFACT.as_ref().ok_or_else(|| {
+        Error::new(
+            Kind::Io,
+            "the committed WorkerSpecifier artifact is malformed",
+        )
+    })
+}
 
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -172,20 +195,19 @@ impl Chain {
             .estimate_gas(tx.clone())
             .await
             .map_err(|e| chain_error("gas estimation", e))?;
-        let (tx, fee) = match self.provider.estimate_eip1559_fees().await {
-            Ok(fees) => (
+        let (tx, fee) = if let Ok(fees) = self.provider.estimate_eip1559_fees().await {
+            (
                 tx.with_max_fee_per_gas(fees.max_fee_per_gas)
                     .with_max_priority_fee_per_gas(fees.max_priority_fee_per_gas),
                 fees.max_fee_per_gas,
-            ),
-            Err(_) => {
-                let price = self
-                    .provider
-                    .get_gas_price()
-                    .await
-                    .map_err(|e| chain_error("eth_gasPrice", e))?;
-                (tx.with_gas_price(price), price)
-            }
+            )
+        } else {
+            let price = self
+                .provider
+                .get_gas_price()
+                .await
+                .map_err(|e| chain_error("eth_gasPrice", e))?;
+            (tx.with_gas_price(price), price)
         };
         let cost = U256::from(gas) * U256::from(fee);
         let balance = self
@@ -258,12 +280,8 @@ impl Chain {
     }
 }
 
-pub fn deployment(hash: B256, resolvers: &[String]) -> TransactionRequest {
-    let bytecode = ARTIFACT["bytecode"]
-        .as_str()
-        .and_then(|code| alloy::hex::decode(code).ok())
-        .expect("the artifact holds hex bytecode");
-    let mut code = bytecode;
+pub fn deployment(hash: B256, resolvers: &[String]) -> Result<TransactionRequest> {
+    let mut code = artifact()?.bytecode.clone();
     code.extend(
         WorkerSpecifier::constructorCall {
             workerHash: hash,
@@ -271,7 +289,7 @@ pub fn deployment(hash: B256, resolvers: &[String]) -> TransactionRequest {
         }
         .abi_encode(),
     );
-    TransactionRequest::default().with_deploy_code(code)
+    Ok(TransactionRequest::default().with_deploy_code(code))
 }
 
 pub fn set_worker(address: Address, hash: B256, resolvers: &[String]) -> TransactionRequest {

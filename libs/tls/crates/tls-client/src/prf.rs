@@ -45,7 +45,10 @@ impl<H: TranscriptHash> Hmac<H> {
             long.update(key);
             let mut digest = [0u8; MAX_HASH_LEN];
             let n = long.current(&mut digest);
-            padded.iter_mut().zip(digest.iter().take(n)).for_each(|(o, b)| *o = *b);
+            padded
+                .iter_mut()
+                .zip(digest.iter().take(n))
+                .for_each(|(o, b)| *o = *b);
             digest.wipe();
         } else {
             padded.iter_mut().zip(key).for_each(|(o, b)| *o = *b);

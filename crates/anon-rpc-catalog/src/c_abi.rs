@@ -44,8 +44,12 @@ const fn export(symbol: &'static str, shape: CallShape, ownership: Ownership) ->
 }
 
 const EXPORTS: &[CAbiExport] = {
-    use CallShape::*;
-    use Ownership::*;
+    use CallShape::{
+        BodyRead, BodyWrite, Buffer, BundleCreate, Check, FetchStart, Handle, HandleCreate,
+        JsonCreate, JsonOperation, ProviderOperation, ProviderRespond, SpecifierCreate,
+        StartCreate, Version, Wait, WorkerOperation,
+    };
+    use Ownership::{Borrows, CreatesHandles, FreesBuffer, FreesHandle, ReturnsBuffer};
     &[
         export("anon_rpc_abi_version", Version, Borrows),
         export("anon_rpc_worker_tor", JsonCreate, CreatesHandles),

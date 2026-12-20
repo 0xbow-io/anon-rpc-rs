@@ -1,4 +1,16 @@
-#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 
 mod audit;
 mod contract;
@@ -15,7 +27,9 @@ mod version;
 mod wire;
 
 use std::{
-    env, fs,
+    env,
+    fmt::Write as _,
+    fs,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -100,15 +114,15 @@ fn message(event: &str, issue: &str, state: &str) -> ExitCode {
     }
 }
 
-fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+fn codec_outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let header = ffi::header(root)?;
     let bindings = ffigen::bindings(root, &header)?;
     let native = jni::kotlin_native(&header)?;
-    let typescript_wire = wire::typescript::render();
+    let typescript_wire = wire::typescript::render()?;
     copies::check_error_codes(root)?;
     copies::check_modeled_keys(root)?;
     copies::check_reserved_keys(root)?;
-    let mut outputs = vec![
+    let outputs = vec![
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
         (
@@ -117,7 +131,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         (
             "packages/swift/Sources/AnonRpc/Generated/Wire.swift",
-            wire::swift::render(),
+            wire::swift::render()?,
         ),
         (
             "packages/kotlin/anon-rpc/src/main/kotlin/anonrpc/generated/ErrorCode.kt",
@@ -133,13 +147,16 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         ),
         (
             "packages/kotlin/anon-rpc/src/main/cpp/anon_rpc_jni.c",
-            jni::c_adapter(),
+            jni::c_adapter()?,
         ),
         (
             "packages/flutter/lib/src/error_code.g.dart",
             error_code::dart(),
         ),
-        ("packages/flutter/lib/src/wire.g.dart", wire::dart::render()),
+        (
+            "packages/flutter/lib/src/wire.g.dart",
+            wire::dart::render()?,
+        ),
         (
             "packages/node/src/error-code.g.ts",
             error_code::typescript(),
@@ -150,6 +167,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             error_code::typescript(),
         ),
         ("packages/react-native/src/wire.g.ts", typescript_wire),
+    ];
+    Ok(outputs)
+}
+
+fn tor_kind_outputs() -> Vec<(&'static str, String)> {
+    vec![
         (
             "packages/swift/Sources/AnonRpc/Generated/TorKinds.swift",
             tor_kinds::swift(),
@@ -171,7 +194,12 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
             "impl/harness-core/src/tor-kinds.g.ts",
             tor_kinds::typescript(),
         ),
-    ];
+    ]
+}
+
+fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let mut outputs = codec_outputs(root)?;
+    outputs.extend(tor_kind_outputs());
     for (path, source) in copies::COPIES {
         outputs.push((path, copies::copy(root, path, source)?));
     }
@@ -185,7 +213,7 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     outputs.push((notices::PATH, notices::render(root)?));
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
-    outputs.push((ATTRIBUTES, attributes(root, &generated)?));
+    outputs.push((ATTRIBUTES, attributes(root, &generated)));
     for path in version::MANIFESTS {
         outputs.push((path, version::synced(root, path)?));
     }
@@ -202,17 +230,16 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
 const ATTRIBUTES: &str = ".gitattributes";
 const GENERATED: &str = " linguist-generated=true";
 
-fn attributes(root: &Path, generated: &[&str]) -> Result<String, String> {
+fn attributes(root: &Path, generated: &[&str]) -> String {
     let current = fs::read_to_string(root.join(ATTRIBUTES)).unwrap_or_default();
-    let mut out: String = current
-        .lines()
-        .filter(|line| !line.ends_with(GENERATED))
-        .map(|line| format!("{line}\n"))
-        .collect();
-    for path in generated {
-        out.push_str(&format!("{path}{GENERATED}\n"));
+    let mut out = String::new();
+    for line in current.lines().filter(|line| !line.ends_with(GENERATED)) {
+        let _ = writeln!(out, "{line}");
     }
-    Ok(out)
+    for path in generated {
+        let _ = writeln!(out, "{path}{GENERATED}");
+    }
+    out
 }
 
 const GENERATE_PASSES_MAX: u32 = 4;
@@ -252,6 +279,10 @@ fn generate_pass(root: &Path, check: bool) -> Result<(bool, bool), String> {
     Ok((current, wrote))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "CARGO_MANIFEST_DIR is the xtask directory, which always has a parent"
+)]
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

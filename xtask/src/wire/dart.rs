@@ -4,7 +4,7 @@ use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Uni
 
 use super::{NOTICE, camel, comment, pascal, tags_only};
 
-pub fn render() -> String {
+pub fn render() -> Result<String, String> {
     let mut out = format!(
         "// {NOTICE}\n\n\
          import 'dart:convert';\n\
@@ -23,14 +23,14 @@ pub fn render() -> String {
         out.push('\n');
         match def {
             Def::Enum(enumeration) => enum_type(&mut out, enumeration),
-            Def::Union(union) if tags_only(union) => tag_union(&mut out, union),
-            Def::Union(union) => value_union(&mut out, union),
+            Def::Union(union) if tags_only(union) => tag_union(&mut out, union)?,
+            Def::Union(union) => value_union(&mut out, union)?,
             Def::Record(record) => record_type(&mut out, record),
         }
     }
     out.push_str(HELPERS);
     round_trip(&mut out);
-    out
+    Ok(out)
 }
 
 fn doc(out: &mut String, text: &str, indent: &str) {
@@ -66,7 +66,12 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     );
 }
 
-fn value_union(out: &mut String, union: &Union) {
+fn value_union(out: &mut String, union: &Union) -> Result<(), String> {
+    value_encoder(out, union)?;
+    value_decoder(out, union)
+}
+
+fn value_encoder(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     out.push_str(&comment(
         &format!("{} Encodes the Dart value it stands for.", union.doc),
@@ -97,7 +102,9 @@ fn value_union(out: &mut String, union: &Union) {
                  for (final MapEntry(:key, :value) in value.entries) [key, encode{name}(value)],\n    \
                  ],\n  }},"
             ),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => {
+                return Err("a tag-only form in a value union".to_owned());
+            }
         };
         out.push_str(&line);
         out.push('\n');
@@ -106,7 +113,11 @@ fn value_union(out: &mut String, union: &Union) {
         out,
         "  _ => throw AnonRpcException(ErrorCode.unsupported, 'an unsupported {name}: ${{value.runtimeType}}'),\n}};\n\n"
     );
+    Ok(())
+}
 
+fn value_decoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "/// The Dart value of a JSON [{name}].\n\
@@ -134,7 +145,7 @@ fn value_union(out: &mut String, union: &Union) {
                     "<String, Object?>{{for (final (key, item) in _entries(content, '{name}')) key: decode{name}(item)}}"
                 ),
             )),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => return Err("a tag-only form in a value union".to_owned()),
         }
     }
     if !tagged.is_empty() {
@@ -148,13 +159,14 @@ fn value_union(out: &mut String, union: &Union) {
         let _ = writeln!(out, "    _ => throw _invalid('{name}'),\n  }},");
     }
     let _ = writeln!(out, "  _ => throw _invalid('{name}'),\n}};");
+    Ok(())
 }
 
 fn alternative(union: &Union, name: &str) -> String {
     format!("{}{}", union.name, pascal(name))
 }
 
-fn tag_union(out: &mut String, union: &Union) {
+fn tag_union(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     doc(out, union.doc, "");
     let _ = write!(
@@ -169,7 +181,7 @@ fn tag_union(out: &mut String, union: &Union) {
                 format!("    ('{tag}', final content) => {class}(_string(content, '{name}')),")
             }
             Form::Json(tag) => format!("    ('{tag}', final content) => {class}(content),"),
-            _ => unimplemented!("a tag union with a {:?} alternative", variant.form),
+            _ => return Err(format!("a tag union with a {:?} alternative", variant.form)),
         };
         out.push_str(&line);
         out.push('\n');
@@ -183,7 +195,7 @@ fn tag_union(out: &mut String, union: &Union) {
         let (tag, ty) = match variant.form {
             Form::Text(tag) => (tag, "String"),
             Form::Json(tag) => (tag, "Object?"),
-            _ => unimplemented!("a tag union with a {:?} alternative", variant.form),
+            _ => return Err(format!("a tag union with a {:?} alternative", variant.form)),
         };
         out.push('\n');
         doc(out, variant.doc, "");
@@ -193,6 +205,7 @@ fn tag_union(out: &mut String, union: &Union) {
              final {ty} value;\n\n  @override\n  Object? toJson() => {{'{tag}': value}};\n}}"
         );
     }
+    Ok(())
 }
 
 fn is_value(name: &str) -> bool {
@@ -249,6 +262,12 @@ fn encode(ty: Ty, value: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     let params: Vec<String> = record
@@ -279,7 +298,10 @@ fn record_type(out: &mut String, record: &Record) {
         };
         let _ = writeln!(out, "  final {ty} {};", camel(field.name));
     }
+}
 
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -310,6 +332,9 @@ fn record_type(out: &mut String, record: &Record) {
         };
         let _ = writeln!(out, "      {}: {value},", camel(field.name));
     }
+}
+
+fn record_encoder(out: &mut String, record: &Record) {
     out.push_str("    );\n  }\n\n  Object? toJson() => {\n");
     for field in record.fields {
         let property = camel(field.name);
@@ -360,7 +385,7 @@ fn round_trip(out: &mut String) {
     out.push_str("  _ => throw _invalid(name),\n};\n");
 }
 
-const HELPERS: &str = r#"
+const HELPERS: &str = r"
 /// The largest integer every lane's JSON numbers hold exactly.
 const _maxSafeInteger = 9007199254740991;
 
@@ -456,4 +481,4 @@ String _nonFiniteName(num number) => number.isNaN
     : number > 0
     ? 'Infinity'
     : '-Infinity';
-"#;
+";
