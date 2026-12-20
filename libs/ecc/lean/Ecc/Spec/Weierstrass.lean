@@ -19,7 +19,7 @@ namespace Ecc.Spec
 integers in `[0, p − 1]` that SP 800-186 lists, so `a = −3` is stored as `p − 3`.
 
 `p_mod_four` restricts the specification to `p ≡ 3 (mod 4)`, where `Fp.sqrt?` decides square
-roots; P-384 and P-256 both meet it. -/
+roots; P-384, P-256 and secp256k1 all meet it. -/
 structure Curve where
   /-- The prime modulus of the base field. -/
   p : Nat

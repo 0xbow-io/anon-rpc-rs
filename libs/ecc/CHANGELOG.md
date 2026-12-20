@@ -6,7 +6,6 @@ The ecc library has no release, and its API might change before 0.1.0.
 
 ### Removed
 
-- The `ecc-k256` crate (secp256k1), with its Lean package, known-answer tests, dudect example, fuzz target and replay, fault sweep and benchmark cases, and the `k256` oracle. The Lean specification drops secp256k1 and the EVM's recovery, addresses and signing, with their vectors and the secp256k1 cases of the official sets. The EVM addresses were its only use of the Keccak specification, so it drops that requirement too. anon-rpc-rs doesn't use secp256k1, so its copy of the library leaves the crate out.
 - The fuzz workspace's `bn254` target, its replay and `ark-bn254` oracle, and `fuzz/examples/residue.rs`, which checked that dropping the `Lanes` type of `ecc-bn254` wipes the folded side sums. anon-rpc-rs doesn't use BN254, so its copy of the library leaves `ecc-bn254` out, and the fuzz workspace didn't build without it.
 
 ### Added

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Writes the fixed-base comb table of ecc-p256, crates/<crate>/src/base_table/data.rs.
+"""Writes the fixed-base comb tables of ecc-k256 and ecc-p256, crates/<crate>/src/base_table/data.rs.
 
 Entry [i][j] is the affine (x, y) of (j + 1) * 256^i * G, for i in 0..33 and j in 0..8, each
 coordinate as four 64-bit limbs, least significant first: 33 rows cover the 65 signed radix-16
-digits of a scalar below 2^256. The domain parameters are SP 800-186 §3.2.1.3's (P-256). The
-arithmetic here is plain affine addition over Python integers, independent of the crate's own
-code; the crate's known-answer vectors and its differential fuzz target check the comb.
+digits of a scalar below 2^256. The domain parameters are SEC 2 v2.0 §2.4.1's (secp256k1) and
+SP 800-186 §3.2.1.3's (P-256). The arithmetic here is plain affine addition over Python integers,
+independent of the crates' own code; the crates' known-answer vectors and differentials check the
+comb against both.
 
 Usage: gen_weierstrass_tables.py [--check]
 """
@@ -13,6 +14,13 @@ import pathlib
 import sys
 
 CURVES = {
+    "ecc-k256": dict(
+        p=2**256 - 2**32 - 977,
+        a=0,
+        b=7,
+        gx=0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+        gy=0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8,
+    ),
     "ecc-p256": dict(
         p=2**256 - 2**224 + 2**192 + 2**96 - 1,
         a=-3,
@@ -25,7 +33,7 @@ ROWS = 33
 ENTRIES = 8
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "crates"
 # Per crate: its directory under crates/.
-DIRS = {"ecc-p256": "p256"}
+DIRS = {"ecc-k256": "k256", "ecc-p256": "p256"}
 
 
 def add(curve, p, q):

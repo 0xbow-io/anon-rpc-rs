@@ -20,6 +20,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/ecc/crates/ecdsa",
     "libs/ecc/crates/ed25519",
     "libs/ecc/crates/field",
+    "libs/ecc/crates/k256",
     "libs/ecc/crates/p256",
     "libs/ecc/crates/p384",
     "libs/ecc/crates/x25519",

@@ -13,13 +13,13 @@ SHA-256 digests in SOURCES before anything is written:
     ECDSA-KeyVer-1.0 and -FIPS186-5, ECDSA-SigGen-FIPS186-5, DetECDSA-SigGen-FIPS186-5,
     ECDSA-SigVer-1.0 and -FIPS186-5, EDDSA-KeyGen-1.0, EDDSA-KeyVer-1.0, EDDSA-SigGen-1.0,
     EDDSA-SigVer-1.0, XECDH-SSC-RFC7748 and XECDH-keyGen-RFC7748, under acvp-server/;
-  - C2SP Wycheproof's testvectors_v1 ECDSA files (DER and IEEE P1363), ECDH files with
+  - C2SP Wycheproof's testvectors_v1 ECDSA files (DER, IEEE P1363 and Bitcoin), ECDH files with
     SEC 1 points (ecpoint) and with JWK coordinates (webcrypto), x25519_test.json and
     ed25519_test.json, under wycheproof/.
 
-Kept: the curves the spec defines (P-256, P-384, Curve25519, Edwards25519) and SHA-2 hashes.
-Left out, each counted in the script's output: other curves (P-192, P-224, P-521, secp256k1,
-the K-, B-, brainpool and secp160/192/224 curves, Curve448, Ed448); SHA-1, SHA-3 and SHAKE; ACVP's
+Kept: the curves the spec defines (P-256, P-384, secp256k1, Curve25519, Edwards25519) and SHA-2
+hashes. Left out, each counted in the script's output: other curves (P-192, P-224, P-521, the
+K-, B-, brainpool and secp160/192/224 curves, Curve448, Ed448); SHA-1, SHA-3 and SHAKE; ACVP's
 SP 800-106 groups, which sign a randomized message; HashEdDSA (EDDSA preHash) and contexts;
 Wycheproof's ECDH files whose public keys are X.509 or PEM structures, and webcrypto cases whose
 JWK names another curve, which the spec does not parse; ACVP's XECDH key verification, which
@@ -81,10 +81,16 @@ SOURCES = {
     "cavp/186-3ecdsatestvectors.zip": "e0d9bee3f760ca3fabb82bd43dd04c13ee64ca9e0b719c6ea64fd52c9f0dd929",
     "cavp/186-4ecdsatestvectors.zip": "fe47cc92b4cee418236125c9ffbcd9bb01c8c34e74a4ba195d954bcb72824752",
     "cavp/ecccdhtestvectors.zip": "5fff092551f2d72e89a3d9362711878708f9a14b502f0dfae819649105b0ea39",
+    "wycheproof/testvectors_v1/ecdh_secp256k1_webcrypto_test.json": "e68d019c7db56dc48cc69abb1d018ebf1cf12621689834fd658baf66c36f5268",
     "wycheproof/testvectors_v1/ecdh_secp256r1_ecpoint_test.json": "648f16d077caf2400d02331ca51f44744c72c799830c8d0595d0b18b6dd9f886",
     "wycheproof/testvectors_v1/ecdh_secp256r1_webcrypto_test.json": "578ddbae7cba6ba89583ed539b15cb601fcbd78c9614480895b577199bc8c985",
     "wycheproof/testvectors_v1/ecdh_secp384r1_ecpoint_test.json": "ffa7835fe1de359dff762c8f1272b98acebd5578e2f855d969051ff956c6dca3",
     "wycheproof/testvectors_v1/ecdh_secp384r1_webcrypto_test.json": "4eff6afc6923dcf01a21ceb42eeb4bcca9512ad9f7135e775bd7b56eac042cfc",
+    "wycheproof/testvectors_v1/ecdsa_secp256k1_sha256_bitcoin_test.json": "d3729ce83ff9740c45e74921009a4061eff6c09185b8dd1225ccd06ac57048a4",
+    "wycheproof/testvectors_v1/ecdsa_secp256k1_sha256_p1363_test.json": "7a339efc7134fb2495cd32afdbd692e0f86427d3c24e9073f6a7d858bb8788d2",
+    "wycheproof/testvectors_v1/ecdsa_secp256k1_sha256_test.json": "43db761c0a2eae71fb0755d355d5130e28ce64a5b07846cf27e7072082597a81",
+    "wycheproof/testvectors_v1/ecdsa_secp256k1_sha512_p1363_test.json": "7e12bee4519587d2b31fe7a03a617fad771f352b505edb41d063c35a4023dbc7",
+    "wycheproof/testvectors_v1/ecdsa_secp256k1_sha512_test.json": "b614f432e4110bcdd3d792180a195e5ba33da7704db3d1298d42312cc64acd40",
     "wycheproof/testvectors_v1/ecdsa_secp256r1_sha256_p1363_test.json": "c60de693930e386c3a5472d08081623ef8504decc54b38ac01ec6b2a2575c986",
     "wycheproof/testvectors_v1/ecdsa_secp256r1_sha256_test.json": "182db4f3e230f6f9fa9f800d2a614dede30284b8e8438bbfe1171905402e9332",
     "wycheproof/testvectors_v1/ecdsa_secp256r1_sha512_p1363_test.json": "95c41daca2101540641cc13ccab128d67ad665eaf8349896434e1e6a0c5c68fc",
@@ -99,8 +105,9 @@ SOURCES = {
 }
 
 # Every source spelling of a curve the spec defines, to the runner's name.
-CURVES = {"P-256": "P-256", "secp256r1": "P-256", "P-384": "P-384", "secp384r1": "P-384"}
-FIELD_BYTES = {"P-256": 32, "P-384": 48}
+CURVES = {"P-256": "P-256", "secp256r1": "P-256", "P-384": "P-384", "secp384r1": "P-384",
+          "secp256k1": "secp256k1", "P-256K": "secp256k1"}
+FIELD_BYTES = {"P-256": 32, "P-384": 48, "secp256k1": 32}
 HASHES = {
     "SHA-224": "sha224", "SHA-256": "sha256", "SHA-384": "sha384", "SHA-512": "sha512",
     "SHA-512224": "sha512-224", "SHA-512256": "sha512-256",
@@ -483,7 +490,7 @@ def wycheproof_ecdsa(root, w, used, counts):
     cases = []
     for path in sorted(base.glob("ecdsa_*_test.json")):
         stem = path.name[len("ecdsa_"):-len("_test.json")]
-        enc = "p1363" if stem.endswith("_p1363") else "der"
+        enc = "p1363" if stem.endswith("_p1363") else "der-lows" if stem.endswith("_bitcoin") else "der"
         j = json.loads(path.read_text())
         g0 = j["testGroups"][0]
         curve, sha = g0["publicKey"]["curve"], g0["sha"]
@@ -501,9 +508,9 @@ def wycheproof_ecdsa(root, w, used, counts):
                     "ecdsa", curve=c, hash=h, qx=number(pk["wx"]), qy=number(pk["wy"]), msg=octets(t["msg"]),
                     enc=enc, sig=octets(t["sig"]), result=t["result"])))
     w.emit("wycheproof-ecdsa", [
-        f"C2SP Wycheproof {WYCHEPROOF_COMMIT} ecdsa_*_test.json for secp256r1 and secp384r1 with",
-        "SHA-2: DER (enc=der) and IEEE P1363 (enc=p1363). Wycheproof's valid is valid, invalid",
-        "invalid.",
+        f"C2SP Wycheproof {WYCHEPROOF_COMMIT} ecdsa_*_test.json for secp256r1, secp384r1 and",
+        "secp256k1 with SHA-2: DER (enc=der), IEEE P1363 (enc=p1363) and Bitcoin (enc=der-lows: DER",
+        "with s <= n/2). Wycheproof's valid is valid, invalid invalid.",
     ], cases)
 
 
@@ -541,8 +548,8 @@ def wycheproof_ecdh(root, w, used, counts):
     w.emit("wycheproof-ecdh", [
         f"C2SP Wycheproof {WYCHEPROOF_COMMIT} ecdh_*_ecpoint_test.json (ecdh: SEC 1 public point) and",
         "ecdh_*_webcrypto_test.json (ecdh-xy: the JWK's coordinates, full public-key validation) for",
-        "secp256r1 and secp384r1. acceptable (CompressedPublic) is valid: SEC 1 v2.0 section 2.3.4",
-        "decodes compressed points.",
+        "secp256r1, secp384r1 and secp256k1. acceptable (CompressedPublic) is valid: SEC 1 v2.0",
+        "section 2.3.4 decodes compressed points.",
     ], cases)
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes each crate's fixed-base comb table as Lean data, EccP384/BaseTable.lean and
-EccP256/BaseTable.lean, read from the committed src/base_table/data.rs of the crate.
+"""Writes each crate's fixed-base comb table as Lean data, EccP384/BaseTable.lean,
+EccP256/BaseTable.lean and EccK256/BaseTable.lean, read from the committed src/base_table/data.rs of the crate.
 
 The Lean proofs check each entry against the specification's group law, so the table they check
 must be the one the crate compiles: this script parses data.rs rather than computing the points,
@@ -15,12 +15,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENTRIES = 8
 # Per crate: its directory under crates/.
-DIRS = {"ecc-p384": "p384", "ecc-p256": "p256"}
+DIRS = {"ecc-p384": "p384", "ecc-p256": "p256", "ecc-k256": "k256"}
 # Per crate: the Lean library, the table's rows, the limbs of a coordinate, and what the module
 # comment calls the curve's entry.
 TABLES = {
     "ecc-p384": ("EccP384", 7, 6, "(j + 1) 2^(56 i) G"),
     "ecc-p256": ("EccP256", 33, 4, "(j + 1) 256^i G"),
+    "ecc-k256": ("EccK256", 33, 4, "(j + 1) 256^i G"),
 }
 
 

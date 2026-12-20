@@ -10,6 +10,7 @@ const CHECK: &str = "owned-code";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Home {
+    Secp256k1,
     P256,
     P384,
     Base64,
@@ -21,6 +22,7 @@ enum Home {
 impl Home {
     fn what(self) -> &'static str {
         match self {
+            Self::Secp256k1 => "secp256k1 constant (call ecc-k256)",
             Self::P256 => "P-256 constant (call ecc-p256)",
             Self::P384 => "P-384 constant (call ecc-p384)",
             Self::Base64 => "base64 alphabet (encode and decode with ct-base64)",
@@ -32,6 +34,7 @@ impl Home {
 
     fn owners(self) -> &'static [&'static str] {
         match self {
+            Self::Secp256k1 => &["libs/ecc/crates/k256/"],
             Self::P256 => &["libs/ecc/crates/p256/"],
             Self::P384 => &["libs/ecc/crates/p384/"],
             Self::Base64 => &["libs/ct/crates/base64/"],
@@ -43,6 +46,12 @@ impl Home {
 }
 
 const WORDS: &[(u128, Home)] = &[
+    (0xffff_fffe_ffff_fc2f, Home::Secp256k1),
+    (0xf_fffe_ffff_fc2f, Home::Secp256k1),
+    (0x1_0000_03d1, Home::Secp256k1),
+    (0xbfd2_5e8c_d036_4141, Home::Secp256k1),
+    (0xbaae_dce6_af48_a03b, Home::Secp256k1),
+    (0xdfe9_2f46_681b_20a0, Home::Secp256k1),
     (0xf3b9_cac2_fc63_2551, Home::P256),
     (0xbce6_faad_a717_9e84, Home::P256),
     (0xecec_196a_ccc5_2973, Home::P384),
@@ -53,7 +62,7 @@ const WORDS: &[(u128, Home)] = &[
 const BASE64_LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 const NEGATIVE: &str = r#"
-const N: [u64; 2] = [0xc763_4d81_f437_2ddf, 0x581A0DB248B0A77A];
+const N: [u64; 2] = [0xbfd2_5e8c_d036_4141, 0xBAAEDCE6AF48A03B];
 const ORDER: u64 = 0xf3b9cac2fc632551u64;
 const FINE: u64 = 0xffff_ffff_0000_0001;
 const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -76,7 +85,7 @@ mod tests { const P: u64 = 0xecec_196a_ccc5_2973; }
 "#;
 
 const NEGATIVE_EXPECTED: &[(usize, Home)] = &[
-    (2, Home::P384),
+    (2, Home::Secp256k1),
     (3, Home::P256),
     (5, Home::Base64),
     (6, Home::Choice),

@@ -2,8 +2,8 @@ import Lake
 open Lake DSL
 
 /-
-Runs the P-256, ECDSA, RFC 6979, DER, X25519 and Ed25519 specifications on their known-answer
-vectors with the first-party SHA-2 specification as the hash. The specifications take
+Runs the secp256k1, P-256, ECDSA, RFC 6979, DER, EVM, X25519 and Ed25519 specifications on their
+known-answer vectors with the first-party SHA-2 specification as the hash. The specifications take
 the hash as a parameter, so `sha2_lean` is required here rather than by `ecc_lean`, and packages
 that require `ecc_lean` don't inherit it.
 -/

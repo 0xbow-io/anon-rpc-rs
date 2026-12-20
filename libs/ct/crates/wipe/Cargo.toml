@@ -37,6 +37,7 @@ alloc = []
 [dev-dependencies]
 aes-gcm = { package = "provisional-aes-gcm", path = "../../../aead/crates/aes-gcm", features = ["kat"] }
 chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../../aead/crates/chacha20-poly1305", features = ["kat"] }
+ecc-k256 = { path = "../../../ecc/crates/k256" }
 ecc-p256 = { path = "../../../ecc/crates/p256" }
 ecc-p384 = { path = "../../../ecc/crates/p384" }
 ed25519 = { package = "provisional-ed25519", path = "../../../ecc/crates/ed25519" }

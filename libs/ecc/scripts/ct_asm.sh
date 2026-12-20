@@ -4,9 +4,12 @@
 # turns a masked selection into a branch is visible.
 #
 # Usage: [ECC_CT_CRATE=<crate>] scripts/ct_asm.sh [target...]; by default
-# ecc-p384 and every target below. ecc-p256 adds RFC 6979 signing
-# (`sign_with`, `sign_prehash` and the nonce loop) and the check before
-# release (`check`), and ecc-ecdsa holds the nonce derivation (`Nonces`).
+# ecc-p384 and every target below. ecc-k256 adds RFC 6979 signing
+# (`sign_with`, `sign_prehash`, the nonce loop and the low-s
+# normalization) and the check before release (`check`,
+# `verifies_with_recovery`) and recovery from a secret signature
+# (`recover_prehash_secret`, `recovery_terms`), and ecc-ecdsa holds the nonce
+# derivation (`Nonces`). ecc-p256 adds the same signing paths as ecc-k256.
 # ecc-25519 adds the Edwards group law and multiplication, the scalar
 # reduction and the radix-2^51 field, provisional-x25519 the X25519 ladder and
 # batch, and provisional-ed25519 Ed25519 key generation, signing and its check
@@ -50,7 +53,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 out="$root/target/ecc-ct-asm"
 crate=${ECC_CT_CRATE:-ecc-p384}
-paths='x25519|ladder|FieldElement|EdwardsPoint|from_seed|with_public|SigningKey4sign|SigningKey15sign_unhardened|SigningKey14sign_unchecked|SigningKey8verifies|20verify_strict_secret|13ct_difference|ecdsa5check|14sign_unchecked|ecdsa6nonces|ecdsa9candidate|hash_to_scalar|from_wide_bytes|from_bytes_reduced|reduce_512|reduce_259|reduce_wide_bytes|montgomery_form|sign_with|sign_prehash|differs|reduce_scalar|scalar_reduced|reduce_once|Nonces|rfc6979|mul_variable|mul_base|5field3mul|5field6square|double_window|multiples|lookup|signed_digits|stored_digits|add_rows|add_row_entry|hybrid3exp|ProjectivePoint|to_affine|batch_z|batch_affine|diffie_hellman|public_key|random_scalar|window_scalar|9ecc_field'
+paths='x25519|ladder|FieldElement|EdwardsPoint|from_seed|with_public|SigningKey4sign|SigningKey15sign_unhardened|SigningKey14sign_unchecked|SigningKey8verifies|20verify_strict_secret|13ct_difference|ecdsa5check|14sign_unchecked|22verifies_with_recovery|recover_prehash_secret|recovery_terms|recovered_key|ecdsa6nonces|ecdsa9candidate|ecdsa5low_s|hash_to_scalar|from_wide_bytes|from_bytes_reduced|reduce_512|reduce_259|reduce_wide_bytes|montgomery_form|sign_with|sign_prehash|normalize_s|differs|reduce_scalar|scalar_reduced|reduce_once|Nonces|rfc6979|mul_variable|mul_base|5field3mul|5field6square|double_window|multiples|lookup|signed_digits|stored_digits|add_rows|add_row_entry|hybrid3exp|ProjectivePoint|to_affine|batch_z|batch_affine|diffie_hellman|public_key|random_scalar|window_scalar|9ecc_field'
 
 # Prints each listed function of an assembly file with its branch and select counts.
 scan='  function flush() {

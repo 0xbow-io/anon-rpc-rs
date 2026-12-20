@@ -1,11 +1,12 @@
 use std::hint::black_box;
 
+use k256::ecdsa::signature::hazmat::{PrehashSigner as _, PrehashVerifier as _};
 use p256::ecdsa::signature::hazmat::{PrehashSigner as _, PrehashVerifier as _};
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 14] = [
+pub(crate) const OPS: [&str; 26] = [
     "p256-field-mul",
     "p256-field-invert",
     "p256-scalar-mul",
@@ -19,6 +20,18 @@ pub(crate) const OPS: [&str; 14] = [
     "p256-der-decode",
     "p256-der-encode",
     "p256-nonce",
+    "k256-field-mul",
+    "k256-field-invert",
+    "k256-scalar-mul",
+    "k256-scalar-invert",
+    "k256-mul-fixed",
+    "k256-mul",
+    "k256-sec1-decompress",
+    "k256-sign",
+    "k256-sign-unhardened",
+    "k256-verify",
+    "k256-recover",
+    "k256-recover-secret",
     "p384-verify",
 ];
 
@@ -55,6 +68,7 @@ fn chained<T>(iterations: u64, mut x: T, op: impl Fn(&T) -> T) {
 pub(crate) fn ours(op: &str, iterations: u64) -> Option<()> {
     match op.split_once('-')?.0 {
         "p256" => ours_p256(op, iterations),
+        "k256" => ours_k256(op, iterations),
         _ => ours_p384(op, iterations),
     }
 }
@@ -62,6 +76,7 @@ pub(crate) fn ours(op: &str, iterations: u64) -> Option<()> {
 pub(crate) fn theirs(op: &str, iterations: u64) -> Option<()> {
     match op.split_once('-')?.0 {
         "p256" => theirs_p256(op, iterations),
+        "k256" => theirs_k256(op, iterations),
         _ => theirs_p384(op, iterations),
     }
 }
@@ -199,6 +214,131 @@ fn theirs_p256(op: &str, count: u64) -> Option<()> {
         }),
         "p256-der-encode" => pooled(count, |i| {
             black_box(black_box(&signatures[i]).to_der());
+        }),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn ours_k256(op: &str, count: u64) -> Option<()> {
+    use ecc_k256::ecdsa::{self, RecoveryId, Signature};
+    use ecc_k256::{FieldElement, ProjectivePoint, PublicKey, Scalar, SecretKey};
+
+    let (pool, digests) = (short(), digests());
+    let keys: Vec<SecretKey> = pool
+        .iter()
+        .map(|value| SecretKey::from_bytes(value).unwrap())
+        .collect();
+    let publics: Vec<PublicKey> = keys.iter().map(SecretKey::public_key).collect();
+    let encoded: Vec<[u8; 33]> = publics
+        .iter()
+        .map(|key| key.point().to_compressed())
+        .collect();
+    let signatures: Vec<(Signature, RecoveryId)> = keys
+        .iter()
+        .zip(&digests)
+        .map(|(key, digest)| ecdsa::sign_prehash(key, digest).unwrap())
+        .collect();
+    let (x, y) = (*publics[0].point().x(), *publics[1].point().x());
+    let (first, second) = (*keys[0].scalar(), *keys[1].scalar());
+    let (y, second): (FieldElement, Scalar) = black_box((y, second));
+    match op {
+        "k256-field-mul" => chained(count, x, |x| x.mul(&y)),
+        "k256-field-invert" => chained(count, x, FieldElement::invert),
+        "k256-scalar-mul" => chained(count, first, |k| k.mul(&second)),
+        "k256-scalar-invert" => chained(count, first, Scalar::invert),
+        "k256-mul-fixed" => pooled(count, |i| {
+            black_box(ProjectivePoint::mul_base(black_box(keys[i].scalar())).to_point());
+        }),
+        "k256-mul" => pooled(count, |i| {
+            let base = black_box(&publics[POOL - 1 - i]).point().projective();
+            black_box(base.mul(keys[i].scalar()).to_point());
+        }),
+        "k256-sec1-decompress" => pooled(count, |i| {
+            black_box(PublicKey::from_sec1(black_box(&encoded[i])).unwrap());
+        }),
+        "k256-sign" => pooled(count, |i| {
+            black_box(ecdsa::sign_prehash(&keys[i], black_box(&digests[i])).unwrap());
+        }),
+        "k256-sign-unhardened" => pooled(count, |i| {
+            black_box(ecdsa::sign_prehash_unhardened(&keys[i], black_box(&digests[i])).unwrap());
+        }),
+        "k256-verify" => pooled(count, |i| {
+            ecdsa::verify_prehash(&publics[i], black_box(&digests[i]), &signatures[i].0).unwrap();
+        }),
+        "k256-recover" => pooled(count, |i| {
+            let (signature, recovery) = &signatures[i];
+            black_box(
+                ecdsa::recover_prehash(black_box(&digests[i]), signature, *recovery).unwrap(),
+            );
+        }),
+        "k256-recover-secret" => pooled(count, |i| {
+            let (signature, recovery) = &signatures[i];
+            black_box(
+                ecdsa::recover_prehash_secret(black_box(&digests[i]), signature, *recovery)
+                    .unwrap(),
+            );
+        }),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn theirs_k256(op: &str, count: u64) -> Option<()> {
+    use k256::ecdsa::{RecoveryId, Signature, SigningKey, VerifyingKey};
+    use k256::elliptic_curve::sec1::ToSec1Point as _;
+
+    let (pool, digests) = (short(), digests());
+    let signers: Vec<SigningKey> = pool
+        .iter()
+        .map(|value| SigningKey::from_bytes(&(*value).into()).unwrap())
+        .collect();
+    let verifiers: Vec<VerifyingKey> = signers.iter().map(|key| *key.verifying_key()).collect();
+    let scalars: Vec<k256::Scalar> = signers
+        .iter()
+        .map(|key| **key.as_nonzero_scalar())
+        .collect();
+    let points: Vec<k256::ProjectivePoint> = verifiers
+        .iter()
+        .map(|key| k256::ProjectivePoint::from(*key.as_affine()))
+        .collect();
+    let encoded: Vec<Vec<u8>> = verifiers
+        .iter()
+        .map(|key| key.as_affine().to_sec1_point(true).as_bytes().to_vec())
+        .collect();
+    let signatures: Vec<(Signature, RecoveryId)> = signers
+        .iter()
+        .zip(&digests)
+        .map(|(key, digest)| key.sign_prehash_recoverable(digest))
+        .collect();
+    let (first, second) = (scalars[0], black_box(scalars[1]));
+    match op {
+        "k256-scalar-mul" => chained(count, first, |k| k * &second),
+        "k256-scalar-invert" => chained(count, first, |k| k.invert().unwrap()),
+        "k256-mul-fixed" => pooled(count, |i| {
+            black_box((k256::ProjectivePoint::GENERATOR * black_box(scalars[i])).to_affine());
+        }),
+        "k256-mul" => pooled(count, |i| {
+            black_box((black_box(points[POOL - 1 - i]) * scalars[i]).to_affine());
+        }),
+        "k256-sec1-decompress" => pooled(count, |i| {
+            black_box(VerifyingKey::from_sec1_bytes(black_box(&encoded[i])).unwrap());
+        }),
+        "k256-sign-unhardened" => pooled(count, |i| {
+            let signature: Signature = signers[i].sign_prehash(black_box(&digests[i])).unwrap();
+            black_box(signature);
+        }),
+        "k256-verify" => pooled(count, |i| {
+            verifiers[i]
+                .verify_prehash(black_box(&digests[i]), &signatures[i].0)
+                .unwrap();
+        }),
+        "k256-recover" | "k256-recover-secret" => pooled(count, |i| {
+            let (signature, recovery) = &signatures[i];
+            black_box(
+                VerifyingKey::recover_from_prehash(black_box(&digests[i]), signature, *recovery)
+                    .unwrap(),
+            );
         }),
         _ => return None,
     }

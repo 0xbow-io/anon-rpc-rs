@@ -26,8 +26,8 @@ def bits2octets (q : Nat) (b : Bytes) : Bytes := int2octets q (bitsToInt q b % q
 /-- The bound on step h's candidates. RFC 6979 §3.2 loops until a candidate lies in `[1, q − 1]`,
 and §3.4 continues the same loop when a candidate gives `r = 0` or `s = 0`. A uniform `qlen`-bit
 candidate misses `[1, q − 1]` with probability at most `1/2` (`q ≥ 2^(qlen−1)`): about `2^−32`
-for P-256 and below `2^−128` for P-384. `r = 0` or `s = 0` has probability about `2/q`, about
-`2^−256` a draw on P-256. 64 failed draws in a row are therefore
+for P-256 and below `2^−128` for P-384 and secp256k1. `r = 0` or `s = 0` has probability about
+`2/q`, about `2^−256` a draw on secp256k1 and P-256. 64 failed draws in a row are therefore
 unreachable in practice on those curves, and at the bound the generation returns `none`. -/
 def maxCandidates : Nat := 64
 

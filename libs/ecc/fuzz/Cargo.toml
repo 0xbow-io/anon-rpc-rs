@@ -14,12 +14,13 @@ path = "src/lib.rs"
 
 [features]
 # The signers' fault points, for `examples/faults.rs`.
-sim = ["ecc-25519/sim", "ecc-p256/sim", "ed25519/sim"]
+sim = ["ecc-25519/sim", "ecc-k256/sim", "ecc-p256/sim", "ed25519/sim"]
 
 [dependencies]
 ecc-25519 = { path = "../crates/curve25519", features = ["fuzz"] }
 ecc-field = { path = "../crates/field" }
 ecc-ecdsa = { path = "../crates/ecdsa" }
+ecc-k256 = { path = "../crates/k256" }
 ecc-p256 = { path = "../crates/p256" }
 ecc-p384 = { path = "../crates/p384" }
 ed25519 = { package = "provisional-ed25519", path = "../crates/ed25519", features = ["fuzz"] }
@@ -30,6 +31,7 @@ ct-hex = { path = "../../ct/crates/hex" }
 curve25519-dalek = { version = "5.1.0", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false }
 fiat-crypto = { version = "0.3.0", default-features = false }
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
 # The reference SHA-512 for the Ed25519 oracles, independent of sha2-hmac.
@@ -69,6 +71,13 @@ bench = false
 [[bin]]
 name = "c25519"
 path = "fuzz_targets/c25519.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "k256"
+path = "fuzz_targets/k256.rs"
 test = false
 doc = false
 bench = false

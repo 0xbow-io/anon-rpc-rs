@@ -5,6 +5,7 @@ pub mod common;
 pub mod dit;
 mod harness;
 mod input;
+pub mod k256;
 pub mod p256;
 pub mod p384_ecdsa;
 pub mod x25519_batch;

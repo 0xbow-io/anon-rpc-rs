@@ -1,7 +1,7 @@
 [package]
 name = "ecc-bench"
 version = "0.0.0"
-description = "Counts the instructions, cycles and heap of the curve crates' operations against the p256 and p384 crates and fiat-crypto."
+description = "Counts the instructions, cycles and heap of the curve crates' operations against the p256, k256 and p384 crates and fiat-crypto."
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -17,9 +17,11 @@ path = "src/bin/measure.rs"
 [dependencies]
 ecc-ecdsa = { path = "../crates/ecdsa" }
 ecc-field = { path = "../crates/field" }
+ecc-k256 = { path = "../crates/k256" }
 ecc-p256 = { path = "../crates/p256" }
 ecc-p384 = { path = "../crates/p384" }
 fiat-crypto = { version = "0.3.0", default-features = false }
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
 
