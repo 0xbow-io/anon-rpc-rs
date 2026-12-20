@@ -238,7 +238,11 @@ fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
         let (bytes, after) =
             inflate_decoder::decompress(inflate_decoder::Wrapper::Zlib, rest, room)
                 .map_err(|_| FetchError::Decode)?;
-        out.extend_from_slice(&bytes);
+        if out.is_empty() {
+            out = bytes;
+        } else {
+            out.extend_from_slice(&bytes);
+        }
         rest = after;
     }
     Err(FetchError::Decode)
