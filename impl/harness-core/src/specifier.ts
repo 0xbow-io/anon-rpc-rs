@@ -4,10 +4,10 @@
 // a pre-existing RPC provider, fetches the bundle bytes from a resolver, and
 // verifies keccak256(bytes) == workerHash. The hash is trust; the URL is not.
 
-import { keccak_256 } from "@noble/hashes/sha3.js";
 import type { RpcProvider } from "./spec-types.js";
 import { RpcError } from "./errors.js";
 import { toHex } from "./hex.js";
+import { keccak256 } from "./keccak.js";
 
 /**
  * A §4.1 resolver entry kind that needs a transport this module does not have
@@ -24,7 +24,7 @@ const SEL_WORKER_HASH = selector("workerHash()");
 const SEL_WORKER_RESOLVERS = selector("workerResolvers()");
 
 function selector(sig: string): string {
-  return "0x" + toHex(keccak_256(new TextEncoder().encode(sig))).slice(0, 8);
+  return "0x" + toHex(keccak256(new TextEncoder().encode(sig))).slice(0, 8);
 }
 
 export { toHex };
@@ -265,7 +265,7 @@ export async function fetchAndVerifyBundle(
       continue;
     }
     signal?.throwIfAborted();
-    const got = "0x" + toHex(keccak_256(bytes));
+    const got = "0x" + toHex(keccak256(bytes));
     if (got !== spec.workerHash) {
       // A resolver served bytes that don't match the pinned hash: reject and
       // try the next one. Any bytes matching the hash are acceptable (§4).

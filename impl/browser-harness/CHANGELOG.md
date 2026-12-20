@@ -7,6 +7,8 @@ workspace version.
 
 ## Unreleased
 
+- **Removed: the `@noble/hashes` dependency.** The harness never imported
+  it; harness-core's specifier check hashes with its own Keccak-256.
 - **Fixed: a worker started after another one's boot reads the specifier
   again** (spec §5.1). The page kept each provider's specifier read until
   it reloaded, so after the specifier's owner called `setWorker`, a
@@ -98,7 +100,7 @@ workspace version.
 - **Fixed: KPS dial, transfer and decode failures carry `network-error`
   or `protocol-error`**, as the crate's do.
 - **Changed: `SpecifierChainError` and `WorkerHashMismatchError` are
-  `RpcError`s.**
+  `RpcError` errors.**
 
 ## 0.4.0-alpha.8 (2026-10-26)
 
@@ -148,8 +150,8 @@ Implements spec 0.4.0 (was 0.3.5). Requires
 
 Implements spec 0.3.5 (was 0.3.2).
 
-- **Added: worker-defined fields** (spec 0.3.5, §9.3). A member of `fetch`'s
-  `init` that the Fetch standard's `RequestInit` does not define reaches the
+- **Added: worker-defined fields** (spec 0.3.5, §9.3). A member of the `init`
+  of `fetch` that the Fetch standard's `RequestInit` does not define reaches the
   worker as a member of its `requestInit` when its value is `null`, a
   boolean, a finite number, a string, a `Uint8Array`, or an array or plain
   object of these. It is copied when `fetch` is called and never logged. Any
@@ -173,7 +175,7 @@ Implements spec 0.3.5 (was 0.3.2).
 - **Added: `ReplacingWorker.ready()`** starts a worker without a call and
   settles when it is ready.
 - **Changed: `ReplacingWorker` and every `WorkerPool` group read `init` when
-  called.** A call that waits for a worker keeps a copy of `init`'s members
+  called.** A call that waits for a worker keeps a copy of the members of `init`
   and of its worker-defined fields, so a host that reuses its `init` object
   or replaces a member meanwhile does not change the call; a headers object
   or body the host mutates in place is still shared. Both pass worker-defined
