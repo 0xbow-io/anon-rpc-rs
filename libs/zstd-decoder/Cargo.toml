@@ -32,11 +32,3 @@ must_use_candidate = "allow"
 [features]
 # Asserts the decode loops' invariants, for the fuzz target.
 fuzz = []
-
-[dev-dependencies]
-# The encoder of the frames the tests decode, and their oracle.
-zstd = "0.14.3"
-
-[[bench]]
-name = "decode"
-harness = false

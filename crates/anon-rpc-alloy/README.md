@@ -14,3 +14,7 @@ let block: String = client.request_noparams("eth_blockNumber").await?;
 ```
 
 The transport's `Debug` output omits the endpoint URL, which can carry an API key.
+
+## Checks
+
+The crate is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate. Run its tests with `cargo test --manifest-path crates/anon-rpc-alloy/Cargo.toml --locked`.

@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::path::Path;
 
 #[derive(Clone, Debug)]
@@ -27,7 +27,7 @@ impl Frontend {
     }
 
     fn parse(text: &str, path: &Path) -> Result<Self, String> {
-        let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let value: Value = json::from_str(text).map_err(|e| e.to_string())?;
         let field = |name: &str| {
             value
                 .get(name)
@@ -144,7 +144,7 @@ fn port_of(url: &str) -> Option<&str> {
 }
 
 fn rpc_methods(body: &str) -> Vec<String> {
-    let Ok(value) = serde_json::from_str::<Value>(body) else {
+    let Ok(value) = json::from_str::<Value>(body) else {
         return Vec::new();
     };
     let list = match &value {
@@ -162,7 +162,7 @@ fn rpc_methods(body: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
     use std::path::Path;
 
     use super::{Frontend, host_of};
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn reads_the_app_values() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/config.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/config.json")).unwrap();
         let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/frontend.json"));
         let real = Frontend::read(path).unwrap();
         for case in cases(&vectors, "direct_allowed") {

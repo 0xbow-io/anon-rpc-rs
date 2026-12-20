@@ -2,7 +2,7 @@ use super::load;
 use crate::browser::Engine;
 use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
+use json::json;
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -83,13 +83,13 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::verdict;
 
     #[test]
     fn recovery_counts_only_after_the_close() {
-        let vectors: Value = serde_json::from_str(include_str!("../../vectors/feed.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/feed.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "feed.json has no verdict cases");
         for case in cases {

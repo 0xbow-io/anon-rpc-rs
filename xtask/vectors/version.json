@@ -64,6 +64,27 @@
       "output": null
     },
     {
+      "name": "a side workspace's manifest moves only its package version",
+      "path": "crates/anon-rpc-alloy/Cargo.toml",
+      "input": "[package]\nname = \"anon-rpc-alloy\"\nversion = \"0.1.0\"\n\n[dependencies]\nanon-rpc = { path = \"../anon-rpc\", version = \"0.1.0\" }\nserde_json = \"1\"\n\n[workspace]\n",
+      "version": "1.2.3",
+      "output": "[package]\nname = \"anon-rpc-alloy\"\nversion = \"1.2.3\"\n\n[dependencies]\nanon-rpc = { path = \"../anon-rpc\", version = \"0.1.0\" }\nserde_json = \"1\"\n\n[workspace]\n"
+    },
+    {
+      "name": "a side workspace's lockfile moves only the release crates",
+      "path": "crates/anon-rpc-alloy/Cargo.lock",
+      "input": "version = 4\n\n[[package]]\nname = \"anon-rpc\"\nversion = \"0.1.0\"\ndependencies = [\n \"http1\",\n]\n\n[[package]]\nname = \"anon-rpc-alloy\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"http1\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+      "version": "1.2.3",
+      "output": "version = 4\n\n[[package]]\nname = \"anon-rpc\"\nversion = \"1.2.3\"\ndependencies = [\n \"http1\",\n]\n\n[[package]]\nname = \"anon-rpc-alloy\"\nversion = \"1.2.3\"\n\n[[package]]\nname = \"http1\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+    },
+    {
+      "name": "a lockfile without a release crate is an error",
+      "path": "libs/json/fuzz/Cargo.lock",
+      "input": "version = 4\n\n[[package]]\nname = \"json-fuzz\"\nversion = \"0.0.0\"\n",
+      "version": "1.2.3",
+      "output": null
+    },
+    {
       "name": "a document's release references move and nothing else",
       "path": "README.md",
       "doc": true,

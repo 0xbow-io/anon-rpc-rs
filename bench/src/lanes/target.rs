@@ -3,7 +3,7 @@ use crate::browser::Engine;
 use crate::env::{Env, at_once, owned};
 use crate::plan::samples_for;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -195,7 +195,7 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{Tally, fixed_count, verdict};
 
@@ -222,8 +222,7 @@ mod tests {
 
     #[test]
     fn passes_only_a_finished_plan() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/target.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/target.json")).unwrap();
         for case in cases(&vectors, "verdict") {
             let (planned, allowed) = (number(case, "planned"), number(case, "allowed"));
             let got = verdict(&tally(&case["tally"]), planned, allowed).0;

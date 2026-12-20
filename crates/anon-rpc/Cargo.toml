@@ -48,15 +48,6 @@ platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs" }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
 tls-stream = { path = "../../libs/tls-stream/crates/tls-stream" }
 
-[[example]]
-name = "eth_block_number"
-required-features = ["tor"]
-
-[[test]]
-name = "worker"
-path = "tests/worker/main.rs"
-required-features = ["test-route"]
-
 [[test]]
 name = "vectors"
 required-features = ["test-route"]
@@ -72,22 +63,7 @@ required-features = ["test-route", "tor"]
 name = "sim"
 required-features = ["test-route", "sim"]
 
-[[bench]]
-name = "direct"
-path = "benches/direct/main.rs"
-harness = false
-required-features = ["test-route"]
-
 [dev-dependencies]
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 anon-rpc-tor = { path = "../anon-rpc-tor" }
-http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1", "server"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", features = ["sim"] }
-rcgen = "0.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tempfile = "3"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
-tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
-tower-service = "=0.3.3"

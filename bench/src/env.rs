@@ -1,6 +1,6 @@
 use crate::busy::Busy;
 use crate::config::Frontend;
-use serde_json::Value;
+use json::Value;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;

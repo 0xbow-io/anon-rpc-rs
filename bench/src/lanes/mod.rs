@@ -11,7 +11,7 @@ pub mod tor;
 pub mod transport;
 pub mod two_tab;
 
-use serde_json::Value;
+use json::Value;
 use std::time::Duration;
 
 const LOAD_DEADLINE_NOX_S: u64 = 60;

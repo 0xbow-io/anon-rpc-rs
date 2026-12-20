@@ -172,7 +172,7 @@ fn ring_ecdsa(path: &str, fixed_length: bool) -> usize {
 }
 
 fn wycheproof_p1363(path: &str) -> usize {
-    let json: serde_json::Value = serde_json::from_slice(&vectors(path)).expect("JSON");
+    let json: json::Value = json::from_slice(&vectors(path)).expect("JSON");
     let mut checks = 0;
     for group in json["testGroups"].as_array().expect("groups") {
         let public = &group["publicKey"];

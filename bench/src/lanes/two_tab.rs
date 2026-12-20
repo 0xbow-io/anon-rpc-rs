@@ -3,7 +3,7 @@ use crate::browser::{Browser, Engine, Ice, Page};
 use crate::env::{Env, Keyed, gathered};
 use crate::js;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -150,14 +150,13 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::verdict;
 
     #[test]
     fn guards_survive_a_second_tab() {
-        let vectors: Value =
-            serde_json::from_str(include_str!("../../vectors/two_tab.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../../vectors/two_tab.json")).unwrap();
         let cases = vectors["verdict"].as_array().unwrap();
         assert!(!cases.is_empty(), "two_tab.json has no verdict cases");
         for case in cases {

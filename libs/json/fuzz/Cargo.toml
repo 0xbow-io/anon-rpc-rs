@@ -13,7 +13,7 @@ cargo-fuzz = true
 path = "src/lib.rs"
 
 [dependencies]
-json = { package = "provisional-json", path = "../crates/json", features = ["serde-reference"] }
+json = { package = "provisional-json-reference", path = "reference" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_ignored = "=0.1.14"
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
@@ -22,6 +22,7 @@ serde_json = { version = "=1.0.157", features = ["raw_value"] }
 libfuzzer-sys = "0.4"
 
 [workspace]
+members = [".", "reference"]
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

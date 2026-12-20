@@ -28,11 +28,11 @@ use tor_proto::client::stream::DataStream;
 use tor_rtcompat::Runtime;
 
 use crate::arti::{self, Pipe, Reactors, Script};
-use crate::client::{self as sim, DirectorySize, Fault, Plan, SimTransport, Warm};
-use crate::compress::Encoding;
-use crate::dirauth::Authority;
-use crate::relay::{Link, Network};
-use crate::world::{self, Kind as HopKind, NOW_S, seeded};
+use anon_rpc_tor_sim::client::{self as sim, DirectorySize, Fault, Plan, SimTransport, Warm};
+use anon_rpc_tor_sim::compress::Encoding;
+use anon_rpc_tor_sim::dirauth::Authority;
+use anon_rpc_tor_sim::relay::{Link, Network};
+use anon_rpc_tor_sim::world::{self, Kind as HopKind, NOW_S, seeded};
 
 pub const CELL_DATA_LEN: usize = 498;
 pub const CELL_LEN: usize = 514;

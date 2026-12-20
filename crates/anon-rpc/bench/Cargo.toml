@@ -1,0 +1,82 @@
+[package]
+name = "anon-rpc-direct-bench"
+version = "0.0.0"
+description = "Times anon-rpc's worker against a hyper 1 client on the direct path, both fetching from the same local hyper and rustls server."
+publish = false
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+
+# Its own workspace, so the root workspace resolves no third-party crate.
+[workspace]
+
+# The root workspace's release profile, which anon-rpc ships with:
+# docs/release-profile.md gives the measurement behind each row.
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+
+[profile.release.package]
+aead-ciphers = { opt-level = 3 }
+anon-rpc = { opt-level = 3 }
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
+ecc-ecdsa = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+http-url = { opt-level = 3 }
+http1 = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+poll-loop = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-json = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+tls-stream = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+missing_safety_doc = "deny"
+
+[[bin]]
+name = "direct"
+path = "src/main.rs"
+
+[dependencies]
+anon-rpc = { path = "..", default-features = false, features = ["test-route"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+poll-loop = { path = "../../../libs/poll-loop/crates/poll-loop" }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+tower-service = "=0.3.3"

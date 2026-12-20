@@ -17,11 +17,6 @@ publish = false
 name = "json"
 
 [features]
-# The differential-oracle build, never shipped: serde impls for the codec's types, the serde
-# bridge and serde_json reads of serde fields, so tests can compare the codec with serde_json.
-# Rust's orphan rule keeps the serde impls of the codec's types in this crate. `cargo xtask
-# dependency` refuses a shipped root that enables it.
-serde-reference = ["dep:serde", "dep:serde_json"]
 # Also checks the codec's expensive invariants, for simulation and fuzzing.
 invariant-checks = []
 
@@ -30,15 +25,15 @@ invariant-checks = []
 ct-hex = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/hex", default-features = false }
 # Wipes the parser's kept copy of an escaped string, which can be a secret.
 ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe" }
-serde = { version = "1.0.228", optional = true }
-serde_json = { version = "1.0.150", features = ["raw_value"], optional = true }
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "forbid"
 unused_lifetimes = "deny"
 unused_qualifications = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(kani)'] }
+# `serde-reference` is a feature of the differential-oracle build in fuzz/reference, which
+# compiles these sources with serde.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(kani)', 'cfg(feature, values("serde-reference"))'] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

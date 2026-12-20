@@ -10,13 +10,29 @@ const CHECK: &str = "scan-coverage";
 const TOOLING_DIRECTORIES: &[&str] = &["bench", "compare", "fuzz"];
 
 const TOOLING: &[(&str, &str)] = &[
+    (
+        "crates/anon-rpc/interop",
+        "the worker's tests against hyper and rustls peers",
+    ),
     ("crates/anon-rpc-tor-sim", "the simulator"),
+    (
+        "crates/anon-rpc-tor-sim/arti",
+        "the simulator's Arti differentials and the kind vectors' generator",
+    ),
+    (
+        "crates/anon-rpc-tor-wasm/roots/oracle",
+        "the Mozilla roots that the roots file must hold",
+    ),
     (
         "crates/anon-rpc-tor/fuzz/oracle",
         "Arti's code that the fuzz targets compare against",
     ),
     ("libs/aead/lean/vectors/oracle", "a vector oracle"),
     ("libs/channel/loom", "the loom models of the channels"),
+    (
+        "libs/json/fuzz/reference",
+        "the serde build of json that the fuzz checks compare against",
+    ),
     ("libs/keccak/crates/keccak-kmac-bench", "benchmarks"),
     ("libs/ml-dsa/lean/vectors/oracle", "a vector oracle"),
     ("libs/rsa/crates/rsa-bench-meter", "benchmarks"),
@@ -27,6 +43,10 @@ const TOOLING: &[(&str, &str)] = &[
     ),
     ("libs/tls/crates/tls-testkit", "test support"),
     ("libs/tls/lean/vectors/generator", "a vector generator"),
+    (
+        "libs/tls-stream/interop",
+        "tls-stream's tests against rustls peers and oracles",
+    ),
     ("libs/xwing-mlkem/crates/xwing-mlkem-bench", "benchmarks"),
     (
         "libs/xwing-mlkem/crates/xwing-mlkem-bench/wasm-fuel",

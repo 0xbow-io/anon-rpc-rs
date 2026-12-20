@@ -37,5 +37,5 @@ ecc-ecdsa = { path = "../ecdsa", version = "0.1.0-alpha.0", default-features = f
 # library takes the message's hash from its caller, and Wycheproof's P1363 files are JSON.
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
 keccak-kmac = { path = "../../../keccak/crates/keccak-kmac", version = "0.1.0-alpha.0" }
-serde_json = "1.0.157"
+json = { package = "provisional-json", path = "../../../json/crates/json" }
 sha2-hmac = { path = "../../../sha2/crates/sha2-hmac", version = "0.1.0-alpha.0" }

@@ -43,8 +43,3 @@ json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
 tls-stream = { path = "../../libs/tls-stream/crates/tls-stream" }
-
-[dev-dependencies]
-serde_json = "=1.0.157"
-tempfile = "3"
-url = "=2.5.9"

@@ -517,7 +517,7 @@ fn a_bad_server_name_is_refused_before_any_byte() {
 #[test]
 #[ignore = "reaches TLS 1.2-only hosts on the live internet"]
 fn reaches_a_live_tls12_only_host() {
-    let hosts = include_str!("../../../../tls/fuzz/probe12-hosts.txt");
+    let hosts = include_str!("../../../tls/fuzz/probe12-hosts.txt");
     let (runtime, net) = runtime();
     let config = TlsConfig::mozilla().expect("the Mozilla roots");
     let reached: Vec<&str> = hosts

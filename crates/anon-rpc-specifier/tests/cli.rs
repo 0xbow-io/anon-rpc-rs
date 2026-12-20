@@ -2,7 +2,7 @@ mod support;
 
 use std::{path::Path, process::Command};
 
-use serde_json::json;
+use json::json;
 use support::{ADDRESS_0, KEY_0, Sandbox, serve};
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -31,8 +31,8 @@ fn keccak(bytes: &[u8]) -> String {
 #[test]
 fn hashes_a_bundle() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../anon-rpc/src/tests/fixtures");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
+    let manifest: json::Value =
+        json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
     let bundle = fixtures.join("passthrough-worker.js");
     let result = Sandbox::new()
         .run(&["--json", "hash", bundle.to_str().unwrap()], &[])
@@ -343,10 +343,10 @@ fn git_failures_exit_6_without_prompting() {
     assert_eq!(run.assert_code(6)["error"]["kind"], "git");
 }
 
-fn vectors(text: &str) -> Vec<serde_json::Value> {
-    let vectors: serde_json::Value = serde_json::from_str(text).unwrap();
+fn vectors(text: &str) -> Vec<json::Value> {
+    let vectors: json::Value = json::from_str(text).unwrap();
     let cases = vectors["cases"].as_array().unwrap().clone();
-    assert_ne!(cases, [] as [serde_json::Value; 0]);
+    assert_ne!(cases, [] as [json::Value; 0]);
     cases
 }
 

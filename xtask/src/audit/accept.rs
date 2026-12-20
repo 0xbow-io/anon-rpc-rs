@@ -1,6 +1,10 @@
 use std::{fs, path::Path};
 
-use super::{Audit, Finding, Fix, Stale, osv::LOCKFILES, registry};
+use super::{
+    Audit, Finding, Fix, Stale,
+    osv::{self, LOCKFILES},
+    registry,
+};
 
 pub const FILE: &str = "dependency-audit.toml";
 
@@ -80,7 +84,10 @@ fn entry(entry: &toml::Value) -> Result<Entry, String> {
     let lockfiles = strings(entry, "lockfiles")?
         .filter(|lockfiles| !lockfiles.is_empty())
         .ok_or_else(|| missing("lockfiles"))?;
-    if let Some(unknown) = lockfiles.iter().find(|l| !LOCKFILES.contains(&l.as_str())) {
+    if let Some(unknown) = lockfiles
+        .iter()
+        .find(|l| !osv::is_cargo(l) && !LOCKFILES.contains(&l.as_str()))
+    {
         return Err(format!(
             "{FILE}: {id} names {unknown}, which the audit doesn't read"
         ));
@@ -123,7 +130,7 @@ fn blockers(
         .transpose()?;
     let registries = lockfiles
         .iter()
-        .all(|l| l == "Cargo.lock" || l.ends_with("bun.lock"));
+        .all(|l| osv::is_cargo(l) || l.ends_with("bun.lock"));
     match &blocked_by {
         Some(list) if registries && list.is_empty() => Err(format!(
             "{FILE}: the entry for {id} needs a requirement in blocked_by"
@@ -200,7 +207,7 @@ impl Entry {
 
     fn blockers_lapse(&self, shared: &mut Vec<String>) -> Result<(), String> {
         for blocker in self.blocked_by.iter().flatten() {
-            let crates = self.lockfiles.iter().any(|l| l == "Cargo.lock");
+            let crates = self.lockfiles.iter().any(|l| osv::is_cargo(l));
             let (release, reqs) = registry::newest(crates, &blocker.package, &blocker.dependency)?;
             let now = reqs.join(", ");
             if now.is_empty() {

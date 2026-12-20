@@ -197,7 +197,7 @@ fn accepts_logs_in_order_and_drains_them_after_close() {
     assert_eq!(status, ANON_RPC_STATUS_OK);
     assert_eq!(
         entry,
-        serde_json::json!({"level": "info", "args": ["Tor is ready"]})
+        json::json!({"level": "info", "args": ["Tor is ready"]})
     );
 
     let pending = accept_log(worker);

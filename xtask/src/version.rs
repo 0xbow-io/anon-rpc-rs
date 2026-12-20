@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const ROOT_MANIFEST: &str = "Cargo.toml";
 
 pub const MANIFESTS: &[&str] = &[
     "impl/harness-core/package.json",
@@ -20,6 +20,26 @@ pub const MANIFESTS: &[&str] = &[
     "packages/swift/AnonRpc.podspec",
 ];
 
+pub const CARGO_FILES: &[&str] = &[
+    "crates/anon-rpc-alloy/Cargo.lock",
+    "crates/anon-rpc-alloy/Cargo.toml",
+    "crates/anon-rpc-specifier/bench/Cargo.lock",
+    "crates/anon-rpc-specifier/fuzz/Cargo.lock",
+    "crates/anon-rpc-tor-native/compare/Cargo.lock",
+    "crates/anon-rpc-tor-sim/arti/Cargo.lock",
+    "crates/anon-rpc-tor-sim/bench/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/fuzz/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/roots/oracle/Cargo.lock",
+    "crates/anon-rpc-tor/bench/Cargo.lock",
+    "crates/anon-rpc-tor/fuzz/Cargo.lock",
+    "crates/anon-rpc-tower/Cargo.lock",
+    "crates/anon-rpc-tower/Cargo.toml",
+    "crates/anon-rpc-wire/bench/Cargo.lock",
+    "crates/anon-rpc-wire/fuzz/Cargo.lock",
+    "crates/anon-rpc/bench/Cargo.lock",
+    "crates/anon-rpc/interop/Cargo.lock",
+];
+
 pub const DOCS: &[&str] = &[
     "README.md",
     "crates/anon-rpc/README.md",
@@ -33,6 +53,21 @@ pub const DOCS: &[&str] = &[
     "packages/node/README.md",
     "packages/react-native/README.md",
     "packages/swift/README.md",
+];
+
+const RELEASE_CRATES: &[&str] = &[
+    "anon-rpc",
+    "anon-rpc-alloy",
+    "anon-rpc-c-abi",
+    "anon-rpc-catalog",
+    "anon-rpc-node",
+    "anon-rpc-specifier",
+    "anon-rpc-tor",
+    "anon-rpc-tor-native",
+    "anon-rpc-tor-sim",
+    "anon-rpc-tor-wasm",
+    "anon-rpc-tower",
+    "anon-rpc-wire",
 ];
 
 const NPM_PACKAGES: &[&str] = &[
@@ -53,14 +88,67 @@ const PLATFORM_PACKAGES: &[&str] = &[
 
 const DART_PACKAGE: &str = "anon_rpc_rs";
 
-pub fn synced(root: &Path, path: &str) -> Result<String, String> {
-    let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
-    rewrite(path, &contents, VERSION)
+pub fn release(root: &Path) -> Result<String, String> {
+    let manifest = fs::read_to_string(root.join(ROOT_MANIFEST))
+        .map_err(|e| format!("read {ROOT_MANIFEST}: {e}"))?
+        .parse::<toml::Table>()
+        .map_err(|e| format!("parse {ROOT_MANIFEST}: {e}"))?;
+    manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("package"))
+        .and_then(|package| package.get("version"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{ROOT_MANIFEST} sets no workspace.package.version"))
 }
 
-pub fn doc_synced(root: &Path, path: &str) -> Result<String, String> {
+pub fn synced(root: &Path, path: &str, version: &str) -> Result<String, String> {
     let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
-    rewrite_doc(path, &contents, VERSION)
+    rewrite_file(path, &contents, version)
+}
+
+fn rewrite_file(path: &str, contents: &str, version: &str) -> Result<String, String> {
+    if path.ends_with("Cargo.toml") || path.ends_with("Cargo.lock") {
+        return rewrite_cargo(path, contents, version);
+    }
+    rewrite(path, contents, version)
+}
+
+pub fn doc_synced(root: &Path, path: &str, version: &str) -> Result<String, String> {
+    let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
+    rewrite_doc(path, &contents, version)
+}
+
+fn rewrite_cargo(path: &str, contents: &str, version: &str) -> Result<String, String> {
+    let lockfile = path.ends_with("Cargo.lock");
+    let mut out = String::with_capacity(contents.len());
+    let mut in_package = false;
+    let mut replaced = 0;
+    for line in contents.split_inclusive('\n') {
+        let ending = if line.ends_with('\n') { "\n" } else { "" };
+        let trimmed = line.trim_end();
+        if trimmed.starts_with('[') {
+            in_package = !lockfile && trimmed == "[package]";
+        } else if lockfile && trimmed.starts_with("name = ") {
+            in_package = RELEASE_CRATES
+                .iter()
+                .any(|name| trimmed == format!("name = \"{name}\""));
+        }
+        if in_package && trimmed.starts_with("version = \"") {
+            out.push_str("version = \"");
+            out.push_str(version);
+            out.push('"');
+            out.push_str(ending);
+            replaced += 1;
+            in_package = false;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if replaced == 0 {
+        return Err(format!("{path} declares no version"));
+    }
+    Ok(out)
 }
 
 fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, String> {
@@ -210,7 +298,7 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
 mod tests {
     use serde_json::Value;
 
-    use super::{rewrite, rewrite_doc};
+    use super::{rewrite_doc, rewrite_file};
 
     #[test]
     fn rewrites() {
@@ -224,7 +312,7 @@ mod tests {
             let out = if case["doc"] == true {
                 rewrite_doc(path, input, version)
             } else {
-                rewrite(path, input, version)
+                rewrite_file(path, input, version)
             };
             match case["output"].as_str() {
                 Some(expected) => assert_eq!(out.as_deref(), Ok(expected), "{name}"),

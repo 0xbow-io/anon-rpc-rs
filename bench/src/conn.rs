@@ -1,5 +1,5 @@
 use crate::ws;
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -75,7 +75,7 @@ impl Conn {
     }
 
     fn dispatch(&self, text: &str, on_event: &OnEvent) {
-        let Ok(value) = serde_json::from_str::<Value>(text) else {
+        let Ok(value) = json::from_str::<Value>(text) else {
             return;
         };
         match value.get("id").and_then(Value::as_u64) {
@@ -186,7 +186,7 @@ impl Owner {
 }
 
 fn message(id: u64, method: &str, params: Value, session: Option<&str>) -> String {
-    let mut message = serde_json::Map::new();
+    let mut message = json::Map::new();
     message.insert("id".to_owned(), json!(id));
     message.insert("method".to_owned(), json!(method));
     message.insert("params".to_owned(), params);
@@ -218,13 +218,13 @@ fn reply(value: &Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::reply;
 
     #[test]
     fn reads_both_protocols_replies() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/conn.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/conn.json")).unwrap();
         let cases = vectors["reply"].as_array().unwrap();
         assert!(!cases.is_empty(), "conn.json has no reply cases");
         for case in cases {

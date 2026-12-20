@@ -6,12 +6,15 @@ use std::{
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 
-use serde_json::{Value, json};
-use tempfile::TempDir;
+use json::{Value, json};
 
 pub const KEY_0: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 pub const ADDRESS_0: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -27,7 +30,7 @@ pub struct Run {
 
 impl Run {
     pub fn json(&self) -> Value {
-        serde_json::from_str(self.stdout.trim()).unwrap_or_else(|e| {
+        json::from_str(self.stdout.trim()).unwrap_or_else(|e| {
             panic!(
                 "stdout is not one JSON object ({e}):\n{}\nstderr:\n{}",
                 self.stdout, self.stderr
@@ -60,6 +63,50 @@ impl Run {
     }
 }
 
+pub struct TempDir(PathBuf);
+
+static TEMP_DIRS: AtomicUsize = AtomicUsize::new(0);
+
+impl TempDir {
+    pub fn new() -> Self {
+        let index = TEMP_DIRS.fetch_add(1, Ordering::Relaxed);
+        let name = format!("anon-rpc-specifier-{}-{index}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn form_decode(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
+    // Bound: `at` rises by one or three each pass and stops at `text.len()`.
+    while at < text.len() {
+        match text[at] {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let digits = std::str::from_utf8(&text[at + 1..at + 3]).unwrap();
+                out.push(u8::from_str_radix(digits, 16).unwrap());
+                at += 2;
+            }
+            byte => out.push(byte),
+        }
+        at += 1;
+    }
+    out
+}
+
 pub struct Sandbox {
     pub dir: TempDir,
     bin: PathBuf,
@@ -67,7 +114,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     pub fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TempDir::new();
         let git = which("git").expect("git on PATH");
         #[cfg(unix)]
         let bin = {
@@ -148,13 +195,15 @@ pub struct Request {
 
 impl Request {
     pub fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap()
+        json::from_slice(&self.body).unwrap()
     }
 
     pub fn form(&self, key: &str) -> Option<String> {
-        url::form_urlencoded::parse(&self.body)
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.into_owned())
+        self.body.split(|&b| b == b'&').find_map(|pair| {
+            let (name, value) = pair.split_at(pair.iter().position(|&b| b == b'=')?);
+            (form_decode(name) == key.as_bytes())
+                .then(|| String::from_utf8(form_decode(&value[1..])).unwrap())
+        })
     }
 }
 
@@ -259,7 +308,7 @@ pub fn post(url: &str, body: &[u8]) -> Vec<u8> {
 
 pub fn rpc(url: &str, method: &str, params: &Value) -> Value {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    let reply: Value = serde_json::from_slice(&post(url, body.to_string().as_bytes())).unwrap();
+    let reply: Value = json::from_slice(&post(url, body.to_string().as_bytes())).unwrap();
     reply["result"].clone()
 }
 

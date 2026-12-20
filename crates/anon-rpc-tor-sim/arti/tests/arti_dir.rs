@@ -169,12 +169,12 @@ macro_rules! real_fixture {
         RealFixture {
             name: $name,
             consensus_zst: include_bytes!(concat!(
-                "../../anon-rpc-tor/fixtures/",
+                "../../../anon-rpc-tor/fixtures/",
                 $name,
                 "/consensus-microdesc.zst"
             )),
             certs_zst: include_bytes!(concat!(
-                "../../anon-rpc-tor/fixtures/",
+                "../../../anon-rpc-tor/fixtures/",
                 $name,
                 "/authority-certs.zst"
             )),
