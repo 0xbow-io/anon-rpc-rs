@@ -185,3 +185,15 @@ cargo test --release -p anon-rpc-tor-native --test live -- --ignored --nocapture
 
 The `native-driver-linux` and `native-driver-macos` jobs in
 `.github/workflows/tor-live.yml` run it and print the peak resident set size.
+
+### Comparison with Arti
+
+`compare` runs one engine per process, ours or Arti's, from empty directories:
+a bootstrap, a first `eth_chainId`, repeat requests on the same isolation key
+and one on a new key. Run each under `time` for the peak resident set size:
+
+```sh
+cargo build --release -p anon-rpc-tor-native-compare
+/usr/bin/time -l target/release/anon-rpc-tor-native-compare ours
+/usr/bin/time -l target/release/anon-rpc-tor-native-compare arti
+```

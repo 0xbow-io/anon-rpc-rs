@@ -857,6 +857,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "anon-rpc-tor-native-compare"
+version = "0.4.0-beta.3"
+dependencies = [
+ "anon-rpc-tor-native",
+ "arti-client",
+ "poll-loop",
+ "rustls",
+ "tls-stream",
+ "tokio",
+ "tokio-rustls",
+ "tor-rtcompat",
+ "webpki-roots",
+]
+
+[[package]]
 name = "anon-rpc-tor-sim"
 version = "0.4.0-beta.3"
 dependencies = [
