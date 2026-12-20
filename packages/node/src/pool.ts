@@ -1,6 +1,6 @@
 // ReplacingWorker and WorkerPool (SPEC §5.1, §5.2), run by the anon-rpc crate.
 
-import type * as Binding from "../native/binding.js";
+import type * as Binding from "./native.js";
 import type { AnonFetch } from "./plain-values.js";
 import {
   poolInit,
