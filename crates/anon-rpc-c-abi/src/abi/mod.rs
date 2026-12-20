@@ -9,7 +9,6 @@ use anon_rpc::{
     WorkerPool, WorkerPoolOptions,
 };
 use anon_rpc_wire::{Starter, WorkerStart, host};
-use http_body_util::BodyExt as _;
 
 use crate::{
     RUNTIME,

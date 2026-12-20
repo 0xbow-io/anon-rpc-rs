@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    ANON_RPC_BODY_BYTES, ANON_RPC_BODY_NONE, ANON_RPC_BODY_STREAM, AbiError, AnonRpcBuffer,
+    AnonRpcStatus, Arc, Body, Done, Object, Operation, RequestBody, export, handles, host, input,
+    json, ptr, put, require, start,
+};
 
 /// # Safety
 ///
@@ -120,7 +124,7 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch_buffered(
             require(out_operation)?;
             let operation = Operation::start(async move {
                 let (parts, body) = worker.fetch(request).await?.into_parts();
-                let body = body.collect().await?.to_bytes();
+                let body = body.bytes().await?;
                 Ok(Done::Buffered(parts, body))
             });
             start(operation, out_operation);

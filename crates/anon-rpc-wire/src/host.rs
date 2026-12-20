@@ -1,6 +1,7 @@
 use std::{
     future::Future,
     io,
+    pin::Pin,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -10,7 +11,6 @@ use std::{
 use anon_rpc::{Body, Error, ErrorCode};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
-use http_body_util::BodyExt as _;
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -119,7 +119,7 @@ impl RequestBody {
             abandoned,
             failure: Arc::default(),
         };
-        (writer, Body::from_stream(chunks))
+        (writer, Body::from_stream(Chunks(Box::pin(chunks))))
     }
 
     pub fn fetch_failure(&self) -> FetchFailure {
@@ -156,6 +156,25 @@ impl RequestBody {
         if sender.is_some() {
             self.abandoned.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+struct Chunks(Pin<Box<dyn futures_util::Stream<Item = Chunk> + Send>>);
+
+impl anon_rpc::Stream for Chunks {
+    type Item = Result<Vec<u8>, Error>;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.0.as_mut().poll_next(cx).map(|chunk| {
+            chunk.map(|chunk| {
+                chunk
+                    .map(Vec::from)
+                    .map_err(|_| Error::new(ErrorCode::NetworkError, "request body stream failed"))
+            })
+        })
     }
 }
 
@@ -209,22 +228,20 @@ impl ResponseBody {
             let Some(body) = state.body.as_mut() else {
                 return Ok(None);
             };
-            let frame = tokio::select! {
+            let chunk = tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => continue,
-                frame = body.frame() => frame,
+                chunk = body.next_chunk() => chunk,
             };
-            match frame {
+            match chunk {
                 None => state.body = None,
                 Some(Err(error)) => {
                     state.body = None;
                     state.failed = Some(error);
                 }
-                Some(Ok(frame)) => {
-                    if let Ok(data) = frame.into_data()
-                        && !data.is_empty()
-                    {
-                        return Ok(Some(data));
+                Some(Ok(data)) => {
+                    if !data.is_empty() {
+                        return Ok(Some(Bytes::from(data)));
                     }
                 }
             }

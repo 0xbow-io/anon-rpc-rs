@@ -5,8 +5,6 @@ use anon_rpc_wire::{
     BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, TorInit, WireError,
     WorkerStart, log_arg, value,
 };
-use http::Request;
-use http_body_util::BodyExt as _;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -31,14 +29,9 @@ fn refused(case: &Value, error: &WireError) {
     }
 }
 
-fn delivered<T>(case: &Value, request: &Request<T>) {
-    assert_eq!(
-        request.method().as_str(),
-        case["method"],
-        "{}",
-        case["name"]
-    );
-    let fields = request.extensions().get::<RequestFields>();
+fn delivered(case: &Value, request: &anon_rpc::Request) {
+    assert_eq!(request.method.as_str(), case["method"], "{}", case["name"]);
+    let fields = request.fields.as_ref();
     let expected = match &case["fields"] {
         Value::Null => None,
         fields => match value(fields).unwrap() {
@@ -88,10 +81,10 @@ fn buffered_requests() {
         match buffered.request() {
             Ok(request) if case["error"].is_null() => {
                 delivered(case, &request);
-                let body = runtime.block_on(request.into_body().collect()).unwrap();
+                let body = runtime.block_on(request.body.bytes()).unwrap();
                 assert_eq!(
-                    body.to_bytes(),
-                    case["body"].as_str().unwrap(),
+                    body.as_slice(),
+                    case["body"].as_str().unwrap().as_bytes(),
                     "{}",
                     case["name"]
                 );

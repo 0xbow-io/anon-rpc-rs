@@ -22,11 +22,10 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, Body, ErrorCode, ReplacingOptions, RequestFields, ResponseUrl, TorConfig,
-    WorkerPoolOptions, paths,
+    AnonRpcWorker, Body, ErrorCode, Headers, Method, Parts, ReplacingOptions, Request,
+    RequestFields, TorConfig, WorkerPoolOptions, paths,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, response::Parts};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -371,12 +370,11 @@ fn normalize_method(method: &str) -> Result<Method, WireError> {
         "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" => &upper,
         _ => method,
     };
-    Method::from_bytes(method.as_bytes())
-        .map_err(|_| WireError::unsupported("invalid request method"))
+    Method::new(method).map_err(|_| WireError::unsupported("invalid request method"))
 }
 
 impl RequestHead {
-    pub fn request(self, body: Body) -> Result<Request<Body>, WireError> {
+    pub fn request(self, body: Body) -> Result<Request, WireError> {
         let method = match &self.method {
             Some(method) => normalize_method(method)?,
             None => Method::GET,
@@ -386,37 +384,24 @@ impl RequestHead {
             Some(anon_rpc::Value::Map(entries)) => Some(RequestFields(entries)),
             Some(_) => return Err(WireError::unsupported("request fields are a map")),
         };
-        let mut request = Request::builder()
-            .method(method)
-            .uri(self.url)
-            .body(body)
-            .map_err(|_| WireError::unsupported("invalid request URL"))?;
+        let mut request = Request::new(method, self.url)
+            .with_body(body)
+            .with_redirect(anon_rpc::Redirect::from(self.redirect.unwrap_or_default()));
         for (name, value) in self.headers.unwrap_or_default() {
-            let name = HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| WireError::unsupported("invalid request header name"))?;
-            let value = HeaderValue::from_str(&value)
-                .map_err(|_| WireError::unsupported("invalid request header value"))?;
-            request.headers_mut().append(name, value);
+            request
+                .headers
+                .append(&name, value)
+                .map_err(|_| WireError::unsupported("invalid request header"))?;
         }
-        request
-            .extensions_mut()
-            .insert(anon_rpc::Redirect::from(self.redirect.unwrap_or_default()));
-        if let Some(fields) = fields {
-            request.extensions_mut().insert(fields);
-        }
+        request.fields = fields;
         Ok(request)
     }
 }
 
-pub fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
+pub fn header_pairs(headers: &Headers) -> Vec<(String, String)> {
     headers
         .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str().to_owned(),
-                String::from_utf8_lossy(value.as_bytes()).into_owned(),
-            )
-        })
+        .map(|(name, value)| (name.to_owned(), String::from_utf8_lossy(value).into_owned()))
         .collect()
 }
 
@@ -432,9 +417,9 @@ pub struct ResponseHead {
 impl ResponseHead {
     pub fn new(parts: &Parts, body: u64) -> Self {
         Self {
-            status: parts.status.as_u16(),
+            status: parts.status,
             headers: header_pairs(&parts.headers),
-            url: response_url(parts),
+            url: parts.url.clone(),
             body,
         }
     }
@@ -449,7 +434,7 @@ pub struct BufferedRequest {
 }
 
 impl BufferedRequest {
-    pub fn request(self) -> Result<Request<Body>, WireError> {
+    pub fn request(self) -> Result<Request, WireError> {
         let body = match self.body {
             None => Body::empty(),
             Some(encoded) => Body::from(
@@ -474,20 +459,12 @@ pub struct BufferedResponse {
 impl BufferedResponse {
     pub fn new(parts: &Parts, body: &[u8]) -> Self {
         Self {
-            status: parts.status.as_u16(),
+            status: parts.status,
             headers: header_pairs(&parts.headers),
-            url: response_url(parts),
+            url: parts.url.clone(),
             body: STANDARD.encode(body),
         }
     }
-}
-
-fn response_url(parts: &Parts) -> String {
-    parts
-        .extensions
-        .get::<ResponseUrl>()
-        .map(|url| url.0.to_string())
-        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

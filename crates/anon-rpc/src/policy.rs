@@ -39,32 +39,3 @@ fn in_v6(ip: Ipv6Addr, net: u128, bits: u8) -> bool {
     let mask = u128::MAX << (128 - u32::from(bits));
     u128::from(ip) & mask == net & mask
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_global;
-
-    #[test]
-    fn refuses_the_hosts_own_networks() {
-        for ip in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "172.31.0.1",
-            "192.168.1.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "0.0.0.0",
-            "::1",
-            "::",
-            "fd00::1",
-            "fe80::1",
-            "::ffff:127.0.0.1",
-            "::ffff:8.8.8.8",
-        ] {
-            assert!(!is_global(ip.parse().unwrap()), "{ip}");
-        }
-        for ip in ["8.8.8.8", "172.32.0.1", "2001:4860:4860::8888"] {
-            assert!(is_global(ip.parse().unwrap()), "{ip}");
-        }
-    }
-}

@@ -1,0 +1,561 @@
+use std::{
+    collections::{BTreeMap, VecDeque},
+    future::poll_fn,
+    sync::Arc,
+    task::Poll,
+    time::Duration,
+};
+
+use channel::{mpsc, oneshot};
+use poll_loop::Net;
+
+use super::{
+    Channels, Command, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX, Release,
+    WorkerPoolOptions,
+};
+use crate::{
+    AnonRpcWorker, Error, ErrorCode,
+    replacing::{Replacing, ReplacingOptions},
+    worker::is_canceled,
+};
+
+pub(crate) const ALIASES_MAX: usize = 1 << 16;
+
+type Start = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
+
+struct GroupState {
+    key: String,
+    current: Option<u64>,
+    generation: u64,
+    idle_close: Option<Duration>,
+}
+
+struct Use {
+    group: u64,
+    replacing: Replacing,
+    busy: u32,
+    reading: u32,
+    last_called: u64,
+    draining: bool,
+}
+
+struct Spare {
+    id: u64,
+    worker: AnonRpcWorker,
+}
+
+struct Pool {
+    start: Start,
+    options: WorkerPoolOptions,
+    net: Arc<dyn Net>,
+    channels: Channels,
+    groups: BTreeMap<u64, GroupState>,
+    keys: BTreeMap<String, u64>,
+    aliases: BTreeMap<u64, u64>,
+    uses: BTreeMap<u64, Use>,
+    spares: VecDeque<Spare>,
+    waiting: VecDeque<(u64, oneshot::Sender<Result<AnonRpcWorker, Error>>)>,
+    holders: Vec<(u64, AnonRpcWorker)>,
+    next_id: u64,
+    clock: u64,
+    calls: u32,
+    closed: bool,
+}
+
+pub(super) fn spawn(
+    start: Start,
+    options: WorkerPoolOptions,
+    net: &Arc<dyn Net>,
+) -> Result<Channels, Error> {
+    let (mailbox, commands) = mpsc::channel(POOL_MAILBOX_MAX);
+    let (releases, release_queue) = mpsc::channel(RELEASES_MAX);
+    let channels = Channels { mailbox, releases };
+    let pool = Pool {
+        start,
+        options,
+        net: net.clone(),
+        channels: channels.clone(),
+        groups: BTreeMap::new(),
+        keys: BTreeMap::new(),
+        aliases: BTreeMap::new(),
+        uses: BTreeMap::new(),
+        spares: VecDeque::new(),
+        waiting: VecDeque::new(),
+        holders: Vec::new(),
+        next_id: 0,
+        clock: 0,
+        calls: 0,
+        closed: false,
+    };
+    net.spawn(Box::pin(pool.run(commands, release_queue)))
+        .map_err(|_| Error::new(ErrorCode::QueueFull, "the network loop is full"))?;
+    Ok(channels)
+}
+
+enum Event {
+    Release(Release),
+    Command(Command),
+    Gone,
+}
+
+impl Pool {
+    async fn run(
+        mut self,
+        mut commands: mpsc::Receiver<Command>,
+        mut released: mpsc::Receiver<Release>,
+    ) {
+        // Bound: each turn handles one message, and the loop ends once the pool is closed and drained.
+        loop {
+            let event = poll_fn(|cx| {
+                if let Poll::Ready(Some(release)) = released.poll_recv(cx) {
+                    return Poll::Ready(Event::Release(release));
+                }
+                commands
+                    .poll_recv(cx)
+                    .map(|command| command.map_or(Event::Gone, Event::Command))
+            })
+            .await;
+            match event {
+                Event::Release(release) => self.release(release),
+                Event::Command(command) => self.command(command),
+                Event::Gone => break,
+            }
+            if self.closed && self.holders.is_empty() && self.uses.is_empty() {
+                break;
+            }
+        }
+        self.close();
+    }
+
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    fn live(&self) -> usize {
+        self.spares.len() + self.holders.len()
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Touch {
+                key,
+                handle,
+                idle_close,
+            } => {
+                if !self.closed {
+                    self.alias(&key, handle, idle_close);
+                    self.refill();
+                }
+            }
+            Command::Begin {
+                key,
+                handle,
+                idle_close,
+                reply,
+            } => {
+                let begun = self.begin(&key, handle, idle_close);
+                let _ = reply.send(begun);
+            }
+            Command::Start { use_id, reply } => self.start_for(use_id, reply),
+            Command::SpareFailed(id) => self.spare_failed(id),
+            Command::IdleFire { group, generation } => self.idle_fire(group, generation),
+            Command::DeadlineFire(use_id) => self.close_use(use_id),
+            Command::CloseGroup(handle) => {
+                if let Some(group) = self.aliases.get(&handle).copied() {
+                    self.close_group(group);
+                }
+            }
+            Command::Close => self.close(),
+            #[cfg(feature = "test-route")]
+            Command::Waiting(reply) => {
+                self.waiting.retain_mut(|(_, waiter)| !is_canceled(waiter));
+                let _ = reply.send(u32::try_from(self.waiting.len()).unwrap_or(u32::MAX));
+            }
+        }
+    }
+
+    fn release(&mut self, release: Release) {
+        match release {
+            Release::EndBusy(use_id) => self.end_busy(use_id),
+            Release::Answered(use_id) => {
+                if let Some(used) = self.uses.get_mut(&use_id) {
+                    used.reading += 1;
+                    self.calls += 1;
+                }
+                self.end_busy(use_id);
+            }
+            Release::EndReading(use_id) => {
+                if let Some(used) = self.uses.get_mut(&use_id) {
+                    assert!(used.reading > 0);
+                    used.reading -= 1;
+                    self.calls -= 1;
+                    self.settle(use_id);
+                }
+            }
+            Release::Retired(worker) => self.retired(&worker),
+            Release::Forget(handle) => {
+                self.aliases.remove(&handle);
+            }
+        }
+    }
+
+    fn alias(&mut self, key: &str, handle: u64, idle_close: Option<Duration>) -> u64 {
+        if let Some(group) = self.aliases.get(&handle) {
+            return *group;
+        }
+        if self.aliases.len() >= ALIASES_MAX {
+            let groups = &self.groups;
+            self.aliases.retain(|_, group| groups.contains_key(group));
+        }
+        let group = if let Some(group) = self.keys.get(key) {
+            *group
+        } else {
+            {
+                let group = self.id();
+                self.keys.insert(key.to_owned(), group);
+                self.groups.insert(
+                    group,
+                    GroupState {
+                        key: key.to_owned(),
+                        current: None,
+                        generation: 0,
+                        idle_close,
+                    },
+                );
+                group
+            }
+        };
+        if self.aliases.len() < ALIASES_MAX {
+            self.aliases.insert(handle, group);
+        }
+        group
+    }
+
+    fn begin(
+        &mut self,
+        key: &str,
+        handle: u64,
+        idle_close: Option<Duration>,
+    ) -> Result<(u64, Replacing), Error> {
+        if self.closed {
+            return Err(Error::closed());
+        }
+        let known = self.aliases.contains_key(&handle);
+        let group = self.alias(key, handle, idle_close);
+        if known && !self.groups.contains_key(&group) {
+            return Err(Error::closed());
+        }
+        if self.calls >= POOL_CALLS_MAX {
+            return Err(Error::new(
+                ErrorCode::QueueFull,
+                "too many calls are waiting",
+            ));
+        }
+        let current = self.groups.get(&group).and_then(|state| state.current);
+        let use_id = match current.filter(|id| self.uses.get(id).is_some_and(|used| !used.draining))
+        {
+            Some(id) => id,
+            None => self.new_use(group),
+        };
+        self.clock += 1;
+        let clock = self.clock;
+        if let Some(state) = self.groups.get_mut(&group) {
+            state.generation += 1;
+            state.current = Some(use_id);
+        }
+        let used = self.uses.get_mut(&use_id).ok_or_else(Error::closed)?;
+        used.busy += 1;
+        used.last_called = clock;
+        self.calls += 1;
+        Ok((use_id, used.replacing.clone()))
+    }
+
+    fn new_use(&mut self, group: u64) -> u64 {
+        let use_id = self.id();
+        let starter = PoolStarter {
+            channels: self.channels.clone(),
+            use_id,
+        };
+        let options = ReplacingOptions {
+            call_timeout: self.options.call_timeout,
+            ready_timeout: self.options.ready_timeout,
+        };
+        let replacing = Replacing::new(Arc::new(starter), options, self.net.clone());
+        self.uses.insert(
+            use_id,
+            Use {
+                group,
+                replacing,
+                busy: 0,
+                reading: 0,
+                last_called: 0,
+                draining: false,
+            },
+        );
+        use_id
+    }
+
+    fn end_busy(&mut self, use_id: u64) {
+        let Some(used) = self.uses.get_mut(&use_id) else {
+            return;
+        };
+        assert!(used.busy > 0 && self.calls > 0);
+        used.busy -= 1;
+        self.calls -= 1;
+        if used.busy > 0 {
+            return;
+        }
+        if used.draining {
+            self.settle(use_id);
+            return;
+        }
+        let group = used.group;
+        let Some(state) = self.groups.get(&group) else {
+            return;
+        };
+        if let Some(idle_close) = state.idle_close {
+            let generation = state.generation;
+            self.after(idle_close, Command::IdleFire { group, generation });
+        }
+    }
+
+    fn settle(&mut self, use_id: u64) {
+        if self
+            .uses
+            .get(&use_id)
+            .is_some_and(|used| used.draining && used.busy == 0 && used.reading == 0)
+        {
+            self.close_use(use_id);
+        }
+    }
+
+    fn after(&self, delay: Duration, command: Command) {
+        let net = self.net.clone();
+        let mailbox = self.channels.mailbox.clone();
+        let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
+        let timer = async move {
+            if net
+                .sleep_until_ms(net.now_ms().saturating_add(delay_ms))
+                .await
+                .is_ok()
+            {
+                let _ = mailbox.send(command).await;
+            }
+        };
+        let _ = self.net.spawn(Box::pin(timer));
+    }
+
+    fn idle_fire(&mut self, group: u64, generation: u64) {
+        let Some(state) = self.groups.get_mut(&group) else {
+            return;
+        };
+        if state.generation != generation {
+            return;
+        }
+        let Some(current) = state.current else {
+            return;
+        };
+        if self.uses.get(&current).is_some_and(|used| used.busy > 0) {
+            return;
+        }
+        state.current = None;
+        self.close_use(current);
+    }
+
+    fn close_use(&mut self, use_id: u64) {
+        if let Some(used) = self.uses.remove(&use_id) {
+            let open_calls = used.busy + used.reading;
+            assert!(open_calls <= self.calls);
+            self.calls -= open_calls;
+            used.replacing.close();
+        }
+    }
+
+    fn close_group(&mut self, group: u64) {
+        let Some(state) = self.groups.remove(&group) else {
+            return;
+        };
+        if self.keys.get(&state.key) == Some(&group) {
+            self.keys.remove(&state.key);
+        }
+        let closing: Vec<u64> = self
+            .uses
+            .iter()
+            .filter(|(_, used)| used.group == group)
+            .map(|(id, _)| *id)
+            .collect();
+        for use_id in closing {
+            self.close_use(use_id);
+        }
+    }
+
+    fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        for (_, waiter) in self.waiting.drain(..) {
+            let _ = waiter.send(Err(Error::closed()));
+        }
+        let groups: Vec<u64> = self.groups.keys().copied().collect();
+        for group in groups {
+            self.close_group(group);
+        }
+        for spare in self.spares.drain(..) {
+            spare.worker.close();
+        }
+    }
+
+    fn start_for(&mut self, use_id: u64, reply: oneshot::Sender<Result<AnonRpcWorker, Error>>) {
+        if self.closed || !self.uses.contains_key(&use_id) {
+            let _ = reply.send(Err(Error::closed()));
+            return;
+        }
+        if let Some(spare) = self.spares.pop_front() {
+            self.hand(use_id, spare.worker, reply);
+        } else if self.live() < self.options.max_workers {
+            let worker = (self.start)();
+            self.hand(use_id, worker, reply);
+        } else {
+            self.waiting.push_back((use_id, reply));
+        }
+        self.grant();
+        self.refill();
+        self.turnover();
+    }
+
+    fn hand(
+        &mut self,
+        use_id: u64,
+        worker: AnonRpcWorker,
+        reply: oneshot::Sender<Result<AnonRpcWorker, Error>>,
+    ) {
+        self.holders.push((use_id, worker.clone()));
+        if let Err(Ok(worker)) = reply.send(Ok(worker)) {
+            worker.close();
+            self.holders.pop();
+        }
+    }
+
+    fn retired(&mut self, worker: &AnonRpcWorker) {
+        worker.close();
+        let Some(at) = self.holders.iter().position(|(_, held)| held.same(worker)) else {
+            return;
+        };
+        self.holders.swap_remove(at);
+        self.grant();
+        self.refill();
+    }
+
+    fn grant(&mut self) {
+        // Bound: each turn removes one waiter, and at most POOL_CALLS_MAX wait.
+        while !self.spares.is_empty() || self.live() < self.options.max_workers {
+            let Some((use_id, mut reply)) = self.waiting.pop_front() else {
+                return;
+            };
+            if is_canceled(&mut reply) || !self.uses.contains_key(&use_id) {
+                let _ = reply.send(Err(Error::closed()));
+                continue;
+            }
+            let worker = match self.spares.pop_front() {
+                Some(spare) => spare.worker,
+                None => (self.start)(),
+            };
+            self.hand(use_id, worker, reply);
+        }
+    }
+
+    fn refill(&mut self) {
+        self.waiting.retain_mut(|(_, waiter)| !is_canceled(waiter));
+        // Bound: each turn adds one spare, and live workers stay at most max_workers.
+        while !self.closed
+            && self.spares.len() < self.options.spare
+            && self.live() < self.options.max_workers
+            && self.waiting.is_empty()
+        {
+            let id = self.id();
+            let worker = (self.start)();
+            self.watch_spare(id, worker.clone());
+            self.spares.push_back(Spare { id, worker });
+        }
+    }
+
+    fn watch_spare(&self, id: u64, worker: AnonRpcWorker) {
+        let net = self.net.clone();
+        let mailbox = self.channels.mailbox.clone();
+        let ready_timeout_ms = self
+            .options
+            .ready_timeout
+            .map(|timeout| u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX));
+        let watch = async move {
+            let ready = match ready_timeout_ms {
+                Some(timeout_ms) => {
+                    let deadline = net.sleep_until_ms(net.now_ms().saturating_add(timeout_ms));
+                    crate::replacing::head_or(worker.ready(), Some(deadline)).await
+                }
+                None => Some(worker.ready().await),
+            };
+            if !matches!(ready, Some(Ok(()))) {
+                let _ = mailbox.send(Command::SpareFailed(id)).await;
+            }
+        };
+        let _ = self.net.spawn(Box::pin(watch));
+    }
+
+    fn spare_failed(&mut self, id: u64) {
+        if let Some(at) = self.spares.iter().position(|spare| spare.id == id)
+            && let Some(spare) = self.spares.remove(at)
+        {
+            spare.worker.close();
+            self.grant();
+        }
+    }
+
+    fn turnover(&mut self) {
+        self.waiting.retain_mut(|(_, waiter)| !is_canceled(waiter));
+        let waiting = self.waiting.len();
+        let mut held: Vec<u64> = self.holders.iter().map(|(use_id, _)| *use_id).collect();
+        held.sort_unstable();
+        held.dedup();
+        let draining = held
+            .iter()
+            .filter(|id| self.uses.get(id).is_some_and(|used| used.draining))
+            .count();
+        let mut candidates: Vec<(u64, u64)> = held
+            .iter()
+            .filter_map(|id| {
+                self.uses
+                    .get(id)
+                    .filter(|used| !used.draining)
+                    .map(|used| (used.last_called, *id))
+            })
+            .collect();
+        candidates.sort_unstable();
+        for (_, use_id) in candidates
+            .into_iter()
+            .take(waiting.saturating_sub(draining))
+        {
+            self.detach(use_id);
+        }
+    }
+
+    fn detach(&mut self, use_id: u64) {
+        let Some(used) = self.uses.get_mut(&use_id) else {
+            return;
+        };
+        used.draining = true;
+        let (group, idle) = (used.group, used.busy == 0 && used.reading == 0);
+        if let Some(state) = self.groups.get_mut(&group)
+            && state.current == Some(use_id)
+        {
+            state.current = None;
+            state.generation += 1;
+        }
+        if idle {
+            self.close_use(use_id);
+        } else if let Some(call_timeout) = self.options.call_timeout {
+            self.after(call_timeout, Command::DeadlineFire(use_id));
+        }
+    }
+}
