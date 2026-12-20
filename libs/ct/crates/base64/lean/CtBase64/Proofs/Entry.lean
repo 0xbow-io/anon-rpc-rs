@@ -1,10 +1,12 @@
 /-
 The public encode functions (`src/lib.rs`), proven on the extracted code: `text_len` is the
 length of RFC 4648 text, and `encode_to_slice` and `encode` write it. The `Encoding` trait's
-methods meet the same specifications with the type's alphabet; `Decoding.lean` proves `decode`.
+methods meet the same specifications with the type's alphabet; `Decoding.lean` proves `decode`,
+and `Vartime.lean` the decoder `vartime_decode_in_place` builds on.
 -/
 import CtBase64.Proofs.Encode
 import CtBase64.Proofs.Decoding
+import CtBase64.Proofs.Vartime
 
 open Aeneas Aeneas.Std Result
 

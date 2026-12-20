@@ -2,7 +2,7 @@
 
 `anon-rpc-wire` holds the JSON that crosses anon-rpc's native bindings, the C ABI and the Node add-on.
 
-The crate's types are the reference codec. They read and write their JSON through `provisional-json` (`libs/json`), and bodies and bytes through `ct-base64` (`libs/ct`). The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
+The crate's types are the reference codec. They read and write their JSON through `provisional-json` (`libs/json`), and bodies and bytes through `ct-base64` (`libs/ct`). Bodies and bytes are public, so the codec decodes them with `vartime_decode_in_place`, which takes and refuses the same texts as the constant-time decode in fewer instructions, and decodes a buffered body in its own allocation. The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
 
 The crate depends only on first-party crates: `anon-rpc`, `channel`, `ct-base64` and `provisional-json`. It builds `anon-rpc` without its default features. The `tor` feature turns on the Tor client of `anon-rpc` and the Tor start, which the C ABI and the Node add-on enable. Without it, a Tor start is `unsupported`.
 
@@ -43,36 +43,35 @@ The workloads are the work the bindings do for one call:
 - `log`: write a log entry of four arguments.
 - `value`: read a plain value, convert it, and write it back.
 
-Instructions per call, Apple M5 Max, 2026-12-20, each the median of three counts over 20,000 calls, which agreed within 2%:
+Instructions per call, Apple M5 Max, 2026-12-20, each the median of three counts over 20,000 calls, which agreed within 1%:
 
 | Workload | This codec, z | serde, z | This codec, opt-level 3 | serde, opt-level 3 |
 | --- | ---: | ---: | ---: | ---: |
-| `head` | 17,822 | 18,607 | 12,223 | 13,584 |
-| `head-fields` | 38,113 | 35,320 | 26,727 | 26,702 |
-| `response` | 17,620 | 26,615 | 11,743 | 14,540 |
-| `buffered-in` | 95,162 | 53,166 | 28,562 | 28,150 |
-| `buffered-out` | 167,359 | 215,306 | 33,473 | 81,017 |
-| `log` | 17,639 | 22,085 | 10,868 | 14,046 |
-| `value` | 80,481 | 87,948 | 57,155 | 65,763 |
+| `head` | 17,731 | 18,558 | 12,436 | 13,768 |
+| `head-fields` | 38,124 | 34,992 | 27,037 | 26,759 |
+| `response` | 17,517 | 26,585 | 11,804 | 14,625 |
+| `buffered-in` | 35,732 | 52,980 | 26,389 | 28,427 |
+| `buffered-out` | 165,519 | 214,611 | 33,665 | 80,966 |
+| `log` | 17,658 | 22,017 | 10,656 | 13,979 |
+| `value` | 77,416 | 87,080 | 56,934 | 65,739 |
 
 Allocations and peak heap bytes per call, the same at both profiles:
 
 | Workload | This codec | serde |
 | --- | ---: | ---: |
-| `head` | 16 / 557 | 17 / 557 |
-| `head-fields` | 35 / 1,465 | 35 / 2,673 |
+| `head` | 13 / 528 | 14 / 528 |
+| `head-fields` | 32 / 1,465 | 32 / 2,673 |
 | `response` | 19 / 1,093 | 21 / 1,439 |
-| `buffered-in` | 18 / 2,744 | 19 / 2,746 |
+| `buffered-in` | 14 / 1,896 | 16 / 2,746 |
 | `buffered-out` | 20 / 11,999 | 24 / 23,709 |
 | `log` | 15 / 867 | 19 / 2,169 |
-| `value` | 85 / 3,849 | 107 / 8,893 |
+| `value` | 85 / 3,857 | 107 / 8,893 |
 
-The codec loses two workloads:
+The codec decodes bodies and tagged bytes with `vartime_decode_in_place`, so `buffered-in` takes 33% fewer instructions than the serde codec at `z` and 7% fewer at opt-level 3. The body decodes in its own allocation, which saves one allocation and 850 bytes of peak heap.
 
-- `head-fields` takes 8% more instructions at `z`. At opt-level 3 it takes 0.1% more, inside the spread of the counts. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
-- `buffered-in` takes 79% more at `z` and 1.5% more at opt-level 3. The constant-time decode of `ct-base64` takes more than twice the instructions of `base64` 0.23, and more still at `z`.
+The codec loses one workload. `head-fields` takes 9% more instructions at `z` and 1% more at opt-level 3. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
 
-`head` and `buffered-in` keep the peak heap of the serde codec, which the strings that both keep set. In wall time, with a load average from 8 to 11, `head-fields` and `buffered-in` lose at both profiles. `head` at `z` falls inside the spread of the serde codec's runs.
+`head` keeps the peak heap of the serde codec, which the strings that both keep set. Wall time, with a load average from 10 to 13, has a wide spread. `head-fields` loses at `z` and falls inside the serde codec's spread at opt-level 3. `head` falls inside the spread at `z`. `buffered-in` wins at `z`, 1,767 ns against 2,868. At opt-level 3 its runs fall inside the serde codec's spread, which counts as a loss. Its retired cycles came out lower in each of three paired counts: the minimums ran from 3,530 to 3,813 against 4,186 to 4,781.
 
 ## Errors
 

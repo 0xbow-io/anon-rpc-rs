@@ -64,6 +64,11 @@ fn check_decode(alphabet: Alphabet, text: &[u8], want: &Result<Vec<u8>, Error>) 
         want,
         "decode {text:02x?}"
     );
+    assert_eq!(
+        &ct_base64::vartime_decode_in_place(text.to_vec(), alphabet),
+        want,
+        "vartime_decode_in_place {text:02x?}"
+    );
     if let Ok(text) = std::str::from_utf8(text) {
         let got = match alphabet {
             Alphabet::Standard => Base64::decode_vec(text),

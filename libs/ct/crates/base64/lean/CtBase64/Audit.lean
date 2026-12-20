@@ -50,6 +50,10 @@ elab "#audit_axioms" : command => do
 #print axioms ct_base64.unpadded_spec
 #print axioms ct_base64.decode_spec
 #print axioms ct_base64.decode_padding_optional_spec
+#print axioms ct_base64.table_entry
+#print axioms ct_base64.decode_blocks_spec
+#print axioms ct_base64.decode_rest_spec
+#print axioms ct_base64.vartime_decode_in_place_spec
 #print axioms ct_base64.canon_encodes
 #print axioms ct_base64.encodes_canon
 #print axioms ct_base64.Encoding.encode_string.default_spec
