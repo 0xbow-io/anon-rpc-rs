@@ -1,5 +1,5 @@
-// anon_rpc_rs's live checks on a device or simulator: native Tor and the
-// passthrough worker from its specifier on mainnet.
+// anon_rpc_rs's live checks on a device or simulator: native Tor, and
+// mainnet over it.
 
 import 'dart:convert';
 import 'dart:io';
@@ -13,23 +13,22 @@ final rpc = Uri.parse('https://ethereum-rpc.publicnode.com');
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  test('the Tor constructor answers IsTor', () async {
+  late AnonRpcWorker worker;
+
+  setUpAll(() {
     final directory = Directory.systemTemp.createTempSync('anon-rpc-').path;
-    final worker = AnonRpcWorker.tor(stateDirectory: '$directory/state', cacheDirectory: '$directory/cache');
-    addTearDown(worker.close);
+    worker = AnonRpcWorker.tor(stateDirectory: '$directory/state', cacheDirectory: '$directory/cache');
+  });
+  tearDownAll(() => worker.close());
+
+  test('the Tor constructor answers IsTor', () async {
     await worker.ready;
     final response = await worker.client.get(Uri.parse('https://check.torproject.org/api/ip'));
     expect(response.statusCode, 200);
     expect(jsonDecode(response.body)['IsTor'], isTrue);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
-  test('the address constructor serves the passthrough worker', () async {
-    final worker = AnonRpcWorker(
-      address: '0x4fd77be300f31c5fe6ab266d35d27750a3478d27',
-      rpcProvider: RpcProvider.url(rpc),
-    );
-    addTearDown(worker.close);
-    await worker.ready;
+  test('a Tor worker reads mainnet\'s chain ID', () async {
     final response = await worker.client.post(
       rpc,
       headers: {'content-type': 'application/json'},
@@ -37,5 +36,5 @@ void main() {
     );
     expect(response.statusCode, 200);
     expect(jsonDecode(response.body)['result'], '0x1');
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

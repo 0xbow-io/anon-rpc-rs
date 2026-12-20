@@ -28,8 +28,7 @@ class AnonRpcRequest {
   final Object? body;
   final Redirect redirect;
 
-  /// Forwarded entries (SPEC §9.1), delivered to a worker bundle as members of
-  /// its `requestInit`; each value is an `AnonRpcValue`. `anonOptions` (§9.3)
+  /// Forwarded entries (SPEC §9.1); each value is an `AnonRpcValue`. `anonOptions` (§9.3)
   /// holds the options the specification defines, such as `isolationKey`. A
   /// name §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`)
   /// fails the request with `unsupported`.

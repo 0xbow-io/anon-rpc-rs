@@ -3,17 +3,13 @@ import 'dart:convert';
 import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 
 Future<String> blockNumber() async {
-  final worker = AnonRpcWorker(
-    // The anonymizing network's specifier contract, on mainnet.
-    address: '0x4fd77be300f31c5fe6ab266d35d27750a3478d27',
-    // Reads the specifier contract once; any JSON-RPC endpoint works.
-    rpcProvider: RpcProvider.url(Uri.parse('https://ethereum-rpc.publicnode.com')),
-  );
+  // Bootstraps Tor in the background.
+  final worker = AnonRpcWorker.tor();
 
   // Optional: fetches made before readiness wait for it.
   // await worker.ready;
 
-  // A package:http client, routed through the sandboxed worker.
+  // A package:http client, routed over Tor.
   final response = await worker.client.post(
     Uri.parse('https://ethereum-rpc.publicnode.com'),
     headers: {'content-type': 'application/json'},

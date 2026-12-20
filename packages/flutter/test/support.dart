@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -63,16 +62,6 @@ class Connection {
     return text.substring(0, end);
   }
 
-  /// The request body that [head] announces with its `content-length`.
-  Future<String> readBody(String head) async {
-    final match = RegExp(r'content-length: (\d+)', caseSensitive: false).firstMatch(head);
-    final length = int.parse(match?.group(1) ?? '0');
-    while (_buffer.length < length && !_ended) {
-      await (_waiting = Completer()).future;
-    }
-    return utf8.decode(_buffer.takeBytes());
-  }
-
   void write(String text) => socket.add(text.codeUnits);
 
   void writeBytes(List<int> bytes) => socket.add(bytes);
@@ -105,6 +94,3 @@ class LocalServer {
     await _server.close();
   }
 }
-
-/// A fresh temporary directory, never the user's own.
-String temporaryDirectory() => Directory.systemTemp.createTempSync('anon-rpc-').path;

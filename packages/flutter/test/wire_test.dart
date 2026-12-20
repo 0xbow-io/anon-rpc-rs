@@ -102,30 +102,4 @@ void main() {
       expect(pairs(body), pairs(test['received']), reason: name);
     }
   });
-
-  test('the URL provider posts a JSON-RPC request', () async {
-    Object? received;
-    final server = await LocalServer.start((connection) async {
-      received = jsonDecode(await connection.readBody(await connection.readHead()));
-      const reply = '{"jsonrpc":"2.0","id":1,"result":"0xabc"}';
-      connection.write('HTTP/1.1 200 OK\r\ncontent-length: ${reply.length}\r\n\r\n$reply');
-    });
-    addTearDown(server.close);
-    expect(await RpcProvider.url(server.url()).request('eth_call', [1]), '0xabc');
-    expect(received, containsPair('method', 'eth_call'));
-    expect(received, containsPair('params', [1]));
-  });
-
-  test('a JSON-RPC error fails the URL provider', () async {
-    final server = await LocalServer.start((connection) async {
-      await connection.readBody(await connection.readHead());
-      const reply = '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"rate limited"}}';
-      connection.write('HTTP/1.1 200 OK\r\ncontent-length: ${reply.length}\r\n\r\n$reply');
-    });
-    addTearDown(server.close);
-    await expectLater(
-      RpcProvider.url(server.url()).request('eth_call', const []),
-      throwsA(isA<AnonRpcException>().having((error) => error.code, 'code', ErrorCode.networkError)),
-    );
-  });
 }
