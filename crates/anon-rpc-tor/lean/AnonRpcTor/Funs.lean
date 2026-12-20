@@ -1165,57 +1165,35 @@ def crypt.Tor1Layer.new
   ok ({ forward := d, backward := d1 }, binding_out1)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::new]:
-    Source: 'src/crypt.rs', lines 163:4-167:5
+    Source: 'src/crypt.rs', lines 123:4-128:5
     Visibility: public -/
 def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
-  ok { layers := (alloc.vec.Vec.new crypt.Layer) }
+  ok { layers := (alloc.vec.Vec.new crypt.Tor1Layer), virtual_hop := none }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::hops]:
-    Source: 'src/crypt.rs', lines 169:4-171:5
+    Source: 'src/crypt.rs', lines 130:4-132:5
     Visibility: public -/
 def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
-  ok (alloc.vec.Vec.len self.layers)
-
-/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{impl core::ops::function::FnOnce<(&'_0 anon_rpc_tor::crypt::Layer,), bool> for anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}<'_0>}::call_once]:
-    Source: 'src/crypt.rs', lines 187:25-187:67 -/
-def
-  crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool.call_once
-  (c : crypt.ClientCrypt.has_virtual.closure) (tupled_args : crypt.Layer) :
-  Result Bool
-  := do
-  match tupled_args with
-  | crypt.Layer.Tor1 _ => ok false
-  | crypt.Layer.Virtual _ => ok true
-
-/-- Trait implementation: [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{impl core::ops::function::FnOnce<(&'_0 anon_rpc_tor::crypt::Layer,), bool> for anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}<'_0>}]
-    Source: 'src/crypt.rs', lines 187:25-187:67 -/
-@[reducible]
-def
-  crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool
-  : core.ops.function.FnOnce crypt.ClientCrypt.has_virtual.closure crypt.Layer
-  Bool := {
-  call_once :=
-    crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool.call_once
-}
+  let i := alloc.vec.Vec.len self.layers
+  let b := core.option.Option.is_some self.virtual_hop
+  let i1 ← lift (core.convert.num.FromUsizeBool.from b)
+  i + i1
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual]:
-    Source: 'src/crypt.rs', lines 184:4-188:5
+    Source: 'src/crypt.rs', lines 157:4-159:5
     Visibility: public -/
 def crypt.ClientCrypt.has_virtual
   (self : crypt.ClientCrypt) : Result Bool := do
-  let s := alloc.vec.Vec.deref self.layers
-  let o ← core.slice.Slice.last s
-  core.option.Option.is_some_and
-    crypt.ClientCrypt.has_virtual.closure.Insts.CoreOpsFunctionFnOnceTupleShared0LayerBool
-    o ()
+  ok (core.option.Option.is_some self.virtual_hop)
 
-/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_layer]:
-    Source: 'src/crypt.rs', lines 190:4-200:5 -/
-def crypt.ClientCrypt.push_layer
-  (self : crypt.ClientCrypt) (layer : crypt.Layer) :
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
+    Source: 'src/crypt.rs', lines 134:4-144:5
+    Visibility: public -/
+def crypt.ClientCrypt.push
+  (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
   Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
   := do
-  let i := alloc.vec.Vec.len self.layers
+  let i ← crypt.ClientCrypt.hops self
   if i >= crypt.HOPS_MAX
   then ok (core.result.Result.Err crypt.CryptError.TooManyHops, self)
   else
@@ -1226,19 +1204,10 @@ def crypt.ClientCrypt.push_layer
       let v ←
         alloc.vec.Vec.reserve_exact alloc.alloc.Global self.layers 1#usize
       let v1 ← alloc.vec.Vec.push v layer
-      ok (core.result.Result.Ok (), { layers := v1 })
-
-/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
-    Source: 'src/crypt.rs', lines 173:4-175:5
-    Visibility: public -/
-def crypt.ClientCrypt.push
-  (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
-  Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
-  := do
-  crypt.ClientCrypt.push_layer self (crypt.Layer.Tor1 layer)
+      ok (core.result.Result.Ok (), { self with layers := v1 })
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_virtual]:
-    Source: 'src/crypt.rs', lines 177:4-182:5
+    Source: 'src/crypt.rs', lines 146:4-155:5
     Visibility: public -/
 def crypt.ClientCrypt.push_virtual
   (self : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :
@@ -1247,7 +1216,12 @@ def crypt.ClientCrypt.push_virtual
   let b ← crypt.ClientCrypt.has_virtual self
   if b
   then ok (core.result.Result.Err crypt.CryptError.VirtualHopPresent, self)
-  else crypt.ClientCrypt.push_layer self (crypt.Layer.Virtual layer)
+  else
+    let i ← crypt.ClientCrypt.hops self
+    if i >= crypt.HOPS_MAX
+    then ok (core.result.Result.Err crypt.CryptError.TooManyHops, self)
+    else
+      ok (core.result.Result.Ok (), { self with virtual_hop := (some layer) })
 
 /-- [anon_rpc_tor::dir::lex::KEYWORD_LEN_MAX]
     Source: 'src/dir/lex.rs', lines 4:0-4:46 -/

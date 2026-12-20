@@ -80,7 +80,7 @@ readonly EXTERNAL_FUNS=(Shared0Slice.Insts.CoreCmpPartialEqArray.ne
   core.option.Option.Insts.CoreCmpPartialEqOption.eq
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.map_or
-  core.option.OptionShared0T.copied core.slice.Slice.first core.slice.Slice.last
+  core.option.OptionShared0T.copied core.slice.Slice.first
   core.slice.Slice.split_at_checked core.slice.Slice.split_first_chunk
   core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position core.str.Str.as_bytes
   core.str.Str.get core.str.Str.is_empty core.str.Str.len ct_choice.choice.Choice.to_bool

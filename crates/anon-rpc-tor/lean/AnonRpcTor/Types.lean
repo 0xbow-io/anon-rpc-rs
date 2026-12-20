@@ -132,23 +132,12 @@ structure onion.crypt.HsLayer where
   forward : onion.crypt.Direction
   backward : onion.crypt.Direction
 
-/-- [anon_rpc_tor::crypt::Layer]
-    Source: 'src/crypt.rs', lines 118:0-121:1 -/
-@[discriminant isize]
-inductive crypt.Layer where
-| Tor1 : crypt.Tor1Layer → crypt.Layer
-| Virtual : onion.crypt.HsLayer → crypt.Layer
-
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 152:0-154:1
+    Source: 'src/crypt.rs', lines 111:0-114:1
     Visibility: public -/
 structure crypt.ClientCrypt where
-  layers : alloc.vec.Vec crypt.Layer
-
-/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual::{closure}]
-    Source: 'src/crypt.rs', lines 187:25-187:67 -/
-@[reducible]
-def crypt.ClientCrypt.has_virtual.closure := Unit
+  layers : alloc.vec.Vec crypt.Tor1Layer
+  virtual_hop : Option onion.crypt.HsLayer
 
 /-- [anon_rpc_tor::dir::ParseError]
     Source: 'src/dir/mod.rs', lines 44:0-64:1
