@@ -9,6 +9,7 @@ members = [
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-wire",
+    "libs/http-url/crates/http-url",
     "bench",
     "xtask",
 ]
