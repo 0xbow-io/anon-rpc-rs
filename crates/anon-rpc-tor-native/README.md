@@ -197,10 +197,22 @@ The `native-driver-linux` and `native-driver-macos` jobs in
 
 `compare` runs one engine per process, ours or Arti's, from empty directories:
 a bootstrap, a first `eth_chainId`, repeat requests on the same isolation key
-and one on a new key. Run each under `time` for the peak resident set size:
+and one on a new key. Each engine's requests run on the engine's own thread:
+ours as a task on the poll loop, as anon-rpc's worker runs them, and Arti's on
+its single-thread runtime. Run each under `time` for the peak resident set
+size:
 
 ```sh
 cargo build --release -p anon-rpc-tor-native-compare
 /usr/bin/time -l target/release/anon-rpc-tor-native-compare ours
 /usr/bin/time -l target/release/anon-rpc-tor-native-compare arti
 ```
+
+`COMPARE_REPEATS` sets the number of repeat requests, 10 by default.
+`COMPARE_TRACE` prints our driver's spans. The harness prints a mark at the
+start, at the ready point, after the first request and after the repeats. On
+Linux, each mark also prints every thread's CPU time and voluntary context
+switches and the process's resident set size, so the repeats' CPU and wakeups
+per request come out per thread. A request that succeeds only on a later host
+prints the earlier hosts' errors, since an HTTP 429 doubles that request's
+work.
