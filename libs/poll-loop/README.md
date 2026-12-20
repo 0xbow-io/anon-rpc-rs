@@ -55,7 +55,8 @@ Every queue and table has a named bound, and a call past it returns a typed erro
 | Tasks queued or running | `TASKS_MAX` | `spawn` returns `Full(Bound::Tasks)` |
 | Sleeps waiting | `TIMERS_MAX` | the sleep returns `Full(Bound::Timers)` |
 | Open streams | `SOCKETS_MAX` | `connect` returns `Full(Bound::Sockets)` |
-| Helper threads | `HELPERS_MAX` | `resolve`, `connect`, `load` and `store` return `Full(Bound::Helpers)` |
+| Helper threads | `HELPERS_MAX` | `resolve`, `connect`, `load` and `store` wait for a helper to finish |
+| Callers waiting for a helper | `HELPER_WAITERS_MAX` | `resolve`, `connect`, `load` and `store` return `Full(Bound::Helpers)` |
 | Addresses per lookup | `ADDRESSES_MAX` | the rest are dropped |
 | Bytes per stored value | `STORED_BYTES_MAX` | `store` and `load` return `Full(Bound::StoredBytes)` |
 | Bytes per key | `KEY_BYTES_MAX` | `Storage(InvalidInput)` |
@@ -70,7 +71,7 @@ One thread owns the loop. A turn takes the tasks queued by `spawn`, the sleeps a
 - **Tasks.** Each task has a slot and one waker for the slot's lifetime. A wake sets the slot's bit in a ready set of `TASKS_MAX` bits and wakes the loop when the bit was clear. The loop takes the whole set in one swap a word. A stale waker of a finished task can poll the slot's next task once more than needed, which a future allows.
 - **Sleeps.** A sleep claims a slot in the timer table at its first poll, with the deadline and the waker, and later polls only swap the waker. The loop moves new deadlines into a binary heap and fires every slot whose deadline has passed. A slot carries a generation, so a heap entry of a sleep that was dropped fires nothing. A sleep that is ready at its first poll never claims a slot.
 - **Streams.** A read or write that would block stores the task's waker in the stream's watch. It asks the loop to watch the stream unless an earlier request is still waiting. The loop keeps the directions it watches, polls them and wakes the stored wakers when the socket is ready. A stream that was dropped leaves the table the next time the loop prunes it.
-- **Helpers.** Name lookups, connects and storage run on helper threads, at most `HELPERS_MAX` at once, because the standard library has no non-blocking form of them. A helper answers through a one-shot channel.
+- **Helpers.** Name lookups, connects and storage run on helper threads, at most `HELPERS_MAX` at once, because the standard library has no non-blocking form of them. A helper answers through a one-shot channel. A call that finds every helper busy stores its task's waker in a list behind one lock and waits; each helper that finishes wakes the whole list, and each waiter tries again. A waiter stores its waker before its second try, so a helper that finishes between the two tries can't leave it asleep.
 
 ### Locks and atomics
 
@@ -78,7 +79,7 @@ The loop owns its tables, the sockets it polls and the heap of deadlines. A few 
 
 - A flag for shutdown, the armed flag, the ready set, one counter for each bound and the newest time the loop has seen are atomics, each one word.
 - Each stream's watch is behind its own lock, which a poll takes to store a waker and the loop takes to read the directions and take the wakers.
-- The timer table and the spawn queue are each behind one lock. A sleep takes it to claim a slot or swap a waker, `spawn` takes it to queue a task, and the loop takes it once a turn.
+- The timer table, the spawn queue and the list of callers waiting for a helper are each behind one lock. A sleep takes it to claim a slot or swap a waker, `spawn` takes it to queue a task, a call that waits for a helper takes it to store its waker and a finishing helper takes it to wake the list, and the loop takes it once a turn.
 
 A waker can change at every poll, and a future can move to another executor between polls. A message for each change has no bound, and a bounded mailbox makes every poll wait for room when the loop is behind. In the `timers` benchmark, a bounded mailbox with a cloned sender for each sleep and stream retired more than twice the instructions of `tokio`. The locks are held only to swap a waker or move a queue.
 

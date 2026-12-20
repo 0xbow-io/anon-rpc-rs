@@ -44,6 +44,7 @@ pub(crate) struct Shared {
     clock: Clock,
     signal: Arc<WakeSignal>,
     spawns: Locked<Spawns>,
+    helper_waiters: Locked<Vec<Waker>>,
     storage_dir: Option<PathBuf>,
     name: String,
 }
@@ -99,6 +100,7 @@ impl Runtime {
             clock: Clock::start(),
             signal: Arc::new(signal),
             spawns: Locked::new(Spawns::default()),
+            helper_waiters: Locked::new(Vec::new()),
             storage_dir: config.storage_dir,
             name: config.name,
         });

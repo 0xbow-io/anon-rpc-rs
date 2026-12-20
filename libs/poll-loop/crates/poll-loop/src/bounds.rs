@@ -2,6 +2,7 @@ pub const TASKS_MAX: u32 = 1024;
 pub const TIMERS_MAX: u32 = 1024;
 pub const SOCKETS_MAX: u32 = 256;
 pub const HELPERS_MAX: u32 = 16;
+pub const HELPER_WAITERS_MAX: u32 = TASKS_MAX;
 pub const ADDRESSES_MAX: u32 = 16;
 pub const STORED_BYTES_MAX: u64 = 64 << 20;
 pub const KEY_BYTES_MAX: u32 = 128;

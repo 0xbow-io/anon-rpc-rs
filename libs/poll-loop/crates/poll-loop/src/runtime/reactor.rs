@@ -238,6 +238,7 @@ impl Reactor {
         for entry in std::mem::take(&mut self.sockets).into_values() {
             wake_socket(&entry.socket);
         }
+        super::helpers::wake_waiters(&self.shared);
         self.timers.clear();
         self.shared.timers.wake_all(&mut self.due);
         for waker in self.due.drain(..) {

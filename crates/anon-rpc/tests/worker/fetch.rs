@@ -5,17 +5,19 @@ use std::{
 };
 
 use anon_rpc::{AnonRpcWorker, ErrorCode, Request, Value};
-use hyper::body::Bytes;
+use hyper::{StatusCode, body::Bytes};
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::TcpListener,
-    sync::{mpsc, oneshot},
+    sync::{Barrier, mpsc, oneshot},
     time::{sleep, timeout},
 };
 
-use super::{Fake, PROMPTLY, anon_options, get, keyed, ok_server, read_text, serve, streaming};
+use super::{
+    Fake, PROMPTLY, anon_options, get, keyed, ok_server, read_text, serve, streaming, text,
+};
 
 const CHECKIN: Duration = Duration::from_millis(50);
 
@@ -244,6 +246,39 @@ async fn reuses_connections_within_a_worker_and_never_across_workers() {
     fetch(&first).await;
     fetch(&second).await;
     assert_eq!(server.connections(), 2);
+}
+
+const CONCURRENT_CONNECTIONS: usize = 4 * poll_loop::HELPERS_MAX as usize;
+
+#[tokio::test]
+async fn opens_more_connections_at_once_than_the_network_loop_has_helper_threads() {
+    let barrier = Arc::new(Barrier::new(CONCURRENT_CONNECTIONS));
+    let server = serve(move |_| {
+        let barrier = barrier.clone();
+        async move {
+            barrier.wait().await;
+            text(StatusCode::OK, "ok")
+        }
+    })
+    .await;
+    let worker = Fake::ready().worker();
+    let calls: Vec<_> = (0..CONCURRENT_CONNECTIONS)
+        .map(|_| {
+            let request = get(&server.url("/"));
+            let worker = worker.clone();
+            tokio::spawn(async move {
+                worker
+                    .fetch(request)
+                    .await
+                    .map(|response| response.status())
+            })
+        })
+        .collect();
+    for call in calls {
+        let status = timeout(PROMPTLY, call).await.unwrap().unwrap();
+        assert_eq!(status.map_err(|error| error.to_string()), Ok(200));
+    }
+    assert_eq!(server.connections(), CONCURRENT_CONNECTIONS);
 }
 
 async fn request_body(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
