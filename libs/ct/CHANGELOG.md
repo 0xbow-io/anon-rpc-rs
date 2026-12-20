@@ -23,6 +23,7 @@ The ct library has no release, and its API might change before 0.1.0.
 - `ct-wipe`: a Lean specification of the wipes and of `Secret`, extracted with Charon and Aeneas, with proofs for every input, and `cargo xtask libs ct wipes`, which fails when a release build loses the stores of a wipe.
 - `ct-wipe`: `wipe_stack::<OCTETS>()`, which zeroes the octets of stack below its caller's frame, for the frames a function left there when it returned. The `residue` example also reads the frames a library's call leaves below its caller, such as a hash's spilled state: such a case runs on two secrets and fails when the stacks they leave differ once the case has wiped its own input and output.
 - `ct-wipe`: the `residue` example reads the frames that BLAKE2b's one-call `blake2b`, keyed and unkeyed, `Blake2b::update` and `compress` leave below their caller.
+- `ct-wipe`: the `residue` example reads the stack after a 200-octet AES-GCM seal, which takes the separate counter-mode and GHASH passes, for the keystream and the tag mask.
 - `ct-wipe`: the `residue` example reads the freed block of each owner type that wipes a secret on drop in tls-client, tls-client-floor, the k256, P-256, P-384 and Ed25519 crates, ml-kem and xwing-mlkem: keys, shared secrets, and the TLS key schedule's secrets and traffic keys. A case's pieces are the words the owner's `Drop` clears, so the case follows the owner's layout.
 
 ### Changed

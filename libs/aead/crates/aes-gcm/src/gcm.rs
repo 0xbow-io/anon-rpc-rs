@@ -147,7 +147,8 @@ impl Gcm {
     fn tag(&self, mut pad: Block, aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_BYTES] {
         let lengths = lengths(aad.len(), ciphertext.len());
         let s = self.hash.hash(aad, ciphertext, &lengths);
-        let tag = (u128::from_ne_bytes(s) ^ u128::from_ne_bytes(pad)).to_ne_bytes();
+        let pad_now = *core::hint::black_box(&pad);
+        let tag = (u128::from_ne_bytes(s) ^ u128::from_ne_bytes(pad_now)).to_ne_bytes();
         pad.wipe();
         tag
     }
