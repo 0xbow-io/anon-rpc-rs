@@ -66,7 +66,7 @@ The stream is a handle, and the block is its session. They trade messages throug
 
 The split costs one copy each way. A write copies the caller's bytes before the session seals them. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to `PLAINTEXT_CHUNK_BYTES`, and kept for the next read.
 
-The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls.
+The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls. Those calls show in a large transfer, so a read that fills the whole buffer widens it to `INCOMING_BYTES_MAX`, two whole records, for the connection's later reads. The session hands `tls-client` the staged bytes from an offset and moves none of them, and it reads the transport again only once `tls-client` has taken them all.
 
 ## Bounds
 
@@ -75,7 +75,7 @@ The session reads the transport into a staging buffer of `INCOMING_BYTES`, the s
 | Roots in a bundle | `ROOTS_MAX` | `TlsError::Roots` |
 | Bytes the server sends before the handshake ends | `HANDSHAKE_BYTES_MAX` | `TlsError::HandshakeBytes` |
 | Plaintext bytes per write and per read | `PLAINTEXT_CHUNK_BYTES` | `poll_write` takes the first `PLAINTEXT_CHUNK_BYTES` |
-| Bytes read from the transport at a time | `INCOMING_BYTES` | the next read waits until `tls-client` takes these |
+| Bytes read from the transport at a time | `INCOMING_BYTES`, then `INCOMING_BYTES_MAX` once a read fills the buffer | the next read waits until `tls-client` takes these |
 | Steps of the session per poll | `STEPS_PER_POLL_MAX` | the session wakes itself and yields |
 
 Nothing is allocated from a length the server sent. `tls-client` and `x509-verify` bound the records, messages and certificates they parse.
