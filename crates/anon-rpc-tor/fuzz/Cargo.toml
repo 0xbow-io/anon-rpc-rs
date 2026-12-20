@@ -31,7 +31,7 @@ tor-linkspec = { version = "=0.49.0", features = ["decode"] }
 tor-protover = "=0.49.0"
 tor-basic-utils = "=0.49.0"
 tor-guardmgr = { version = "=0.49.0", features = ["testing"] }
-tor-netdir = { version = "=0.49.0", features = ["testing"] }
+tor-netdir = { version = "=0.49.0", features = ["testing", "hs-common"] }
 tor-persist = { version = "=0.49.0", features = ["testing"] }
 tor-relay-selection = { version = "=0.49.0", features = ["vanguards"] }
 tor-rtmock = "=0.49.0"
@@ -192,6 +192,13 @@ bench = false
 [[bin]]
 name = "onion_ntor"
 path = "fuzz_targets/onion_ntor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onion_choose"
+path = "fuzz_targets/onion_choose.rs"
 test = false
 doc = false
 bench = false

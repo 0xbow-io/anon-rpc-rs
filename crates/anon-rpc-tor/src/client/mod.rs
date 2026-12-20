@@ -3,6 +3,7 @@ mod chan;
 mod circ;
 mod fetch;
 mod netdir;
+mod onion;
 mod progress;
 mod span;
 mod store;
@@ -34,6 +35,9 @@ pub(crate) enum Work {
         Result<Vec<u8>, fetch::FetchError>,
     ),
     CircuitLost(circ::CircId, Kind),
+    OnionDescribe(onion::ConnectId),
+    OnionAttempt(onion::ConnectId),
+    ServePending,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -252,6 +256,8 @@ pub struct Client<T: Transport> {
     store: store::Store,
     guards: GuardMgr,
     cbt: crate::path::cbt::Cbt,
+    onions: onion::Onions,
+    vanguards: crate::path::vanguard::VanguardSet,
     work: VecDeque<Work>,
 }
 
@@ -289,6 +295,8 @@ impl<T: Transport> Client<T> {
             store: store::Store::new(),
             guards: GuardMgr::new(crate::path::guard::GuardSet::default(), now),
             cbt: crate::path::cbt::Cbt::default(),
+            onions: onion::Onions::new(),
+            vanguards: crate::path::vanguard::VanguardSet::new(),
             work: VecDeque::new(),
         })
     }
@@ -333,9 +341,13 @@ impl<T: Transport> Client<T> {
                 Work::FetchDone(doc, source, result) => self.fetch_done(doc, source, result),
                 Work::CircuitLost(id, kind) => {
                     self.fetches_lost(id, kind);
+                    self.onions_lost(id, kind);
                     self.streams_lost(id, kind);
                     self.serve_pending();
                 }
+                Work::OnionDescribe(id) => self.describe_next(id),
+                Work::OnionAttempt(id) => self.attempt_next(id),
+                Work::ServePending => self.serve_pending(),
             }
         }
         assert!(self.work.is_empty());
@@ -382,6 +394,7 @@ impl<T: Transport> Client<T> {
         self.expire_circuits();
         self.expire_fetches();
         self.expire_streams();
+        self.expire_onions();
         self.boot_tick();
         self.serve_pending();
     }
@@ -402,6 +415,8 @@ impl<T: Transport> Client<T> {
             self.circs.next_deadline_ms(),
             self.fetches.next_deadline_ms(),
             self.streams.next_deadline_ms(),
+            self.onions.next_deadline_ms(),
+            self.boot.refresh_at_ms(),
             self.boot.preemptive_wake_ms(),
         ]
         .into_iter()

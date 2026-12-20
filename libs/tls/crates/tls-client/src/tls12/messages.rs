@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 
 use crate::codec::Reader;
 use crate::error::{AlertDescription, Bound, Error, Reason};
+use crate::link::hello::OCSP;
 use crate::messages::{MAX_CERTIFICATES, MAX_EXTENSIONS, extension_type as E};
 
 pub mod handshake_type {
@@ -203,7 +204,9 @@ pub fn decode_certificate_request(body: &[u8]) -> Result<(), Error> {
 
 pub fn decode_certificate_status(body: &[u8]) -> Result<(), Error> {
     let mut r = Reader::new(body);
-    r.u8()?;
+    if r.u8()? != OCSP {
+        return Err(Error::decode());
+    }
     r.vector(3, 1, 0x00ff_ffff)?;
     r.finish()
 }

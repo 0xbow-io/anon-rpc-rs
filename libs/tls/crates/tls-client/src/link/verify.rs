@@ -2,6 +2,7 @@ use core::cell::Cell;
 
 use x509_verify::DateTime;
 use x509_verify::cert::Certificate;
+use x509_verify::extensions::Decoded;
 use x509_verify::signature::PublicKey;
 
 use crate::client::ServerName;
@@ -42,6 +43,12 @@ impl<P: Provider> Authenticator<P> for LinkVerifier {
         let leaf = chain.cert(0);
         let cert = Certificate::decode(leaf)
             .map_err(|e| Error::Certificate(AlertDescription::BadCertificate, e))?;
+        let extensions =
+            Decoded::decode(&cert.tbs).map_err(|e| Error::Certificate(chain_alert(e), e))?;
+        if extensions.unknown_critical {
+            let e = x509_verify::Error::UnknownCriticalExtension;
+            return Err(Error::Certificate(chain_alert(e), e));
+        }
         let key =
             PublicKey::decode(&cert.tbs.spki).map_err(|e| Error::Certificate(chain_alert(e), e))?;
         let mut h = p.hash(HashAlg::Sha256);

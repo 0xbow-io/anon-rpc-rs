@@ -160,6 +160,9 @@ impl Circuit {
         if self.crypt.hops() >= HOPS_MAX {
             return Err(CircuitError::Crypt(CryptError::TooManyHops));
         }
+        if self.crypt.has_virtual() {
+            return Err(CircuitError::Crypt(CryptError::VirtualHopPresent));
+        }
         if self.relay_early_sent >= RELAY_EARLY_MAX {
             return Err(CircuitError::RelayEarlyExhausted);
         }
@@ -181,6 +184,18 @@ impl Circuit {
         self.relay_early_sent += 1;
         self.pending = Some(pending);
         Ok(())
+    }
+
+    pub fn join_virtual(
+        &mut self,
+        material: &[u8; crate::onion::crypt::MATERIAL_LEN],
+    ) -> Result<usize, CircuitError> {
+        if !self.is_open() {
+            return Err(CircuitError::NotOpen);
+        }
+        let (layer, _binding) = crate::onion::crypt::HsLayer::new(material);
+        self.crypt.push_virtual(layer)?;
+        Ok(self.crypt.hops() - 1)
     }
 
     #[expect(clippy::too_many_arguments, reason = "one relay cell's every field")]

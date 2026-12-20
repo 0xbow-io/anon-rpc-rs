@@ -113,6 +113,7 @@ fn component(span: &Span) -> &'static str {
         Component::Stream => "stream",
         Component::Fetch => "fetch",
         Component::Store => "store",
+        Component::Onion => "onion",
     }
 }
 

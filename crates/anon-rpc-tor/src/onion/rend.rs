@@ -39,6 +39,7 @@ pub enum RendError {
     MissingRsaId,
     DuplicateRsaId,
     MissingIpv4,
+    ImpossibleIds,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -200,4 +200,20 @@ impl HsLayer {
         self.backward.cipher.apply(body);
         self.backward.recognize(body)
     }
+
+    pub(crate) fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
+        self.forward.set_digest(body)
+    }
+
+    pub(crate) fn apply_forward(&mut self, body: &mut Body) {
+        self.forward.cipher.apply(body);
+    }
+
+    pub(crate) fn apply_backward(&mut self, body: &mut Body) {
+        self.backward.cipher.apply(body);
+    }
+
+    pub(crate) fn recognize(&mut self, body: &Body) -> Option<SendmeTag> {
+        self.backward.recognize(body)
+    }
 }

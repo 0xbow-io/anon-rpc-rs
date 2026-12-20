@@ -11,6 +11,7 @@ pub enum Component {
     Stream,
     Fetch,
     Store,
+    Onion,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

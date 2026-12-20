@@ -33,6 +33,9 @@ pub enum DirectoryError {
     Params(ParamsError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImpossibleIds;
+
 pub struct Directory<'a> {
     relays: &'a [Relay<'a>],
     weights: Weights,
@@ -130,6 +133,28 @@ impl<'a> Directory<'a> {
         let relay = self.relays.get(index)?;
         relay.usable()?;
         (relay.rsa_id == ids.rsa).then_some(index)
+    }
+
+    pub fn lookup(&self, ids: &RelayIds) -> Result<Option<usize>, ImpossibleIds> {
+        let usable = |index: &usize| {
+            self.relays
+                .get(*index)
+                .is_some_and(|relay| relay.usable().is_some())
+        };
+        let by_ed = self.by_ed25519.get(&ids.ed25519).copied().filter(usable);
+        let by_rsa = self.by_rsa.get(&ids.rsa).copied().filter(usable);
+        let index = match (by_ed, by_rsa) {
+            (None, None) => return Ok(None),
+            (Some(ed), Some(rsa)) if ed != rsa => return Err(ImpossibleIds),
+            (Some(index), _) | (None, Some(index)) => index,
+        };
+        let relay = self.relays.get(index).ok_or(ImpossibleIds)?;
+        let md = relay.usable().ok_or(ImpossibleIds)?;
+        if relay.rsa_id == ids.rsa && md.ed25519_id == ids.ed25519 {
+            Ok(Some(index))
+        } else {
+            Err(ImpossibleIds)
+        }
     }
 
     pub(crate) fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {

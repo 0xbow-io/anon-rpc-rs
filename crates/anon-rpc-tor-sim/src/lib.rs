@@ -5,6 +5,7 @@ pub mod compress;
 pub mod dirauth;
 pub mod identity;
 pub mod keys;
+pub mod onion;
 pub mod relay;
 pub mod relay_crypt;
 pub mod server;

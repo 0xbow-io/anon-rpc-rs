@@ -10,6 +10,7 @@ use super::{Client, Transport, Work};
 use crate::congestion::flow::StreamFlow;
 use crate::dirclient::{self, Encoding};
 use crate::kind::Kind;
+use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
 use crate::path::relay::RelayIds;
 use crate::relay::{RELAY_DATA_MAX, RelayCommand};
 use crate::stream::Kind as StreamKind;
@@ -28,6 +29,7 @@ pub(crate) enum Doc {
     Consensus,
     Certs(Vec<([u8; 20], [u8; 20])>),
     Microdescs(Vec<[u8; 32]>),
+    OnionDescriptor([u8; 32], u32),
 }
 
 impl Doc {
@@ -36,6 +38,7 @@ impl Doc {
             Self::Consensus => "fetch-consensus",
             Self::Certs(_) => "fetch-authority-certs",
             Self::Microdescs(_) => "fetch-microdescs",
+            Self::OnionDescriptor(..) => "fetch-onion-descriptor",
         }
     }
 }
@@ -44,6 +47,7 @@ impl Doc {
 pub(crate) struct Source {
     pub(crate) ids: RelayIds,
     pub(crate) address: SocketAddr,
+    pub(crate) guard: Option<GuardRequest>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,6 +108,7 @@ pub(crate) struct Fetch {
     pub(crate) doc: Doc,
     pub(crate) source: Source,
     circ: CircId,
+    hop: usize,
     phase: FetchPhase,
     deadline_ms: u64,
     body: Vec<u8>,
@@ -145,7 +150,7 @@ pub(crate) enum FetchError {
     Circuit(Kind),
     Ended(u8),
     TooLarge,
-    Head,
+    Head(dirclient::HeadError),
     Status(u16),
     Encoding,
     Decode,
@@ -158,7 +163,7 @@ impl FetchError {
             Self::Circuit(kind) => kind,
             Self::Ended(_)
             | Self::TooLarge
-            | Self::Head
+            | Self::Head(_)
             | Self::Status(_)
             | Self::Encoding
             | Self::Decode => Kind::TorDirectoryError,
@@ -209,6 +214,7 @@ pub(crate) fn request_path(doc: &Doc) -> String {
         Doc::Consensus => String::from("/tor/status-vote/current/consensus-microdesc"),
         Doc::Certs(pairs) => certs_path(pairs),
         Doc::Microdescs(digests) => md_path(digests),
+        Doc::OnionDescriptor(blinded, _) => crate::onion::desc::fetch_path(blinded),
     }
 }
 
@@ -257,8 +263,8 @@ pub fn decode_dir_response(response: &[u8]) -> Result<Vec<u8>, Kind> {
 
 pub(crate) fn decode_response(response: &[u8]) -> Result<Vec<u8>, FetchError> {
     let (head, used) = dirclient::read_head(response)
-        .map_err(|_| FetchError::Head)?
-        .ok_or(FetchError::Head)?;
+        .map_err(FetchError::Head)?
+        .ok_or(FetchError::Head(dirclient::HeadError::NewLine))?;
     if head.status != 200 {
         return Err(FetchError::Status(head.status));
     }
@@ -276,7 +282,19 @@ impl<T: Transport> Client<T> {
             return Err(Kind::TransientFailure);
         }
         let circ = match self.dir_circuit(source.ids) {
-            Some(circ) => circ,
+            Some(circ) => {
+                if let Some(request) = source.guard {
+                    let now = self.now;
+                    let reported = self.guards.report(
+                        &mut self.rng,
+                        request,
+                        GuardStatus::AttemptAbandoned,
+                        now,
+                    );
+                    self.note_guard_report(reported);
+                }
+                circ
+            }
             None => self.launch(Launch {
                 purpose: Purpose::Dir,
                 hops: alloc::vec![HopSpec {
@@ -285,19 +303,34 @@ impl<T: Transport> Client<T> {
                     kind: HopKind::Fast,
                     message: Vec::new(),
                     flow_control: false,
+                    verbatim: Vec::new(),
                 }],
-                guard: None,
+                guard: source.guard,
                 params: circuit_params(&[], false),
                 isolation: None,
                 exit_ports: Vec::new(),
             })?,
         };
+        self.start_fetch_on(doc, source, circ, 0)
+    }
+
+    pub(crate) fn start_fetch_on(
+        &mut self,
+        doc: Doc,
+        source: Source,
+        circ: CircId,
+        hop: usize,
+    ) -> Result<(), Kind> {
+        if self.fetches.map.len() >= FETCHES_MAX {
+            return Err(Kind::TransientFailure);
+        }
         let id = FetchId(self.fetches.next_id);
         self.fetches.next_id = self.fetches.next_id.wrapping_add(1).max(1);
         let fetch = Fetch {
             doc,
             source,
             circ,
+            hop,
             phase: FetchPhase::AwaitCircuit(AwaitCircuit {
                 started_ms: self.now.mono_ms,
             }),
@@ -340,13 +373,18 @@ impl<T: Transport> Client<T> {
     }
 
     fn begin_dir(&mut self, id: FetchId) {
-        let Some(circ) = self.fetches.map.get(&id).map(|fetch| fetch.circ) else {
+        let Some((circ, hop)) = self
+            .fetches
+            .map
+            .get(&id)
+            .map(|fetch| (fetch.circ, fetch.hop))
+        else {
             return;
         };
-        let Some(stream_id) = self.open_stream_id(circ, StreamKind::Dir, 0) else {
+        let Some(stream_id) = self.open_stream_id(circ, StreamKind::Dir, hop) else {
             return self.fetch_failed(id, FetchError::Circuit(Kind::TransientFailure));
         };
-        if let Err(kind) = self.send_relay(circ, 0, RelayCommand::BeginDir, stream_id, &[]) {
+        if let Err(kind) = self.send_relay(circ, hop, RelayCommand::BeginDir, stream_id, &[]) {
             return self.fetch_failed(id, FetchError::Circuit(kind));
         }
         let flow = self.circs.get(circ).and_then(|circ| {
@@ -382,9 +420,10 @@ impl<T: Transport> Client<T> {
             return true;
         };
         fetch.phase = FetchPhase::Reading(waiting.connected());
+        let hop = fetch.hop;
         let request = dirclient::request(&request_path(&fetch.doc), false, None);
         for chunk in request.chunks(RELAY_DATA_MAX) {
-            if let Err(kind) = self.send_relay(circ, 0, RelayCommand::Data, stream_id, chunk) {
+            if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk) {
                 self.fetch_failed(id, FetchError::Circuit(kind));
                 return true;
             }
@@ -407,7 +446,9 @@ impl<T: Transport> Client<T> {
         }
         fetch.body.extend_from_slice(&bytes);
         let sendme = fetch.flow.as_mut().is_some_and(StreamFlow::data_received);
-        if sendme && let Err(kind) = self.send_relay(circ, 0, RelayCommand::Sendme, stream_id, &[])
+        let hop = fetch.hop;
+        if sendme
+            && let Err(kind) = self.send_relay(circ, hop, RelayCommand::Sendme, stream_id, &[])
         {
             self.fetch_failed(id, FetchError::Circuit(kind));
         }
