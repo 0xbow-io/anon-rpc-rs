@@ -120,7 +120,8 @@ theorem read_address_spec (r : wire.Reader) :
   simp only [h1, ↓reduceDIte, core.result.Result.Insts.CoreOpsTry.branch]
   by_cases h2 : 1 ≤ r.rest.val.length - 1
   swap
-  · simp [h2, addrView, nats, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+  · simp [h2, addrView, nats,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       link.LinkError.Insts.CoreConvertFromTruncated.from]
     omega
   have h2' : 2 ≤ r.rest.val.length := by omega
@@ -142,8 +143,8 @@ theorem read_address_spec (r : wire.Reader) :
     split
     · rename_i h44
       have hle : 4 ≤ r.rest.val.length - 1 - 1 := by have := hn; rw [h44, v4] at this; omega
-      simp [core.array.TryFromArrayCopySlice.try_from, Slice.length, hle, core.result.Result.map_err,
-        addrView, classify, nats, h4, h44, v4, List.map_drop]
+      simp [core.array.TryFromArrayCopySlice.try_from, Slice.length, hle,
+        core.result.Result.map_err, addrView, classify, nats, h4, h44, v4, List.map_drop]
       have h2l : 4 ≤ r.rest.val.length - 2 := by omega
       simp [h2l, ← List.drop_one, List.drop_drop]
     · rename_i h44
