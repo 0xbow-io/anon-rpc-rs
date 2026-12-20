@@ -6,10 +6,12 @@ pub const PLAINTEXT_CHUNK_BYTES: usize = MAX_PLAINTEXT;
 pub const INCOMING_BYTES: usize = 4096;
 pub const INCOMING_BYTES_MAX: usize = 2 * MAX_RECORD;
 pub const STEPS_PER_POLL_MAX: u32 = 256;
+pub(crate) const READ_BYTES_FIRST: usize = 4096;
 pub(crate) const REQUESTS_MAX: usize = 3;
 pub(crate) const ANSWERS_MAX: usize = 4;
 
 const _: () = assert!(PLAINTEXT_CHUNK_BYTES <= MAX_PLAINTEXT);
 const _: () = assert!(INCOMING_BYTES < INCOMING_BYTES_MAX);
+const _: () = assert!(READ_BYTES_FIRST < PLAINTEXT_CHUNK_BYTES);
 const _: () = assert!(HANDSHAKE_BYTES_MAX as usize >= 4 * MAX_RECORD);
 const _: () = assert!(ANSWERS_MAX == REQUESTS_MAX + 1);

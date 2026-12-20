@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use poll_loop::{ByteStream, Net, NetError};
 
-use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, REQUESTS_MAX};
+use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
 use crate::name::Name;
@@ -52,6 +52,7 @@ pub struct TlsStream<S> {
     lent: bool,
     returned: Option<Returned>,
     spare_write: Option<Vec<u8>>,
+    read_bytes: usize,
     handshake_ms: u64,
     stream: PhantomData<fn() -> S>,
 }
@@ -86,6 +87,7 @@ pub async fn connect<S: ByteStream>(
         lent: false,
         returned: None,
         spare_write: None,
+        read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
         stream: PhantomData,
     };
@@ -179,6 +181,9 @@ impl<S> TlsStream<S> {
             "a read fills part of its buffer"
         );
         self.reading = Reading::Idle;
+        if !self.lent && count == buffer.len() {
+            self.read_bytes = PLAINTEXT_CHUNK_BYTES;
+        }
         let mut count = count;
         if sim_canary!(self.config, "read-drops-a-byte") && count > 1 {
             count -= 1;
@@ -229,7 +234,7 @@ impl<S> TlsStream<S> {
         if self.reading != Reading::Idle || !matches!(self.life, Life::Open | Life::Closing) {
             return;
         }
-        let size = wanted.min(PLAINTEXT_CHUNK_BYTES);
+        let size = wanted.min(self.read_bytes);
         let buffer = match self.received.take() {
             Some(buffer) if buffer.len() >= size => buffer,
             Some(_) | None => vec![0; size],
