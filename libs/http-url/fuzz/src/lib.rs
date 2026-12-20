@@ -60,6 +60,14 @@ fn compare(mine: &http_url::Url, oracle: &url::Url) -> Result<(), String> {
             "without_fragment",
             mine.without_fragment().as_str() == without_fragment.as_str(),
         ),
+        (
+            "without_fragment_str",
+            mine.without_fragment_str() == without_fragment.as_str(),
+        ),
+        (
+            "into_string_without_fragment",
+            mine.clone().into_string_without_fragment() == without_fragment.as_str(),
+        ),
     ];
     match checks.iter().find(|(_, agree)| !agree) {
         Some((field, _)) => Err(format!("{field}: http-url {mine:?}, url {oracle:?}")),
