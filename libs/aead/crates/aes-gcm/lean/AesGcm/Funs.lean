@@ -487,6 +487,61 @@ def aes.armv8.encrypt_block
   let uxt2 ← Array.index_usize rk NR
   core.core_arch.arm_shared.neon.generated.veorq_u8 uxt1 uxt2
 
+/-- [aes_gcm::aes::armv8::xor_partial]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 342:8-345:9 -/
+@[rust_loop_body]
+def aes.armv8.xor_partial_loop.body
+  (offset : Std.Usize) (len : Std.Usize) (pad : Array Std.U8 16#usize)
+  (buffer : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
+  := do
+  let i1 ← offset + i
+  if i1 < len
+  then
+    let i2 ← Array.index_usize pad i
+    let i3 ← Slice.index_usize buffer i1
+    let i4 ← lift (i3 ^^^ i2)
+    let s ← Slice.update buffer i1 i4
+    let i5 ← i + 1#usize
+    ok (cont (s, i5))
+  else ok (done buffer)
+
+/-- [aes_gcm::aes::armv8::xor_partial]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 342:8-345:9 -/
+@[rust_loop]
+def aes.armv8.xor_partial_loop
+  (buffer : Slice Std.U8) (offset : Std.Usize) (len : Std.Usize)
+  (pad : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (buffer1, i1) => aes.armv8.xor_partial_loop.body offset len pad
+      buffer1 i1)
+    (buffer, i)
+
+/-- [aes_gcm::aes::armv8::xor_partial]:
+    Source: 'src/aes/armv8.rs', lines 324:0-348:1 -/
+def aes.armv8.xor_partial
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) (buffer : Slice Std.U8) (offset : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  let len := Slice.len buffer
+  if offset < len
+  then
+    let pad := Array.repeat 16#usize 0#u8
+    let uxt ← aes.armv8.counter_block base first n
+    let uxt1 ← aes.armv8.encrypt_block NR rk uxt
+    let pad1 ← aes.armv8.store pad uxt1
+    let buffer1 ← aes.armv8.xor_partial_loop buffer offset len pad1 0#usize
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+        U8.Insts.Ct_wipeWipePlain) pad1
+    ok buffer1
+  else ok buffer
+
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 0:
     Source: 'src/aes/armv8.rs', lines 260:4-263:5 -/
 @[rust_loop_body]
@@ -754,40 +809,8 @@ def aes.armv8.gctr_aes_loop2
       first len buffer1 offset1 n1)
     (buffer, offset, n)
 
-/-- [aes_gcm::aes::armv8::gctr_aes]: loop body 7:
-    Source: 'src/aes/armv8.rs', lines 323:8-326:9 -/
-@[rust_loop_body]
-def aes.armv8.gctr_aes_loop3.body
-  (len : Std.Usize) (offset : Std.Usize) (pad : Array Std.U8 16#usize)
-  (buffer : Slice Std.U8) (i : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
-  := do
-  let i1 ← offset + i
-  if i1 < len
-  then
-    let i2 ← Array.index_usize pad i
-    let i3 ← Slice.index_usize buffer i1
-    let i4 ← lift (i3 ^^^ i2)
-    let s ← Slice.update buffer i1 i4
-    let i5 ← i + 1#usize
-    ok (cont (s, i5))
-  else ok (done buffer)
-
-/-- [aes_gcm::aes::armv8::gctr_aes]: loop 7:
-    Source: 'src/aes/armv8.rs', lines 323:8-326:9 -/
-@[rust_loop]
-def aes.armv8.gctr_aes_loop3
-  (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
-  (pad : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Slice Std.U8)
-  := do
-  loop
-    (fun (buffer1, i1) => aes.armv8.gctr_aes_loop3.body len offset pad buffer1
-      i1)
-    (buffer, i)
-
 /-- [aes_gcm::aes::armv8::gctr_aes]:
-    Source: 'src/aes/armv8.rs', lines 248:0-330:1 -/
+    Source: 'src/aes/armv8.rs', lines 248:0-316:1 -/
 def aes.armv8.gctr_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -817,18 +840,8 @@ def aes.armv8.gctr_aes
     aes.armv8.gctr_aes_loop1 NR uxt buffer rk1 base first len 0#usize 1#u32
   let (buffer2, offset1, n1) ←
     aes.armv8.gctr_aes_loop2 NR buffer1 rk1 base first len offset n
-  if offset1 < len
-  then
-    let pad := Array.repeat 16#usize 0#u8
-    let uxt4 ← aes.armv8.counter_block base first n1
-    let uxt5 ← aes.armv8.encrypt_block NR rk1 uxt4
-    let pad1 ← aes.armv8.store pad uxt5
-    let buffer3 ← aes.armv8.gctr_aes_loop3 buffer2 len offset1 pad1 0#usize
-    let _ ←
-      Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-        U8.Insts.Ct_wipeWipePlain) pad1
-    ok (tag_pad1, buffer3)
-  else ok (tag_pad1, buffer2)
+  let buffer3 ← aes.armv8.xor_partial NR rk1 base first n1 buffer2 offset1
+  ok (tag_pad1, buffer3)
 
 /-- [aes_gcm::aes::armv8::gctr]:
     Source: 'src/aes/armv8.rs', lines 194:0-212:1 -/
@@ -845,7 +858,7 @@ def aes.armv8.gctr
   | _ => aes.armv8.gctr_aes 14#usize keys j0 buffer
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 350:4-355:5 -/
+    Source: 'src/aes/armv8.rs', lines 368:4-373:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop0.body
   (NR : Std.Usize)
@@ -870,7 +883,7 @@ def aes.armv8.gctr_rest_loop0.body
   else ok (done (buffer, n, offset))
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 350:4-355:5 -/
+    Source: 'src/aes/armv8.rs', lines 368:4-373:5 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop0
   (NR : Std.Usize)
@@ -886,7 +899,7 @@ def aes.armv8.gctr_rest_loop0
     (buffer, n, offset)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 365:8-368:9 -/
+    Source: 'src/aes/armv8.rs', lines 383:8-386:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop1.body
   (len : Std.Usize) (offset : Std.Usize) (pad : Array Std.U8 16#usize)
@@ -905,7 +918,7 @@ def aes.armv8.gctr_rest_loop1.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 365:8-368:9 -/
+    Source: 'src/aes/armv8.rs', lines 383:8-386:9 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop1
   (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
@@ -918,7 +931,7 @@ def aes.armv8.gctr_rest_loop1
     (buffer, i)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]:
-    Source: 'src/aes/armv8.rs', lines 338:0-371:1 -/
+    Source: 'src/aes/armv8.rs', lines 356:0-389:1 -/
 def aes.armv8.gctr_rest
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -947,7 +960,7 @@ def aes.armv8.gctr_rest
 @[global_simps, irreducible] def ghash.pmull.AGGREGATE : Std.Usize := 8#usize
 
 /-- [aes_gcm::aes::armv8::RUN_BYTES]
-    Source: 'src/aes/armv8.rs', lines 373:0-373:40 -/
+    Source: 'src/aes/armv8.rs', lines 391:0-391:40 -/
 @[global_simps, irreducible]
 def aes.armv8.RUN_BYTES : Result Std.Usize := 16#usize * ghash.pmull.AGGREGATE
 
@@ -1597,7 +1610,7 @@ def ghash.pmull.twisted
   ok { h := a2, swapped := a3 }
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 425:4-428:5 -/
+    Source: 'src/aes/armv8.rs', lines 443:4-446:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop0.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1617,7 +1630,7 @@ def aes.armv8.gcm_aes_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 425:4-428:5 -/
+    Source: 'src/aes/armv8.rs', lines 443:4-446:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop0
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1630,7 +1643,7 @@ def aes.armv8.gcm_aes_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 445:8-450:9 -/
+    Source: 'src/aes/armv8.rs', lines 463:8-468:9 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1_loop0.body
   (NR : Std.Usize)
@@ -1654,7 +1667,7 @@ def aes.armv8.gcm_aes_loop1_loop0.body
   else ok (done (n, run))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 445:8-450:9 -/
+    Source: 'src/aes/armv8.rs', lines 463:8-468:9 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1_loop0
   (NR : Std.Usize)
@@ -1669,7 +1682,7 @@ def aes.armv8.gcm_aes_loop1_loop0
     (n, run, k)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 438:4-455:5 -/
+    Source: 'src/aes/armv8.rs', lines 456:4-473:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1.body
   (NR : Std.Usize) («open» : Bool)
@@ -1720,7 +1733,7 @@ def aes.armv8.gcm_aes_loop1.body
   else ok (done (buffer, y, offset, n))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 438:4-455:5 -/
+    Source: 'src/aes/armv8.rs', lines 456:4-473:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1
   (NR : Std.Usize) (buffer : Slice Std.U8) («open» : Bool)
@@ -1738,7 +1751,7 @@ def aes.armv8.gcm_aes_loop1
     (buffer, y, offset, n)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]:
-    Source: 'src/aes/armv8.rs', lines 409:0-475:1 -/
+    Source: 'src/aes/armv8.rs', lines 427:0-493:1 -/
 def aes.armv8.gcm_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -1818,7 +1831,7 @@ def aes.armv8.gcm_aes
   ok (tag, buffer2)
 
 /-- [aes_gcm::aes::armv8::gcm]:
-    Source: 'src/aes/armv8.rs', lines 379:0-401:1 -/
+    Source: 'src/aes/armv8.rs', lines 397:0-419:1 -/
 def aes.armv8.gcm
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -2087,103 +2100,28 @@ def aes.bitsliced.unpack
   let blocks := Array.repeat 4#usize a
   aes.bitsliced.unpack_loop0 q1 blocks 0#usize
 
-/-- [aes_gcm::aes::bitsliced::sub_bytes]:
-    Source: 'src/aes/bitsliced.rs', lines 127:0-258:1 -/
-def aes.bitsliced.sub_bytes
-  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
-  let x0 ← Array.index_usize q 7#usize
-  let x1 ← Array.index_usize q 6#usize
-  let x2 ← Array.index_usize q 5#usize
-  let x3 ← Array.index_usize q 4#usize
-  let x4 ← Array.index_usize q 3#usize
-  let x5 ← Array.index_usize q 2#usize
-  let x6 ← Array.index_usize q 1#usize
-  let x7 ← Array.index_usize q 0#usize
-  let y14 ← lift (x3 ^^^ x5)
-  let y13 ← lift (x0 ^^^ x6)
-  let y9 ← lift (x0 ^^^ x3)
-  let y8 ← lift (x0 ^^^ x5)
-  let t0 ← lift (x1 ^^^ x2)
-  let y1 ← lift (t0 ^^^ x7)
-  let y4 ← lift (y1 ^^^ x3)
-  let y12 ← lift (y13 ^^^ y14)
-  let y2 ← lift (y1 ^^^ x0)
-  let y5 ← lift (y1 ^^^ x6)
-  let y3 ← lift (y5 ^^^ y8)
-  let t1 ← lift (x4 ^^^ y12)
-  let y15 ← lift (t1 ^^^ x5)
-  let y20 ← lift (t1 ^^^ x1)
-  let y6 ← lift (y15 ^^^ x7)
-  let y10 ← lift (y15 ^^^ t0)
-  let y11 ← lift (y20 ^^^ y9)
-  let y7 ← lift (x7 ^^^ y11)
-  let y17 ← lift (y10 ^^^ y11)
-  let y19 ← lift (y10 ^^^ y8)
-  let y16 ← lift (t0 ^^^ y11)
-  let y21 ← lift (y13 ^^^ y16)
-  let y18 ← lift (x0 ^^^ y16)
-  let t2 ← lift (y12 &&& y15)
-  let t3 ← lift (y3 &&& y6)
-  let t4 ← lift (t3 ^^^ t2)
-  let t5 ← lift (y4 &&& x7)
-  let t6 ← lift (t5 ^^^ t2)
-  let t7 ← lift (y13 &&& y16)
-  let t8 ← lift (y5 &&& y1)
-  let t9 ← lift (t8 ^^^ t7)
-  let t10 ← lift (y2 &&& y7)
-  let t11 ← lift (t10 ^^^ t7)
-  let t12 ← lift (y9 &&& y11)
-  let t13 ← lift (y14 &&& y17)
-  let t14 ← lift (t13 ^^^ t12)
-  let t15 ← lift (y8 &&& y10)
-  let t16 ← lift (t15 ^^^ t12)
-  let t17 ← lift (t4 ^^^ t14)
-  let t18 ← lift (t6 ^^^ t16)
-  let t19 ← lift (t9 ^^^ t14)
-  let t20 ← lift (t11 ^^^ t16)
-  let t21 ← lift (t17 ^^^ y20)
-  let t22 ← lift (t18 ^^^ y19)
-  let t23 ← lift (t19 ^^^ y21)
-  let t24 ← lift (t20 ^^^ y18)
-  let t25 ← lift (t21 ^^^ t22)
-  let t26 ← lift (t21 &&& t23)
-  let t27 ← lift (t24 ^^^ t26)
-  let t28 ← lift (t25 &&& t27)
-  let t29 ← lift (t28 ^^^ t22)
-  let t30 ← lift (t23 ^^^ t24)
-  let t31 ← lift (t22 ^^^ t26)
-  let t32 ← lift (t31 &&& t30)
-  let t33 ← lift (t32 ^^^ t24)
-  let t34 ← lift (t23 ^^^ t33)
-  let t35 ← lift (t27 ^^^ t33)
-  let t36 ← lift (t24 &&& t35)
-  let t37 ← lift (t36 ^^^ t34)
-  let t38 ← lift (t27 ^^^ t36)
-  let t39 ← lift (t29 &&& t38)
-  let t40 ← lift (t25 ^^^ t39)
-  let t41 ← lift (t40 ^^^ t37)
-  let t42 ← lift (t29 ^^^ t33)
-  let t43 ← lift (t29 ^^^ t40)
-  let t44 ← lift (t33 ^^^ t37)
-  let t45 ← lift (t42 ^^^ t41)
-  let z0 ← lift (t44 &&& y15)
-  let z1 ← lift (t37 &&& y6)
-  let z2 ← lift (t33 &&& x7)
-  let z3 ← lift (t43 &&& y16)
-  let z4 ← lift (t40 &&& y1)
-  let z5 ← lift (t29 &&& y7)
-  let z6 ← lift (t42 &&& y11)
-  let z7 ← lift (t45 &&& y17)
-  let z8 ← lift (t41 &&& y10)
-  let z9 ← lift (t44 &&& y12)
-  let z10 ← lift (t37 &&& y3)
-  let z11 ← lift (t33 &&& y4)
-  let z12 ← lift (t43 &&& y13)
-  let z13 ← lift (t40 &&& y5)
-  let z14 ← lift (t29 &&& y2)
-  let z15 ← lift (t42 &&& y9)
-  let z16 ← lift (t45 &&& y14)
-  let z17 ← lift (t41 &&& y8)
+/-- [aes_gcm::aes::bitsliced::sbox_output]:
+    Source: 'src/aes/bitsliced.rs', lines 309:0-359:1 -/
+def aes.bitsliced.sbox_output
+  (z : Array Std.U64 18#usize) : Result (Array Std.U64 8#usize) := do
+  let z0 ← Array.index_usize z 0#usize
+  let z1 ← Array.index_usize z 1#usize
+  let z2 ← Array.index_usize z 2#usize
+  let z3 ← Array.index_usize z 3#usize
+  let z4 ← Array.index_usize z 4#usize
+  let z5 ← Array.index_usize z 5#usize
+  let z6 ← Array.index_usize z 6#usize
+  let z7 ← Array.index_usize z 7#usize
+  let z8 ← Array.index_usize z 8#usize
+  let z9 ← Array.index_usize z 9#usize
+  let z10 ← Array.index_usize z 10#usize
+  let z11 ← Array.index_usize z 11#usize
+  let z12 ← Array.index_usize z 12#usize
+  let z13 ← Array.index_usize z 13#usize
+  let z14 ← Array.index_usize z 14#usize
+  let z15 ← Array.index_usize z 15#usize
+  let z16 ← Array.index_usize z 16#usize
+  let z17 ← Array.index_usize z 17#usize
   let t46 ← lift (z15 ^^^ z16)
   let t47 ← lift (z10 ^^^ z11)
   let t48 ← lift (z5 ^^^ z13)
@@ -2220,8 +2158,198 @@ def aes.bitsliced.sub_bytes
   let s2 ← lift (t55 ^^^ i3)
   ok (Array.make 8#usize [ s7, s6, s5, s4, s3, s2, s1, s0 ])
 
+/-- [aes_gcm::aes::bitsliced::sbox_products]:
+    Source: 'src/aes/bitsliced.rs', lines 254:0-306:1 -/
+def aes.bitsliced.sbox_products
+  (linear : Array Std.U64 22#usize) (inverse : Array Std.U64 9#usize) :
+  Result (Array Std.U64 18#usize)
+  := do
+  let x7 ← Array.index_usize linear 0#usize
+  let y1 ← Array.index_usize linear 1#usize
+  let y2 ← Array.index_usize linear 2#usize
+  let y3 ← Array.index_usize linear 3#usize
+  let y4 ← Array.index_usize linear 4#usize
+  let y5 ← Array.index_usize linear 5#usize
+  let y6 ← Array.index_usize linear 6#usize
+  let y7 ← Array.index_usize linear 7#usize
+  let y8 ← Array.index_usize linear 8#usize
+  let y9 ← Array.index_usize linear 9#usize
+  let y10 ← Array.index_usize linear 10#usize
+  let y11 ← Array.index_usize linear 11#usize
+  let y12 ← Array.index_usize linear 12#usize
+  let y13 ← Array.index_usize linear 13#usize
+  let y14 ← Array.index_usize linear 14#usize
+  let y15 ← Array.index_usize linear 15#usize
+  let y16 ← Array.index_usize linear 16#usize
+  let y17 ← Array.index_usize linear 17#usize
+  let t29 ← Array.index_usize inverse 0#usize
+  let t33 ← Array.index_usize inverse 1#usize
+  let t37 ← Array.index_usize inverse 2#usize
+  let t40 ← Array.index_usize inverse 3#usize
+  let t41 ← Array.index_usize inverse 4#usize
+  let t42 ← Array.index_usize inverse 5#usize
+  let t43 ← Array.index_usize inverse 6#usize
+  let t44 ← Array.index_usize inverse 7#usize
+  let t45 ← Array.index_usize inverse 8#usize
+  let z0 ← lift (t44 &&& y15)
+  let z1 ← lift (t37 &&& y6)
+  let z2 ← lift (t33 &&& x7)
+  let z3 ← lift (t43 &&& y16)
+  let z4 ← lift (t40 &&& y1)
+  let z5 ← lift (t29 &&& y7)
+  let z6 ← lift (t42 &&& y11)
+  let z7 ← lift (t45 &&& y17)
+  let z8 ← lift (t41 &&& y10)
+  let z9 ← lift (t44 &&& y12)
+  let z10 ← lift (t37 &&& y3)
+  let z11 ← lift (t33 &&& y4)
+  let z12 ← lift (t43 &&& y13)
+  let z13 ← lift (t40 &&& y5)
+  let z14 ← lift (t29 &&& y2)
+  let z15 ← lift (t42 &&& y9)
+  let z16 ← lift (t45 &&& y14)
+  let z17 ← lift (t41 &&& y8)
+  ok
+    (Array.make 18#usize [
+      z0, z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15,
+      z16, z17
+      ])
+
+/-- [aes_gcm::aes::bitsliced::sbox_inverse]:
+    Source: 'src/aes/bitsliced.rs', lines 224:0-251:1 -/
+def aes.bitsliced.sbox_inverse
+  (input : Array Std.U64 4#usize) : Result (Array Std.U64 9#usize) := do
+  let t21 ← Array.index_usize input 0#usize
+  let t22 ← Array.index_usize input 1#usize
+  let t23 ← Array.index_usize input 2#usize
+  let t24 ← Array.index_usize input 3#usize
+  let t25 ← lift (t21 ^^^ t22)
+  let t26 ← lift (t21 &&& t23)
+  let t27 ← lift (t24 ^^^ t26)
+  let t28 ← lift (t25 &&& t27)
+  let t29 ← lift (t28 ^^^ t22)
+  let t30 ← lift (t23 ^^^ t24)
+  let t31 ← lift (t22 ^^^ t26)
+  let t32 ← lift (t31 &&& t30)
+  let t33 ← lift (t32 ^^^ t24)
+  let t34 ← lift (t23 ^^^ t33)
+  let t35 ← lift (t27 ^^^ t33)
+  let t36 ← lift (t24 &&& t35)
+  let t37 ← lift (t36 ^^^ t34)
+  let t38 ← lift (t27 ^^^ t36)
+  let t39 ← lift (t29 &&& t38)
+  let t40 ← lift (t25 ^^^ t39)
+  let t41 ← lift (t40 ^^^ t37)
+  let t42 ← lift (t29 ^^^ t33)
+  let t43 ← lift (t29 ^^^ t40)
+  let t44 ← lift (t33 ^^^ t37)
+  let t45 ← lift (t42 ^^^ t41)
+  ok (Array.make 9#usize [ t29, t33, t37, t40, t41, t42, t43, t44, t45 ])
+
+/-- [aes_gcm::aes::bitsliced::sbox_inverse_in]:
+    Source: 'src/aes/bitsliced.rs', lines 174:0-221:1 -/
+def aes.bitsliced.sbox_inverse_in
+  (linear : Array Std.U64 22#usize) : Result (Array Std.U64 4#usize) := do
+  let x7 ← Array.index_usize linear 0#usize
+  let y1 ← Array.index_usize linear 1#usize
+  let y2 ← Array.index_usize linear 2#usize
+  let y3 ← Array.index_usize linear 3#usize
+  let y4 ← Array.index_usize linear 4#usize
+  let y5 ← Array.index_usize linear 5#usize
+  let y6 ← Array.index_usize linear 6#usize
+  let y7 ← Array.index_usize linear 7#usize
+  let y8 ← Array.index_usize linear 8#usize
+  let y9 ← Array.index_usize linear 9#usize
+  let y10 ← Array.index_usize linear 10#usize
+  let y11 ← Array.index_usize linear 11#usize
+  let y12 ← Array.index_usize linear 12#usize
+  let y13 ← Array.index_usize linear 13#usize
+  let y14 ← Array.index_usize linear 14#usize
+  let y15 ← Array.index_usize linear 15#usize
+  let y16 ← Array.index_usize linear 16#usize
+  let y17 ← Array.index_usize linear 17#usize
+  let y18 ← Array.index_usize linear 18#usize
+  let y19 ← Array.index_usize linear 19#usize
+  let y20 ← Array.index_usize linear 20#usize
+  let y21 ← Array.index_usize linear 21#usize
+  let t2 ← lift (y12 &&& y15)
+  let t3 ← lift (y3 &&& y6)
+  let t4 ← lift (t3 ^^^ t2)
+  let t5 ← lift (y4 &&& x7)
+  let t6 ← lift (t5 ^^^ t2)
+  let t7 ← lift (y13 &&& y16)
+  let t8 ← lift (y5 &&& y1)
+  let t9 ← lift (t8 ^^^ t7)
+  let t10 ← lift (y2 &&& y7)
+  let t11 ← lift (t10 ^^^ t7)
+  let t12 ← lift (y9 &&& y11)
+  let t13 ← lift (y14 &&& y17)
+  let t14 ← lift (t13 ^^^ t12)
+  let t15 ← lift (y8 &&& y10)
+  let t16 ← lift (t15 ^^^ t12)
+  let t17 ← lift (t4 ^^^ t14)
+  let t18 ← lift (t6 ^^^ t16)
+  let t19 ← lift (t9 ^^^ t14)
+  let t20 ← lift (t11 ^^^ t16)
+  let t21 ← lift (t17 ^^^ y20)
+  let t22 ← lift (t18 ^^^ y19)
+  let t23 ← lift (t19 ^^^ y21)
+  let t24 ← lift (t20 ^^^ y18)
+  ok (Array.make 4#usize [ t21, t22, t23, t24 ])
+
+/-- [aes_gcm::aes::bitsliced::sbox_linear]:
+    Source: 'src/aes/bitsliced.rs', lines 135:0-171:1 -/
+def aes.bitsliced.sbox_linear
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 22#usize) := do
+  let x0 ← Array.index_usize q 7#usize
+  let x1 ← Array.index_usize q 6#usize
+  let x2 ← Array.index_usize q 5#usize
+  let x3 ← Array.index_usize q 4#usize
+  let x4 ← Array.index_usize q 3#usize
+  let x5 ← Array.index_usize q 2#usize
+  let x6 ← Array.index_usize q 1#usize
+  let x7 ← Array.index_usize q 0#usize
+  let y14 ← lift (x3 ^^^ x5)
+  let y13 ← lift (x0 ^^^ x6)
+  let y9 ← lift (x0 ^^^ x3)
+  let y8 ← lift (x0 ^^^ x5)
+  let t0 ← lift (x1 ^^^ x2)
+  let y1 ← lift (t0 ^^^ x7)
+  let y4 ← lift (y1 ^^^ x3)
+  let y12 ← lift (y13 ^^^ y14)
+  let y2 ← lift (y1 ^^^ x0)
+  let y5 ← lift (y1 ^^^ x6)
+  let y3 ← lift (y5 ^^^ y8)
+  let t1 ← lift (x4 ^^^ y12)
+  let y15 ← lift (t1 ^^^ x5)
+  let y20 ← lift (t1 ^^^ x1)
+  let y6 ← lift (y15 ^^^ x7)
+  let y10 ← lift (y15 ^^^ t0)
+  let y11 ← lift (y20 ^^^ y9)
+  let y7 ← lift (x7 ^^^ y11)
+  let y17 ← lift (y10 ^^^ y11)
+  let y19 ← lift (y10 ^^^ y8)
+  let y16 ← lift (t0 ^^^ y11)
+  let y21 ← lift (y13 ^^^ y16)
+  let y18 ← lift (x0 ^^^ y16)
+  ok
+    (Array.make 22#usize [
+      x7, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15,
+      y16, y17, y18, y19, y20, y21
+      ])
+
+/-- [aes_gcm::aes::bitsliced::sub_bytes]:
+    Source: 'src/aes/bitsliced.rs', lines 128:0-132:1 -/
+def aes.bitsliced.sub_bytes
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
+  let linear ← aes.bitsliced.sbox_linear q
+  let a ← aes.bitsliced.sbox_inverse_in linear
+  let inverse ← aes.bitsliced.sbox_inverse a
+  let a1 ← aes.bitsliced.sbox_products linear inverse
+  aes.bitsliced.sbox_output a1
+
 /-- [aes_gcm::aes::bitsliced::shift_rows]: loop body 0:
-    Source: 'src/aes/bitsliced.rs', lines 268:4-278:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 369:4-379:5 -/
 @[rust_loop_body]
 def aes.bitsliced.shift_rows_loop.body
   (q : Array Std.U64 8#usize) (i : Std.Usize) :
@@ -2256,7 +2384,7 @@ def aes.bitsliced.shift_rows_loop.body
   else ok (done q)
 
 /-- [aes_gcm::aes::bitsliced::shift_rows]: loop 0:
-    Source: 'src/aes/bitsliced.rs', lines 268:4-278:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 369:4-379:5 -/
 @[rust_loop]
 def aes.bitsliced.shift_rows_loop
   (q : Array Std.U64 8#usize) (i : Std.Usize) :
@@ -2267,14 +2395,14 @@ def aes.bitsliced.shift_rows_loop
     (q, i)
 
 /-- [aes_gcm::aes::bitsliced::shift_rows]:
-    Source: 'src/aes/bitsliced.rs', lines 265:0-279:1 -/
+    Source: 'src/aes/bitsliced.rs', lines 366:0-380:1 -/
 @[reducible]
 def aes.bitsliced.shift_rows
   (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   aes.bitsliced.shift_rows_loop q 0#usize
 
 /-- [aes_gcm::aes::bitsliced::mix_columns]:
-    Source: 'src/aes/bitsliced.rs', lines 282:0-314:1 -/
+    Source: 'src/aes/bitsliced.rs', lines 383:0-415:1 -/
 def aes.bitsliced.mix_columns
   (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   let q0 ← Array.index_usize q 0#usize
@@ -2379,7 +2507,7 @@ def aes.bitsliced.mix_columns
   ok (Array.make 8#usize [ i28, i33, i37, i42, i47, i51, i55, i58 ])
 
 /-- [aes_gcm::aes::bitsliced::add_round_key]: loop body 0:
-    Source: 'src/aes/bitsliced.rs', lines 324:4-327:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 425:4-428:5 -/
 @[rust_loop_body]
 def aes.bitsliced.add_round_key_loop.body
   (key : Array Std.U64 8#usize) (q : Array Std.U64 8#usize) (i : Std.Usize) :
@@ -2397,7 +2525,7 @@ def aes.bitsliced.add_round_key_loop.body
   else ok (done q)
 
 /-- [aes_gcm::aes::bitsliced::add_round_key]: loop 0:
-    Source: 'src/aes/bitsliced.rs', lines 324:4-327:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 425:4-428:5 -/
 @[rust_loop]
 def aes.bitsliced.add_round_key_loop
   (q : Array Std.U64 8#usize) (key : Array Std.U64 8#usize) (i : Std.Usize) :
@@ -2408,7 +2536,7 @@ def aes.bitsliced.add_round_key_loop
     (q, i)
 
 /-- [aes_gcm::aes::bitsliced::add_round_key]:
-    Source: 'src/aes/bitsliced.rs', lines 321:0-328:1 -/
+    Source: 'src/aes/bitsliced.rs', lines 422:0-429:1 -/
 @[reducible]
 def aes.bitsliced.add_round_key
   (q : Array Std.U64 8#usize) (key : Array Std.U64 8#usize) :
@@ -2417,7 +2545,7 @@ def aes.bitsliced.add_round_key
   aes.bitsliced.add_round_key_loop q key 0#usize
 
 /-- [aes_gcm::aes::bitsliced::encrypt]: loop body 0:
-    Source: 'src/aes/bitsliced.rs', lines 343:4-349:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 444:4-450:5 -/
 @[rust_loop_body]
 def aes.bitsliced.encrypt_loop.body
   (keys : Array (Array Std.U64 8#usize) 15#usize) (rounds : Std.Usize)
@@ -2437,7 +2565,7 @@ def aes.bitsliced.encrypt_loop.body
   else ok (done q)
 
 /-- [aes_gcm::aes::bitsliced::encrypt]: loop 0:
-    Source: 'src/aes/bitsliced.rs', lines 343:4-349:5 -/
+    Source: 'src/aes/bitsliced.rs', lines 444:4-450:5 -/
 @[rust_loop]
 def aes.bitsliced.encrypt_loop
   (keys : Array (Array Std.U64 8#usize) 15#usize) (rounds : Std.Usize)
@@ -2449,7 +2577,7 @@ def aes.bitsliced.encrypt_loop
     (q, round)
 
 /-- [aes_gcm::aes::bitsliced::encrypt]:
-    Source: 'src/aes/bitsliced.rs', lines 335:0-353:1 -/
+    Source: 'src/aes/bitsliced.rs', lines 436:0-454:1 -/
 def aes.bitsliced.encrypt
   (keys : Array (Array Std.U64 8#usize) 15#usize) (rounds : Std.Usize)
   (q : Array Std.U64 8#usize) :

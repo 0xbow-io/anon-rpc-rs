@@ -311,22 +311,40 @@ fn gctr_aes<const NR: usize>(
         n = n.wrapping_add(1);
         offset += 16;
     }
+    xor_partial::<NR>(&rk, base, first, n, buffer, offset);
+    tag_pad
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Armv8.xor_partial_spec` proves every index in bounds"
+)]
+fn xor_partial<const NR: usize>(
+    rk: &[uint8x16_t; MAX_ROUND_KEYS],
+    base: uint32x4_t,
+    first: u32,
+    n: u32,
+    buffer: &mut [u8],
+    offset: usize,
+) {
+    let len = buffer.len();
     if offset < len {
         let mut pad = [0u8; 16];
         store(
             &mut pad,
-            encrypt_block::<NR>(&rk, counter_block(base, first, n)),
+            encrypt_block::<NR>(rk, counter_block(base, first, n)),
         );
         let mut i = 0;
-        // Bound: one octet per iteration, fewer than 16 since the loop above leaves less
-        // than a block.
+        // Bound: one octet per iteration, fewer than 16 since the caller leaves less than a
+        // block.
         while offset + i < len {
             buffer[offset + i] ^= pad[i];
             i += 1;
         }
         pad.wipe();
     }
-    tag_pad
 }
 
 #[inline]
