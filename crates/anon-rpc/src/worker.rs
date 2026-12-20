@@ -15,7 +15,7 @@ use tls_stream::TlsConfig;
 use crate::TorConfig;
 use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
-    fetch::{self, Caller, Inner, Job, Route, Span, Trip},
+    fetch::{self, Caller, Inner, Route, Span, Ticket, Trip},
     log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
@@ -24,7 +24,7 @@ use crate::{
 };
 
 pub(crate) const MAILBOX_MAX: u32 = 64;
-pub(crate) const INNER_MAX: u32 = 256;
+pub(crate) const INNER_MAX: u32 = 64;
 pub(crate) const PENDING_MAX: usize = 512;
 pub(crate) const TASKS_MAX: usize = 896;
 pub(crate) const IDLE_AGE_MS: u64 = 15_000;
@@ -70,13 +70,15 @@ pub(crate) struct Own {
 
 pub(crate) enum Command {
     Ready(oneshot::Sender<Result<(), Error>>),
-    Fetch(Request, oneshot::Sender<Result<Response, Error>>),
-    Resume(Trip, oneshot::Sender<Result<Response, Error>>),
+    Fetch(Box<Request>, TicketReply),
+    Resume(Box<Trip>, TicketReply),
     Log(Taker),
     Ended(oneshot::Sender<bool>),
     #[cfg(feature = "test-route")]
     Keys(oneshot::Sender<Vec<String>>),
 }
+
+pub(crate) type TicketReply = oneshot::Sender<Result<Ticket, Error>>;
 
 pub(crate) type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
 
@@ -356,8 +358,16 @@ impl Own {
         empty_user_agent(&mut request.headers)?;
         match fetch::on_caller(&self.context, request).await {
             Caller::Done(result) => result,
-            Caller::Loop(request) => self.ask(|reply| Command::Fetch(request, reply)).await?,
-            Caller::Resume(trip) => self.ask(|reply| Command::Resume(trip, reply)).await?,
+            Caller::Loop(request) => {
+                let request = Box::new(request);
+                let ticket = self.ask(|reply| Command::Fetch(request, reply)).await??;
+                fetch::ticketed(&self.context, ticket).await
+            }
+            Caller::Resume(trip) => {
+                let trip = Box::new(trip);
+                let ticket = self.ask(|reply| Command::Resume(trip, reply)).await??;
+                fetch::ticketed(&self.context, ticket).await
+            }
         }
     }
 
@@ -408,7 +418,7 @@ async fn boot(
     let booted =
         crate::client::guarded(bootstrap(client, &inner, closer), &mut term, |_| false).await;
     if let Ok(booted) = booted {
-        let _ = inner.send(Inner::Booted(booted)).await;
+        let _ = inner.send(Inner::Booted(Box::new(booted))).await;
     }
 }
 
@@ -504,8 +514,8 @@ impl Channels {
                 return Poll::Ready(Event::Close(error));
             }
             let mut quiet = Context::from_waker(Waker::noop());
-            if let Poll::Ready(Some((component, elapsed_ms))) = self.spans.poll_recv(&mut quiet) {
-                return Poll::Ready(Event::Inner(Inner::Span(component, elapsed_ms)));
+            if let Poll::Ready(Some((phase, elapsed_ms))) = self.spans.poll_recv(&mut quiet) {
+                return Poll::Ready(Event::Inner(Inner::Span(phase, elapsed_ms)));
             }
             if let Poll::Ready(Some(inner)) = self.inners.poll_recv(cx) {
                 return Poll::Ready(Event::Inner(inner));
@@ -530,7 +540,7 @@ struct Worker {
     context: fetch::Context,
     state: State,
     waiters: Vec<oneshot::Sender<Result<(), Error>>>,
-    pending: Vec<(Request, oneshot::Sender<Result<Response, Error>>)>,
+    pending: Vec<(Box<Request>, TicketReply)>,
     logs: Logs,
     keys: BTreeMap<String, Arc<dyn Tor>>,
     terms: Vec<oneshot::Sender<Error>>,
@@ -573,25 +583,28 @@ impl Worker {
 
     fn inner(&mut self, inner: Inner) {
         match inner {
-            Inner::Booted(Ok(route)) => {
-                if !matches!(self.state, State::Booting) {
-                    return;
-                }
-                self.state = State::Ready(route);
-                for waiter in self.waiters.drain(..) {
-                    let _ = waiter.send(Ok(()));
-                }
-                self.logs.push(LogEntry::info("Tor is ready"));
-                for (request, reply) in std::mem::take(&mut self.pending) {
-                    self.dispatch(request, reply);
-                }
-            }
-            Inner::Booted(Err(error)) => self.close(error),
-            Inner::Watch(watch) => self.watch(watch),
+            Inner::Booted(booted) => match *booted {
+                Ok(route) => self.booted(route),
+                Err(error) => self.close(error),
+            },
             Inner::Note(entry) => self.logs.push(entry),
-            Inner::Span(component, elapsed_ms) => {
-                self.logs.retain(Retained::Span(component, elapsed_ms));
+            Inner::Span(phase, elapsed_ms) => {
+                self.logs.retain(Retained::Span(phase, elapsed_ms));
             }
+        }
+    }
+
+    fn booted(&mut self, route: Route) {
+        if !matches!(self.state, State::Booting) {
+            return;
+        }
+        self.state = State::Ready(route);
+        for waiter in self.waiters.drain(..) {
+            let _ = waiter.send(Ok(()));
+        }
+        self.logs.push(LogEntry::info("Tor is ready"));
+        for (request, reply) in std::mem::take(&mut self.pending) {
+            self.dispatch(*request, reply);
         }
     }
 
@@ -611,7 +624,7 @@ impl Worker {
             },
             Command::Fetch(request, reply) => self.fetch(request, reply),
             Command::Resume(trip, reply) => match self.route(trip.key.clone()) {
-                Some(route) => self.launch(trip, route, reply),
+                Some(route) => self.launch(*trip, route, reply),
                 None => {
                     let _ = reply.send(Err(self.ended()));
                 }
@@ -627,7 +640,7 @@ impl Worker {
         }
     }
 
-    fn fetch(&mut self, request: Request, reply: oneshot::Sender<Result<Response, Error>>) {
+    fn fetch(&mut self, request: Box<Request>, reply: TicketReply) {
         match &self.state {
             State::Ended(error) => {
                 let _ = reply.send(Err(error.clone()));
@@ -641,11 +654,11 @@ impl Worker {
                     let _ = reply.send(Err(queue_full()));
                 }
             }
-            State::Ready(_) => self.dispatch(request, reply),
+            State::Ready(_) => self.dispatch(*request, reply),
         }
     }
 
-    fn dispatch(&mut self, request: Request, reply: oneshot::Sender<Result<Response, Error>>) {
+    fn dispatch(&mut self, request: Request, reply: TicketReply) {
         let key = match fetch::isolation_key(request.fields.as_ref()) {
             Ok(key) => key,
             Err(error) => {
@@ -667,43 +680,19 @@ impl Worker {
         self.launch(Trip::new(request, url, key), route, reply);
     }
 
-    fn launch(
-        &mut self,
-        trip: Trip,
-        route: Route,
-        reply: oneshot::Sender<Result<Response, Error>>,
-    ) {
+    fn launch(&mut self, trip: Trip, route: Route, reply: TicketReply) {
         self.terms.retain_mut(|term| !is_canceled(term));
         if self.terms.len() >= TASKS_MAX {
             let _ = reply.send(Err(queue_full()));
             return;
         }
-        let conn = self.context.checkout(&trip.url, trip.key.as_deref());
         let (term, stop) = oneshot::channel();
         self.terms.push(term);
-        let job = Job {
+        let _ = reply.send(Ok(Ticket {
             trip,
-            conn,
-            reply,
             route,
-            context: self.context.clone(),
             term: stop,
-        };
-        let spawned = self.context.net.spawn(Box::pin(fetch::run(job)));
-        assert!(spawned.is_ok() || matches!(spawned, Err(poll_loop::NetError::Shutdown)));
-    }
-
-    fn watch(&mut self, watch: oneshot::Sender<Error>) {
-        if let State::Ended(error) = &self.state {
-            let _ = watch.send(error.clone());
-            return;
-        }
-        self.terms.retain_mut(|term| !is_canceled(term));
-        if self.terms.len() >= TASKS_MAX {
-            let _ = watch.send(queue_full());
-            return;
-        }
-        self.terms.push(watch);
+        }));
     }
 
     fn ended(&self) -> Error {

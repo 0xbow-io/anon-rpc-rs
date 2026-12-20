@@ -54,7 +54,7 @@ impl LogEntry {
         LogEntry::text(LogLevel::Error, message)
     }
 
-    pub(crate) fn span(component: &'static str, elapsed_ms: u64) -> LogEntry {
+    pub(crate) fn span(phase: Phase, elapsed_ms: u64) -> LogEntry {
         #[expect(
             clippy::cast_precision_loss,
             reason = "an elapsed time in milliseconds stays far below 2^53"
@@ -63,7 +63,7 @@ impl LogEntry {
         LogEntry {
             level: LogLevel::Debug,
             args: vec![
-                LogArg::String(format!("span {component}")),
+                LogArg::String(format!("span {}", phase.name())),
                 LogArg::Object(vec![("elapsedMs".into(), LogArg::Number(elapsed))]),
             ],
         }
@@ -72,16 +72,37 @@ impl LogEntry {
 
 pub(crate) type Taker = oneshot::Sender<Result<LogEntry, Error>>;
 
-pub(crate) enum Retained {
-    Entry(LogEntry),
-    Span(&'static str, u64),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    Stream,
+    Tls,
+    Head,
+    Body,
 }
+
+impl Phase {
+    fn name(self) -> &'static str {
+        match self {
+            Phase::Stream => "stream",
+            Phase::Tls => "tls",
+            Phase::Head => "head",
+            Phase::Body => "body",
+        }
+    }
+}
+
+pub(crate) enum Retained {
+    Entry(Box<LogEntry>),
+    Span(Phase, u64),
+}
+
+const _: () = assert!(size_of::<Retained>() <= 16);
 
 impl Retained {
     fn entry(self) -> LogEntry {
         match self {
-            Retained::Entry(entry) => entry,
-            Retained::Span(component, elapsed_ms) => LogEntry::span(component, elapsed_ms),
+            Retained::Entry(entry) => *entry,
+            Retained::Span(phase, elapsed_ms) => LogEntry::span(phase, elapsed_ms),
         }
     }
 }
@@ -95,17 +116,17 @@ pub(crate) struct Logs {
 
 impl Logs {
     pub(crate) fn push(&mut self, entry: LogEntry) {
-        self.retain(Retained::Entry(entry));
+        self.retain(Retained::Entry(Box::new(entry)));
     }
 
     pub(crate) fn retain(&mut self, entry: Retained) {
         if self.closed.is_some() {
             return;
         }
-        self.entries.push_back(entry);
-        if self.entries.len() > LOG_RETENTION {
+        if self.entries.len() >= LOG_RETENTION {
             self.entries.pop_front();
         }
+        self.entries.push_back(entry);
         assert!(self.entries.len() <= LOG_RETENTION);
         self.deliver();
     }
@@ -142,7 +163,7 @@ impl Logs {
                 Err(error.clone())
             };
             if let Err(Ok(entry)) = taker.send(next) {
-                self.entries.push_front(Retained::Entry(entry));
+                self.entries.push_front(Retained::Entry(Box::new(entry)));
             }
         }
     }

@@ -12,6 +12,7 @@ use crate::{
     Body, Error, ErrorCode, Headers, LogEntry, Method, Redirect, Request, RequestFields, Response,
     Value,
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
+    log::Phase,
     message::Parts,
     shelf::{Fit, Shelf},
     tor::{SharedClient, Tor, offer},
@@ -20,7 +21,7 @@ use crate::{
 
 pub(crate) const REDIRECTS_MAX: u32 = 20;
 pub(crate) const ISOLATION_KEY_BYTES_MAX: usize = 256;
-pub(crate) const SPANS_MAX: u32 = 64;
+pub(crate) const SPANS_MAX: u32 = 256;
 
 #[derive(Clone)]
 pub(crate) struct Route {
@@ -62,13 +63,12 @@ impl Origin {
 }
 
 pub(crate) enum Inner {
-    Booted(Result<Route, Error>),
-    Watch(oneshot::Sender<Error>),
+    Booted(Box<Result<Route, Error>>),
     Note(LogEntry),
-    Span(&'static str, u64),
+    Span(Phase, u64),
 }
 
-pub(crate) type Span = (&'static str, u64);
+pub(crate) type Span = (Phase, u64);
 
 #[derive(Clone)]
 pub(crate) struct Context {
@@ -80,27 +80,23 @@ pub(crate) struct Context {
 }
 
 impl Context {
-    pub(crate) fn checkout(&self, url: &Url, key: Option<&str>) -> Option<Box<Conn>> {
-        let now_ms = self.net.now_ms();
+    fn checkout(&self, url: &Url, key: Option<&str>, now_ms: u64) -> Option<Box<Conn>> {
         self.shelf.take(|conn| fit(conn, url, key, now_ms))
     }
 
-    fn checkin(&self, mut conn: Box<Conn>) {
-        if conn.term.is_none() {
-            let (watch, term) = oneshot::channel();
-            if !handed(&self.inner, Inner::Watch(watch)) {
-                return;
-            }
-            conn.term = Some(term);
-        }
-        conn.since_ms = self.net.now_ms();
+    fn checkin(&self, conn: Box<Conn>) {
         self.shelf.put(conn);
     }
 
-    fn span(&self, component: &'static str, started_ms: u64) {
-        let elapsed_ms = self.net.now_ms().saturating_sub(started_ms);
-        if !handed(&self.spans, (component, elapsed_ms)) {
-            offer(&self.inner, Inner::Span(component, elapsed_ms));
+    fn span(&self, phase: Phase, started_ms: u64) -> u64 {
+        let now_ms = self.net.now_ms();
+        self.span_of(phase, now_ms.saturating_sub(started_ms));
+        now_ms
+    }
+
+    fn span_of(&self, phase: Phase, elapsed_ms: u64) {
+        if !handed(&self.spans, (phase, elapsed_ms)) {
+            offer(&self.inner, Inner::Span(phase, elapsed_ms));
         }
     }
 }
@@ -157,12 +153,9 @@ impl Trip {
     }
 }
 
-pub(crate) struct Job {
+pub(crate) struct Ticket {
     pub(crate) trip: Trip,
-    pub(crate) conn: Option<Box<Conn>>,
-    pub(crate) reply: oneshot::Sender<Result<Response, Error>>,
     pub(crate) route: Route,
-    pub(crate) context: Context,
     pub(crate) term: oneshot::Receiver<Error>,
 }
 
@@ -172,55 +165,20 @@ struct Exchanged {
     conn: Box<Conn>,
 }
 
-pub(crate) async fn run(job: Job) {
-    let Job {
+pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Response, Error> {
+    let Ticket {
         trip,
-        conn,
-        mut reply,
         route,
-        context,
         mut term,
-    } = job;
-    let exchanged = guarded(exchange(trip, conn, &route, &context), &mut term, |cx| {
-        reply.poll_canceled(cx).is_ready()
-    })
-    .await;
-    let exchanged = match exchanged {
+    } = ticket;
+    let exchanged = guarded(exchange(trip, &route, context), &mut term, |_| false).await;
+    let mut exchanged = match exchanged {
         Ok(Ok(exchanged)) => exchanged,
-        Ok(Err(error)) | Err(Halt::Terminated(error)) => {
-            let _ = reply.send(Err(error));
-            return;
-        }
-        Err(Halt::Dropped) => return,
+        Ok(Err(error)) | Err(Halt::Terminated(error)) => return Err(error),
+        Err(Halt::Dropped) => return Err(Error::closed()),
     };
-    let Exchanged {
-        parts,
-        answer,
-        mut conn,
-    } = exchanged;
-    if let Some(settled) = client::settled(&mut conn, &answer.body) {
-        let reusable = settled.keep_alive && conn.inbox.is_empty();
-        let spanned = settled.data.is_some();
-        let body = settled.data.map_or_else(Body::empty, Body::from);
-        let sent = reply.send(Ok(Response::from_parts(parts, body))).is_ok();
-        if spanned {
-            context.span("body", context.net.now_ms());
-        }
-        if sent && reusable {
-            context.checkin(conn);
-        }
-        return;
-    }
-    let (pump, body) = client::incoming();
-    if reply.send(Ok(Response::from_parts(parts, body))).is_err() {
-        return;
-    }
-    let started_ms = context.net.now_ms();
-    let pumped = client::pump(conn, answer.body, pump, &mut term).await;
-    context.span("body", started_ms);
-    if let Pumped::Reusable(conn) = pumped {
-        context.checkin(conn);
-    }
+    let term = exchanged.conn.term.take().unwrap_or(term);
+    deliver(context, exchanged, term)
 }
 
 pub(crate) enum Caller {
@@ -236,14 +194,16 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     ) else {
         return Caller::Loop(request);
     };
-    let Some(mut conn) = context.checkout(&url, key.as_deref()) else {
+    let started_ms = context.net.now_ms();
+    let Some(mut conn) = context.checkout(&url, key.as_deref(), started_ms) else {
         return Caller::Loop(request);
     };
     let Some(mut term) = conn.term.take() else {
         return Caller::Loop(request);
     };
     let mut trip = Trip::new(request, url, key);
-    let answer = guarded(hop(context, &mut conn, &mut trip), &mut term, |_| false).await;
+    let hopped = hop(context, &mut conn, &mut trip, started_ms);
+    let answer = guarded(hopped, &mut term, |_| false).await;
     let answer = match answer {
         Ok(Ok(answer)) => answer,
         Ok(Err(error)) | Err(Halt::Terminated(error)) => return Caller::Done(Err(error)),
@@ -269,7 +229,7 @@ fn deliver(
     if let Some(settled) = client::settled(&mut conn, &answer.body) {
         let reusable = settled.keep_alive && conn.inbox.is_empty();
         if settled.data.is_some() {
-            context.span("body", context.net.now_ms());
+            context.span_of(Phase::Body, 0);
         }
         let body = settled.data.map_or_else(Body::empty, Body::from);
         if reusable {
@@ -296,8 +256,9 @@ async fn pumped(
 ) {
     let started_ms = context.net.now_ms();
     let pumped = client::pump(conn, body, pump, &mut term).await;
-    context.span("body", started_ms);
+    let ended_ms = context.span(Phase::Body, started_ms);
     if let Pumped::Reusable(mut conn) = pumped {
+        conn.since_ms = ended_ms;
         conn.term = Some(term);
         context.checkin(conn);
     }
@@ -321,19 +282,16 @@ enum Hop {
     Next(Trip),
 }
 
-async fn exchange(
-    mut trip: Trip,
-    mut conn: Option<Box<Conn>>,
-    route: &Route,
-    context: &Context,
-) -> Result<Exchanged, Error> {
+async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchanged, Error> {
     // Bound: each turn follows one redirect, and `after` ends the trip past REDIRECTS_MAX hops.
     loop {
-        let mut used = match conn.take() {
+        let started_ms = context.net.now_ms();
+        let key = trip.key.as_deref();
+        let mut used = match context.checkout(&trip.url, key, started_ms) {
             Some(conn) => conn,
-            None => open(context, route, &trip.url, trip.key.as_deref()).await?,
+            None => connect(context, route, Origin::of(&trip.url, key), &trip.url).await?,
         };
-        let answer = hop(context, &mut used, &mut trip).await?;
+        let answer = hop(context, &mut used, &mut trip, started_ms).await?;
         match after(trip, answer, used)? {
             Hop::Done(exchanged) => return Ok(exchanged),
             Hop::Next(next) => trip = next,
@@ -378,7 +336,12 @@ fn after(mut trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> 
     Ok(Hop::Next(trip))
 }
 
-async fn hop(context: &Context, conn: &mut Conn, trip: &mut Trip) -> Result<Answer, Error> {
+async fn hop(
+    context: &Context,
+    conn: &mut Conn,
+    trip: &mut Trip,
+    started_ms: u64,
+) -> Result<Answer, Error> {
     let Trip {
         method,
         headers,
@@ -392,23 +355,10 @@ async fn hop(context: &Context, conn: &mut Conn, trip: &mut Trip) -> Result<Answ
         authority: url.authority(),
         headers,
     };
-    let started_ms = context.net.now_ms();
     client::send(conn, &head, body).await?;
     let answer = client::receive(conn, method.as_str()).await?;
-    context.span("head", started_ms);
+    conn.since_ms = context.span(Phase::Head, started_ms);
     Ok(answer)
-}
-
-async fn open(
-    context: &Context,
-    route: &Route,
-    url: &Url,
-    key: Option<&str>,
-) -> Result<Box<Conn>, Error> {
-    if let Some(conn) = context.checkout(url, key) {
-        return Ok(conn);
-    }
-    connect(context, route, Origin::of(url, key), url).await
 }
 
 async fn connect(
@@ -424,15 +374,14 @@ async fn connect(
         Ok(stream) => stream,
         Err(error) => return Err(route.client.error(error).await),
     };
-    context.span("stream", started_ms);
+    let started_ms = context.span(Phase::Stream, started_ms);
     if !origin.https {
         return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
     }
-    let started_ms = context.net.now_ms();
     let tls = tls_stream::connect(&context.tls, &host, stream, &context.net)
         .await
         .map_err(|error| tls_error(&error))?;
-    context.span("tls", started_ms);
+    context.span(Phase::Tls, started_ms);
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }
 
