@@ -190,114 +190,30 @@ fn finding_line(finding: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
-
     use super::message;
-
-    const ISSUE: &str = "https://github.com/0xbow-io/anon-rpc-rs/issues/23";
-
-    fn finding(id: &str, package: &str, severity: &str, to: Option<&str>) -> Value {
-        json!({
-            "id": id,
-            "url": format!("https://rustsec.org/advisories/{id}.html"),
-            "package": package,
-            "version": "1.0.0",
-            "lockfile": "Cargo.lock",
-            "severity": severity,
-            "to": to,
-            "note": if to.is_none() { Some("no fix yet") } else { None },
-        })
-    }
-
-    fn body(payload: &Value) -> Vec<&str> {
-        payload["attachments"][0]["text"]
-            .as_str()
-            .unwrap()
-            .lines()
-            .collect()
-    }
+    use crate::audit::vectors::{cases, text, texts};
 
     #[test]
-    fn lists_an_opened_issue() {
-        let current = json!({
-            "severity": "high",
-            "findings": [
-                finding("RUSTSEC-2026-0002", "url", "moderate", None),
-                finding("RUSTSEC-2026-0001", "tokio", "high", Some("1.0.3")),
-            ],
-            "stale": [],
-            "actions": null,
-        });
-        let payload = message("opened", ISSUE, &current).unwrap();
-        assert_eq!(payload["attachments"][0]["color"], "#D93F0B");
-        assert_eq!(
-            payload["attachments"][0]["fallback"],
-            "anon-rpc-rs#23: 2 advisories need action · high"
-        );
-        assert_eq!(
-            body(&payload),
-            [
-                "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · 2 advisories need action · high",
-                "<https://rustsec.org/advisories/RUSTSEC-2026-0001.html|RUSTSEC-2026-0001> · tokio 1.0.0 → 1.0.3 · high",
-                "<https://rustsec.org/advisories/RUSTSEC-2026-0002.html|RUSTSEC-2026-0002> · url 1.0.0 · moderate · no fix yet",
-            ]
-        );
-    }
-
-    #[test]
-    fn clears_and_collapses() {
-        let cleared = json!({"severity": null, "findings": [], "stale": [], "actions": null});
-        let payload = message("closed", ISSUE, &cleared).unwrap();
-        assert_eq!(payload["attachments"][0]["color"], "#2DA44E");
-        assert_eq!(
-            body(&payload),
-            [
-                "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · clear, no advisory needs action"
-            ]
-        );
-        let many = json!({
-            "severity": "low",
-            "findings": (0..8)
-                .map(|n| finding(&format!("RUSTSEC-2026-{n:04}"), "a", "low", None))
-                .collect::<Vec<_>>(),
-            "stale": [],
-            "actions": "low",
-        });
-        let payload = message("changed", ISSUE, &many).unwrap();
-        let lines = body(&payload);
-        assert!(lines[0].ends_with("· findings changed · 8 advisories need action · low"));
-        assert_eq!(lines.len(), 7);
-        assert_eq!(lines[6], format!("<{ISSUE}|+4 more in the issue>"));
-        assert!(message("closed", "https://github.com/x", &cleared).is_err());
-    }
-
-    #[test]
-    fn escapes_slack_markup() {
-        let mut marked = finding(
-            "RUSTSEC-2026-0001",
-            "a<!channel>&b",
-            "high",
-            Some("<2.0.0>"),
-        );
-        marked["note"] = json!("<@U123> & co");
-        let current = json!({
-            "severity": "high",
-            "findings": [marked],
-            "stale": [{"id": "<!here>", "package": "c&d"}],
-            "actions": null,
-        });
-        let payload = message("changed", ISSUE, &current).unwrap();
-        let lines = body(&payload);
-        assert_eq!(
-            lines[1],
-            "<https://rustsec.org/advisories/RUSTSEC-2026-0001.html|RUSTSEC-2026-0001> · \
-             a&lt;!channel&gt;&amp;b 1.0.0 → &lt;2.0.0&gt; · high · &lt;@U123&gt; &amp; co"
-        );
-        assert_eq!(lines[2], "&lt;!here&gt; · c&amp;d · stale acceptance");
-
-        let unknown =
-            json!({"severity": "<!channel>", "findings": [], "stale": [], "actions": null});
-        let payload = message("changed", ISSUE, &unknown).unwrap();
-        assert!(!body(&payload)[0].contains("channel"));
+    fn messages() {
+        for case in cases("message") {
+            let name = case["name"].as_str().unwrap();
+            let payload = message(
+                case["event"].as_str().unwrap(),
+                case["issue"].as_str().unwrap(),
+                &case["current"],
+            );
+            if let Some(error) = case["error"].as_str() {
+                assert_eq!(payload.err().as_deref(), Some(error), "{name}");
+                continue;
+            }
+            let attachment = &payload.unwrap()["attachments"][0];
+            assert_eq!(attachment["color"], case["color"], "{name}");
+            assert_eq!(attachment["fallback"], case["fallback"], "{name}");
+            let lines: Vec<String> = text(&attachment["text"])
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(lines, texts(&case["lines"]), "{name}");
+        }
     }
 }

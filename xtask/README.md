@@ -75,3 +75,11 @@ Before it reads the tree, every check runs on a fixed negative case and compares
 A row matches one finding, so a file with the same line twice needs two rows. The hash keys a row to the line's text and not its number, so code that moves keeps its rows, and a changed line is a new finding.
 
 The allowlist only shrinks. When you fix a finding, remove its row: the command fails on a row with no finding, and prints the row to remove. For a new finding, the command prints the row that matches it, but fix the code instead of adding the row.
+
+## Checks
+
+`cargo test -p xtask` runs the known-answer vectors in `xtask/vectors/`:
+
+- `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
+- `jni.json`: the Kotlin constants generated from the C header.
+- `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the agent prompt and the Slack message.

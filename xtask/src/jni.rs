@@ -445,36 +445,27 @@ static void put_handle(JNIEnv *env, jlongArray out, jsize index, uint64_t handle
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::kotlin_native;
 
-    const CONSTANTS: &str = "\
-#define ANON_RPC_ABI_VERSION 7
-#define ANON_RPC_BODY_NONE 10
-#define ANON_RPC_BODY_BYTES 11
-#define ANON_RPC_BODY_STREAM 12
-#define ANON_RPC_STATUS_OK 20
-#define ANON_RPC_STATUS_INVALID_HANDLE 21
-";
-
     #[test]
-    fn declares_the_constants_the_header_defines() {
-        let native = kotlin_native(CONSTANTS).unwrap();
-        for line in [
-            "const val ABI_VERSION = 7\n",
-            "const val STATUS_OK = 20\n",
-            "const val STATUS_INVALID_HANDLE = 21\n",
-            "const val BODY_NONE = 10\n",
-            "const val BODY_BYTES = 11\n",
-            "const val BODY_STREAM = 12\n",
-        ] {
-            assert!(native.contains(line), "{line:?} is not declared");
+    fn kotlin_natives() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/jni.json")).unwrap();
+        let cases = vectors["kotlin_native"].as_array().unwrap();
+        assert!(!cases.is_empty(), "jni.json has no cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let native = kotlin_native(case["header"].as_str().unwrap());
+            if let Some(error) = case["error"].as_str() {
+                assert_eq!(native.err().as_deref(), Some(error), "{name}");
+                continue;
+            }
+            let native = native.unwrap();
+            for line in case["declares"].as_array().unwrap() {
+                let line = line.as_str().unwrap();
+                assert!(native.contains(line), "{name}: {line:?} is not declared");
+            }
         }
-    }
-
-    #[test]
-    fn rejects_a_header_without_a_constant() {
-        let header = CONSTANTS.replace("#define ANON_RPC_BODY_STREAM 12\n", "");
-        let error = kotlin_native(&header).unwrap_err();
-        assert_eq!(error, "the C header defines no ANON_RPC_BODY_STREAM");
     }
 }

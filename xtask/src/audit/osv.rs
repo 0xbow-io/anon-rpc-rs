@@ -273,74 +273,47 @@ fn text(value: &Value, key: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::{Version, hits, in_range, level};
+    use crate::audit::vectors::{cases, text, texts};
 
     #[test]
-    fn ranks_cvss_scores() {
-        let levels: Vec<_> = [9.8, 9.0, 7.5, 4.0, 3.9, 0.0].map(level).into();
-        assert_eq!(
-            levels,
-            [
-                Some("critical"),
-                Some("critical"),
-                Some("high"),
-                Some("moderate"),
-                Some("low"),
-                None
-            ]
-        );
+    fn levels() {
+        for case in cases("level") {
+            let score = case["score"].as_f64().unwrap();
+            assert_eq!(level(score), case["level"].as_str(), "{score}");
+        }
     }
 
     #[test]
-    fn reads_osv_ranges() {
-        let range = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"fixed": "1.2.0"},
-            {"introduced": "2.0.0"}, {"last_affected": "2.0.3"},
-        ]});
-        let affected = |v: &str| in_range(&range, &Version::parse(v).unwrap());
-        assert!(affected("1.1.9"));
-        assert!(!affected("1.2.0"));
-        assert!(!affected("1.9.0"));
-        assert!(affected("2.0.3"));
-        assert!(!affected("2.0.4"));
-
-        let limited =
-            json!({"type": "SEMVER", "events": [{"introduced": "1.0.0"}, {"limit": "1.5.0"}]});
-        assert!(in_range(&limited, &Version::parse("1.4.9").unwrap()));
-        assert!(!in_range(&limited, &Version::parse("1.5.0").unwrap()));
-        let limits = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"limit": "1.0.0"}, {"limit": "2.0.0"},
-        ]});
-        assert!(in_range(&limits, &Version::parse("1.5.0").unwrap()));
-        assert!(!in_range(&limits, &Version::parse("2.0.0").unwrap()));
-        let unbounded = json!({"type": "SEMVER", "events": [
-            {"introduced": "0"}, {"limit": "1.0.0"}, {"limit": "*"},
-        ]});
-        assert!(in_range(&unbounded, &Version::parse("2.0.0").unwrap()));
+    fn ranges() {
+        for case in cases("in_range") {
+            let version = Version::parse(case["version"].as_str().unwrap()).unwrap();
+            let affected = case["affected"].as_bool().unwrap();
+            assert_eq!(in_range(&case["range"], &version), affected, "{case}");
+        }
     }
 
     #[test]
-    fn fails_on_advisories_no_group_accounts_for() {
-        let report = |groups: serde_json::Value| {
-            json!({"results": [{"source": {"path": "/repo/Cargo.lock"}, "packages": [{
-                "package": {"name": "a", "version": "1.0.0"},
-                "vulnerabilities": [
-                    {"id": "RUSTSEC-2026-0001", "summary": "s"},
-                    {"id": "GHSA-xxxx-xxxx-xxxx", "summary": "s"},
-                ],
-                "groups": groups,
-            }]}]})
-        };
-        let found = hits(&report(
-            json!([{"ids": ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]}]),
-        ))
-        .unwrap();
-        assert_eq!(found[0].id, "RUSTSEC-2026-0001");
-        assert_eq!(found[0].aliases, ["GHSA-xxxx-xxxx-xxxx"]);
-        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0001"]}]))).is_err());
-        assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0002"]}]))).is_err());
-        assert!(hits(&report(json!([]))).is_err());
+    fn reports() {
+        for case in cases("hits") {
+            let name = case["name"].as_str().unwrap();
+            let found = hits(&case["report"]);
+            if case["error"] == true {
+                assert!(found.is_err(), "{name}");
+                continue;
+            }
+            let found: Vec<(String, Vec<String>)> = found
+                .unwrap()
+                .into_iter()
+                .map(|hit| (hit.id, hit.aliases))
+                .collect();
+            let expected: Vec<(String, Vec<String>)> = case["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| (text(&hit["id"]), texts(&hit["aliases"])))
+                .collect();
+            assert_eq!(found, expected, "{name}");
+        }
     }
 }

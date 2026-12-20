@@ -234,19 +234,17 @@ fn strip_trailing_commas(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{segments, strip_trailing_commas};
+    use crate::audit::vectors::{cases, text, texts};
 
     #[test]
-    fn reads_bun_lock_keys() {
-        assert_eq!(segments("glob"), ["glob"]);
-        assert_eq!(segments("@expo/cli/glob"), ["@expo/cli", "glob"]);
-        assert_eq!(
-            segments("@babel/core/@babel/code-frame"),
-            ["@babel/core", "@babel/code-frame"]
-        );
-        assert_eq!(segments(""), Vec::<&str>::new());
-        assert_eq!(
-            strip_trailing_commas(r#"{"a": ["x,]", 1,], "b": {"c": 2,},}"#),
-            r#"{"a": ["x,]", 1], "b": {"c": 2}}"#
-        );
+    fn lock_keys() {
+        for case in cases("segments") {
+            let key = text(&case["key"]);
+            assert_eq!(segments(&key), texts(&case["segments"]), "{key:?}");
+        }
+        for case in cases("strip_trailing_commas") {
+            let output = strip_trailing_commas(&text(&case["input"]));
+            assert_eq!(output, text(&case["output"]));
+        }
     }
 }

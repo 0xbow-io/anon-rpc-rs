@@ -489,42 +489,17 @@ fn run_ok(dir: &Path, program: &str, args: &[&str]) -> Result<String, String> {
 }
 
 #[cfg(test)]
+mod vectors;
+
+#[cfg(test)]
 mod tests {
-    use super::{Finding, Fix, advisory};
+    use super::{advisory, vectors::cases, vectors::finding, vectors::text};
 
-    fn finding(id: &str, title: &str) -> Finding {
-        Finding {
-            lockfile: "Cargo.lock".to_owned(),
-            package: "a".to_owned(),
-            version: "1.0.0".to_owned(),
-            id: id.to_owned(),
-            aliases: Vec::new(),
-            title: title.to_owned(),
-            severity: None,
-            via: Vec::new(),
-            fix: Fix::None,
-            accepted: None,
-            lapsed: Vec::new(),
+    #[test]
+    fn advisories() {
+        for case in cases("advisory") {
+            let name = case["name"].as_str().unwrap();
+            assert_eq!(advisory(&finding(case)), text(&case["rendered"]), "{name}");
         }
-    }
-
-    #[test]
-    fn renders_advisory_text_literally() {
-        let title = "[Fix](https://example.com) ![x](https://example.com/x.png) <b>a</b> | b\nc";
-        assert_eq!(
-            advisory(&finding("GHSA-xxxx-xxxx-xxxx", title)),
-            "[GHSA-xxxx-xxxx-xxxx](https://github.com/advisories/GHSA-xxxx-xxxx-xxxx) \
-             \\[Fix\\]\\(https\\:\\/\\/example\\.com\\) \
-             \\!\\[x\\]\\(https\\:\\/\\/example\\.com\\/x\\.png\\) \
-             \\<b\\>a\\<\\/b\\> \\| b c"
-        );
-    }
-
-    #[test]
-    fn links_only_plain_ids() {
-        let id = "X](https://example.com) [Y";
-        let rendered = advisory(&finding(id, "t"));
-        assert!(!rendered.contains("](https://example.com)"), "{rendered}");
-        assert!(rendered.starts_with("X\\]\\("), "{rendered}");
     }
 }
