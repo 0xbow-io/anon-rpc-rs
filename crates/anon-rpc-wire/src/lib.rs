@@ -188,8 +188,7 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-pub const NO_BUNDLE_HOST: &str =
-    "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane";
+pub const NO_BUNDLE_HOST: &str = "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerStart {
