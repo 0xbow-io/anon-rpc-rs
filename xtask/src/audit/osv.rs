@@ -15,7 +15,9 @@ pub const LOCKFILES: &[&str] = &[
     "packages/react-native/example-legacy/bun.lock",
     "packages/flutter/pubspec.lock",
     "packages/flutter/example/pubspec.lock",
+    "packages/flutter_http/pubspec.lock",
     "packages/kotlin/anon-rpc/gradle.lockfile",
+    "packages/kotlin/anon-rpc-okhttp/gradle.lockfile",
 ];
 
 pub struct Hit {

@@ -21,10 +21,13 @@ class _TorCheckState extends State<TorCheck> {
   @override
   void initState() {
     super.initState();
-    worker.client.get(Uri.parse('https://check.torproject.org/api/ip')).then(
-      (response) => setState(() => result = 'IsTor: ${jsonDecode(response.body)['IsTor']}'),
-      onError: (Object error) => setState(() => result = '$error'),
-    );
+    worker
+        .fetch(AnonRpcRequest(Uri.parse('https://check.torproject.org/api/ip')))
+        .then((response) => utf8.decodeStream(response.body))
+        .then(
+          (body) => setState(() => result = 'IsTor: ${jsonDecode(body)['IsTor']}'),
+          onError: (Object error) => setState(() => result = '$error'),
+        );
   }
 
   @override

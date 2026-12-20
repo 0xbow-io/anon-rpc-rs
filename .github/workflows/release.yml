@@ -273,13 +273,15 @@ jobs:
           id=$(cargo pkgid -p anon-rpc-c-abi)
           echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
 
-      # The Maven repository directory that the bundle task writes.
+      # The Maven repository directory that the bundle tasks write: the
+      # library and its OkHttp adapter.
       - name: Package the Android library
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           name=anon-rpc-rs-android-maven-$VERSION
           gradle -p packages/kotlin :anon-rpc:publishReleasePublicationToBundleRepository \
+            :anon-rpc-okhttp:publishReleasePublicationToBundleRepository \
             -PanonRpcVersion="$VERSION" -PanonRpcRepository="$PWD/dist/$name"
           cp packages/kotlin/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cd dist
@@ -393,6 +395,18 @@ jobs:
           done
           tar -czf "dist/$name.tar.gz" -C dist "$name"
 
+      # The package:http adapter, whose path dependency names the core
+      # package's directory as both extract into one directory.
+      - name: Package the Flutter package:http adapter
+        run: |
+          core=anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml)
+          name=anon-rpc-rs-flutter-http-$(sed -n 's/^version: //p' packages/flutter_http/pubspec.yaml)
+          mkdir -p "dist/$name"
+          cp -R packages/flutter_http/pubspec.yaml packages/flutter_http/lib packages/flutter_http/README.md packages/flutter_http/LICENSE "dist/$name/"
+          sed -i "s|^    path: \.\./flutter$|    path: ../$core|" "dist/$name/pubspec.yaml"
+          grep -qx "    path: ../$core" "dist/$name/pubspec.yaml"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flutter
@@ -430,6 +444,7 @@ jobs:
             "anon-rpc-rs-swift-$workspace.zip"
             "anon-rpc-rs-android-maven-$workspace.zip"
             "anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml).tar.gz"
+            "anon-rpc-rs-flutter-http-$(sed -n 's/^version: //p' packages/flutter_http/pubspec.yaml).tar.gz"
           )
           for platform in darwin-arm64 darwin-x64 linux-x64-gnu linux-arm64-gnu win32-x64-msvc; do
             assets+=("0xbow-anon-rpc-rs-node-$platform-$node.tgz")

@@ -34,11 +34,6 @@ private val nativeThreads = Executors.newCachedThreadPool { task ->
     Thread(task, "anon-rpc").apply { isDaemon = true }
 }
 
-/** Runs [task] on a native thread. */
-internal fun onNativeThread(task: () -> Unit) {
-    nativeThreads.execute(task)
-}
-
 /**
  * Runs the blocking [call] on a native thread. Cancelling the coroutine
  * resumes it at once and runs [cancel], which makes [call] return; a value

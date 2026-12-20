@@ -84,6 +84,30 @@ keep their own changelogs, and specification changes are in the
 - **Changed: the add-on runs on Node-API and the poll loop,** in place of
   napi-rs and tokio. The JavaScript API is unchanged.
 
+### Kotlin
+
+- **Breaking: the OkHttp client moved to `io.0xbow:anon-rpc-rs-okhttp`.**
+  `AnonRpcWorker.okHttpClient()` is now the extension function
+  `anonrpc.okhttp.okHttpClient` in the new artifact, which the release's
+  Maven repository carries beside `io.0xbow:anon-rpc-rs`; Java calls it as
+  `AnonRpcOkHttp.okHttpClient(worker)`. Depend on the new artifact and
+  import the function, and calls behave as before. `io.0xbow:anon-rpc-rs`
+  depends on `kotlin-stdlib` and kotlinx-coroutines only, without OkHttp
+  or Okio.
+- **Changed: the wire codec reads and writes base64 with first-party
+  code.** It takes only canonical, padded standard base64, as the Rust
+  codec does. Okio's decoder also took URL-safe symbols, missing padding
+  and bits set past the last byte, which the library's own documents never
+  carry.
+
+### Flutter
+
+- **Breaking: the `package:http` client moved to `anon_rpc_rs_http`.**
+  `AnonRpcWorker.client` and `AnonRpcClientException` are in the new
+  package, a release asset beside `anon_rpc_rs`. Depend on it and import
+  `package:anon_rpc_rs_http/anon_rpc_rs_http.dart`, and `worker.client`
+  behaves as before. `anon_rpc_rs` no longer depends on `http`.
+
 ## 0.4.0-beta.3 (2026-12-01)
 
 ### Every native package

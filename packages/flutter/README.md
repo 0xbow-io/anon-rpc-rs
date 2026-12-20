@@ -57,25 +57,41 @@ Future<String> blockNumber() async {
   // Optional: fetches made before readiness wait for it.
   // await worker.ready;
 
-  // A package:http client, routed over Tor.
-  final response = await worker.client.post(
-    Uri.parse('https://ethereum-rpc.publicnode.com'),
-    headers: {'content-type': 'application/json'},
-    body: '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}',
+  // A standard request, routed over Tor.
+  final response = await worker.fetch(
+    AnonRpcRequest(
+      Uri.parse('https://ethereum-rpc.publicnode.com'),
+      method: 'POST',
+      headers: [('content-type', 'application/json')],
+      body: '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}',
+    ),
   );
+  final body = await utf8.decodeStream(response.body);
 
   worker.close(); // fails anything still in flight with `closed`
-  return jsonDecode(response.body)['result'] as String;
+  return jsonDecode(body)['result'] as String;
 }
 ```
 
-## Fetch and `client`
+## Fetch
 
 `fetch(AnonRpcRequest, {abortTrigger})` completes when the response headers arrive, with an `AnonRpcResponse`. Its `body` is a `Stream<List<int>>` of chunks as they arrive, and its `url` is the final URL after redirects. Canceling the body's subscription cancels the transfer, and so does `abortTrigger` completing. `https` URLs are verified inside your app against the Mozilla roots, so a Tor exit sees only ciphertext; `.onion` hosts work too.
 
 A request body is a `List<int>` or `String`, which a redirect can resend, or a `Stream<List<int>>`, which streams as the request reads it. A redirect other than 303 cannot resend a stream and fails with `ErrorCode.unsupported`. Redirects follow the Fetch standard; to change the default, set `redirect` to `Redirect.manual` or `Redirect.error`. `fields` are forwarded entries (SPEC §9.1). A `tor` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation).
 
-`worker.client` is a `package:http` client over the worker, for code written against `http.Client`. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). Closing it leaves the worker open.
+## package:http
+
+The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:http`, for code written against `http.Client`. It is a separate package so that this one depends on no HTTP library. Its asset, `anon-rpc-rs-flutter-http-0.4.0-beta.3.tar.gz`, extracts beside this package's:
+
+```yaml
+dependencies:
+  anon_rpc_rs:
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.3
+  anon_rpc_rs_http:
+    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.3
+```
+
+With `package:anon_rpc_rs_http/anon_rpc_rs_http.dart` imported, `worker.client` is a `package:http` client over the worker. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). A failure the worker reports is an `AnonRpcClientException`, which carries the `code`, `workerCode`, and `details` of the `AnonRpcException`. Closing the client leaves the worker open.
 
 ## Replacing workers and pools
 
@@ -110,13 +126,14 @@ Blocking calls into the library run on separate isolates, so they never block th
 
 ## Tests
 
-The following command runs the hermetic checks against the macOS build of the library:
+The following commands run the hermetic checks of this package and of `anon_rpc_rs_http` against the macOS build of the library:
 
 ```sh
-cd packages/flutter && flutter test
+(cd packages/flutter && flutter test)
+(cd packages/flutter_http && flutter test)
 ```
 
-The example app runs the live checks against the Tor network and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
+The example app runs the live checks of both packages against the Tor network and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
 
 ```sh
 cd packages/flutter/example

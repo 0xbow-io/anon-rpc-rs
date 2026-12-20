@@ -10,7 +10,6 @@ import 'package:anon_rpc_rs/src/bindings.g.dart';
 import 'package:anon_rpc_rs/src/native.dart';
 import 'package:anon_rpc_rs/src/wire.g.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 
 import 'support.dart';
 
@@ -24,7 +23,6 @@ bool same(Object? a, Object? b) => switch ((a, b)) {
 };
 
 List<(String, String)> pairs(Object? json) => [for (final pair in json as List) (pair[0] as String, pair[1] as String)];
-
 
 /// A server that answers each request with the header fields it received,
 /// as a JSON body, and with the response fields its `x-respond` field
@@ -98,7 +96,7 @@ void main() {
       final response = await worker.fetch(request);
       final fields = response.headers.where((field) => field.$1 != 'content-length').toList();
       expect(fields, pairs(test['ordered']), reason: name);
-      final body = jsonDecode(utf8.decode(await http.ByteStream(response.body).toBytes()));
+      final body = jsonDecode(utf8.decode(await bytes(response.body)));
       expect(pairs(body), pairs(test['received']), reason: name);
     }
   });

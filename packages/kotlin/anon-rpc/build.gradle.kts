@@ -69,11 +69,13 @@ android {
 
     // The worker host and wire tests run on the host JVM and on a device,
     // with the anon-rpc crate's worker fixtures, the wire conformance cases
-    // and ct-base64's known answers as resources.
+    // and ct-base64's known answers as resources. The local server they
+    // run against is in src/testSupport, which the OkHttp adapter's tests
+    // share.
     sourceSets {
         for (name in listOf("test", "androidTest")) {
             getByName(name) {
-                kotlin.directories += "src/sharedTest/kotlin"
+                kotlin.directories += listOf("src/sharedTest/kotlin", "src/testSupport/kotlin")
                 resources.directories += repositoryRoot.resolve("crates/anon-rpc/src/tests/fixtures").path
                 resources.directories += repositoryRoot.resolve("crates/anon-rpc-wire/conformance").path
                 resources.directories += repositoryRoot.resolve("libs/ct/vectors").path
@@ -149,7 +151,6 @@ configurations.matching { it.name in lockedConfigurations }.configureEach {
 }
 
 dependencies {
-    api("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")

@@ -10,11 +10,11 @@ The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`)
 - Kotlin 2.2: the library compiles with Kotlin 2.2 as its language and API version, and depends on `kotlin-stdlib` 2.2.21.
 - JVM 17: the library compiles to JVM 17 bytecode.
 - No minimum `compileSdk`: the library sets none for your app.
-- OkHttp 4.12.0 and kotlinx-coroutines 1.10.2 or later: the library depends on these versions.
+- kotlinx-coroutines 1.10.2 or later: the library depends on this version and on no other library besides `kotlin-stdlib`.
 
 ## Install
 
-The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs. Download the library and extract it into `vendor/`:
+The library is an asset of this repository's GitHub releases, as a Maven repository that holds `io.0xbow:anon-rpc-rs` with its native libraries for all four ABIs, and the [OkHttp adapter](#okhttp) `io.0xbow:anon-rpc-rs-okhttp`. Download the library and extract it into `vendor/`:
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
@@ -55,12 +55,13 @@ In a checkout of this repository, Gradle builds the native libraries from this r
 - Gradle 9.8, to build the Gradle project in `packages/kotlin`.
 - A C compiler, for unit tests on the host JVM, which build the host library instead.
 
-To use the checkout, include the module in your build from its place in this repository:
+To use the checkout, include the module in your build from its place in this repository, and the OkHttp adapter module if you use it:
 
 ```kotlin
 // settings.gradle.kts
-include(":anon-rpc")
+include(":anon-rpc", ":anon-rpc-okhttp")
 project(":anon-rpc").projectDir = file("REPOSITORY_PATH/packages/kotlin/anon-rpc")
+project(":anon-rpc-okhttp").projectDir = file("REPOSITORY_PATH/packages/kotlin/anon-rpc-okhttp")
 ```
 
 Replace `REPOSITORY_PATH` with the path to your checkout of this repository.
@@ -102,7 +103,16 @@ A request body is bytes, which a redirect can resend, or a `Flow<ByteArray>`, wh
 
 ## OkHttp
 
-`worker.okHttpClient()` returns an `OkHttpClient` whose interceptor sends every call through the worker. Calls follow redirects unless a request's `Redirect` tag, set with `Request.Builder.tag(Redirect::class.java, Redirect.MANUAL)`, says otherwise. OkHttp's redirect, retry, cookie, cache, and connection settings do not apply. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace that listener.
+The Android library module `anon-rpc-okhttp` (Maven coordinates `io.0xbow:anon-rpc-rs-okhttp`) adapts a worker to OkHttp 4.12.0 and depends on that version. It is a separate artifact so that the core library depends on no HTTP library. Depend on it beside the core library:
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation("io.0xbow:anon-rpc-rs-okhttp:0.4.0-beta.3")
+}
+```
+
+`worker.okHttpClient()`, imported from `anonrpc.okhttp`, returns an `OkHttpClient` whose interceptor sends every call through the worker's `fetch`. Calls follow redirects unless a request's `Redirect` tag, set with `Request.Builder.tag(Redirect::class.java, Redirect.MANUAL)`, says otherwise. OkHttp's redirect, retry, cookie, cache, and connection settings do not apply. A request body of unknown length or marked one-shot streams; any other is sent as bytes. `Call.cancel()` cancels the call, and closing a response body before its end cancels its transfer. Cancellation reaches the worker through the client's event listener, so a client derived with `newBuilder()` must not replace that listener.
 
 ## Replacing workers and pools
 
@@ -137,11 +147,11 @@ Blocking calls into the library run on dedicated threads, so they never block a 
 
 ## Tests
 
-The first command runs the tests on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet:
+The first command runs the tests of the library and the OkHttp adapter on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet:
 
 ```sh
-gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
-gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest
+gradle -p packages/kotlin :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
+gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest :anon-rpc-okhttp:connectedDebugAndroidTest
 ```
 
 To build and test the module the way an app on AGP 8 does, pass `-PagpVersion=8.11.0` and run Gradle 8.14.

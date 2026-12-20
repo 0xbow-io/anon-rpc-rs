@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "anon-rpc-kotlin"
-include(":anon-rpc")
+include(":anon-rpc", ":anon-rpc-okhttp")
