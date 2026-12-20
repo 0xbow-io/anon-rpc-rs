@@ -255,7 +255,7 @@ fn deliver(
         }
         return Ok(Response::from_parts(parts, body));
     }
-    let (pump, body) = client::incoming();
+    let (pump, body) = client::incoming(Arc::clone(&context.shelf));
     let pumping = pumped(context.clone(), conn, answer.body, pump, term);
     context
         .net
@@ -272,13 +272,17 @@ async fn pumped(
     mut term: oneshot::Receiver<Error>,
 ) {
     let started_ms = context.net.now_ms();
-    let pumped = client::pump(conn, body, pump, &mut term).await;
+    let mut pump = pump;
+    let pumped = client::pump(conn, body, &mut pump, &mut term).await;
     let ended_ms = context.span(Phase::Body, started_ms);
     if let Pumped::Reusable(mut conn) = pumped {
         conn.since_ms = ended_ms;
         conn.term = Some(term);
-        context.checkin(conn);
+        if let Some(back) = pump.back.take() {
+            drop(back.send(conn));
+        }
     }
+    drop(pump);
 }
 
 fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {

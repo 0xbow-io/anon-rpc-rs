@@ -759,7 +759,7 @@ impl Worker {
         };
         if !self.keys.contains_key(&key) && self.keys.len() >= ISOLATION_KEYS_MAX {
             self.keys.clear();
-            self.context.shelf.retain(|conn| conn.origin.key.is_none());
+            self.context.shelf.forget_keyed();
         }
         let tor = self
             .keys

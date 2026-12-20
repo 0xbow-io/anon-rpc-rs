@@ -514,7 +514,7 @@ fn driven_fetches(runtime: &poll_loop::Runtime, worker: &AnonRpcWorker, url: &st
 
 #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
 #[tokio::test(flavor = "multi_thread")]
-async fn callers_with_and_without_a_driver_share_one_connection() {
+async fn callers_with_and_without_a_driver_each_reuse_their_connection() {
     let server = ok_server().await;
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-test-driven".to_owned(),
@@ -525,19 +525,18 @@ async fn callers_with_and_without_a_driver_share_one_connection() {
     let worker = fake.worker();
     worker.ready().await.unwrap();
     let url = server.url("/");
-    for _ in 0..2 {
-        let driven = (runtime.clone(), worker.clone(), url.clone());
-        tokio::task::spawn_blocking(move || driven_fetches(&driven.0, &driven.1, &driven.2))
-            .await
-            .unwrap();
+    let driven = (runtime.clone(), worker.clone(), url.clone());
+    tokio::task::spawn_blocking(move || driven_fetches(&driven.0, &driven.1, &driven.2))
+        .await
+        .unwrap();
+    for _ in 0..DRIVEN_ROUNDS {
         let response = worker.fetch(get(&url)).await.unwrap();
         assert_eq!(read_text(response).await, "ok");
-        sleep(CHECKIN).await;
     }
     assert_eq!(
         server.connections(),
-        1,
-        "the connection moves between callers"
+        2,
+        "each caller's thread keeps the connection it used"
     );
     assert!(
         fake.worker().driver().is_err(),
