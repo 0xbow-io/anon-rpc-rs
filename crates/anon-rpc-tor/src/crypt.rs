@@ -110,7 +110,7 @@ impl Tor1Layer {
 
 pub struct ClientCrypt {
     layers: alloc::vec::Vec<Tor1Layer>,
-    virtual_hop: Option<HsLayer>,
+    virtual_hop: Option<alloc::boxed::Box<HsLayer>>,
 }
 
 impl Default for ClientCrypt {
@@ -150,7 +150,7 @@ impl ClientCrypt {
         if self.hops() >= HOPS_MAX {
             return Err(CryptError::TooManyHops);
         }
-        self.virtual_hop = Some(layer);
+        self.virtual_hop = Some(alloc::boxed::Box::new(layer));
         Ok(())
     }
 
