@@ -33,6 +33,7 @@ doctest = false
 [dependencies]
 anon-rpc = { path = "../anon-rpc" }
 anon-rpc-wire = { path = "../anon-rpc-wire", features = ["tor"] }
+channel = { path = "../../libs/channel/crates/channel" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 napi = { version = "3.16.1", features = ["napi8", "async"] }
 napi-derive = "3.7.0"

@@ -1,7 +1,7 @@
 use super::{
     ANON_RPC_BODY_BYTES, ANON_RPC_BODY_NONE, ANON_RPC_BODY_STREAM, AbiError, AnonRpcBuffer,
-    AnonRpcStatus, Arc, Body, Done, Object, Operation, RequestBody, export, handles, host, input,
-    json, ptr, put, require, start,
+    AnonRpcStatus, Arc, Body, Done, Object, Operation, export, handles, host, input, json, ptr,
+    put, require, start,
 };
 
 /// # Safety
@@ -82,12 +82,12 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
                 ANON_RPC_BODY_STREAM => {
                     require(out_request_body)?;
                     let (writer, body) = host::RequestBody::new();
-                    (body, Some(Arc::new(RequestBody(writer))))
+                    (body, Some(Arc::new(writer)))
                 }
                 _ => return Err(AbiError::unsupported("unknown request body kind").into()),
             };
             let request = json::request(head, request_body)?;
-            let failure = writer.as_ref().map(|writer| writer.0.fetch_failure());
+            let failure = writer.as_ref().map(|writer| writer.fetch_failure());
             let operation = Operation::start(async move {
                 let response = worker.fetch(request).await.inspect_err(|error| {
                     failure.inspect(|failure| failure.set(error));

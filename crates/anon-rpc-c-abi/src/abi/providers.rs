@@ -11,9 +11,11 @@ pub unsafe extern "C" fn anon_rpc_provider_next(
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            let provider = handles::get(provider, handles::provider)?;
             require(out_operation)?;
-            let operation = Operation::start(async move { provider.next().await });
+            let next = handles::with(provider, |object| {
+                handles::provider(object).map(|reader| reader.next(provider))
+            })??;
+            let operation = Operation::start(next);
             start(operation, out_operation);
             Ok(())
         })
@@ -35,15 +37,15 @@ pub unsafe extern "C" fn anon_rpc_provider_respond(
     // SAFETY: the caller's contract.
     unsafe {
         export(out_error, || {
-            let provider = handles::get(provider, handles::provider)?;
-            match json::provider_response(input(response, response_len)?) {
-                Ok(response) => provider.respond(id, response)?,
-                Err(error) => {
-                    provider.respond(id, Err(invalid_provider_response()))?;
-                    return Err(error.into());
-                }
-            }
-            Ok(())
+            let response = json::provider_response(input(response, response_len)?);
+            let (result, refused) = match response {
+                Ok(result) => (result, None),
+                Err(error) => (Err(invalid_provider_response()), Some(error)),
+            };
+            handles::with(provider, |object| {
+                handles::provider(object).map(|provider| provider.respond(id, result))
+            })??;
+            refused.map_or(Ok(()), |error| Err(error.into()))
         })
     }
 }
@@ -57,7 +59,7 @@ pub extern "C" fn anon_rpc_provider_free(provider: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(provider, handles::provider)?.free();
+            handles::remove(provider, handles::owned_provider)?.free();
             Ok(())
         })
     }
@@ -121,7 +123,7 @@ pub extern "C" fn anon_rpc_http_provider_free(provider: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(provider, handles::http_provider)?;
+            handles::remove(provider, handles::owned_http_provider)?;
             Ok(())
         })
     }

@@ -69,5 +69,3 @@ impl From<AbiError> for Failure {
         Self::Error(error)
     }
 }
-
-pub(crate) use anon_rpc_wire::host::lock;
