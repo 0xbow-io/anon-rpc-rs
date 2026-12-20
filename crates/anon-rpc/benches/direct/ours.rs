@@ -2,7 +2,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use anon_rpc::vectors::{Events, NoEvents, Tor, TorError};
-use anon_rpc::{AnonRpcWorker, Body, ErrorCode, Request};
+use anon_rpc::{AnonRpcWorker, Body, ErrorCode, Request, TlsRoots};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
 use crate::scenario::{self, Client, HOST, Kind, REQUEST, Scenario};
@@ -70,7 +70,8 @@ pub(crate) fn run(scenario: Scenario, port: u16, root: &[u8], timed: bool) -> St
     let tor = Arc::new(Loopback {
         net: Arc::clone(&net),
     });
-    let worker = AnonRpcWorker::for_tests(tor, Some(net), Some(root));
+    let roots = TlsRoots::from_der_roots(root).expect("the bench root");
+    let worker = AnonRpcWorker::for_tests(tor, Some(net), Some(&roots));
     let client = Ours {
         worker,
         base: format!("https://{HOST}:{port}"),

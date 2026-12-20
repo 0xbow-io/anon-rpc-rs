@@ -24,7 +24,7 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, ErrorCode, LogArg, LogEntry, LogLevel, Request, RequestFields, Response, Stream,
-    Value,
+    TlsRoots, Value,
     vectors::{Events, Tor, TorError},
 };
 use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
@@ -100,8 +100,13 @@ impl Fake {
     }
 
     pub fn worker_trusting(&self, root_der: &[u8]) -> AnonRpcWorker {
+        let roots = TlsRoots::from_der_roots(root_der).unwrap();
+        self.worker_sharing(&roots)
+    }
+
+    pub fn worker_sharing(&self, roots: &TlsRoots) -> AnonRpcWorker {
         let tor = Arc::new(FakeTor(self.state.clone()));
-        AnonRpcWorker::for_tests(tor, Some(self.state.net.clone()), Some(root_der))
+        AnonRpcWorker::for_tests(tor, Some(self.state.net.clone()), Some(roots))
     }
 
     pub fn open(&self, outcome: Result<(), TorError>) {

@@ -82,10 +82,45 @@ pub(crate) type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> +
 
 pub(crate) type ClientStart = BoxFuture<Result<(SharedClient, Vec<String>), Error>>;
 
+#[derive(Clone)]
+pub struct TlsRoots(Arc<TlsConfig>);
+
+impl TlsRoots {
+    pub fn mozilla() -> Result<TlsRoots, Error> {
+        TlsConfig::mozilla()
+            .map(TlsRoots)
+            .map_err(|_| roots_error())
+    }
+
+    pub fn from_der_roots(bundle: &[u8]) -> Result<TlsRoots, Error> {
+        TlsConfig::from_der_roots(bundle)
+            .map(TlsRoots)
+            .map_err(|_| roots_error())
+    }
+}
+
+impl fmt::Debug for TlsRoots {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsRoots").finish_non_exhaustive()
+    }
+}
+
+fn roots_error() -> Error {
+    Error::new(ErrorCode::InternalError, "cannot load the TLS roots")
+}
+
 impl AnonRpcWorker {
     #[cfg(feature = "tor")]
     pub fn tor(config: TorConfig) -> AnonRpcWorker {
-        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, move |_net| {
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::tor_with_roots(config, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[cfg(feature = "tor")]
+    pub fn tor_with_roots(config: TorConfig, roots: &TlsRoots) -> AnonRpcWorker {
+        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, roots, move |_net| {
             Box::pin(crate::tor::for_config(config))
         })
     }
@@ -95,7 +130,7 @@ impl AnonRpcWorker {
     pub fn for_tests(
         tor: Arc<dyn Tor>,
         net: Option<Arc<dyn Net>>,
-        roots_der: Option<&[u8]>,
+        roots: Option<&TlsRoots>,
     ) -> AnonRpcWorker {
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-test-worker".to_owned(),
@@ -111,29 +146,44 @@ impl AnonRpcWorker {
                 "cannot start the worker's network thread",
             ));
         };
-        let tls = roots_der.map_or_else(TlsConfig::mozilla, TlsConfig::from_der_roots);
+        let roots = match roots.cloned().map_or_else(TlsRoots::mozilla, Ok) {
+            Ok(roots) => roots,
+            Err(error) => return AnonRpcWorker::failed(error),
+        };
         let shared = SharedClient::fixed(tor, &*net);
         let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
-        AnonRpcWorker::spawn_with(&net, client, true, tls)
+        AnonRpcWorker::spawn(&net, client, true, &roots)
     }
 
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn direct_for_tests() -> AnonRpcWorker {
-        AnonRpcWorker::on_runtime("anon-rpc-test-worker", true, |net| {
+        AnonRpcWorker::with_mozilla("anon-rpc-test-worker", true, |net| {
             Box::pin(async move { plain_client(&net, true) })
         })
     }
 
     pub(crate) fn plain(allow_private: bool) -> AnonRpcWorker {
-        AnonRpcWorker::on_runtime("anon-rpc-plain-worker", false, move |net| {
+        AnonRpcWorker::with_mozilla("anon-rpc-plain-worker", false, move |net| {
             Box::pin(async move { plain_client(&net, allow_private) })
         })
+    }
+
+    fn with_mozilla(
+        name: &str,
+        logs_open: bool,
+        client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
+    ) -> AnonRpcWorker {
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::on_runtime(name, logs_open, &roots, client),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
     }
 
     fn on_runtime(
         name: &str,
         logs_open: bool,
+        roots: &TlsRoots,
         client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
     ) -> AnonRpcWorker {
         let config = poll_loop::RuntimeConfig {
@@ -143,7 +193,7 @@ impl AnonRpcWorker {
         match poll_loop::Runtime::start(config) {
             Ok(runtime) => {
                 let net: Arc<dyn Net> = Arc::new(runtime);
-                AnonRpcWorker::spawn(&net, client(net.clone()), logs_open)
+                AnonRpcWorker::spawn(&net, client(net.clone()), logs_open, roots)
             }
             Err(_) => AnonRpcWorker::failed(Error::new(
                 ErrorCode::InternalError,
@@ -152,22 +202,13 @@ impl AnonRpcWorker {
         }
     }
 
-    pub(crate) fn spawn(net: &Arc<dyn Net>, client: ClientStart, logs_open: bool) -> AnonRpcWorker {
-        AnonRpcWorker::spawn_with(net, client, logs_open, TlsConfig::mozilla())
-    }
-
-    fn spawn_with(
+    fn spawn(
         net: &Arc<dyn Net>,
         client: ClientStart,
         logs_open: bool,
-        tls: Result<Arc<TlsConfig>, tls_stream::TlsError>,
+        roots: &TlsRoots,
     ) -> AnonRpcWorker {
-        let Ok(tls) = tls else {
-            return AnonRpcWorker::failed(Error::new(
-                ErrorCode::InternalError,
-                "cannot load the TLS roots",
-            ));
-        };
+        let tls = Arc::clone(&roots.0);
         let (mailbox, commands) = mpsc::channel(MAILBOX_MAX);
         let (closer, close_queue) = mpsc::channel(1);
         let (inner, inners) = mpsc::channel(INNER_MAX);

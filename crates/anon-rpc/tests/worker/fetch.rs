@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use anon_rpc::{AnonRpcWorker, ErrorCode, Request, Value};
+use anon_rpc::{AnonRpcWorker, ErrorCode, Request, TlsRoots, Value};
 use hyper::{StatusCode, body::Bytes};
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -239,6 +239,30 @@ async fn fetches_over_tls_from_a_server_its_roots_trust() {
 
     assert_eq!(response.status(), 200);
     assert_eq!(read_text(response).await, "ok");
+}
+
+#[tokio::test]
+async fn workers_built_from_one_set_of_roots_each_fetch_over_tls() {
+    let chain = chain();
+    let roots = TlsRoots::from_der_roots(&chain.root).unwrap();
+    let fake = Fake::ready();
+    let workers = [fake.worker_sharing(&roots), fake.worker_sharing(&roots)];
+    drop(roots);
+
+    for worker in workers {
+        let port = tls_server(&chain);
+        let response = worker
+            .fetch(get(&format!("https://localhost:{port}/")))
+            .await
+            .unwrap();
+        assert_eq!(read_text(response).await, "ok");
+    }
+}
+
+#[tokio::test]
+async fn rejects_roots_that_are_not_der_certificates() {
+    let error = TlsRoots::from_der_roots(b"not a certificate").unwrap_err();
+    assert_eq!(error.code(), ErrorCode::InternalError, "{error}");
 }
 
 #[tokio::test]

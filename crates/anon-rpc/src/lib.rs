@@ -45,7 +45,7 @@ pub use rpc::{Address, BoxFuture, HttpRpcProvider, RpcProvider};
 #[cfg(feature = "tor")]
 pub use tor::TorConfig;
 pub use value::Value;
-pub use worker::AnonRpcWorker;
+pub use worker::{AnonRpcWorker, TlsRoots};
 
 #[cfg(feature = "test-route")]
 #[doc(hidden)]

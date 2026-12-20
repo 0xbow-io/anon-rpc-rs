@@ -119,7 +119,9 @@ A worker's route can stop carrying traffic without the worker failing. `AnonRpcW
 # #[cfg(feature = "tor")]
 use std::time::Duration;
 # #[cfg(feature = "tor")]
-use anon_rpc::{AnonRpcWorker, ReplacingOptions, TorConfig, WorkerPool, WorkerPoolOptions};
+use anon_rpc::{
+    AnonRpcWorker, ReplacingOptions, TlsRoots, TorConfig, WorkerPool, WorkerPoolOptions,
+};
 
 # #[cfg(feature = "tor")]
 #[tokio::main]
@@ -131,7 +133,9 @@ async fn main() -> Result<(), anon_rpc::Error> {
     let mut options = WorkerPoolOptions::new(4); // every worker alive, spares included
     options.spare = 1;
     options.idle_close = Some(Duration::from_secs(120));
-    let pool = WorkerPool::new(|| AnonRpcWorker::tor(TorConfig::default()), options)?;
+    let roots = TlsRoots::mozilla()?; // read once, shared by every worker the pool starts
+    let start = move || AnonRpcWorker::tor_with_roots(TorConfig::default(), &roots);
+    let pool = WorkerPool::new(start, options)?;
     let account = pool.group("account:0")?; // an AnonRpcWorker for this group
 #   let _ = (reads, account);
     Ok(())
@@ -139,6 +143,8 @@ async fn main() -> Result<(), anon_rpc::Error> {
 # #[cfg(not(feature = "tor"))]
 # fn main() {}
 ```
+
+`AnonRpcWorker::tor` reads the Mozilla root certificates for each worker it starts. `TlsRoots::mozilla` reads them once, and `tor_with_roots` gives each worker a share of that copy.
 
 Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. When the budget is spent, a group that needs a worker waits, first come, first served. The least recently used group gives up its worker to it after that worker's calls and response bodies finish, or `call_timeout` after the group gave up its place. That group's later calls then wait for a place in turn. Which traffic shares a group is yours to decide.
 
