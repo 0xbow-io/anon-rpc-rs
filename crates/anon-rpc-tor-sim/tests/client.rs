@@ -9,7 +9,7 @@ use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
     0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 13, 17, 18, 19, 26, 29, 37, 39, 42, 64, 68, 75, 78, 98, 100,
-    192, 342,
+    138, 192, 342, 547,
 ];
 
 const LARGE_SEEDS: &[u64] = &[0, 1];
