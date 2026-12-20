@@ -208,10 +208,10 @@ follows:
 
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses the native Tor client |
-| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
-| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
+| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Does not run |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run; `tor()` uses the native Tor client |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
+| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
 
 Nym runs with `config` left undefined. Your app must handle the following
 behaviors, some specific to Nym and some shared by every worker:
@@ -253,18 +253,16 @@ streaming and any idle worker, and the worker boots again on next use. For
 details, see [Firefox](../impl/browser-extension-harness/README.md#firefox)
 in the extension harness README.
 
-Native packages run bundles in a QuickJS sandbox that lacks `WebAssembly`
-and `Worker`, so these workers fail `ready` there and don't run. On
-a native platform, `AnonRpcWorker.tor()` runs the native Tor client of
-`anon-rpc-tor-native`, which is not the tor-js worker. No package substitutes it for a worker you
-selected by address.
+Native packages run no worker bundles, so they have no address or bundle
+constructor. On a native platform, `AnonRpcWorker.tor()` runs the native
+Tor client of `anon-rpc-tor-native`, which is not the tor-js worker, and
+`AnonRpcWorker.direct()` sends calls without anonymity, for tests.
 
 ## Native platforms
 
-The Rust crate [`anon-rpc`](../crates/anon-rpc/) runs the hash-pinned worker
-bundle in an embedded sandbox, or sends requests over a native Tor client
-with `AnonRpcWorker.tor()`. Native apps get the same `AnonRpcWorker` from
-packages over the crate:
+The Rust crate [`anon-rpc`](../crates/anon-rpc/) sends requests over a
+native Tor client with `AnonRpcWorker.tor()`. Native apps get the same
+`AnonRpcWorker` from packages over the crate:
 
 - [Swift](../packages/swift/) for iOS and macOS, and
   [Kotlin](../packages/kotlin/) for Android.
@@ -274,8 +272,7 @@ packages over the crate:
 - [Node](../packages/node/), with matching API names and streaming
   bodies.
 
-Each package's README starts from the same passthrough specifier as the
-[quick start](#quick-start).
+Each package's README starts a worker with `tor()`.
 
 ## Try it
 

@@ -12,3 +12,5 @@ The http1 library has no release, and its API might change before 0.1.0.
 - `framing` and `BodyFraming`, which decide how a response body ends and whether the connection stays open, as hyper's client decides it.
 - `ChunkedDecoder` and `ChunkedError`, the SDK's chunked body decoder, under `CHUNK_LINE_BYTES_MAX` and `TRAILER_BYTES_MAX`.
 - `write_request_head`, `write_chunk`, `write_last_chunk` and `RequestError`, which write a request head and a chunked request body.
+- `ResponseHead::header_count` and `ResponseHead::header`, which read a field by index, so a caller can keep the parsed head as its header storage.
+- `BodyReader::unframed_bytes` and `BodyReader::took`, so a caller reads a body with a length, or one that runs to the close, straight into its own buffer.

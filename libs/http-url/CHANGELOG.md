@@ -10,6 +10,7 @@ The http-url library has no release, and its API might change before 0.1.0.
 - `Host`, `ParseError`, and `MAX_INPUT_BYTES`.
 - `ParseError::Unsupported` for a host that needs IDNA: a non-ASCII code point, a `%`, or a label that starts with `xn--`.
 - `bench/`, which measures `parse`, `join`, and the per-request accessors against `url` 2.5.9.
+- `Url::without_fragment_str`, which borrows the text before the fragment, and `Url::into_string_without_fragment`.
 
 ### Changed
 

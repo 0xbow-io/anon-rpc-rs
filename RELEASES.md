@@ -12,6 +12,18 @@ keep their own changelogs, and specification changes are in the
 
 ### Rust
 
+- **Changed: Tor runs on a first-party Tor client.** `AnonRpcWorker::tor`
+  runs `anon-rpc-tor-native` in place of Arti, and Arti, tokio and their
+  dependencies leave the tree. Failures keep the status codes and the
+  `torKind` names that Arti's `ErrorKind` gave them. Each worker runs its
+  own client, where workers on the same directories shared one. The first
+  client on a pair of directories locks `state_dir/state.lock` and writes
+  the state; others read it. The client doesn't read Arti's state files,
+  so the first start after the upgrade chooses new guards and downloads the
+  directory again. Arti's files stay on disk.
+- **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
+  `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
+  SQLite storage are gone. The browser lanes still run bundles by address.
 - **Changed: `fetch` takes `anon_rpc::Request` and returns
   `anon_rpc::Response`.** `Request`, `Response`, `Parts`, `Method`,
   `Headers`, `Redirect`, `RequestFields`, `Body` and `Stream` are defined
@@ -22,8 +34,7 @@ keep their own changelogs, and specification changes are in the
   with `Response::url`. `Body::bytes` reads a body to its end.
 - **Changed: direct fetches run on first-party HTTP/1.1, TLS and I/O
   crates.** hyper, rustls, webpki-roots, url, dirs and tracing leave the
-  dependency tree of `anon-rpc`. Arti keeps a tokio thread of its own
-  behind the `tor` feature. Each worker runs one network thread.
+  dependency tree of `anon-rpc`. Each worker runs one network thread.
 - **Moved: the tower service and the alloy transport.** `anon-rpc-tower`
   serves a worker as a `tower_service::Service` over `http::Request`, and
   `anon-rpc-alloy` provides `AnonRpcTransport::new(worker, url)` in place
@@ -50,6 +61,28 @@ keep their own changelogs, and specification changes are in the
   `{"direct": true}`, or the package's `direct` start. Its calls reach
   loopback and private networks and it anonymizes nothing, so use it only
   in tests. The React Native web entry has no direct worker.
+- **Removed: the address and bundle constructors.** Node, Swift, Kotlin,
+  Flutter and React Native start workers with `tor()` and `direct()`. A
+  replacing worker or a pool takes the `tor` or `direct` start, and a
+  `specifier` or `bundle` start fails with `unsupported`. React Native's
+  web entry still starts bundles by address.
+
+### C ABI
+
+- **Changed: ABI version 3.** `anon_rpc_worker_new`,
+  `anon_rpc_worker_from_bundle`, the provider exports and the plain HTTP
+  provider are removed, with `ANON_RPC_INIT_SPECIFIER` and
+  `ANON_RPC_INIT_BUNDLE`. `anon_rpc_worker_replacing` and
+  `anon_rpc_pool_new` take only their JSON and output pointers, without
+  bundle bytes or a provider. `anon_rpc_worker_direct` is added.
+- **Changed: the library runs on its own poll loop instead of tokio.** On
+  iOS it declares the Core Foundation calls of the backup exclusion
+  itself, so its iOS build links only first-party crates.
+
+### Node
+
+- **Changed: the add-on runs on Node-API and the poll loop,** in place of
+  napi-rs and tokio. The JavaScript API is unchanged.
 
 ## 0.4.0-beta.3 (2026-12-01)
 
@@ -502,7 +535,7 @@ Implements spec 0.3.5.
 
 - **Added: `ReplacingWorker`, `WorkerPool`, and
   `WorkerInit.expectedWorkerHash`.**
-- **Added: worker-defined fields from `fetch`'s `init`,** read when `fetch`
+- **Added: worker-defined fields from the `init` of `fetch`,** read when `fetch`
   is called. A value that cannot cross is left out, and the call is still
   sent.
 - **Changed: a malformed `specifierChainId` or `expectedWorkerHash` is
@@ -537,7 +570,7 @@ Implements spec 0.3.5.
 - **Added: `ReplacingWorker`, `WorkerPool`, and
   `WorkerInit.expectedWorkerHash`,** on iOS and Android through the Swift and
   Kotlin packages, and on web through the browser harness.
-- **Added: worker-defined fields from `fetch`'s `init`,** read when `fetch`
+- **Added: worker-defined fields from the `init` of `fetch`,** read when `fetch`
   is called, on every platform. A value that cannot cross is left out, and
   the call is still sent.
 - **Fixed: `new AnonRpcWorker({ address, ... })` works on the legacy

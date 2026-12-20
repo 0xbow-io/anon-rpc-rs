@@ -28,7 +28,7 @@ Every export but `anon_rpc_abi_version` and `anon_rpc_buffer_free` returns an `A
 
 A §12 status is the code's position in `ERROR_CODES` plus one. Each export runs inside a panic boundary, so a panic returns `ANON_RPC_STATUS_INTERNAL_ERROR` and never unwinds into the caller.
 
-An export with an error buffer empties it on entry. When the export fails with a §12 status, the buffer holds `{"code": ..., "message": ...}`. The error JSON of a worker's own failure also carries the code it failed with as `"worker_code"`. A failure with details (§8), such as `torKind`, carries them as `"details"`, a tagged plain object. A message the library writes never contains request or response content. A worker's message is the worker's own.
+An export with an error buffer empties it on entry. When the export fails with a §12 status, the buffer holds `{"code": ..., "message": ...}`. A failure with details (§8), such as `torKind`, carries them as `"details"`, a tagged plain object. A message never contains request or response content.
 
 ## Buffers and handles
 
@@ -36,13 +36,13 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 
 Each constructor returns at once. On success, `*out_worker` receives a worker handle, which the caller frees with `anon_rpc_worker_free`.
 
-- `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one.
+- `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `permission-denied`. Each worker runs its own Tor client; [Tor state](#tor-state) describes what it keeps on disk.
 - `anon_rpc_worker_direct` starts a worker that sends every call straight from this device, without Tor, as `AnonRpcWorker::direct_for_tests` does in Rust, and takes only its output pointers. Its calls reach loopback and private networks, and it anonymizes nothing, so use it only in tests.
 - `anon_rpc_worker_replacing` starts a replacing worker (§5.1). It starts a worker at the first call, and starts a new one when the worker's route stops carrying calls. Its JSON is `{"start", "call_timeout_ms", "ready_timeout_ms"}`, where only `start` is required. The replacing worker's `anon_rpc_worker_accept_log` fails with `unsupported`.
 
@@ -52,12 +52,35 @@ On iOS, the library creates each Tor state directory before a worker uses it. It
 
 `anon_rpc_init_check` checks a constructor's JSON, as the constructor that its `kind` selects checks it (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_REPLACING` or `ANON_RPC_INIT_POOL`), and starts nothing. The check fails with that constructor's failure and succeeds where that constructor succeeds. A host that looks up its directories before it constructs uses the check to refuse a malformed init when the host's constructor is called. An unknown `kind` fails with `unsupported`.
 
+### Tor state
+
+The Tor client keeps two kinds of files:
+
+- `state_dir` holds `guards` and `circuit-timeouts`, the guards it chose and its circuit build times.
+- `cache_dir` holds `consensus-microdesc`, `authority-certs` and `microdescs`, the directory documents it can download again. A later start uses a stored consensus that is still current, with the stored certificates and microdescriptors, instead of downloading them.
+
+The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state. A client that finds the lock held reads the state but doesn't write it. When the client can't load a state file, the worker moves it aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names it, and bootstraps again once. It moves files only while its client holds the lock. Otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
+
+### Tor failures
+
+A Tor worker's failure carries the client's kind of failure as the `torKind` detail, a string. The kinds are Arti's `ErrorKind` names, a public contract that every package shares, and each failure's status follows from its kind:
+
+| Status | `torKind` |
+| --- | --- |
+| `permission-denied` | `FsPermissions`, `PersistentStateAccessFailed`, `PersistentStateCorrupted`, `CacheAccessFailed`, `CacheCorrupted` |
+| `unsupported` | `SoftwareDeprecated`: the Tor network requires a protocol this release lacks. The worker fails every later call too, and the message asks for an update. The process keeps running. |
+| `network-error` | Every other kind: `BadApiUsage`, `BootstrapRequired`, `CircuitCollapse`, `CircuitRefused`, `ClockSkew`, `ExitPolicyRejected`, `ExitTimeout`, `ForbiddenStreamTarget`, `Internal`, `InvalidStreamTarget`, `LocalNetworkError`, `NoPath`, `OnionServiceConnectionFailed`, `OnionServiceMissingClientAuth`, `OnionServiceNotFound`, `OnionServiceProtocolViolation`, `RelayIdMismatch`, `RelayTooBusy`, `RemoteConnectionRefused`, `RemoteHostNotFound`, `RemoteHostResolutionFailed`, `RemoteNetworkFailed`, `RemoteNetworkTimeout`, `RemoteStreamClosed`, `RemoteStreamError`, `RemoteStreamReset`, `TorAccessFailed`, `TorDirectoryError`, `TorNetworkTimeout`, `TorProtocolViolation`, `TransientFailure` |
+
+A socket error before the client names a kind fails with `network-error` and no `torKind`. `ready` fails with `ClockSkew` when the device's clock disagrees with the Tor network's, which a new worker or key doesn't fix until the clock is set.
+
+`anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS` lists the kinds that mean the circuit's exit didn't open the stream. A call that failed with one can be sent again under a new `anonOptions.isolationKey`, which gets a new circuit.
+
 ## Calls
 
 Each call writes an operation handle to `*out_operation`, which the caller frees with `anon_rpc_operation_free`.
 
 - `anon_rpc_worker_ready` waits for the worker to be ready. Its result is `null`.
-- `anon_rpc_worker_accept_log` takes the worker's next log entry, `{"level", "args"}`. An argument is a tagged log argument, as `anon-rpc-wire` describes. An embedded worker writes the arguments, so they can contain request content. Cancelling the operation before it finishes consumes no entry. After the worker closes, it still delivers retained entries, then fails with `closed`.
+- `anon_rpc_worker_accept_log` takes the worker's next log entry, `{"level", "args"}`. An argument is a tagged log argument, as `anon-rpc-wire` describes. A Tor worker logs what its client reports, such as a state file it moved aside. Cancelling the operation before it finishes consumes no entry. After the worker closes, it still delivers retained entries, then fails with `closed`.
 - `anon_rpc_worker_fetch` starts a fetch. Its head is `{"method", "url", "headers", "redirect", "fields"}`, where only `url` is required and `redirect` is `follow`, `manual` or `error`. `fields` are the forwarded entries of §9.1 as a tagged `map`, and a name §9.1 models fails the call with `unsupported`. A Tor worker reads `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, and calls with different keys share no circuit, connection or TLS session. The result is the response head, `{"status", "headers", "url", "body"}`, when the headers arrive. The caller owns the body handle, which outlives the operation.
 - `anon_rpc_worker_fetch_buffered` starts a fetch whose request and response cross whole, for a host that can't stream them, such as the React Native module. Its request is `{"head", "body"}`, where `body` is base64 and optional. A body that isn't base64 fails with `unsupported`. The result is the whole response, `{"status", "headers", "url", "body"}`, with the body in base64.
 - `anon_rpc_worker_close` admits no new fetches, and fails in-flight operations and unread bodies with `closed`. The handle stays valid until `anon_rpc_worker_free`, so that retained log entries can still be taken. Closing twice has no further effect.
