@@ -58,3 +58,12 @@ pub fn peak_bytes_of<T>(run: impl FnOnce() -> T) -> (T, u64) {
     let value = run();
     (value, PEAK_BYTES.load(Ordering::Relaxed) - base)
 }
+
+pub fn retained_bytes_of<T>(build: impl FnOnce() -> T) -> (T, u64) {
+    let base = LIVE_BYTES.load(Ordering::Relaxed);
+    let value = build();
+    (
+        value,
+        LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(base),
+    )
+}
